@@ -188,6 +188,7 @@ def _normalise(r: dict) -> dict:
                 c["max_marks"] = num(c.get("max_marks")) or 0.0
                 c["slabs"] = [s for s in (c.get("slabs") or []) if isinstance(s, dict)]
         r[key] = rows
+    _collapse_groups(r, notes)
     return r
 
 
@@ -224,6 +225,41 @@ def _original_opening(r: dict, notes: list[str]) -> None:
     elif tm.get("final_bid_open_date"):
         tm["original_bid_open_date"] = tm["final_bid_open_date"]
         notes.append("original_bid_open_date set to final_bid_open_date (no amendment changes the opening date)")
+
+
+def _is_child(parent: str, sl: str) -> bool:
+    """'6.1', '6(a)', '6a', '6 (ii)' are children of '6'."""
+    return bool(parent) and sl != parent and bool(re.fullmatch(rf"{re.escape(parent)}\s*(?:[.)]\s*\w+|\(\s*\w+\s*\)|[a-z])"
+                                                               rf"(?:[.(]\s*\w+\)?)*", sl, re.I))
+
+
+def _collapse_groups(r: dict, notes: list[str]) -> None:
+    """S3: a parent technical row whose children's marks add up to its own becomes a header (max_marks 0,
+    is_group, group_max) so the total is not counted twice; a parent and children that do not add up are flagged."""
+    rows = r.get("tq_criteria") or []
+    for parent in rows:
+        if parent.get("is_group"):
+            continue
+        sl = str(parent.get("rfp_sl_no") or "").strip()
+        children = [c for c in rows if c is not parent and _is_child(sl, str(c.get("rfp_sl_no") or "").strip())]
+        group = [c for c in rows if str(c.get("rfp_sl_no") or "").strip() == sl and sl]
+        same_sl = [c for c in group if c is not parent]
+        if len(same_sl) >= 2 and not children and group[0] is parent:  # a header (first row) repeating its parts' serial
+            children = same_sl
+        if not children:
+            continue
+        total = sum(num(c.get("max_marks")) or 0.0 for c in children)
+        pm = num(parent.get("max_marks")) or 0.0
+        if pm and abs(total - pm) < 0.01:
+            parent.update(is_group=True, group_max=pm, max_marks=0.0)
+            notes.append(f"{parent.get('id')}: header of {len(children)} scored sub-rows ({fmt(pm)} marks), not counted twice")
+        elif pm and children is not same_sl:
+            parent["group_mismatch"] = f"sub-rows add up to {fmt(total)}, the row says {fmt(pm)}"
+            notes.append(f"{parent.get('id')}: sub-rows add up to {fmt(total)} but the row says {fmt(pm)}; both kept")
+
+
+def fmt(v: float) -> str:
+    return str(int(v)) if float(v).is_integer() else f"{v:g}"
 
 
 def tq_groups(r: dict) -> dict[str, float]:

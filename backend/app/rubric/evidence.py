@@ -177,7 +177,23 @@ def clause_text(label: str, spans: list[dict], pages: list[Page], max_chars: int
     if not starts:
         return None
     start = starts[-1]
-    end_m = _label_re(nxt).search(text, span_pos + len(first["text"]))
+    after = span_pos + len(first["text"])
+    end_m = _label_re(nxt).search(text, after)
+    if not end_m:  # the table's last clause: it ends at the next section heading ("4.2 Technical ...")
+        end_m = re.compile(r"(?m)^[ \t]*\d{1,2}(?:\.\d{1,2})+\.?[ \t]+[A-Z]").search(text, after)
     if not end_m or end_m.start() - start > max_chars:
         return None
     return text[start:end_m.start()].rstrip()
+
+
+def exact_span(quote: str, pages: list[Page]) -> dict[str, Any] | None:
+    """The exact page substring of a quote already found word for word (any whitespace / line breaks between words)."""
+    words = [w for w in re.split(r"\s+", (quote or "").strip()) if w]
+    if not words:
+        return None
+    pat = re.compile(r"\s+".join(re.escape(w) for w in words), re.I)
+    for pg in pages:
+        m = pat.search(pg.text)
+        if m:
+            return {"coverage": 1.0, "spans": [{"file": pg.file, "page": pg.page, "text": m.group(0)}]}
+    return None

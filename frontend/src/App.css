@@ -698,3 +698,6 @@ tr.needs-review td { background: #fff0ee; }
 .warnings li { margin-bottom: 4px; }
 .warnings li.blocking { color: #8d2d27; font-weight: 600; }
 .warnings code { background: #edf4f8; padding: 0 4px; border-radius: 3px; font-size: 11.5px; }
+.badge { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; font-size: 11px; font-weight: 600; }
+.badge.ok { background: #edf7f0; color: #28634d; }
+.badge.review { background: #fff4e5; color: #8b4b12; }

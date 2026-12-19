@@ -86,5 +86,7 @@ class Metrics:
                 "warnings": len(validation.get("warnings") or []),
                 "model_calls": len(model_calls), "ocr_calls": len(ocr_calls),
                 "corrections": corrections,
+                "confidence": {k: v for k, v in ((rubric or {}).get("confidence_summary") or {}).items()
+                               if k not in ("review_items",)},
             },
         }

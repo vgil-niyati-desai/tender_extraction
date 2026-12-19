@@ -91,6 +91,8 @@ def write_rubric_report(path: Path, rubric: dict, job: dict, complete: bool) -> 
             ("Amendment file(s)", ", ".join(tm.get("corrigendum_files") or []) or "None"),
             ("Status", status_text),
             ("Rows needing review", ", ".join(val.get("rows_needing_review") or []) or "None"),
+            ("Confidence", f"{(rubric.get('confidence_summary') or {}).get('total', {}).get('verified', 0)} verified, "
+                           f"{(rubric.get('confidence_summary') or {}).get('total', {}).get('review', 0)} need review"),
             ("Validation warnings", (val.get("counts") or {}).get("warnings", 0)),
         ], styles),
         Spacer(1, 6 * mm),
@@ -182,6 +184,22 @@ def write_rubric_report(path: Path, rubric: dict, job: dict, complete: bool) -> 
                             [16 * mm, 70 * mm, 60 * mm, 28 * mm], styles, {i: WARNING_PALE for i in range(len(amb))}))
     else:
         story.append(Paragraph("None recorded.", styles["Body"]))
+
+    conf = rubric.get("confidence_summary") or {}
+    story.append(Paragraph("Needs review", styles["ReportSectionHeading"]))
+    tot = conf.get("total") or {}
+    story.append(Paragraph(
+        f"{tot.get('verified', 0)} items verified from the documents, {tot.get('review', 0)} need review. "
+        "Verified means the value was found in the tender's own text (exact span, numbers in the clause, no "
+        "unconfirmed scan values, no conflicting document); it is decided by code, not by the model.", styles["Meta"]))
+    items = conf.get("review_items") or []
+    if items:
+        story.append(_table(["Section", "Item", "Why", "Page"],
+                            [[i.get("section"), i.get("item"), ", ".join(i.get("reasons") or []), i.get("page") or ""]
+                             for i in items],
+                            [30 * mm, 48 * mm, 70 * mm, 26 * mm], styles, {k: WARNING_PALE for k in range(len(items))}))
+    else:
+        story.append(Paragraph("Nothing needs review.", styles["Body"]))
 
     story.append(Paragraph("Validation warnings", styles["ReportSectionHeading"]))
     warnings = val.get("warnings") or []

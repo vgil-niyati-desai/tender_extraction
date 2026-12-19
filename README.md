@@ -116,6 +116,22 @@ Round 3 additions (deterministic unless stated):
   entries that restate the RFP are dropped, each with its reason. Unnumbered rows whose text is in no document are
   dropped and logged. Amended rows cite "<amendment file> p.N". Every long or table-like amendment file is read by the
   amendments section, in 15-page chunks, up to 6 calls (sectioned ceiling 12).
+- **Round 5**: a change is a change only if before and after differ in meaning (dates ignoring time / format, amounts
+  ignoring separators / currency / GST wording, text ignoring added qualifiers); a 'before' of "not stated" with a value
+  the RFP or a notice already states is a fill (the value goes into tender_meta when that field is empty). Files that
+  repeat the base RFP (>= 80% of their 5-word shingles) are ignored. A notice (no amendment wording: corrigendum,
+  addendum, amendment, extension, revised, modified, pre-bid, clarification ...) is a source of tender details only:
+  it creates no changes and no criteria, and gets no amendments call. A technical parent row whose sub-rows add up to
+  its marks becomes a header (`is_group`, `group_max`, `max_marks: 0`); sub-rows that do not add up are flagged.
+- **Confidence gating**: every PQ / TQ row and change has `confidence: {status: verified|review, reasons}`; tender_meta
+  and evaluation_method fields are in `field_confidence`; `confidence_summary` has counts per section, the top reasons
+  and the review list (also in the PDF, the UI and metrics.json). Decided by code from evidence only: exact spans,
+  the row's numbers in its clause (tolerant of format: dates, digits, lakh / crore, number words), the printed max and
+  total, no unconfirmed OCR value, the change's new text in its amendment and applied to the row, meta values matching
+  the documents' printed schedule or found by meaning next to their label, no conflicting document. Reason codes:
+  no_exact_span, unconfirmed_ocr, no_clause_number, clause_not_located, number_not_in_clause, printed_max_mismatch,
+  total_mismatch, group_mismatch, amendment_file_unknown, amendment_text_not_found, change_not_applied, conflict,
+  schedule_mismatch, inferred_no_evidence, method_not_in_text.
 - **metrics.json** (CLI out dir and job dir): seconds per stage, per file, per OCR page (each reader, Tesseract,
   pictures), per model call (section, purpose, tokens in/out, images, outcome), per validation step, normalise and
   report build; counts of pages, OCR pages, rows and every correction by type, plus retries fired.

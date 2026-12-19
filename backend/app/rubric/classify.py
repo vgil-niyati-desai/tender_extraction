@@ -128,3 +128,24 @@ def order_amendments(amend: list[TenderFile], texts: dict[str, str]) -> list[Ten
         if f.published:
             f.published_basis += " (not used: another amendment has no date, so upload order is used)"
     return sorted(amend, key=lambda f: f.upload_index)
+
+
+# S2: amendment wording. A file without it (eProc / portal page, tender notice, NIT, newspaper advert) is a NOTICE:
+# a source for tender_meta only - never of corrigenda_changes or criteria rows.
+AMENDMENT_WORDING = re.compile(r"(?i)corrigend|addend|amendment|\bamended\b|extension|\bextended\b|\brevised\b|"
+                               r"\bmodified\b|modification|pre-?\s?bid|clarification|replies|minutes\s+of|errata")
+
+
+def is_notice(name: str, text: str) -> bool:
+    return not (AMENDMENT_WORDING.search(name or "") or AMENDMENT_WORDING.search(text or ""))
+
+
+def _shingles(text: str, k: int = 5) -> set[tuple[str, ...]]:
+    words = re.findall(r"[a-z0-9]+", (text or "").lower())
+    return {tuple(words[i:i + k]) for i in range(max(0, len(words) - k + 1))}
+
+
+def rfp_overlap(text: str, base_shingles: set) -> float:
+    """S2a: share of a file's 5-word shingles that also occur in the base RFP (1.0 = a copy of RFP text)."""
+    sh = _shingles(text)
+    return len(sh & base_shingles) / len(sh) if len(sh) >= 20 else 0.0

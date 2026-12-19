@@ -33,6 +33,13 @@ function FileField({ id, label, hint, accept, files, onChange }) {
   )
 }
 
+function ConfidenceBadge({ conf }) {
+  if (!conf) return null
+  return conf.status === 'verified'
+    ? <span className="badge ok">verified</span>
+    : <span className="badge review" title={(conf.reasons || []).join(', ')}>review</span>
+}
+
 function evidenceLabel(row) {
   const labels = {
     found_on_cited_page: 'Found word for word',
@@ -100,7 +107,7 @@ function RubricView({ rubric }) {
             {(rubric.pq_criteria || []).map((row) => (
               <tr key={row.id} className={row.needs_review ? 'needs-review' : ''}>
                 <td>{row.id}</td><td>{text(row.rfp_sl_no)}</td><td>{text(row.requirement)}</td>
-                <td>{text(row.evidence_required)}</td><td><PageRef row={row} /></td><td>{evidenceLabel(row)}</td>
+                <td>{text(row.evidence_required)}</td><td><PageRef row={row} /></td><td>{evidenceLabel(row)} <ConfidenceBadge conf={row.confidence} /></td>
               </tr>
             ))}
           </tbody>
@@ -117,7 +124,7 @@ function RubricView({ rubric }) {
                 <td>{row.id}</td><td>{text(row.rfp_sl_no)}</td>
                 <td><strong>{text(row.title)}</strong><br />{text(row.description)}</td>
                 <td>{text(row.max_marks)}</td><td><Slabs slabs={row.slabs} /></td><td>{text(row.evaluation_mode)}</td>
-                <td><PageRef row={row} /></td><td>{evidenceLabel(row)}</td>
+                <td><PageRef row={row} /></td><td>{evidenceLabel(row)} <ConfidenceBadge conf={row.confidence} /></td>
               </tr>
             ))}
           </tbody>
@@ -155,6 +162,25 @@ function RubricView({ rubric }) {
               </li>
             ))}
           </ul>
+        )}
+      </section>
+
+      <section>
+        <h3>Needs review ({(rubric.confidence_summary?.review_items || []).length})</h3>
+        <p className="note">
+          {rubric.confidence_summary?.total?.verified ?? 0} items verified from the tender's own text;
+          {' '}{rubric.confidence_summary?.total?.review ?? 0} need a person to check.
+        </p>
+        {(rubric.confidence_summary?.review_items || []).length === 0 ? <p className="muted">Nothing needs review.</p> : (
+          <div className="table-wrap"><table className="grid">
+            <thead><tr><th>Section</th><th>Item</th><th>Why</th><th>Page</th></tr></thead>
+            <tbody>
+              {rubric.confidence_summary.review_items.map((i, k) => (
+                <tr key={k} className="needs-review"><td>{i.section}</td><td>{text(i.item)}</td>
+                  <td>{(i.reasons || []).join(', ')}</td><td>{text(i.page)}</td></tr>
+              ))}
+            </tbody>
+          </table></div>
         )}
       </section>
 

@@ -499,18 +499,48 @@ def non_change_reply(after: Any) -> bool:
     return bool(m) and len(re.sub(r"\W+", "", t[m.end():])) < 12
 
 
-def amendment_type(name: Any, sources: "Sources") -> bool:
-    """R3: a corrigendum / addendum / pre-bid reply / extension (by name or first page), not a notice or portal page."""
+def file_kind(name: Any, sources: "Sources") -> str:
+    """S2: 'amendment' (amendment wording in its name or text), 'notice' (an uploaded file without it), or 'unknown'
+    (the name matches no uploaded file - such an entry is flagged, never dropped)."""
+    from .classify import AMENDMENT_WORDING, is_notice  # noqa: PLC0415
+
     s = str(name or "")
-    if _AMEND_FILE.search(s):
-        return True
     for n, pages in sources.amendments:
-        if n.lower() == s.lower() or (s and n.lower().rsplit(".", 1)[0] in s.lower()):
-            head = (pages[0].text if pages else "")[:1500]
-            return bool(re.search(r"(?i)corrigendum|addendum|amendment|pre-?\s?bid|clarification|replies|extension|"
-                                  r"revised\s+(?:schedule|date)", head)) \
-                or bool(_AMEND_FILE.search(n))
-    return False
+        low = n.lower()
+        if s and (low == s.lower() or low.rsplit(".", 1)[0] in s.lower() or s.lower().rsplit(".", 1)[0] in low):
+            return "notice" if is_notice(n, "\n".join(p.text for p in pages)) else "amendment"
+    return "amendment" if AMENDMENT_WORDING.search(s) else "unknown"
+
+
+def amendment_type(name: Any, sources: "Sources") -> bool:
+    return file_kind(name, sources) == "amendment"
+
+
+def same_meaning(before: Any, after: Any) -> bool:
+    """S1: equal dates (time / format ignored), equal amounts (separators / currency / GST wording ignored), equal
+    normalised text, or an 'after' that only adds qualifiers without a new number or date."""
+    b, a = str(before or "").strip(), str(after or "").strip()
+    if not b or not a:
+        return False
+    if norm(b) == norm(a):
+        return True
+    db, da = set(dates_in(b)), set(dates_in(a))
+    if db or da:
+        return db == da
+    mb = {x for x in amounts_in(b) if x > 100}
+    ma = {x for x in amounts_in(a) if x > 100}
+    if mb or ma:
+        return mb == ma
+    tb, ta = set(re.findall(r"[a-z0-9]+", norm(b))), set(re.findall(r"[a-z0-9]+", norm(a)))
+    return bool(tb) and tb <= ta and not re.search(r"\d", " ".join(ta - tb))
+
+
+_NOT_STATED = re.compile(r"(?i)^\W*(?:not\s+(?:stated|specified|mentioned|given|available|provided)|none|nil|n\.?\s?a\.?|"
+                         r"blank|-+)\W*$")
+_META_FOR_CHANGE = [("emd_amount", r"\bemd\b|earnest|bid\s+security"), ("processing_fee", r"processing|portal|e-?proc"),
+                    ("tender_fee", r"tender\s+fee|document\s+fee|cost\s+of\s+(?:the\s+)?(?:tender|bid)"),
+                    ("bid_validity_days", r"validity"), ("final_bid_open_date", r"open"),
+                    ("final_submission_date", r"submission|due\s+date|last\s+date|deadline|closing")]
 
 
 def _value_found(value: Any, text: str) -> bool:
@@ -580,7 +610,7 @@ def _marks_structure(row: dict, rubric: dict, rep: "Report", corrections: Counte
 
 def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None = None,
              timings: dict[str, float] | None = None) -> dict:
-    from .evidence import clause_text, snap_quote  # noqa: PLC0415 - evidence imports this module
+    from .evidence import clause_text, exact_span, snap_quote  # noqa: PLC0415 - evidence imports this module
 
     rep = Report()
     rows_out: list[dict] = []
@@ -748,9 +778,9 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             spans_res = snapped
             if quote_text and not snapped:
                 if locs:
-                    spans_res = snap_quote(quote_text, _with_next(loc))
+                    spans_res = snap_quote(quote_text, _with_next(loc)) or exact_span(quote_text, _with_next(loc))
                 elif amend_hit:
-                    spans_res = snap_quote(quote_text, amend_hit[1])
+                    spans_res = snap_quote(quote_text, amend_hit[1]) or exact_span(quote_text, amend_hit[1])
             if spans_res:
                 row["source_spans"] = spans_res["spans"]
                 joined = " ".join(re.sub(r"\s+", " ", sp["text"]).strip() for sp in spans_res["spans"])
@@ -805,7 +835,16 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         for row in rubric.get(key) or []:
             sl = str(row.get("rfp_sl_no") or "").strip()
             numbered = bool(re.search(r"\d|^\(?[a-z]\)?$|^\(?[ivxl]+\)?$", sl, re.I))
-            if not numbered and status_of.get(row.get("id"), {}).get("evidence_status") == "not_found_in_source":
+            info_ = status_of.get(row.get("id"), {})
+            cited_file = str(row.get("rfp_page") or "").split(" p.")[0]
+            if info_.get("evidence_status") == "found_in_amendment" and file_kind(cited_file, sources) == "notice":
+                dropped_rows.append({"id": row.get("id"), "rfp_sl_no": row.get("rfp_sl_no"), "title": row.get("title"),
+                                     "reason": "its only evidence is a notice; notices never create criteria"})
+                rep.add("row_dropped", f"{row.get('id')}: found only in the notice {cited_file}; notices never create "
+                                       "criteria; removed", row.get("id"))
+                info_["dropped"] = True
+                continue
+            if not numbered and info_.get("evidence_status") == "not_found_in_source":
                 dropped_rows.append({"id": row.get("id"), "rfp_sl_no": row.get("rfp_sl_no"), "title": row.get("title"),
                                      "reason": "no clause number and its text is in no uploaded document"})
                 rep.add("row_dropped", f"{row.get('id')}: no clause number and its text is in no uploaded document; "
@@ -956,18 +995,27 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
     # A notice / portal page's entry is also dropped when its 'after' is what the base RFP already says.
     kept, dropped = [], []
     base_all = sources.base_text()
-    base_dates = set(dates_in(base_all))
+    amend_names = [n for n, _ in sources.amendments]
     for c in rubric.get("corrigenda_changes") or []:
         before, after = c.get("before"), c.get("after")
         reason = ""
-        if str(before or "").strip() and norm(before) == norm(after):
-            reason = "before == after"
+        kind_ = file_kind(c.get("source_file"), sources)
+        if same_meaning(before, after):
+            reason = "restated: before and after mean the same"
         elif non_change_reply(after):
             reason = "reply without new text (as per RFP / no change / refer corrigendum)"
-        elif not amendment_type(c.get("source_file"), sources) and after and _value_found(after, base_all) \
-                and all(d in base_dates for d in dates_in(after)) \
-                and (not str(before or "").strip() or not _value_found(before, base_all)):
-            reason = "notice restates the base RFP"
+        elif kind_ == "notice":
+            reason = "notice without amendment wording: a source of tender details, not an amendment"
+        elif _NOT_STATED.match(str(before or "")) and after and (
+                _value_found(after, base_all) or any(_value_found(after, sources.amendment_text(n))
+                                                     for n in amend_names if file_kind(n, sources) == "notice")):
+            reason = "fill, not an amendment: the value is already stated in the RFP / a notice"
+            label = f"{c.get('clause_ref') or ''} {after}".lower()
+            for fld, pat in _META_FOR_CHANGE:
+                if re.search(pat, label) and meta.get(fld) in (None, ""):
+                    meta[fld] = after  # the value goes into tender_meta instead
+                    corrections["meta_filled_from_change"] += 1
+                    break
         if reason:
             dropped.append(dict(c, drop_reason=reason))
         else:
@@ -1091,6 +1139,12 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                                              f"the tender's own wording must be quoted as printed")
 
     tick("contradictions", t0)
+    t0 = time.perf_counter()
+    from .confidence import assess  # noqa: PLC0415 - confidence imports this module
+
+    key_dates_now = {k: [{"source": s_, "date": fmt(d)} for s_, d in v] for k, v in chains.items()}
+    assess(rubric, sources, rows_out, rep.warnings, problem, key_dates_now)
+    tick("confidence", t0)
     status = "incomplete" if problem else "complete"
     review_rows = [r["id"] for r in rows_out if r.get("needs_review")]
     return {

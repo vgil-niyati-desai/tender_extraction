@@ -326,8 +326,11 @@ def amendment_contexts(amendments: list[tuple[str, list[dict]]], cfg: Settings) 
     first, at most MAX_AMENDMENT_CALLS contexts. Each context's ``mode`` holds its label (file and pages)."""
     budget = input_budget_tokens(cfg)
     room = int(budget * CHARS_PER_TOKEN) - len(SYSTEM) - len(SCHEMA_HINT) - len(AMENDMENT_INSTRUCTION) - 1000
+    from .classify import is_notice  # noqa: PLC0415
+
     picked = [(n, pgs) for n, pgs in amendments
-              if len(pgs) > 2 or len(_TABLE_LIKE.findall("\n".join(p.get("text") or "" for p in pgs))) >= 3]
+              if not is_notice(n, "\n".join(p.get("text") or "" for p in pgs))  # S2: notices are not amendments
+              and (len(pgs) > 2 or len(_TABLE_LIKE.findall("\n".join(p.get("text") or "" for p in pgs))) >= 3)]
     picked.sort(key=lambda x: -sum(len(p.get("text") or "") for p in x[1]))
     out = []
     for name, pgs in picked:

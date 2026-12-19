@@ -99,7 +99,8 @@ def test_amendment_entries_are_kept_without_a_before_and_restating_notices_are_d
     r, v = _run(r, src)
     afters = [c["after"] for c in r["corrigenda_changes"]]
     assert "average turnover of INR 15 Crore" in afters and "new Form T-4A" in afters
-    assert [c["drop_reason"] for c in v["dropped_changes"]] == ["notice restates the base RFP"]
+    assert [c["drop_reason"] for c in v["dropped_changes"]] == [
+        "notice without amendment wording: a source of tender details, not an amendment"]
 
 
 def test_replies_without_new_text_are_not_changes():

@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from ..settings import OCR_CHECK_MODEL, OCR_MAIN_MODEL, RUBRIC_MODEL, Settings
 from . import doc_extract
-from .classify import TenderFile, classify, order_amendments
+from .classify import TenderFile, _shingles, classify, order_amendments, rfp_overlap
 from .extract import (Context, RubricError, amendment_contexts, build_context, build_section_contexts,
                       extract_rubric)
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
@@ -136,6 +136,7 @@ def run_pipeline(
     for f in base:
         base_pages.extend(read(f))
     amend_docs: list[tuple[TenderFile, list[dict]]] = []
+    base_shingles = _shingles("\n".join(p.get("text") or "" for p in base_pages))
     seen: dict[str, str] = {}
     duplicates: dict[str, str] = {}
     for f in amend:
@@ -144,6 +145,11 @@ def run_pipeline(
         if unread:  # tell the reviewer which amendment pages could not be read (they are read again on resume)
             issues.append(f"amendment pages could not be read: {f.name} page(s) {', '.join(map(str, unread[:8]))}")
         sig = doc_extract.text_signature(pages)
+        overlap = rfp_overlap("\n".join(p.get("text") or "" for p in pages), base_shingles)
+        if overlap >= 0.8:  # S2a: a copy of the RFP (e.g. a notice that repeats the whole RFQ) is ignored entirely
+            duplicates[f.name] = f"base RFP ({overlap:.0%} of its text)"
+            issues.append(f"{f.name} repeats the base RFP ({overlap:.0%} of its text); it was not used")
+            continue
         if sig in seen:
             duplicates[f.name] = seen[sig]
             issues.append(f"{f.name} has the same text as {seen[sig]}; the duplicate was not used")

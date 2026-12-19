@@ -64,7 +64,8 @@ def test_restated_details_are_not_changes():
     src.amendments.append(("portal.html", [Page("portal.html", 1, portal, portal, "digital", "amendment")]))
     r, v = _run(r, src)
     reasons = sorted(c["drop_reason"] for c in v["dropped_changes"])
-    assert reasons == ["before == after", "notice restates the base RFP"]
+    assert reasons == ["notice without amendment wording: a source of tender details, not an amendment",
+                       "restated: before and after mean the same"]
     # R3: an entry with an empty 'before' is never dropped for that alone; it is flagged instead
     assert any(c["after"] == "71000" for c in r["corrigenda_changes"])
     assert any("'after' value is not in ext-1.txt" in w["message"] for w in v["warnings"])
