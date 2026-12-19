@@ -54,6 +54,10 @@ class Settings:
     rubric_max_tokens: int = 14000
     rubric_retry_max_tokens: int = 12000
     ocr_max_tokens: int = 4096
+    # Bake-off options (defaults = the PR #1 configuration)
+    rubric_first_think: bool = True  # RUBRIC_FIRST_THINK: thinking on the first extraction call
+    rubric_mode: str = "single"  # RUBRIC_MODE: single (one iTES call) | sectioned (details / pq / tq calls)
+    rubric_repair: bool = False  # RUBRIC_REPAIR: one focused follow-up call per section with a source-shown gap
 
     def __post_init__(self) -> None:
         if self.llm_timeout_seconds <= 0 or self.llm_max_wait_seconds <= 0:
@@ -80,6 +84,8 @@ class Settings:
             raise ValueError("Tender page image dimensions must be at least 300 pixels.")
         if not 8192 <= self.rubric_context_tokens <= 1_000_000:
             raise ValueError("TENDER_RUBRIC_CONTEXT_TOKENS must be between 8192 and 1000000.")
+        if self.rubric_mode not in {"single", "sectioned"}:
+            raise ValueError("RUBRIC_MODE must be single or sectioned.")
         if not 1024 <= self.rubric_retry_max_tokens <= self.rubric_max_tokens:
             raise ValueError("Rubric output limits must satisfy 1024 <= retry <= first call.")
 
@@ -151,6 +157,9 @@ class Settings:
             rubric_context_tokens=int(os.environ.get("TENDER_RUBRIC_CONTEXT_TOKENS", "131072")),
             rubric_max_tokens=int(os.environ.get("TENDER_RUBRIC_MAX_TOKENS", "14000")),
             rubric_retry_max_tokens=int(os.environ.get("TENDER_RUBRIC_RETRY_MAX_TOKENS", "12000")),
+            rubric_first_think=_bool_env("RUBRIC_FIRST_THINK", "on"),
+            rubric_mode=os.environ.get("RUBRIC_MODE", "single").strip().lower(),
+            rubric_repair=_bool_env("RUBRIC_REPAIR", "off"),
         )
 
 

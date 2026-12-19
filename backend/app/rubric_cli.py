@@ -15,12 +15,22 @@ The page cache lives in OUT_DIR/page-cache, so a rerun does not repeat image rea
     python -m backend.app.rubric_cli --revalidate OUT_DIR
 re-runs normalisation and validation on OUT_DIR/rubric_raw.json + pages.json with NO LLMThing call, and rewrites
 rubric.json and rubric-report.pdf (useful after a validator change).
+Options (defaults from RUBRIC_FIRST_THINK / RUBRIC_MODE / RUBRIC_REPAIR, else on / single / off):
+  --first-think on|off   thinking on the first extraction call
+  --mode single|sectioned
+                         single: one iTES call (cut-off/loop -> one thinking-off retry; gap -> one targeted retry;
+                         max 3 calls). sectioned: three focused calls on the same input (details + method + amendments
+                         + ambiguities / pq_criteria / tq_criteria), merged, same validation; per section one
+                         thinking-off retry and one targeted retry; max 6 calls.
+  --repair on|off        after validation, one focused call per section whose gap the source shows (missing amendment
+                         date change, CV sub-marks, dropped numbered rows), within the same ceiling
 Exit code: 0 complete, 2 incomplete (completeness failure kept with a warning), 1 failed.
 The LLMThing key comes from LLMTHING_API_KEY or the app key file; it is never printed or written.
 """
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import json
 import sys
 import threading
@@ -45,6 +55,14 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
                     help="unlabelled file, classified with the iTES name / first-page heuristics (repeatable)")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--revalidate", type=Path, metavar="OUT_DIR", help="re-validate an earlier run; no model calls")
+    ap.add_argument("--first-think", choices=["on", "off"],
+                    help="thinking on the first extraction call (default: RUBRIC_FIRST_THINK, else on)")
+    ap.add_argument("--mode", choices=["single", "sectioned"],
+                    help="single = one iTES call (max 3 calls); sectioned = details / pq / tq calls (max 6) "
+                         "(default: RUBRIC_MODE, else single)")
+    ap.add_argument("--repair", choices=["on", "off"],
+                    help="one focused follow-up call per section with a gap the source shows "
+                         "(default: RUBRIC_REPAIR, else off)")
     ap.add_argument("--pages-only", action="store_true",
                     help="only read the pages (OCR where needed): writes pages.json and telemetry.json, no extraction")
     args = ap.parse_args(argv)
@@ -52,6 +70,14 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
         return revalidate(args.revalidate)
     if not args.out:
         ap.error("--out is required")
+    overrides: dict[str, Any] = {}
+    if args.first_think:
+        overrides["rubric_first_think"] = args.first_think == "on"
+    if args.mode:
+        overrides["rubric_mode"] = args.mode
+    if args.repair:
+        overrides["rubric_repair"] = args.repair == "on"
+    cfg = replace(settings, **overrides)
     labelled = [(p, "rfp") for p in args.rfp] + [(p, "amendment") for p in args.amendment] + [(p, "unlabelled") for p in args.file]
     if not labelled:
         ap.error("give at least one --rfp or --file")
@@ -87,7 +113,7 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
 
     def gateway() -> Gateway:
         if "gw" not in holder:
-            holder["gw"] = (gateway_factory or (lambda cb: Gateway(settings, on_call=cb)))(on_call)
+            holder["gw"] = (gateway_factory or (lambda cb: Gateway(cfg, on_call=cb)))(on_call)
         return holder["gw"]
 
     seen_pages: list[dict] = []
@@ -99,7 +125,7 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
             cache = doc_extract.PageCache(out / "page-cache")
             dump = []
             for f in files:
-                for p in doc_extract.read_document(f.path, cache, gateway, max(1, settings.llm_max_concurrent_requests // 2)):
+                for p in doc_extract.read_document(f.path, cache, gateway, max(1, cfg.llm_max_concurrent_requests // 2)):
                     dump.append({k: p.get(k) for k in ("file", "page", "method", "unconfirmed", "clarity", "tesseract_used",
                                                        "notes", "text", "typed")} | {"role": f.label})
             write_json_atomic(out / "pages.json", dump)
@@ -111,7 +137,7 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
                 holder["gw"].close()
             write_telemetry()
     try:
-        result = run_pipeline(files, settings, gateway, out / "page-cache",
+        result = run_pipeline(files, cfg, gateway, out / "page-cache",
                               on_stage=lambda s: print(f"[rubric] {s}", file=sys.stderr, flush=True),
                               on_page=seen_pages.append)
         write_json_atomic(out / "rubric_raw.json", result.raw)
@@ -122,9 +148,11 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
         write_rubric_report(out / "rubric-report.pdf", result.rubric, {}, result.complete)
         v = result.rubric["validation"]
         print(json.dumps({"status": v["status"], "completeness_problem": v["completeness_problem"],
+                          "mode": cfg.rubric_mode, "first_think": cfg.rubric_first_think, "repair": cfg.rubric_repair,
+                          "repairs": result.rubric["extraction"].get("repairs"),
                           "context_mode": result.context.mode, "warnings": v["counts"]["warnings"],
                           "rows": v["counts"], "extraction_calls": [
-                              {k: c.get(k) for k in ("purpose", "think", "finish_reason", "outcome", "usage")}
+                              {k: c.get(k) for k in ("purpose", "section", "think", "finish_reason", "outcome", "usage")}
                               for c in result.calls]}, indent=1))
         status = 0 if result.complete else 2
     except (RubricError, GatewayError) as error:

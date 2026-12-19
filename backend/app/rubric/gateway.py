@@ -143,6 +143,7 @@ class Gateway:
         think: bool = False,
         json_mode: bool = False,
         top_p: float | None = None,
+        section: str | None = None,
     ) -> CallResult:
         payload: dict[str, Any] = {
             "model": model,
@@ -158,6 +159,7 @@ class Gateway:
             payload["response_format"] = {"type": "json_object"}
         entry: dict[str, Any] = {
             "purpose": purpose,
+            "section": section,
             "model": model,
             "think": think,
             "max_tokens": max_tokens,

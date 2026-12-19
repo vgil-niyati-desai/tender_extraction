@@ -1,7 +1,8 @@
 """The rubric pipeline on a set of files, shared by the web job (jobs.py) and the command line (rubric_cli.py).
 
 classify -> read pages (text first; only image pages go to the two OCR readers) -> drop duplicate amendments
-(iTES text hash) -> order amendments -> one rubric extraction (max 3 calls) -> normalise -> validate.
+(iTES text hash) -> order amendments -> rubric extraction (single: max 3 calls; sectioned: max 6) -> normalise ->
+validate -> optional gap repair (within the same ceiling) -> validate again.
 """
 from __future__ import annotations
 
@@ -13,7 +14,9 @@ from typing import Any, Callable
 from ..settings import OCR_CHECK_MODEL, OCR_MAIN_MODEL, RUBRIC_MODEL, Settings
 from . import doc_extract
 from .classify import TenderFile, classify, order_amendments
-from .extract import Context, RubricError, build_context, extract_rubric
+from .extract import Context, RubricError, build_context, build_section_contexts, extract_rubric
+from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
+from .repair import find_gaps, repair
 from .gateway import Gateway
 from .validate import Sources, validate
 
@@ -139,15 +142,39 @@ def run_pipeline(
 
     stage("extracting_rubric")
     ctx = build_context(base_pages, amendments, cfg)
-    ex = extract_rubric(gateway(), ctx, cfg)
+    ctxs = build_section_contexts(base_pages, amendments, cfg) if (cfg.rubric_mode == "sectioned" or cfg.rubric_repair) else {}
+    ex = extract_rubric(gateway(), ctx, cfg, ctxs)
 
     stage("validating")
-    rubric = finalise_rubric(ex.rubric, base_pages, amendments, amendment_order, issues, [f.name for f in base])
+    base_names = [f.name for f in base]
+    raw_used = copy.deepcopy(ex.raw_first or {})
+    rubric = finalise_rubric(ex.rubric, base_pages, amendments, amendment_order, issues, base_names)
+    repairs: list[dict] = []
+    gaps: dict[str, list[str]] = {}
+    if cfg.rubric_repair:
+        gaps = find_gaps(rubric, Sources(base_pages, amendments))
+        if gaps:
+            stage("repairing_gaps")
+            repaired_raw, repairs = repair(ex.session, raw_used, gaps, ctxs)
+            if any(r.get("outcome") == "accepted" for r in repairs):
+                raw_used = repaired_raw
+                repaired = normalise(copy.deepcopy(repaired_raw))
+                problem = rubric_problem(repaired)
+                if not (problem and any(f in problem for f in FATAL_PROBLEMS)):
+                    if problem:
+                        repaired["tender_meta"]["extraction_warning"] = problem
+                    stage("validating")
+                    rubric = finalise_rubric(repaired, base_pages, amendments, amendment_order, issues, base_names)
     rubric["extraction"] = {
         "model": RUBRIC_MODEL, "ocr_models": [OCR_MAIN_MODEL, OCR_CHECK_MODEL],
         "context_mode": ctx.mode, "estimated_input_tokens": ctx.estimated_input_tokens,
         "input_budget_tokens": ctx.budget_tokens, "rfp_pages": ctx.rfp_pages, "rfp_pages_sent": ctx.rfp_pages_sent,
-        "calls": ex.calls,
+        "mode": cfg.rubric_mode, "first_think": cfg.rubric_first_think, "repair": cfg.rubric_repair,
+        "call_ceiling": ex.session.ceiling if ex.session else None,
+        "sections": {s: {"context_mode": c.mode, "estimated_input_tokens": c.estimated_input_tokens,
+                         "rfp_pages_sent": c.rfp_pages_sent} for s, c in ctxs.items()},
+        "calls": ex.session.calls if ex.session else ex.calls,
+        "gaps_found": gaps, "repairs": repairs,
         "files": [{"name": f.name, "role": f.role, "classified_by": f.classified_by} for f in files],
         "duplicates_removed": duplicates,
         "pages_read_from_image": [
@@ -156,5 +183,6 @@ def run_pipeline(
             for p in base_pages + [pg for _, pgs in amendments for pg in pgs] if p.get("method") != "digital"],
     }
     validation = rubric["validation"]
-    return PipelineResult(rubric, copy.deepcopy(ex.raw_first or {}), base, ordered, base_pages, amendments, issues,
-                          duplicates, ctx, validation["status"] == "complete", ex.calls)
+    return PipelineResult(rubric, raw_used, base, ordered, base_pages, amendments, issues,
+                          duplicates, ctx, validation["status"] == "complete",
+                          ex.session.calls if ex.session else ex.calls)

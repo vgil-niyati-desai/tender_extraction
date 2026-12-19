@@ -64,6 +64,17 @@ max_tokens, finish_reason, token usage, seconds) and `rubric-report.pdf`. Exit c
   LLMThing call (after a validator change).
 - `--pages-only` only reads the pages (image reading where needed) and writes `pages.json` + `telemetry.json`.
 
+### Extraction options (for the bake-off; defaults are the configuration described below)
+
+| CLI flag | Setting | Default | What it does |
+| --- | --- | --- | --- |
+| `--first-think on\|off` | `RUBRIC_FIRST_THINK` | `on` | thinking on the first extraction call; the retry policy is unchanged |
+| `--mode single\|sectioned` | `RUBRIC_MODE` | `single` | `single`: one iTES call, max 3 calls. `sectioned`: three focused calls on the same input asking for parts of the same schema with the same rules: (a) tender_meta + evaluation_method + corrigenda_changes + ambiguities (amendments in full, the RFP's dates / fees / selection-method / evaluation pages), (b) pq_criteria (eligibility pages), (c) tq_criteria incl. key-personnel / CV sub-tables (technical-evaluation pages). Pages are chosen with the same key-page scoring (table header + continuation pages); the whole RFP is sent when it fits. The answers are merged and go through the same normalisation and validation. Per section one thinking-off retry (cut off / not JSON) and one targeted retry (completeness gap); max 6 calls |
+| `--repair on\|off` | `RUBRIC_REPAIR` | `off` | after validation, ONE focused follow-up call per section whose gap the source shows (an amendment date change not recorded; a key-personnel table with many marked sub-criteria but none in the rubric; fewer rows than the table numbers), naming the gap; then validation again. Counts within the ceiling; a repaired section is kept only if completeness does not get worse; code never fills values |
+
+Telemetry records each call's `purpose` and `section` (`all`, `details`, `pq`, `tq`); `rubric.json` →
+`extraction` records the mode, the ceiling, each section's context, the gaps found and each repair's outcome.
+
 ## How the pipeline works
 
 1. **Upload.** Base RFP PDFs and amendments (PDF, HTML or TXT) arrive in separate fields; files that arrive

@@ -1,4 +1,9 @@
-"""Rubric extraction on LLMThing gemma-4-26b-a4b, with a hard ceiling of three calls per tender.
+"""Rubric extraction on LLMThing gemma-4-26b-a4b, with a hard ceiling of three calls per tender (single mode).
+
+Options (settings / CLI flags; defaults = the configuration below): RUBRIC_FIRST_THINK on|off for the first call;
+RUBRIC_MODE single|sectioned - sectioned asks for the same iTES schema in three focused calls (details + method +
+amendments + ambiguities / pq_criteria / tq_criteria) on the same input, merges them and then runs the same
+normalisation and validation; per section one thinking-off fallback and one targeted retry, ceiling 6 calls.
 
 Configuration from the bake-off (see README): thinking ON, temperature 0, max_tokens 14000, JSON output.
 1. If that answer is cut off (finish_reason "length"), empty, not parseable, or its reasoning is a repetition
@@ -28,7 +33,8 @@ from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
 from .page_reader import bad_reading
 from .prompt import SYSTEM, build_user, targeted_retry_suffix
 
-MAX_EXTRACTION_CALLS = 3
+MAX_EXTRACTION_CALLS = 3  # single mode
+MAX_SECTIONED_CALLS = 6
 CHARS_PER_TOKEN = 3.0
 
 
@@ -68,22 +74,50 @@ def page_block(p: dict) -> str:
     return f"\n=== [{p['file']} p.{p['page']}] ===\n{p['text']}\n"
 
 
-def select_rfp_key_pages(pages: list[dict], max_chars: int = 58000) -> str:
+ITES_ANCHORS = [
+    ("important details", 12), ("eligibility criteria", 18), ("pre-qualification", 18), ("pre qualification", 18),
+    ("minimum eligibility", 18), ("technical evaluation criteria", 18), ("bid evaluation process", 18),
+    ("qcbs", 12), ("quality cum cost", 12), ("quality and cost", 12), ("normalized technical", 12),
+    ("normalized commercial", 12), ("earnest money", 10), ("marks allotted", 14), ("mandatory criteria", 18),
+    ("evaluation criteria", 16), ("qualification criteria", 18), ("marking scheme", 16),
+    ("minimum technical score", 16), ("technical score", 12), ("key expert", 12), ("points", 4), ("marks", 6),
+]
+# Sectioned mode: the same scoring (a keyword weight >= 14 marks a table header and pulls the next 1-4 pages),
+# with generic keywords for the part of the schema each call asks for.
+SECTION_ANCHORS = {
+    "details": [
+        ("important dates", 18), ("important details", 14), ("key dates", 14), ("schedule of bidding", 14),
+        ("notice inviting", 12), ("last date", 10), ("due date", 8), ("bid submission", 8), ("opening of", 6),
+        ("earnest money", 12), ("bid security", 10), ("tender fee", 10), ("processing fee", 10), ("document fee", 8),
+        ("bid validity", 10), ("method of selection", 16), ("selection method", 16), ("evaluation process", 16),
+        ("evaluation methodology", 16), ("bid evaluation", 14), ("qcbs", 12), ("quality and cost", 12),
+        ("quality cum cost", 12), ("least cost", 12), ("lowest", 6), ("minimum technical score", 14),
+        ("qualifying marks", 10), ("technical score", 8), ("financial score", 8), ("weightage", 8),
+    ],
+    "pq": [
+        ("eligibility criteria", 18), ("pre-qualification", 18), ("pre qualification", 18), ("prequalification", 18),
+        ("minimum eligibility", 18), ("qualification criteria", 18), ("mandatory criteria", 18), ("eligibility", 8),
+        ("documentary evidence", 8), ("supporting document", 6), ("turnover", 6), ("net worth", 6),
+    ],
+    "tq": [
+        ("technical evaluation", 18), ("technical qualification", 18), ("technical criteria", 16),
+        ("evaluation criteria", 14), ("marking scheme", 16), ("marks allotted", 14), ("max marks", 14),
+        ("maximum marks", 14), ("key personnel", 14), ("key expert", 14), ("curriculum vitae", 14),
+        ("technical score", 12), ("presentation", 6), ("marks", 6), ("points", 4),
+    ],
+}
+
+
+def select_rfp_key_pages(pages: list[dict], max_chars: int = 58000, anchors: list[tuple[str, int]] | None = None,
+                         front_bonus: bool = True) -> str:
     """iTES ``_select_rfp_key_pages``: the highest-signal pages AND contiguous table continuation pages."""
-    anchor_keywords = [
-        ("important details", 12), ("eligibility criteria", 18), ("pre-qualification", 18), ("pre qualification", 18),
-        ("minimum eligibility", 18), ("technical evaluation criteria", 18), ("bid evaluation process", 18),
-        ("qcbs", 12), ("quality cum cost", 12), ("quality and cost", 12), ("normalized technical", 12),
-        ("normalized commercial", 12), ("earnest money", 10), ("marks allotted", 14), ("mandatory criteria", 18),
-        ("evaluation criteria", 16), ("qualification criteria", 18), ("marking scheme", 16),
-        ("minimum technical score", 16), ("technical score", 12), ("key expert", 12), ("points", 4), ("marks", 6),
-    ]
+    anchor_keywords = anchors or ITES_ANCHORS
     by_key = {(p.get("file"), p["page"]): p for p in pages}
     scores: dict[tuple, int] = {}
     for p in pages:
         key = (p.get("file"), p["page"])
         pno, low = p["page"], p["text"].lower()
-        sc = 12 if pno <= 5 else 0
+        sc = 12 if (front_bonus and pno <= 5) else 0
         is_table_anchor = False
         for kw, w in anchor_keywords:
             if kw in low:
@@ -147,12 +181,70 @@ def build_context(base_pages: list[dict], amendments: list[tuple[str, list[dict]
                    key.count("\n=== ["))
 
 
+SECTIONS = ("details", "pq", "tq")
+SECTION_KEYS = {
+    "details": ("tender_meta", "evaluation_method", "corrigenda_changes", "ambiguities"),
+    "pq": ("pq_criteria", "ambiguities"),
+    "tq": ("tq_criteria", "ambiguities"),
+}
+SECTION_INSTRUCTIONS = {
+    "details": (
+        "\n\nTHIS CALL COVERS ONLY: tender_meta, evaluation_method, corrigenda_changes and ambiguities. Return a JSON "
+        "object with exactly these four top-level keys. Leave out pq_criteria and tq_criteria: they are extracted in "
+        "separate calls. All rules above still apply."
+    ),
+    "pq": (
+        "\n\nTHIS CALL COVERS ONLY pq_criteria: every numbered row of the eligibility / pre-qualification table, with "
+        "any amendment applied. Return a JSON object with the top-level key pq_criteria (and ambiguities, for "
+        "contradictory or unclear wording in these rows). All rules above still apply."
+    ),
+    "tq": (
+        "\n\nTHIS CALL COVERS ONLY tq_criteria: every row of the technical evaluation table, including key-personnel / "
+        "CV sub-tables with each sub-criterion and its marks, and every separately marked item as its own row as the "
+        "rules above say, with any amendment applied. Return a JSON object with the top-level key tq_criteria (and "
+        "ambiguities, for contradictory or unclear wording in these rows). All rules above still apply."
+    ),
+}
+
+
+def build_section_context(base_pages: list[dict], amendments: list[tuple[str, list[dict]]], cfg: Settings,
+                          section: str) -> Context:
+    """One sectioned call's input: the whole RFP when it fits the budget, else that section's key pages.
+    The details call gets the amendment texts in full (up to two thirds of the budget)."""
+    budget = input_budget_tokens(cfg)
+    budget_chars = int(budget * CHARS_PER_TOKEN)
+    corr_blocks = [amendment_block(n, pgs) for n, pgs in amendments]
+    corr = "\n".join(corr_blocks)
+    corr_cap = max(20_000, budget_chars * 2 // 3 if section == "details" else budget_chars // 3)
+    if len(corr) > corr_cap:
+        per = max(4_000, corr_cap // max(1, len(corr_blocks)))
+        corr = "\n".join(b[:per] for b in corr_blocks)
+    instr = SECTION_INSTRUCTIONS[section]
+    full_rfp = "".join(page_block(p) for p in base_pages)
+    fixed = len(SYSTEM) + len(build_user("", corr)) + len(instr)
+    if fixed + len(full_rfp) <= budget_chars:
+        user = build_user(full_rfp, corr) + instr
+        return Context(user, user, "full_text", estimate_tokens(SYSTEM, user), budget, len(base_pages), len(base_pages))
+    room = max(10_000, budget_chars - fixed)
+    key = select_rfp_key_pages(base_pages, max_chars=room, anchors=SECTION_ANCHORS[section],
+                               front_bonus=section == "details")
+    user = build_user(key, corr) + instr
+    return Context(user, build_user(full_rfp[:room], corr) + instr, "key_pages", estimate_tokens(SYSTEM, user), budget,
+                   len(base_pages), key.count("\n=== ["))
+
+
+def build_section_contexts(base_pages: list[dict], amendments: list[tuple[str, list[dict]]],
+                           cfg: Settings) -> dict[str, Context]:
+    return {s: build_section_context(base_pages, amendments, cfg, s) for s in SECTIONS}
+
+
 @dataclass
 class Extraction:
     rubric: dict
     problem: str
     calls: list[dict[str, Any]] = field(default_factory=list)
     raw_first: dict | None = None  # the answer that was used, exactly as the model gave it (raw-vs-validated scoring)
+    session: "Session | None" = None
 
 
 def _judge(content: str, reasoning: str, finish: str | None) -> tuple[dict | None, str]:
@@ -177,38 +269,137 @@ def _judge(content: str, reasoning: str, finish: str | None) -> tuple[dict | Non
         return None, "reasoning_loop_not_json" if reasoning_loop(reasoning) else "not_json"
 
 
-def extract_rubric(gw: Gateway, ctx: Context, cfg: Settings) -> Extraction:
-    calls: list[dict[str, Any]] = []
+class Session:
+    """The extraction call budget of one tender: 3 calls in single mode, 6 in sectioned mode (gap repairs included).
+    The ceiling is enforced here, whatever the callers do."""
 
-    def call(purpose: str, think: bool, max_tokens: int, user: str) -> dict | None:
-        if len(calls) >= MAX_EXTRACTION_CALLS:  # the ceiling is enforced here, not by the callers' logic alone
+    def __init__(self, gw: Gateway, cfg: Settings, ceiling: int):
+        self.gw, self.cfg, self.ceiling = gw, cfg, ceiling
+        self.calls: list[dict[str, Any]] = []
+
+    @property
+    def remaining(self) -> int:
+        return self.ceiling - len(self.calls)
+
+    def call(self, purpose: str, section: str, think: bool, max_tokens: int, user: str) -> dict | None:
+        if self.remaining <= 0:
             raise RubricError("Extraction call ceiling reached.")
-        res = gw.chat(purpose=purpose, model=RUBRIC_MODEL, max_tokens=max_tokens, temperature=0.0, think=think,
-                      json_mode=True, messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}])
+        res = self.gw.chat(purpose=purpose, section=section, model=RUBRIC_MODEL, max_tokens=max_tokens,
+                           temperature=0.0, think=think, json_mode=True,
+                           messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}])
         parsed, outcome = _judge(res.content, res.reasoning, res.finish_reason)
         res.telemetry["outcome"] = outcome
-        calls.append({k: res.telemetry.get(k) for k in ("purpose", "model", "think", "max_tokens", "finish_reason",
-                                                         "usage", "duration_seconds", "http_attempts", "outcome")})
+        self.calls.append({k: res.telemetry.get(k) for k in ("purpose", "section", "model", "think", "max_tokens",
+                                                              "finish_reason", "usage", "duration_seconds",
+                                                              "http_attempts", "outcome")})
         return parsed
 
-    parsed = call("rubric_extract", True, cfg.rubric_max_tokens, ctx.user)
-    if parsed is None:  # cut off / empty / not JSON / thinking loop: one controlled retry, thinking off
-        parsed = call("rubric_retry_thinking_off", False, cfg.rubric_retry_max_tokens, ctx.user)
-    raw_first = copy.deepcopy(parsed) if parsed is not None else None
-    rubric = normalise(parsed) if parsed is not None else None
-    problem = rubric_problem(rubric) if rubric is not None else "the answer was cut off or not valid JSON"
-    if problem and len(calls) < MAX_EXTRACTION_CALLS:  # one targeted retry naming the gap (iTES)
-        retry_user = (ctx.user if ctx.mode == "full_text" else ctx.full_user) + targeted_retry_suffix(problem)
-        second_raw = call("rubric_targeted_retry", False, cfg.rubric_retry_max_tokens, retry_user)
-        if second_raw is not None:  # iTES keeps the retry's answer, with its own remaining problem if any
-            raw_first = copy.deepcopy(second_raw)
-            rubric = normalise(second_raw)
-            problem = rubric_problem(rubric)
+    def first_with_fallback(self, section: str, user: str) -> dict | None:
+        """The first call (thinking per RUBRIC_FIRST_THINK); if its answer is cut off / empty / not JSON / a
+        thinking loop, one controlled retry with thinking off."""
+        parsed = self.call("rubric_extract", section, self.cfg.rubric_first_think, self.cfg.rubric_max_tokens, user)
+        if parsed is None:
+            parsed = self.call("rubric_retry_thinking_off", section, False, self.cfg.rubric_retry_max_tokens, user)
+        return parsed
+
+
+def merge_sections(parts: dict[str, dict | None]) -> dict:
+    """One rubric from the section answers: each section contributes only its own keys; ambiguities are pooled."""
+    out: dict[str, Any] = {}
+    ambiguities: list = []
+    seen: set[str] = set()
+    for section in SECTIONS:
+        part = parts.get(section)
+        if not isinstance(part, dict):
+            continue
+        for key in SECTION_KEYS[section]:
+            if key == "ambiguities":
+                for a in part.get("ambiguities") or []:
+                    sig = re.sub(r"\s+", " ", str(a.get("quote") if isinstance(a, dict) else a)).strip().lower()
+                    if sig not in seen:
+                        seen.add(sig)
+                        ambiguities.append(a)
+            elif key in part:
+                out[key] = part[key]
+    out["ambiguities"] = ambiguities
+    return out
+
+
+def section_for_problem(problem: str) -> str:
+    if "eligibility" in problem:
+        return "pq"
+    if "technical" in problem:
+        return "tq"
+    return "details"
+
+
+def _finish(rubric: dict | None, problem: str, session: Session) -> None:
     if rubric is None or (problem and any(f in problem for f in FATAL_PROBLEMS)):
         raise RubricError(
-            f"The tender's evaluation tables could not be read ({problem}) after {len(calls)} extraction call(s). "
-            "Check that the full RFP was uploaded."
+            f"The tender's evaluation tables could not be read ({problem}) after {len(session.calls)} extraction "
+            "call(s). Check that the full RFP was uploaded."
         )
     if problem:
         rubric["tender_meta"]["extraction_warning"] = problem
-    return Extraction(rubric, problem, calls, raw_first)
+
+
+def extract_single(session: Session, ctx: Context) -> Extraction:
+    cfg = session.cfg
+    parsed = session.first_with_fallback("all", ctx.user)
+    raw = copy.deepcopy(parsed) if parsed is not None else None
+    rubric = normalise(parsed) if parsed is not None else None
+    problem = rubric_problem(rubric) if rubric is not None else "the answer was cut off or not valid JSON"
+    if problem and session.remaining > 0:  # one targeted retry naming the gap (iTES)
+        retry_user = (ctx.user if ctx.mode == "full_text" else ctx.full_user) + targeted_retry_suffix(problem)
+        second_raw = session.call("rubric_targeted_retry", "all", False, cfg.rubric_retry_max_tokens, retry_user)
+        if second_raw is not None:  # iTES keeps the retry's answer, with its own remaining problem if any
+            raw = copy.deepcopy(second_raw)
+            rubric = normalise(second_raw)
+            problem = rubric_problem(rubric)
+    _finish(rubric, problem, session)
+    return Extraction(rubric, problem, session.calls, raw)
+
+
+def extract_sectioned(session: Session, ctxs: dict[str, Context]) -> Extraction:
+    """Three focused calls (details / pq / tq) on the same input, merged, then one targeted retry per section."""
+    cfg = session.cfg
+    parts: dict[str, dict | None] = {s: session.first_with_fallback(s, ctxs[s].user) for s in SECTIONS}
+    retried: set[str] = set()
+
+    def retry(section: str, problem: str) -> None:
+        ctx = ctxs[section]
+        retry_user = (ctx.user if ctx.mode == "full_text" else ctx.full_user) + targeted_retry_suffix(problem)
+        answer = session.call("rubric_targeted_retry", section, False, cfg.rubric_retry_max_tokens, retry_user)
+        retried.add(section)
+        if answer is not None:
+            parts[section] = answer
+
+    for section in SECTIONS:  # a section with no usable answer after its fallback
+        if parts[section] is None and session.remaining > 0:
+            retry(section, f"the {section} answer was cut off or not valid JSON")
+    while True:
+        merged = merge_sections(parts)
+        rubric = normalise(copy.deepcopy(merged))
+        problem = rubric_problem(rubric)
+        section = section_for_problem(problem) if problem else ""
+        if not problem or section in retried or session.remaining <= 0:
+            break
+        retry(section, problem)
+    missing = [s for s in SECTIONS if parts[s] is None]
+    if missing and not problem:
+        problem = f"no usable answer for section(s) {', '.join(missing)}"
+    _finish(rubric, problem, session)
+    return Extraction(rubric, problem, session.calls, merged)
+
+
+def extract_rubric(gw: Gateway, ctx: Context, cfg: Settings, ctxs: dict[str, Context] | None = None,
+                   session: Session | None = None) -> Extraction:
+    """Single mode (one iTES call) or sectioned mode (``cfg.rubric_mode``)."""
+    if cfg.rubric_mode == "sectioned":
+        session = session or Session(gw, cfg, MAX_SECTIONED_CALLS)
+        ex = extract_sectioned(session, ctxs or {})
+    else:
+        session = session or Session(gw, cfg, MAX_EXTRACTION_CALLS)
+        ex = extract_single(session, ctx)
+    ex.session = session
+    return ex
