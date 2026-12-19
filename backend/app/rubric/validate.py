@@ -760,8 +760,10 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
     corrections["slabs_deduped"] += sum(1 for n in rubric.get("normalisation_notes") or [] if "duplicate slab" in n)
     base_files = {p.file.lower() for p in base}
     amend_names = [n for n, _ in sources.amendments]
-    for fld, entries in (meta.get("field_sources") or {}).items():
-        entries = [e for e in entries or [] if isinstance(e, dict) and e.get("value") not in (None, "")]
+    field_sources = meta.get("field_sources") if isinstance(meta.get("field_sources"), dict) else {}
+    for fld, entries in field_sources.items():
+        entries = [e for e in (entries if isinstance(entries, list) else []) if isinstance(e, dict)
+                   and e.get("value") not in (None, "", [], {})]
         if not entries or fld == "field_sources":
             continue
 
@@ -826,7 +828,7 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
     for fld in ("work_location", "submission_mode", "consortium_jv_allowed", "mse_startup_relaxations"):
         if meta.get(fld) in (None, "", {}, []):
             continue
-        quotes = [e.get("quote") for e in (meta.get("field_sources") or {}).get(fld) or [] if isinstance(e, dict)]
+        quotes = [e.get("quote") for e in field_sources.get(fld) or [] if isinstance(e, dict) and isinstance(e.get("quote"), str)]
         if not any(q and (find_text(q, all_pages, True) or snap_quote(q, all_pages)) for q in quotes):
             nulled[fld] = meta[fld]
             meta[fld] = None

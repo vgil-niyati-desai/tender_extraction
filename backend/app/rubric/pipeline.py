@@ -112,6 +112,7 @@ def run_pipeline(
     on_stage: Callable[[str], None] | None = None,
     on_page: Callable[[dict], None] | None = None,
     metrics: Metrics | None = None,
+    on_raw: Callable[[dict], None] | None = None,
 ) -> PipelineResult:
     stage = on_stage or (lambda _s: None)
     m = metrics or Metrics()
@@ -177,6 +178,8 @@ def run_pipeline(
     stage("validating")
     base_names = [f.name for f in base]
     raw_used = copy.deepcopy(ex.raw_first or {})
+    if on_raw:  # saved before validation, so a later failure never loses the model's answers
+        on_raw(copy.deepcopy(raw_used))
     with m.stage("validation"):
         rubric = finalise_rubric(ex.rubric, base_pages, amendments, amendment_order, issues, base_names, m)
     repairs: list[dict] = []

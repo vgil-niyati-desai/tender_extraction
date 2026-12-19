@@ -93,6 +93,20 @@ def _normalise(r: dict) -> dict:
     r["corrigenda_changes"] = [c for c in r["corrigenda_changes"] if isinstance(c, dict)]
 
     tm_ = r["tender_meta"]
+    fs = tm_.get("field_sources")  # models return {field: [entries]} or [entries with a "field" key]
+    if fs is not None:
+        grouped: dict[str, list] = {}
+        if isinstance(fs, dict):
+            for k, v in fs.items():
+                items = v if isinstance(v, list) else [v]
+                grouped[str(k)] = [e for e in items if isinstance(e, dict)]
+        elif isinstance(fs, list):
+            for e in fs:
+                if isinstance(e, dict) and (e.get("field") or e.get("name")):
+                    grouped.setdefault(str(e.get("field") or e.get("name")), []).append(e)
+        if not isinstance(fs, dict):
+            notes.append("tender_meta.field_sources given as a list; grouped by field")
+        tm_["field_sources"] = grouped
     for a, b in (("processing_fee", "tender_processing_fee"), ("tender_processing_fee", "processing_fee")):
         if tm_.get(a) in (None, "") and tm_.get(b) not in (None, ""):
             tm_[a] = tm_[b]  # one defined field, kept under both names

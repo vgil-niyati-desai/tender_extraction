@@ -216,3 +216,16 @@ def test_cli_writes_metrics_with_stages_calls_validation_steps_and_corrections(t
     assert {"main_reader_seconds", "check_reader_seconds"} <= set(m["ocr_pages"][0])
     assert "clauses_expanded" in m["counts"]["corrections"] and "retries_fired" in m["counts"]["corrections"]
     assert m["normalise_seconds"] is not None and m["counts"]["ocr_calls"] >= 2
+
+
+def test_field_sources_as_a_list_or_garbage_never_breaks_validation():
+    r = _rubric()
+    r["tender_meta"].update(bid_validity_days=180, field_sources=[
+        {"field": "bid_validity_days", "file": "rfp.pdf", "value": 120, "quote": "x"}, "junk", {"no": "field"}])
+    r, v = _run(r)
+    assert r["tender_meta"]["field_sources"] == {"bid_validity_days": [
+        {"field": "bid_validity_days", "file": "rfp.pdf", "value": 120, "quote": "x"}]}
+    for junk in ("text", 5, {"bid_validity_days": "not a list"}, {"submission_mode": [{"quote": 7, "value": "online"}]}):
+        r = _rubric()
+        r["tender_meta"].update(field_sources=junk, submission_mode="online")
+        _run(r)  # no exception

@@ -140,6 +140,7 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
             write_telemetry()
     try:
         result = run_pipeline(files, cfg, gateway, out / "page-cache",
+                              on_raw=lambda raw: write_json_atomic(out / "rubric_raw.json", raw),
                               on_stage=lambda s: print(f"[rubric] {s}", file=sys.stderr, flush=True),
                               on_page=seen_pages.append)
         write_json_atomic(out / "rubric_raw.json", result.raw)
