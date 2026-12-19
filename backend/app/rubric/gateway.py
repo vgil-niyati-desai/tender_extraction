@@ -12,6 +12,8 @@ token usage). Prompts, page images, responses and the credential are never recor
 from __future__ import annotations
 
 import json
+import random
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -24,6 +26,24 @@ from ..credentials import CredentialError, resolve_llmthing_auth
 from ..settings import USER_AGENT, Settings, settings
 
 RETRYABLE = {429, 502, 503, 504}
+# The gateway refusing a request because the app is at its concurrency limit, whatever the status code. Nothing ran:
+# it is waited out (with jitter, honouring Retry-After) within the total wait window, outside the retry count.
+_CONCURRENCY = re.compile(r"concurren|limited to \d+ (?:concurrent|simultaneous|parallel)", re.I)
+_INFLIGHT: dict[int, threading.BoundedSemaphore] = {}
+_INFLIGHT_LOCK = threading.Lock()
+
+
+def inflight_limit(limit: int) -> threading.BoundedSemaphore:
+    """One semaphore per process (shared by every Gateway): caps this process's in-flight LLMThing requests."""
+    with _INFLIGHT_LOCK:
+        return _INFLIGHT.setdefault(limit, threading.BoundedSemaphore(limit))
+
+
+def _concurrency_refusal(response: httpx.Response) -> bool:
+    if response.status_code < 400:
+        return False
+    text = response.text[:2000]
+    return bool(_CONCURRENCY.search(text))
 
 
 class GatewayError(RuntimeError):
@@ -72,6 +92,7 @@ class Gateway:
         transport: httpx.BaseTransport | None = None,
         on_call: Callable[[dict[str, Any]], None] | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ):
         self.config = config
         try:
@@ -86,7 +107,8 @@ class Gateway:
             timeout=httpx.Timeout(config.llm_timeout_seconds, connect=15.0),
             transport=transport,
         )
-        self._limit = threading.BoundedSemaphore(config.llm_max_concurrent_requests)
+        self._limit = inflight_limit(config.rubric_max_inflight)
+        self._clock = clock
         self._lock = threading.Lock()
         self._on_call = on_call
         self._sleep = sleep
@@ -171,9 +193,10 @@ class Gateway:
             "usage": {},
             "error_code": None,
         }
-        started = time.monotonic()
+        started = self._clock()
         deadline = started + self.config.llm_max_wait_seconds
         retries = 0
+        waits, waited = 0, 0.0
         try:
             while True:
                 entry["http_attempts"] += 1
@@ -181,7 +204,7 @@ class Gateway:
                     with self._limit:
                         response = self._http.post("/chat/completions", json=payload)
                 except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as error:
-                    if retries >= self.config.llm_max_retries or time.monotonic() >= deadline:
+                    if retries >= self.config.llm_max_retries or self._clock() >= deadline:
                         raise GatewayError(
                             "LLMTHING_TRANSPORT_ERROR", "The LLMThing request failed (network or timeout)."
                         ) from error
@@ -189,13 +212,28 @@ class Gateway:
                     self._sleep(min(2.0 ** retries, 30.0))
                     continue
                 entry["http_status"] = response.status_code
+                if _concurrency_refusal(response):  # refused before running: wait, never a retry or a call
+                    retry_after = response.headers.get("retry-after")
+                    delay = self._retry_after(response, waits) if retry_after else \
+                        min(2.0 ** waits, 30.0) * random.uniform(0.5, 1.5)
+                    if self._clock() + delay >= deadline:
+                        raise GatewayError("LLMTHING_CONCURRENCY_WAIT_EXCEEDED",
+                                           "LLMThing stayed at the app's concurrency limit for the whole wait window.",
+                                           response.status_code)
+                    waits += 1
+                    entry["concurrency_waits"] = waits
+                    waited += delay
+                    entry["concurrency_wait_seconds"] = round(waited, 3)
+                    entry["http_attempts"] -= 1  # a refused request is not an attempt
+                    self._sleep(delay)
+                    continue
                 if response.status_code == 400 and "response_format" in payload and "response_format" in response.text:
                     payload.pop("response_format")  # iTES quirk: some models reject it before running
                     entry["response_format_dropped"] = True
                     continue
                 if response.status_code in RETRYABLE:
                     delay = self._retry_after(response, retries)
-                    if retries < self.config.llm_max_retries and time.monotonic() + delay < deadline:
+                    if retries < self.config.llm_max_retries and self._clock() + delay < deadline:
                         retries += 1
                         self._sleep(delay)
                         continue
@@ -211,7 +249,7 @@ class Gateway:
                     # _call retries this; so does the gateway, within the same retry and time budget as a 503.
                     detail = _invalid_detail(response)
                     entry.setdefault("invalid_responses", []).append(detail)
-                    if retries < self.config.llm_max_retries and time.monotonic() < deadline:
+                    if retries < self.config.llm_max_retries and self._clock() < deadline:
                         retries += 1
                         self._sleep(min(2.0 ** retries, 30.0))
                         continue
@@ -230,7 +268,7 @@ class Gateway:
             entry["error_code"] = error.code
             raise
         finally:
-            entry["duration_seconds"] = round(time.monotonic() - started, 3)
+            entry["duration_seconds"] = round(self._clock() - started, 3)
             self._record(entry)
 
 

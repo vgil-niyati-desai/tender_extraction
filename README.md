@@ -195,7 +195,8 @@ the errors seen. webworld-8b is not used anywhere.
 | `TENDER_RUBRIC_CONTEXT_TOKENS` | `131072` | gemma context used for the input budget |
 | `TENDER_RUBRIC_MAX_TOKENS` / `TENDER_RUBRIC_RETRY_MAX_TOKENS` | `14000` / `12000` | output limits of call 1 / retries |
 | `LLMTHING_ANALYSIS_INPUT_FRACTION` | `0.55` | share of the context the input may use |
-| `LLMTHING_MAX_CONCURRENT_REQUESTS` | `2` | concurrent LLMThing requests (OCR pages read in parallel) |
+| `LLMTHING_MAX_CONCURRENT_REQUESTS` | `2` | OCR page workers (two readers per page) |
+| `RUBRIC_MAX_INFLIGHT` | `3` | cap on this process's in-flight LLMThing requests (all gateways share it). A refusal because the app is at its LLMThing concurrency limit is waited out with jitter (Retry-After honoured) within `LLMTHING_MAX_WAIT_SECONDS`; it never counts as an attempt or toward the call ceiling, and telemetry records `concurrency_waits` / `concurrency_wait_seconds` |
 | `LLMTHING_TIMEOUT_SECONDS` / `LLMTHING_MAX_WAIT_SECONDS` / `LLMTHING_MAX_RETRIES` | `600` / `900` / `3` | per request; 429/502/503/504 honour Retry-After |
 | `TENDER_LEGACY_REPORTS` | `false` | enable the previous requirements/qualification flow |
 | `TENDER_JOB_ROOT`, `TENDER_MAX_UPLOAD_BYTES`, `TENDER_MAX_PAGES`, `TENDER_JOB_TTL_HOURS` | temp dir, 50 MiB, 300, 24 | jobs |

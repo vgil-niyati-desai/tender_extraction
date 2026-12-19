@@ -57,6 +57,7 @@ class Settings:
     # Bake-off options (defaults = the PR #1 configuration)
     rubric_first_think: bool = True  # RUBRIC_FIRST_THINK: thinking on the first extraction call
     rubric_mode: str = "single"  # RUBRIC_MODE: single (one iTES call) | sectioned (details / pq / tq calls)
+    rubric_max_inflight: int = 3  # RUBRIC_MAX_INFLIGHT: this process's in-flight LLMThing requests (rubric pipeline)
     rubric_repair: bool = False  # RUBRIC_REPAIR: one focused follow-up call per section with a source-shown gap
 
     def __post_init__(self) -> None:
@@ -84,6 +85,8 @@ class Settings:
             raise ValueError("Tender page image dimensions must be at least 300 pixels.")
         if not 8192 <= self.rubric_context_tokens <= 1_000_000:
             raise ValueError("TENDER_RUBRIC_CONTEXT_TOKENS must be between 8192 and 1000000.")
+        if not 1 <= self.rubric_max_inflight <= 16:
+            raise ValueError("RUBRIC_MAX_INFLIGHT must be between 1 and 16.")
         if self.rubric_mode not in {"single", "sectioned"}:
             raise ValueError("RUBRIC_MODE must be single or sectioned.")
         if not 1024 <= self.rubric_retry_max_tokens <= self.rubric_max_tokens:
@@ -160,6 +163,7 @@ class Settings:
             rubric_first_think=_bool_env("RUBRIC_FIRST_THINK", "on"),
             rubric_mode=os.environ.get("RUBRIC_MODE", "single").strip().lower(),
             rubric_repair=_bool_env("RUBRIC_REPAIR", "off"),
+            rubric_max_inflight=int(os.environ.get("RUBRIC_MAX_INFLIGHT", "3")),
         )
 
 
