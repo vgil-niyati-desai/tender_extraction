@@ -136,8 +136,17 @@ AMENDMENT_WORDING = re.compile(r"(?i)corrigend|addend|amendment|\bamended\b|exte
                                r"\bmodified\b|modification|pre-?\s?bid|clarification|replies|minutes\s+of|errata")
 
 
+def _heading_area(text: str) -> str:
+    """C6: where a document says what it is - its first ~400 characters and its CAPITALISED heading lines near the top
+    (portal pages carry 'Corrigendum' in menus and lists further down)."""
+    t = text or ""
+    caps = [ln.strip() for ln in t.splitlines()[:40]
+            if 5 <= len(ln.strip()) <= 120 and sum(ch.isupper() for ch in ln) >= 0.7 * max(1, sum(ch.isalpha() for ch in ln))]
+    return t[:400] + "\n" + "\n".join(caps)
+
+
 def is_notice(name: str, text: str) -> bool:
-    return not (AMENDMENT_WORDING.search(name or "") or AMENDMENT_WORDING.search(text or ""))
+    return not (AMENDMENT_WORDING.search(name or "") or AMENDMENT_WORDING.search(_heading_area(text)))
 
 
 def _shingles(text: str, k: int = 5) -> set[tuple[str, ...]]:

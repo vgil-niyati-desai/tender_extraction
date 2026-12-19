@@ -149,14 +149,17 @@ def test_unconfirmed_ocr_values_and_total_mismatch_go_to_review():
     r = _rubric()
     r["evaluation_method"]["total_technical_marks"] = 20
     r, v = _run(r)
-    assert "total_mismatch" in r["tq_criteria"][0]["confidence"]["reasons"]
+    # C2: the section total is its own review item; rows whose own marks are printed are not all flagged
+    assert "total_mismatch" not in r["tq_criteria"][0]["confidence"]["reasons"]
+    assert any(i["item"] == "section total" and i["reasons"] == ["total_mismatch"]
+               for i in r["confidence_summary"]["review_items"])
     assert "total_mismatch" in r["field_confidence"]["total_technical_marks"]["reasons"]
 
 
 def test_changes_meta_and_method_confidence():
     r = _rubric()
-    r["corrigenda_changes"].append({"source_file": "ext-2.txt", "before": "INR 20 Crore", "after": "INR 12 Crore",
-                                    "impact": "eligibility"})
+    r["corrigenda_changes"].append({"source_file": "ext-2.txt", "clause_ref": "Eligibility clause 1",
+                                    "before": "INR 20 Crore", "after": "INR 12 Crore", "impact": "eligibility"})
     r, v = _run(r)
     conf = [c["confidence"] for c in r["corrigenda_changes"]]
     assert [c["status"] for c in conf[:4]] == ["verified"] * 4

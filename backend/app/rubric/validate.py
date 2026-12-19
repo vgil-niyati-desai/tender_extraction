@@ -32,8 +32,16 @@ from .page_reader import UNCONF
 # ---------------------------------------------------------------- text normalisation (score.py ``norm``)
 
 
+_TAG = re.compile(r"<[^>]{1,40}>")
+
+
 def norm(s: Any) -> str:
-    s = str(s or "").replace(UNCONF, "").lower()
+    s = str(s or "").replace(UNCONF, "")
+    if "<" in s or "&" in s:  # OCR readers write tables as HTML: <td>...</td>, &gt;
+        import html as _html
+
+        s = _html.unescape(_TAG.sub(" ", s))
+    s = s.lower()
     s = (s.replace("–", "-").replace("—", "-").replace("’", "'").replace("‘", "'")
          .replace("“", '"').replace("”", '"').replace(" ", " "))
     s = re.sub("[●•▪■‣⁃-]", " ", s)  # bullets, incl. private-use glyphs
@@ -278,7 +286,9 @@ def _year_in(y: str, ctx: str) -> bool:
     if not m:
         return norm(y) in ctx
     a, b = m.group(1), m.group(2)
-    return any(v in ctx for v in (f"{a}-{b[-2:]}", f"{a}-{a[:2]}{b[-2:]}", f"{a}/{b[-2:]}", f"{a}-{b}"))
+    if any(v in ctx for v in (f"{a}-{b[-2:]}", f"{a}-{a[:2]}{b[-2:]}", f"{a}/{b[-2:]}", f"{a}-{b}")):
+        return True
+    return bool(re.search(rf"(?<![\d.]){a[2:]}\s*[-/]\s*{b[-2:]}(?!\d)", ctx))  # FY 22-23
 
 
 # ---------------------------------------------------------------- dates
@@ -341,24 +351,39 @@ def find_dates(text: str) -> list[tuple[date, int, int]]:
 
 def date_kind(text: str, start: int, prev_end: int) -> str:
     """What a date in a schedule is, from the label just before it (cut at the previous date)."""
-    w = text[max(prev_end, start - 90):start].lower()
-    if re.search(r"pre-?\s?bid|quer|clarification", w):
+    w = text[max(prev_end, start - 160):start].lower()
+    near = w[-90:]
+    if re.search(r"pre-?\s?bid|quer|clarification", near):
         return "prebid"
-    if "start" in w:
+    if "start" in near:
         return "start"
-    if re.search(r"\bopen", w):
-        return "financial_opening" if "financ" in w else "opening"
-    if re.search(r"last date|deadline|due date|closing date|end date", w):
+    # the label nearest the date wins: an opening label may sit up to 160 chars before it ("will be opened ... at the
+    # date and time indicated below. Date: ..."), a submission label within 90 ("no later than: Date: ...")
+    opens = [m.end() for m in re.finditer(r"\bopen", w)]
+    subs = [m.end() + len(w) - len(near) for m in re.finditer(
+        r"last date|deadline|due date|closing date|end date|no later than|not later than|on or before|"
+        r"(?:submitted|uploaded|received)\b[^.]{0,60}(?:by|before|than)", near)]
+    if not opens and not subs:
+        return ""
+    if subs and (not opens or subs[-1] > opens[-1]):
         return "submission"
-    return ""
+    around = w[max(0, opens[-1] - 40):]
+    return "financial_opening" if re.search(r"financ\w*\s+(?:bid|proposal|offer|envelope|cover)|price\s+bid|"
+                                            r"commercial\s+(?:bid|proposal)", around) else "opening"
+
+
+_CARRY = re.compile(r"(?i)(?:extended|revised|postponed|shifted|changed|rescheduled|from)?[^.\n]{0,40}?\b(?:to|till|"
+                    r"upto|up\s+to|until)\s*[:\-]?\s*$")
 
 
 def schedule(text: str) -> dict[str, list[date]]:
     out: dict[str, list[date]] = {}
-    prev = 0
+    prev, prev_kind = 0, ""
     for d, s, e in find_dates(text):
         k = date_kind(text, s, prev)
-        prev = e
+        if not k and prev_kind and _CARRY.search(text[prev:s]):  # "extended from <date> to <date>": same kind
+            k = prev_kind
+        prev, prev_kind = e, k
         if k:
             out.setdefault(k, [])
             if d not in out[k]:
@@ -441,6 +466,36 @@ def _strings(value: Any, path: str = "") -> Iterable[tuple[str, str]]:
     elif isinstance(value, list):
         for i, v in enumerate(value):
             yield from _strings(v, f"{path}[{i}]")
+
+
+def same_value(a: Any, b: Any) -> bool:
+    """Two statements of one value: same dates; same amount (incl. 'Rs. 1000 + 18% GST' = 'Rs. 1180'); same
+    duration ('6 months' = '180 days'); or the same normalised words."""
+    if _value_key(a) == _value_key(b):
+        return True
+    sa, sb = str(a or ""), str(b or "")
+    da, db = set(dates_in(sa)), set(dates_in(sb))
+    if da or db:
+        return da == db
+
+    def amounts(x: str) -> set[float]:
+        vals = {v for v in amounts_in(x) if v >= 1}
+        m = re.search(r"(\d[\d,]*(?:\.\d+)?)\D{0,15}\+\s*(\d{1,2}(?:\.\d+)?)\s*%\s*(?:gst|tax)", x, re.I)
+        if m:
+            vals.add(round(float(m.group(1).replace(",", "")) * (1 + float(m.group(2)) / 100), 2))
+        return vals
+
+    def days(x: str) -> set[float]:
+        out = set()
+        for n_, unit in re.findall(r"(\d+(?:\.\d+)?)\s*(day|month|year)", x.lower()):
+            out.add(round(float(n_) * {"day": 1, "month": 30, "year": 365}[unit]))
+        return out
+
+    if days(sa) and days(sb):
+        return bool(days(sa) & days(sb)) or any(abs(x - y) <= 5 for x in days(sa) for y in days(sb))
+    aa, ab = amounts(sa), amounts(sb)
+    # a fee and the same fee with 18% GST (Rs. 1,000 vs Rs. 1,180) state one value
+    return bool(aa & ab) or any(abs(round(x * 1.18) - y) < 1 or abs(round(y * 1.18) - x) < 1 for x in aa for y in ab)
 
 
 def _value_key(v: Any) -> str:
@@ -580,6 +635,10 @@ def _marks_structure(row: dict, rubric: dict, rep: "Report", corrections: Counte
     sl = str(row.get("rfp_sl_no") or "").strip()
     group = [r for r in rubric.get("tq_criteria") or [] if str(r.get("rfp_sl_no") or "").strip() == sl] if sl else [row]
     printed = {float(v) for v in _MAX_MARKS.findall(text)}
+    if row.get("is_group"):  # S3 header: its printed maximum is the group's, carried by its sub-rows
+        if len(printed) == 1 and abs(printed.pop() - (num(row.get("group_max")) or 0)) > 0.01:
+            rep.add("max_marks", f"{rid}: group header's printed maximum differs from its sub-rows' total", rid)
+        return
     if len(printed) == 1 and len(group) == 1:
         v = printed.pop()
         old = num(row.get("max_marks"))
@@ -630,6 +689,20 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         timings[name] = round(timings.get(name, 0.0) + time.perf_counter() - started, 4)
 
     t_rows = time.perf_counter()
+    # C1: sub-rows of a group header keep a sub-number (6.1) only when the tender prints it as a clause label;
+    # otherwise they carry the criterion's own number (6), with the model's label kept as sub_no
+    from .evidence import _label_re  # noqa: PLC0415
+    from .normalise import _is_child  # noqa: PLC0415
+
+    base_text_all = sources.base_text()
+    tq_rows = rubric.get("tq_criteria") or []
+    for parent in [r for r in tq_rows if r.get("is_group")]:
+        psl = str(parent.get("rfp_sl_no") or "").strip()
+        for child in tq_rows:
+            csl = str(child.get("rfp_sl_no") or "").strip()
+            if child is not parent and _is_child(psl, csl) and not _label_re(csl).search(base_text_all):
+                child["sub_no"], child["rfp_sl_no"] = csl, psl
+                corrections["sub_rows_renumbered"] += 1
 
     # (a) + (b) rows
     for kind, key in (("pq", "pq_criteria"), ("tq", "tq_criteria")):
@@ -659,11 +732,11 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                         if row.get(fld):
                             al = find_text(row[fld], named_pages, relaxed)
                             if al:
-                                hit = (fld, al[0])
-                                match_kind = "words_ignoring_punctuation" if relaxed else "exact"
+                                hit = (fld, al[0], "words_ignoring_punctuation" if relaxed else "exact")
                                 break
                     if hit:
-                        amend_hit, locs = hit, []
+                        if not locs:  # C7: text also in the RFP = existing clause reprinted; the RFP stays the citation
+                            amend_hit, match_kind = hit[:2], hit[2]
                         break
             if not locs and not amend_hit:  # an amended row may be printed only in the amendment
                 amend_pages = [p for _, pgs in sources.amendments for p in pgs]
@@ -913,9 +986,11 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             return 0
 
         chosen = max(entries, key=rank)
-        values = {_value_key(e["value"]): e for e in entries}
-        if len(values) > 1:
-            others = [e for k, e in values.items() if k != _value_key(chosen["value"])]
+        others = []
+        for e in entries:  # documents that state a different value BY MEANING (format differences are not conflicts)
+            if not same_value(e["value"], chosen["value"]) and not any(same_value(e["value"], o["value"]) for o in others):
+                others.append(e)
+        if others:
             rubric.setdefault("ambiguities", []).append({
                 "page": f"{chosen.get('file')} {chosen.get('page') or ''}".strip(),
                 "quote": str(chosen.get("quote") or chosen["value"]),
@@ -925,10 +1000,10 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             corrections["source_conflicts"] += 1
             rep.add("source_conflict", f"{fld}: documents disagree; the value from {chosen.get('file')} is used")
         current = meta.get(fld)
-        lower = {_value_key(e["value"]) for e in entries if rank(e) < rank(chosen)}
+        lower = [e["value"] for e in entries if rank(e) < rank(chosen)]
         # switch only on an explicit conflict: a scalar value that is a lower-ranked document's value
-        if (not isinstance(current, (dict, list)) and _value_key(current) != _value_key(chosen["value"])
-                and _value_key(current) in lower):
+        if (not isinstance(current, (dict, list)) and not same_value(current, chosen["value"])
+                and any(same_value(current, v) for v in lower)):
             meta[f"{fld}_by_model"] = current
             meta[fld] = chosen["value"]
             corrections["source_preference_applied"] += 1
@@ -1009,6 +1084,11 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             reason = "reply without new text (as per RFP / no change / refer corrigendum)"
         elif kind_ == "notice":
             reason = "notice without amendment wording: a source of tender details, not an amendment"
+        elif (not str(before or "").strip() or _NOT_STATED.match(str(before or ""))) and after and any(
+                same_meaning(after, v) for v in meta.values() if isinstance(v, (str, int, float)) and not isinstance(v, bool)
+                and str(v).strip()) and (_value_found(after, base_all) or any(
+                _value_found(after, sources.amendment_text(n)) for n in amend_names if file_kind(n, sources) == "notice")):
+            reason = "fill: equals the tender detail already taken from the RFP / a notice"
         elif _NOT_STATED.match(str(before or "")) and after and (
                 _value_found(after, base_all) or any(_value_found(after, sources.amendment_text(n))
                                                      for n in amend_names if file_kind(n, sources) == "notice")):

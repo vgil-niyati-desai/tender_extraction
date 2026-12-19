@@ -4,7 +4,7 @@ date parser, digits without separators, lakh / crore and number words are used e
 review for a cosmetic difference.
 
 Reason codes: no_exact_span, unconfirmed_ocr, no_clause_number, clause_not_located, number_not_in_clause,
-printed_max_mismatch, total_mismatch, group_mismatch, flagged_by_validation, amendment_file_unknown,
+printed_max_mismatch, total_mismatch, slab_mark_not_by_label, group_mismatch, flagged_by_validation, amendment_file_unknown,
 amendment_text_not_found, change_not_applied, conflict, inferred_no_evidence, method_not_in_text, schedule_mismatch.
 """
 from __future__ import annotations
@@ -15,8 +15,10 @@ from typing import Any
 
 from .page_reader import UNCONF
 from .validate import (_AMOUNT, amounts_in, _MAX_MARKS, _NUMWORD, _UNIT, Sources, _match_amendment, _value_found, _value_key, dates_in,
-                       find_text, norm, num, number_in, relax, schedule, words_to_number)
+                       find_dates, find_text, norm, num, number_in, same_value, schedule, words_to_number, _year_in)
 
+_STOPWORDS = {"shall", "should", "must", "with", "from", "that", "this", "which", "have", "been", "will", "bidder",
+              "bidders", "read", "replaced", "amended", "revised", "clause", "following", "existing", "modified"}
 ROW_FLAGS = {"value_not_in_source": "number_not_in_clause", "evidence_missing": "no_exact_span",
              "unconfirmed_value": "unconfirmed_ocr", "amendment_row": "amendment_text_not_found",
              "max_marks": "printed_max_mismatch"}
@@ -49,14 +51,29 @@ def number_ok(token: str, text: str, digits: str, values: set[float]) -> bool:
     return bool(re.search(rf"(?<![\d.]){re.escape(t)}(?![\d])", digits))  # e.g. '2022-23', '1956/2013' 
 
 
+_FY = re.compile(r"(?<!\d)(\d{4})\s*-\s*(\d{2,4})(?!\d)")
+
+
 def _numbers_ok(source: str, *texts: Any) -> bool:
+    """Every number of the texts is stated by the source - dates by meaning (31.03.2026 = 31st March 2026), financial
+    years in any form (2022-23 = 2022-2023 = FY 22-23), amounts with lakh / crore, number words."""
     digits, values = _digits(source), _values(source)
+    src_dates = set(dates_in(source))
     for t in texts:
         if isinstance(t, (int, float)) and not isinstance(t, bool):
             if t == 0:
                 continue  # 0 encodes "positive" / "nil", not a printed number
             t = str(int(t)) if float(t).is_integer() else f"{t:g}"
-        for tok in _NUM_TOKEN.findall(str(t or "")):
+        t = norm(str(t or ""))  # en dashes etc. -> '-'
+        for d, a, b in reversed(find_dates(t)):  # dates by meaning, then out of the way
+            if d not in src_dates:
+                return False
+            t = t[:a] + " " + t[b:]
+        for m in reversed(list(_FY.finditer(t))):
+            if not _year_in(m.group(0), digits):
+                return False
+            t = t[:m.start()] + " " + t[m.end():]
+        for tok in _NUM_TOKEN.findall(t):
             if not number_ok(tok, source, digits, values):
                 return False
     return True
@@ -83,6 +100,27 @@ def _text_found(value: str, pages: list) -> bool:
     words = set(re.findall(r"[a-z0-9]+", norm(value)))
     need = len(words) if len(words) < 4 else 0.8 * len(words)
     return bool(words) and any(len(words & set(re.findall(r"[a-z0-9]+", p.n))) >= need for p in pages)
+
+
+_CONTENT = re.compile(r"[a-z]{4,}")
+
+
+def _slab_marks_by_labels(row: dict) -> bool:
+    """Each slab whose label is printed in the clause has its marks printed right after that label (same line or
+    the next one). A slab whose label cannot be found is not judged here."""
+    ct = norm(row.get("clause_text"))
+    for sl in row.get("slabs") or []:
+        label, marks = norm(sl.get("label")), sl.get("marks")
+        if len(label) < 6 or marks is None:
+            continue
+        i = ct.find(label)
+        if i < 0:
+            continue
+        window = ct[i + len(label): i + len(label) + 80]
+        mk = str(int(marks)) if float(marks).is_integer() else f"{marks:g}"
+        if not number_in(float(mk), window):
+            return False
+    return True
 
 
 def _status(reasons: list[str]) -> dict[str, Any]:
@@ -119,6 +157,19 @@ def assess(rubric: dict, sources: Sources, rows_info: list[dict], warnings: list
                 texts.append(nxt.text if nxt else "")
         return "\n".join(texts)
 
+    def table_text(row: dict) -> str:
+        """The span pages, the page after them and, for an amended row, its amendment (C3: the surrounding table)."""
+        texts = []
+        for sp in row.get("source_spans") or []:
+            for pg in (sp["page"], sp["page"] + 1):
+                p = by_key.get((sp["file"], pg))
+                if p:
+                    texts.append(p.text)
+        ai = _match_amendment(row.get("amended_by"), sources) if row.get("amended_by") else None
+        if ai is not None:
+            texts.append(sources.amendment_text(sources.amendments[ai][0]))
+        return "\n".join(texts)
+
     def common(row: dict, reasons: list[str]) -> str:
         spans = row.get("source_spans") or []
         if not spans:
@@ -140,37 +191,58 @@ def assess(rubric: dict, sources: Sources, rows_info: list[dict], warnings: list
         amended = info.get(row.get("id"), {}).get("evidence_status") == "found_in_amendment"
         if not str(row.get("rfp_sl_no") or "").strip():
             reasons.append("no_clause_number")
-        elif not row.get("clause_text") and not amended:
-            reasons.append("clause_not_located")
+        elif not row.get("clause_text") and not amended and not row.get("source_spans"):
+            reasons.append("clause_not_located")  # C3: exact spans + numbers in the table are enough
         nr = row.get("numeric_rule") if isinstance(row.get("numeric_rule"), dict) else {}
-        if text and not _numbers_ok(text, row.get("requirement"), nr.get("min_value"), nr.get("max_value"),
-                                    " ".join(map(str, nr.get("years") or []))):
+        text = text + "\n" + table_text(row)
+        if text.strip() and not _numbers_ok(text, row.get("requirement"), nr.get("min_value"), nr.get("max_value"),
+                                            " ".join(map(str, nr.get("years") or []))):
             reasons.append("number_not_in_clause")
         row["confidence"] = _status(reasons)
         record("eligibility", row.get("id"), row["confidence"], row.get("rfp_page"))
 
     for row in tq:
         reasons = []
-        text = common(row, reasons)
-        if not total_ok:
-            reasons.append("total_mismatch")
-        if row.get("group_mismatch"):
+        text = common(row, reasons) + "\n" + table_text(row)
+        if row.get("group_mismatch"):  # C2: a total mismatch flags only the rows involved (and the section total)
             reasons.append("group_mismatch")
         printed = {float(v) for v in _MAX_MARKS.findall(row.get("clause_text") or "")}
         same = [c for c in tq if str(c.get("rfp_sl_no") or "") == str(row.get("rfp_sl_no") or "")]
-        if len(printed) == 1 and len(same) == 1 and not row.get("is_group") \
-                and abs((num(row.get("max_marks")) or 0) - printed.pop()) > 0.01:
+        expected = num(row.get("group_max")) if row.get("is_group") else num(row.get("max_marks"))
+        if len(printed) == 1 and (len(same) == 1 or row.get("is_group")) and abs((expected or 0) - printed.pop()) > 0.01:
             reasons.append("printed_max_mismatch")
+        if row.get("clause_text") and not _slab_marks_by_labels(row):
+            reasons.append("slab_mark_not_by_label")
         marks = [s.get("marks") for s in row.get("slabs") or []] + [row.get("marks_per_unit"), row.get("cap")]
         if not row.get("is_group"):
             marks.append(row.get("max_marks"))
-        if text and not _numbers_ok(text, *[m for m in marks if m is not None]):
+        if text.strip() and not _numbers_ok(text, *[m for m in marks if m is not None]):
             reasons.append("number_not_in_clause")
         row["confidence"] = _status(reasons)
         record("technical", row.get("id"), row["confidence"], row.get("rfp_page"))
+    if not total_ok:
+        record("technical", "section total", _status(["total_mismatch"]))
 
-    row_texts = [relax(" ".join(str(r.get(k) or "") for k in ("requirement", "description", "source_quote", "clause_text")))
-                 for r in (rubric.get("pq_criteria") or []) + tq]
+    all_rows = (rubric.get("pq_criteria") or []) + tq
+
+    def change_targets(c: dict) -> list[dict]:
+        """The existing PQ/TQ rows a criteria change names by clause number; [] = exempt (dates, fees, meta, forms /
+        formats / annexures, or clauses that are not rows)."""
+        if str(c.get("impact") or "").lower() in ("date", "fee", "fees", "meta", "tender details", "boq", "scope"):
+            return []
+        ref = f"{c.get('clause_ref') or ''}"
+        if re.search(r"(?i)\b(form|format|annex|annexure|appendix|schedule|proforma|template|specification|boq|bill\s+of|"
+                     r"item|scope)\b", f"{ref} {c.get('after')}"):
+            return []  # forms / formats / annexures, goods specifications, BOQ items and scope are not criteria rows
+        labels = set(re.findall(r"\d{1,2}(?:\.\d{1,2}){0,2}(?:\s*\(\w{1,3}\))?", ref))
+        if not re.search(r"(?i)clause|criteri|eligib|qualif|\bpq\b|\btq\b|technical\s+evaluation|marks?", ref):
+            labels = {x for x in labels if "." in x or "(" in x}  # a bare number names a row only next to such words
+        impact = str(c.get("impact") or "").lower()
+        pool = (rubric.get("pq_criteria") or []) if impact in ("eligibility", "pq") else tq if impact in (
+            "technical", "tq") else all_rows
+        return [r for r in pool if str(r.get("rfp_sl_no") or "").strip() and
+                re.sub(r"\s+", "", str(r.get("rfp_sl_no")).strip(".")) in {re.sub(r"\s+", "", x) for x in labels}]
+
     for i, c in enumerate(rubric.get("corrigenda_changes") or []):
         reasons = []
         ai = _match_amendment(c.get("source_file"), sources)
@@ -178,12 +250,21 @@ def assess(rubric: dict, sources: Sources, rows_info: list[dict], warnings: list
             reasons.append("amendment_file_unknown")
         elif not _value_found(c.get("after"), sources.amendment_text(sources.amendments[ai][0])):
             reasons.append("amendment_text_not_found")
-        if str(c.get("impact") or "").lower() in ("eligibility", "technical", "pq", "tq", "criteria") and c.get("after"):
+        targets = change_targets(c)
+        if targets and c.get("after"):  # C4: only a change to an existing row's value must show in that row
             after = str(c["after"])
-            toks = _NUM_TOKEN.findall(after)
-            applied = any(all(number_ok(t, rt, _digits(rt), _values(rt)) for t in toks) for rt in row_texts) if toks \
-                else any(relax(after)[:60] in rt for rt in row_texts)
-            if not applied:
+            named = set(re.findall(r"\d{1,2}(?:\.\d{1,2}){0,2}", str(c.get("clause_ref") or "")))
+            toks = [t for t in _NUM_TOKEN.findall(after) if t not in named]  # the clause's own number is not a value
+            words = {w for w in re.findall(r"[a-z]{4,}", norm(after))} - _STOPWORDS
+            def shows(row: dict) -> bool:
+                rt = " ".join(str(row.get(k) or "") for k in ("requirement", "description", "source_quote", "clause_text",
+                                                               "title"))
+                if toks:
+                    return all(number_ok(t, rt, _digits(rt), _values(rt)) for t in toks) or \
+                        bool(dates_in(after)) and set(dates_in(after)) <= set(dates_in(rt))
+                rw = set(re.findall(r"[a-z]{4,}", norm(rt)))
+                return not words or len(words & rw) >= 0.6 * len(words)
+            if not any(shows(r) for r in targets):
                 reasons.append("change_not_applied")
         c["confidence"] = _status(reasons)
         record("amendments", f"{c.get('source_file')}: {str(c.get('clause_ref') or c.get('after'))[:50]}", c["confidence"])
@@ -191,9 +272,6 @@ def assess(rubric: dict, sources: Sources, rows_info: list[dict], warnings: list
     field_conf: dict[str, dict] = {}
     meta = rubric.get("tender_meta") or {}
     sources_by_field = meta.get("field_sources") if isinstance(meta.get("field_sources"), dict) else {}
-    amb_text = " ".join(str(a.get("issue") or "") for a in rubric.get("ambiguities") or [] if a.get("origin") == "validation")
-    sub = [d for d in key_dates.get("submission") or []]
-    opn = [d for d in key_dates.get("opening") or []]
     labels = {
         "original_submission_date": (r"last\s+date|due\s+date|deadline|closing|submission", "date"),
         "final_submission_date": (r"last\s+date|due\s+date|deadline|closing|submission", "date"),
@@ -209,37 +287,63 @@ def assess(rubric: dict, sources: Sources, rows_info: list[dict], warnings: list
         "pre_bid_meeting": (r"pre-?\s?bid", "date"),
     }
     for fld, value in meta.items():
+        if isinstance(value, dict) and all(v in (None, "", [], {}) for v in value.values()):
+            continue  # an all-empty structure means 'not stated'
         if value is None or value == "" or value == [] or value == {} or fld in ("field_sources", "brief", "executive_brief", "scope_summary",
                                                   "domain_keywords", "base_rfp_files", "corrigendum_files",
                                                   "extraction_warning", "other_fees") or fld.endswith("_by_model"):
             continue
         reasons = []
         entries = [e for e in sources_by_field.get(fld) or [] if isinstance(e, dict) and e.get("value") not in (None, "")]
-        if len({_value_key(e["value"]) for e in entries}) > 1 or re.search(rf"\b{re.escape(fld)}\b", amb_text):
+        def as_stated(v: Any) -> Any:  # a bare number in a *_days field is a number of days
+            return f"{v} days" if fld.endswith("_days") and re.fullmatch(r"\s*\d+\s*", str(v)) else v
+
+        distinct: list = []
+        for e in entries:
+            if not any(same_value(as_stated(e["value"]), as_stated(d)) for d in distinct):
+                distinct.append(e["value"])
+        if len(distinct) > 1:
             reasons.append("conflict")
-        quoted = any(isinstance(e.get("quote"), str) and find_text(e["quote"], all_pages, True) for e in entries)
-        found = quoted
-        if not found and fld in labels:
+        # C5: code finds the evidence itself; a model quote counts only when it is on a page AND states the value
+        quoted = any(isinstance(e.get("quote"), str) and find_text(e["quote"], all_pages, True)
+                     and (_value_key(e.get("value")) == _value_key(value) or norm(str(value)) in norm(e["quote"])
+                          or bool(set(dates_in(value)) & set(dates_in(e["quote"])))
+                          or bool({x for x in amounts_in(str(value)) if x > 0} & amounts_in(e["quote"])))
+                     for e in entries)
+        is_schedule_date = fld in labels and labels[fld][1] == "date" and fld != "pre_bid_meeting"
+        found = False
+        if fld in labels:
             kw, kind = labels[fld]
             if kind == "date":
                 target = dates_in(value)
-                chain = {"final_submission_date": sub[-1:], "original_submission_date": sub[:1],
-                         "final_bid_open_date": opn[-1:], "original_bid_open_date": opn[:1]}.get(fld)
                 want_kind = "submission" if "submission" in fld else "opening" if "open" in fld else None
-                if chain and target:
-                    if chain[0]["date"] == target[0].strftime("%d.%m.%Y"):
+                if target and want_kind:
+                    # C8: the date must sit next to its own label. An original date: in the base RFP's schedule (any
+                    # document's when the RFP prints none). A final date: the latest date of that kind any document
+                    # labels (extensions only move dates later).
+                    base_sched = schedule(sources.base_text()).get(want_kind, [])
+                    all_sched = sorted({d for p in all_pages for d in schedule(p.text).get(want_kind, [])})
+                    if fld.startswith("original"):
+                        gov = base_sched or all_sched
+                        ok = target[0] in gov
+                    else:
+                        gov = all_sched
+                        ok = bool(gov) and target[0] == gov[-1]
+                    if ok:
+                        found = True
+                    elif gov and (fld.startswith("original") or target[0] in gov or target[0] < gov[-1]):
+                        reasons.append("schedule_mismatch")
                         found = True
                     else:
-                        reasons.append("schedule_mismatch")  # the schedule printed in the documents says otherwise
-                        found = True  # evidence exists; the mismatch is the reason
-                elif target and want_kind:
-                    found = any(target[0] in schedule(p.text).get(want_kind, []) for p in all_pages)
+                        found = target[0] in all_sched
                 elif target:
                     found = _near(all_pages, kw, lambda w: target[0] in dates_in(w))
             else:
                 vals = {v for v in amounts_in(str(value)) if v > 0}
                 found = bool(vals) and _near(all_pages, kw, lambda w: bool(vals & amounts_in(w)))
-        if not found and isinstance(value, str) and len(norm(value)) >= 3:
+        if not found and not is_schedule_date:  # C8: a schedule date is decided by its labelled schedule alone
+            found = quoted
+        if not found and isinstance(value, str) and len(norm(value)) >= 3 and not is_schedule_date:
             found = _text_found(value, all_pages)
         if not found and isinstance(value, dict):  # structured: every text part must be on some page
             leaves = [str(v) for v in value.values() if isinstance(v, (str, int, float)) and not isinstance(v, bool)
@@ -258,7 +362,9 @@ def assess(rubric: dict, sources: Sources, rows_info: list[dict], warnings: list
 
     base_text = sources.base_text()
     if em.get("type"):
-        ok = {"L1": r"\bl1\b|least\s+cost|lowest", "QCBS": r"qcbs|quality\s+(?:and|cum|&)\s+cost",
+        ok = {"L1": r"\bl1\b|least\s+cost|lowest", "QCBS": r"q\.?\s?c\.?\s?b\.?\s?s|quality[\s-]+(?:and|cum|&|-)[\s-]*cost|"
+                                                         r"techno[\s-]*(?:commercial|financial)\s+(?:score|evaluation)|"
+                                                         r"weightage|\d{2}\s*:\s*\d{2}",
               "EMPANELMENT": r"empanel|rate\s+contract|rfq"}.get(em["type"])
         field_conf["type"] = _status([] if ok and re.search(ok, base_text, re.I) else ["method_not_in_text"])
     if em.get("min_technical_score") is not None:

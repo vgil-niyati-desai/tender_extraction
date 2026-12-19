@@ -39,8 +39,18 @@ class _Tok:
     end: int
 
 
+_HTML = re.compile(r"<[^>]{1,40}>|&(?:gt|lt|amp|nbsp|quot|#\d+);")
+_ENT = {"&gt;": ">", "&lt;": "<", "&amp;": "&", "&nbsp;": " ", "&quot;": '"'}
+
+
+def _mask_html(text: str) -> str:
+    """Tags -> spaces and entities -> their character padded to the same length, so offsets stay on the page text."""
+    return _HTML.sub(lambda m: (_ENT.get(m.group(), " ") if m.group().startswith("&") else " ").ljust(len(m.group())), text)
+
+
 def _page_tokens(p: Page, text: str) -> list[_Tok]:
     out = []
+    text = _mask_html(text) if ("<" in text or "&" in text) else text
     for m in _TOK.finditer(text):
         n = _ntok(m.group())
         if n:
