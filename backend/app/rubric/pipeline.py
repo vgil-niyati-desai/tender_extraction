@@ -171,7 +171,8 @@ def run_pipeline(
         amend_ctxs = amendment_contexts(amendments, cfg) if cfg.rubric_mode == "sectioned" else []
     m.sections = {s: {"seconds": c.build_seconds, "context_mode": c.mode, "rfp_pages_sent": c.rfp_pages_sent,
                       "images": len(c.images)} for s, c in ctxs.items()}
-    m.sections.update({f"amendments:{n}": {"seconds": 0.0, "context_mode": "file_text"} for n, _ in amend_ctxs})
+    m.sections.update({f"amendments:{c.mode}": {"seconds": 0.0, "context_mode": "file_text", "pages": c.rfp_pages_sent}
+                       for _, c in amend_ctxs})
     with m.stage("model_extraction"):
         ex = extract_rubric(gateway(), ctx, cfg, ctxs, amend_ctxs=amend_ctxs)
 

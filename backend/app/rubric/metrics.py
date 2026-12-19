@@ -11,6 +11,14 @@ from typing import Any, Iterator
 NORMALISE_SECONDS: ContextVar[list[float] | None] = ContextVar("normalise_seconds", default=None)
 
 
+def _by_section(calls: list[dict]) -> dict[str, float]:
+    """Model seconds per section (calls run one after another, so this is the section's wall time)."""
+    out: dict[str, float] = {}
+    for c in calls:
+        out[c["section"] or "all"] = round(out.get(c["section"] or "all", 0.0) + (c["seconds"] or 0), 3)
+    return out
+
+
 class Metrics:
     def __init__(self) -> None:
         self.started = time.time()
@@ -41,6 +49,7 @@ class Metrics:
             "tokens_in": (c.get("usage") or {}).get("prompt_tokens"), "tokens_out": (c.get("usage") or {}).get("completion_tokens"),
             "reasoning_tokens": (c.get("usage") or {}).get("reasoning_tokens"),
             "seconds": c.get("duration_seconds"), "finish_reason": c.get("finish_reason"), "outcome": c.get("outcome"),
+            "detail": c.get("detail"),
             "concurrency_wait_seconds": c.get("concurrency_wait_seconds", 0.0),
         } for i, c in enumerate(c for c in calls if str(c.get("purpose", "")).startswith("rubric_"))]
         ocr_calls = [c for c in calls if str(c.get("purpose", "")).startswith("ocr_")]
@@ -61,6 +70,10 @@ class Metrics:
             "key_page_selection": self.sections,
             "model_calls": model_calls,
             "model_seconds": round(sum(c["seconds"] or 0 for c in model_calls), 3),
+            "section_wall_seconds": _by_section(model_calls),
+            "dropped_changes": [{"file": c.get("source_file"), "after": str(c.get("after"))[:80], "reason": c.get("drop_reason")}
+                                for c in validation.get("dropped_changes") or []],
+            "dropped_rows": validation.get("dropped_rows") or [],
             "validation_steps": val_steps,
             "validation_passes": len(self.validation_passes),
             "normalise_seconds": round(sum(norm_seconds), 4) if norm_seconds is not None else None,

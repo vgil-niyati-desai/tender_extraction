@@ -56,14 +56,18 @@ def test_restated_details_are_not_changes():
     r["corrigenda_changes"] += [
         {"source_file": "ext-1.txt", "before": "", "after": "71000", "impact": "boq"},
         {"source_file": "ext-1.txt", "before": "28.10.2026", "after": "28.10.2026", "impact": "date"},
-        {"source_file": "ext-2.txt", "before": "Tender fee 1,180", "after": "INR 10,000/- (Rupees Ten Thousand only)",
+        {"source_file": "portal.html", "before": "Tender fee 1,180", "after": "INR 10,000/- (Rupees Ten Thousand only)",
          "impact": "eligibility"},
     ]
-    r, v = _run(r)
-    assert len(r["corrigenda_changes"]) == 4  # the four real date changes stay
-    assert len(v["dropped_changes"]) == 3
-    assert sum(1 for w in v["warnings"] if w["check"] == "restated_not_change") == 3
-    assert all("restated, not a change" in w["message"] for w in v["warnings"] if w["check"] == "restated_not_change")
+    src = _sources()
+    portal = "Tender portal page. Tender fee INR 10,000/-."
+    src.amendments.append(("portal.html", [Page("portal.html", 1, portal, portal, "digital", "amendment")]))
+    r, v = _run(r, src)
+    reasons = sorted(c["drop_reason"] for c in v["dropped_changes"])
+    assert reasons == ["before == after", "notice restates the base RFP"]
+    # R3: an entry with an empty 'before' is never dropped for that alone; it is flagged instead
+    assert any(c["after"] == "71000" for c in r["corrigenda_changes"])
+    assert any("'after' value is not in ext-1.txt" in w["message"] for w in v["warnings"])
 
 
 # F3 ---------------------------------------------------------------------------------------------------------------

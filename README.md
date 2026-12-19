@@ -108,6 +108,14 @@ Round 3 additions (deterministic unless stated):
   on some page; text fields need their evidence quote on some page; otherwise null. Pages about EMD / fees / validity
   are always in the details call. With no extension in any amendment or change, the original deadline is the final
   one; an opening date before the submission deadline is nulled.
+- **Round 4 policy**: validation corrects with exact source evidence, flags, or nulls only an invented date or money
+  amount (no form of it - any date format incl. two-digit years, digits without separators, lakh / crore - on any
+  uploaded page). Text and structured fields are never nulled: they keep an evidence status in
+  `validation.meta_evidence`. A corrigendum / pre-bid reply entry is never dropped for an empty or unfound 'before';
+  only before == after, replies without new text ("as per RFP", "no change", "refer Corrigendum-N" ...) and notice
+  entries that restate the RFP are dropped, each with its reason. Unnumbered rows whose text is in no document are
+  dropped and logged. Amended rows cite "<amendment file> p.N". Every long or table-like amendment file is read by the
+  amendments section, in 15-page chunks, up to 6 calls (sectioned ceiling 12).
 - **metrics.json** (CLI out dir and job dir): seconds per stage, per file, per OCR page (each reader, Tesseract,
   pictures), per model call (section, purpose, tokens in/out, images, outcome), per validation step, normalise and
   report build; counts of pages, OCR pages, rows and every correction by type, plus retries fired.

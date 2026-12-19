@@ -145,7 +145,9 @@ def test_source_conflicts_resolved_in_code_and_new_fields_validated():
     assert tm["bid_validity_days"] == 120 and tm["bid_validity_days_by_model"] == 180
     assert any("bid_validity_days" in a["issue"] and "rfp.pdf is used" in a["issue"] for a in r["ambiguities"])
     assert tm["submission_mode"] == "online"  # its quote is on p.2
-    assert tm["estimated_value"] is None and tm["consortium_jv_allowed"] is None  # nothing on any page
+    assert tm["estimated_value"] is None  # an amount on no page is nulled
+    assert tm["consortium_jv_allowed"] == {"allowed": True, "conditions": "up to 3 members"}  # R2: kept, flagged
+    assert v["meta_evidence"]["consortium_jv_allowed"] == "quote_not_found"
     assert v["corrections"]["source_conflicts"] == 1
 
 
@@ -186,7 +188,7 @@ def test_amendment_files_get_their_own_call_first_and_feed_the_sections():
     afters = [c["after"] for c in ex.rubric["corrigenda_changes"]]
     assert "revised text 3" in afters and "invented by details" not in afters  # covered file: details keeps dates only
     assert sum(1 for c in ex.rubric["corrigenda_changes"] if c.get("impact") == "date") == 2
-    assert ex.session.ceiling == MAX_SECTIONED_CALLS == 8
+    assert ex.session.ceiling == MAX_SECTIONED_CALLS == 12
 
 
 # metrics ----------------------------------------------------------------------------------------------------------

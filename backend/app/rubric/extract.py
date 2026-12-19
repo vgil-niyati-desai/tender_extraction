@@ -35,8 +35,9 @@ from .page_reader import bad_reading
 from .prompt import SCHEMA_HINT, SYSTEM, build_user, targeted_retry_suffix
 
 MAX_EXTRACTION_CALLS = 3  # single mode
-MAX_SECTIONED_CALLS = 8  # 3 sections + up to 2 amendment-file calls + retries
-MAX_AMENDMENT_CALLS = 2
+MAX_SECTIONED_CALLS = 12  # 3 sections + up to 6 amendment calls (files / chunks) + retries
+MAX_AMENDMENT_CALLS = 6
+AMENDMENT_CHUNK_PAGES = 15
 CHARS_PER_TOKEN = 3.0
 
 
@@ -310,28 +311,35 @@ AMENDMENT_INSTRUCTION = (
     "\n\nTHIS CALL COVERS ONLY the changes made by the ONE amendment file above (a corrigendum, addendum or pre-bid "
     "reply table). List in corrigenda_changes every row, clause, form, format or annexure that it amends, replaces, "
     "adds or deletes, each with source_file, clause_ref, before (the old text or value as the file states it), after "
-    "(the new text or value) and impact. A query answered 'no change', 'not accepted', 'as per RFP' or similar without "
-    "amended text is not a change. Return a JSON object with the single top-level key corrigenda_changes."
+    "(the new text or value) and impact. A query answered 'as per RFP', 'as per RFP / Corrigendum-N', 'no change', "
+    "'remains same', 'not accepted', 'clarified' / 'clarification only' or 'refer Corrigendum-N' without new text is "
+    "NOT a change (a reply that refers to a corrigendum points to that corrigendum's own change: do not repeat it). "
+    "Return a JSON object with the single top-level key corrigenda_changes."
 )
 _TABLE_LIKE = re.compile(r"(?i)\b(quer(?:y|ies)|clarifications?|repl(?:y|ies)|responses?|amended|modified|revised|"
                          r"replaced|substituted|read\s+as)\b")
 
 
 def amendment_contexts(amendments: list[tuple[str, list[dict]]], cfg: Settings) -> list[tuple[str, Context]]:
-    """B: the amendment files that get their own call - over 2 pages or table-like (query / reply / amended clause),
-    largest first, at most MAX_AMENDMENT_CALLS - each with that file's text alone."""
+    """B / R7: every amendment file that is over 2 pages or table-like (query / reply / amended clause) gets the
+    amendments call on its own text; a file over AMENDMENT_CHUNK_PAGES pages is read in page chunks. Largest files
+    first, at most MAX_AMENDMENT_CALLS contexts. Each context's ``mode`` holds its label (file and pages)."""
     budget = input_budget_tokens(cfg)
     room = int(budget * CHARS_PER_TOKEN) - len(SYSTEM) - len(SCHEMA_HINT) - len(AMENDMENT_INSTRUCTION) - 1000
     picked = [(n, pgs) for n, pgs in amendments
               if len(pgs) > 2 or len(_TABLE_LIKE.findall("\n".join(p.get("text") or "" for p in pgs))) >= 3]
     picked.sort(key=lambda x: -sum(len(p.get("text") or "") for p in x[1]))
     out = []
-    for name, pgs in picked[:MAX_AMENDMENT_CALLS]:
-        block = amendment_block(name, pgs)[: max(10_000, room)]
-        user = (f"Extract the changes made by this amendment file.\n\n{SCHEMA_HINT}\n\n"
-                f"================ AMENDMENT FILE ================\n{block}" + AMENDMENT_INSTRUCTION)
-        out.append((name, Context(user, user, "full_text", estimate_tokens(SYSTEM, user), budget, 0, 0)))
-    return out
+    for name, pgs in picked:
+        for i in range(0, len(pgs), AMENDMENT_CHUNK_PAGES):
+            chunk = pgs[i:i + AMENDMENT_CHUNK_PAGES]
+            label = name if len(pgs) <= AMENDMENT_CHUNK_PAGES else f"{name} p.{chunk[0]['page']}-{chunk[-1]['page']}"
+            block = amendment_block(name, chunk)[: max(10_000, room)]
+            user = (f"Extract the changes made by this amendment file"
+                    f"{' (pages ' + str(chunk[0]['page']) + '-' + str(chunk[-1]['page']) + ' of ' + str(len(pgs)) + ')' if label != name else ''}"
+                    f".\n\n{SCHEMA_HINT}\n\n================ AMENDMENT FILE ================\n{block}" + AMENDMENT_INSTRUCTION)
+            out.append((name, Context(user, user, label, estimate_tokens(SYSTEM, user), budget, 0, len(chunk))))
+    return out[:MAX_AMENDMENT_CALLS]
 
 
 def build_section_contexts(base_pages: list[dict], amendments: list[tuple[str, list[dict]]],
@@ -394,7 +402,7 @@ class Session:
         return self.ceiling - len(self.calls)
 
     def call(self, purpose: str, section: str, think: bool, max_tokens: int, user: str,
-             images: list[tuple[str, str]] | None = None) -> dict | None:
+             images: list[tuple[str, str]] | None = None, detail: str | None = None) -> dict | None:
         if self.remaining <= 0:
             raise RubricError("Extraction call ceiling reached.")
         content: Any = user
@@ -408,9 +416,11 @@ class Session:
         parsed, outcome = _judge(res.content, res.reasoning, res.finish_reason)
         res.telemetry["outcome"] = outcome
         res.telemetry["images"] = len(images or [])
+        if detail:
+            res.telemetry["detail"] = detail
         self.calls.append({k: res.telemetry.get(k) for k in ("purpose", "section", "model", "think", "max_tokens",
                                                               "finish_reason", "usage", "duration_seconds",
-                                                              "http_attempts", "outcome", "images")})
+                                                              "http_attempts", "outcome", "images", "detail")})
         return parsed
 
     def first_with_fallback(self, section: str, user: str, images: list | None = None) -> dict | None:
@@ -491,10 +501,18 @@ def run_amendment_section(session: Session, amend_ctxs: list[tuple[str, Context]
     details / pq / tq calls (and their retries) to apply."""
     changes: list[dict] = []
     covered: set[str] = set()
+    used = 0
     for name, ctx in amend_ctxs:
-        if session.remaining <= len(SECTIONS):  # the three sections always keep their calls
+        # the three sections always keep their first calls; amendment calls (fallbacks included) stay <= 6
+        if session.remaining <= len(SECTIONS) or used >= MAX_AMENDMENT_CALLS:
             break
-        answer = session.first_with_fallback("amendments", ctx.user)
+        answer = session.call("rubric_extract", "amendments", session.cfg.rubric_first_think,
+                              session.cfg.rubric_max_tokens, ctx.user, detail=ctx.mode)
+        used += 1
+        if answer is None and used < MAX_AMENDMENT_CALLS and session.remaining > len(SECTIONS):
+            answer = session.call("rubric_retry_thinking_off", "amendments", False, session.cfg.rubric_retry_max_tokens,
+                                  ctx.user, detail=ctx.mode)
+            used += 1
         if not answer:
             continue
         covered.add(name)
@@ -525,8 +543,10 @@ def merge_changes(details_changes: list, amend_changes: list[dict], covered: set
         if not isinstance(c, dict):
             continue
         name = str(c.get("source_file") or "")
+        from .validate import dates_in  # noqa: PLC0415 - the one shared date parser
+
         meta_change = str(c.get("impact") or "").lower() in ("date", "fee", "fees", "meta", "tender details") or \
-            bool(re.search(r"\d{1,2}[./-]\d{1,2}[./-]\d{4}", str(c.get("after") or "")))
+            bool(dates_in(c.get("after")))
         if (name not in covered or meta_change) and _change_key(c) not in seen:
             seen.add(_change_key(c))
             out.append(c)

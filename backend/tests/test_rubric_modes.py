@@ -121,10 +121,23 @@ def test_sectioned_targeted_retry_names_the_gap_once_per_section():
     assert ex.rubric["tender_meta"]["extraction_warning"] == "technical rows add up to 45 but the tender's total is 100"
 
 
-def test_sectioned_hard_ceiling_of_eight_calls():
+def test_sectioned_hard_ceiling_of_twelve_calls():
+    # no amendment files: the per-section bounds (first + fallback + targeted retry) stop at 9 calls
     rec, ex, err = _sectioned(lambda body, i: completion("", "", "length"))
-    assert MAX_SECTIONED_CALLS == 8
-    assert len(rec.requests) == 8 and isinstance(err, RubricError) and "after 8 extraction call(s)" in str(err)
+    assert MAX_SECTIONED_CALLS == 12
+    assert len(rec.requests) == 9 and isinstance(err, RubricError) and "after 9 extraction call(s)" in str(err)
+    # the session itself refuses call 13 whatever the caller does
+    from backend.app.rubric.extract import Session
+
+    cfg = make_settings(rubric_mode="sectioned")
+    rec2 = Recorder(lambda body, i: completion("{}"))
+    with rec2.gateway(cfg) as gw:
+        session = Session(gw, cfg, MAX_SECTIONED_CALLS)
+        for _ in range(12):
+            session.call("rubric_extract", "details", False, 100, "x")
+        with pytest.raises(RubricError, match="ceiling"):
+            session.call("rubric_extract", "details", False, 100, "x")
+    assert len(rec2.requests) == 12
 
 
 def test_section_contexts_use_full_text_when_it_fits_else_section_key_pages():
@@ -261,6 +274,6 @@ def test_cli_flags_select_the_mode(tmp_path, monkeypatch):
     assert code == 0 and len(rec.requests) == 4 and all(r["think"] is False for r in rec.requests)
     r = json.loads((out / "rubric.json").read_text())
     assert r["extraction"]["mode"] == "sectioned" and r["extraction"]["first_think"] is False
-    assert r["extraction"]["call_ceiling"] == 8 and set(r["extraction"]["sections"]) == {"details", "pq", "tq"}
+    assert r["extraction"]["call_ceiling"] == 12 and set(r["extraction"]["sections"]) == {"details", "pq", "tq"}
     assert replace(make_settings(), rubric_mode="single").rubric_mode == "single"
     assert pipeline.run_pipeline  # the web job and the CLI share the pipeline
