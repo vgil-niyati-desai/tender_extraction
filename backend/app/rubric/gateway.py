@@ -42,6 +42,19 @@ class CallResult:
     telemetry: dict[str, Any] = field(default_factory=dict)
 
 
+def _invalid_detail(response: httpx.Response) -> str:
+    """A short, secret-free description of a 200 response that carries no completion (kept in telemetry)."""
+    try:
+        body = response.json()
+    except ValueError:
+        return f"non-JSON body, {len(response.content)} bytes, content-type {response.headers.get('content-type', '?')}"
+    if isinstance(body, dict) and isinstance(body.get("error"), dict):
+        err = body["error"]
+        return f"error {str(err.get('code') or err.get('type') or '?')[:60]}: {str(err.get('message') or '')[:160]}"
+    keys = sorted(body)[:8] if isinstance(body, dict) else type(body).__name__
+    return f"JSON without choices (keys: {keys})"
+
+
 def _usage(data: dict[str, Any]) -> dict[str, int]:
     usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
     out = {k: usage[k] for k in ("prompt_tokens", "completion_tokens", "total_tokens") if isinstance(usage.get(k), int)}
@@ -192,7 +205,16 @@ class Gateway:
                     choice = data["choices"][0]
                     message = choice.get("message") or {}
                 except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
-                    raise GatewayError("LLMTHING_INVALID_RESPONSE", "LLMThing returned an unexpected response.") from error
+                    # A 200 without a completion (an error object, or a body cut off by a timeout upstream). iTES's
+                    # _call retries this; so does the gateway, within the same retry and time budget as a 503.
+                    detail = _invalid_detail(response)
+                    entry.setdefault("invalid_responses", []).append(detail)
+                    if retries < self.config.llm_max_retries and time.monotonic() < deadline:
+                        retries += 1
+                        self._sleep(min(2.0 ** retries, 30.0))
+                        continue
+                    raise GatewayError("LLMTHING_INVALID_RESPONSE",
+                                       f"LLMThing returned no completion ({detail}).") from error
                 content = message.get("content") or ""
                 reasoning = message.get("reasoning_content") or message.get("reasoning") or ""
                 entry["finish_reason"] = choice.get("finish_reason")

@@ -132,3 +132,20 @@ def test_context_uses_full_text_when_it_fits_else_key_pages():
     assert ctx.mode == "key_pages" and ctx.rfp_pages == 205 and ctx.rfp_pages_sent < 205
     assert "[big.pdf p.40]" in ctx.user and "[big.pdf p.41]" in ctx.user  # anchor page + continuation
     assert ctx.estimated_input_tokens <= input_budget_tokens(cfg)
+
+
+def test_200_without_a_completion_is_retried_and_described_in_telemetry():
+    bad = httpx.Response(200, json={"error": {"code": "upstream_timeout", "message": "model load timed out"}})
+    rec, ex, err = _run([bad, completion(json.dumps(GOOD))])
+    assert err is None and len(ex.calls) == 1 and ex.calls[0]["http_attempts"] == 2
+    rec = Recorder([bad, bad, httpx.Response(200, content=b"<html>gateway</html>", headers={"content-type": "text/html"})])
+    cfg = make_settings()
+    with rec.gateway(cfg) as gw:
+        try:
+            gw.chat(purpose="ocr_main", model="lightonocr-3-4b", messages=[{"role": "user", "content": "x"}], max_tokens=10)
+        except Exception as error:  # noqa: BLE001
+            message = str(error)
+        entry = gw.calls[0]
+    assert entry["error_code"] == "LLMTHING_INVALID_RESPONSE" and entry["http_attempts"] == 2  # llm_max_retries=1
+    assert entry["invalid_responses"][0] == "error upstream_timeout: model load timed out"
+    assert "upstream_timeout" in message
