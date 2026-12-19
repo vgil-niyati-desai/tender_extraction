@@ -1,0 +1,214 @@
+"""Text-first document reading, page-numbered and cached per job.
+
+Ported from Bihar iTES ``ites-cli/lib/doc_extract.py``: every PDF page's typed text is taken with PyMuPDF; only a
+page whose typed text is thin, or whose embedded image carries content the typed text does not
+(``_needs_image_read``), goes to the two image readers (``page_reader.read_page``). Typed and image text are merged
+(``_merge``). The page cache never stores a failed page, so a failed page is read again on the next run.
+
+HTML amendments become text by stripping tags; TXT files are read as is (form feeds split pages).
+"""
+from __future__ import annotations
+
+import concurrent.futures as cf
+import hashlib
+import html as html_lib
+import json
+import os
+import re
+import uuid
+from pathlib import Path
+from typing import Any, Callable
+
+import pymupdf as fitz
+
+from . import page_reader
+from .gateway import Gateway
+
+READER_VERSION = "rubric-read-v1"
+
+_CERT_WORDS = re.compile(
+    r"(?i)(certificate|certified|chartered accountant|udin|iso\s*[\d/]|cmmi|registration|udyam|udyog|nsic|"
+    r"receipt|transaction|utr|bank guarantee|demand draft|work order|purchase order|completion|turnover|"
+    r"audited|balance sheet|power of attorney|affidavit|gst|pan\b|incorporation|experience)"
+)
+_SIG_RE = re.compile(r"(?is)(Signature Not Verified|Digitally signed by[^\n]*|Date:\s*[\d.\-: ]+IST|Location:\s*[^\n]*)")
+
+
+def _image_ratio(page: fitz.Page) -> float:
+    rect = page.rect
+    page_area = max(rect.width * rect.height, 1.0)
+    img_area = 0.0
+    try:
+        for info in page.get_image_info(xrefs=False):
+            bbox = info.get("bbox")
+            if bbox:
+                x0, y0 = max(bbox[0], rect.x0), max(bbox[1], rect.y0)
+                x1, y1 = min(bbox[2], rect.x1), min(bbox[3], rect.y1)
+                img_area += max(0.0, x1 - x0) * max(0.0, y1 - y0)
+    except Exception:  # noqa: BLE001
+        pass
+    return min(img_area / page_area, 1.0)
+
+
+def _needs_image_read(cleaned: str, img_ratio: float, ocr_min_chars: int = 80) -> bool:
+    """Read the page image when typed text is thin, or when an embedded image carries content the typed text
+    does not. A page whose typed text covers it is not re-read just because it has a logo or letterhead."""
+    n = len(cleaned)
+    if n < ocr_min_chars:
+        return True
+    if img_ratio >= 0.5 and n < 2000:
+        return True
+    if img_ratio >= 0.25 and n < 1200:
+        return True
+    if img_ratio >= 0.10 and n < 1200 and _CERT_WORDS.search(cleaned):
+        return True
+    return False
+
+
+def _merge(digital: str, image_txt: str) -> str:
+    d = (digital or "").strip()
+    o = (image_txt or "").strip()
+    if o == page_reader.FAILED:
+        o = ""
+    if not d or len(_SIG_RE.sub("", d).strip()) < 40:
+        return o or d
+    if not o:
+        return d
+    return f"{d}\n\n[Text read from the image on this page]\n{o}"
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+class PageCache:
+    """Per-job page cache: {page_number: record} per file content hash. Failed pages are never stored."""
+
+    def __init__(self, directory: Path):
+        self.directory = directory
+
+    def _path(self, sha: str) -> Path:
+        return self.directory / f"{sha[:24]}-{READER_VERSION}.json"
+
+    def load(self, sha: str) -> dict[int, dict[str, Any]]:
+        path = self._path(sha)
+        if not path.is_file():
+            return {}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {int(k): v for k, v in data.items() if isinstance(v, dict) and v.get("method") != "read_failed"}
+
+    def save(self, sha: str, pages: list[dict[str, Any]]) -> None:
+        good = {str(p["page"]): p for p in pages if p.get("method") != "read_failed"}
+        self.directory.mkdir(parents=True, exist_ok=True)
+        path = self._path(sha)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+        tmp.write_text(json.dumps(good, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+
+
+def html_to_text(raw: str) -> str:
+    t = re.sub(r"(?is)<(script|style|noscript)\b.*?</\1\s*>", " ", raw)
+    t = re.sub(r"(?i)<\s*br\s*/?>|</\s*(p|div|tr|li|h\d|table|section)\s*>", "\n", t)
+    t = re.sub(r"(?i)</\s*t[dh]\s*>", " ", t)
+    t = re.sub(r"<[^>]+>", " ", t)
+    t = html_lib.unescape(t)
+    lines = [re.sub(r"[ \t ]+", " ", ln).strip() for ln in t.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def read_text_file(path: Path) -> list[dict[str, Any]]:
+    raw = path.read_bytes().decode("utf-8", errors="replace")
+    text = html_to_text(raw) if path.suffix.lower() in {".html", ".htm"} else raw
+    chunks = text.split("\f") if "\f" in text else [text]
+    return [{"file": path.name, "page": i, "method": "digital", "text": c.strip(), "typed": c.strip()}
+            for i, c in enumerate(chunks, 1)]
+
+
+def pdf_page_count(path: Path) -> int:
+    with fitz.open(str(path)) as doc:
+        return len(doc)
+
+
+def extract_pdf_pages(
+    pdf_path: Path,
+    cache: PageCache | None,
+    gateway_factory: Callable[[], Gateway] | None,
+    max_workers: int = 1,
+    on_page: Callable[[dict[str, Any]], None] | None = None,
+    reader: Callable[..., dict] = page_reader.read_page,
+) -> list[dict[str, Any]]:
+    """Return [{file, page, method, text, typed, unconfirmed, clarity, notes}] for every page of the PDF."""
+    sha = file_sha256(pdf_path)
+    cached = cache.load(sha) if cache else {}
+    pages: list[dict[str, Any]] = []
+    need: list[int] = []
+    with fitz.open(str(pdf_path)) as doc:
+        for i, page in enumerate(doc):
+            if (i + 1) in cached:
+                rec = dict(cached[i + 1], file=pdf_path.name)
+                pages.append(rec)
+                if on_page:
+                    on_page(rec)
+                continue
+            txt = page.get_text("text").strip()
+            cleaned = _SIG_RE.sub("", txt).strip()
+            if _needs_image_read(cleaned, _image_ratio(page)):
+                pages.append({"file": pdf_path.name, "page": i + 1, "method": "pending_ocr", "text": txt, "typed": txt})
+                need.append(i)
+            else:
+                rec = {"file": pdf_path.name, "page": i + 1, "method": "digital", "text": txt, "typed": txt}
+                pages.append(rec)
+                if on_page:
+                    on_page(rec)
+    if need:
+        gw = gateway_factory() if gateway_factory else None
+
+        def one(idx: int) -> tuple[int, dict]:
+            if gw is None:
+                return idx, {"method": "read_failed", "text": pages[idx]["typed"], "notes": ["no image reader"]}
+            return idx, reader(str(pdf_path), idx, pages[idx]["typed"], gw)
+
+        # the gateway belongs to the caller (shared telemetry); it is not closed here
+        with cf.ThreadPoolExecutor(max_workers=max(1, max_workers)) as ex:
+            for idx, res in ex.map(one, need):
+                rec = pages[idx]
+                typed = rec["typed"]
+                typed_ok = len(_SIG_RE.sub("", typed).strip()) >= 40
+                if res["method"] == "read_failed":
+                    rec["text"], rec["method"] = typed, "read_failed"
+                else:
+                    rec["text"] = _merge(typed, res["text"]) if typed_ok else res["text"]
+                    rec["method"] = ("merged" if typed_ok else "read2") if res["method"] != "unclear" else "unclear"
+                rec["unconfirmed"] = res.get("unconfirmed", [])
+                rec["clarity"] = res.get("clarity")
+                rec["tesseract_used"] = res.get("tesseract_used", False)
+                rec["notes"] = res.get("notes", [])
+                if on_page:
+                    on_page(rec)
+    if cache:
+        cache.save(sha, pages)
+    return pages
+
+
+def read_document(path: Path, cache: PageCache | None, gateway_factory: Callable[[], Gateway] | None,
+                  max_workers: int = 1, on_page: Callable[[dict[str, Any]], None] | None = None,
+                  reader: Callable[..., dict] = page_reader.read_page) -> list[dict[str, Any]]:
+    if path.suffix.lower() == ".pdf":
+        return extract_pdf_pages(path, cache, gateway_factory, max_workers, on_page, reader)
+    pages = read_text_file(path)
+    for p in pages:
+        if on_page:
+            on_page(p)
+    return pages
+
+
+def text_signature(pages: list[dict[str, Any]]) -> str:
+    """iTES dedup: hash of the page text only, whitespace removed (same notice uploaded under two names)."""
+    return hashlib.sha1(re.sub(r"\s+", "", "".join(p.get("text") or "" for p in pages)).encode()).hexdigest()

@@ -1,0 +1,230 @@
+"""Synchronous LLMThing chat gateway for the rubric pipeline.
+
+Request quirks follow iTES ``ites-cli/lib/llm.py::_call_llmthing``: ``think`` plus
+``chat_template_kwargs.enable_thinking``, ``response_format: json_object`` with a resend without it when the
+gateway rejects that field, and bounded waits on 503/429 using Retry-After. Unlike iTES, this gateway never
+doubles ``max_tokens`` or switches thinking off by itself: those decisions are made (and counted) by the
+extraction policy in ``extract.py`` so the 3-call ceiling holds.
+
+Every logical call is recorded in telemetry (purpose, model, thinking, limits, HTTP attempts, finish_reason,
+token usage). Prompts, page images, responses and the credential are never recorded.
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
+from typing import Any, Callable
+
+import httpx
+
+from ..credentials import CredentialError, resolve_llmthing_auth
+from ..settings import USER_AGENT, Settings, settings
+
+RETRYABLE = {429, 502, 503, 504}
+
+
+class GatewayError(RuntimeError):
+    def __init__(self, code: str, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.code = code
+        self.status_code = status_code
+
+
+@dataclass
+class CallResult:
+    content: str
+    reasoning: str
+    finish_reason: str | None
+    usage: dict[str, int]
+    telemetry: dict[str, Any] = field(default_factory=dict)
+
+
+def _usage(data: dict[str, Any]) -> dict[str, int]:
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    out = {k: usage[k] for k in ("prompt_tokens", "completion_tokens", "total_tokens") if isinstance(usage.get(k), int)}
+    details = usage.get("completion_tokens_details")
+    reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else usage.get("reasoning_tokens")
+    if isinstance(reasoning, int):
+        out["reasoning_tokens"] = reasoning
+    return out
+
+
+class Gateway:
+    def __init__(
+        self,
+        config: Settings = settings,
+        transport: httpx.BaseTransport | None = None,
+        on_call: Callable[[dict[str, Any]], None] | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
+        self.config = config
+        try:
+            auth = resolve_llmthing_auth(config)
+        except CredentialError as error:
+            raise GatewayError(error.code, str(error)) from error
+        self.auth_mode = auth.mode
+        self.base_url = auth.base_url
+        self._http = httpx.Client(
+            base_url=auth.base_url,
+            headers={"Authorization": f"Bearer {auth.api_key}", "User-Agent": USER_AGENT},
+            timeout=httpx.Timeout(config.llm_timeout_seconds, connect=15.0),
+            transport=transport,
+        )
+        self._limit = threading.BoundedSemaphore(config.llm_max_concurrent_requests)
+        self._lock = threading.Lock()
+        self._on_call = on_call
+        self._sleep = sleep
+        self.calls: list[dict[str, Any]] = []
+
+    def close(self) -> None:
+        self._http.close()
+
+    def __enter__(self) -> "Gateway":
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        self.close()
+
+    @staticmethod
+    def _retry_after(response: httpx.Response, attempt: int) -> float:
+        value = response.headers.get("retry-after")
+        if value:
+            try:
+                return min(max(float(value), 0.0), 30.0)
+            except ValueError:
+                try:
+                    return min(max(parsedate_to_datetime(value).timestamp() - time.time(), 0.0), 30.0)
+                except (TypeError, ValueError, OverflowError):
+                    pass
+        return min(2.0 ** attempt, 30.0)
+
+    @staticmethod
+    def _error(response: httpx.Response) -> GatewayError:
+        code, message = f"http_{response.status_code}", f"LLMThing returned HTTP {response.status_code}."
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if isinstance(body, dict) and isinstance(body.get("error"), dict):
+            code = str(body["error"].get("code") or code)
+            message = str(body["error"].get("message") or message)[:300]
+        return GatewayError(code, message, response.status_code)
+
+    def _record(self, entry: dict[str, Any]) -> None:
+        with self._lock:
+            self.calls.append(entry)
+        if self._on_call:
+            self._on_call(entry)
+
+    def chat(
+        self,
+        *,
+        purpose: str,
+        model: str,
+        messages: list[dict[str, Any]],
+        max_tokens: int,
+        temperature: float = 0.0,
+        think: bool = False,
+        json_mode: bool = False,
+        top_p: float | None = None,
+    ) -> CallResult:
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "think": think,
+            "chat_template_kwargs": {"enable_thinking": bool(think)},
+        }
+        if top_p is not None:
+            payload["top_p"] = top_p
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        entry: dict[str, Any] = {
+            "purpose": purpose,
+            "model": model,
+            "think": think,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "started_at": time.time(),
+            "http_attempts": 0,
+            "http_status": None,
+            "finish_reason": None,
+            "usage": {},
+            "error_code": None,
+        }
+        started = time.monotonic()
+        deadline = started + self.config.llm_max_wait_seconds
+        retries = 0
+        try:
+            while True:
+                entry["http_attempts"] += 1
+                try:
+                    with self._limit:
+                        response = self._http.post("/chat/completions", json=payload)
+                except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as error:
+                    if retries >= self.config.llm_max_retries or time.monotonic() >= deadline:
+                        raise GatewayError(
+                            "LLMTHING_TRANSPORT_ERROR", "The LLMThing request failed (network or timeout)."
+                        ) from error
+                    retries += 1
+                    self._sleep(min(2.0 ** retries, 30.0))
+                    continue
+                entry["http_status"] = response.status_code
+                if response.status_code == 400 and "response_format" in payload and "response_format" in response.text:
+                    payload.pop("response_format")  # iTES quirk: some models reject it before running
+                    entry["response_format_dropped"] = True
+                    continue
+                if response.status_code in RETRYABLE:
+                    delay = self._retry_after(response, retries)
+                    if retries < self.config.llm_max_retries and time.monotonic() + delay < deadline:
+                        retries += 1
+                        self._sleep(delay)
+                        continue
+                    raise self._error(response)
+                if response.status_code >= 400:
+                    raise self._error(response)
+                try:
+                    data = response.json()
+                    choice = data["choices"][0]
+                    message = choice.get("message") or {}
+                except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+                    raise GatewayError("LLMTHING_INVALID_RESPONSE", "LLMThing returned an unexpected response.") from error
+                content = message.get("content") or ""
+                reasoning = message.get("reasoning_content") or message.get("reasoning") or ""
+                entry["finish_reason"] = choice.get("finish_reason")
+                entry["usage"] = _usage(data)
+                entry["content_chars"] = len(content)
+                entry["reasoning_chars"] = len(reasoning)
+                if isinstance(data.get("model"), str):
+                    entry["response_model"] = data["model"]
+                return CallResult(content, reasoning, entry["finish_reason"], entry["usage"], entry)
+        except GatewayError as error:
+            entry["error_code"] = error.code
+            raise
+        finally:
+            entry["duration_seconds"] = round(time.monotonic() - started, 3)
+            self._record(entry)
+
+
+def parse_json_lenient(text: str) -> dict[str, Any]:
+    """iTES ``_parse_json_lenient``: strip code fences, else take the outermost {...}."""
+    import re
+
+    t = (text or "").strip()
+    if t.startswith("```"):
+        t = re.sub(r"^```(?:json)?\s*", "", t)
+        t = re.sub(r"\s*```$", "", t)
+    try:
+        value = json.loads(t)
+    except json.JSONDecodeError:
+        m = re.search(r"\{[\s\S]*\}", t)
+        if not m:
+            raise ValueError("The model did not return a JSON object.")
+        value = json.loads(m.group(0))
+    if not isinstance(value, dict):
+        raise ValueError("The model did not return a JSON object.")
+    return value

@@ -25,6 +25,17 @@ from backend.app.settings import PRIMARY_MODEL, REVIEWER_MODEL
 from backend.app.validation import compare_independent_results, validate_item
 
 
+
+@pytest.fixture(autouse=True)
+def _legacy_flow_enabled():
+    """These tests cover the legacy requirements/qualification flow, which is opt-in (TENDER_LEGACY_REPORTS)."""
+    from backend.app import api as legacy_api
+    from backend.app.main import app as legacy_app
+
+    legacy_app.dependency_overrides[legacy_api._legacy_enabled] = lambda: None
+    yield
+    legacy_app.dependency_overrides.pop(legacy_api._legacy_enabled, None)
+
 def test_interrupted_job_can_resume_without_new_upload(tmp_path, monkeypatch):
     from backend.app import main
 
@@ -42,12 +53,12 @@ def test_interrupted_job_can_resume_without_new_upload(tmp_path, monkeypatch):
 
     monkeypatch.setattr(api, "process_job", mock_process)
     with TestClient(app) as client:
-        interrupted = client.get(f"/api/jobs/{status.job_id}").json()
+        interrupted = client.get(f"/api/legacy/jobs/{status.job_id}").json()
         assert interrupted["error_code"] == "PROCESS_RESTARTED"
-        response = client.post(f"/api/jobs/{status.job_id}/resume")
+        response = client.post(f"/api/legacy/jobs/{status.job_id}/resume")
         assert response.status_code == 202
         assert response.json()["status"] == "queued"
-        assert client.post(f"/api/jobs/{status.job_id}/resume").status_code == 409
+        assert client.post(f"/api/legacy/jobs/{status.job_id}/resume").status_code == 409
     assert scheduled == [status.job_id]
     history = list((directory / "resume-history").glob("*.json"))
     assert len(history) == 1
@@ -309,7 +320,7 @@ def test_upload_enforces_configured_file_size(monkeypatch: pytest.MonkeyPatch):
     )
     with TestClient(app) as client:
         response = client.post(
-            "/api/jobs",
+            "/api/legacy/jobs",
             files={"file": ("sample.pdf", make_pdf(["A tender page."]), "application/pdf")},
         )
     assert response.status_code == 413
@@ -336,7 +347,7 @@ def test_model_catalogue_endpoint_returns_capabilities_from_mocked_client(
 
     monkeypatch.setattr(api, "LLMThingClient", CatalogueClient)
     with TestClient(app) as client:
-        response = client.get("/api/models")
+        response = client.get("/api/legacy/models")
 
     assert response.status_code == 200
     assert response.json()["models"] == [
@@ -355,7 +366,7 @@ def test_model_catalogue_endpoint_returns_capabilities_from_mocked_client(
 def test_upload_rejects_unselected_model_pair():
     with TestClient(app) as client:
         response = client.post(
-            "/api/jobs",
+            "/api/legacy/jobs",
             files={"file": ("sample.pdf", make_pdf(["Tender page."]), "application/pdf")},
             data={"primary_model": "other-model", "reviewer_model": REVIEWER_MODEL},
         )
@@ -460,10 +471,10 @@ def test_report_download_requires_ready_job_and_serves_pdf(
 
     with TestClient(app) as client:
         requirements_response = client.get(
-            f"/api/jobs/{status.job_id}/reports/requirements"
+            f"/api/legacy/jobs/{status.job_id}/reports/requirements"
         )
         qualification_response = client.get(
-            f"/api/jobs/{status.job_id}/reports/qualification"
+            f"/api/legacy/jobs/{status.job_id}/reports/qualification"
         )
     for response, filename, expected_text, excluded_text, locator_text in (
         (
@@ -516,7 +527,7 @@ def test_incomplete_or_failed_jobs_cannot_download_reports(
 
     with TestClient(app) as client:
         response = client.get(
-            f"/api/jobs/{status.job_id}/reports/requirements"
+            f"/api/legacy/jobs/{status.job_id}/reports/requirements"
         )
 
     assert response.status_code == 409
@@ -539,7 +550,7 @@ def test_complete_job_with_missing_pdf_returns_clear_not_found(
 
     with TestClient(app) as client:
         response = client.get(
-            f"/api/jobs/{status.job_id}/reports/qualification"
+            f"/api/legacy/jobs/{status.job_id}/reports/qualification"
         )
 
     assert response.status_code == 404
@@ -819,7 +830,7 @@ def test_upload_creates_inventory_and_fails_explicitly_without_app_key(
 
     with TestClient(app) as client:
         response = client.post(
-            "/api/jobs",
+            "/api/legacy/jobs",
             files={"file": ("sample.pdf", make_pdf(["Bidder must submit a certificate."]), "application/pdf")},
             data={
                 "primary_model": PRIMARY_MODEL,
@@ -828,7 +839,7 @@ def test_upload_creates_inventory_and_fails_explicitly_without_app_key(
         )
         assert response.status_code == 202
         created = response.json()
-        status = client.get(f"/api/jobs/{created['job_id']}").json()
+        status = client.get(f"/api/legacy/jobs/{created['job_id']}").json()
         assert status["page_count"] == 1
         assert status["status"] == "failed"
         assert status["error_code"] == "LLMTHING_NOT_CONFIGURED"
@@ -838,7 +849,7 @@ def test_upload_creates_inventory_and_fails_explicitly_without_app_key(
 def test_upload_rejects_non_pdf_extension():
     with TestClient(app) as client:
         response = client.post(
-            "/api/jobs",
+            "/api/legacy/jobs",
             files={"file": ("tender.txt", b"not a PDF", "text/plain")},
         )
     assert response.status_code == 415

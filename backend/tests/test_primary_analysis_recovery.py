@@ -25,7 +25,7 @@ def test_primary_payload_and_reasoning_metrics_are_scoped():
         })
 
     async def run():
-        config = replace(settings, llm_base_url="https://example.test/v1",
+        config = replace(settings, llm_base_url="https://llmthing.test/v1",
                          llm_api_key="test", llm_think=True)
         client = LLMThingClient(config, transport=httpx.MockTransport(handler))
         try:

@@ -17,12 +17,8 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel
 
-try:
-    import tomllib
-except ImportError:  # Python 3.10
-    import tomli as tomllib
-
-from .settings import Settings, settings
+from .credentials import CredentialError, resolve_llmthing_auth
+from .settings import USER_AGENT, Settings, settings
 
 T = TypeVar("T", bound=BaseModel)
 RETRYABLE_STATUSES = {429, 502, 503, 504}
@@ -52,6 +48,8 @@ class LLMThingError(RuntimeError):
             return True
         return self.code in {
             "LLMTHING_NOT_CONFIGURED",
+            "LLMTHING_CONFIG_INVALID",
+            "LLMTHING_CONFIG_INSECURE",
             "LLMTHING_TRANSPORT_ERROR",
             "LLMTHING_RETRY_EXHAUSTED",
             "LLMTHING_INVALID_BASE_URL",
@@ -70,43 +68,12 @@ class LLMThingError(RuntimeError):
 
 
 def _resolve_profile_auth(config: Settings) -> tuple[str, str, str]:
-    if config.llm_api_key:
-        return (
-            config.llm_base_url or "https://llmthing.vanshraja.me/v1",
-            config.llm_api_key,
-            "app_key",
-        )
-
+    """App key only (env override or the dedicated key file); the CLI profile token is never read."""
     try:
-        profile_data = tomllib.loads(
-            config.llm_cli_config_path.read_text(encoding="utf-8")
-        )
-    except (OSError, tomllib.TOMLDecodeError) as error:
-        raise LLMThingError(
-            "LLMTHING_NOT_CONFIGURED",
-            "Configure LLMTHING_API_KEY or a local LLMThing CLI profile.",
-        ) from error
-
-    profiles = profile_data.get("profiles")
-    default_profile = profile_data.get("default")
-    profile_name = config.llm_cli_profile or default_profile
-    profile = profiles.get(profile_name) if isinstance(profiles, dict) else None
-    if not isinstance(profile, dict):
-        raise LLMThingError(
-            "LLMTHING_PROFILE_NOT_FOUND",
-            "The configured LLMThing CLI profile was not found.",
-        )
-    token = profile.get("token")
-    profile_url = profile.get("url")
-    if not isinstance(token, str) or not token.strip() or not isinstance(profile_url, str):
-        raise LLMThingError(
-            "LLMTHING_PROFILE_INVALID",
-            "The configured LLMThing CLI profile is missing required authentication settings.",
-        )
-    base_url = config.llm_base_url or profile_url.rstrip("/")
-    if not base_url.endswith("/v1"):
-        base_url += "/v1"
-    return base_url, token.strip(), "cli_profile"
+        auth = resolve_llmthing_auth(config)
+    except CredentialError as error:
+        raise LLMThingError(error.code, str(error)) from error
+    return auth.base_url, auth.api_key, auth.mode
 
 
 class LLMThingClient:
@@ -167,29 +134,10 @@ class LLMThingClient:
                 "Configure a model for this LLMThing role.",
             )
         resolved_base_url, credential, self.auth_mode = _resolve_profile_auth(config)
-        try:
-            base_url = httpx.URL(resolved_base_url)
-        except (httpx.InvalidURL, ValueError) as error:
-            raise LLMThingError(
-                "LLMTHING_INVALID_BASE_URL",
-                "Configure a valid LLMTHING_BASE_URL.",
-            ) from error
-        if (
-            base_url.scheme not in {"http", "https"}
-            or not base_url.host
-            or base_url.username
-            or base_url.password
-            or base_url.query
-            or base_url.fragment
-        ):
-            raise LLMThingError(
-                "LLMTHING_INVALID_BASE_URL",
-                "Configure an HTTP(S) LLMTHING_BASE_URL without embedded credentials or query values.",
-            )
         timeout = httpx.Timeout(config.llm_timeout_seconds, connect=15.0)
         self.http = httpx.AsyncClient(
             base_url=resolved_base_url,
-            headers={"Authorization": f"Bearer {credential}"},
+            headers={"Authorization": f"Bearer {credential}", "User-Agent": USER_AGENT},
             timeout=timeout,
             transport=transport,
         )

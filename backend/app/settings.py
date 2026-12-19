@@ -2,11 +2,26 @@ from __future__ import annotations
 
 import os
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 PRIMARY_MODEL = "gemma-4-26b-a4b"
 REVIEWER_MODEL = "lightonocr-3-4b"
+# Rubric pipeline (default flow). Every AI call goes to LLMThing; nothing else is supported.
+RUBRIC_MODEL = "gemma-4-26b-a4b"
+OCR_MAIN_MODEL = "lightonocr-3-4b"
+OCR_CHECK_MODEL = "xiaomi-ocr-0"
+DEFAULT_LLMTHING_BASE_URL = "https://llmthing.vanshraja.me/v1"
+DEFAULT_CONFIG_FILE = Path.home() / ".config" / "tender-extraction" / "llmthing.json"
+# A generic client name: the gateway sits behind Cloudflare, which rejects Python's default User-Agent.
+USER_AGENT = "tender-extraction/0.2 (local tender rubric pipeline)"
+
+
+def _bool_env(name: str, default: str) -> bool:
+    value = os.environ.get(name, default).strip().casefold()
+    if value not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
+        raise ValueError(f"{name} must be a boolean value.")
+    return value in {"1", "true", "yes", "on"}
 
 
 @dataclass(frozen=True)
@@ -16,11 +31,11 @@ class Settings:
     max_pages: int
     job_ttl_hours: int
     llm_base_url: str
-    llm_api_key: str
+    # Env override only; the app key file is read when a client is built. Never shown in repr.
+    llm_api_key: str = field(repr=False)
     llm_model: str
     llm_reviewer_model: str
-    llm_cli_profile: str
-    llm_cli_config_path: Path
+    llm_config_file: Path
     llm_timeout_seconds: float
     llm_max_wait_seconds: float
     llm_max_retries: int
@@ -34,6 +49,11 @@ class Settings:
     page_image_max_side: int
     page_tile_max_side: int
     page_tile_fallback_max_side: int
+    legacy_reports_enabled: bool = False
+    rubric_context_tokens: int = 131072
+    rubric_max_tokens: int = 14000
+    rubric_retry_max_tokens: int = 12000
+    ocr_max_tokens: int = 4096
 
     def __post_init__(self) -> None:
         if self.llm_timeout_seconds <= 0 or self.llm_max_wait_seconds <= 0:
@@ -58,6 +78,10 @@ class Settings:
             self.page_tile_fallback_max_side,
         ) < 300:
             raise ValueError("Tender page image dimensions must be at least 300 pixels.")
+        if not 8192 <= self.rubric_context_tokens <= 1_000_000:
+            raise ValueError("TENDER_RUBRIC_CONTEXT_TOKENS must be between 8192 and 1000000.")
+        if not 1024 <= self.rubric_retry_max_tokens <= self.rubric_max_tokens:
+            raise ValueError("Rubric output limits must satisfy 1024 <= retry <= first call.")
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -75,6 +99,12 @@ class Settings:
         think_value = os.environ.get("LLMTHING_THINK", "true").strip().casefold()
         if think_value not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
             raise ValueError("LLMTHING_THINK must be a boolean value.")
+        if os.environ.get("LLMTHING_PROFILE") or os.environ.get("LLMTHING_CONFIG"):
+            # The CLI profile token is an admin credential on these servers; it is never read.
+            raise ValueError(
+                "LLMTHING_PROFILE / LLMTHING_CONFIG (CLI profile) are no longer supported; "
+                "use LLMTHING_API_KEY or the app key file (LLMTHING_CONFIG_FILE)."
+            )
         default_job_root = Path(tempfile.gettempdir()) / "tender-analysis-poc" / "jobs"
         return cls(
             job_root=Path(os.environ.get("TENDER_JOB_ROOT", str(default_job_root))).resolve(),
@@ -87,14 +117,8 @@ class Settings:
             llm_api_key=os.environ.get("LLMTHING_API_KEY", ""),
             llm_model=PRIMARY_MODEL,
             llm_reviewer_model=REVIEWER_MODEL,
-            llm_cli_profile=os.environ.get(
-                "LLMTHING_PROFILE", os.environ.get("LLMTHING_CLI_PROFILE", "prod")
-            ),
-            llm_cli_config_path=Path(
-                os.environ.get(
-                    "LLMTHING_CONFIG",
-                    str(Path.home() / ".config" / "llmthing" / "config.toml"),
-                )
+            llm_config_file=Path(
+                os.environ.get("LLMTHING_CONFIG_FILE", str(DEFAULT_CONFIG_FILE))
             ).expanduser(),
             llm_timeout_seconds=float(os.environ.get("LLMTHING_TIMEOUT_SECONDS", "600")),
             llm_max_wait_seconds=float(os.environ.get("LLMTHING_MAX_WAIT_SECONDS", "900")),
@@ -123,6 +147,10 @@ class Settings:
             page_tile_fallback_max_side=int(
                 os.environ.get("TENDER_PAGE_TILE_FALLBACK_MAX_SIDE", "900")
             ),
+            legacy_reports_enabled=_bool_env("TENDER_LEGACY_REPORTS", "false"),
+            rubric_context_tokens=int(os.environ.get("TENDER_RUBRIC_CONTEXT_TOKENS", "131072")),
+            rubric_max_tokens=int(os.environ.get("TENDER_RUBRIC_MAX_TOKENS", "14000")),
+            rubric_retry_max_tokens=int(os.environ.get("TENDER_RUBRIC_RETRY_MAX_TOKENS", "12000")),
         )
 
 

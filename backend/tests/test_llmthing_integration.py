@@ -469,61 +469,51 @@ def test_schema_response_parses_into_typed_model():
     asyncio.run(run())
 
 
-def test_local_cli_profile_auth_is_reused_without_environment_key(tmp_path: Path):
+def test_cli_profile_token_is_never_read_and_app_key_file_is_used(tmp_path: Path):
+    """The LLMThing CLI profile holds an admin token on these servers; only the dedicated app key is used."""
     profile_file = tmp_path / "config.toml"
     profile_file.write_text(
-        '[profiles.test]\nurl = "https://llmthing.test"\n'
-        'token = "test-agent-token-not-a-real-credential"\n'
-        'default = "test"\n',
+        '[profiles.prod]\nurl = "https://llmthing.test"\ntoken = "admin-token-must-not-be-used"\ndefault = "prod"\n',
         encoding="utf-8",
     )
+    key_file = tmp_path / "llmthing.json"
+    key_file.write_text(json.dumps({"base_url": "https://llmthing.test/v1", "api_key": "app-key-from-file", "app_id": "a"}))
+    key_file.chmod(0o600)
     captured: dict[str, str] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured["authorization"] = request.headers.get("authorization", "")
+        captured["user_agent"] = request.headers.get("user-agent", "")
         captured["url"] = str(request.url)
         return httpx.Response(200, json={"data": []})
 
     async def run():
-        config = _client_settings(
-            llm_api_key="",
-            llm_base_url="",
-            llm_cli_profile="test",
-            llm_cli_config_path=profile_file,
-        )
-        client = LLMThingClient(
-            config,
-            transport=httpx.MockTransport(handler),
-            model_name="test-model",
-        )
+        config = _client_settings(llm_api_key="", llm_base_url="", llm_config_file=key_file)
+        client = LLMThingClient(config, transport=httpx.MockTransport(handler), model_name="test-model")
         try:
-            assert client.auth_mode == "cli_profile"
+            assert client.auth_mode == "app_key_file"
             assert await client.models() == []
         finally:
             await client.close()
 
     asyncio.run(run())
-    assert captured["authorization"] == "Bearer test-agent-token-not-a-real-credential"
+    assert captured["authorization"] == "Bearer app-key-from-file"
+    assert "admin-token-must-not-be-used" not in json.dumps(captured)
+    assert captured["user_agent"].startswith("tender-extraction/")
     assert captured["url"] == "https://llmthing.test/v1/models"
 
 
-def test_local_cli_profile_errors_do_not_expose_credential_values(tmp_path: Path):
-    profile_file = tmp_path / "config.toml"
-    profile_file.write_text(
-        '[profiles.test]\nurl = "https://llmthing.test"\n'
-        'token = "test-agent-token-not-a-real-credential"\n',
-        encoding="utf-8",
-    )
-    config = _client_settings(
-        llm_api_key="",
-        llm_base_url="",
-        llm_cli_profile="missing",
-        llm_cli_config_path=profile_file,
-    )
+def test_missing_app_key_fails_without_falling_back_to_cli_profile(tmp_path: Path, monkeypatch):
+    home = tmp_path / "home"
+    (home / ".config" / "llmthing").mkdir(parents=True)
+    (home / ".config" / "llmthing" / "config.toml").write_text(
+        '[profiles.prod]\nurl = "https://llmthing.test"\ntoken = "admin-token-must-not-be-used"\n', encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    config = _client_settings(llm_api_key="", llm_base_url="", llm_config_file=tmp_path / "missing.json")
     with pytest.raises(LLMThingError) as failure:
         LLMThingClient(config, model_name="test-model")
-    assert failure.value.code == "LLMTHING_PROFILE_NOT_FOUND"
-    assert "test-agent-token-not-a-real-credential" not in str(failure.value)
+    assert failure.value.code == "LLMTHING_NOT_CONFIGURED"
+    assert "admin-token-must-not-be-used" not in str(failure.value)
 
 
 @pytest.mark.parametrize(

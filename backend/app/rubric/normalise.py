@@ -1,0 +1,170 @@
+"""One consistent form of rubric.json, the completeness check, and evaluation-method consistency.
+
+``normalise`` and ``rubric_problem`` are ported from Bihar iTES ``ites-cli/lib/rubric.py`` (``_normalise``,
+``_rubric_problem``) with the helpers ``_num`` / ``method_kind`` / ``weights`` from ``ites-cli/lib/evaluator.py``.
+Changes: L1 / RFQ / empanelment tenders get null weights, formula and normalisation (iTES filled 0.0/1.0 and
+normalize_technical=true, which reads as invented QCBS settings); every change is recorded in
+``normalisation_notes``; technical rows are grouped by ``rfp_sl_no`` for the completeness report.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+
+def num(v: Any) -> float | None:
+    """A number from 70, 0.7, '70', '70 marks', '70%'; None if there is none."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    m = re.search(r"-?\d+(?:\.\d+)?", str(v).replace(",", ""))
+    return float(m.group()) if m else None
+
+
+def method_kind(ev_method: dict, has_financials: bool = True) -> str:
+    """One canonical selection method: QCBS, L1, EMPANELMENT, or TECHNICAL_ONLY."""
+    t = str(ev_method.get("type") or "").upper()
+    if "EMPANEL" in t or "RFQ" in t:
+        return "EMPANELMENT"
+    if "QCBS" in t or "QUALITY" in t:
+        return "QCBS"
+    if "L1" in t or "LOWEST" in t or "LCS" in t or "LEAST COST" in t:
+        return "L1"
+    if not t:
+        return "QCBS" if has_financials else "TECHNICAL_ONLY"
+    return t
+
+
+def weights(ev_method: dict) -> tuple[float | None, float | None]:
+    """QCBS weights as fractions (70/30 or 0.7/0.3). Not a QCBS tender: (None, None)."""
+    if method_kind(ev_method) != "QCBS":
+        return None, None
+    w_t = num(ev_method.get("technical_weight"))
+    w_f = num(ev_method.get("commercial_weight"))
+    if w_t is not None:
+        w_t = w_t / 100.0 if w_t > 1 else w_t
+    if w_f is not None:
+        w_f = w_f / 100.0 if w_f > 1 else w_f
+    if w_t is not None and w_f is not None and w_t + w_f > 0 and abs(w_t + w_f - 1.0) > 1e-6:
+        tot = w_t + w_f
+        w_t, w_f = round(w_t / tot, 6), round(w_f / tot, 6)
+    if w_t is None and w_f is None:
+        return None, None  # the tender states no weights: none are invented
+    if w_t is None:
+        w_t = round(1.0 - w_f, 6)
+    if w_f is None:
+        w_f = round(1.0 - w_t, 6)
+    return w_t, w_f
+
+
+NON_QCBS = {"L1", "EMPANELMENT"}
+
+
+def normalise(r: dict) -> dict:
+    """One consistent form for every reader of rubric.json (screens, report, validation)."""
+    notes: list[str] = r.setdefault("normalisation_notes", [])
+    if not isinstance(r.get("tender_meta"), dict):
+        r["tender_meta"] = {}
+    em = r.get("evaluation_method")
+    if not isinstance(em, dict):
+        em = r["evaluation_method"] = {}
+    if not isinstance(r.get("ambiguities"), list):
+        r["ambiguities"] = []
+    r["ambiguities"] = [a for a in r["ambiguities"] if isinstance(a, dict)]
+    for a in r["ambiguities"]:
+        a.setdefault("origin", "model")
+    if not isinstance(r.get("corrigenda_changes"), list):
+        r["corrigenda_changes"] = []
+    r["corrigenda_changes"] = [c for c in r["corrigenda_changes"] if isinstance(c, dict)]
+
+    raw_type = em.get("type")
+    em["type"] = method_kind(em) if raw_type else raw_type
+    if raw_type and em["type"] != raw_type:
+        notes.append(f"evaluation_method.type {raw_type!r} written as {em['type']!r}")
+    if em.get("type") in NON_QCBS:
+        cleared = {k: em.get(k) for k in ("technical_weight", "commercial_weight", "commercial_formula", "normalize_technical")
+                   if em.get(k) not in (None, "")}
+        for k in ("technical_weight", "commercial_weight", "commercial_formula", "normalize_technical"):
+            em[k] = None
+        if cleared:
+            em["cleared_by_validation"] = cleared
+            notes.append(f"{em['type']} tender: cleared weights/formula/normalisation the tender does not use "
+                         f"(model gave {cleared})")
+    else:
+        em["technical_weight"], em["commercial_weight"] = weights(em)
+        if "normalize_technical" not in em or em["normalize_technical"] is None:
+            em["normalize_technical"] = True if em.get("type") == "QCBS" else None
+
+    total = num(em.get("total_technical_marks"))
+    if not total:
+        total = sum((num(c.get("max_marks")) or 0.0) for c in (r.get("tq_criteria") or []) if isinstance(c, dict)) or None
+        if total:
+            notes.append(f"total_technical_marks not stated by the model; set to the sum of technical rows ({total:g})")
+    em["total_technical_marks"] = total
+    raw_mt = em.get("min_technical_score")
+    mt = num(raw_mt)
+    if mt is not None and isinstance(raw_mt, str) and "%" in raw_mt and total and total != 100:
+        mt = round(mt * total / 100.0, 2)
+        notes.append(f"min_technical_score {raw_mt!r} converted to {mt:g} marks of {total:g}")
+    em["min_technical_score"] = mt
+    pb = str(em.get("price_basis") or "").lower()
+    if any(k in pb for k in ("except gst", "other than gst", "gst extra", "excluding gst", "plus gst", "+ gst",
+                             "gst additional", "not incl", "not including", "not inclusive", "gst excluded", "without gst")):
+        em["price_basis"] = "excl_gst"
+    elif any(k in pb for k in ("excl", "without", "exclusive", "before")):
+        em["price_basis"] = "excl_gst"
+    elif any(k in pb for k in ("incl", "with gst", "inclusive", "including", "after")):
+        em["price_basis"] = "incl_gst"
+    else:
+        em["price_basis"] = "not_stated"
+
+    for key, prefix in (("pq_criteria", "PQ"), ("tq_criteria", "TQ")):
+        rows = [c for c in (r.get(key) or []) if isinstance(c, dict)]
+        seen: set[str] = set()
+        for i, c in enumerate(rows, 1):
+            if not c.get("id") or c["id"] in seen:
+                old = c.get("id")
+                c["id"] = f"{prefix}-{i}"
+                while c["id"] in seen:
+                    c["id"] += "b"
+                if old:
+                    notes.append(f"duplicate row id {old!r} renamed {c['id']!r}")
+            seen.add(c["id"])
+            if key == "tq_criteria":
+                c["max_marks"] = num(c.get("max_marks")) or 0.0
+                c["slabs"] = [s for s in (c.get("slabs") or []) if isinstance(s, dict)]
+        r[key] = rows
+    return r
+
+
+def tq_groups(r: dict) -> dict[str, float]:
+    """Technical marks per RFP row number, so a criterion split into parts counts once."""
+    groups: dict[str, float] = {}
+    for c in r.get("tq_criteria") or []:
+        key = str(c.get("rfp_sl_no") or c.get("id") or "").strip()
+        groups[key] = groups.get(key, 0.0) + (num(c.get("max_marks")) or 0.0)
+    return groups
+
+
+def rubric_problem(r: dict) -> str:
+    """Return a short reason when the extracted rubric looks incomplete, else '' (iTES ``_rubric_problem``)."""
+    if not isinstance(r, dict) or not r.get("tender_meta"):
+        return "no tender details"
+    em = r.get("evaluation_method") or {}
+    tq = r.get("tq_criteria") or []
+    if not r.get("pq_criteria"):
+        return "no eligibility criteria found"
+    try:
+        total = float(em.get("total_technical_marks") or 0)
+        tq_sum = sum(tq_groups(r).values())
+        if tq and total and abs(tq_sum - total) > 0.5:
+            return f"technical rows add up to {tq_sum:g} but the tender's total is {total:g}"
+    except (TypeError, ValueError):
+        pass
+    if (em.get("type") or "").upper() == "QCBS" and not tq:
+        return "QCBS tender but no technical scoring rows"
+    return ""
+
+
+FATAL_PROBLEMS = ("no eligibility", "no technical scoring", "no tender details", "not valid JSON", "cut off")

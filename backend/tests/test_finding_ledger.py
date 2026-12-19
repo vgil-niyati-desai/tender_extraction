@@ -218,7 +218,7 @@ def test_malformed_response_preserves_each_candidate(source):
         return httpx.Response(200, json={"choices": [{"finish_reason": "stop",
             "message": {"content": json.dumps(payload)}}]})
     async def run():
-        config = replace(settings, llm_base_url="https://example.test/v1", llm_api_key="test")
+        config = replace(settings, llm_base_url="https://llmthing.test/v1", llm_api_key="test")
         client = LLMThingClient(config, transport=httpx.MockTransport(handler))
         try:
             with pytest.raises(LLMThingError):
