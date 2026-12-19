@@ -20,6 +20,8 @@ Dates and values are never rewritten by this module except page references; ever
 from __future__ import annotations
 
 import re
+import time
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Iterable
@@ -62,6 +64,7 @@ class Page:
     method: str
     role: str  # "rfp" | "amendment"
     unconfirmed: list[str] = field(default_factory=list)
+    sorted: str = ""  # reading-order text layer (PyMuPDF sort=True), typed pages only
     _n: str = ""
     _r: str = ""
 
@@ -87,7 +90,7 @@ class Sources:
     @staticmethod
     def _page(p: dict, role: str) -> Page:
         return Page(p.get("file", ""), int(p.get("page") or 0), p.get("text") or "", p.get("typed") or "",
-                    p.get("method") or "digital", role, list(p.get("unconfirmed") or []))
+                    p.get("method") or "digital", role, list(p.get("unconfirmed") or []), p.get("sorted") or "")
 
     def base_text(self) -> str:
         return "\n".join(p.text for p in self.base)
@@ -415,6 +418,20 @@ def _strings(value: Any, path: str = "") -> Iterable[tuple[str, str]]:
             yield from _strings(v, f"{path}[{i}]")
 
 
+def _value_key(v: Any) -> str:
+    """One comparable form of a value: its dates, else its digits, else its normalised words."""
+    if isinstance(v, (dict, list)):
+        import json as _json
+
+        v = _json.dumps(v, sort_keys=True, ensure_ascii=False)
+    ds = dates_in(v)
+    if ds:
+        return "d:" + ",".join(d.isoformat() for d in ds)
+    digits = re.sub(r"(?<=\d)[,\s](?=\d)", "", str(v or ""))
+    nums = re.findall(r"\d+(?:\.\d+)?", digits)
+    return "n:" + ",".join(nums) if nums else "t:" + norm(v)
+
+
 # ---------------------------------------------------------------- the validator
 
 
@@ -461,10 +478,71 @@ def _value_found(value: Any, text: str) -> bool:
     return False
 
 
-def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None = None) -> dict:
+_MAX_MARKS = re.compile(r"(?i)\bmax(?:imum)?\.?\s*marks?\s*[:\-–=]?\s*(\d+(?:\.\d+)?)")
+_PER_UNIT = re.compile(
+    r"(?is)(\d+(?:\.\d+)?)\s*marks?\s*(?:shall\s+be\s+(?:awarded|given)\s*)?(?:for\s+each|per|each)\s+"
+    r"((?:additional\s+)?[a-z][a-z -]{2,40}?)(?=\s*[(,;.\n]|\s+(?:over|meeting|subject|up|upto|max|beyond|above)\b)"
+    r".{0,160}?(?:maximum\s+of|max(?:imum)?\.?|up\s*to|capped\s+at)\s*(?:of\s*)?(\d+(?:\.\d+)?)")
+_FAKE_SLAB = re.compile(r"(?i)additional|each|per\b|every")
+
+
+def _marks_structure(row: dict, rubric: dict, rep: "Report", corrections: Counter) -> None:
+    """F: the printed 'Max Marks: N' of the row's own clause wins; slabs above it become an ambiguity; a per-unit rule
+    ('2 marks for each additional project, maximum 10') is recorded as marks_per_unit / unit / cap, not as a slab."""
+    rid, text = row.get("id"), row.get("clause_text") or ""
+    sl = str(row.get("rfp_sl_no") or "").strip()
+    group = [r for r in rubric.get("tq_criteria") or [] if str(r.get("rfp_sl_no") or "").strip() == sl] if sl else [row]
+    printed = {float(v) for v in _MAX_MARKS.findall(text)}
+    if len(printed) == 1 and len(group) == 1:
+        v = printed.pop()
+        old = num(row.get("max_marks"))
+        if old != v:
+            row["max_marks_by_model"], row["max_marks"] = row.get("max_marks"), v
+            corrections["max_marks_corrected"] += 1
+            rep.add("max_marks", f"{rid}: max_marks {old} set to the clause's printed 'Max Marks: {fmt_num(v)}'", rid)
+    mx = num(row.get("max_marks"))
+    slab_marks = [num(x.get("marks")) for x in row.get("slabs") or [] if num(x.get("marks")) is not None]
+    if not row.get("marks_per_unit"):
+        m = _PER_UNIT.search(text) or _PER_UNIT.search(str(row.get("description") or ""))
+        if m:
+            per, cap = float(m.group(1)), float(m.group(3))
+            row.update(marks_per_unit=per, unit=re.sub(r"\s+", " ", m.group(2)).strip(), cap=cap)
+            corrections["per_unit_rules"] += 1
+            kept = [x for x in row.get("slabs") or []
+                    if not (num(x.get("marks")) == per and _FAKE_SLAB.search(str(x.get("label") or "")))]
+            if len(kept) != len(row.get("slabs") or []):
+                corrections["fake_slabs_removed"] += len(row["slabs"]) - len(kept)
+                row["slabs"] = kept
+            slab_marks = [num(x.get("marks")) for x in kept if num(x.get("marks")) is not None]
+    if mx and slab_marks and max(slab_marks) > mx + 1e-9:
+        mm = _MAX_MARKS.search(text)
+        rubric.setdefault("ambiguities", []).append({
+            "page": row.get("rfp_page"), "quote": mm.group(0) if mm else f"max marks {fmt_num(mx)}",
+            "issue": f"{rid}: a slab gives {fmt_num(max(slab_marks))} marks, above the row's maximum of {fmt_num(mx)}",
+            "origin": "validation"})
+        rep.add("max_marks", f"{rid}: a slab gives {fmt_num(max(slab_marks))} marks, above the maximum {fmt_num(mx)}; "
+                             "the printed maximum is kept", rid)
+
+
+def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None = None,
+             timings: dict[str, float] | None = None) -> dict:
+    from .evidence import clause_text, snap_quote  # noqa: PLC0415 - evidence imports this module
+
     rep = Report()
     rows_out: list[dict] = []
     base = sources.base
+    timings = {} if timings is None else timings
+    corrections: Counter = Counter()
+    amend_all = [p for _, pgs in sources.amendments for p in pgs]
+    by_key = {(p.file, p.page): p for p in base + amend_all}
+
+    def _with_next(loc: list[Page]) -> list[Page]:
+        return loc + [p for p in base if p.file == loc[-1].file and p.page == loc[-1].page + 1]
+
+    def tick(name: str, started: float) -> None:
+        timings[name] = round(timings.get(name, 0.0) + time.perf_counter() - started, 4)
+
+    t_rows = time.perf_counter()
 
     # (a) + (b) rows
     for kind, key in (("pq", "pq_criteria"), ("tq", "tq_criteria")):
@@ -497,6 +575,12 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                                 break
                     if amend_hit:
                         break
+            quote_text = row.get("source_quote") or row.get("requirement" if kind == "pq" else "description") or ""
+            snapped = None
+            t0 = time.perf_counter()
+            if not locs and not amend_hit and quote_text:  # A: align a non-verbatim quote to the page text
+                snapped = snap_quote(quote_text, base) or (snap_quote(quote_text, amend_all) if amend_all else None)
+            tick("snap", t0)
             info: dict[str, Any] = {"id": rid, "kind": kind, "warnings": []}
             if match_kind:
                 info["match"] = match_kind
@@ -547,6 +631,25 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                 info["warnings"].append(msg)
                 rep.add("evidence_amendment", msg, rid, severity="info")
                 ctx_pages = loc
+            elif snapped:
+                span_pages = [by_key[(sp["file"], sp["page"])] for sp in snapped["spans"]]
+                in_amend = span_pages[0].role == "amendment"
+                label = (f"{span_pages[0].file} p.{span_pages[0].page}" if in_amend else sources.label(span_pages))
+                info.update(evidence_status="found_in_amendment" if in_amend else "snapped_to_source",
+                            pages=[] if in_amend else sorted({p.page for p in span_pages}),
+                            snap_coverage=snapped["coverage"], match="snapped",
+                            verification_status="mechanically_verified" if all(p.method == "digital" for p in span_pages)
+                            else "visual_source_verification_required")
+                pages_now = {p.page for p in span_pages}
+                if row.get("rfp_page") and not (cited and (pages_now <= cited or cited <= pages_now)):
+                    row["page_cited_by_model"] = row.get("rfp_page")
+                    msg = f"{rid}: model cited {row.get('rfp_page')}, but the text is on {label}; page corrected"
+                    info["warnings"].append(msg)
+                    rep.add("evidence_page", msg, rid)
+                row["rfp_page"] = label
+                rep.add("evidence_snapped", f"{rid}: quote not word for word; aligned to the page text on {label} "
+                                            f"({snapped['coverage']:.0%} of its words)", rid, severity="info")
+                ctx_pages = span_pages if in_amend else _with_next(span_pages)
             else:
                 info.update(evidence_status="not_found_in_source", verification_status="source_mismatch", pages=[])
                 row["needs_review"] = True
@@ -568,7 +671,38 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                         rep.add("evidence_page", msg, rid)
                     row["rfp_page"] = label
                     ctx_pages = loc + [p for p in base if p.file == loc[-1].file and p.page == loc[-1].page + 1]
+            # A: exact page substrings for the row; C: the whole clause
+            t0 = time.perf_counter()
+            spans_res = snapped
+            if quote_text and not snapped:
+                if locs:
+                    spans_res = snap_quote(quote_text, _with_next(loc))
+                elif amend_hit:
+                    spans_res = snap_quote(quote_text, amend_hit[1])
+            if spans_res:
+                row["source_spans"] = spans_res["spans"]
+                joined = " ".join(re.sub(r"\s+", " ", sp["text"]).strip() for sp in spans_res["spans"])
+                if row.get("source_quote") and norm(joined) != norm(row["source_quote"]):
+                    row["quote_by_model"] = row["source_quote"]
+                    row["source_quote"] = joined
+                    corrections["quotes_snapped"] += 1
+                elif not row.get("source_quote"):
+                    row["source_quote"] = joined
+                    corrections["quotes_filled_from_page"] += 1
+            tick("snap", t0)
+            t0 = time.perf_counter()
+            if row.get("source_spans") and row.get("rfp_sl_no"):
+                span_role_pages = amend_all if by_key[(row["source_spans"][0]["file"], row["source_spans"][0]["page"])].role == "amendment" else base
+                ct = clause_text(str(row["rfp_sl_no"]), row["source_spans"], span_role_pages)
+                if ct:
+                    row["clause_text"] = ct
+                    corrections["clauses_expanded"] += 1
+            tick("clause_expansion", t0)
+            if kind == "tq":
+                _marks_structure(row, rubric, rep, corrections)
             ctx = " ".join(p.n for p in ctx_pages)
+            if row.get("clause_text"):
+                ctx += " " + norm(row["clause_text"])
             for label_, v in _row_numbers(row, kind):
                 if not number_in(v, ctx):
                     msg = f"{rid}: {label_} = {fmt_num(v)} not found in the row's source text"
@@ -591,11 +725,19 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             row["verification_status"] = info["verification_status"]
             rows_out.append(info)
 
+    tick("rows_evidence_and_numbers", t_rows)
+    corrections["pages_corrected"] = sum(1 for r in rows_out if r.get("evidence_status") == "found_on_other_page") + \
+        sum(1 for r in rubric.get("pq_criteria", []) + rubric.get("tq_criteria", [])
+            if r.get("page_cited_by_model") and r.get("evidence_status") != "found_on_other_page")
+
     # (c) completeness
+    t0 = time.perf_counter()
     problem = rubric_problem(rubric)
+    tick("completeness", t0)
     if problem:
         rep.add("completeness", f"rubric incomplete: {problem}", severity="blocking")
 
+    t0 = time.perf_counter()
     # (d) method vs the tender's own wording
     em = rubric.get("evaluation_method") or {}
     bt = norm(sources.base_text())
@@ -610,6 +752,48 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         if "cleared weights" in note:
             rep.add("method", note)
 
+    tick("method", t0)
+    t0 = time.perf_counter()
+    # D: field_sources resolved in code - the base RFP's value, else the latest amendment's, else a notice's;
+    # documents that disagree become an ambiguity
+    meta = rubric.setdefault("tender_meta", {})
+    corrections["slabs_deduped"] += sum(1 for n in rubric.get("normalisation_notes") or [] if "duplicate slab" in n)
+    base_files = {p.file.lower() for p in base}
+    amend_names = [n for n, _ in sources.amendments]
+    for fld, entries in (meta.get("field_sources") or {}).items():
+        entries = [e for e in entries or [] if isinstance(e, dict) and e.get("value") not in (None, "")]
+        if not entries or fld == "field_sources":
+            continue
+
+        def rank(e: dict) -> int:
+            """base RFP > later amendment > earlier amendment > anything else (a notice / unknown file)."""
+            name = str(e.get("file") or "").lower()
+            stem = name.rsplit(".", 1)[0]
+            if name in base_files or (stem and any(stem in b or b.rsplit(".", 1)[0] in name for b in base_files)):
+                return 10_000
+            for i, n in enumerate(amend_names):
+                low = n.lower()
+                if name == low or (stem and (stem in low or low.rsplit(".", 1)[0] in name)):
+                    return 1_000 + i
+            return 0
+
+        chosen = max(entries, key=rank)
+        values = {_value_key(e["value"]): e for e in entries}
+        if len(values) > 1:
+            others = [e for k, e in values.items() if k != _value_key(chosen["value"])]
+            rubric.setdefault("ambiguities", []).append({
+                "page": f"{chosen.get('file')} {chosen.get('page') or ''}".strip(),
+                "quote": str(chosen.get("quote") or chosen["value"]),
+                "issue": f"{fld}: {chosen.get('file')} says {chosen['value']!r}; " + "; ".join(
+                    f"{e.get('file')} says {e['value']!r}" for e in others) + f" - {chosen.get('file')} is used",
+                "origin": "validation"})
+            corrections["source_conflicts"] += 1
+            rep.add("source_conflict", f"{fld}: documents disagree; the value from {chosen.get('file')} is used")
+        if _value_key(meta.get(fld)) != _value_key(chosen["value"]):
+            meta[f"{fld}_by_model"] = meta.get(fld)
+            meta[fld] = chosen["value"]
+            corrections["source_preference_applied"] += 1
+
     # F4: a date / amount / number in tender_meta must appear in some uploaded page, else it is nulled (not invented)
     meta = rubric.setdefault("tender_meta", {})
     all_pages = base + [p for _, pgs in sources.amendments for p in pgs]
@@ -619,7 +803,8 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
     all_digits = re.sub(r"(?<=\d)[,\s](?=\d)", "", all_norm)  # 5,900 / 5 900 -> 5900
     nulled: dict[str, Any] = {}
     for fld in ("original_submission_date", "final_submission_date", "original_bid_open_date", "final_bid_open_date",
-                "tender_fee", "tender_processing_fee", "emd_amount", "bid_validity_days"):
+                "tender_fee", "tender_processing_fee", "processing_fee", "emd_amount", "bid_validity_days",
+                "estimated_value", "contract_duration", "performance_security", "pre_bid_meeting"):
         value = meta.get(fld)
         if value in (None, "") or isinstance(value, bool):
             continue
@@ -635,6 +820,30 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             meta[fld] = None
             rep.add("value_not_in_documents", f"tender_meta.{fld} {value!r} does not appear in any uploaded page; set to null")
 
+    tick("nulling", t0)
+    t0 = time.perf_counter()
+    # new bid/no-bid fields without numbers: their evidence quote must be on some uploaded page
+    for fld in ("work_location", "submission_mode", "consortium_jv_allowed", "mse_startup_relaxations"):
+        if meta.get(fld) in (None, "", {}, []):
+            continue
+        quotes = [e.get("quote") for e in (meta.get("field_sources") or {}).get(fld) or [] if isinstance(e, dict)]
+        if not any(q and (find_text(q, all_pages, True) or snap_quote(q, all_pages)) for q in quotes):
+            nulled[fld] = meta[fld]
+            meta[fld] = None
+            rep.add("value_not_in_documents", f"tender_meta.{fld}: no evidence quote found on any uploaded page; set to null")
+
+    # G: an opening date before the submission deadline is impossible (an extension that did not restate it)
+    fo, fs = dates_in(meta.get("final_bid_open_date")), dates_in(meta.get("final_submission_date"))
+    if fo and fs and fo[0] < fs[0]:
+        nulled["final_bid_open_date"] = meta["final_bid_open_date"]
+        rep.add("dates", f"tender_meta.final_bid_open_date {meta['final_bid_open_date']!r} is before the final submission "
+                         f"deadline {meta['final_submission_date']!r}; set to null")
+        meta["final_bid_open_date"] = None
+        corrections["impossible_dates_nulled"] += 1
+    corrections["values_nulled"] += len(nulled)
+
+    tick("dates", t0)
+    t0 = time.perf_counter()
     # F2: entries that restate the tender's own details are not changes
     kept, dropped = [], []
     base_all = sources.base_text()
@@ -648,6 +857,7 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         rep.add("restated_not_change", f"restated, not a change: {c.get('source_file')}: "
                                        f"{str(c.get('before'))[:60]!r} -> {str(c.get('after'))[:60]!r}; removed from corrigenda_changes")
     rubric["corrigenda_changes"] = kept
+    corrections["changes_dropped"] += len(dropped)
 
     # (e) amendments
     sched_base = schedule(sources.base_text())
@@ -704,6 +914,19 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                 rep.add("final_dates", f"tender_meta.{fld} is {meta.get(fld)!r}, but the latest amendment setting it "
                                        f"({want[0]}) gives {fmt(want[1])}")
 
+    tick("amendments", t0)
+    t0 = time.perf_counter()
+    # E: no amendment text and no recorded change extends the deadline -> the original deadline is the final one
+    sub_chain = {d for _, d in chains.get("submission") or []}
+    finals = dates_in(meta.get("final_submission_date"))
+    recorded = finals and any(finals[0] in dates_in(c.get("after")) and dates_in(c.get("before")) for c in changes)
+    if finals and len(sub_chain) <= 1 and not recorded and dates_in(meta.get("original_submission_date"))[:1] != finals[:1]:
+        meta["original_submission_date_by_model"] = meta.get("original_submission_date")
+        meta["original_submission_date"] = meta["final_submission_date"]
+        corrections["original_deadline_set_to_final"] += 1
+        rep.add("key_dates", "no amendment changes the submission deadline: original_submission_date set to the final "
+                             f"deadline {meta['final_submission_date']!r}", severity="info")
+
     # (g) original submission date on a deadline line of the base text
     orig = dates_in(meta.get("original_submission_date"))
     base_sub = sched_base.get("submission") or []
@@ -727,6 +950,8 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         rep.add("key_dates", f"tender_meta.original_bid_open_date {meta.get('original_bid_open_date')!r} differs from the "
                              f"RFP's opening line ({fmt(base_open[0])})")
 
+    tick("key_dates", t0)
+    t0 = time.perf_counter()
     # (f) number words vs digits
     ambig = rubric.setdefault("ambiguities", [])
     for p in base + [pg for _, pgs in sources.amendments for pg in pgs]:
@@ -746,6 +971,7 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                 rep.add("rewritten_wording", f"{path}: model text {m.group(0)!r} does not appear in the tender; "
                                              f"the tender's own wording must be quoted as printed")
 
+    tick("contradictions", t0)
     status = "incomplete" if problem else "complete"
     review_rows = [r["id"] for r in rows_out if r.get("needs_review")]
     return {
@@ -757,6 +983,8 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         "key_dates": key_dates,
         "amendment_order": amendment_order or [],
         "nulled_fields": nulled,
+        "corrections": dict(corrections),
+        "timings": dict(timings),
         "dropped_changes": dropped,
         "warnings": rep.warnings,
         "counts": {

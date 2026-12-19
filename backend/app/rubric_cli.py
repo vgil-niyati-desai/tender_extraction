@@ -9,6 +9,8 @@ Writes to OUT_DIR:
   pages.json        every page's text and how it was read (digital / read2 / merged / unclear / read_failed)
   telemetry.json    every LLMThing call: purpose, model, think, max_tokens, finish_reason, usage, seconds
   rubric-report.pdf the readable report (marked INCOMPLETE when the completeness check fails)
+  metrics.json      wall-clock seconds per stage, OCR page (each reader + Tesseract), model call and validation step,
+                    plus counts (pages, OCR pages, rows, every correction by type, retries fired)
 With --pages-only, only pages.json and telemetry.json are written (page reading only, no extraction call).
 The page cache lives in OUT_DIR/page-cache, so a rerun does not repeat image reading (failed pages are re-read).
 
@@ -145,7 +147,9 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
         write_json_atomic(out / "pages.json", result.pages_dump())
         from .rubric.report import write_rubric_report
 
-        write_rubric_report(out / "rubric-report.pdf", result.rubric, {}, result.complete)
+        with result.metrics.stage("report_build"):
+            write_rubric_report(out / "rubric-report.pdf", result.rubric, {}, result.complete)
+        write_json_atomic(out / "metrics.json", result.metrics_summary(list(calls)))
         v = result.rubric["validation"]
         print(json.dumps({"status": v["status"], "completeness_problem": v["completeness_problem"],
                           "mode": cfg.rubric_mode, "first_think": cfg.rubric_first_think, "repair": cfg.rubric_repair,

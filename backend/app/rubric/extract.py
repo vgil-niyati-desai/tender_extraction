@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import collections
 import copy
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -31,10 +32,11 @@ from ..settings import RUBRIC_MODEL, Settings
 from .gateway import Gateway, parse_json_lenient
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
 from .page_reader import bad_reading
-from .prompt import SYSTEM, build_user, targeted_retry_suffix
+from .prompt import SCHEMA_HINT, SYSTEM, build_user, targeted_retry_suffix
 
 MAX_EXTRACTION_CALLS = 3  # single mode
-MAX_SECTIONED_CALLS = 6
+MAX_SECTIONED_CALLS = 8  # 3 sections + up to 2 amendment-file calls + retries
+MAX_AMENDMENT_CALLS = 2
 CHARS_PER_TOKEN = 3.0
 
 
@@ -108,8 +110,13 @@ SECTION_ANCHORS = {
 }
 
 
+DETAILS_MUST = re.compile(r"(?i)\b(emd|earnest\s+money|bid\s+security|tender\s+fee|processing\s+fee|document\s+fee|"
+                          r"cost\s+of\s+(?:the\s+)?(?:tender|bid)\s+document|bid\s+validity|validity\s+of\s+(?:the\s+)?"
+                          r"(?:bid|offer|tender|proposal))\b")
+
+
 def score_pages(pages: list[dict], anchors: list[tuple[str, int]] | None = None,
-                front_bonus: bool = True) -> dict[tuple, int]:
+                front_bonus: bool = True, boost: re.Pattern | None = None) -> dict[tuple, int]:
     """iTES page scoring: keyword weights; a keyword of weight >= 14 marks a table header and lifts the next 1-4 pages."""
     anchor_keywords = anchors or ITES_ANCHORS
     by_key = {(p.get("file"), p["page"]): p for p in pages}
@@ -123,6 +130,8 @@ def score_pages(pages: list[dict], anchors: list[tuple[str, int]] | None = None,
             if kw in low:
                 sc += w
                 is_table_anchor = is_table_anchor or w >= 14
+        if boost is not None and boost.search(low):
+            sc += 60  # always sent (fees / EMD / validity pages, typed or OCR)
         if sc > 0:
             scores[key] = max(scores.get(key, 0), sc)
         if is_table_anchor and pno > 3:
@@ -164,10 +173,10 @@ def tq_page_images(base_pages: list[dict], limit: int = MAX_TQ_IMAGES) -> list[t
 
 
 def select_rfp_key_pages(pages: list[dict], max_chars: int = 58000, anchors: list[tuple[str, int]] | None = None,
-                         front_bonus: bool = True) -> str:
+                         front_bonus: bool = True, boost: re.Pattern | None = None) -> str:
     """iTES ``_select_rfp_key_pages``: the highest-signal pages AND contiguous table continuation pages."""
     by_key = {(p.get("file"), p["page"]): p for p in pages}
-    scores = score_pages(pages, anchors, front_bonus)
+    scores = score_pages(pages, anchors, front_bonus, boost)
     ranked = sorted(scores.items(), key=lambda x: (-x[1], str(x[0][0]), x[0][1]))
     chosen, used = [], 0
     for key, _ in ranked:
@@ -196,6 +205,7 @@ class Context:
     rfp_pages: int
     rfp_pages_sent: int
     images: list[tuple[str, str]] = field(default_factory=list)  # (label, data URL), tq section only
+    build_seconds: float = 0.0
 
 
 def build_context(base_pages: list[dict], amendments: list[tuple[str, list[dict]]], cfg: Settings) -> Context:
@@ -236,19 +246,33 @@ SECTION_INSTRUCTIONS = {
         "A notice or portal page that restates the tender's own details is not an amendment: record a change in "
         "corrigenda_changes only when a document states a new value replacing an earlier one. "
         "When the tender document and a portal page or notice disagree on a value, use the tender document's value "
-        "and record the disagreement in ambiguities. Never fill a field the documents do not state: use null."
+        "and record the disagreement in ambiguities. Never fill a field the documents do not state: use null. "
+        "Fill these tender_meta fields too (null when not stated): tender_fee (the tender document cost only), "
+        "processing_fee (e-procurement / tender processing / portal fee), other_fees, estimated_value, "
+        "contract_duration, work_location ({\"state\": ..., \"district\": ...}), pre_bid_meeting "
+        "({\"date\": ..., \"venue\": ...}), submission_mode (online | offline | both), consortium_jv_allowed "
+        "({\"allowed\": true/false, \"conditions\": ...}), mse_startup_relaxations (EMD / fee / turnover / experience "
+        "exemptions for MSEs or start-ups, as stated), performance_security (as stated, e.g. a percentage), "
+        "scope_summary (2-3 plain sentences), domain_keywords (5-10 keywords from the scope). "
+        "Also return tender_meta.field_sources: for every tender_meta field you fill, a list of "
+        "{\"file\": ..., \"page\": ..., \"value\": ..., \"quote\": \"exact text\"} - one entry for each document "
+        "that states it, including documents that state a different value. "
+        "If AMENDMENT CHANGES ALREADY EXTRACTED are listed below, corrigenda_changes needs only the date, fee and "
+        "other tender-detail changes."
     ),
     "pq": (
         "\n\nTHIS CALL COVERS ONLY pq_criteria: every numbered row of the eligibility / pre-qualification table, with "
         "any amendment applied. Return a JSON object with the top-level key pq_criteria (and ambiguities, for "
         "contradictory or unclear wording in these rows). All rules above still apply. Each row's requirement is the "
-        "COMPLETE clause text up to the next numbered clause - every sentence, with every number in it - and an "
-        "amendment is applied only to the clause it names."
+        "COMPLETE clause text up to the next numbered clause - every sentence, with every number in it, and any table "
+        "inside the clause (a table inside a clause is part of the clause) - and an amendment is applied only to the "
+        "clause it names."
     ),
     "tq": (
         "\n\nTHIS CALL COVERS ONLY tq_criteria: every row of the technical evaluation table, including key-personnel / "
         "CV sub-tables with each sub-criterion and its marks, and every separately marked item as its own row as the "
-        "rules above say, with any amendment applied. Return a JSON object with the top-level key tq_criteria (and "
+        "rules above say, with any amendment applied. A table inside a clause is part of the clause. A per-unit rule "
+        "(e.g. 'N marks per project, maximum M') goes in marks_per_unit, unit and cap on that row, not in slabs. Return a JSON object with the top-level key tq_criteria (and "
         "ambiguities, for contradictory or unclear wording in these rows). All rules above still apply."
     ),
 }
@@ -274,17 +298,53 @@ def build_section_context(base_pages: list[dict], amendments: list[tuple[str, li
         return Context(user, user, "full_text", estimate_tokens(SYSTEM, user), budget, len(base_pages), len(base_pages))
     room = max(10_000, budget_chars - fixed)
     key = select_rfp_key_pages(base_pages, max_chars=room, anchors=SECTION_ANCHORS[section],
-                               front_bonus=section == "details")
+                               front_bonus=section == "details", boost=DETAILS_MUST if section == "details" else None)
     user = build_user(key, corr) + instr
     return Context(user, build_user(full_rfp[:room], corr) + instr, "key_pages", estimate_tokens(SYSTEM, user), budget,
                    len(base_pages), key.count("\n=== ["))
 
 
+AMENDMENT_INSTRUCTION = (
+    "\n\nTHIS CALL COVERS ONLY the changes made by the ONE amendment file above (a corrigendum, addendum or pre-bid "
+    "reply table). List in corrigenda_changes every row, clause, form, format or annexure that it amends, replaces, "
+    "adds or deletes, each with source_file, clause_ref, before (the old text or value as the file states it), after "
+    "(the new text or value) and impact. A query answered 'no change', 'not accepted', 'as per RFP' or similar without "
+    "amended text is not a change. Return a JSON object with the single top-level key corrigenda_changes."
+)
+_TABLE_LIKE = re.compile(r"(?i)\b(quer(?:y|ies)|clarifications?|repl(?:y|ies)|responses?|amended|modified|revised|"
+                         r"replaced|substituted|read\s+as)\b")
+
+
+def amendment_contexts(amendments: list[tuple[str, list[dict]]], cfg: Settings) -> list[tuple[str, Context]]:
+    """B: the amendment files that get their own call - over 2 pages or table-like (query / reply / amended clause),
+    largest first, at most MAX_AMENDMENT_CALLS - each with that file's text alone."""
+    budget = input_budget_tokens(cfg)
+    room = int(budget * CHARS_PER_TOKEN) - len(SYSTEM) - len(SCHEMA_HINT) - len(AMENDMENT_INSTRUCTION) - 1000
+    picked = [(n, pgs) for n, pgs in amendments
+              if len(pgs) > 2 or len(_TABLE_LIKE.findall("\n".join(p.get("text") or "" for p in pgs))) >= 3]
+    picked.sort(key=lambda x: -sum(len(p.get("text") or "") for p in x[1]))
+    out = []
+    for name, pgs in picked[:MAX_AMENDMENT_CALLS]:
+        block = amendment_block(name, pgs)[: max(10_000, room)]
+        user = (f"Extract the changes made by this amendment file.\n\n{SCHEMA_HINT}\n\n"
+                f"================ AMENDMENT FILE ================\n{block}" + AMENDMENT_INSTRUCTION)
+        out.append((name, Context(user, user, "full_text", estimate_tokens(SYSTEM, user), budget, 0, 0)))
+    return out
+
+
 def build_section_contexts(base_pages: list[dict], amendments: list[tuple[str, list[dict]]],
                            cfg: Settings) -> dict[str, Context]:
-    ctxs = {s: build_section_context(base_pages, amendments, cfg, s) for s in SECTIONS}
+    import time
+
+    ctxs = {}
+    for s in SECTIONS:
+        t0 = time.perf_counter()
+        ctxs[s] = build_section_context(base_pages, amendments, cfg, s)
+        ctxs[s].build_seconds = round(time.perf_counter() - t0, 3)
     if cfg.rubric_tq_images:
+        t0 = time.perf_counter()
         ctxs["tq"].images = tq_page_images(base_pages)
+        ctxs["tq"].build_seconds = round(ctxs["tq"].build_seconds + time.perf_counter() - t0, 3)
     return ctxs
 
 
@@ -419,9 +479,64 @@ def extract_single(session: Session, ctx: Context) -> Extraction:
     return Extraction(rubric, problem, session.calls, raw)
 
 
-def extract_sectioned(session: Session, ctxs: dict[str, Context]) -> Extraction:
-    """Three focused calls (details / pq / tq) on the same input, merged, then one targeted retry per section."""
+def _change_key(c: dict) -> tuple[str, str]:
+    return (re.sub(r"\W+", "", str(c.get("source_file") or "").lower()), re.sub(r"\s+", " ", str(c.get("after") or "")).strip().lower())
+
+
+def run_amendment_section(session: Session, amend_ctxs: list[tuple[str, Context]],
+                          ctxs: dict[str, Context]) -> tuple[list[dict], set[str]]:
+    """B: one call per picked amendment file (with its thinking-off fallback); the changes are then given to the
+    details / pq / tq calls (and their retries) to apply."""
+    changes: list[dict] = []
+    covered: set[str] = set()
+    for name, ctx in amend_ctxs:
+        if session.remaining <= len(SECTIONS):  # the three sections always keep their calls
+            break
+        answer = session.first_with_fallback("amendments", ctx.user)
+        if not answer:
+            continue
+        covered.add(name)
+        for c in answer.get("corrigenda_changes") or []:
+            if isinstance(c, dict) and (c.get("after") or c.get("before")):
+                c["source_file"] = c.get("source_file") or name
+                c["extracted_by"] = "amendments_section"
+                changes.append(c)
+    if changes:
+        listing = json.dumps([{k: c.get(k) for k in ("source_file", "clause_ref", "before", "after", "impact")}
+                              for c in changes], ensure_ascii=False)[:30_000]
+        suffix = ("\n\nAMENDMENT CHANGES ALREADY EXTRACTED (apply these amendments to the rows they name):\n" + listing)
+        for ctx in ctxs.values():
+            ctx.user += suffix
+            ctx.full_user += suffix
+    return changes, covered
+
+
+def merge_changes(details_changes: list, amend_changes: list[dict], covered: set[str]) -> list[dict]:
+    """Amendment-section changes, plus the details call's changes for files it did not cover and its date / fee /
+    tender-detail changes; one entry per (file, after)."""
+    out, seen = [], set()
+    for c in amend_changes:
+        if _change_key(c) not in seen:
+            seen.add(_change_key(c))
+            out.append(c)
+    for c in details_changes or []:
+        if not isinstance(c, dict):
+            continue
+        name = str(c.get("source_file") or "")
+        meta_change = str(c.get("impact") or "").lower() in ("date", "fee", "fees", "meta", "tender details") or \
+            bool(re.search(r"\d{1,2}[./-]\d{1,2}[./-]\d{4}", str(c.get("after") or "")))
+        if (name not in covered or meta_change) and _change_key(c) not in seen:
+            seen.add(_change_key(c))
+            out.append(c)
+    return out
+
+
+def extract_sectioned(session: Session, ctxs: dict[str, Context],
+                      amend_ctxs: list[tuple[str, Context]] | None = None) -> Extraction:
+    """B: the amendment files first; then three focused calls (details / pq / tq) on the same input, merged, then one
+    targeted retry per section."""
     cfg = session.cfg
+    amend_changes, covered = run_amendment_section(session, amend_ctxs or [], ctxs)
     parts: dict[str, dict | None] = {s: session.first_with_fallback(s, ctxs[s].user, ctxs[s].images) for s in SECTIONS}
     retried: set[str] = set()
 
@@ -439,6 +554,8 @@ def extract_sectioned(session: Session, ctxs: dict[str, Context]) -> Extraction:
             retry(section, f"the {section} answer was cut off or not valid JSON")
     while True:
         merged = merge_sections(parts)
+        if amend_changes or covered:
+            merged["corrigenda_changes"] = merge_changes(merged.get("corrigenda_changes"), amend_changes, covered)
         rubric = normalise(copy.deepcopy(merged))
         problem = rubric_problem(rubric)
         section = section_for_problem(problem) if problem else ""
@@ -453,11 +570,11 @@ def extract_sectioned(session: Session, ctxs: dict[str, Context]) -> Extraction:
 
 
 def extract_rubric(gw: Gateway, ctx: Context, cfg: Settings, ctxs: dict[str, Context] | None = None,
-                   session: Session | None = None) -> Extraction:
+                   session: Session | None = None, amend_ctxs: list[tuple[str, Context]] | None = None) -> Extraction:
     """Single mode (one iTES call) or sectioned mode (``cfg.rubric_mode``)."""
     if cfg.rubric_mode == "sectioned":
         session = session or Session(gw, cfg, MAX_SECTIONED_CALLS)
-        ex = extract_sectioned(session, ctxs or {})
+        ex = extract_sectioned(session, ctxs or {}, amend_ctxs)
     else:
         session = session or Session(gw, cfg, MAX_EXTRACTION_CALLS)
         ex = extract_single(session, ctx)

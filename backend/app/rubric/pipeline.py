@@ -14,8 +14,10 @@ from typing import Any, Callable
 from ..settings import OCR_CHECK_MODEL, OCR_MAIN_MODEL, RUBRIC_MODEL, Settings
 from . import doc_extract
 from .classify import TenderFile, classify, order_amendments
-from .extract import Context, RubricError, build_context, build_section_contexts, extract_rubric
+from .extract import (Context, RubricError, amendment_contexts, build_context, build_section_contexts,
+                      extract_rubric)
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
+from .metrics import Metrics
 from .repair import find_gaps, repair, validation_gaps
 from .gateway import Gateway
 from .validate import Sources, validate
@@ -34,6 +36,12 @@ class PipelineResult:
     context: Context
     complete: bool
     calls: list[dict[str, Any]] = field(default_factory=list)
+    metrics: Metrics | None = None
+
+    def metrics_summary(self, telemetry_calls: list[dict] | None = None) -> dict:
+        pages = self.base_pages + [p for _, pgs in self.amendment_pages for p in pgs]
+        calls = (telemetry_calls if telemetry_calls is not None else self.calls)
+        return (self.metrics or Metrics()).summary(pages=pages, calls=calls, rubric=self.rubric)
 
     def pages_dump(self) -> list[dict]:
         out = []
@@ -74,11 +82,15 @@ def brief(r: dict, key_dates: dict) -> dict:
 
 
 def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple[str, list[dict]]],
-                    amendment_order: list[dict], issues: list[str], base_names: list[str]) -> dict:
+                    amendment_order: list[dict], issues: list[str], base_names: list[str],
+                    metrics: Metrics | None = None) -> dict:
     """Validation and the code-owned fields of a normalised rubric (also used by ``rubric_cli --revalidate``)."""
     rubric["tender_meta"]["base_rfp_files"] = base_names
     rubric["tender_meta"]["corrigendum_files"] = [name for name, _ in amendments]
-    validation = validate(rubric, Sources(base_pages, amendments), amendment_order)
+    timings: dict[str, float] = {}
+    validation = validate(rubric, Sources(base_pages, amendments), amendment_order, timings)
+    if metrics is not None:
+        metrics.validation_passes.append(timings)
     for issue in issues:
         validation["warnings"].append({"check": "reading", "row": None, "severity": "warning", "message": issue})
     unread_amend = [i for i in issues if i.startswith("amendment pages could not be read")]
@@ -99,23 +111,34 @@ def run_pipeline(
     cache_dir: Path | None = None,
     on_stage: Callable[[str], None] | None = None,
     on_page: Callable[[dict], None] | None = None,
+    metrics: Metrics | None = None,
 ) -> PipelineResult:
     stage = on_stage or (lambda _s: None)
-    base, amend = classify(files)
+    m = metrics or Metrics()
+    with m.stage("file_classification"):
+        base, amend = classify(files)
     if not base:
         raise RubricError("No base RFP document was given.")
+
+    def read(f: TenderFile) -> list[dict]:
+        with m.stage("text_extraction", file=f.name) as entry:
+            pages = doc_extract.read_document(f.path, cache, gateway, workers, on_page)
+            entry.update(pages=len(pages), ocr_pages=sum(1 for p in pages if p.get("method") != "digital"))
+        m.files.append({k: entry[k] for k in ("file", "pages", "ocr_pages")})
+        return pages
+
     stage("reading_pages")
     cache = doc_extract.PageCache(cache_dir) if cache_dir else None
     workers = max(1, cfg.llm_max_concurrent_requests // 2)
     issues: list[str] = []
     base_pages: list[dict] = []
     for f in base:
-        base_pages.extend(doc_extract.read_document(f.path, cache, gateway, workers, on_page))
+        base_pages.extend(read(f))
     amend_docs: list[tuple[TenderFile, list[dict]]] = []
     seen: dict[str, str] = {}
     duplicates: dict[str, str] = {}
     for f in amend:
-        pages = doc_extract.read_document(f.path, cache, gateway, workers, on_page)
+        pages = read(f)
         unread = [p["page"] for p in pages if p.get("method") == "read_failed" or not (p.get("text") or "").strip()]
         if unread:  # tell the reviewer which amendment pages could not be read (they are read again on resume)
             issues.append(f"amendment pages could not be read: {f.name} page(s) {', '.join(map(str, unread[:8]))}")
@@ -141,14 +164,21 @@ def run_pipeline(
                         "basis": f.published_basis} for f in ordered]
 
     stage("extracting_rubric")
-    ctx = build_context(base_pages, amendments, cfg)
-    ctxs = build_section_contexts(base_pages, amendments, cfg)
-    ex = extract_rubric(gateway(), ctx, cfg, ctxs)
+    with m.stage("key_page_selection"):
+        ctx = build_context(base_pages, amendments, cfg)
+        ctxs = build_section_contexts(base_pages, amendments, cfg)
+        amend_ctxs = amendment_contexts(amendments, cfg) if cfg.rubric_mode == "sectioned" else []
+    m.sections = {s: {"seconds": c.build_seconds, "context_mode": c.mode, "rfp_pages_sent": c.rfp_pages_sent,
+                      "images": len(c.images)} for s, c in ctxs.items()}
+    m.sections.update({f"amendments:{n}": {"seconds": 0.0, "context_mode": "file_text"} for n, _ in amend_ctxs})
+    with m.stage("model_extraction"):
+        ex = extract_rubric(gateway(), ctx, cfg, ctxs, amend_ctxs=amend_ctxs)
 
     stage("validating")
     base_names = [f.name for f in base]
     raw_used = copy.deepcopy(ex.raw_first or {})
-    rubric = finalise_rubric(ex.rubric, base_pages, amendments, amendment_order, issues, base_names)
+    with m.stage("validation"):
+        rubric = finalise_rubric(ex.rubric, base_pages, amendments, amendment_order, issues, base_names, m)
     repairs: list[dict] = []
     sources = Sources(base_pages, amendments)
     gaps = validation_gaps(rubric, sources)  # always: targeted retries for source-shown gaps
@@ -160,7 +190,8 @@ def run_pipeline(
     if gaps:
         if True:
             stage("repairing_gaps")
-            repaired_raw, repairs = repair(ex.session, raw_used, gaps, ctxs, repair_sections)
+            with m.stage("gap_retries", sections=sorted(gaps)):
+                repaired_raw, repairs = repair(ex.session, raw_used, gaps, ctxs, repair_sections)
             if any(r.get("outcome") == "accepted" for r in repairs):
                 raw_used = repaired_raw
                 repaired = normalise(copy.deepcopy(repaired_raw))
@@ -169,7 +200,9 @@ def run_pipeline(
                     if problem:
                         repaired["tender_meta"]["extraction_warning"] = problem
                     stage("validating")
-                    rubric = finalise_rubric(repaired, base_pages, amendments, amendment_order, issues, base_names)
+                    with m.stage("validation_after_retries"):
+                        rubric = finalise_rubric(repaired, base_pages, amendments, amendment_order, issues,
+                                                 base_names, m)
     rubric["extraction"] = {
         "model": RUBRIC_MODEL, "ocr_models": [OCR_MAIN_MODEL, OCR_CHECK_MODEL],
         "context_mode": ctx.mode, "estimated_input_tokens": ctx.estimated_input_tokens,
@@ -190,4 +223,4 @@ def run_pipeline(
     validation = rubric["validation"]
     return PipelineResult(rubric, raw_used, base, ordered, base_pages, amendments, issues,
                           duplicates, ctx, validation["status"] == "complete",
-                          ex.session.calls if ex.session else ex.calls)
+                          ex.session.calls if ex.session else ex.calls, m)

@@ -89,6 +89,29 @@ amount / number that appears in no uploaded page; finds an amended row's text in
 `original_bid_open_date` is asked for, and otherwise derived from the model's own opening-date change chain (or equals
 the final date when no amendment changes it).
 
+Round 3 additions (deterministic unless stated):
+- **Snap to source**: every row's quote (or requirement text when the quote is empty) is aligned to the page text
+  (default and reading-order text layers; base RFP, then amendments) by order-free token alignment; at >= 90% of its
+  words it becomes `source_spans` (at most 4 exact page substrings with file + page), the row's pages come from them,
+  and the model's quote is kept as `quote_by_model`. Below that the row stays `not_found_in_source`.
+- **Clause expansion**: `clause_text` is the verbatim text from the row's clause number to the next number of the
+  same level (across page breaks, tables included). A printed "Max Marks: N" there sets `max_marks`; a slab above it
+  becomes an ambiguity; per-unit rules become `marks_per_unit` / `unit` / `cap`; exact-duplicate slabs are dropped.
+- **Amendments section** (sectioned mode, model): up to 2 amendment files that are over 2 pages or table-like
+  (query / reply / amended clause) get their own call first, on that file's text alone; their changes go into
+  `corrigenda_changes` and are given to the details / pq / tq calls to apply. Ceiling 8 calls.
+- **Details**: `tender_fee` (document cost), `processing_fee` (e-procurement / portal fee), `other_fees`, and the
+  bid/no-bid fields `estimated_value`, `contract_duration`, `work_location`, `pre_bid_meeting`, `submission_mode`,
+  `consortium_jv_allowed`, `mse_startup_relaxations`, `performance_security`, `scope_summary`, `domain_keywords`
+  (null when not stated). `field_sources` lists every document stating a field; code takes the base RFP's value, else
+  the latest amendment's, else a notice's, and records disagreements as ambiguities. Values with numbers must appear
+  on some page; text fields need their evidence quote on some page; otherwise null. Pages about EMD / fees / validity
+  are always in the details call. With no extension in any amendment or change, the original deadline is the final
+  one; an opening date before the submission deadline is nulled.
+- **metrics.json** (CLI out dir and job dir): seconds per stage, per file, per OCR page (each reader, Tesseract,
+  pictures), per model call (section, purpose, tokens in/out, images, outcome), per validation step, normalise and
+  report build; counts of pages, OCR pages, rows and every correction by type, plus retries fired.
+
 Telemetry records each call's `purpose` and `section` (`all`, `details`, `pq`, `tq`); `rubric.json` →
 `extraction` records the mode, the ceiling, each section's context, the gaps found and each repair's outcome.
 

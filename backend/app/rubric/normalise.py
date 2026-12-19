@@ -63,6 +63,20 @@ NON_QCBS = {"L1", "EMPANELMENT"}
 
 def normalise(r: dict) -> dict:
     """One consistent form for every reader of rubric.json (screens, report, validation)."""
+    import time
+
+    from .metrics import NORMALISE_SECONDS
+
+    t0 = time.perf_counter()
+    try:
+        return _normalise(r)
+    finally:
+        acc = NORMALISE_SECONDS.get()
+        if acc is not None:
+            acc.append(time.perf_counter() - t0)
+
+
+def _normalise(r: dict) -> dict:
     notes: list[str] = r.setdefault("normalisation_notes", [])
     if not isinstance(r.get("tender_meta"), dict):
         r["tender_meta"] = {}
@@ -78,6 +92,21 @@ def normalise(r: dict) -> dict:
         r["corrigenda_changes"] = []
     r["corrigenda_changes"] = [c for c in r["corrigenda_changes"] if isinstance(c, dict)]
 
+    tm_ = r["tender_meta"]
+    for a, b in (("processing_fee", "tender_processing_fee"), ("tender_processing_fee", "processing_fee")):
+        if tm_.get(a) in (None, "") and tm_.get(b) not in (None, ""):
+            tm_[a] = tm_[b]  # one defined field, kept under both names
+    for row in r.get("tq_criteria") or []:  # F: exact-duplicate slabs
+        if isinstance(row, dict) and isinstance(row.get("slabs"), list):
+            seen_s, uniq = set(), []
+            for sl in row["slabs"]:
+                sig = repr(sorted(sl.items())) if isinstance(sl, dict) else repr(sl)
+                if sig not in seen_s:
+                    seen_s.add(sig)
+                    uniq.append(sl)
+            if len(uniq) != len(row["slabs"]):
+                notes.append(f"{row.get('id')}: {len(row['slabs']) - len(uniq)} duplicate slab(s) removed")
+                row["slabs"] = uniq
     _original_opening(r, notes)
     raw_type = em.get("type")
     em["type"] = method_kind(em) if raw_type else raw_type

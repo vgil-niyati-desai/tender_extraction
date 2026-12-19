@@ -20,6 +20,7 @@ import html
 import os
 import re
 import subprocess
+import time
 
 import pymupdf as fitz
 
@@ -236,27 +237,40 @@ def combine(main: str, check: str, typed: str = "") -> dict:
     return {"text": body, "method": method, "unconfirmed": sorted(set(flagged)), "clarity": round(clarity, 3)}
 
 
-def _both(gw: Gateway, pdf_path: str, page_idx: int, clip: Clip) -> tuple[str, str]:
+def _timed_read(*args) -> tuple[str, float]:
+    t0 = time.perf_counter()
+    text = _read(*args)[0]
+    return text, round(time.perf_counter() - t0, 3)
+
+
+def _both(gw: Gateway, pdf_path: str, page_idx: int, clip: Clip, timings: dict | None = None) -> tuple[str, str]:
     with _cf.ThreadPoolExecutor(2) as ex:  # both readers at once
-        fm = ex.submit(_read, gw, MAIN_MODEL, pdf_path, page_idx, clip, None, "ocr_main")
-        fc = ex.submit(_read, gw, CHECK_MODEL, pdf_path, page_idx, clip, CHECK_PROMPT, "ocr_check")
-        return fm.result()[0], fc.result()[0]
+        fm = ex.submit(_timed_read, gw, MAIN_MODEL, pdf_path, page_idx, clip, None, "ocr_main")
+        fc = ex.submit(_timed_read, gw, CHECK_MODEL, pdf_path, page_idx, clip, CHECK_PROMPT, "ocr_check")
+        (main, tm), (check, tc) = fm.result(), fc.result()
+    if timings is not None:
+        timings["main_reader"] = round(timings.get("main_reader", 0.0) + tm, 3)
+        timings["check_reader"] = round(timings.get("check_reader", 0.0) + tc, 3)
+    return main, check
 
 
 def read_page(pdf_path: str, page_idx: int, typed_text: str, gw: Gateway,
               tesseract=tesseract_text) -> dict:
     """Read one page image with both readers. page_idx is 0-based. Returns
     {text, method, unconfirmed, clarity, tesseract_used, notes}; text already has UNCONF marks."""
-    main, check = _both(gw, pdf_path, page_idx, FULL)
+    timings: dict[str, float] = {}
+    main, check = _both(gw, pdf_path, page_idx, FULL, timings)
     if main in (FAILED, CUT_OFF) or check in (FAILED, CUT_OFF):
         # a reader was unreachable or stayed cut off: never save a half reading; the page is read again next run
         why = "cut off even in bands" if CUT_OFF in (main, check) else "reader unavailable"
         return {"text": typed_text.strip(), "method": "read_failed", "unconfirmed": [], "clarity": 0.0,
-                "notes": [f"image reading failed ({why})"]}
+                "notes": [f"image reading failed ({why})"], "timings": timings}
     res = combine(main, check, typed_text)
     res["tesseract_used"] = False
     if res.get("unconfirmed"):  # a third, plain reader settles values the two readers disagree on
+        t0 = time.perf_counter()
         tess = tesseract(pdf_path, page_idx)
+        timings["tesseract"] = round(time.perf_counter() - t0, 3)
         if tess:
             res = combine(main, check + "\n" + tess, typed_text)
             res["tesseract_used"] = True
@@ -264,7 +278,10 @@ def read_page(pdf_path: str, page_idx: int, typed_text: str, gw: Gateway,
     if res["method"] == "unclear":
         res["notes"].append("page unclear: the two readings do not agree")
     if PLACEHOLDER.search(main or ""):
+        t0 = time.perf_counter()
         add_picture_text(res, pdf_path, page_idx, gw)
+        timings["pictures"] = round(time.perf_counter() - t0, 3)
+    res["timings"] = timings
     return res
 
 

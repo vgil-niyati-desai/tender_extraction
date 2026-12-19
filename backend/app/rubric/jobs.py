@@ -212,7 +212,10 @@ def _process(job_id: str) -> None:
         on_stage("writing_report")
         from .report import write_rubric_report
 
-        write_rubric_report(directory / "rubric-report.pdf", result.rubric, job.model_dump(mode="json"), result.complete)
+        with result.metrics.stage("report_build"):
+            write_rubric_report(directory / "rubric-report.pdf", result.rubric, job.model_dump(mode="json"),
+                                result.complete)
+        write_json_atomic(directory / "metrics.json", result.metrics_summary(list(calls)))
         validation = result.rubric["validation"]
         job.status = "complete" if result.complete else "incomplete"
         job.stage = job.status

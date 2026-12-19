@@ -165,7 +165,7 @@ def extract_pdf_pages(
                 need.append(i)
             else:
                 rec = {"file": pdf_path.name, "page": i + 1, "method": "digital", "text": txt, "typed": txt,
-                       "path": str(pdf_path)}
+                       "path": str(pdf_path), "sorted": page.get_text("text", sort=True).strip()}
                 pages.append(rec)
                 if on_page:
                     on_page(rec)
@@ -192,6 +192,7 @@ def extract_pdf_pages(
                 rec["clarity"] = res.get("clarity")
                 rec["tesseract_used"] = res.get("tesseract_used", False)
                 rec["notes"] = res.get("notes", [])
+                rec["timings"] = res.get("timings", {})
                 if on_page:
                     on_page(rec)
     if cache:

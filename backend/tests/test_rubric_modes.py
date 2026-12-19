@@ -121,9 +121,10 @@ def test_sectioned_targeted_retry_names_the_gap_once_per_section():
     assert ex.rubric["tender_meta"]["extraction_warning"] == "technical rows add up to 45 but the tender's total is 100"
 
 
-def test_sectioned_hard_ceiling_of_six_calls():
+def test_sectioned_hard_ceiling_of_eight_calls():
     rec, ex, err = _sectioned(lambda body, i: completion("", "", "length"))
-    assert len(rec.requests) == 6 and isinstance(err, RubricError) and "after 6 extraction call(s)" in str(err)
+    assert MAX_SECTIONED_CALLS == 8
+    assert len(rec.requests) == 8 and isinstance(err, RubricError) and "after 8 extraction call(s)" in str(err)
 
 
 def test_section_contexts_use_full_text_when_it_fits_else_section_key_pages():
@@ -260,6 +261,6 @@ def test_cli_flags_select_the_mode(tmp_path, monkeypatch):
     assert code == 0 and len(rec.requests) == 4 and all(r["think"] is False for r in rec.requests)
     r = json.loads((out / "rubric.json").read_text())
     assert r["extraction"]["mode"] == "sectioned" and r["extraction"]["first_think"] is False
-    assert r["extraction"]["call_ceiling"] == 6 and set(r["extraction"]["sections"]) == {"details", "pq", "tq"}
+    assert r["extraction"]["call_ceiling"] == 8 and set(r["extraction"]["sections"]) == {"details", "pq", "tq"}
     assert replace(make_settings(), rubric_mode="single").rubric_mode == "single"
     assert pipeline.run_pipeline  # the web job and the CLI share the pipeline
