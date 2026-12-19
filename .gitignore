@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+var/
+.env
+.DS_Store
+
+# Local tender documents
+*.pdf
+
+# Test outputs
+test-results/
+
+# Environment and generated files
+.env.*
+!.env.example

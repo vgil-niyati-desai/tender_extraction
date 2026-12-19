@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
+
+from .api import router
+from .models import JobStatus
+from .settings import settings
+from .storage import cleanup_expired_jobs, read_json, save_status, utc_now
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+logger = logging.getLogger(__name__)
+
+
+def _recover_interrupted_jobs() -> None:
+    if not settings.job_root.exists():
+        return
+    for directory in settings.job_root.iterdir():
+        status_file = directory / "status.json"
+        if not directory.is_dir() or not status_file.is_file():
+            continue
+        try:
+            status = JobStatus.model_validate(read_json(status_file))
+        except (OSError, ValueError, ValidationError):
+            continue
+        if status.status in ("queued", "processing"):
+            status.status = "failed"
+            status.stage = "failed"
+            status.error_code = "PROCESS_RESTARTED"
+            status.issues.append(
+                "The local server restarted before processing finished. The job can be resumed."
+            )
+            status.updated_at = utc_now()
+            save_status(status)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    cleanup_expired_jobs()
+    _recover_interrupted_jobs()
+    yield
+
+
+app = FastAPI(
+    title="Standalone Tender Analysis POC",
+    description="Tender-only requirement and qualification analysis using LLMThing.",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+app.include_router(router)
+
+frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if frontend_dist.is_dir():
+    app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="frontend")
+else:
+
+    @app.get("/", response_class=HTMLResponse)
+    async def frontend_not_built() -> str:
+        return (
+            "<html><body><h1>Tender Analysis POC API</h1>"
+            "<p>Run the Vite frontend from the frontend directory, or build it before serving here.</p>"
+            "</body></html>"
+        )
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("backend.app.main:app", host="127.0.0.1", port=8000, reload=False)
