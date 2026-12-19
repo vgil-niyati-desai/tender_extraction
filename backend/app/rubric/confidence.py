@@ -25,7 +25,8 @@ _WORD_NUMS = re.compile(rf"\b{_NUMWORD}(?:[\s-]+(?:and[\s-]+)?{_NUMWORD})*\b", r
 
 
 def _digits(text: str) -> str:
-    return re.sub(r"(?<=\d)[,\s](?=\d)", "", norm(text))
+    """Digit groups joined across commas only ('15,00,000' -> '1500000'); '20 10' stays two numbers."""
+    return re.sub(r"(?<=\d),(?=\d)", "", norm(text))
 
 
 def _values(text: str) -> set[float]:
@@ -69,6 +70,19 @@ def _near(pages: list, keywords: str, match) -> bool:
             if match(p.text[max(0, m.start() - 160): m.end() + 220]):
                 return True
     return False
+
+
+def _text_found(value: str, pages: list) -> bool:
+    """A text value is on a page: word for word, as a compact string (references), or >= 80% of its words on one page
+    (all of them for a short value such as 'Patna')."""
+    if find_text(value, pages, True):
+        return True
+    compact = re.sub(r"\W+", "", value.lower())
+    if len(compact) >= 6 and any(compact in re.sub(r"\W+", "", p.text.lower()) for p in pages):
+        return True
+    words = set(re.findall(r"[a-z0-9]+", norm(value)))
+    need = len(words) if len(words) < 4 else 0.8 * len(words)
+    return bool(words) and any(len(words & set(re.findall(r"[a-z0-9]+", p.n))) >= need for p in pages)
 
 
 def _status(reasons: list[str]) -> dict[str, Any]:
@@ -225,12 +239,12 @@ def assess(rubric: dict, sources: Sources, rows_info: list[dict], warnings: list
             else:
                 vals = {v for v in amounts_in(str(value)) if v > 0}
                 found = bool(vals) and _near(all_pages, kw, lambda w: bool(vals & amounts_in(w)))
-        if not found and isinstance(value, str) and len(norm(value)) >= 6:
-            compact = re.sub(r"\W+", "", value.lower())
-            words = set(re.findall(r"[a-z0-9]+", norm(value)))
-            found = bool(find_text(value, all_pages, True)) or (len(compact) >= 6 and any(
-                compact in re.sub(r"\W+", "", p.text.lower()) for p in all_pages)) or (len(words) >= 4 and any(
-                len(words & set(re.findall(r"[a-z0-9]+", p.n))) >= 0.8 * len(words) for p in all_pages))
+        if not found and isinstance(value, str) and len(norm(value)) >= 3:
+            found = _text_found(value, all_pages)
+        if not found and isinstance(value, dict):  # structured: every text part must be on some page
+            leaves = [str(v) for v in value.values() if isinstance(v, (str, int, float)) and not isinstance(v, bool)
+                      and str(v).strip()]
+            found = bool(leaves) and all(_text_found(x, all_pages) for x in leaves)
         if not found and fld == "submission_mode":
             found = _near(all_pages, r"submi", lambda w: str(value).lower().split()[0] in w.lower())
         allowed = value.get("allowed") if isinstance(value, dict) else value if isinstance(value, bool) else None

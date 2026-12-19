@@ -201,3 +201,23 @@ def test_report_and_metrics_carry_the_review_list(tmp_path: Path, monkeypatch):
     with pymupdf.open(out / "rubric-report.pdf") as doc:
         text = "\n".join(p.get_text() for p in doc)
     assert "Needs review" in text and "need review" in text
+
+
+def test_found_by_the_smoke_numbers_on_adjacent_lines_pq_page_and_structured_values():
+    from backend.app.rubric.confidence import _digits, _text_found, number_ok, _values
+    from backend.app.rubric.validate import Sources, validate
+
+    ct = "Max Marks: 20 \n10 marks for: One (1) project of INR 6 Crore"
+    assert number_ok("20", ct, _digits(ct), _values(ct)) and number_ok("10", ct, _digits(ct), _values(ct))
+    assert not number_ok("2010", ct, _digits(ct), _values(ct))
+    # the same criterion wording printed in the eligibility table (p.10) and the technical table (p.11)
+    r = normalise(json.loads(run_files("1-gemma-nothink")[0]))
+    r["pq_criteria"][2]["rfp_page"] = "p.12"  # a misleading citation pulls towards the technical table
+    validate(r, Sources(base_pages(), amendments()))
+    assert r["pq_criteria"][2]["rfp_page"] == "p.10" and r["pq_criteria"][2]["confidence"]["status"] == "verified"
+    pages = Sources(base_pages(), []).base
+    assert _text_found("Patna", pages) and not _text_found("Lucknow", pages)
+    r2 = _rubric()
+    r2["tender_meta"]["location"] = {"state": "Nowhere-state", "district": "Atlantis"}
+    r2, v2 = _run(r2)
+    assert r2["field_confidence"]["location"]["reasons"] == ["inferred_no_evidence"]

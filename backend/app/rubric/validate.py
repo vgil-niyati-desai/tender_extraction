@@ -176,6 +176,7 @@ def find_text(text: str, pages: list[Page], relaxed: bool = False) -> list[list[
 
 
 _MARKS_CTX = re.compile(r"\bmarks?\b")
+_MAX_CTX = re.compile(r"\bmax(?:imum)?\.?\s*marks?\b")
 
 
 def _choose(locs: list[list[Page]], cited: set[int], tq: bool, row_numbers: list[float]) -> list[Page]:
@@ -186,7 +187,9 @@ def _choose(locs: list[list[Page]], cited: set[int], tq: bool, row_numbers: list
     def key(loc: list[Page]):
         pages = {p.page for p in loc}
         ctx = " ".join(p.n for p in loc)
-        marks_ctx = bool(_MARKS_CTX.search(ctx)) if tq else True
+        # a technical row prefers the page with a marks column; an eligibility row the page without one (the same
+        # criterion wording is often printed in both tables)
+        marks_ctx = bool(_MARKS_CTX.search(ctx)) if tq else not _MAX_CTX.search(ctx)
         dist = min((abs(a - b) for a in pages for b in cited), default=0)
         return (not marks_ctx, not (pages & cited), -has_numbers(loc), dist, min(pages))
 
