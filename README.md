@@ -152,10 +152,11 @@ the errors seen. webworld-8b is not used anywhere.
 
 - **One extraction model.** Accuracy has been measured on one tender (Bihar iTES); see the PR for the live
   end-to-end scores. Do not read them as a general accuracy figure.
-- **Thinking-mode loops.** Run 3 shows gemma can loop in thinking at temperature 0 on an input it handled before. The
-  loop detector plus the thinking-off retry handles it, at the cost of the lower thinking-off accuracy for that
-  tender (62 vs 68 in the bake-off). The validators catch most of the thinking-off errors, but not all (e.g. missing
-  CV sub-marks are not invented by code).
+- **Thinking-mode loops.** gemma looped in thinking in 2 of 3 thinking-on attempts so far: bake-off run 3 (a repeat
+  of run 2 at temperature 0) and the live end-to-end call on the full 37-page RFP, which spent 13,999 of 14,000 tokens
+  thinking and gave no answer. The loop detector plus the thinking-off retry handles it (the live run then scored
+  68/74 raw, 73/74 after validation), but the wasted first call costs about 2 minutes and ~42k tokens. Starting with
+  thinking off for long inputs may be the better default; that needs measuring on more tenders before changing it.
 - **webworld-8b** scored 48/74 and is not used.
 - Paraphrased rows (most technical rows) cannot be verified word for word and are flagged for review; their page is
   corrected only when phrases of the row are printed on another page.
@@ -163,7 +164,11 @@ the errors seen. webworld-8b is not used anywhere.
 - The date parser reads labelled schedule dates (last date / due date / deadline / opening); unusual wording may be
   missed, in which case no date warning is raised.
 - OCR quality depends on the scan; values only one reader saw stay marked `⟨?⟩` and pages that cannot be read are
-  listed, never guessed.
+  listed, never guessed. The two-reader check covers amounts, dates and IDs (tokens with 4+ digits) only: a misread
+  word is not caught (the live check read the Hindi "दृढ़ संकल्प" as "दूध संकल्प").
+- The OCR models load on demand: the first page after a cold start can take minutes, and one live call returned
+  HTTP 200 without a completion after ~300 s. Such responses are retried within the normal budget and failed pages
+  are never cached, so a resume reads them again.
 - LLMThing may log prompts and responses (30 days per its documentation); confirm that is acceptable for the tenders.
 - Do not bind the unauthenticated web app to a public interface.
 
