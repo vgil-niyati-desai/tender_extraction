@@ -1,0 +1,877 @@
+{
+  "tender_id": "smart-488281",
+  "built_by": "hand (agent reading documents); no model output used",
+  "files": [
+    {
+      "name": "TenderformCCTV.pdf",
+      "role": "base_rfp",
+      "pages": 127,
+      "scanned_pages": "none",
+      "notes": "Word-generated, text layer on all pages. Low-text pages are section dividers or deleted forms only: p2 'REQUEST FOR BIDS (RFB)', p7 'PART 1 - Bidding Procedures', p46 'Section IV - Bidding Forms', p49 '1B. Letter of Bid - Financial Part (Deleted)', p51 '2.A Bidder's JV Members Information Form (Deleted)', p59 'PART 2', p92 'Drawings' one line, p96 'PART 3 - Contract', p120 'Price Adjustment Formula (Deleted)', p127 'Advance Payment Security ... (Not Applicable)'. Printed page labels equal PDF page indexes. Cover dates p1; RFB notice pp.3-5 (fee p4); BDS pp.36-41; Section III Evaluation and Qualification Criteria pp.42-45 (13 pass/fail eligibility rows pp.42-44, evaluation = lowest evaluated cost p45); Schedule of Requirements / List of Goods pp.61-62; technical specs pp.71-91; SCC pp.101-119."
+    },
+    {
+      "name": "Tendernotice_1.pdf",
+      "role": "notice",
+      "pages": 1,
+      "scanned_pages": "none",
+      "notes": "Short newspaper/e-tender notice, digitally signed 2025.10.17. States tender amount Rs. 9287.03 Lakhs (without GST) - later corrected by Corrigendum.pdf to Rs.928.70 Lakhs - and last submission date 19/11/2025 up to 3.00 PM. No fee/EMD."
+    },
+    {
+      "name": "Corrigendum.pdf",
+      "role": "amendment",
+      "pages": 1,
+      "scanned_pages": "none",
+      "notes": "Corrigendum (undated; refers to the e-tender published 20.10.2025, Tender ID 2025_CMTDM_1232225_1). Only change: tender amount Rs.9287.03 Lakhs -> Rs.928.70 Lakhs (excluding GST). The amount appears only in the notice, not in the RFP. No date or criteria change."
+    },
+    {
+      "name": "CCTVCorrigendum2.pdf",
+      "role": "prebid_minutes",
+      "pages": 5,
+      "scanned_pages": "none",
+      "notes": "'Corrigendum 2/ADDENDUM OF THE DEPARTMENT' = pre-bid meeting (30.10.2025) decisions, undated, typed (iLovePDF). Two-column table (RFB clause vs Revised clause), so pdftotext interleaves columns. p1: rows 1-3 (BDS ITB 1.1 note; PQ Sr.9 past performance window 3 -> 5 years and similar-work definition widened; PQ Sr.9 documentary evidence changed). p2: row 4 LD (SCC GCC 27.1), row 5 internet/bandwidth = purchaser's scope, row 6 List of Goods items 16, 17, 18, 29/30. pp.3-5: technical specification changes for items 13 (bullet camera), 14 (32ch NVR), 15 (16ch NVR), 16 (8ch NVR), 18 (2KVA UPS), 20 (2KVA inverter), 22-24 (LED monitors). Says 'Network diagram is attached' but no diagram is in this file."
+    },
+    {
+      "name": "ExtensionNotice.pdf",
+      "role": "extension_notice",
+      "pages": 1,
+      "scanned_pages": "none",
+      "notes": "'Extension to Ist Call' (undated). Submission deadline 19/11/2025 -> 01/12/2025 at 15:00 Hrs; opening 03/12/2025 at 12:00 Hrs (Tentative). Dates only."
+    },
+    {
+      "name": "BOQ_2126186.xls",
+      "role": "boq",
+      "pages": null,
+      "scanned_pages": "none",
+      "notes": "Financial BOQ spreadsheet (ITB 11.3(d)). Not used for the rubric."
+    }
+  ],
+  "meta": {
+    "title": {
+      "value": "Supply, installation, testing & commissioning of CCTV surveillance system at 140 warehouse locations",
+      "alt": [
+        "SUPPLY, INSTALLATION, TESTING & COMMISSIONING OF CCTV SURVEILLANCE SYSTEM AT 140 WAREHOUSE LOCATIONS",
+        "Supply, Installation, Testing & Commissioning of CCTV surveillance system at various 140 Centers for MSWC, Maharashtra State",
+        "SITC of CCTV surveillance system at 140 warehouse locations"
+      ],
+      "file": "TenderformCCTV.pdf",
+      "page": 36,
+      "quote": "The name of the RFB is: Supply, installation, testing & commissioning of CCTV surveillance system at 140 warehouse locations",
+      "scanned": false
+    },
+    "authority": {
+      "value": "Chairman & Managing Director, Maharashtra State Warehousing Corporation & Head, PIU-MSWC, SMART (Hon. Balasaheb Thackeray Agribusiness and Rural Transformation (SMART) Project, Pune)",
+      "alt": [
+        "Maharashtra State Warehousing Corporation",
+        "MSWC",
+        "PIU-MSWC, SMART Project",
+        "Head PIU-MSWC, SMART Project & Chairman & Managing Director"
+      ],
+      "file": "TenderformCCTV.pdf",
+      "page": 36,
+      "quote": "The Purchaser is: Chairman & Managing Director, Maharashtra State Warehousing Corporation & Head,PIU-MSWC,SMART",
+      "scanned": false,
+      "note": "World Bank financed (Loan No. P168310, RFP p.3). eProc organisation: Co-operation, Marketing and Textiles Dept, Mumbai (BDS p.37)."
+    },
+    "reference_no": {
+      "value": "IN-PCMU-SMART-488281-GO-RFB",
+      "alt": [
+        "2025_CMTDM_1232225_1"
+      ],
+      "file": "TenderformCCTV.pdf",
+      "page": 1,
+      "quote": "RFB No. : IN-PCMU-SMART-488281-GO-RFB",
+      "scanned": false,
+      "note": "Mahatenders Tender ID 2025_CMTDM_1232225_1 appears only in Corrigendum.pdf p.1 ('(Tender ID 2025_CMTDM_1232225_1)')."
+    },
+    "estimated_cost": {
+      "value": "Rs.928.70 Lakhs (excluding GST)",
+      "alt": [
+        "928.70 Lakhs",
+        "Rs. 9.287 Cr",
+        "92870000"
+      ],
+      "file": "Corrigendum.pdf",
+      "page": 1,
+      "quote": "The corrected Tender amount for above said work is Rs.928.70 Lakhs (excluding GST).",
+      "scanned": false,
+      "note": "Tendernotice_1.pdf p.1 originally said 'Amounting Rs. 9287.03 Lakhs (without GST)'; corrected by Corrigendum.pdf. RFP itself states no estimated cost."
+    },
+    "emd_amount": {
+      "value": null,
+      "not_stated": true,
+      "note": "No EMD/bid security amount. Bid security is a Bid Securing Declaration (BDS ITB 19.1, RFP p.39: 'Bid security to be submitted in the Form of bid securing declaration'); PQ Sr.1 p.42 requires the Bid Security Declaration. Searched RFP for EMD/earnest/bid security amounts."
+    },
+    "bid_security_form": {
+      "value": "Bid Securing Declaration (no amount)",
+      "file": "TenderformCCTV.pdf",
+      "page": 39,
+      "quote": "Bid security to be submitted in the Form of bid securing declaration - A Bid Securing Declaration shall use the form included in Section IV, Bidding Forms.",
+      "scanned": false
+    },
+    "tender_fee": {
+      "value": "Rs. 5000 + 18% GST = Rs.5900 (non-refundable)",
+      "alt": [
+        "Rs.5900",
+        "5900",
+        "Rs. 5,900",
+        "Rs 5000 + GST"
+      ],
+      "file": "TenderformCCTV.pdf",
+      "page": 4,
+      "quote": "Rs. 5000 + 18 % GST/ = Rs.5900",
+      "scanned": false
+    },
+    "processing_fee": {
+      "value": null,
+      "not_stated": true,
+      "note": "No separate e-tender processing fee stated. RFB notice para 5 (p.4) mentions 'A non-refundable fee of Rs.5900/- (Rs Five Thousand Nine Hundred Only) is required to be paid online before the bid submission deadline' - the same Rs.5900 as the bidding-document price (p.4 item (a)), not an additional fee."
+    },
+    "bid_validity_days": {
+      "value": 120,
+      "alt": [
+        "120 days"
+      ],
+      "file": "TenderformCCTV.pdf",
+      "page": 39,
+      "quote": "The Bid validity period shall be 120 days from the date of technical bid opening.",
+      "scanned": false
+    },
+    "original_submission_date": {
+      "value": "19/11/2025 15:00 (3.00 PM)",
+      "alt": [
+        "19-11-2025 15:00",
+        "19/11/2025 3.00 PM",
+        "2025-11-19 15:00"
+      ],
+      "file": "TenderformCCTV.pdf",
+      "page": 39,
+      "quote": "The deadline for Bid submission is: Date:19/11/2025 Time: 3.00PM",
+      "scanned": false,
+      "note": "Same on cover p1 ('LAST DATE AND TIME FOR :DATE 19/11/2025 TIME 15.00 HOURS'), RFB notice p4 and Tendernotice_1.pdf."
+    },
+    "final_submission_date": {
+      "value": "01/12/2025 15:00",
+      "alt": [
+        "01-12-2025 15:00",
+        "1 December 2025 3.00 PM",
+        "2025-12-01 15:00"
+      ],
+      "file": "ExtensionNotice.pdf",
+      "page": 1,
+      "quote": "has been extended upto 01/12/2025 at 15:00 Hrs.",
+      "scanned": false
+    },
+    "original_bid_open_date": {
+      "value": "21/11/2025 12:00 (technical part)",
+      "alt": [
+        "21-11-2025 12:00",
+        "21/11/2025 12.00 PM",
+        "2025-11-21 12:00"
+      ],
+      "file": "TenderformCCTV.pdf",
+      "page": 39,
+      "quote": "The Bid opening shall take place online on https://mahatenders.gov.in Date: 21/11/2025 Time:12.00PM",
+      "scanned": false
+    },
+    "final_bid_open_date": {
+      "value": "03/12/2025 12:00 (Tentative)",
+      "alt": [
+        "03-12-2025 12:00",
+        "3 December 2025 12.00 PM",
+        "2025-12-03 12:00"
+      ],
+      "file": "ExtensionNotice.pdf",
+      "page": 1,
+      "quote": "The date of opening of tender is 03/12/2025 at 12:00 Hrs. (Tentative).",
+      "scanned": false
+    },
+    "prebid_meeting": {
+      "value": "30/10/2025 12.00 PM at MSWC, 583/B, Market Yard, Gultekadi, Pune (queries till 29/10/2025 05.00 PM)",
+      "file": "TenderformCCTV.pdf",
+      "page": 37,
+      "quote": "Date: 30/10/2025 Time: 12.00 PM",
+      "scanned": false,
+      "note": "Pre-bid queries: 'Pre-bid Queries can be submitted till 29/10/2025 by 05.00 PM' (p.37). Minutes = CCTVCorrigendum2.pdf."
+    },
+    "other_fees": [],
+    "contract_period": {
+      "value": "180 days delivery & installation",
+      "file": "TenderformCCTV.pdf",
+      "page": 3,
+      "quote": "As per Annexure I 180 Days",
+      "scanned": false,
+      "note": "Warranty 5 years (SCC GCC 28.3, p.119). Single lot; JV not allowed (BDS ITB 4.1 p.36)."
+    },
+    "procurement_type": {
+      "value": "National Open Competitive Procurement, two-envelope, e-procurement (World Bank)",
+      "file": "TenderformCCTV.pdf",
+      "page": 1,
+      "quote": "NATIONAL OPEN COMPETITIVE PROCUREMENT (Two-Envelope Bidding Process with e-Procurement)",
+      "scanned": false
+    }
+  },
+  "evaluation_method": {
+    "type": "L1",
+    "technical_weight": null,
+    "commercial_weight": null,
+    "min_technical_score": null,
+    "total_technical_marks": null,
+    "category_minimums": [],
+    "commercial_formula": null,
+    "evidence": [
+      {
+        "file": "TenderformCCTV.pdf",
+        "page": 42,
+        "quote": "The Most Advantageous Bid is the Bid of the Bidder that meets the qualification criteria and whose Bid has been determined to be: (a) substantially responsive to the bidding document; and (b) the lowest evaluated cost."
+      },
+      {
+        "file": "TenderformCCTV.pdf",
+        "page": 45,
+        "quote": "This is the Bid that meets the Qualification Criteria and has been determined to be: (a) substantially responsive to the bidding document, and (b) the lowest evaluated cost."
+      },
+      {
+        "file": "TenderformCCTV.pdf",
+        "page": 40,
+        "quote": "ITB 34.1(a) Evaluation will be done for a lot (all items together)"
+      },
+      {
+        "file": "TenderformCCTV.pdf",
+        "page": 40,
+        "quote": "ITB 34.5 No material deviation is allowed."
+      },
+      {
+        "file": "TenderformCCTV.pdf",
+        "page": 1,
+        "quote": "(Two-Envelope Bidding Process with e-Procurement)"
+      }
+    ],
+    "notes": "World Bank NCB goods RFB, two-envelope. Technical part = pass/fail check of 13 Qualification Criteria rows (Section III 1.1, pp.42-44) plus responsiveness; no marks, no weights, no minimum score. Financial part: lowest evaluated cost for the single lot (all items together; ITB 34.1(a), 14.6, 29.3 - every item must be quoted). Margin of preference not applicable (p.45, BDS ITB 37.1). Abnormally low bid provisions apply (BDS ITB 39.2 p.40). Quantities may vary +/-20% at award (BDS ITB 45 p.40)."
+  },
+  "amendments": [
+    {
+      "source_file": "Corrigendum.pdf",
+      "page": 1,
+      "field": "Tender amount / estimated cost (stated in the notice)",
+      "before": "Rs.9287.03 Lakhs (excluding GST)",
+      "after": "Rs.928.70 Lakhs (excluding GST)",
+      "quote_after": "The corrected Tender amount for above said work is Rs.928.70 Lakhs (excluding GST).",
+      "applies_to": "meta.estimated_cost"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 1,
+      "field": "PQ Sr.9 past performance look-back period",
+      "before": "within the last three years prior to the bid opening date",
+      "after": "within the last Five years prior to the bid opening date",
+      "quote_after": "products within the last Five years prior to the bid opening date, meeting at",
+      "applies_to": "PQ-9"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 1,
+      "field": "PQ Sr.9 definition of similar contract/project (client list: 'Government' -> 'Central Government', State Warehousing Corporation and Municipal corporation added; 'and remote monitoring, preferably for multi-location project' dropped)",
+      "before": "supply, installation and commissioning of IP Based CCTV Cameras and its Accessories (Security Surveillance System) and remote monitoring, preferably for multi-location project in Government /Central Autonomous bodies / State Government / State Autonomous bodies / Central Public Undertaking / State Public Undertaking/defense/Food Corporation of India/Central Warehousing Corporation",
+      "after": "supply, installation and commissioning of IP Based CCTV Cameras and its Accessories (Security Surveillance System) in Central Government /Central Autonomous bodies / State Government / State Autonomous bodies / Central Public Undertaking / State Public Undertaking/defense/Food Corporation of India/Central Warehousing Corporation/State Warehousing Corporation/Muncipal corporation",
+      "quote_after": "Warehousing Corporation/State Warehousing Corporation/Muncipal corporation",
+      "applies_to": "PQ-9"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 1,
+      "field": "PQ Sr.9 documentary evidence",
+      "before": "1. Work Completion Certificate from an authorized personal from the organization. 2. Copy of Purchase order or work orders to be attached OR 1. A Certificate issued by a Practicing Chartered Accountant (CA) with UDIN, confirming: Name of the project, Nature of work executed, Quantity and Value of the work completed, Client details.",
+      "after": "1. Work Completion Certificate from an authorized personal from the organization. Along with Copy of Purchase order or work order or contract agreement to be attached OR 1. A Certificate issued by a Practicing Chartered Accountant (CA) with UDIN, confirming client details along with the name of the similar project, Nature of work executed, Total contract value, period and duration of contract, Quantity & Value of the work completed, Additionally, submission of tax invoices & bank statements evidencing payments received against the invoices.",
+      "quote_after": "tax invoices & bank statements evidencing payments received against the",
+      "applies_to": "PQ-9"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 1,
+      "field": "BDS ITB 1.1 (RFB p.36) - clarification",
+      "before": "Supply, installation, testing & commissioning of CCTV surveillance system at 140 warehouse locations",
+      "after": "Instructions shall be given to store supritendent of concerned MSWC warehouse centers.",
+      "quote_after": "Instructions shall be given to store supritendent of concerned MSWC warehouse centers.",
+      "applies_to": "BDS ITB 1.1 (not a rubric field)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 2,
+      "field": "SCC GCC 27.1 liquidated damages (RFB p.119)",
+      "before": "0.5% of contract price per week or part thereof for delay; maximum 10% of the contract price",
+      "after": "0.5% of contract price per week or part thereof the undelivered portion; maximum 10% of the actual contract price",
+      "quote_after": "damages shall be: 10% of the actual contract price.",
+      "applies_to": "contract terms (not a rubric field)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 2,
+      "field": "General question: Internet / Bandwidth",
+      "before": "(not specified)",
+      "after": "Its purchaser's scope",
+      "quote_after": "Its purchaser’s scope",
+      "applies_to": "scope (not a rubric field)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 2,
+      "field": "List of Goods item 16 (cable)",
+      "before": "cat-6 STP cable",
+      "after": "cat-6 STP/UTP cable ... Patch cord shall be used as per requirement",
+      "quote_after": "tinned copper braided HDPE insulated copper cat-6 STP/UTP cable suitable",
+      "applies_to": "BOQ item 16"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 2,
+      "field": "List of Goods item 17 (connector)",
+      "before": "UTP connector (RJ-45)",
+      "after": "UTP connector/ STPconnector (RJ-45)",
+      "quote_after": "Supplying, installing & testing UTP connector/ STPconnector (RJ-45) as",
+      "applies_to": "BOQ item 17"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 2,
+      "field": "List of Goods item 18 (patch cord)",
+      "before": "1 m UTP patch cord of Cat 6 type",
+      "after": "1 m UTP patch cord/ STP connector of Cat 6 type ... Patch panel is not required.",
+      "quote_after": "Supplying and fixing 1 m UTP patch cord/ STP connector of Cat 6 type in",
+      "applies_to": "BOQ item 18"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 2,
+      "field": "List of Goods items 29, 30 (racks)",
+      "before": "9U wall mount rack / Outdoor 4U Rack / IP68 enclosure",
+      "after": "Network diagram is attached (diagram not present in the file)",
+      "quote_after": "Network diagram is attached",
+      "applies_to": "BOQ items 29-30"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 3,
+      "field": "Spec item 13 bullet camera Sr 2 Lens",
+      "before": "3.6mm@F2.0/ 4mm@F2.0",
+      "after": "3.6mm@F1.6/ 4mm@F1.6 or better",
+      "quote_after": "3.6mm@F1.6/ 4mm@F1.6 or better",
+      "applies_to": "spec (PQ-13 compliance)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 3,
+      "field": "Spec item 13 bullet camera Sr 9 Defog",
+      "before": "Digital Defog",
+      "after": "Deleted - No Digital Defog is required.",
+      "quote_after": "No Digital Defog is required.",
+      "applies_to": "spec (PQ-13 compliance)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 3,
+      "field": "Spec item 13 bullet camera Sr 19 Certification",
+      "before": "Vendor should submit Mfr. Test Certificate .",
+      "after": "Vendor should submit Mfr Test Certificate before supplying of the product to the respective centers.",
+      "quote_after": "of the product to the respective centers.",
+      "applies_to": "spec (PQ-13 compliance)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 3,
+      "field": "Spec item 14 32ch NVR: Video Output / Video Recording / Alarm Output / Hard Disk / Recording Mode / Interface Ports",
+      "before": "2 HDMI, 2 VGA; Max 320Mbps; 6 channels; 4 SATA, up to 20 TB each; ...POS; 2 USB + 1 RS232 + 1 RS485",
+      "after": "1 HDMI, 1 VGA port; 260 Mbps or better; 4 Channel or more; 4 SATA, up to 16 TB each or better, additional 8 TB HDD wherever required; POS removed; 2 USB only",
+      "quote_after": "260 Mbps or better",
+      "applies_to": "spec (PQ-13 compliance)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 4,
+      "field": "Spec items 14/15/16 NVR Protocols (PPPoE removed; SDK -> SDK/API)",
+      "before": "... IP Filter, PPPoE, DDNS ... SDK, CGI",
+      "after": "... IP Filter,DDNS ... SDK/API, CGI",
+      "quote_after": "Alarm Server, IP Search , ONVIF 2.4, SDK/API, CGI",
+      "applies_to": "spec (PQ-13 compliance)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 4,
+      "field": "Spec item 15 16ch NVR: Video Output / Video Recording / Recording Mode / Interface Ports",
+      "before": "2 HDMI, 2 VGA; Max 300 Mbps or better; ...POS; 2 USB + RS232 + RS485",
+      "after": "1 HDMI, 1 VGA port; 160 Mbps or better; POS removed; 2 USB only",
+      "quote_after": "160 Mbps or better",
+      "applies_to": "spec (PQ-13 compliance)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 4,
+      "field": "Spec item 16 8ch NVR: Video Output / Alarm Output",
+      "before": "2 HDMI, 2 VGA; 2 channel alarm out",
+      "after": "1 HDMI, 1 VGA port; 1 Channel or more",
+      "quote_after": "1 Channel or more.",
+      "applies_to": "spec (PQ-13 compliance)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 5,
+      "field": "Spec item 16 8ch NVR: Sr 27 Interface Ports and Sr 31 Protocols",
+      "before": "2 USB Ports (1 Rear USB 3.0 , 1 Front USB 2.0 ), 1 RS232, 1 RS485; Protocols incl. PPPoE and SDK",
+      "after": "2 USB Ports (1 Rear USB 3.0 , 1 Front USB 2.0 ) only; PPPoE removed; SDK -> SDK/API",
+      "quote_after": "Interface Ports specifications ammended as follows: 2 USB Ports (1 Rear USB 3.0 , 1 Front USB 2.0 )",
+      "applies_to": "spec (PQ-13 compliance)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 5,
+      "field": "Spec item 18 2KVA online UPS note",
+      "before": "Note: Online UPS is suggested for power backup but bidder to quote combination of Line interactive UPS + Inverter.",
+      "after": "Note deleted",
+      "quote_after": "to quote combination of Line interactive UPS + Inverter is",
+      "applies_to": "spec (PQ-13 compliance)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 5,
+      "field": "Spec item 20 2KVA inverter Sr 15 Batteries",
+      "before": "Tubular batteries 150AH each ...",
+      "after": "Number of batteries per schedule of requirement p.62 Sr.no 31",
+      "quote_after": "Nuumber of Batteries to be installed with 2KVA inverter is",
+      "applies_to": "spec (PQ-13 compliance)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 5,
+      "field": "Spec item 22 32\" monitor Sr 2 Brightness",
+      "before": "minimum 250 Cd/m2",
+      "after": "minimum 400 Cd/m2",
+      "quote_after": "Brightness specification changed to minimum 400",
+      "applies_to": "spec (PQ-13 compliance)"
+    },
+    {
+      "source_file": "CCTVCorrigendum2.pdf",
+      "page": 5,
+      "field": "Spec items 22/23/24 (32\"/43\"/49\" monitors) Inputs",
+      "before": "Inputs: HDMI, VGA, BNC,USB, Audio In,",
+      "after": "Inputs: HDMI, USB, Audio In.",
+      "quote_after": "Inputs: HDMI, USB, Audio In.",
+      "applies_to": "spec (PQ-13 compliance)"
+    },
+    {
+      "source_file": "ExtensionNotice.pdf",
+      "page": 1,
+      "field": "bid submission deadline",
+      "before": "19/11/2025 15:00",
+      "after": "01/12/2025 15:00",
+      "quote_after": "has been extended upto 01/12/2025 at 15:00 Hrs.",
+      "applies_to": "meta.final_submission_date",
+      "note": "Notice gives the old date as 'Date: 19/11/2025' without a time; 15:00 is from RFP p.1/BDS ITB 22.1."
+    },
+    {
+      "source_file": "ExtensionNotice.pdf",
+      "page": 1,
+      "field": "technical bid opening date",
+      "before": "21/11/2025 12:00",
+      "after": "03/12/2025 12:00 (Tentative)",
+      "quote_after": "The date of opening of tender is 03/12/2025 at 12:00 Hrs. (Tentative).",
+      "applies_to": "meta.final_bid_open_date",
+      "note": "ExtensionNotice.pdf states only the new opening date; the 'before' value 21/11/2025 12:00 comes from RFP p.1/p.4/p.39 (BDS ITB 25.1)."
+    }
+  ],
+  "amendment_notes": "Three amendments, all undated. Order inferred: (1) Corrigendum.pdf - corrects tender amount only (Rs.9287.03 -> Rs.928.70 Lakhs), refers to e-tender published 20.10.2025; (2) CCTVCorrigendum2.pdf - 'Corrigendum 2/ADDENDUM', minutes/decisions of the 30.10.2025 pre-bid meeting: the ONLY criteria change is PQ Sr.9 (past performance window 3 -> 5 years, similar-work client list widened to add State Warehousing Corporation and Municipal corporation and drop 'remote monitoring, preferably for multi-location project', and revised documentary evidence); contract values (7.40 / 4.60 / 3.70 Cr) unchanged. Other rows change LD wording, BOQ item text and technical specs (relevant to PQ-13 spec compliance only). (3) ExtensionNotice.pdf - 'Extension to Ist Call', dates only: submission 19/11/2025 15:00 -> 01/12/2025 15:00 and opening 21/11/2025 12:00 -> 03/12/2025 12:00 (tentative). No duplicates. No amendment changes fees, bid validity, evaluation method or any PQ row other than Sr.9.",
+  "ambiguities": [
+    {
+      "file": "TenderformCCTV.pdf",
+      "page": 1,
+      "quote": "DATE 20/10/20205 TIME 10.00 HOURS",
+      "issue": "Year typo '20205' for the start of sale of bidding document (also on p.4 ':20/10/20205, 10.00AM'); intended 20/10/2025 (RFB notice dated 20/10/2025 on p.3)."
+    },
+    {
+      "file": "TenderformCCTV.pdf",
+      "page": 43,
+      "quote": "of at least Rs.950.00 lakhs in three financial years i.e. FY-2021-22, FY-2022-23 and FY-2023-24 or",
+      "issue": "PQ Sr.7 (continues 'FY-2024-25'; printed 'FY- 2024-25' across a line break) lists four financial years for 'three financial years' with an 'or'; read as FY22-FY24 or the latest three (FY23-FY25) at bidder's option. Not changed by any amendment."
+    },
+    {
+      "file": "TenderformCCTV.pdf",
+      "page": 43,
+      "quote": "min 3 Engineers & 4 supervisors on roll",
+      "issue": "PQ Sr.8 numeric minimum (3 engineers, 4 supervisors) appears only in the Documents Required column, not in the eligibility parameter text."
+    },
+    {
+      "file": "TenderformCCTV.pdf",
+      "page": 43,
+      "quote": "the Companies Act, India or PSU for the last 3 years.",
+      "issue": "PQ Sr.5 asks for a company registered under the Companies Act or PSU for 3 years but accepts a 'Shops & Commercial establishment Certificate' as proof, which is not a Companies Act registration."
+    },
+    {
+      "file": "Tendernotice_1.pdf",
+      "page": 1,
+      "quote": "Amounting Rs. 9287.03 Lakhs (without GST)",
+      "issue": "Tender amount in the notice was wrong by a factor of 10; corrected to Rs.928.70 Lakhs by Corrigendum.pdf. Note 9287.03 lakhs /10 = 928.703; corrigendum rounds to 928.70."
+    },
+    {
+      "file": "CCTVCorrigendum2.pdf",
+      "page": 1,
+      "quote": "The bidder should have Past Performance Requirement",
+      "issue": "Not a document defect: the page image shows the left (RFB Clause) cell beginning 'Past Performance Requirement ... The bidder should have' and the right (Revised Clauses) cell beginning with the heading 'Past Performance Requirement'; pdftotext merges the left cell's 'The bidder should have' into the right-column line. Extractors reading the text layer may see a garbled duplicate sentence; the revised clause text is clean."
+    },
+    {
+      "file": "CCTVCorrigendum2.pdf",
+      "page": 2,
+      "quote": "Network diagram is attached",
+      "issue": "Corrigendum 2 says a network diagram is attached for items 29, 30, but the 5-page file has no diagram."
+    },
+    {
+      "file": "CCTVCorrigendum2.pdf",
+      "page": 5,
+      "quote": "Nuumber of Batteries to be installed with 2KVA inverter is",
+      "issue": "Refers to schedule of requirement p.62 Sr.no 31, but RFP p.62 item 31 reads only 'Power Backup Solution 140 Nos' with no battery count."
+    },
+    {
+      "file": "ExtensionNotice.pdf",
+      "page": 1,
+      "quote": "The date of opening of tender is 03/12/2025 at 12:00 Hrs. (Tentative).",
+      "issue": "Revised opening date marked tentative."
+    },
+    {
+      "file": "CCTVCorrigendum2.pdf",
+      "page": 1,
+      "quote": "Pre bid meeting for above mentioned work was held in the office of Maharashtra State Warehousing Corporation,Pune on Dt.30.10.2025 at 12.00 pm.",
+      "issue": "Corrigendum 2 (and Corrigendum, Extension Notice) carry no issue date; order of issue inferred from content."
+    },
+    {
+      "file": "TenderformCCTV.pdf",
+      "page": 4,
+      "quote": "A non-refundable fee of Rs.5900/- (Rs Five Thousand Nine Hundred Only) is required to be paid online before the bid submission deadline.",
+      "issue": "Rs.5900 appears twice on p.4: item (a) 'Price of bidding document' and para 5 (in the e-procurement registration paragraph). Para 8 (p.5) speaks of one 'online payment slip towards the cost of bid document and registration on e-procurement website', so it is read as one fee, not a separate processing/registration fee. Accept a single Rs.5900 tender fee; do not penalise an extractor that also mentions the para 5 wording."
+    },
+    {
+      "file": "TenderformCCTV.pdf",
+      "page": 119,
+      "quote": "The rate of these liquidated damages shall be 0.5 % per week of delay subject to a maximum of 10% of the contract value.",
+      "issue": "SCC p.119 has a second LD clause (performance-guarantee LD under GCC 28/26.7) besides GCC 27.1. Corrigendum 2 row 4 revises only GCC 27.1 (delay LD: 'undelivered portion', 'actual contract price'); this second clause is unchanged."
+    }
+  ],
+  "pq_criteria": [
+    {
+      "sl": "1",
+      "title": "Bid Security Declaration",
+      "file": "TenderformCCTV.pdf",
+      "pages": [
+        42
+      ],
+      "quote": "Bid must be accompanied by the Bid Security Declaration",
+      "key_facts": [
+        "Bid Security Declaration|Bid Securing Declaration",
+        "as per Section IV - Bidding Forms"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "2",
+      "title": "Bid signed by authorized representative (Power of Attorney)",
+      "file": "TenderformCCTV.pdf",
+      "pages": [
+        42
+      ],
+      "quote": "The bid must be signed by an authorized representative.",
+      "key_facts": [
+        "Notarized Power of Attorney authorizing the signatory|Power of Attorney"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "3",
+      "title": "Letter of Bid - Technical Part",
+      "file": "TenderformCCTV.pdf",
+      "pages": [
+        42
+      ],
+      "quote": "Letter of Bid – Technical Part As per Section IV - Bidding Forms",
+      "key_facts": [
+        "Letter of Bid - Technical Part",
+        "Section IV Bidding Forms"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "4",
+      "title": "Bidder Information Form",
+      "file": "TenderformCCTV.pdf",
+      "pages": [
+        42
+      ],
+      "quote": "Bidder Information Form As per Section IV - Bidding Forms",
+      "key_facts": [
+        "Bidder Information Form",
+        "Section IV Bidding Forms"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "5",
+      "title": "Registered legal entity for last 3 years",
+      "file": "TenderformCCTV.pdf",
+      "pages": [
+        43
+      ],
+      "quote": "The bidder should be a registered, legal business entity as a private/public limited company registered under the Companies Act, India or PSU for the last 3 years.",
+      "key_facts": [
+        "private/public limited company|Companies Act",
+        "or PSU",
+        "last 3 years|3 years",
+        "Certificate of Incorporation|Shops & Commercial establishment Certificate"
+      ],
+      "numeric": [
+        {
+          "metric": "years of registration",
+          "value": 3,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "6",
+      "title": "GST registration and PAN",
+      "file": "TenderformCCTV.pdf",
+      "pages": [
+        43
+      ],
+      "quote": "The Bidder should have valid documentary proof of GST registration number and PAN Card",
+      "key_facts": [
+        "GST registration",
+        "PAN card"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "7",
+      "title": "Average annual sales turnover",
+      "file": "TenderformCCTV.pdf",
+      "pages": [
+        43
+      ],
+      "quote": "The Bidder should have average annual sales turnover of at least Rs.950.00 lakhs in three financial years i.e. FY-2021-22, FY-2022-23 and FY-2023-24 or",
+      "key_facts": [
+        "Rs.950.00 lakhs|Rs 950 lakh|Rs 9.50 Cr|9.5 crore",
+        "average annual sales turnover",
+        "three financial years",
+        "FY-2021-22, FY-2022-23 and FY-2023-24 or FY-2024-25",
+        "audited Balance Sheet or Profit & Loss statements",
+        "CA turnover certificate with UDIN"
+      ],
+      "numeric": [
+        {
+          "metric": "average annual turnover",
+          "value": 9.5,
+          "unit": "INR_Cr"
+        },
+        {
+          "metric": "average annual turnover",
+          "value": 950.0,
+          "unit": "INR_Lakh"
+        },
+        {
+          "metric": "financial years considered",
+          "value": 3,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "8",
+      "title": "Technical manpower (CCTV and networking)",
+      "file": "TenderformCCTV.pdf",
+      "pages": [
+        43
+      ],
+      "quote": "The bidder should have manpower with technical expertise in installation of CCTV and Networking projects (list to be enclosed with qualification and experience) on execution of similar projects",
+      "key_facts": [
+        "min 3 Engineers|3 engineers",
+        "4 supervisors",
+        "on roll",
+        "attested by the Company HR department"
+      ],
+      "numeric": [
+        {
+          "metric": "engineers on roll (min)",
+          "value": 3,
+          "unit": "count"
+        },
+        {
+          "metric": "supervisors on roll (min)",
+          "value": 4,
+          "unit": "count"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "9",
+      "title": "Past Performance Requirement (similar works)",
+      "file": "TenderformCCTV.pdf",
+      "pages": [
+        43
+      ],
+      "quote": "The bidder should have successfully executed contracts or projects involving the supply, installation, and commissioning of the same or similar category products within the last three years prior to the bid opening date",
+      "key_facts": [
+        "last Five years|last 5 years (amended; originally three years)",
+        "prior to the bid opening date",
+        "One contract valued at a minimum of ₹7.40 Cr|1 x Rs 7.40 Cr",
+        "Two contracts each valued at a minimum of ₹4.60 Cr|2 x Rs 4.60 Cr",
+        "Three contracts each valued at a minimum of ₹3.70 Cr|3 x Rs 3.70 Cr",
+        "IP Based CCTV Cameras and its Accessories (Security Surveillance System)",
+        "Central Government / State Government / PSU / defense / FCI / CWC / State Warehousing Corporation / Municipal corporation",
+        "Work Completion Certificate along with PO/work order/contract agreement OR CA certificate with UDIN plus tax invoices & bank statements"
+      ],
+      "numeric": [
+        {
+          "metric": "look-back period (after amendment)",
+          "value": 5,
+          "unit": "years"
+        },
+        {
+          "metric": "single similar contract value",
+          "value": 7.4,
+          "unit": "INR_Cr"
+        },
+        {
+          "metric": "two similar contracts each",
+          "value": 4.6,
+          "unit": "INR_Cr"
+        },
+        {
+          "metric": "three similar contracts each",
+          "value": 3.7,
+          "unit": "INR_Cr"
+        }
+      ],
+      "amended_by": "CCTVCorrigendum2.pdf",
+      "final_text_after_amendment": "The bidder should have successfully executed contracts or projects involving the supply, installation, and commissioning of the same or similar category products within the last Five years prior to the bid opening date, meeting at least one of the following criteria: 1) One contract valued at a minimum of ₹7.40 Cr., or 2) Two contracts each are valued at a minimum of ₹4.60 Cr., or 3) Three contracts each valued at a minimum of ₹3.70 Cr. Note- Similar contract / project shall mean work of supply, installation and commissioning of IP Based CCTV Cameras and its Accessories (Security Surveillance System) in Central Government /Central Autonomous bodies / State Government / State Autonomous bodies / Central Public Undertaking / State Public Undertaking/defense/Food Corporation of India/Central Warehousing Corporation/State Warehousing Corporation/Muncipal corporation. Documents: 1. Work Completion Certificate from an authorized personal from the organization, along with Copy of Purchase order or work order or contract agreement OR 1. A Certificate issued by a Practicing Chartered Accountant (CA) with UDIN, confirming client details along with the name of the similar project, Nature of work executed, Total contract value, period and duration of contract, Quantity & Value of the work completed; additionally, submission of tax invoices & bank statements evidencing payments received against the invoices."
+    },
+    {
+      "sl": "10",
+      "title": "Not blacklisted (affidavit)",
+      "file": "TenderformCCTV.pdf",
+      "pages": [
+        44
+      ],
+      "quote": "The bidder should not have been black-listed by any Government/Semi-Government/PSU/Defense organization/ Food Corporation of India/Central Warehousing Corporation or by any means",
+      "key_facts": [
+        "not black-listed|not blacklisted|not debarred",
+        "Affidavit signed by MD / CEO"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "11",
+      "title": "OEM / authorized dealer with Manufacturer's Authorization Form (MAF)",
+      "file": "TenderformCCTV.pdf",
+      "pages": [
+        44
+      ],
+      "quote": "The bidder should be an OEM /Authorized dealer for the OEM. If the bidder is authorized dealer, he/she should submit the Manufacturers Authorization Form (MAF)",
+      "key_facts": [
+        "OEM or authorized dealer",
+        "MAF specific to this RFP number and date",
+        "IP IR Bullet Cameras",
+        "8/16/32 Ch. Network Video Recorder (NVR)",
+        "32\"/43''/49\" professional LED display (Monitor)",
+        "UPS",
+        "separate MAF for each OEM's product category"
+      ],
+      "numeric": [
+        {
+          "metric": "item categories needing MAF",
+          "value": 4,
+          "unit": "count"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "12",
+      "title": "Cameras: cyber security (OWASP v4.0) and STQC listing per MeitY",
+      "file": "TenderformCCTV.pdf",
+      "pages": [
+        44
+      ],
+      "quote": "Cameras should comply with Cyber Security (OWASP v4.0) and must be listed on STQC Website under certified products",
+      "key_facts": [
+        "MeitY guidelines dated 09 April 2024",
+        "OWASP v4.0",
+        "STQC certified products",
+        "Products Certificates"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "13",
+      "title": "Compliance with minimum technical specifications",
+      "file": "TenderformCCTV.pdf",
+      "pages": [
+        44
+      ],
+      "quote": "The bidder must comply with the minimum technical specifications of CCTV surveillance system.",
+      "key_facts": [
+        "Technical Specifications Compliance Certificates on the letterhead of bidder"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": "Unchanged wording; the specifications it refers to (RFP pp.71-91) were revised by CCTVCorrigendum2.pdf pp.3-5 (items 13, 14, 15, 16, 18, 20, 22, 23, 24)."
+    }
+  ],
+  "tq_criteria": [],
+  "traps": [
+    "Pure pass/fail L1: there are no technical marks, weights or minimum score anywhere (Section III pp.42-45); tq_criteria must be empty. Do not invent QCBS.",
+    "PQ Sr.9 window is 5 years after Corrigendum 2 p.1, not the 3 years printed on RFP p.43; contract values 7.40 / 4.60 / 3.70 Cr are unchanged.",
+    "PQ Sr.9 similar-work definition after amendment adds State Warehousing Corporation and Municipal corporation, and drops 'remote monitoring, preferably for multi-location project' (Corrigendum 2 p.1).",
+    "Final submission date 01/12/2025 15:00 and opening 03/12/2025 12:00 come from ExtensionNotice.pdf; RFP/notice show 19/11/2025 and 21/11/2025.",
+    "Tender amount: notice says Rs. 9287.03 Lakhs but Corrigendum.pdf corrects it to Rs.928.70 Lakhs (excluding GST).",
+    "No EMD amount: bid security is a Bid Securing Declaration (BDS ITB 19.1 p.39). Do not report the Rs.5900 document fee as EMD.",
+    "Rs.5900 appears twice on p.4 (document price and 'non-refundable fee') - it is one fee (Rs.5000 + 18% GST), not two.",
+    "Two-column Corrigendum 2 table: pdftotext interleaves the old and revised clauses line by line; extractors may mix 'three' and 'Five' years or the old/new client lists.",
+    "Turnover is Rs.950.00 lakhs (= Rs.9.50 Cr) average over three FYs (p.43), not a per-year or 'Cr' figure.",
+    "PQ Sr.8 numbers (3 engineers, 4 supervisors) sit only in the Documents Required column (p.43).",
+    "Corrigendum 2 also changes LD wording (GCC 27.1) and many specs (pp.2-5) - these are not eligibility criteria changes.",
+    "Cover p.1 and p.4 date typo '20/10/20205'.",
+    "PQ Sr.9 look-back is measured from 'the bid opening date', which after ExtensionNotice.pdf is 03/12/2025 (tentative), not 21/11/2025.",
+    "BDS ITB 17.2(a) on RFP p.39 repeats the 4-item MAF table that is part of PQ Sr.11 (p.44); it is not a separate eligibility row. Likewise the PQ Sr.11 embedded item table (cameras, NVR, monitors, UPS) is one row, not four.",
+    "Corrigendum 2 p.1 text layer merges 'The bidder should have' from the old-clause cell into the revised-clause column (page image is clean)."
+  ],
+  "scoring_notes": "Quote matching: RFP pp.42-44 are two-column tables; PQ quotes were chosen to match plain pdftotext (no -layout) after whitespace normalisation, except PQ-3 which matches -layout. Corrigendum 2 quotes match both modes. Evaluation is lowest evaluated cost (L1) among bids that pass all 13 Section III qualification rows (RFP pp.42-44) and are substantially responsive; single lot, all items must be quoted. There are no technical scoring rows: tq_criteria = [] and total_technical_marks = null. PQ table rows 1-4 are on p.42, 5-9 on p.43, 10-13 on p.44; row 11 includes an embedded MAF item table. Only PQ Sr.9 is amended (CCTVCorrigendum2.pdf p.1). Official results (context only) reject bidders on 'Eligibility parameters Sr No 5, 7, 9, 11, 12, 13', consistent with this numbering. Accept turnover as Rs.950 lakh or Rs.9.5 Cr. Accept final dates 01/12/2025 15:00 and 03/12/2025 12:00.",
+  "verified_by": "independent agent",
+  "verification_log": [
+    "Quote check: wrote a script that runs pdftotext (raw and -layout) on every cited page and searches for the whitespace-normalised quote. All 65 original quotes found (0 failures before fixes); PQ-1,2,5-10,12,13 and two PQ-7/PQ-8 ambiguity quotes match raw mode only, PQ-3 matches -layout only; all others match both. All files have a text layer; no scanned pages. Corrigendum 2 p.1 rendered and read as an image to check the two-column table.",
+    "Completeness: located Section III independently by keyword scan of all 127 RFP pages (only pp.42-45 hold qualification/evaluation criteria; 'marks' hits on pp.55, 64, 94 are 'Remarks'/'watermarks'). Counted 13 eligibility rows (Sr 1-4 p.42, 5-9 p.43, 10-13 p.44); key has exactly 13, numbered as in the RFP. No technical scoring anywhere; tq_criteria = [] is correct.",
+    "Amendments: read Corrigendum.pdf, CCTVCorrigendum2.pdf (all 5 pages) and ExtensionNotice.pdf in full. All changes were already recorded and applied; PQ Sr.9 final text checked against C2 p.1 image. Submission and opening date changes both recorded. Nothing recorded that the amendments do not say.",
+    "Evaluation/fees/validity confirmed: L1 lowest evaluated cost (pp.42, 45); Bid Securing Declaration, no EMD amount (p.39 ITB 19.1); Rs.5000 + 18% GST = Rs.5900 (p.4); 120 days from technical bid opening (p.39 ITB 18.1); dates p.1/p.39 and ExtensionNotice.pdf.",
+    "ambiguities[5]: rewrote the issue. Rendering CCTVCorrigendum2.pdf p.1 shows the 'garbled text' is a pdftotext column-merge artifact (left cell overflows), not garbled wording in the document.",
+    "amendments[2]: field now also records that the first client type changed from 'Government' to 'Central Government' (visible in the before/after text but not called out).",
+    "amendments: split the combined item 22 brightness + items 22-24 inputs entry into two entries, so the brightness change (250 -> 400 Cd/m2) has its own quote.",
+    "amendments: added a separate entry for item 16 (8ch NVR) Interface Ports and Protocols changes on CCTVCorrigendum2.pdf p.5, which the old entry mentioned only in passing.",
+    "amendments (ExtensionNotice): added notes on where each 'before' value comes from.",
+    "ambiguities: added (a) the duplicate Rs.5900 mention on RFP p.4 para 5 vs item (a); (b) the second, unamended LD clause on RFP p.119.",
+    "traps: added PQ-9 window reference date after extension, the duplicate MAF table at BDS p.39, and the Corrigendum 2 p.1 text-layer merge.",
+    "After fixes: 69 quotes checked (4 new: brightness, item 16 ports, Rs.5900 para 5, second LD clause p.119); 69/69 found."
+  ]
+}

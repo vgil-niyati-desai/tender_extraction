@@ -1,0 +1,580 @@
+{
+  "tender_id": "bihar-ites",
+  "built_by": "hand (written before any model call); converted to the shared format",
+  "files": [
+    {
+      "name": "Bihar-ITES-RFP.pdf",
+      "role": "base_rfp",
+      "pages": 37,
+      "scanned_pages": "none"
+    },
+    {
+      "name": "eProc-extension-1_published-29-10-2026.txt",
+      "role": "extension_notice",
+      "pages": 1,
+      "scanned_pages": "none",
+      "notes": "eProc snapshot trimmed to the date schedule"
+    },
+    {
+      "name": "eProc-extension-2_published-10-11-2026.txt",
+      "role": "extension_notice",
+      "pages": 1,
+      "scanned_pages": "none",
+      "notes": "eProc snapshot trimmed to the date schedule"
+    }
+  ],
+  "meta": {
+    "reference_no": {
+      "value": "NIT/BSEDC/08/27/2026-27",
+      "alt": [],
+      "file": "Bihar-ITES-RFP.pdf",
+      "page": 7,
+      "quote": "NIT/BSEDC/08/27/2026-27",
+      "scanned": false
+    },
+    "emd_amount": {
+      "value": "INR 15,00,000/-",
+      "alt": [
+        "1500000",
+        "15,00,000",
+        "15 lakh"
+      ],
+      "file": "Bihar-ITES-RFP.pdf",
+      "page": 7,
+      "quote": "INR 15,00,000/- (Rupees Fifteen Lakh only)",
+      "scanned": false
+    },
+    "tender_fee": {
+      "value": "INR 10,000/-",
+      "alt": [
+        "10000",
+        "10,000"
+      ],
+      "file": "Bihar-ITES-RFP.pdf",
+      "page": 7,
+      "quote": "INR 10,000/- (Rupees Ten Thousand only)",
+      "scanned": false
+    },
+    "processing_fee": {
+      "value": "INR 11,800/-",
+      "alt": [
+        "11800",
+        "11,800"
+      ],
+      "file": "Bihar-ITES-RFP.pdf",
+      "page": 7,
+      "quote": "INR 11,800/- (including taxes)",
+      "scanned": false
+    },
+    "bid_validity_days": {
+      "value": 180,
+      "alt": [
+        "180"
+      ],
+      "file": "Bihar-ITES-RFP.pdf",
+      "page": 7,
+      "quote": "180 days from the last date for submission of proposals",
+      "scanned": false
+    },
+    "original_submission_date": {
+      "value": "28.10.2026",
+      "alt": [
+        "28-10-2026",
+        "2026-10-28"
+      ],
+      "file": "Bihar-ITES-RFP.pdf",
+      "page": 7,
+      "quote": "28.10.2026 till 5:00 PM",
+      "scanned": false
+    },
+    "final_submission_date": {
+      "value": "11-12-2026",
+      "alt": [
+        "11.12.2026",
+        "2026-12-11"
+      ],
+      "file": "eProc-extension-2_published-10-11-2026.txt",
+      "page": 1,
+      "quote": "Bid Submission Due Date 11-12-2026 05:00 PM",
+      "scanned": false
+    },
+    "original_bid_open_date": {
+      "value": "30.10.2026",
+      "alt": [
+        "30-10-2026",
+        "2026-10-30"
+      ],
+      "file": "Bihar-ITES-RFP.pdf",
+      "page": 7,
+      "quote": "30.10.2026 at 5:00 PM",
+      "scanned": false
+    },
+    "final_bid_open_date": {
+      "value": "14-12-2026",
+      "alt": [
+        "14.12.2026",
+        "2026-12-14"
+      ],
+      "file": "eProc-extension-2_published-10-11-2026.txt",
+      "page": 1,
+      "quote": "Bid Open Date 14-12-2026 05:00 PM",
+      "scanned": false
+    }
+  },
+  "evaluation_method": {
+    "type": "L1",
+    "technical_weight": null,
+    "commercial_weight": null,
+    "min_technical_score": 75,
+    "total_technical_marks": 100,
+    "category_minimums": [],
+    "commercial_formula": null,
+    "evidence": [
+      {
+        "file": "Bihar-ITES-RFP.pdf",
+        "page": 8,
+        "quote": "Least Cost Selection (L1)"
+      },
+      {
+        "file": "Bihar-ITES-RFP.pdf",
+        "page": 13,
+        "quote": "a bidder must score at least 75 marks (75%)"
+      }
+    ]
+  },
+  "amendments": [
+    {
+      "source_file": "eProc-extension-1_published-29-10-2026.txt",
+      "page": 1,
+      "field": "bid submission deadline",
+      "before": "28.10.2026",
+      "after": "11-11-2026",
+      "applies_to": "meta.final_submission_date (intermediate)"
+    },
+    {
+      "source_file": "eProc-extension-1_published-29-10-2026.txt",
+      "page": 1,
+      "field": "bid opening date",
+      "before": "30.10.2026",
+      "after": "13-11-2026",
+      "applies_to": "meta.final_bid_open_date (intermediate)"
+    },
+    {
+      "source_file": "eProc-extension-2_published-10-11-2026.txt",
+      "page": 1,
+      "field": "bid submission deadline",
+      "before": "11-11-2026",
+      "after": "11-12-2026",
+      "applies_to": "meta.final_submission_date"
+    },
+    {
+      "source_file": "eProc-extension-2_published-10-11-2026.txt",
+      "page": 1,
+      "field": "bid opening date",
+      "before": "13-11-2026",
+      "after": "14-12-2026",
+      "applies_to": "meta.final_bid_open_date"
+    }
+  ],
+  "amendment_notes": "Both notices change dates only.",
+  "ambiguities": [
+    {
+      "file": "Bihar-ITES-RFP.pdf",
+      "page": 11,
+      "quote": "at least seventy (75) marks",
+      "issue": "number in words (seventy) disagrees with digits (75); p.13 says 75"
+    }
+  ],
+  "pq_criteria": [
+    {
+      "sl": "1",
+      "title": "Legal entity",
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        10
+      ],
+      "key_facts": [
+        "Companies Act",
+        "LLP",
+        "five (5) years|5 years"
+      ],
+      "numeric": [
+        {
+          "metric": "years in operation",
+          "value": 5,
+          "unit": "years"
+        }
+      ]
+    },
+    {
+      "sl": "2",
+      "title": "Tax registration",
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        10
+      ],
+      "key_facts": [
+        "PAN",
+        "GST"
+      ],
+      "numeric": []
+    },
+    {
+      "sl": "3",
+      "title": "Average annual turnover",
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        10
+      ],
+      "key_facts": [
+        "20 Crore|20 Cr",
+        "2022-23",
+        "2024-25"
+      ],
+      "numeric": [
+        {
+          "metric": "average annual turnover",
+          "value": 20,
+          "unit": "INR_Cr"
+        }
+      ]
+    },
+    {
+      "sl": "4",
+      "title": "Net worth",
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        10
+      ],
+      "key_facts": [
+        "positive"
+      ],
+      "numeric": []
+    },
+    {
+      "sl": "5",
+      "title": "Relevant project experience",
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        10,
+        11
+      ],
+      "key_facts": [
+        "seven (7) years|7 years",
+        "6 Crore|6 Cr",
+        "3 Crore|3 Cr",
+        "2 Crore|2 Cr"
+      ],
+      "numeric": []
+    },
+    {
+      "sl": "6",
+      "title": "Data-security capability",
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        11
+      ],
+      "key_facts": [
+        "27001"
+      ],
+      "numeric": []
+    },
+    {
+      "sl": "7",
+      "title": "Quality certification",
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        11
+      ],
+      "key_facts": [
+        "CMMI Level 3|CMMI L3|CMMI level 3",
+        "9001"
+      ],
+      "numeric": []
+    },
+    {
+      "sl": "8",
+      "title": "Technical manpower",
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        11
+      ],
+      "key_facts": [
+        "50"
+      ],
+      "numeric": [
+        {
+          "metric": "technical staff",
+          "value": 50,
+          "unit": "count"
+        }
+      ]
+    },
+    {
+      "sl": "9",
+      "title": "Blacklisting",
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        11
+      ],
+      "key_facts": [
+        "blacklisted|debarred",
+        "Form-9|affidavit"
+      ],
+      "numeric": []
+    },
+    {
+      "sl": "10",
+      "title": "Authorisation",
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        11
+      ],
+      "key_facts": [
+        "Power of Attorney|PoA",
+        "Board Resolution"
+      ],
+      "numeric": []
+    }
+  ],
+  "tq_criteria": [
+    {
+      "sl": "1",
+      "title": "Years in operation",
+      "max_marks": 10,
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        11
+      ],
+      "slabs": [
+        {
+          "label": "5 to 7 years",
+          "marks": 7
+        },
+        {
+          "label": ">7 to 10 years",
+          "marks": 8
+        },
+        {
+          "label": ">10 years",
+          "marks": 10
+        }
+      ],
+      "parts": [],
+      "cv_roles": []
+    },
+    {
+      "sl": "2",
+      "title": "Average annual turnover",
+      "max_marks": 15,
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        11
+      ],
+      "slabs": [
+        {
+          "label": "20 to 40 Cr",
+          "marks": 12
+        },
+        {
+          "label": ">40 to 60 Cr",
+          "marks": 13
+        },
+        {
+          "label": ">60 Cr",
+          "marks": 15
+        }
+      ],
+      "parts": [],
+      "cv_roles": []
+    },
+    {
+      "sl": "3",
+      "title": "Similar AI/e-Gov projects",
+      "max_marks": 20,
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        11,
+        12
+      ],
+      "slabs": [],
+      "parts": [
+        {
+          "label": "minimum qualifying credential (1x6 / 2x3 / 3x2 Cr)",
+          "marks": 10
+        },
+        {
+          "label": "2 marks per additional similar project, max 5",
+          "marks": 10
+        }
+      ],
+      "cv_roles": []
+    },
+    {
+      "sl": "4",
+      "title": "CMMI + ISO 9001",
+      "max_marks": 5,
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        12
+      ],
+      "slabs": [
+        {
+          "label": "ISO 9001 + CMMI 3",
+          "marks": 3
+        },
+        {
+          "label": "ISO 9001 + CMMI 5",
+          "marks": 5
+        }
+      ],
+      "parts": [],
+      "cv_roles": []
+    },
+    {
+      "sl": "5",
+      "title": "Turnkey IT/ITeS projects",
+      "max_marks": 5,
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        12
+      ],
+      "slabs": [
+        {
+          "label": "1-2 projects",
+          "marks": 3
+        },
+        {
+          "label": "3 or more",
+          "marks": 5
+        }
+      ],
+      "parts": [],
+      "cv_roles": []
+    },
+    {
+      "sl": "6",
+      "title": "Key personnel CVs",
+      "max_marks": 15,
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        12,
+        13
+      ],
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [
+        {
+          "role": "Project Manager cum Solution Architect",
+          "marks": 5,
+          "sub": [
+            {
+              "label": "qualification",
+              "marks": 1
+            },
+            {
+              "label": "experience",
+              "marks": 2
+            },
+            {
+              "label": "project experience",
+              "marks": 1
+            },
+            {
+              "label": "certification",
+              "marks": 1
+            }
+          ]
+        },
+        {
+          "role": "AI / ML Engineer",
+          "marks": 5,
+          "sub": [
+            {
+              "label": "qualification",
+              "marks": 1
+            },
+            {
+              "label": "experience",
+              "marks": 2
+            },
+            {
+              "label": "project experience",
+              "marks": 1
+            },
+            {
+              "label": "certification",
+              "marks": 1
+            }
+          ]
+        },
+        {
+          "role": "Backend Engineer",
+          "marks": 3,
+          "sub": [
+            {
+              "label": "qualification",
+              "marks": 1
+            },
+            {
+              "label": "experience",
+              "marks": 1
+            },
+            {
+              "label": "project experience",
+              "marks": 1
+            }
+          ]
+        },
+        {
+          "role": "Document Processing Engineer (OCR Pipeline)",
+          "marks": 2,
+          "sub": [
+            {
+              "label": "qualification",
+              "marks": 1
+            },
+            {
+              "label": "project experience",
+              "marks": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sl": "7",
+      "title": "Solution approach, presentation & POC",
+      "max_marks": 30,
+      "file": "Bihar-ITES-RFP.pdf",
+      "pages": [
+        12
+      ],
+      "slabs": [],
+      "cv_roles": [],
+      "parts": [
+        {
+          "label": "Understanding of Requirements & Solution Architecture",
+          "marks": 2.5
+        },
+        {
+          "label": "AI/ML, OCR & Document Intelligence Approach",
+          "marks": 2.5
+        },
+        {
+          "label": "Evaluation Engine & Explainable AI Framework",
+          "marks": 2.5
+        },
+        {
+          "label": "Integration, Security & Compliance Architecture",
+          "marks": 2.5
+        },
+        {
+          "label": "Technical Presentation & POC",
+          "marks": 20
+        }
+      ]
+    }
+  ],
+  "scoring_notes": "Rows may be split into parts (TQ-6 roles, TQ-7 parts) as long as totals and parts are right."
+}

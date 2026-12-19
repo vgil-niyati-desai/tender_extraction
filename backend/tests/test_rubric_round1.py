@@ -172,3 +172,23 @@ def test_image_size_is_bounded(tmp_path: Path):
     img = pymupdf.Pixmap(base64.b64decode(url.split(",", 1)[1]))
     assert max(img.width, img.height) <= 1601
     assert run_files("1-gemma-nothink") and base_pages() and Sources(base_pages(), amendments())
+
+
+def test_f4_is_format_insensitive_and_only_nulls_values_absent_in_every_form():
+    """Regression: a date written differently on the portal page, and an amount inside 'Rs. 5000 + 18% GST =
+    Rs.5900', were nulled although present."""
+    portal = ("<html><body><td>Bid Opening Date</td><td>04-Dec-2026 04:00 PM</td>"
+              "<td>Tender Fee</td><td>Rs. 5000 + 18% GST = Rs.5900</td></body></html>")
+    src = _sources()
+    src.amendments.append(("portal.txt", [Page("portal.txt", 1, portal, portal, "digital", "amendment")]))
+    for opening in ("04-Dec-2026 04:00 PM", "04.12.2026", "4th December 2026", "2026-12-04", "04/12/2026"):
+        for fee in ("Rs. 5900", "INR 5,900/-", "5900"):
+            r = _rubric()
+            r["tender_meta"].update(original_bid_open_date=opening, tender_fee=fee)
+            r, v = _run(r, src)
+            assert r["tender_meta"]["original_bid_open_date"] == opening, (opening, v["nulled_fields"])
+            assert r["tender_meta"]["tender_fee"] == fee and "tender_fee" not in v["nulled_fields"]
+    r = _rubric()
+    r["tender_meta"].update(original_bid_open_date="05-Dec-2026", tender_fee="Rs. 5800")
+    r, v = _run(r, src)
+    assert v["nulled_fields"] == {"original_bid_open_date": "05-Dec-2026", "tender_fee": "Rs. 5800"}

@@ -198,7 +198,8 @@ def number_in(v: float, normalised_text: str) -> bool:
     s = fmt_num(v)
     t = re.sub(r"(?<=\d),(?=\d)", "", normalised_text)
     # not inside a longer number, a decimal, a date (28.10.2026) or a year range (2024-25)
-    pattern = rf"(?<![\d.])(?<!\d\d\d\d[-/–]){re.escape(s)}(?:\.0+)?(?![\d]|\.\d|[-/]\d)"
+    # "Rs.5900" / "p.11" are fine: only a preceding digit or decimal point after a digit blocks the match
+    pattern = rf"(?<!\d)(?<!\d\.)(?<!\d\d\d\d[-/–]){re.escape(s)}(?:\.0+)?(?![\d]|\.\d|[-/]\d)"
     return bool(re.search(pattern, t))
 
 
@@ -280,7 +281,8 @@ def _year_in(y: str, ctx: str) -> bool:
 _MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
 _DATE_RE = re.compile(
     r"(?<!\d)(?:(\d{1,2})[./-](\d{1,2})[./-](\d{4})|(\d{4})-(\d{2})-(\d{2})"
-    r"|(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})|([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4}))(?!\d)"
+    r"|(\d{1,2})(?:st|nd|rd|th)?[\s\-/.]+([A-Za-z]{3,9})\.?[\s\-/.,]+(\d{4})"
+    r"|([A-Za-z]{3,9})\.?[\s\-/.]+(\d{1,2})(?:st|nd|rd|th)?,?[\s\-/.]+(\d{4}))(?!\d)"
 )
 
 
@@ -614,6 +616,7 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
     all_text = "\n".join(p.text for p in all_pages)
     all_dates = set(dates_in(all_text))
     all_norm = norm(all_text)
+    all_digits = re.sub(r"(?<=\d)[,\s](?=\d)", "", all_norm)  # 5,900 / 5 900 -> 5900
     nulled: dict[str, Any] = {}
     for fld in ("original_submission_date", "final_submission_date", "original_bid_open_date", "final_bid_open_date",
                 "tender_fee", "tender_processing_fee", "emd_amount", "bid_validity_days"):
@@ -624,9 +627,9 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         if ds:
             ok = all(d in all_dates for d in ds)
         else:
-            nums = [num(x) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", str(value))]
+            nums = [num(x) for x in re.findall(r"\d[\d,\s]*(?:\.\d+)?", str(value).strip())]
             nums = [x for x in nums if x is not None]
-            ok = not nums or all(number_in(x, all_norm) for x in nums)
+            ok = not nums or all(number_in(x, all_norm) or number_in(x, all_digits) for x in nums)
         if not ok:
             nulled[fld] = value
             meta[fld] = None

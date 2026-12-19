@@ -1,0 +1,1025 @@
+{
+  "tender_id": "ndcc-cbs",
+  "built_by": "hand (agent reading documents); no model output used",
+  "files": [
+    {
+      "name": "TenderDocument_CBS.pdf",
+      "role": "base_rfp",
+      "pages": 96,
+      "scanned_pages": "none",
+      "notes": "Full RFP, typed (Ghostscript). Printed page labels equal PDF page indexes. p23 is blank apart from the label '23'. Important Details p4-5; EMD p13; validity p16; eligibility table section 11 p16-19; technical evaluation section 15 p21-22; evaluation method section 16 p24-25."
+    },
+    {
+      "name": "Tendernotice_1.pdf",
+      "role": "notice",
+      "pages": 3,
+      "scanned_pages": "none",
+      "notes": "Extract of the RFP: cover page (=RFP p1) and Important Details (=RFP p4-5). No new information. Digitally signed 2025.11.10."
+    },
+    {
+      "name": "CorrigendumI.pdf",
+      "role": "amendment",
+      "pages": 2,
+      "scanned_pages": "none",
+      "notes": "Corrigendum-I (undated; footer 'Corrigendum-I Nov 2025.xlsx'). 5 rows: submission date 01.12.2025 -> 06.12.2025, and changes to eligibility points 3, 5, 7, 16. Byte-identical to DateI.pdf (md5 cdbab706...)."
+    },
+    {
+      "name": "DateI.pdf",
+      "role": "duplicate",
+      "pages": 2,
+      "scanned_pages": "none",
+      "notes": "Byte-identical copy of CorrigendumI.pdf (same md5). Not a separate date notice."
+    },
+    {
+      "name": "Corrigendum.pdf",
+      "role": "amendment",
+      "pages": 1,
+      "scanned_pages": "all",
+      "notes": "Corrigendum-II dated 05/12/2025, scanned image (no text layer), read from a 200 dpi render. 5 rows: BOQ Sr. 1, 19, 46 description changes; submission 6.12.2025 -> 11.12.2025; opening 8.12.2025 -> 12.12.2025. Byte-identical to DateII.pdf (md5 b242d149...)."
+    },
+    {
+      "name": "DateII.pdf",
+      "role": "duplicate",
+      "pages": 1,
+      "scanned_pages": "all",
+      "notes": "Byte-identical copy of Corrigendum.pdf (Corrigendum-II). Not a separate notice."
+    },
+    {
+      "name": "BOQ_2144938.xls",
+      "role": "boq",
+      "pages": null,
+      "scanned_pages": "none",
+      "notes": "mahatenders item-rate BOQ template (commercial only). Not used for rubric facts."
+    }
+  ],
+  "meta": {
+    "title": {
+      "value": "SELECTION OF SERVICE PROVIDER FOR SUPPLY, INSTALLATION, IMPLEMENTATION AND MAINTENANCE OF CORE- BANKING SOLUTION, INTERFACES, API INTEGRATIONS, DELIVERY CHANNELS, DC-DR HOSTING SERVICES, CONNECTIVITY SERVICES, SWITCHING SERVICES ON ASP BASIS.",
+      "alt": [
+        "Core Banking Solution on ASP basis",
+        "Selection of Service Provider for Core Banking Solution"
+      ],
+      "file": "TenderDocument_CBS.pdf",
+      "page": 1,
+      "quote": "SELECTION OF SERVICE PROVIDER FOR SUPPLY, INSTALLATION, IMPLEMENTATION AND MAINTENANCE OF CORE- BANKING SOLUTION, INTERFACES, API INTEGRATIONS, DELIVERY CHANNELS, DC-DR HOSTING SERVICES, CONNECTIVITY SERVICES, SWITCHING SERVICES ON ASP BASIS.",
+      "scanned": false
+    },
+    "authority": {
+      "value": "The Nagpur District Central Co-Op Bank Ltd, Nagpur",
+      "alt": [
+        "The Nagpur District Central Co-operative Bank Ltd.",
+        "NDCC Bank",
+        "Nagpur District Central Co-operative Bank",
+        "NDCC"
+      ],
+      "file": "TenderDocument_CBS.pdf",
+      "page": 4,
+      "quote": "The Nagpur District Central Co-Op Bank Ltd,",
+      "scanned": false
+    },
+    "reference_no": {
+      "value": "NDCC / IT SEC / 111125",
+      "alt": [
+        "NDCC/IT SEC/111125",
+        "NDCC/ITSEC/111125"
+      ],
+      "file": "TenderDocument_CBS.pdf",
+      "page": 4,
+      "quote": "RFP Reference No. NDCC / IT SEC / 111125",
+      "scanned": false
+    },
+    "emd_amount": {
+      "value": "Rs. 5,00,000/-",
+      "alt": [
+        "500000",
+        "5,00,000",
+        "5 lakh",
+        "Five Lacs",
+        "INR 5 Lakh"
+      ],
+      "file": "TenderDocument_CBS.pdf",
+      "page": 13,
+      "quote": "Bidder has to submit the Bid Earnest Money (EMD) online of Rs. 5,00,000/- (Rs. Five Lacs Only)",
+      "scanned": false,
+      "note": "Online only; 'No BG will be acceptable'. Separate 5% security deposit for the successful bidder (p13) is not the EMD."
+    },
+    "tender_fee": {
+      "value": "INR 10,000/-",
+      "alt": [
+        "10000",
+        "10,000",
+        "Rs. 10,000",
+        "Ten Thousand"
+      ],
+      "file": "TenderDocument_CBS.pdf",
+      "page": 4,
+      "quote": "Tender Cost INR 10,000/- (INR Ten Thousand)",
+      "scanned": false
+    },
+    "processing_fee": {
+      "value": null,
+      "not_stated": true,
+      "note": "Checked RFP Important Details p4-5, EMD clause p13, Tendernotice_1.pdf, both corrigenda and the BOQ strings. No processing/portal fee is stated."
+    },
+    "other_fees": [
+      {
+        "value": "Security Deposit of 5 % of the total project cost (fixed deposit, valid five years)",
+        "alt": [
+          "5%"
+        ],
+        "file": "TenderDocument_CBS.pdf",
+        "page": 13,
+        "quote": "The successful BIDDER shall be made to deposit the additional Security Deposit of 5 % of the total project cost in NDCC bank in the form of fixed deposit and valid for five year from the date of award of contract.",
+        "scanned": false,
+        "note": "Performance-type security deposit for the successful bidder, not a bid fee."
+      }
+    ],
+    "bid_validity_days": {
+      "value": 180,
+      "alt": [
+        "180 days"
+      ],
+      "file": "TenderDocument_CBS.pdf",
+      "page": 16,
+      "quote": "The Bids shall remain valid for 180 days from the last date of submission.",
+      "scanned": false,
+      "note": "Important Details p5 also says 'Bid validity period 180 days'. p26 says 180 days 'from the date of opening of the Tender' (reference point differs, see ambiguities)."
+    },
+    "original_submission_date": {
+      "value": "01.12.2025",
+      "alt": [
+        "1.12.2025",
+        "01-12-2025",
+        "2025-12-01",
+        "01/12/2025"
+      ],
+      "file": "TenderDocument_CBS.pdf",
+      "page": 4,
+      "quote": "Last Date and Time for 01.12.2025",
+      "scanned": false,
+      "note": "Time: Till 5.30 pm (17:30). Cover page p1: 'Last Date for Submission:01 .12.2025 Before: 5:30 p.m.'"
+    },
+    "final_submission_date": {
+      "value": "11.12.2025",
+      "alt": [
+        "11-12-2025",
+        "2025-12-11",
+        "11/12/2025"
+      ],
+      "file": "Corrigendum.pdf",
+      "page": 1,
+      "quote": "Last date and time of submission-11.12.2025 till 5.30 pm.",
+      "scanned": true,
+      "note": "Time 5.30 pm (17:30). Set by Corrigendum-II (05/12/2025), row 4, after Corrigendum-I had moved it to 06.12.2025."
+    },
+    "original_bid_open_date": {
+      "value": "03.12.2025",
+      "alt": [
+        "3.12.2025",
+        "03-12-2025",
+        "2025-12-03",
+        "03/12/2025"
+      ],
+      "file": "TenderDocument_CBS.pdf",
+      "page": 5,
+      "quote": "Opening of the Bid Date, Time 03.12.2025",
+      "scanned": false,
+      "note": "No time given in the RFP."
+    },
+    "final_bid_open_date": {
+      "value": "12.12.2025",
+      "alt": [
+        "12-12-2025",
+        "2025-12-12",
+        "12/12/2025"
+      ],
+      "file": "Corrigendum.pdf",
+      "page": 1,
+      "quote": "Opening of the Bid Date, Time- 12.12.2025 till 5.30 pm.",
+      "scanned": true,
+      "note": "Corrigendum-II row 5. Its 'existing clause' column states the prior opening date as 8.12.2025, which does not appear in any supplied document (RFP says 03.12.2025; Corrigendum-I does not touch the opening date)."
+    }
+  },
+  "evaluation_method": {
+    "type": "QCBS",
+    "technical_weight": 70,
+    "commercial_weight": 30,
+    "min_technical_score": 60,
+    "total_technical_marks": 100,
+    "category_minimums": [],
+    "commercial_formula": "Normalized Commercial Score = {lowest discounted quote / bidder's discounted quote} x 100 (2 decimals); Normalized Technical Score = {Technical Score / highest technical score} x 100; Final Score = 0.70 x Normalized Technical + 0.30 x Normalized Commercial; highest final score wins, tie -> highest technical score.",
+    "evidence": [
+      {
+        "file": "TenderDocument_CBS.pdf",
+        "page": 24,
+        "quote": "The Bank shall follow Quality cum Cost Based System (QCBS) of evaluation with 70 % weightage for technical proposal evaluation and 30% weightage for commercial proposal evaluation."
+      },
+      {
+        "file": "TenderDocument_CBS.pdf",
+        "page": 24,
+        "quote": "Only those bidders who get a technical score of 60 or more will qualify for commercial evaluation stage."
+      },
+      {
+        "file": "TenderDocument_CBS.pdf",
+        "page": 24,
+        "quote": "Normalized Technical Score of a bidder = {Technical Score of that bidder/ Score of the bidder with the highest technical score} X 100 (adjusted to 2 decimal)"
+      },
+      {
+        "file": "TenderDocument_CBS.pdf",
+        "page": 25,
+        "quote": "Normalized Commercial Score of a bidder = {lowest discounted quote/ bidders discounted quote} X100 (adjusted to 2 decimals)"
+      },
+      {
+        "file": "TenderDocument_CBS.pdf",
+        "page": 25,
+        "quote": "Final Score = (0. 70 *Normalized Technical Score) + (0. 30 *Normalized Commercial Score)"
+      },
+      {
+        "file": "TenderDocument_CBS.pdf",
+        "page": 25,
+        "quote": "The bidder with the highest final score shall be treated as the successful bidder."
+      },
+      {
+        "file": "TenderDocument_CBS.pdf",
+        "page": 25,
+        "quote": "Lowest bid may not be the only criteria for selection of bidder for this RFP and it is not binding on the bank to accept the lowest bid or award the contract to L1 bidder."
+      }
+    ],
+    "notes": "Despite the bake-off brief describing this as an 'L1 tender', the RFP clearly specifies QCBS 70:30 with a 60-mark technical threshold out of 100 (section 16, p24-25). Four stages: I minimum eligibility (section 11), II technical scoring (section 15), III commercial, IV final weighted score. No corrigendum changes the method or the technical marks. The official tech summary (27.01.2026) lists five bidders found technically eligible but gives no scores. Cross-check: the official technical evaluation report (techsummary_2144938.pdf, scanned, Marathi, dated 27.01.2026) says the tender process ran from 11/11/2025 to 11/12/2025, which matches the final submission date of 11.12.2025. It lists 5 bidders, all found technically eligible, and gives no marks."
+  },
+  "amendments": [
+    {
+      "source_file": "CorrigendumI.pdf",
+      "page": 1,
+      "field": "bid submission deadline",
+      "before": "01.12.2025 till 5.30 pm",
+      "after": "06.12.2025 till 5.30 pm",
+      "quote_after": "Last date and time of submission- 06.12.2025 till 5.30 pm.",
+      "applies_to": "meta.final_submission_date (intermediate; superseded by Corrigendum-II)"
+    },
+    {
+      "source_file": "CorrigendumI.pdf",
+      "page": 1,
+      "field": "PQ clause 3 (database / RDBMS OEM partner certification)",
+      "before": "Bidder must possess a valid partner certification from the database OEM (Oracle, or other licensed RDBMS / PostgreSQL Enterprise Edition); no fallback",
+      "after": "Same text, plus: if OEM partner certificate is not available then a self declaration for the Database OEM partner's certificate may be attached; the Database OEM Partnership Certificate must be submitted before the project kick-off meeting.",
+      "quote_after": "If OEM partner certificate is not available then Self declaration for Database OEM partner's certificate to be attached. Database OEM Partnership Certificate must be submitted before Project kick off meeting.",
+      "applies_to": "PQ-3"
+    },
+    {
+      "source_file": "CorrigendumI.pdf",
+      "page": 1,
+      "field": "PQ clause 5 (profit making / positive net worth years)",
+      "before": "for financial years 2021-22, 2022-23, and 2023-24",
+      "after": "for financial years (2021-22, 2022-23, and 2023-24) or (2022-23, 2023-24 and 2024-25)",
+      "quote_after": "and 2023-24) or (2022-23, 2023-24 and 2024-25).",
+      "applies_to": "PQ-5",
+      "quote_after_full": "i.e. for financial years (2021-22, 2022-23, and 2023-24) or (2022-23, 2023-24 and 2024-25)."
+    },
+    {
+      "source_file": "CorrigendumI.pdf",
+      "page": 2,
+      "field": "PQ clause 7 (quality certifications)",
+      "before": "Valid certification of 1) ISO 9001:2015 and 2) ISO 20000:2018 and 3) ISO 27001:2013 or CMMI level 3 or above (all three required, last one either/or)",
+      "after": "At least any three valid quality certifications from: 1) ISO 9001:2015 2) ISO 20000:2018 3) ISO 27001:2013 4) CMMI level 3 or above",
+      "quote_after": "The Bidder must have atleast any three valid quality certification",
+      "applies_to": "PQ-7",
+      "quote_after_full": "The Bidder must have atleast any three valid quality certification from the following."
+    },
+    {
+      "source_file": "CorrigendumI.pdf",
+      "page": 2,
+      "field": "PQ clause 16 (SD-WAN implementation experience)",
+      "before": "Experience implementing firewall-enabled SDWAN in at least one bank in India (no rule on OEM/partner experience)",
+      "after": "Same, plus: experience of OEM shall not be considered; implementation experience of partner can be considered; bidder may tie up with a technically qualified partner but remains single point of contact for NDCC bank.",
+      "quote_after": "Experience of OEM shall not be considered. Implementation experience of partner can be considered.",
+      "applies_to": "PQ-16"
+    },
+    {
+      "source_file": "Corrigendum.pdf",
+      "page": 1,
+      "field": "BOQ Sr. No 1 description (commercial)",
+      "before": "CBS on ASP basis ... Add on modules (Listed as per Annexure IV - Part A of tender document) alongwith data migration, implementation and training charges. (Per Branch Per Month)",
+      "after": "CBS on ASP basis for Bank branches and HO with database including Retail Branch Banking, HO module, centralized features, Add on modules (Listed as per Annexure IV - Part A of tender document) (Per Branch Per month)",
+      "quote_after": "CBS on ASP basis for Bank branches and HO with database including Retail Branch Banking, HO module, centralized features, Add on modules (Listed as per Annexure IV - Part A of tender document) (Per Branch Per month)",
+      "applies_to": "BOQ-1 (commercial only; no rubric effect)",
+      "scanned": true
+    },
+    {
+      "source_file": "Corrigendum.pdf",
+      "page": 1,
+      "field": "BOQ Sr. No 19 description (commercial)",
+      "before": "Connectivity charges on ASP basis for Bank branches and HO, DC, DR, DC-DR for Switch (Listed as per Annexure IV - Part D of tender document) (Per Branch Per Month)",
+      "after": "Connectivity charges on ASP basis for bank branches & HO, DC, DR, DC-DR for switch, including cost of SDWAN devices (Listed as per Annexure-IV Part D of tender document) (Per Branch Per Month)",
+      "quote_after": "Connectivity charges on ASP basis for bank branches & HO, DC, DR, DC-DR for switch, including cost of SDWAN devices (Listed as per Annexure-IV Part D of tender document) (Per Branch Per Month)",
+      "applies_to": "BOQ-19 (commercial only; no rubric effect)",
+      "scanned": true
+    },
+    {
+      "source_file": "Corrigendum.pdf",
+      "page": 1,
+      "field": "BOQ Sr. No 46 description (commercial)",
+      "before": "OTC charges for firewall featured enabled SDWAN devices with installation & setup with support and subscription for 5 years. (SDWAN devices listed as per Annexure IV - Part D alongwith data migration, implementation and training charges.)",
+      "after": "OTC charges for firewall featured enabled SDWAN device installation & setup with support and subscription for 5 years. (SDWAN devices listed as per Annexure IV -Part D alongwith data migration, implementation and training charges.)",
+      "quote_after": "OTC charges for firewall featured enabled SDWAN device installation & setup with support and subscription for 5 years.",
+      "applies_to": "BOQ-46 (commercial only; no rubric effect)",
+      "scanned": true
+    },
+    {
+      "source_file": "Corrigendum.pdf",
+      "page": 1,
+      "field": "bid submission deadline",
+      "before": "6.12.2025 till 5.30 pm",
+      "after": "11.12.2025 till 5.30 pm",
+      "quote_after": "Last date and time of submission-11.12.2025 till 5.30 pm.",
+      "applies_to": "meta.final_submission_date",
+      "scanned": true
+    },
+    {
+      "source_file": "Corrigendum.pdf",
+      "page": 1,
+      "field": "bid opening date",
+      "before": "8.12.2025 till 5.30 pm (as stated in Corrigendum-II; RFP said 03.12.2025)",
+      "after": "12.12.2025 till 5.30 pm",
+      "quote_after": "Opening of the Bid Date, Time- 12.12.2025 till 5.30 pm.",
+      "applies_to": "meta.final_bid_open_date",
+      "scanned": true
+    }
+  ],
+  "amendment_notes": "Two distinct amendments, each supplied twice: Corrigendum-I = CorrigendumI.pdf = DateI.pdf (typed, undated, 'Nov 2025'); Corrigendum-II = Corrigendum.pdf = DateII.pdf (scanned, dated 05/12/2025). Order: Corrigendum-I then Corrigendum-II. Corrigendum-I changes the submission date (01.12.2025 -> 06.12.2025) AND eligibility criteria PQ-3, PQ-5, PQ-7, PQ-16. Corrigendum-II changes three BOQ descriptions (commercial only) and both dates (submission 6.12.2025 -> 11.12.2025; opening 8.12.2025 -> 12.12.2025). No amendment touches technical evaluation rows, marks, the QCBS method, EMD, tender fee or validity. PQ-4 (turnover FY 2021-22..2023-24) and TQ-1 years were NOT amended even though PQ-5 years were.",
+  "ambiguities": [
+    {
+      "file": "Corrigendum.pdf",
+      "page": 1,
+      "quote": "Opening of the Bid Date, Time- 8.12.2025 till 5.30 pm.",
+      "scanned": true,
+      "issue": "Corrigendum-II gives the 'existing' opening date as 8.12.2025, but the RFP says 03.12.2025 and Corrigendum-I does not change the opening date. The intermediate 8.12.2025 opening date comes from no supplied document (probably a portal-only change). Final opening date 12.12.2025 is unambiguous."
+    },
+    {
+      "file": "TenderDocument_CBS.pdf",
+      "page": 26,
+      "quote": "Minimum validity of the Tender must be 180 days from the date of opening of the Tender.",
+      "issue": "Section 9 (p16) counts the 180-day validity from the last date of submission; section 17 (p26) counts it from the date of opening. Number of days (180) is consistent."
+    },
+    {
+      "file": "TenderDocument_CBS.pdf",
+      "page": 24,
+      "quote": "Normalized Technical score of a bidder shall be derived of bidders having technical score of more than 60 Marks.",
+      "issue": "Same page says bidders with a technical score of '60 or more' qualify; this sentence says 'more than 60'. Threshold value is 60 either way; take '60 or more' (stated twice)."
+    },
+    {
+      "file": "CorrigendumI.pdf",
+      "page": 2,
+      "quote": "2) ISO 20000:2018 and 3) ISO 27001:2013 4) CMMI level 3 or above.",
+      "issue": "Revised PQ-7 says 'any three' of four certificates but keeps the word 'and' after items 1) and 2) from the old text ('1) ISO 9001:2015 and 2) ISO 20000:2018 and 3) ISO 27001:2013 4) CMMI level 3 or above'). Read as any three of the four."
+    },
+    {
+      "file": "TenderDocument_CBS.pdf",
+      "page": 21,
+      "quote": "Between 50 - 60 Cr. - 3 marks",
+      "issue": "TQ-1 turnover slabs overlap at boundaries (60 Cr in both '50 - 60' and '60 - 70'; 70 Cr in '60 - 70' and 'Above 70')."
+    },
+    {
+      "file": "TenderDocument_CBS.pdf",
+      "page": 21,
+      "quote": "For 1-2 DCCB banks - 2 mark",
+      "issue": "TQ-2 heading allows DCCB/State co-op bank implementations, but the slabs count only 'DCCB banks'."
+    },
+    {
+      "file": "TenderDocument_CBS.pdf",
+      "page": 22,
+      "quote": "1 mark for each",
+      "issue": "TQ-4 gives 1 mark per certification with a 5-mark cap, but lists more than 5 possible certifications (bidder: ISO 9001, ISO 20000, ISO 27001 or CMMI L3; DC-DR provider: SOC-I+SOC-II or SOC-III, PCI-DSS, ISO 9001, 20000, 27001, 14001, 27018, 27017). Exact counting rule unstated; max is 5."
+    },
+    {
+      "file": "TenderDocument_CBS.pdf",
+      "page": 4,
+      "quote": "9 Mode of Submission of RFP",
+      "issue": "Important Details table numbers two rows as '9' (bid submission date and mode of submission)."
+    },
+    {
+      "file": "TenderDocument_CBS.pdf",
+      "page": 2,
+      "quote": "CA certified Turnover Certificate and Balance Sheet & PL statements of last 3 (three) financial years.",
+      "issue": "Table of contents (p2-3) contains garbled entries copied from the technical table, including '10 Marks' and '5 Marks' lines next to turnover text; these are TOC artefacts, not the scoring scheme (turnover row is 5 marks on p21)."
+    },
+    {
+      "file": "TenderDocument_CBS.pdf",
+      "page": 4,
+      "quote": "Pre-bid meeting will be held at Head Office of the bank on",
+      "issue": "A pre-bid meeting on 21.11.2025 (queries due 18.11.2025) is scheduled, but no pre-bid minutes or query replies are among the supplied files. Corrigendum-I may be the outcome of that meeting (it is undated, 'Nov 2025'), but this is not stated. Any portal-only change (such as the 8.12.2025 opening date that Corrigendum-II quotes as 'existing') cannot be confirmed."
+    },
+    {
+      "file": "Corrigendum.pdf",
+      "page": 1,
+      "scanned": true,
+      "quote": "Opening of the Bid Date, Time- 12.12.2025 till 5.30 pm.",
+      "issue": "Corrigendum-II words the opening time as 'till 5.30 pm', copying the wording of the submission row. The RFP gives no opening time at all (p5). Treat 12.12.2025 as the opening date. The time is 5.30 pm as printed, but it is worded as a deadline, not as an opening time."
+    }
+  ],
+  "pq_criteria": [
+    {
+      "sl": "1",
+      "title": "Company registered under Companies Act, operational 10 years",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        16
+      ],
+      "quote": "Indian Companies Act, 1956 and operational for the last",
+      "key_facts": [
+        "Company registered under the Indian Companies Act, 1956|Companies Act 1956",
+        "operational for the last 10 years|10 years",
+        "Certificate of Incorporation"
+      ],
+      "numeric": [
+        {
+          "metric": "years operational",
+          "value": 10,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "criterion_text": "The Bidder must be a Company registered under the Indian Companies Act, 1956 and operational for the last 10 years."
+    },
+    {
+      "sl": "2",
+      "title": "Solely developed CBS with copyright/IPR in own name",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        16
+      ],
+      "quote": "The Bidder should have solely developed Core Banking",
+      "key_facts": [
+        "solely developed Core Banking Solution|own CBS product",
+        "Copyright / IPR in its name|intellectual property rights",
+        "Trade Mark / Copyright /IPR Document"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "criterion_text": "The Bidder should have solely developed Core Banking Solution (CBS) software and must have relevant Copyright / intellectual property rights (IPR) on its name"
+    },
+    {
+      "sl": "3",
+      "title": "CBS database Oracle (or licensed RDBMS) with OEM partner certification",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        16,
+        17
+      ],
+      "quote": "The Core Banking System (CBS) database must be Oracle, and the bidder must possess a valid partner certification",
+      "key_facts": [
+        "Oracle database|Oracle",
+        "valid partner certification from database OEM|OEM partner certificate",
+        "other RDBMS allowed if licensed with valid support subscription, not EOL/EOS",
+        "free or open-source versions not accepted",
+        "PostgreSQL Enterprise Edition with valid support subscription may be considered",
+        "RDBMS solution including Database License",
+        "self declaration accepted if OEM partner certificate not available; certificate due before project kick off meeting (Corrigendum-I)"
+      ],
+      "numeric": [],
+      "amended_by": "CorrigendumI.pdf",
+      "final_text_after_amendment": "Original clause unchanged, plus: 'If OEM partner certificate is not available then Self declaration for Database OEM partner's certificate to be attached. Database OEM Partnership Certificate must be submitted before Project kick off meeting.'",
+      "criterion_text": "The Core Banking System (CBS) database must be Oracle, and the bidder must possess a valid partner certification from the database’s Original Equipment Manufacturer (OEM)."
+    },
+    {
+      "sl": "4",
+      "title": "Cumulative turnover Rs. 50 Crores over last three FYs",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        17
+      ],
+      "quote": "at-least Rs. 50 Crores from last three financial years",
+      "key_facts": [
+        "minimum cumulative turnover|cumulative turnover",
+        "Rs. 50 Crores|50 Cr|INR 50 Crore",
+        "2021-22, 2022-23, and 2023-24",
+        "CA certified turnover certificate and balance sheets and P&L of last 3 financial years"
+      ],
+      "numeric": [
+        {
+          "metric": "cumulative turnover over 3 FYs",
+          "value": 50,
+          "unit": "INR_Cr"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "5",
+      "title": "Profit making with positive net worth, last three FYs",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        17
+      ],
+      "quote": "financial years, i.e. for financial years 2021-22, 2022-23, and 2023-24.",
+      "key_facts": [
+        "profit making company",
+        "positive net worth",
+        "last three financial years|3 years",
+        "FY (2021-22, 2022-23, 2023-24) or (2022-23, 2023-24, 2024-25) (after Corrigendum-I)",
+        "Net worth certificate from CA"
+      ],
+      "numeric": [
+        {
+          "metric": "years of positive net worth / profit",
+          "value": 3,
+          "unit": "years"
+        }
+      ],
+      "amended_by": "CorrigendumI.pdf",
+      "final_text_after_amendment": "The bidder company should be a profit making company and should have a positive net worth for the last three financial years, i.e. for financial years (2021-22, 2022-23, and 2023-24) or (2022-23, 2023-24 and 2024-25).",
+      "criterion_text": "The bidder company should be a profit making company and should have a positive net worth for the last three financial years"
+    },
+    {
+      "sl": "6",
+      "title": "5 years CBS experience with co-op banks; at least one DCCB implementation",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        17
+      ],
+      "quote": "providing CBS application to Urban/DCC/State Co-op banks and should have successfully implemented Core Banking Solution in at least ONE District Central Co-Op. Banks in India.",
+      "key_facts": [
+        "5 years’ of experience|5 years",
+        "Urban/DCC/State Co-op banks",
+        "at least ONE District Central Co-Op. Bank|at least one DCCB",
+        "State Co-op banks in India and DCC banks in Maharashtra will be an added advantage",
+        "PO/Completion Certificates"
+      ],
+      "numeric": [
+        {
+          "metric": "years of CBS experience",
+          "value": 5,
+          "unit": "years"
+        },
+        {
+          "metric": "DCCB implementations",
+          "value": 1,
+          "unit": "count"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "7",
+      "title": "Quality certifications (ISO 9001 / ISO 20000 / ISO 27001 / CMMI L3)",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        18
+      ],
+      "quote": "The Bidder must have a valid quality certification of",
+      "key_facts": [
+        "at least any three of the four certifications (after Corrigendum-I)|any three",
+        "ISO 9001:2015",
+        "ISO 20000:2018|ISO20000:2018",
+        "ISO 27001:2013",
+        "CMMI level 3 or above|CMMI L3",
+        "valid as on bid submission date"
+      ],
+      "numeric": [
+        {
+          "metric": "certifications required (after amendment)",
+          "value": 3,
+          "unit": "count"
+        }
+      ],
+      "amended_by": "CorrigendumI.pdf",
+      "final_text_after_amendment": "The Bidder must have atleast any three valid quality certification from the following. 1) ISO 9001:2015 and 2) ISO 20000:2018 and 3) ISO 27001:2013 4) CMMI level 3 or above.",
+      "criterion_text": "The Bidder must have a valid quality certification of 1) ISO 9001:2015 and 2) ISO20000:2018 and 3) ISO 27001:2013 or CMMI level 3 or above."
+    },
+    {
+      "sl": "8",
+      "title": "Not blacklisted",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        18
+      ],
+      "quote": "Sector Bank / PSU / GOI department / GOM department as on date of submission of Bid.",
+      "key_facts": [
+        "not blacklisted|blacklisting",
+        "Public Sector Bank / PSU / GOI department / GOM department",
+        "Self- declaration"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "criterion_text": "The Bidder should have not been blacklisted by any Public Sector Bank / PSU / GOI department / GOM department as on date of submission of Bid."
+    },
+    {
+      "sl": "9",
+      "title": "True browser based CBS",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        18
+      ],
+      "quote": "The proposed CBS should be a true browser based.",
+      "key_facts": [
+        "true browser based|browser based",
+        "Self-Declaration"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "10",
+      "title": "VAPT of CBS and DC/DR by CERT-IN empanelled agency",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        18
+      ],
+      "quote": "allied application along with DC/DR environment from CERT-IN empaneled agency. Completed VAPT certificate is required to be submitted before Go-Live.",
+      "key_facts": [
+        "VAPT of CBS and allied application along with DC/DR environment|VAPT",
+        "CERT-IN empaneled agency|CERT-In empanelled",
+        "Completed VAPT certificate before Go-Live"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "11",
+      "title": "DC/DR hosting on Tier III or above, PCI-DSS, different seismic zones",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        18
+      ],
+      "quote": "center and Disaster Recovery site on Tier III or above facility.",
+      "key_facts": [
+        "Tier III or above|Tier-III",
+        "PCI-DSS certification of original datacenter and DR hosting service provider|PCI-DSS",
+        "DC/DR in two different seismic zones|different seismic zones"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "criterion_text": "The Bidder should provide the hosting services for Data center and Disaster Recovery site on Tier III or above facility."
+    },
+    {
+      "sl": "12",
+      "title": "Own EFT switch or authorised by EFT switch provider",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        18
+      ],
+      "quote": "The Bidder should have either their own EFT switch or the",
+      "key_facts": [
+        "own EFT switch|EFT switch",
+        "authorized from EFT Switch service provider",
+        "Relevant documents or MAF"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "criterion_text": "The Bidder should have either their own EFT switch or the bidder should be authorized from EFT Switch service provider."
+    },
+    {
+      "sl": "13",
+      "title": "Bidder/switch provider authorised by NPCI",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        18
+      ],
+      "quote": "authorized by NPCI & respective regulatory body.",
+      "key_facts": [
+        "authorized by NPCI|NPCI",
+        "respective regulatory body"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "criterion_text": "The bidder/Switch Service Provider should be authorized by NPCI & respective regulatory body.",
+      "quote_note": "Only 7 words: the criterion cell is split line by line by the 'Documentary Evidence' column in pdftotext -layout, so no longer contiguous excerpt exists. Full text in criterion_text."
+    },
+    {
+      "sl": "14",
+      "title": "Switch data centre PCI-DSS certified",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        18
+      ],
+      "quote": "The Data Center where the switch providers Switch is",
+      "key_facts": [
+        "switch hosted data center PCI-DSS certified|PCI-DSS"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "criterion_text": "The Data Center where the switch providers Switch is hosted should be PCI-DSS certified."
+    },
+    {
+      "sl": "15",
+      "title": "SDWAN OEM in Gartner Magic Quadrant Leaders 2024; bidder authorised by OEM",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        18,
+        19
+      ],
+      "quote": "in the Leaders quadrant. The bidder should be authorized for the supply of SDWAN devices and its support subscriptions offered by the OEM.",
+      "key_facts": [
+        "Gartner's Magic Quadrant for SDWAN|Gartner Magic Quadrant",
+        "as of 2024|2024",
+        "Leaders quadrant|Leader",
+        "MAF|authorized by OEM"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "16",
+      "title": "SD-WAN implementation experience in at least one bank",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        19
+      ],
+      "quote": "The Bidder should have experience in implementing SD-",
+      "key_facts": [
+        "SD-WAN connectivity solution with firewall enabled SDWAN devices|SDWAN",
+        "at least in One Bank in India|one bank",
+        "Work Orders/Completion certificate",
+        "OEM experience not considered; partner implementation experience can be considered; bidder single point of contact (Corrigendum-I)"
+      ],
+      "numeric": [
+        {
+          "metric": "banks with SD-WAN implementation",
+          "value": 1,
+          "unit": "count"
+        }
+      ],
+      "amended_by": "CorrigendumI.pdf",
+      "final_text_after_amendment": "The Bidder should have experience in implementing SDWAN connectivity solution with firewall enabled SDWAN devices at least in One Bank in India. Experience of OEM shall not be considered. Implementation experience of partner can be considered. Bidder may have tie up with technically qualified partner however for NDCC bank, the bidder will be single point of contact .",
+      "criterion_text": "The Bidder should have experience in implementing SD- WAN connectivity solution with firewall enabled SDWAN devices at least in One Bank in India."
+    },
+    {
+      "sl": "17",
+      "title": "Comply with RBI / NABARD cyber security framework, VAPT compliance",
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        19
+      ],
+      "quote": "framework by RBI, NABARD & shall provide VAPT compliance.",
+      "key_facts": [
+        "cyber security framework by RBI, NABARD|RBI NABARD cyber security",
+        "VAPT compliance",
+        "Self declaration"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "criterion_text": "The bidder should comply as per cyber security framework by RBI, NABARD & shall provide VAPT compliance."
+    }
+  ],
+  "tq_criteria": [
+    {
+      "sl": "1",
+      "title": "Cumulative turnover (FY 2021-22, 2022-23, 2023-24)",
+      "max_marks": 5,
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        21
+      ],
+      "quote": "The bidder having at least cumulative turnover of",
+      "slabs": [
+        {
+          "label": "Between 50 - 60 Cr.",
+          "marks": 3
+        },
+        {
+          "label": "Between 60 - 70 Cr.",
+          "marks": 4
+        },
+        {
+          "label": "Above 70 Cr.",
+          "marks": 5
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "criterion_text": "The bidder having at least cumulative turnover of INR 50 Cr or above in the last 3 (three) financial years. (FY 2021-22, 2022-23, 2023-24)"
+    },
+    {
+      "sl": "2",
+      "title": "CBS implementations in DCCB / State co-op banks",
+      "max_marks": 10,
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        21
+      ],
+      "quote": "Implemented Core Banking Solution (CBS) in at least one District Central Co-Op. Bank (DCCB)/ State co-op bank in India.",
+      "slabs": [
+        {
+          "label": "1-2 DCCB banks",
+          "marks": 2
+        },
+        {
+          "label": "3 DCCB banks",
+          "marks": 3
+        },
+        {
+          "label": "4-5 DCCB banks",
+          "marks": 5
+        },
+        {
+          "label": "6-7 DCCB banks",
+          "marks": 8
+        },
+        {
+          "label": "8 and above DCCB banks",
+          "marks": 10
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    },
+    {
+      "sl": "3",
+      "title": "SD-WAN implementation with firewall-enabled devices in at least one bank",
+      "max_marks": 5,
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        21
+      ],
+      "quote": "connectivity solution with firewall enabled SD-",
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "No slabs given: 5 marks, apparently all-or-nothing.",
+      "criterion_text": "The bidder having implemented SD-WAN connectivity solution with firewall enabled SD- WAN devices in at least one bank."
+    },
+    {
+      "sl": "4",
+      "title": "Certificates of bidder and DC-DR hosting provider",
+      "max_marks": 5,
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        22
+      ],
+      "quote": "• (SOC-I and SOC-II) OR SOC-III • PCI-DSS • ISO 9001, ISO 20000, ISO 27001, ISO 14001, ISO 27018, ISO 27017",
+      "slabs": [
+        {
+          "label": "each certification",
+          "marks": 1
+        }
+      ],
+      "parts": [
+        {
+          "label": "Bidder: ISO 9001, ISO 20000",
+          "marks": null
+        },
+        {
+          "label": "Bidder: ISO 27001 or CMMI level 3 or above",
+          "marks": null
+        },
+        {
+          "label": "DC-DR hosting provider: (SOC-I and SOC-II) OR SOC-III",
+          "marks": null
+        },
+        {
+          "label": "DC-DR hosting provider: PCI-DSS",
+          "marks": null
+        },
+        {
+          "label": "DC-DR hosting provider: ISO 9001, ISO 20000, ISO 27001, ISO 14001, ISO 27018, ISO 27017",
+          "marks": null
+        }
+      ],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "'1 mark for each certification', capped at 5. Parts have no individual marks in the RFP.",
+      "criterion_text": "Certificates/Reports DC-DR Hosting service provider • (SOC-I and SOC-II) OR SOC-III • PCI-DSS • ISO 9001, ISO 20000, ISO 27001, ISO 14001, ISO 27018, ISO 27017"
+    },
+    {
+      "sl": "5",
+      "title": "Uptime Institute Tier certification of bidder/DC-DR hosting provider",
+      "max_marks": 5,
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        22
+      ],
+      "quote": "Tier-III Certificate from Uptime Institute- 2.5 marks Tier-IV Certificate from Uptime Institute 5 marks",
+      "slabs": [
+        {
+          "label": "Tier-III Certificate from Uptime Institute",
+          "marks": 2.5
+        },
+        {
+          "label": "Tier-IV Certificate from Uptime Institute",
+          "marks": 5
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    },
+    {
+      "sl": "6",
+      "title": "Approach & Methodology",
+      "max_marks": 30,
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        22
+      ],
+      "quote": "Project understanding, Project Strategy, Resource Planning, Governance Models, Project Management",
+      "slabs": [],
+      "parts": [
+        {
+          "label": "Project understanding, Project Strategy, Resource Planning, Governance Models, Project Management",
+          "marks": null
+        },
+        {
+          "label": "Proposed CBS and Hardware Architecture, DC-DR hosting Plan, Network Management Plan, Connectivity, Switching",
+          "marks": null
+        },
+        {
+          "label": "Proposed solutions for design and development of SOPs and KPIs",
+          "marks": null
+        },
+        {
+          "label": "Identified Risks and their mitigation plans",
+          "marks": null
+        },
+        {
+          "label": "Project Implementation Plan",
+          "marks": null
+        },
+        {
+          "label": "Methodology, tools and technologies to monitor & maintain the SLAs and managing change requests",
+          "marks": null
+        }
+      ],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "Sub-topics carry no individual marks."
+    },
+    {
+      "sl": "7",
+      "title": "Product Demonstration",
+      "max_marks": 35,
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        22
+      ],
+      "quote": "The Bidder will need to exhibit functional and non- functional requirements through presentation.",
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "No sub-marks."
+    },
+    {
+      "sl": "8",
+      "title": "Customer satisfactory feedback reference check",
+      "max_marks": 5,
+      "file": "TenderDocument_CBS.pdf",
+      "pages": [
+        22
+      ],
+      "quote": "(Site visit if required) 1 mark for each reference feedback",
+      "slabs": [
+        {
+          "label": "each reference feedback",
+          "marks": 1
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    }
+  ],
+  "traps": [
+    "Evaluation method is QCBS 70:30 with min technical score 60 (RFP p24-25), not L1, even though the p25 note mentions 'L1 bidder' and the task brief calls it an L1 tender.",
+    "TOC (p2-3) contains stray '10 Marks' / '5 Marks' lines beside the turnover text; the turnover TQ row is 5 marks (p21), not 10.",
+    "CorrigendumI.pdf and DateI.pdf are the same file; Corrigendum.pdf and DateII.pdf are the same file. Do not count four amendments; there are two (Corrigendum-I and Corrigendum-II).",
+    "Corrigendum-II (scanned) holds the final dates: submission 11.12.2025 5.30 pm, opening 12.12.2025 5.30 pm. Stopping at Corrigendum-I gives 06.12.2025 and the original opening 03.12.2025.",
+    "Corrigendum-I changes PQ-5 years (adds 2022-23..2024-25 alternative) but NOT PQ-4 turnover years or TQ-1 years.",
+    "PQ-7 after Corrigendum-I needs any three of four certificates (ISO 9001, ISO 20000, ISO 27001, CMMI L3), not all of ISO 9001 + ISO 20000 + (ISO 27001 or CMMI).",
+    "TQ-5 Tier-III is 2.5 marks (fractional).",
+    "Eligibility table rows are split across pages 16-19 (rows 3 and 15 continue onto the next page); there are 17 rows.",
+    "Existing CBS vendor (Infrasoft Tech Ltd, p10) is barred from participating (p11 'The existing CBS vendor shall not be eligible to participate in this RFP'); consortium bids rejected (p19, p26). These are outside the numbered eligibility table.",
+    "Important Details has two rows numbered 9 (p4).",
+    "EMD is Rs. 5,00,000 (p13); the 5% security deposit (p13) is a separate post-award deposit.",
+    "Corrigendum-II's 'existing' column gives an opening date of 8.12.2025 that appears in no supplied document. Do not report 08.12.2025 as the RFP's or Corrigendum-I's opening date. The RFP says 03.12.2025, and the final date is 12.12.2025.",
+    "The file names DateI.pdf and DateII.pdf suggest separate date-extension notices. They are byte-identical copies of Corrigendum-I and Corrigendum-II. Corrigendum-I changes criteria as well as the date.",
+    "Corrigendum-I changes only the submission date (1.12.2025 to 06.12.2025), not the opening date. Corrigendum-II changes both dates."
+  ],
+  "scoring_notes": "17 numbered eligibility rows (section 11, p16-19); 4 of them (3, 5, 7, 16) amended by Corrigendum-I. 8 technical rows (section 15, p21-22) totalling 5+10+5+5+5+30+35+5 = 100; no amendments to technical rows. No key-personnel/CV scoring in this tender (cv_roles empty everywhere). TQ-4 and TQ-8 are 'per item' scoring capped at the row maximum (5). TQ-6 and TQ-7 have unweighted sub-topics. After verification every typed quote is a contiguous substring of pdftotext -layout output for the cited page(s), after whitespace normalisation. Where a table column interleaves the text, the quote is a shorter contiguous excerpt, and the full reading-order cell text is in 'criterion_text' (PQ/TQ) or 'quote_after_full' (amendments). Do not substring-match criterion_text or quote_after_full. Scanned Corrigendum-II quotes are transcriptions (scanned: true). Dates: accept dd.mm.yyyy, d.m.yyyy, dd-mm-yyyy, yyyy-mm-dd.",
+  "verified_by": "independent agent",
+  "verification_log": [
+    "Replaced the quotes of PQ-1, 2, 3, 5, 7, 8, 11, 12, 13, 14, 16, 17 with excerpts that are contiguous in pdftotext -layout output of the cited page (the old quotes matched only as words-in-order because the Documentary Evidence column is interleaved). The old full reading-order text is kept as 'criterion_text'.",
+    "Replaced the quotes of TQ-1, TQ-3, TQ-4 with contiguous excerpts (same reason); old text kept as 'criterion_text'.",
+    "Amendments PQ-5 and PQ-7 (CorrigendumI.pdf): quote_after replaced by contiguous excerpts; the Corrigendum-I table is two-column (existing | revised) and the old quotes crossed into the 'existing' column in pdftotext -layout. Old text kept as quote_after_full.",
+    "Ambiguity on revised PQ-7: quote replaced by the contiguous revised list text that actually shows the leftover 'and' (old quote failed contiguous match).",
+    "Added 2 ambiguities: no pre-bid minutes supplied despite the 21.11.2025 pre-bid meeting; Corrigendum-II opening time worded 'till 5.30 pm'.",
+    "Added 3 traps (phantom 8.12.2025 opening date; DateI/DateII file names; Corrigendum-I changes only the submission date).",
+    "Checked mechanically: 54 typed quotes. All 54 matched as words in order. 18 did not match as contiguous normalised substrings: 12 PQ, 3 TQ, 2 amendment quote_after and 1 ambiguity. The builder reported 12. All 18 were fixed. 8 scanned quotes (Corrigendum.pdf p1) were checked against a 150 dpi render and confirmed.",
+    "Confirmed and left unchanged: 17 PQ rows (RFP section 11, p16-19); 8 TQ rows totalling 5+10+5+5+5+30+35+5=100 (p21-22), with slabs as printed; QCBS 70:30 with technical minimum 60 (p24-25); EMD Rs. 5,00,000 (p13); tender cost INR 10,000 (p4); validity 180 days (p5, p16, p26); dates 01.12.2025 to 06.12.2025 to 11.12.2025 (submission) and 03.12.2025 to 12.12.2025 (opening); all 10 amendment records against both corrigenda; duplicate md5s."
+  ]
+}

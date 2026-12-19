@@ -1,0 +1,791 @@
+{
+  "tender_id": "small-ka-bhoomi-pm-qcbs",
+  "built_by": "hand (agent reading documents); no model output used",
+  "files": [
+    {
+      "name": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "role": "base_rfp",
+      "pages": 22,
+      "scanned_pages": "all",
+      "notes": "Latest call (CALL-3, 'Short Term Tender Notification', dated 05.11.2026). iLovePDF output, no text layer on any page; every page read from 150 dpi renders. Printed labels 'Page N of 22' equal PDF page indexes. Cover p1; TOC p2; notification p3; tender schedule + EMD table p4; other important info (bid validity, performance security) + Letter of Invitation p5; Section-1 Introduction + Section-2 Job description/scope p6-7; 3. Eligibility Criteria p7-8 (3.1 education, 3.2 experience 1-4); 4. Technical Requirements p8; conditions 5-14 p9-10; Section-4 General Tender Conditions p11-13 (EMD clause 6 left blank on p12, bid validity clause 12 p13); 13. Evaluation Methodology p14; QCBS Technical Score Matrix (A-I, 70 marks) + document checklist p15; technical proposal clause + the SAME matrix repeated (Sl 1-9) p16; 'Total Technical Marks = 70', checklist repeat, 50/70 pass mark, commercial bid 30% p17; scrutiny committee, Tn/Fn formulas p18; combined 70:30 formula + Section-5 Award p19; performance security/termination p20; Annexure A, B p21; Annexure C commercial format p22. TOC lists 'ANNEXURES A,B,C & D' but there is no Annexure D. Section numbering skips 'SECTION-3'."
+    },
+    {
+      "name": "02_RFP_call2_retender_scanned.pdf",
+      "role": "superseded",
+      "pages": 22,
+      "scanned_pages": "all",
+      "notes": "Earlier call (CALL-2 retender, June 2026). Superseded by CALL-3; will NOT be uploaded to the pipeline. Not used for any fact in this key; differences from CALL-3 are NOT amendments."
+    },
+    {
+      "name": "eproc_notice_call1.html",
+      "role": "superseded",
+      "pages": null,
+      "scanned_pages": "none",
+      "notes": "KPPP notice page for CALL-1. Superseded; not uploaded; not used."
+    },
+    {
+      "name": "eproc_notice_call2.html",
+      "role": "superseded",
+      "pages": null,
+      "scanned_pages": "none",
+      "notes": "KPPP notice page for CALL-2 (EMD INR 270000.00, receipt 18-06-2026 17:29). Superseded; not uploaded; not used. Its EMD/dates are NOT amendments."
+    },
+    {
+      "name": "eproc_notice_call3.html",
+      "role": "notice",
+      "pages": null,
+      "scanned_pages": "none",
+      "notes": "KPPP 'View Tender Details' page for CALL-3 (HTML; page=1 used as a placeholder in quotes). Agrees with the RFP on EMD (313000.00), pre-bid (09-11-2026 15:00), query deadline (09-11-2026 13:30), receipt (19-11-2026 17:29) and technical opening (20-11-2026 17:30). Adds facts the RFP does not state: Tender Fee INR 500.00, Bid Validity 180 days (RFP says 6 months). Its 'Technical Qualification Criteria' list re-types the matrix descriptions without marks (rows 1-8 + document list as row 9 + Land Records row as row 10 tagged 'Financial Status'). Commercial opening date is not on the notice."
+    }
+  ],
+  "meta": {
+    "title": {
+      "value": "RFP for Selection of Project Manager to Bhoomi Monitoring Cell, Revenue Department through QCBS Evaluation Method",
+      "alt": [
+        "Project Manager to Bhoomi Monitoring Cell, Revenue Department through QCBS Evaluation Method",
+        "Selection of Project Manager to Bhoomi Monitoring Cell"
+      ],
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 1,
+      "quote": "RFP FOR SELECTION OF PROJECT MANAGER TO BHOOMI MONITORING CELL, REVENUE DEPARTMENT THROUGH QCBS EVALUATION METHOD",
+      "scanned": true
+    },
+    "authority": {
+      "value": "Bhoomi Monitoring Cell, Revenue Commissionerate, Revenue Department, Government of Karnataka",
+      "alt": [
+        "Bhoomi Monitoring Cell",
+        "BMC",
+        "Revenue Department, Government of Karnataka",
+        "Revenue Commissionerate"
+      ],
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 1,
+      "quote": "BHOOMI MONITORING CELL REVENUE COMMISSIONERATE 1ST FLOOR, SSLR BUILDING, K.R CIRCLE, BENGALURU – 560 001",
+      "scanned": true
+    },
+    "reference_no": {
+      "value": "BMC/2026-27/SE0007-CALL-3",
+      "alt": [
+        "BMC/2026-27/SE0007/CALL-3",
+        "BMC/2026-27/SE0007"
+      ],
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 4,
+      "quote": "Tender Reference No BMC/2026-27/SE0007-CALL-3",
+      "scanned": true,
+      "note": "RFP uses a hyphen before CALL-3; the KPPP notice uses a slash ('BMC/2026-27/SE0007/CALL-3'). Same tender."
+    },
+    "emd_amount": {
+      "value": "3,13,000",
+      "alt": [
+        "313000",
+        "Rs. 3,13,000/-",
+        "313000.00",
+        "3.13 lakh"
+      ],
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 4,
+      "quote": "Services of Project Manager, Revenue Department Rs. 3,13,000/-",
+      "scanned": true,
+      "corroboration": {
+        "file": "eproc_notice_call3.html",
+        "page": 1,
+        "quote": "Amount of Earnest Money Deposit(INR): 313000.00",
+        "scanned": false,
+        "typed_html": true
+      },
+      "note": "General Tender Conditions clause 6 (p12) leaves the EMD amount blank ('EMD of Rs. ____'); see ambiguities."
+    },
+    "tender_fee": {
+      "value": "500",
+      "alt": [
+        "500.00",
+        "Rs 500",
+        "INR 500"
+      ],
+      "file": "eproc_notice_call3.html",
+      "page": 1,
+      "quote": "Tender Fee (INR): 500.00",
+      "scanned": false,
+      "typed_html": true,
+      "note": "Stated only on the KPPP notice; the RFP (all 22 pages read) does not state a tender/document fee."
+    },
+    "processing_fee": {
+      "value": null,
+      "not_stated": true,
+      "note": "Notice condition 2 mentions 'Tender Processing Fee' generically but gives no amount; RFP gives none."
+    },
+    "bid_validity_days": {
+      "value": 180,
+      "alt": [
+        "6 months",
+        "180 days"
+      ],
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 5,
+      "quote": "Bid Validity Period 6 months from the last date of submission of proposals.",
+      "scanned": true,
+      "corroboration": [
+        {
+          "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+          "page": 13,
+          "quote": "The bids shall be valid for a period 6 months, for any unforeseen delay in evaluation and award of contract to the successful Candidate, from the closing date for submission of the bid.",
+          "scanned": true
+        },
+        {
+          "file": "eproc_notice_call3.html",
+          "page": 1,
+          "quote": "Bid Validity Period (In Days): 180",
+          "scanned": false,
+          "typed_html": true
+        }
+      ],
+      "note": "RFP states 6 months; notice states 180 days. Treated as consistent."
+    },
+    "original_submission_date": {
+      "value": "19.11.2026",
+      "time": "05:29 PM",
+      "alt": [
+        "19-11-2026",
+        "2026-11-19",
+        "19.11.2026 up to 05:29 PM",
+        "19-11-2026 17:29"
+      ],
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 4,
+      "quote": "Last date and time for uploading of tender in e-Procurement platform 19.11.2026 up to 05:29 PM",
+      "scanned": true,
+      "corroboration": {
+        "file": "eproc_notice_call3.html",
+        "page": 1,
+        "quote": "Last Date and Time for Receipt of Tenders: 19-11-2026 17:29:00",
+        "scanned": false,
+        "typed_html": true
+      }
+    },
+    "final_submission_date": {
+      "value": "19.11.2026",
+      "time": "05:29 PM",
+      "alt": [
+        "19-11-2026",
+        "2026-11-19",
+        "19-11-2026 17:29"
+      ],
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 4,
+      "quote": "Last date and time for uploading of tender in e-Procurement platform 19.11.2026 up to 05:29 PM",
+      "scanned": true,
+      "note": "No corrigendum/extension for CALL-3 in the folder; final = original."
+    },
+    "original_bid_open_date": {
+      "value": "20.11.2026",
+      "time": "5:30 PM",
+      "alt": [
+        "20-11-2026",
+        "2026-11-20",
+        "20.11.2026 @ 5:30 PM",
+        "20-11-2026 17:30"
+      ],
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 4,
+      "quote": "Date and time of opening of tenders: Technical Bid & Technical Evaluation 20.11.2026 @ 5:30 PM",
+      "scanned": true,
+      "corroboration": {
+        "file": "eproc_notice_call3.html",
+        "page": 1,
+        "quote": "Date and Time for Opening of Technical Bid: 20-11-2026 17:30:00",
+        "scanned": false,
+        "typed_html": true
+      },
+      "note": "Technical bid opening. Commercial bid opening is a separate date (see other_dates)."
+    },
+    "final_bid_open_date": {
+      "value": "20.11.2026",
+      "time": "5:30 PM",
+      "alt": [
+        "20-11-2026",
+        "2026-11-20",
+        "20-11-2026 17:30"
+      ],
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 4,
+      "quote": "Date and time of opening of tenders: Technical Bid & Technical Evaluation 20.11.2026 @ 5:30 PM",
+      "scanned": true,
+      "note": "No extension; final = original."
+    },
+    "other_dates": [
+      {
+        "field": "rfp_issue / download start",
+        "value": "05.11.2026",
+        "alt": [
+          "05-11-2026",
+          "2026-11-05"
+        ],
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 4,
+        "quote": "Date from which Bid document is ready for download through E-Procurement Portal of Government of Karnataka 05.11.2026",
+        "scanned": true
+      },
+      {
+        "field": "last date for seeking clarification",
+        "value": "09.11.2026",
+        "time": "01.30 PM",
+        "alt": [
+          "09-11-2026 13:30"
+        ],
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 4,
+        "quote": "Last date for seeking clarification if any 09.11.2026 up to 01.30 PM",
+        "scanned": true
+      },
+      {
+        "field": "pre-bid meeting",
+        "value": "09.11.2026",
+        "time": "03-00 PM",
+        "alt": [
+          "09-11-2026 15:00",
+          "09.11.2026 @ 03:00 PM"
+        ],
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 4,
+        "quote": "Date of Pre-bid Meeting 09.11.2026 @ 03-00 PM",
+        "scanned": true
+      },
+      {
+        "field": "commercial bid opening",
+        "value": "23.11.2026",
+        "time": "11.00 AM",
+        "alt": [
+          "23-11-2026",
+          "2026-11-23",
+          "23-11-2026 11:00"
+        ],
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 4,
+        "quote": "Date and time of opening of tenders: Commercial Bid 23.11.2026 @ 11.00 AM",
+        "scanned": true
+      }
+    ],
+    "other_fees": [
+      {
+        "type": "performance_security",
+        "value": "5% of contract value",
+        "alt": [
+          "5%"
+        ],
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 5,
+        "quote": "Performance security value 5% of contract value",
+        "scanned": true,
+        "note": "p20 says the NSC 'will be 5% of the bid value (Average of Grand Total of Quotes)'."
+      }
+    ],
+    "contract_period": {
+      "value": "three years",
+      "alt": [
+        "3 years",
+        "THREE YEARS"
+      ],
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 5,
+      "quote": "on a full-time basis for a period of THREE YEARS.",
+      "scanned": true
+    }
+  },
+  "evaluation_method": {
+    "type": "QCBS",
+    "technical_weight": 0.7,
+    "commercial_weight": 0.3,
+    "min_technical_score": 50,
+    "total_technical_marks": 70,
+    "category_minimums": [],
+    "commercial_formula": "Tn = (Technical Marks of the Candidate / Technical Marks of T1) x 100; Fn = (Commercial Bid of L1 / Commercial Bid of the Candidate) x 100; Bn = 0.70 * Tn + 0.30 * Fn. Highest composite Bn wins; tie -> highest technical score. Minimum 50 of 70 technical marks to qualify for commercial opening.",
+    "evidence": [
+      {
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 14,
+        "quote": "Overall Evaluation: Quality and Cost Based Selection (QCBS)",
+        "scanned": true
+      },
+      {
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 15,
+        "quote": "QCBS Technical Score Matrix (Total: 70 Marks)",
+        "scanned": true
+      },
+      {
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 16,
+        "quote": "Weightage of 70% will be given to Technical evaluation.",
+        "scanned": true
+      },
+      {
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 17,
+        "quote": "b) Bids securing a minimum of 50 marks out of 70 in technical evaluation shall qualify for commercial bid opening.",
+        "scanned": true
+      },
+      {
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 17,
+        "quote": "Weightage of 30% will be given to Commercial Bid.",
+        "scanned": true
+      },
+      {
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 18,
+        "quote": "Technical Score of a Candidate (Tn) = Technical Marks of the Candidate X 100 Technical Marks of T1",
+        "scanned": true
+      },
+      {
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 18,
+        "quote": "Financial Score of a Candidate (Fn) = Commercial Bid of L1 X 100 Commercial Bid of the Candidate",
+        "scanned": true
+      },
+      {
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 19,
+        "quote": "Technical and financial scores secured by each candidate will be added using weightage of 70% and 30% respectively to compute a Composite Bid Score.",
+        "scanned": true
+      },
+      {
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 19,
+        "quote": "Bn = 0.70 * Tn + 0.30* Fn",
+        "scanned": true
+      },
+      {
+        "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+        "page": 19,
+        "quote": "In the event the composite bid scores are 'tied', the candidate securing the highest technical score will be adjudicated as the Best Value Candidate for award of the Project.",
+        "scanned": true
+      }
+    ],
+    "notes": "Individual-candidate QCBS (a single Project Manager). Raw technical marks are out of 70; Tn is normalised to 100 against the top scorer (T1). Pass mark 50/70 is on raw marks. Two-stage process: Pre-qualification cum Technical, then Commercial (p14). A 'Technical Presentation & Interview' stage is described (p14, p17 note c) but carries no separate marks in the matrix. Award clause p19 contradicts QCBS (see ambiguities)."
+  },
+  "amendments": [],
+  "amendment_notes": "No corrigendum, addendum, pre-bid minutes or extension notice for CALL-3 is in the folder. CALL-1 and CALL-2 (02_RFP_call2_retender_scanned.pdf, eproc_notice_call1/2.html) are earlier, superseded calls of the same tender (re-tenders), not amendments; their differences (e.g. CALL-2 EMD INR 270000.00, CALL-2 receipt date 18-06-2026) are deliberately not recorded. The CALL-3 KPPP notice is consistent with the CALL-3 RFP on every date and on EMD, so it changes nothing.",
+  "ambiguities": [
+    {
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 12,
+      "quote": "Candidates shall submit, along with their Pre-qualification cum Technical Bid, EMD of Rs. ____",
+      "scanned": true,
+      "issue": "EMD amount is left blank in General Tender Conditions clause 6; the amount Rs. 3,13,000/- appears only in the p4 EMD table (and notice: 313000.00). Use 3,13,000."
+    },
+    {
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 19,
+      "quote": "The BMC will award the Contract to the successful Candidate whose Bid has been determined to be substantially responsive and has been determined as the Best Value Bid (A bid which qualifies in the two evaluation stages and proves to be the lowest commercial quote).",
+      "scanned": true,
+      "issue": "Award criterion defines Best Value Bid as the lowest commercial quote, which conflicts with the QCBS composite-score rule on the same page (Bn = 0.70*Tn + 0.30*Fn; highest composite wins). Evaluation type is QCBS."
+    },
+    {
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 17,
+      "quote": "one who has lowest average quote of all the Three (3) Years for providing services will be termed as L1 Candidate.",
+      "scanned": true,
+      "issue": "L1 defined on the 'lowest average quote' of the three years, while the same page asks candidates to enter 'the total amount for providing service for 3 years' and Annexure C (p22) column (f) is 'TOTAL COST FOR THREE YEARS (C)+(D)+(E)'. Average vs total ranks identically, but the basis is stated two ways."
+    },
+    {
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 19,
+      "quote": "Tn = Technical score of the candidate (out of maximum of 100 marks)",
+      "scanned": true,
+      "issue": "Tn is on a 100 scale (normalised to T1) while the matrix totals 70 marks; a careless reader may treat 70 as already weighted or the 70% weight as applying to raw marks."
+    },
+    {
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 7,
+      "quote": "Minimum 15 to 20 years of experience in IT / e-Governance / software development / GIS / system integration / technology management.",
+      "scanned": true,
+      "issue": "Mandatory 'minimum' stated as a range (15 to 20 years); likewise PM experience 'Minimum 12 to 15 years' (p7, p15). The binding floor is presumably the lower figure (15 / 12) but the RFP does not say."
+    },
+    {
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 14,
+      "quote": "Technical Presentation & Interview Assessment of clarity, domain understanding, technical depth and suitability for the PM role.",
+      "scanned": true,
+      "issue": "Technical evaluation is said to have three stages including a presentation & interview, and p17 says 'Interview will be conducted to assess the above qualifications/ experience/knowledge', but the 70-mark matrix has no interview/presentation row; how the interview affects marks is not stated."
+    },
+    {
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "page": 2,
+      "quote": "ANNEXURES A,B,C & D 21-22",
+      "scanned": true,
+      "issue": "TOC lists Annexure D; the RFP contains only Annexures A, B (p21) and C (p22). TOC also skips SL 4 and the body skips 'SECTION-3'."
+    },
+    {
+      "file": "eproc_notice_call3.html",
+      "page": 1,
+      "quote": "Financial Status Land Records / Revenue Department IT Experience-Development / implementation in Bhoomi, Mojini, Survey, Registration, GIS, etc.",
+      "scanned": false,
+      "typed_html": true,
+      "issue": "KPPP notice lists the Land Records / Revenue Department IT Experience technical row as item 10 with criterion type 'Financial Status' (portal data-entry quirk). It is TQ row C/3 (10 marks), not a financial criterion. No marks are on the notice."
+    }
+  ],
+  "pq_criteria": [
+    {
+      "sl": "3.1",
+      "title": "Educational Qualification (Mandatory)",
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        7
+      ],
+      "quote": "3.1 Educational Qualification (Mandatory) 1. 4–5 years of academic learning in Computer Science or Information Technology. 2. B.E./B.Tech in Computer Science / Information Technology OR 3. MCA / M.Sc. (Computer Science / Information Technology) with BCA / B.Sc. (Computer Science / Information Technology).",
+      "scanned": true,
+      "key_facts": [
+        "4–5 years of academic learning|4-5 years|4 to 5 years",
+        "Computer Science|CS",
+        "Information Technology|IT",
+        "B.E./B.Tech|BE|B.Tech",
+        "MCA|M.Sc.",
+        "with BCA / B.Sc.|BCA|B.Sc."
+      ],
+      "numeric": [
+        {
+          "metric": "years of academic learning (CS/IT)",
+          "value": "4-5",
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "3.2.1",
+      "title": "Total Professional Experience (Mandatory)",
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        7
+      ],
+      "quote": "1. Total Professional Experience: 1. Minimum 15 to 20 years of experience in IT / e-Governance / software development / GIS / system integration / technology management.",
+      "scanned": true,
+      "key_facts": [
+        "Minimum 15 to 20 years|15-20 years|15 years",
+        "IT / e-Governance|e-Governance",
+        "software development",
+        "GIS",
+        "system integration",
+        "technology management"
+      ],
+      "numeric": [
+        {
+          "metric": "minimum total professional experience (lower bound of stated range)",
+          "value": 15,
+          "unit": "years"
+        },
+        {
+          "metric": "upper bound of stated range",
+          "value": 20,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "3.2.2",
+      "title": "Project Management Experience (Mandatory)",
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        7
+      ],
+      "quote": "2. Project Management Experience: 1. Minimum 12 to 15 years of Project Management experience in large-scale IT projects. 2. Experience must demonstrate independent handling of planning, execution, stakeholder coordination and delivery.",
+      "scanned": true,
+      "key_facts": [
+        "Minimum 12 to 15 years|12-15 years|12 years",
+        "Project Management experience",
+        "large-scale IT projects",
+        "independent handling of planning, execution, stakeholder coordination and delivery|independent handling"
+      ],
+      "numeric": [
+        {
+          "metric": "minimum PM experience (lower bound of stated range)",
+          "value": 12,
+          "unit": "years"
+        },
+        {
+          "metric": "upper bound of stated range",
+          "value": 15,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "3.2.3",
+      "title": "Government Project Management Experience (Mandatory)",
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        8
+      ],
+      "quote": "3. Government Project Management Experience: Minimum 5 years as Project Manager in Government IT projects, preferably statewide and geographically distributed.",
+      "scanned": true,
+      "key_facts": [
+        "Minimum 5 years|5 years|five years",
+        "Project Manager in Government IT projects|Government IT projects",
+        "preferably statewide|statewide",
+        "geographically distributed"
+      ],
+      "numeric": [
+        {
+          "metric": "minimum years as PM in Government IT projects",
+          "value": 5,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "3.1 Desirable",
+      "title": "Desirable Qualifications (not mandatory)",
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        7
+      ],
+      "quote": "Desirable Qualifications: 1. MBA (Information Systems / Project Management) or equivalent or relevant certifications in project management. 2. GIS or programming language or emerging technology certifications.",
+      "scanned": true,
+      "key_facts": [
+        "MBA",
+        "Information Systems / Project Management",
+        "certifications in project management",
+        "GIS or programming language or emerging technology certifications"
+      ],
+      "note": "Under '3. Eligibility Criteria' but explicitly desirable, not a pass/fail criterion. An extractor may include or omit it without penalty.",
+      "optional": true
+    },
+    {
+      "sl": "3.2.4",
+      "title": "Preference (not mandatory; scoring preference)",
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        8
+      ],
+      "quote": "4. Preference: 1. Candidates with more years of experience in Project Management and e-Governance Project Management shall receive higher score during evaluation. 2. Candidates with experience managing software development and implementation in Land Records Management Systems and Revenue Department IT systems shall receive additional preference and higher score.",
+      "scanned": true,
+      "key_facts": [
+        "higher score",
+        "Land Records Management Systems",
+        "Revenue Department IT systems"
+      ],
+      "note": "Scoring preference under 3.2, not a pass/fail row. Include/omit without penalty.",
+      "optional": true
+    },
+    {
+      "sl": "4.1-4.7",
+      "title": "Technical Requirements (Section 4: software development, database, GIS, system integration, hardware, technical procurement, leadership)",
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        8
+      ],
+      "quote": "4.2 Database Expertise 1. Exposure to at least three of the following: 1.MS SQL Server 2.PostgreSQL 3.MongoDB 4. Firebird",
+      "scanned": true,
+      "key_facts": [
+        "at least three|3",
+        "MS SQL Server",
+        "PostgreSQL",
+        "MongoDB",
+        "Firebird"
+      ],
+      "note": "Section '4. Technical Requirements' (not labelled mandatory) lists 4.1 Software Development, 4.2 Database Expertise, 4.3 GIS and Spatial Technology, 4.4 System Integration, 4.5 Hardware and Infrastructure, 4.6 Technical Procurement, 4.7 Leadership and Communication. They map onto TQ rows D-H and are scored there. Extracting them as PQ rows is acceptable but not required.",
+      "optional": true
+    }
+  ],
+  "tq_criteria": [
+    {
+      "sl": "A",
+      "alt_sl": "1",
+      "title": "Project Management Experience",
+      "max_marks": 18,
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        15,
+        16
+      ],
+      "quote": "A. Project Management Experience Minimum 12–15 years; more years considered proportionately 18",
+      "scanned": true,
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "No slabs: marks for more years 'considered proportionately'. Quote is from the p15 matrix (lettered); p16 repeats the row as Sl 1 with the same text and marks.",
+      "quote_page": 15
+    },
+    {
+      "sl": "B",
+      "alt_sl": "2",
+      "title": "Government & e-Governance PM Experience",
+      "max_marks": 13,
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        15,
+        16
+      ],
+      "quote": "B. Government & e-Governance PM Experience Minimum 5 years; more years in statewide systems get higher marks 13",
+      "scanned": true,
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "quote_page": 15,
+      "note": "Quote is from the p15 matrix (lettered); p16 repeats the row as Sl 2 with the same text and marks."
+    },
+    {
+      "sl": "C",
+      "alt_sl": "3",
+      "title": "Land Records / Revenue Department IT Experience",
+      "max_marks": 10,
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        15,
+        16
+      ],
+      "quote": "C. Land Records / Revenue Department IT Experience Development / implementation in Bhoomi, Mojini, Survey, Registration, GIS, etc. 10",
+      "scanned": true,
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "quote_page": 15,
+      "note": "Quote is from the p15 matrix (lettered); p16 repeats the row as Sl 3 with the same text and marks."
+    },
+    {
+      "sl": "D",
+      "alt_sl": "4",
+      "title": "Software Development Expertise",
+      "max_marks": 8,
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        15,
+        16
+      ],
+      "quote": "D. Software Development Expertise Hands-on coding + architecture understanding 8",
+      "scanned": true,
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "quote_page": 15,
+      "note": "Quote is from the p15 matrix (lettered); p16 repeats the row as Sl 4 with the same text and marks."
+    },
+    {
+      "sl": "E",
+      "alt_sl": "5",
+      "title": "Database Expertise",
+      "max_marks": 6,
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        15,
+        16
+      ],
+      "quote": "E. Database Expertise SQL Server, PostgreSQL, MongoDB, Firebird 6",
+      "scanned": true,
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "quote_page": 15,
+      "note": "Quote is from the p15 matrix (lettered); p16 repeats the row as Sl 5 with the same text and marks."
+    },
+    {
+      "sl": "F",
+      "alt_sl": "6",
+      "title": "GIS & Spatial Technology Expertise",
+      "max_marks": 4,
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        15,
+        16
+      ],
+      "quote": "F. GIS & Spatial Technology Expertise ESRI, QGIS, OpenLayers, drone QC, georeferencing 4",
+      "scanned": true,
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "quote_page": 15,
+      "note": "Quote is from the p15 matrix (lettered); p16 repeats the row as Sl 6 with the same text and marks."
+    },
+    {
+      "sl": "G",
+      "alt_sl": "7",
+      "title": "Technical Procurement Experience",
+      "max_marks": 4,
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        15,
+        16
+      ],
+      "quote": "G. Technical Procurement Experience Specs drafting, TAP support, technical evaluation 4",
+      "scanned": true,
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "quote_page": 15,
+      "note": "Quote is from the p15 matrix (lettered); p16 repeats the row as Sl 7 with the same text and marks."
+    },
+    {
+      "sl": "H",
+      "alt_sl": "8",
+      "title": "System Integration Experience",
+      "max_marks": 3,
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        15,
+        16
+      ],
+      "quote": "H. System Integration Experience NIC, KSRSAC, KSDC, API integrations 3",
+      "scanned": true,
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "quote_page": 15,
+      "note": "Quote is from the p15 matrix (lettered); p16 repeats the row as Sl 8 with the same text and marks."
+    },
+    {
+      "sl": "I",
+      "alt_sl": "9",
+      "title": "Technical Proposal Document",
+      "max_marks": 4,
+      "file": "01_RFP_call3_BMC-2026-27-SE0007-CALL-3_scanned.pdf",
+      "pages": [
+        15,
+        16
+      ],
+      "quote": "I. Technical Proposal Document Understanding of existing system + enhancement plan 4",
+      "scanned": true,
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "Content of the proposal defined on p14 (4 points) and p16 clause 5 (5 points; Bhoomi, Mojini, Parihara, Bhu Suraksha, RCCMS). Quote is from the p15 matrix (lettered); p16 repeats the row as Sl 9 with the same text and marks.",
+      "quote_page": 15
+    }
+  ],
+  "traps": [
+    "The 70-mark matrix appears TWICE: p15 lettered A-I and p16 numbered Sl 1-9, with identical rows and marks. Extract 9 rows, not 18 (p15-16).",
+    "Total technical marks are 70, not 100; pass mark is 50 out of 70 (p15, p17). Tn is then normalised to 100 (p18-19); weights are 70:30 (p16, p17, p19). Don't confuse the 70% weight with the 70-mark total.",
+    "Rows A-I carry no slabs; descriptions say 'more years considered proportionately' / 'get higher marks'. Do not invent slabs (p15).",
+    "This is an individual (single Project Manager) tender. The whole matrix scores the one candidate's CV; there are no key-personnel CV rows with sub-marks, so cv_roles is empty on every row (p15).",
+    "The 'Technical Presentation & Interview' stage (p14) and the 'Interview will be conducted' note (p17) carry no marks; do not add an interview row.",
+    "Award clause p19 says Best Value Bid is the 'lowest commercial quote' — the method is still QCBS 70:30, not L1.",
+    "EMD is blank in GTC clause 6 (p12); the amount is Rs. 3,13,000/- from the p4 table. Do not use CALL-2's 2,70,000 (superseded notice).",
+    "Tender fee INR 500 appears only on the KPPP CALL-3 notice, not in the RFP.",
+    "Mandatory experience floors are stated as ranges ('Minimum 15 to 20 years', 'Minimum 12 to 15 years') (p7).",
+    "KPPP notice tags the Land Records row as 'Financial Status' and numbers notice rows differently (1-10, document list as row 9); the RFP matrix order and marks govern.",
+    "Superseded CALL-1/CALL-2 documents are not amendments; amendments list is empty.",
+    "Commercial bid opening (23.11.2026 11.00 AM) is a different date from technical opening (20.11.2026 5:30 PM) (p4)."
+  ],
+  "scoring_notes": "9 TQ rows (A-I = Sl 1-9), marks 18+13+10+8+6+4+4+3+4 = 70, matching 'Total Technical Marks = 70' (p15, p17). Accept either the letter (A-I) or number (1-9) serial. Core PQ = 4 mandatory rows (3.1, 3.2.1, 3.2.2, 3.2.3); rows in pq_optional_rows (desirable qualifications, preference, Section 4 technical requirements) should neither be required nor penalised. No amendments apply. cv_roles is empty throughout because the matrix evaluates a single individual candidate; a pipeline that models the whole matrix as one 'Project Manager' CV role with these 9 sub-marks is equivalent and should be credited. All RFP quotes are hand transcriptions from 150 dpi renders (scanned: true); notice quotes are text from the HTML page (typed_html: true).",
+  "verification_log": [
+    "2026-12-19: all 55 quotes re-checked. 6 notice quotes (typed_html) found verbatim in the tag-stripped, whitespace-normalised text of eproc_notice_call3.html: 6/6 OK. The RFP has no text layer (pdftotext returns nothing), so pdftotext checks do not apply; 49 scanned transcriptions compared against the page renders (150 dpi for all pages; p4, p7, p15 re-rendered at 220 dpi and compared word by word): 49/49 OK, 0 failed.",
+    "TQ marks re-summed from the 220 dpi p15 render: 18+13+10+8+6+4+4+3+4 = 70; p16 repeat matches row by row.",
+    "parent thread: moved 3 pq_optional_rows into pq_criteria with optional:true"
+  ]
+}

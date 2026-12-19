@@ -1,0 +1,725 @@
+{
+ "tender_id": "small-kl-skf-khelo-keralam-sda-qcbs",
+ "built_by": "hand (agent reading documents); no model output used",
+ "files": [
+  {
+   "name": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "role": "base_rfp",
+   "pages": 42,
+   "scanned_pages": "none",
+   "notes": "Latest issue, e-TENDER No. 20/SKF/MD/2026-27 dated 21.11.2026. Notice p4; Bid Data Sheet p7-8 (dates, tender fee, EMD, validity); eligibility table clause 6.2 p13-14 (6 rows) + FY fallback note p14; Similar Project definition 6.3 p14; EMD 7.4 p14-15; technical proposal contents 7.5 p15; submission 7.8 p16; evaluation stages 8.1 p17; technical criteria 8.2 p17 (5 rows, 100 marks); rubric bands 8.3 p18; presentation/online demo 8.4 p18; minimum 70 marks 8.5 p19; financial evaluation 8.6 and QCBS 70:30 formula 8.7 p19; contract conditions p20-24; annexures p25-42 (Annexure F CV format p30, Annexure J security plan headings p34, Annexure K demo script p35)."
+  },
+  {
+   "name": "02_corrigendum1_presentation.pdf",
+   "role": "amendment",
+   "pages": 1,
+   "scanned_pages": "none",
+   "notes": "Corrigendum No.01 dated 25.11.2026 to Tender 20/SKF/MD/2026-27 (Tender ID 2026_SKF_891147_1). Only schedules the online presentation: 01.12.2026 (Tuesday), 3:00 PM, online; link to be sent on 01.12.2026. No change to dates of submission/opening, criteria or marks."
+  },
+  {
+   "name": "00_tender_notice_20-SKF.pdf",
+   "role": "notice",
+   "pages": 1,
+   "scanned_pages": "none",
+   "notes": "Notice Inviting EoI for 20/SKF/MD/2026-27; identical in content to RFP p4 (estimated cost Rs. 4,00,000 + GST, bid validity 90 days). Digitally signed 2026.11.21."
+  },
+  {
+   "name": "eproc_notice_page_20-SKF.html",
+   "role": "notice",
+   "pages": 1,
+   "scanned_pages": "none",
+   "notes": "etenders.kerala.gov.in tender-details snapshot for 20/SKF/MD/2026-27, Tender ID 2026_SKF_891147_1. Form of Contract 'Empanelment', 2 covers, Tender Fee 1,180 + Processing Fee 295 (total 1,475), EMD 10,000, Tender Value 4,72,000, Bid Validity 90 days, Bid Submission End 30-Nov-2026 11:00 AM, Bid Opening 01-Dec-2026 11:00 AM. Corrigendum list empty in the snapshot. Page field 1 = whole HTML file (quotes checked against tag-stripped, whitespace-normalised text)."
+  },
+  {
+   "name": "10_tender_notice_05-SKF.pdf",
+   "role": "superseded",
+   "pages": 1,
+   "scanned_pages": "none",
+   "notes": "Notice of the earlier issue 05/SKF/MD/2026-27 (mentions eligible Startups). Superseded; not used for the key."
+  },
+  {
+   "name": "11_EoI_RFP_05-SKF-MD-2026-27_earlier.pdf",
+   "role": "superseded",
+   "pages": 42,
+   "scanned_pages": "none",
+   "notes": "Earlier issue 05/SKF/MD/2026-27 (bid due 14.11.2026, EMD Rs. 12500, similar projects 25 marks/3 projects, security plan 15 marks, physical presentation 16.11.2026 2.00 pm). Superseded by the re-issue 20/SKF/MD/2026-27; its differences are NOT amendments."
+  },
+  {
+   "name": "eproc_notice_page_05-SKF.html",
+   "role": "superseded",
+   "pages": 1,
+   "scanned_pages": "none",
+   "notes": "eProc snapshot of earlier issue (Tender ID 2026_SKF_886670_1, EMD 12,500, submission end 14-Nov-2026 03:00 PM). Superseded."
+  }
+ ],
+ "meta": {
+  "title": {
+   "value": "Expression of Interest (EoI) for Selection of a Software Development Agency for Design, Development, Implementation and Maintenance of the KheloKeralam 2026 Digital Platform",
+   "alt": [
+    "Selection of a Software Development Agency for Design, Development, Implementation and Maintenance of the KheloKeralam 2026 Digital Platform",
+    "Khelo Keralam 2026 Digital Platform",
+    "KheloKeralam 2026 Digital Platform"
+   ],
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 1,
+   "quote": "Expression of Interest (EoI) for Selection of a Software Development Agency for Design, Development, Implementation and Maintenance of the KheloKeralam 2026 Digital Platform",
+   "scanned": false
+  },
+  "authority": {
+   "value": "Sports Kerala Foundation",
+   "alt": [
+    "SKF",
+    "Sports Kerala Foundation (SKF)",
+    "Managing Director & CEO, Sports Kerala Foundation"
+   ],
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 1,
+   "quote": "SPORTS KERALA FOUNDATION A fully owned Government Company of the Government of Kerala",
+   "scanned": false
+  },
+  "reference_no": {
+   "value": "20/SKF/MD/2026-27",
+   "alt": [
+    "EoI No. 20/SKF/MD/2026-27",
+    "2026_SKF_891147_1"
+   ],
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 1,
+   "quote": "e-TENDER No. 20/SKF/MD/2026-27",
+   "scanned": false,
+   "note": "Portal Tender ID 2026_SKF_891147_1 (corrigendum p1 and eProc HTML)."
+  },
+  "emd_amount": {
+   "value": "Rs. 10,000",
+   "alt": [
+    "10000",
+    "10,000",
+    "INR 10,000",
+    "Rs. 10,000/-"
+   ],
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 7,
+   "quote": "Rs. 10,000/- (Rupees Ten Thousand only), being 2.5% of the estimated project cost of Rs. 4,00,000",
+   "scanned": false,
+   "note": "By Demand Draft in favour of 'Sports Kerala Foundation', payable at Thiruvananthapuram (also clause 7.4 p14). eProc also 10,000."
+  },
+  "tender_fee": {
+   "value": "Rs. 1,000",
+   "alt": [
+    "1000",
+    "1,000",
+    "Rs. 1,000/-",
+    "1,180",
+    "Rs. 1,180"
+   ],
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 7,
+   "quote": "Rs. 1,000/- (non-refundable), by Demand Draft",
+   "scanned": false,
+   "note": "RFP says Rs. 1,000/- by DD; eProc portal shows Tender Fee 1,180 (i.e. 1,000 + 18% GST) plus Processing Fee 295. Accept either 1,000 or 1,180 for tender fee; see ambiguities."
+  },
+  "processing_fee": {
+   "value": "Rs. 295",
+   "alt": [
+    "295",
+    "Rs. 295"
+   ],
+   "file": "eproc_notice_page_20-SKF.html",
+   "page": 1,
+   "quote": "Processing Fee in ₹ (18.00% GST Incl.) 295",
+   "scanned": false,
+   "note": "Only on the eProc portal page (Total Fee 1,475). RFP does not mention a processing fee."
+  },
+  "other_fees": [
+   {
+    "type": "performance_security",
+    "value": "5% of the Contract Value",
+    "alt": [
+     "5 per cent of the Contract Value"
+    ],
+    "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+    "page": 7,
+    "quote": "Performance security 5% of the Contract Value",
+    "scanned": false
+   }
+  ],
+  "estimated_cost": {
+   "value": "Rs. 4,00,000 exclusive of GST (Rs. 4,72,000 inclusive of 18% GST)",
+   "alt": [
+    "400000",
+    "4 Lakh",
+    "4,72,000",
+    "472000"
+   ],
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 4,
+   "quote": "Rs. 4,00,000 (Rupees Four Lakh only), exclusive of GST",
+   "scanned": false
+  },
+  "bid_validity_days": {
+   "value": 90,
+   "alt": [
+    "90 days"
+   ],
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 7,
+   "quote": "Bid validity 90 days from the Bid Due Date",
+   "scanned": false
+  },
+  "original_submission_date": {
+   "value": "30.11.2026, 11 am",
+   "alt": [
+    "30-11-2026 11:00",
+    "30-Nov-2026 11:00 AM",
+    "2026-11-30 11:00"
+   ],
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 7,
+   "quote": "Bid Due Date (last date and time 30.11.2026, 11 am",
+   "scanned": false
+  },
+  "final_submission_date": {
+   "value": "30.11.2026, 11 am",
+   "alt": [
+    "30-11-2026 11:00",
+    "30-Nov-2026 11:00 AM",
+    "2026-11-30 11:00"
+   ],
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 7,
+   "quote": "Bid Due Date (last date and time 30.11.2026, 11 am",
+   "scanned": false,
+   "note": "No extension issued; Corrigendum 1 does not change it. eProc: 'Bid Submission End Date 30-Nov-2026 11:00 AM'."
+  },
+  "original_bid_open_date": {
+   "value": "01.12.2026, 11 am",
+   "alt": [
+    "01-12-2026 11:00",
+    "01-Dec-2026 11:00 AM",
+    "2026-12-01 11:00"
+   ],
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 7,
+   "quote": "Opening of Technical Bids 01.12.2026, 11 am",
+   "scanned": false
+  },
+  "final_bid_open_date": {
+   "value": "01.12.2026, 11 am",
+   "alt": [
+    "01-12-2026 11:00",
+    "01-Dec-2026 11:00 AM",
+    "2026-12-01 11:00"
+   ],
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 7,
+   "quote": "Opening of Technical Bids 01.12.2026, 11 am",
+   "scanned": false,
+   "note": "Unchanged. eProc: 'Bid Opening Date 01-Dec-2026 11:00 AM'. Financial bids: only of technically qualified bidders, no date."
+  },
+  "presentation_date": {
+   "value": "01.12.2026, 3:00 PM, online",
+   "alt": [
+    "01-12-2026 15:00",
+    "01-Dec-2026 3:00 PM"
+   ],
+   "file": "02_corrigendum1_presentation.pdf",
+   "page": 1,
+   "quote": "Date: 01.12.2026 (Tuesday) Time: 3:00 PM Mode: Online",
+   "scanned": false,
+   "note": "RFP BDS item 7 (p7) gave only the date 01.12.2026 with time slot to be emailed; Corrigendum 1 fixes 3:00 PM."
+  },
+  "publication_date": {
+   "value": "21.11.2026",
+   "alt": [
+    "21-11-2026",
+    "21-Nov-2026"
+   ],
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 7,
+   "quote": "Date of publication 21.11.2026",
+   "scanned": false
+  },
+  "pre_bid_meeting": {
+   "value": null,
+   "not_stated": true,
+   "note": "RFP has no pre-bid meeting (clause 3.2 written clarifications only, no last date for queries given); eProc 'Pre Bid Meeting Date NA'."
+  }
+ },
+ "evaluation_method": {
+  "type": "QCBS",
+  "technical_weight": 0.7,
+  "commercial_weight": 0.3,
+  "min_technical_score": 70,
+  "total_technical_marks": 100,
+  "category_minimums": [],
+  "commercial_formula": "Sf = 100 × Fm ÷ F (Fm = lowest evaluated price among technically qualified bidders, F = bidder's evaluated price, excl. GST); S = (St × 0.70) + (Sf × 0.30); highest S ranked first; tie -> higher technical score",
+  "evidence": [
+   {
+    "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+    "page": 19,
+    "quote": "Selection will be by Quality and Cost Based Selection, with technical weight of 70 per cent and financial weight of 30 per cent."
+   },
+   {
+    "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+    "page": 19,
+    "quote": "A Bidder must secure at least 70 marks out of 100 in technical evaluation to be technically qualified."
+   },
+   {
+    "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+    "page": 19,
+    "quote": "S = (St × 0.70) + (Sf × 0.30), where St is the technical score."
+   },
+   {
+    "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+    "page": 19,
+    "quote": "Sf = 100 × Fm ÷ F, where Fm is the lowest evaluated price among technically qualified Bidders"
+   },
+   {
+    "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+    "page": 17,
+    "quote": "Stage 1 – Eligibility: pass or fail against Clause 6.2."
+   }
+  ],
+  "notes": "Four stages (8.1 p17): eligibility pass/fail -> technical out of 100 (incl. presentation + online demo) -> financial bids of technically qualified (>=70) bidders -> combined QCBS 70:30. Financial bids above Rs. 4,00,000 excl. GST rejected (8.6.3 p19). Words prevail over figures; unit rate prevails over total (8.6.2). Rubric criteria (2, 3, part of 4, 5) scored in bands Nil / one quarter / one half / three quarters / full (8.3 p18), committee members' marks averaged. eProc lists 'Form Of Contract Empanelment' but the RFP is clearly QCBS award of one contract."
+ },
+ "amendments": [
+  {
+   "source_file": "02_corrigendum1_presentation.pdf",
+   "page": 1,
+   "field": "Online presentation / demonstration schedule (time fixed)",
+   "before": "BDS item 7 (p7): presentation submitted with Technical Bid; 'Online demonstration on 01.12.2026 link and time slot to be shared by email with eligible Bidders.' Clause 8.4.2 (p18): date, time slot and link intimated by email at least two working days in advance.",
+   "after": "Online presentation on 01.12.2026 (Tuesday), 3:00 PM, mode Online, by all participating firms; meeting link and joining instructions to be communicated on 01.12.2026.",
+   "quote_after": "Date: 01.12.2026 (Tuesday) Time: 3:00 PM Mode: Online",
+   "applies_to": "meta.presentation_date; TQ-5 (procedure only, marks unchanged)"
+  }
+ ],
+ "amendment_notes": "Only one amendment: Corrigendum No.01 dated 25.11.2026, which only schedules the online presentation (01.12.2026, 3:00 PM, online) and says the link will be sent on 01.12.2026. It changes no eligibility criteria, marks, fees or the submission/opening dates. The earlier issue 05/SKF/MD/2026-27 (files 10_, 11_, eproc_..._05) is a superseded earlier tender, not an amendment: its differences (bid due 14.11.2026, EMD Rs. 12500, Similar Projects 25 marks for up to 3 projects, Data Handling plan 15 marks, physical presentation 16.11.2026) must not appear as amendments or as current values.",
+ "ambiguities": [
+  {
+   "file": "eproc_notice_page_20-SKF.html",
+   "page": 1,
+   "quote": "Tender Fee in ₹ 1,180 Processing Fee in ₹ (18.00% GST Incl.) 295",
+   "issue": "RFP BDS item 11 (p7) states tender fee 'Rs. 1,000/- (non-refundable), by Demand Draft'; the eProc portal shows Tender Fee 1,180 plus Processing Fee 295 (total 1,475), paid online (SBI MOPS). 1,180 = 1,000 + 18% GST, so the amounts may be consistent, but mode of payment differs."
+  },
+  {
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 16,
+   "quote": "Bids sent by email or fax, or uploaded on any portal, will not be accepted.",
+   "issue": "RFP says offline-only submission in sealed covers (also BDS item 5 p7: 'Offline only'), while the cover page calls it an 'e-TENDER' and the tender is published on etenders.kerala.gov.in with 2 online covers (Fee/PreQual/Technical, Finance BOQ .xls) and online fee/EMD payment. The eProc page also gives 'Bid Opening Place Online', while BDS item 6 (p7) says technical bids are opened at the office of Sports Kerala Foundation."
+  },
+  {
+   "file": "02_corrigendum1_presentation.pdf",
+   "page": 1,
+   "quote": "The online meeting link and joining instructions will be communicated to all participating firms on 01.12.2026.",
+   "issue": "Clause 8.4.2 (p18) says the date, time slot and link will be intimated 'at least two working days in advance' and only to bidders that pass Stage 1; the corrigendum invites 'all firms who have participated' and sends the link on the same day (01.12.2026), the same day technical bids are opened at 11 am, before eligibility could reasonably be completed."
+  },
+  {
+   "file": "eproc_notice_page_20-SKF.html",
+   "page": 1,
+   "quote": "Form Of Contract Empanelment",
+   "issue": "eProc lists Form of Contract 'Empanelment' but the RFP awards a single contract by QCBS 70:30 (clause 8.7 p19)."
+  },
+  {
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 14,
+   "quote": "If the accounts for FY 2025-26 have not yet been audited, the turnover for FY 2024-25 shall be used.",
+   "issue": "PQ-3 requires turnover of Rs. 25 Lakh 'in FY 2025-26' but this fallback note (below the table) allows FY 2024-25; Annexure D (p28) does the same. Also Annexure D asks for 'Turnover from software development or IT services' separately but PQ-3 only states 'annual turnover' (total)."
+  },
+  {
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 17,
+   "quote": "Government department, PSU, educational institution, sports body or examination.",
+   "issue": "Criterion 1 bonus 'Government department, PSU, educational institution, sports body or examination' ends with 'examination', apparently meaning an examination body; wording is loose. Also PQ-4 requires a project 'completed' within five years, while clause 6.3 defines a Similar Project as live for at least three months; it is not stated whether projects for criterion 1 must also be within the last five years (Annexure E p29 says 'completed during the last five years')."
+  },
+  {
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "page": 26,
+   "quote": "The Chief Executive Officer, Sports Kerala Foundation",
+   "issue": "Annexures B and Q address 'The Chief Executive Officer', while the BDS and clause 7.8 address bids to 'The Managing Director & CEO'; the eProc page names the inviting authority as 'The Chief Engineer, Sports Kerala Foundation'. Same body, inconsistent designations."
+  }
+ ],
+ "pq_criteria": [
+  {
+   "sl": "1",
+   "title": "Legal entity registered in India",
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "The Bidder shall be a company, LLP, partnership firm or proprietorship registered in India.",
+   "key_facts": [
+    "company, LLP, partnership firm or proprietorship|LLP|proprietorship",
+    "registered in India",
+    "certificate of incorporation|incorporation"
+   ],
+   "numeric": [],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "2",
+   "title": "Valid PAN and GST registration",
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "The Bidder shall hold a valid PAN and GST registration.",
+   "key_facts": [
+    "PAN",
+    "GST"
+   ],
+   "numeric": [],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "3",
+   "title": "Annual turnover",
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "pages": [
+    13,
+    14
+   ],
+   "quote": "The Bidder shall have an annual turnover of at least Rs. 25 Lakh in FY 2025-26.",
+   "key_facts": [
+    "25 Lakh|25 lakh|25,00,000|2500000|0.25 Cr",
+    "2025-26",
+    "2024-25",
+    "Annexure D|CA-certified|Chartered Accountant"
+   ],
+   "numeric": [
+    {
+     "metric": "minimum annual turnover",
+     "value": 0.25,
+     "unit": "INR_Cr"
+    }
+   ],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "4",
+   "title": "Similar Project experience",
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "pages": [
+    13,
+    14
+   ],
+   "quote": "The Bidder shall have completed at least one web portal / web application development project (a Similar Project under Clause 6.3) during the last five years before the Bid Due Date.",
+   "key_facts": [
+    "at least one|one web portal|1 project",
+    "web portal / web application|web application development|web portal",
+    "last five years|five years|5 years",
+    "Annexure E|work order|completion certificate"
+   ],
+   "numeric": [
+    {
+     "metric": "similar projects",
+     "value": 1,
+     "unit": "count"
+    },
+    {
+     "metric": "lookback period",
+     "value": 5,
+     "unit": "years"
+    }
+   ],
+   "amended_by": null,
+   "final_text_after_amendment": null,
+   "optional_facts": [
+    "Clause 6.3 Similar Project definition (outside the table, p14): live operation at least three months before the Bid Due Date; at least three of six listed features. Credit if present, do not require."
+   ]
+  },
+  {
+   "sl": "5",
+   "title": "Not blacklisted / no conflict of interest",
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "pages": [
+    14
+   ],
+   "quote": "The Bidder shall not be blacklisted or debarred by any Central or State Government department, PSU or statutory body for fraud, corruption or serious service default on the Bid Due Date",
+   "key_facts": [
+    "blacklisted|debarred",
+    "Central or State Government|PSU|statutory body",
+    "conflict of interest",
+    "Annexure L|self-declaration"
+   ],
+   "numeric": [],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "6",
+   "title": "EMD submitted",
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "pages": [
+    14
+   ],
+   "quote": "The Bidder shall have submitted the EMD under Clause 7.4.",
+   "key_facts": [
+    "EMD|Earnest Money",
+    "Clause 7.4|10,000|10000",
+    "Demand Draft|DD"
+   ],
+   "numeric": [
+    {
+     "metric": "EMD",
+     "value": 10000,
+     "unit": "INR"
+    }
+   ],
+   "amended_by": null,
+   "final_text_after_amendment": null,
+   "note": "The row itself cites only Clause 7.4; the amount Rs. 10,000 is in Clause 7.4 (p14) and BDS item 12 (p7)."
+  }
+ ],
+ "tq_criteria": [
+  {
+   "sl": "1",
+   "title": "Experience in Similar Projects",
+   "max_marks": 20,
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "pages": [
+    17
+   ],
+   "quote": "5 marks for each Similar Project, up to 2 projects (10 marks). 5 additional marks if at least one Similar Project had 10,000 or more registered users. 5 additional marks if at least one Similar Project was for a Government department, PSU, educational institution, sports body or examination.",
+   "slabs": [
+    {
+     "label": "5 marks per Similar Project, up to 2 projects",
+     "marks": 10
+    }
+   ],
+   "parts": [
+    {
+     "label": "Similar Projects: 5 marks each, up to 2 projects",
+     "marks": 10
+    },
+    {
+     "label": "At least one Similar Project with 10,000 or more registered users",
+     "marks": 5
+    },
+    {
+     "label": "At least one Similar Project for a Government department, PSU, educational institution, sports body or examination",
+     "marks": 5
+    }
+   ],
+   "cv_roles": [],
+   "amended_by": null
+  },
+  {
+   "sl": "2",
+   "title": "Proposed solution, architecture and compliance",
+   "max_marks": 20,
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "pages": [
+    17,
+    18
+   ],
+   "quote": "Technical proposal and compliance matrix, marked under Clause 8.3",
+   "slabs": [
+    {
+     "label": "Not addressed (Nil)",
+     "marks": 0,
+     "derived": true
+    },
+    {
+     "label": "Basic (one quarter)",
+     "marks": 5,
+     "derived": true
+    },
+    {
+     "label": "Adequate (one half)",
+     "marks": 10,
+     "derived": true
+    },
+    {
+     "label": "Good (three quarters)",
+     "marks": 15,
+     "derived": true
+    },
+    {
+     "label": "Excellent (full marks)",
+     "marks": 20,
+     "derived": true
+    }
+   ],
+   "parts": [],
+   "cv_roles": [],
+   "amended_by": null
+  },
+  {
+   "sl": "3",
+   "title": "Data Handling and Security Plan",
+   "max_marks": 20,
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "pages": [
+    17,
+    18
+   ],
+   "quote": "Plan in the format at Annexure J, marked under Clause 8.3",
+   "slabs": [
+    {
+     "label": "Not addressed (Nil)",
+     "marks": 0,
+     "derived": true
+    },
+    {
+     "label": "Basic (one quarter)",
+     "marks": 5,
+     "derived": true
+    },
+    {
+     "label": "Adequate (one half)",
+     "marks": 10,
+     "derived": true
+    },
+    {
+     "label": "Good (three quarters)",
+     "marks": 15,
+     "derived": true
+    },
+    {
+     "label": "Excellent (full marks)",
+     "marks": 20,
+     "derived": true
+    }
+   ],
+   "parts": [],
+   "cv_roles": [],
+   "amended_by": null
+  },
+  {
+   "sl": "4",
+   "title": "Implementation plan and team",
+   "max_marks": 10,
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "pages": [
+    17,
+    30
+   ],
+   "quote": "Implementation plan (4 marks, under Clause 8.3); project manager (3 marks) and technical lead (3 marks): 1 mark for each completed year of relevant experience beyond three years, up to 3 marks each",
+   "slabs": [],
+   "parts": [
+    {
+     "label": "Implementation plan (Annexure H), rubric under Clause 8.3",
+     "marks": 4
+    },
+    {
+     "label": "Project manager",
+     "marks": 3
+    },
+    {
+     "label": "Technical lead",
+     "marks": 3
+    }
+   ],
+   "cv_roles": [
+    {
+     "role": "Project manager",
+     "marks": 3,
+     "sub": [
+      {
+       "label": "1st completed year of relevant experience beyond three years (4 years)",
+       "marks": 1
+      },
+      {
+       "label": "2nd completed year beyond three years (5 years)",
+       "marks": 1
+      },
+      {
+       "label": "3rd completed year beyond three years (6 or more years; cap 3 marks)",
+       "marks": 1
+      }
+     ]
+    },
+    {
+     "role": "Technical lead",
+     "marks": 3,
+     "sub": [
+      {
+       "label": "1st completed year of relevant experience beyond three years (4 years)",
+       "marks": 1
+      },
+      {
+       "label": "2nd completed year beyond three years (5 years)",
+       "marks": 1
+      },
+      {
+       "label": "3rd completed year beyond three years (6 or more years; cap 3 marks)",
+       "marks": 1
+      }
+     ]
+    }
+   ],
+   "amended_by": null,
+   "note": "Rubric bands for the 4-mark implementation-plan part (0 / 1 / 2 / 3 / 4) are derived from Clause 8.3 fractions, not printed; do not require them. CV sub-marks: 1 mark per completed year of relevant experience beyond three years, capped at 3 per role (printed)."
+  },
+  {
+   "sl": "5",
+   "title": "Technical presentation and online demonstration",
+   "max_marks": 30,
+   "file": "01_EoI_RFP_20-SKF-MD-2026-27_latest.pdf",
+   "pages": [
+    17,
+    18
+   ],
+   "quote": "Submitted presentation and online demonstration under Clause 8.4, marked under Clause 8.3",
+   "slabs": [
+    {
+     "label": "Not addressed (Nil)",
+     "marks": 0,
+     "derived": true
+    },
+    {
+     "label": "Basic (one quarter)",
+     "marks": 7.5,
+     "derived": true
+    },
+    {
+     "label": "Adequate (one half)",
+     "marks": 15,
+     "derived": true
+    },
+    {
+     "label": "Good (three quarters)",
+     "marks": 22.5,
+     "derived": true
+    },
+    {
+     "label": "Excellent (full marks)",
+     "marks": 30,
+     "derived": true
+    }
+   ],
+   "parts": [],
+   "cv_roles": [],
+   "amended_by": "02_corrigendum1_presentation.pdf",
+   "note": "Corrigendum 1 only schedules the online presentation (01.12.2026, 3:00 PM); marks unchanged. No marks if presentation not submitted or demo not attended (8.4.5 p18). Presentation max 20 slides; demo up to 45 minutes, live, per Annexure K script."
+  }
+ ],
+ "traps": [
+  "Do not use the earlier issue 05/SKF/MD/2026-27 (11_EoI_RFP_..._earlier.pdf): it has Similar Projects 25 marks (up to 3 projects, 15 marks), Data Handling plan 15 marks, EMD Rs. 12500, bid due 14.11.2026, opening/presentation 16.11.2026. Current values: 20 marks (up to 2 projects, 10 marks), 20 marks, Rs. 10,000, 30.11.2026 11 am, 01.12.2026 11 am (p7, p17).",
+  "Criterion 1 is 20 = 10 (2 projects x 5) + 5 (10,000+ users) + 5 (government/PSU/education/sports/exam client); a careless reading of '5 marks for each Similar Project' could miss the 2-project cap (p17).",
+  "Criterion 4 (10 marks) splits 4 (implementation plan, rubric) + 3 (project manager) + 3 (technical lead); the CV marks are experience-based (1 per completed year beyond three years), not a rubric band (p17). CV format is Annexure F (p30); there are no qualification sub-marks.",
+  "Marks under Clause 8.3 are band fractions (nil / quarter / half / three quarters / full) of each criterion's maximum, not separate rows (p18).",
+  "Minimum technical score is 70 out of 100 (p19) and the weights are 70:30 - both '70' - do not confuse them.",
+  "Tender fee: RFP says Rs. 1,000 (p7) but the portal says 1,180 + 295 processing fee; EMD is Rs. 10,000 in both.",
+  "Corrigendum 1 changes no dates of submission/opening; it only fixes the presentation time (3:00 PM on 01.12.2026). It is not an extension.",
+  "PQ turnover is Rs. 25 Lakh (0.25 Cr), single year FY 2025-26 (fallback FY 2024-25), not an average over years (p13-14).",
+  "Estimated cost Rs. 4,00,000 excl. GST (Rs. 4,72,000 incl.) is also a price ceiling: financial bids above Rs. 4,00,000 excl. GST are rejected (p19).",
+  "The superseded 05/ issue also had 'Maximum project cost Rs. 5,00,000 ... inclusive of GST' with three years of support, and Startup relaxations (clause 6.4); the current 20/ issue has Rs. 4,00,000 excl. GST, maintenance till the last date of the games, and no Startup clause.",
+  "eProc 'Tender Value 4,72,000' is the GST-inclusive figure; the financial ceiling in clause 8.6.3 (p19) is Rs. 4,00,000 excl. GST."
+ ],
+ "scoring_notes": "Eligibility: 6 rows in clause 6.2 (table split across p13-14), all pass/fail; the turnover fallback sentence and the clause 6.3 Similar Project definition sit outside the table. Technical: 5 rows totalling 100 (20+20+20+10+30 = 100, consistent). Rows 2, 3, 5 and the 4-mark implementation-plan part of row 4 are marked with the band rubric of clause 8.3; band marks listed as slabs are derived (quarter fractions of the maximum), not printed in the RFP, and carry \"derived\": true. The scorer must NOT require derived slabs (rows 2, 3, 5 and the row-4 implementation-plan bands); an extraction that states the Clause 8.3 bands as Nil / one quarter / one half / three quarters / full is fully correct. Row 1 parts and row 4 CV roles are as printed. Only one amendment (presentation schedule). The earlier 05/ issue is superseded and should not be scored as an amendment.",
+ "verified_by": "independent agent",
+ "verification_log": [
+  "Mechanical quote check: 39 quotes (meta, other_fees, evaluation evidence, amendment, ambiguities, PQ, TQ) against pdftotext with and without -layout, whitespace-normalised; HTML tag-stripped. 39/39 found before the fix.",
+  "Eligibility table 6.2 located independently (p13-14): 6 rows, matches key; FY fallback note and 6.3 definition sit outside the table.",
+  "Technical table 8.2 (p17): 5 rows, 20+20+20+10+30 = 100; row 1 = 10 (2x5) + 5 + 5; row 4 = 4 + 3 + 3. Rubric 8.3 (p18) prints only fractions; min 70/100 (8.5 p19); QCBS 70:30 and formulas (8.7 p19) confirmed.",
+  "Meta confirmed on page: EMD Rs. 10,000 (p7, p14; eProc 10,000); tender fee Rs. 1,000 (p7) vs eProc 1,180 + processing 295; validity 90 days (p4, p7, p16); due 30.11.2026 11 am, opening 01.12.2026 11 am (p7; eProc same). No extension notice exists, so original = final.",
+  "Amendments: only Corrigendum No.01 (25.11.2026), presentation 01.12.2026 3:00 PM online; recorded and applied; nothing invented. Superseded 05/ files confirmed (bid due 14.11.2026, EMD Rs. 12500, row 1 = 25 marks/3 projects, row 3 = 15, Startup clause 6.4, max cost Rs. 5,00,000 incl. GST).",
+  "Fixed: derived band slabs of TQ-2/3/5 marked \"derived\": true; TQ-4 derived 0-4 band label moved to a note; scoring_notes now says the scorer must not require derived slabs.",
+  "Fixed: PQ key_facts shortened to distinctive strings with alternatives; PQ-4 Clause 6.3 definition (3 months, 3 features) moved from key_facts/numeric to optional_facts since it is outside the eligibility row.",
+  "Fixed: ambiguity about the 'examination' wording now quotes the relevant text (previously quoted the 2-project sentence); added eProc 'Bid Opening Place Online' vs office opening; added title alt and two traps (superseded Rs. 5,00,000 cost / Startup clause; eProc 4,72,000 is GST-inclusive)."
+ ]
+}

@@ -1,0 +1,949 @@
+{
+  "tender_id": "small-up-uperc-consultant-qcbs",
+  "built_by": "hand (agent reading documents); no model output used",
+  "files": [
+    {
+      "name": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "role": "base_rfp",
+      "pages": 29,
+      "scanned_pages": "none",
+      "notes": "ORIGINAL RFP (eProc 'E-T-01-DOC.pdf', 1339 KB). Text layer on every page; printed 'Page N of 29' equals PDF index. Cover p.1 (fee/EMD/dates), NIT p.2, Section 1 ITT pp.3-6 (bid validity p.6 cl.7, bid schedule p.6 cl.8), Section 2 ToR pp.7-18: eligibility cl.3.1-3.10 pp.8-13 (key-staff table cl.3.10 pp.9-13), method of selection / technical scoring cl.4.1-4.2.1 pp.13-14, min score 65 cl.4.2.2 p.15, financial evaluation cl.4.3 p.15, engagement cl.4.4 pp.15-16, additional resources cl.5 pp.16-17. Forms 1-4 pp.19-22, contract agreement pp.23-28, Annexure-1 pp.28-29."
+    },
+    {
+      "name": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "role": "amendment",
+      "pages": 20,
+      "scanned_pages": "none",
+      "notes": "Corrigendum-1: 'Consolidated Statement of Pre-Bid Queries/Suggested Amendments', 30-row table (S.No, Clause, Existing Clause, Summary of Comment, UPERC Comments, Amended Clause) pp.1-13, then Annexure-A (corrected Form 4, non-blacklisting) p.14, Annexure-B (revised cl.3.10 key-staff table) pp.15-18, Annexure-C (corrected Form 2) p.19, Annexure-D (conflict-of-interest undertaking, cl.3.7) p.20. Deleted text is shown as strikethrough (visible only in the rendered page; pdftotext keeps both old and new text, e.g. row 5 p.2 'FY 2025-26, FY 2024-25 and FY 2023-24)FY 2024-25, FY 2023-24 and FY 2022-23)'). Undated, unsigned in the file. Changes criteria (PQ 3.4, 3.5, 3.6/3.7 formats, 3.10 qualifications) and dates (row 30)."
+    },
+    {
+      "name": "03_RFP_revised_with_corrigendum1.pdf",
+      "role": "excluded",
+      "pages": 30,
+      "scanned_pages": "none",
+      "notes": "Consolidated RFP after Corrigendum-1. NOT uploaded to the pipeline; used only to cross-check that Corrigendum-1 was applied correctly (diff vs 01 shows exactly the Corr-1 changes: dates 15.10/16.10.2026, cl.3.4 FYs, cl.3.5 MOP/CEA/SLDC + '(ongoing)', cl.3.10 table, cl.4.4(b)/(c), cl.5.1/5.3, Form 2 'five seven', Form 4 text). No fact in this key cites it."
+    },
+    {
+      "name": "04_corrigendum2_date_extension.pdf",
+      "role": "extension_notice",
+      "pages": 1,
+      "scanned_pages": "none",
+      "notes": "Corrigendum-2 (by file name). Bare two-row table with text layer, no heading, date, number or signature: submission 04.11.2026 (1700 Hrs), opening of Part-I 05.11.2026 (1600 Hrs). Rendered and checked."
+    },
+    {
+      "name": "05_corrigendum3_date_extension.pdf",
+      "role": "extension_notice",
+      "pages": 1,
+      "scanned_pages": "none",
+      "notes": "Corrigendum-3 (by file name). Same bare two-row table: submission 18.11.2026 (1700 Hrs), opening of Part-I 19.11.2026 (1600 Hrs). Rendered and checked."
+    },
+    {
+      "name": "06_corrigendum4_date_extension_8dec.pdf",
+      "role": "extension_notice",
+      "pages": 1,
+      "scanned_pages": "none",
+      "notes": "Corrigendum-4 (by file name), the LATEST. Same bare two-row table: submission 08.12.2026 (1700 Hrs), opening of Part-I 09.12.2026 (1600 Hrs). Rendered and checked."
+    },
+    {
+      "name": "00_eproc_tender_notice.pdf",
+      "role": "notice",
+      "pages": 1,
+      "scanned_pages": "none",
+      "notes": "eProc NIT (Tendernotice_1.pdf), same text as RFP p.2. Digitally signed by Sajal Kumar Singh, 2026.09.02. Original dates only (24.09.2026 / 25.09.2026), EMD 4,85,950, tender fee 25,000."
+    },
+    {
+      "name": "eproc_notice_page.html",
+      "role": "notice",
+      "pages": null,
+      "scanned_pages": "none",
+      "notes": "Saved etender.up.nic.in tender-details page (Tender ID 2026_UPERC_1181911_1). Gives Bid Validity(Days) 180, Period Of Work(Days) 730, Tender Fee 25,000, EMD 4,85,950, EMD/fee exemption 'No', 2 covers, published 03-Sep-2026 05:00 PM, original critical dates only (Bid Submission End 24-Sep-2026 05:00 PM, Bid Opening 25-Sep-2026 12:00 PM). The 'Latest Corrigendum List' on the saved page is empty, so it does not reflect any extension. No page numbers (cite as page null)."
+    }
+  ],
+  "meta": {
+    "title": {
+      "value": "Engagement of Consultant for assisting the Commission on Day-to-Day basis in regulatory and other matters (on QCBS basis)",
+      "alt": [
+        "E-Tender for Engagement of Consultant for Assisting the Commission on Day to Day Basis in Regultory and Other Matters (on QCBS Basis)",
+        "Engagement of Consultant for assisting the Commission on Day-to-Day basis in regulatory and other matters on QCBS basis"
+      ],
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 2,
+      "quote": "Engagement of Consultant for assisting the Commission on Day-to-Day basis in regulatory and other matters (on QCBS basis)",
+      "scanned": false
+    },
+    "authority": {
+      "value": "Uttar Pradesh Electricity Regulatory Commission (UPERC), Lucknow",
+      "alt": [
+        "UPERC",
+        "Uttar Pradesh Electricity Regulatory Commission",
+        "Secretary, UPERC, Lucknow"
+      ],
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 7,
+      "quote": "The name of the client is: Uttar Pradesh Electricity Regulatory Commission (Commission or UPERC).",
+      "scanned": false
+    },
+    "reference_no": {
+      "value": "E-T-01/UPERC/2026-27",
+      "alt": [
+        "2026_UPERC_1181911_1 (eProc Tender ID)"
+      ],
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 1,
+      "quote": "E-TENDER REFERENCE NUMBER E-T-01/UPERC/2026-27",
+      "scanned": false
+    },
+    "emd_amount": {
+      "value": "Rs. 4,85,950/-",
+      "alt": [
+        "4,85,950",
+        "485950",
+        "Rs 4.8595 lakh"
+      ],
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 1,
+      "quote": "EARNEST MONEY DEPOSIT (EMD) Rs. 4,85,950/-",
+      "scanned": false,
+      "note": "Payable by RTGS/NEFT into UPERC's PNB account (BG not accepted: Corr-1 row 2 'Not Accepted'). MSME exemption: 'will be as per the orders of GOUP' (Corr-1 row 1, p.1); the eProc page says 'EMD Exemption Allowed No'."
+    },
+    "tender_fee": {
+      "value": "Rs. 25,000/- (non-refundable)",
+      "alt": [
+        "25,000",
+        "25000",
+        "Twenty Five Thousand only"
+      ],
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 1,
+      "quote": "NON-REFUNDABLE TENDER FEE Rs. 25,000/-",
+      "scanned": false
+    },
+    "processing_fee": {
+      "value": null,
+      "not_stated": true,
+      "note": "No separate e-procurement processing fee in the RFP, NIT or eProc page; only tender fee Rs 25,000 and EMD Rs 4,85,950. Performance Bank Guarantee 5% of contract value (RFP cl.7.3 p.17) is a post-award security, not a bid fee."
+    },
+    "bid_validity_days": {
+      "value": "six calendar months from the date of opening of Part-I (eProc page: 180 days)",
+      "alt": [
+        "180",
+        "6 months",
+        "six months"
+      ],
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 6,
+      "quote": "The bids shall remain valid for a period of six calendar months from the date of opening of Part-I of the tender.",
+      "scanned": false
+    },
+    "original_submission_date": {
+      "value": "24.09.2026 17:00",
+      "alt": [
+        "24.09.2026 (17:00 HRS)",
+        "24-Sep-2026 05:00 PM",
+        "2026-09-24 17:00"
+      ],
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 1,
+      "quote": "SCHEDULED END DATE AND TIME OF SUBMISSION OF BIDS 24.09.2026 (17:00 HRS)",
+      "scanned": false
+    },
+    "final_submission_date": {
+      "value": "08.12.2026 17:00",
+      "alt": [
+        "08.12.2026 (1700 Hrs)",
+        "8 December 2026 17:00",
+        "2026-12-08 17:00"
+      ],
+      "file": "06_corrigendum4_date_extension_8dec.pdf",
+      "page": 1,
+      "quote": "Scheduled end date and time of submission of bid 08.12.2026 (1700 Hrs)",
+      "scanned": false,
+      "note": "Chain: 24.09.2026 (RFP) -> 15.10.2026 (Corr-1) -> 04.11.2026 (Corr-2) -> 18.11.2026 (Corr-3) -> 08.12.2026 (Corr-4), all 17:00."
+    },
+    "original_bid_open_date": {
+      "value": "25.09.2026 12:00 (opening of Part-I)",
+      "alt": [
+        "25.09.2026 (12:00 HRS)",
+        "25-Sep-2026 12:00 PM",
+        "2026-09-25 12:00"
+      ],
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 1,
+      "quote": "SCHEDULED DATE AND TIME OF OPENING OF PART-I 25.09.2026 (12:00 HRS)",
+      "scanned": false
+    },
+    "final_bid_open_date": {
+      "value": "09.12.2026 16:00 (opening of Part-I)",
+      "alt": [
+        "09.12.2026 (1600 Hrs)",
+        "9 December 2026 16:00",
+        "2026-12-09 16:00"
+      ],
+      "file": "06_corrigendum4_date_extension_8dec.pdf",
+      "page": 1,
+      "quote": "Scheduled date and time of opening of Part-I 09.12.2026 (1600 Hrs)",
+      "scanned": false,
+      "note": "Chain: 25.09.2026 12:00 (RFP) -> 16.10.2026 16:00 (Corr-1; time also moved from 12:00 to 16:00) -> 05.11.2026 16:00 (Corr-2) -> 19.11.2026 16:00 (Corr-3) -> 09.12.2026 16:00 (Corr-4). Part-II (financial) opening 'to be intimated later'."
+    },
+    "pre_bid_meeting": {
+      "value": "09.09.2026 15:00 (video conference, Google Meet); queries by 09.09.2026 12:00 to office@uperc.org, sarabjeet@uperc.org, secretary@uperc.org",
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 6,
+      "quote": "Pre-Bid Meeting 09.09.2026 (15:00 Hrs.)",
+      "scanned": false
+    },
+    "contract_period": {
+      "value": "two years from LOI, extendable up to one year (5% increment on monthly rate per resource); eProc Period Of Work 730 days",
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 8,
+      "quote": "The total duration of the assignment will be two years from the date of issue of Letter of Intent.",
+      "scanned": false
+    },
+    "estimated_cost": {
+      "value": null,
+      "not_stated": true,
+      "note": "No estimated cost in RFP/NIT; eProc page shows 'Tender Value in ₹ NA'."
+    }
+  },
+  "evaluation_method": {
+    "type": "QCBS",
+    "technical_weight": 70,
+    "commercial_weight": 30,
+    "min_technical_score": 65,
+    "total_technical_marks": 100,
+    "category_minimums": [],
+    "commercial_formula": "Lowest evaluated financial bid gets financial score 100; others inversely proportional to price (Sf = 100 x Fmin / F). Combined score = 0.70 x technical score + 0.30 x financial score; on a tie the higher technical score wins.",
+    "evidence": [
+      {
+        "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+        "page": 13,
+        "quote": "The method of selection is: QCBS (Combined-Quality-Cum-Cost-Based System). Technical bid (Part-I) and Financial bid (Part-II) will carry weightage of 70% and 30% respectively."
+      },
+      {
+        "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+        "page": 15,
+        "quote": "The minimum qualifying total score, for the technical bid shall be 65."
+      },
+      {
+        "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+        "page": 15,
+        "quote": "The financial bid with lowest evaluated cost will be given a financial score of 100 and other bids given financial scores that are inversely proportional to their prices."
+      },
+      {
+        "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+        "page": 15,
+        "quote": "the bidder scoring more in technical bid will be declared as the Successful Bidder."
+      },
+      {
+        "file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+        "page": 7,
+        "quote": "PwC: Requests the technical/financial weightage Not Accepted"
+      }
+    ],
+    "notes": "Two covers: Part-I (Cover-1: fee/EMD, PQ, technical) and Part-II (Cover-2: price bid, Excel BOQ). Only bidders meeting eligibility cl.3 are technically evaluated (cl.4.2.1). Requests to change 70:30 to 80:20 (Corr-1 row 14) and to raise Approach & Methodology to 20 marks or lower experience thresholds (Corr-1 row 12) were 'Not Accepted' - weights and marks unchanged. No category-wise minimums. Price quoted per resource per month (firm, exclusive of GST)."
+  },
+  "amendments": [
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 2,
+      "field": "PQ cl.3.4 turnover: financial years for the 3-year average",
+      "before": "average of immediate past three complete financial years of the firm i.e. FY 2025-26, FY 2024-25 and FY 2023-24",
+      "after": "FY 2024-25, FY 2023-24 and FY 2022-23 (threshold unchanged: Rs. 20 Crores from power consultancy business)",
+      "quote_after": "FY 2024-25, FY 2023-24 and FY 2022-23) equal to or more than Rs. 20 Crores from power consultancy business.",
+      "applies_to": "PQ-3.4"
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 3,
+      "field": "PQ cl.3.5 eligible clients for past assignments widened",
+      "before": "Electricity Regulatory Commission(s)/ Public or Private Electrical Utilities in India",
+      "after": "Electricity Regulatory Commission(s)/ Public or Private Electrical Utilities in India/MOP/ CEA/ SLDC (values unchanged: one >= Rs 1 Cr, others aggregate >= Rs 75 Lacs, each >= Rs 5 Lacs, last 7 years)",
+      "quote_after": "Electrical Utilities in India/MOP/ CEA/ SLDC, out of which at least one must be of Rs. 1 Crore or more",
+      "applies_to": "PQ-3.5"
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 3,
+      "field": "PQ cl.3.5 mandatory ERC assignment may be ongoing",
+      "before": "At least one of the executed assignments during this period must necessarily be with ERC.",
+      "after": "At least one of the executed (ongoing) assignments during this period must necessarily be with ERC.",
+      "quote_after": "At least one of the executed (ongoing) assignments during this period must necessarily be with ERC.",
+      "applies_to": "PQ-3.5"
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 14,
+      "field": "PQ cl.3.6 non-blacklisting undertaking format (Form 4) corrected",
+      "before": "Form 4 (titled non-blacklisting) contained the conflict-of-interest text of Annexure-1/cl.3.7",
+      "after": "Corrected Form 4 placed at Annexure-A (p.14): declaration of not blacklisted/debarred as on date of submission of bids",
+      "quote_after": "I hereby declare that my company/firm has not been blacklisted/debarred",
+      "applies_to": "PQ-3.6",
+      "note": "Row 7 (p.4) UPERC comment: 'The Form 4 has been corrected and placed at annexure-A' (narrow column, interleaved in the text layer, so the quote is taken from Annexure-A itself, p.14). Row 22 (p.11) says the same."
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 4,
+      "field": "PQ cl.3.7 conflict-of-interest undertaking format",
+      "before": "Annexure-1 (RFP pp.28-29) / old Form 4 text",
+      "after": "Format to be submitted as per cl.3.7 is at Annexure-D (p.20), on notarized non-judicial stamp paper of Rs. 100",
+      "quote_after": "The format to be submitted as per clause 3.7 in relation to conflict of interest is at Annexure-D.",
+      "applies_to": "PQ-3.7"
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 15,
+      "field": "PQ cl.3.10 (Annexure-B) Generation Senior & Junior experience scope",
+      "before": "experience of handling issues related to generation and related matters.",
+      "after": "experience of handling issues related to generation and related matters including but not limited to tariff.",
+      "quote_after": "related to generation and related matters including but not limited to tariff.",
+      "applies_to": "PQ-3.10"
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 16,
+      "field": "PQ cl.3.10 (Annexure-B) Transmission Senior & Junior experience scope",
+      "before": "experience of handling issues related to transmission/Load Despatch Centre and related matters.",
+      "after": "... transmission/Load Despatch Centre and related matters including but not limited to tariff.",
+      "quote_after": "related to transmission/Load Despatch Centre and related matters including but not limited to tariff.",
+      "applies_to": "PQ-3.10"
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 16,
+      "field": "PQ cl.3.10 (Annexure-B) Distribution Senior qualification typo corrected",
+      "before": "Graduate in Engineering with MB /PGDBM/CA/CS/CMA",
+      "after": "Graduate in Engineering with MBA/PGDBM/CA/CS/CMA",
+      "quote_after": "Engineering with MBA/PGDBM/CA/CS/ CMA",
+      "applies_to": "PQ-3.10",
+      "note": "Not listed as a row in the query table; visible only by comparing Annexure-B with the original table (RFP p.11). Quote spans two table lines in the layout text; checked in non-layout mode."
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 17,
+      "field": "PQ cl.3.10 (Annexure-B) Tariff Senior and Junior qualifications: CFA added",
+      "before": "Senior: Graduate in Engineering/MBA/PGDBM/CA/CS/CMA; Junior: Graduate in Engineering/MBA/PGDBM/CA/CS/CMA",
+      "after": "Senior: Graduate in Engineering/MBA/PGDBM/CA/CS/CMA/CFA (all levels); Junior: Graduate in Engineering/MBA/PGDBM/CA/CS/CMA/CFA (all levels)",
+      "quote_after": "CA/CS/CMA/CFA (all levels)",
+      "applies_to": "PQ-3.10"
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 18,
+      "field": "PQ cl.3.10 (Annexure-B) Legal & Licensing Junior qualification: LLB/LLM added",
+      "before": "Graduate in Engineering preferably with MBA/PGDBM/CA/CS/CMA/M.Tech/M.Sc.",
+      "after": "Graduate in Engineering preferably with MBA/PGDBM/CA/CS/CMA/M.Tech/M.Sc./LLB/LLM",
+      "quote_after": "Tech/M.Sc./LLB/LLM",
+      "applies_to": "PQ-3.10"
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 8,
+      "field": "cl.4.4(b) and 4.4(c) replacement resources must meet cl.3.10 eligibility",
+      "before": "replaced by the Consultant within a month. / ... resume of the proposed manpower to be replaced to the UPERC for approval.",
+      "after": "Sentence added to both: 'Such resource shall meet the eligibility criteria as per clause 3.10 of the Terms of Reference'",
+      "quote_after": "the resume of the proposed manpower to be replaced to the UPERC for approval. Such resource shall meet the eligibility criteria as per clause 3.10 of the Terms of Reference",
+      "applies_to": "other (cl.4.4 engagement terms; not scored)",
+      "note": "UPERC Comments column for row 15 says 'Not Accepted' (to PwC/Crisil/Nangia requests) yet the Amended Clause column adds this sentence; the revised RFP 03 carries it. 4.4(b) addition starts on p.7 and ends on p.8."
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 9,
+      "field": "cl.5.1 additional resources capped",
+      "before": "the Commission reserves the right to demand additional one resource in each department",
+      "after": "the Commission reserves the right to demand maximum one additional resource in each department",
+      "quote_after": "right to demand maximum one additional resource in each department",
+      "applies_to": "other (cl.5 contract terms; not scored)"
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 9,
+      "field": "cl.5.3 additional resources minimum period",
+      "before": "Additional resources may be demanded for a specific, defined period (whether continuous or intermittent) as stated in the requisition, and shall stand automatically withdrawn",
+      "after": "... for a specific, defined period not less than 3 months (whether continuous or intermittent) as stated in the requisition, which can be extended up to the contract period or any extension thereof and shall stand automatically withdrawn ...",
+      "quote_after": "period not less than 3 months (whether continuous or intermittent) as stated in the requisition, which can be extended up to the contract period or any extension thereof",
+      "applies_to": "other (cl.5 contract terms; not scored)"
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 19,
+      "field": "Form 2 (Annexure-C) look-back period for bidder assignments",
+      "before": "relevant assignment(s) carried out in last five years as per clause 3.5",
+      "after": "relevant assignment(s) carried out in last seven years as per clause 3.5 ('five' struck through)",
+      "quote_after": "carried out in last five seven years as per clause 3.5",
+      "applies_to": "PQ-3.5 / TQ-1 (Form 2)",
+      "note": "pdftotext keeps the struck-through 'five'; the rendered page shows 'five' struck and 'seven' bold. Row 20 (p.10): 'The Form 2 has been corrected and placed at Annexure-C'."
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 13,
+      "field": "Bid submission deadline (Corrigendum-1, row 30)",
+      "before": "24.09.2026 (17:00 hrs)",
+      "after": "15.10.2026 (17:00 hrs.)",
+      "quote_after": "15.10.2026 (17:00 hrs.)",
+      "applies_to": "meta.final_submission_date"
+    },
+    {
+      "source_file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 13,
+      "field": "Opening of Part-I (Corrigendum-1, row 30)",
+      "before": "25.09.2026 (12:00 hrs)",
+      "after": "16.10.2026 (16:00 hrs.)",
+      "quote_after": "16.10.2026 (16:00 hrs.)",
+      "applies_to": "meta.final_bid_open_date"
+    },
+    {
+      "source_file": "04_corrigendum2_date_extension.pdf",
+      "page": 1,
+      "field": "Bid submission deadline (Corrigendum-2)",
+      "before": "15.10.2026 (17:00 hrs)",
+      "after": "04.11.2026 (1700 Hrs)",
+      "quote_after": "Scheduled end date and time of submission of bid 04.11.2026 (1700 Hrs)",
+      "applies_to": "meta.final_submission_date"
+    },
+    {
+      "source_file": "04_corrigendum2_date_extension.pdf",
+      "page": 1,
+      "field": "Opening of Part-I (Corrigendum-2)",
+      "before": "16.10.2026 (16:00 hrs)",
+      "after": "05.11.2026 (1600 Hrs)",
+      "quote_after": "Scheduled date and time of opening of Part-I 05.11.2026 (1600 Hrs)",
+      "applies_to": "meta.final_bid_open_date"
+    },
+    {
+      "source_file": "05_corrigendum3_date_extension.pdf",
+      "page": 1,
+      "field": "Bid submission deadline (Corrigendum-3)",
+      "before": "04.11.2026 (1700 Hrs)",
+      "after": "18.11.2026 (1700 Hrs)",
+      "quote_after": "Scheduled end date and time of submission of bid 18.11.2026 (1700 Hrs)",
+      "applies_to": "meta.final_submission_date"
+    },
+    {
+      "source_file": "05_corrigendum3_date_extension.pdf",
+      "page": 1,
+      "field": "Opening of Part-I (Corrigendum-3)",
+      "before": "05.11.2026 (1600 Hrs)",
+      "after": "19.11.2026 (1600 Hrs)",
+      "quote_after": "Scheduled date and time of opening of Part-I 19.11.2026 (1600 Hrs)",
+      "applies_to": "meta.final_bid_open_date"
+    },
+    {
+      "source_file": "06_corrigendum4_date_extension_8dec.pdf",
+      "page": 1,
+      "field": "Bid submission deadline (Corrigendum-4)",
+      "before": "18.11.2026 (1700 Hrs)",
+      "after": "08.12.2026 (1700 Hrs)",
+      "quote_after": "Scheduled end date and time of submission of bid 08.12.2026 (1700 Hrs)",
+      "applies_to": "meta.final_submission_date"
+    },
+    {
+      "source_file": "06_corrigendum4_date_extension_8dec.pdf",
+      "page": 1,
+      "field": "Opening of Part-I (Corrigendum-4)",
+      "before": "19.11.2026 (1600 Hrs)",
+      "after": "09.12.2026 (1600 Hrs)",
+      "quote_after": "Scheduled date and time of opening of Part-I 09.12.2026 (1600 Hrs)",
+      "applies_to": "meta.final_bid_open_date"
+    }
+  ],
+  "amendment_notes": "Order of issue: Corrigendum-1 (pre-bid replies + amended clauses + Annexures A-D, extends to 15.10/16.10.2026) -> Corrigendum-2 (04.11/05.11) -> Corrigendum-3 (18.11/19.11) -> Corrigendum-4 (08.12/09.12.2026, latest). Corrigenda 2-4 are bare two-row date tables with no title, number or date; their order is from the file names and the dates themselves. Only Corrigendum-1 changes criteria: PQ 3.4 (FY window shifted back one year), PQ 3.5 (MOP/CEA/SLDC added as eligible clients; mandatory ERC assignment may be ongoing), PQ 3.6/3.7 formats (Annexure-A/D), PQ 3.10 key-staff qualifications/experience (Annexure-B: Generation & Transmission experience 'including but not limited to tariff', Distribution Senior 'MB'->'MBA', Tariff Senior/Junior +CFA (all levels), Legal Junior +LLB/LLM), Form 2 look-back five->seven years, cl.4.4(b)/(c) replacement resources must meet cl.3.10, cl.5.1/5.3 additional resources. NO change to the technical marking scheme (cl.4.2.1), weights (70:30), minimum score (65), turnover threshold (Rs 20 Cr), assignment values (Rs 1 Cr / Rs 75 Lacs / Rs 5 Lacs), net-worth clause 3.3, EMD or tender fee. Rows answered without amendment ('Not Accepted' or clarification only): 1 (MSME EMD exemption 'as per the orders of GOUP'), 2 (EMD as BG - not accepted), 3 (scope; escalation may be built into bid price), 4 (no JV; 'Legal entity means that the bidder is an entity as per the prevailing legal framework'), 8, 9, 10, 11 answered by Annexure-B, 12, 13, 14, 17, 18 (no 'within an hour' provision exists), 19, 21, 23-29. Excluded file 03 matches all Corrigendum-1 changes. The eProc HTML page and the NIT (00) show only the original dates.",
+  "ambiguities": [
+    {
+      "file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 2,
+      "quote": "FY 2024-25, FY 2023-24 and FY 2022-23) equal to or more than Rs. 20 Crores from power consultancy business.",
+      "issue": "Corrigendum-1 moves the TURNOVER window (cl.3.4) to FY 2022-23..2024-25 but leaves the NET-WORTH clause 3.3 (RFP p.8: 'FY 2025-26, FY 2024-25 and FY 2023-24') and Form 2 item I.4 (Annexure-C p.19, still 'FY 2025-26, FY 2024-25 and FY 2023-24') unchanged. So net worth is still tested on FY 2023-24..2025-26 and turnover on FY 2022-23..2024-25 as written."
+    },
+    {
+      "file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 2,
+      "quote": "FY 2024-25 and FY 2023-24)FY 2024-25, FY 2023-24 and FY 2022-23)",
+      "issue": "Deletions are shown only as strikethrough formatting. The text layer contains BOTH the old and new FY lists back to back (same for Form 2 'last five seven years', p.19). A text-only reader can mistake the struck-through old text for current text. The rendered page confirms the old FYs are struck through."
+    },
+    {
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 14,
+      "quote": "ii) For each additional year of relevant experience – 1 mark",
+      "issue": "Junior Resource extra-year sub-mark has no stated cap, but each Junior Resource is capped at 4 marks (3 base + 1). So in effect only one additional year counts (max 1 mark). The Senior row states its cap ('subject to maximum of 4 marks'); the Junior row does not."
+    },
+    {
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 14,
+      "quote": "Submission of certificates as mentioned in clause 3.5 is mandatory for consideration of",
+      "issue": "Note (a) to cl.4.2.1 makes certificates mandatory for additional ERC assignments, while cl.3.5 allows fee-received/CA certificate where a completion certificate is not available (ongoing work). Deloitte flagged it (Corr-1 rows 6 and 13); row 13 'Not Accepted', so the note stands unchanged and the inconsistency remains."
+    },
+    {
+      "file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "page": 7,
+      "quote": "PwC: requests the replacement timeline be Not Accepted b) The team members/resource",
+      "issue": "Row 15 (cl.4.4(b)/(c)): the UPERC Comments column says 'Not Accepted' but the Amended Clause column adds 'Such resource shall meet the eligibility criteria as per clause 3.10 of the Terms of Reference' to both sub-clauses. Treated as amended (the revised RFP 03 includes it); the requested changes (3-month timeline, 5% penalty cap, broader grounds) were not accepted."
+    },
+    {
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 2,
+      "quote": "(Four Lacs Eight Five Thousand Nine Hundred Fifty only)",
+      "issue": "EMD in words is garbled ('Eight Five Thousand' for Eighty-Five Thousand). The figures Rs. 4,85,950/- are unambiguous and match the cover page and eProc page. Same wording in 00_eproc_tender_notice.pdf."
+    },
+    {
+      "file": "04_corrigendum2_date_extension.pdf",
+      "page": 1,
+      "quote": "Scheduled end date and time of submission of bid 04.11.2026 (1700 Hrs)",
+      "issue": "Corrigenda 2, 3 and 4 carry no heading, corrigendum number, issue date, tender reference or signature: just a two-row table. Which tender they belong to and their order come only from the file names and the folder context; the dates themselves are monotonic (04.11 -> 18.11 -> 08.12.2026)."
+    },
+    {
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 11,
+      "quote": "Engineering with MB",
+      "issue": "Original Distribution Senior qualification reads 'MB /PGDBM' (typo for MBA). Annexure-B of Corrigendum-1 (p.16) prints 'MBA/PGDBM/CA/CS/CMA'."
+    },
+    {
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "page": 13,
+      "quote": "i) For completed/ ongoing assignments as per clause 3.5 – 25 marks",
+      "issue": "TQ-1(i) gives 5 marks per assignment up to 25, so 5 qualifying assignments earn full marks. Cl.3.5 sets the minimum as 'multiple' assignments (one >= Rs 1 Cr plus others aggregating >= Rs 75 Lacs, each >= Rs 5 Lacs). How many assignments count, and whether the Rs 1 Cr one counts, is not spelled out. After Corr-1 the clients in cl.3.5 include MOP/CEA/SLDC, so TQ-1(i), 'as per clause 3.5', inherits the wider client list; TQ-1(ii) stays ERC-only."
+    }
+  ],
+  "pq_criteria": [
+    {
+      "sl": "3.1",
+      "title": "Registered firm / legal entity; no JV or consortium",
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "pages": [
+        8
+      ],
+      "quote": "The bidder must be a registered firm/legal entity. No joint venture/consortium/association of independent consultants is allowed.",
+      "key_facts": [
+        "registered firm/legal entity",
+        "no joint venture/consortium|JV not allowed",
+        "no association of independent consultants"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Corr-1 row 4: JV request 'Not Accepted'; clarification 'Legal entity means that the bidder is an entity as per the prevailing legal framework' (p.2)."
+    },
+    {
+      "sl": "3.2",
+      "title": "Knowledge of the Electricity Act, rules and regulations; regulatory, engineering, economics and financial background",
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "pages": [
+        8
+      ],
+      "quote": "The bidder is expected to have complete knowledge of the Act as well as policies, Rules, Regulations and guidelines issued under the Act.",
+      "key_facts": [
+        "knowledge of Electricity Act 2003, policies, rules, regulations",
+        "regulatory, engineering, economics and financial background",
+        "understanding of technical/engineering and economics of generation, transmission, distribution",
+        "financial analysis, accounting and tariff determination",
+        "regulatory framework of power sector"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Descriptive expectation with no document or number attached; a scorer should accept it as a soft/qualitative row or accept its omission."
+    },
+    {
+      "sl": "3.3",
+      "title": "Positive net worth for the last three financial years",
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "pages": [
+        8
+      ],
+      "quote": "The Net worth of the bidder must be positive for immediate past three complete financial years (i.e. FY 2025-26, FY 2024-25 and FY 2023-24) and the same shall be duly certified by Chartered Accountant.",
+      "key_facts": [
+        "net worth positive",
+        "FY 2025-26, FY 2024-25 and FY 2023-24|last three financial years",
+        "CA certified"
+      ],
+      "numeric": [
+        {
+          "metric": "years of positive net worth",
+          "value": 3,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "NOT amended by Corr-1 (only cl.3.4 FYs changed); see ambiguities."
+    },
+    {
+      "sl": "3.4",
+      "title": "Average annual turnover >= Rs 20 Crore from power consultancy business",
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "pages": [
+        8
+      ],
+      "quote": "The bidder must have minimum annual financial turnover (average of immediate past three complete financial years of the firm i.e. FY 2025-26, FY 2024-25 and FY 2023-24) equal to or more than Rs. 20 Crores from power consultancy business.",
+      "key_facts": [
+        "average annual turnover of last three financial years",
+        "Rs. 20 Crores|Rs 20 Cr|20 crore",
+        "from power consultancy business",
+        "FY 2024-25, FY 2023-24 and FY 2022-23 (after Corrigendum-1)",
+        "CA certificate"
+      ],
+      "numeric": [
+        {
+          "metric": "average annual turnover (power consultancy)",
+          "value": 20,
+          "unit": "INR_Cr"
+        },
+        {
+          "metric": "averaging period",
+          "value": 3,
+          "unit": "years"
+        }
+      ],
+      "amended_by": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "final_text_after_amendment": "The bidder must have minimum annual financial turnover (average of immediate past three complete financial years of the firm i.e. FY 2024-25, FY 2023-24 and FY 2022-23) equal to or more than Rs. 20 Crores from power consultancy business. The bidder should submit a certificate from a Chartered Accountant to this effect",
+      "amendment_quote": {
+        "file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+        "page": 2,
+        "quote": "FY 2024-25, FY 2023-24 and FY 2022-23) equal to or more than Rs. 20 Crores from power consultancy business."
+      },
+      "note": "Requests to count overall/Indian-operations turnover, accept provisional FY 2025-26, raise to Rs 100 Cr or cut to Rs 5 Cr were not adopted; only the FY window changed."
+    },
+    {
+      "sl": "3.5",
+      "title": "Past assignments with ERCs / utilities / MOP / CEA / SLDC in regulatory matters (last 7 years): one >= Rs 1 Cr plus others aggregating >= Rs 75 Lacs; at least one with an ERC",
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "pages": [
+        8,
+        9
+      ],
+      "quote": "out of which at least one must be of Rs. 1 Crore or more and further the others must be of aggregate value of Rs. 75 Lacs or more (each assignment shall not be less than Rs. 5 Lacs) on retainership/milestone basis in regulatory & associated matters during the last seven years from the date of submission of bids.",
+      "key_facts": [
+        "completed or ongoing multiple assignments",
+        "Electricity Regulatory Commission(s)/ Public or Private Electrical Utilities in India/MOP/CEA/SLDC (MOP/CEA/SLDC added by Corrigendum-1)",
+        "at least one assignment of Rs. 1 Crore or more|Rs 1 Cr",
+        "others aggregate Rs. 75 Lacs or more|75 lakh",
+        "each assignment not less than Rs. 5 Lacs|5 lakh",
+        "retainership/milestone basis in regulatory & associated matters",
+        "last seven years|7 years from date of submission of bids",
+        "at least one with ERC, which may be ongoing (Corrigendum-1)",
+        "work order + completion certificate; else fee received / CA certificate for ongoing"
+      ],
+      "numeric": [
+        {
+          "metric": "single assignment minimum value",
+          "value": 1,
+          "unit": "INR_Cr"
+        },
+        {
+          "metric": "other assignments aggregate value",
+          "value": 75,
+          "unit": "INR_Lakh"
+        },
+        {
+          "metric": "each assignment minimum value",
+          "value": 5,
+          "unit": "INR_Lakh"
+        },
+        {
+          "metric": "look-back period",
+          "value": 7,
+          "unit": "years"
+        },
+        {
+          "metric": "assignments with ERC (minimum)",
+          "value": 1,
+          "unit": "count"
+        }
+      ],
+      "amended_by": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "final_text_after_amendment": "The bidder must have completed / or executing (ongoing) multiple assignments of Electricity Regulatory Commission(s)/ Public or Private Electrical Utilities in India/MOP/ CEA/ SLDC, out of which at least one must be of Rs. 1 Crore or more and further the others must be of aggregate value of Rs. 75 Lacs or more (each assignment shall not be less than Rs. 5 Lacs) on retainership/milestone basis in regulatory & associated matters during the last seven years from the date of submission of bids. At least one of the executed (ongoing) assignments during this period must necessarily be with ERC. [Evidence paragraphs unchanged.]",
+      "amendment_quote": {
+        "file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+        "page": 3,
+        "quote": "Electrical Utilities in India/MOP/ CEA/ SLDC, out of which at least one must be of Rs. 1 Crore or more"
+      },
+      "note": "Requests to cut values (Rs 50 Lakh single, Rs 4.5 Lacs each) or add CPSUs/IDAs/multilaterals were not adopted. Evidence paragraphs are on p.9."
+    },
+    {
+      "sl": "3.6",
+      "title": "Not blacklisted / debarred (undertaking in Form 4)",
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "pages": [
+        9
+      ],
+      "quote": "The bidder should not have been blacklisted/debarred by the organizations/departments under the jurisdiction of Central Government or any State Government, or Central Commission or any State/Joint Electricity Regulatory Commission as on date of receipt of bids.",
+      "key_facts": [
+        "not blacklisted/debarred",
+        "Central Government, any State Government, Central Commission or any State/Joint ERC",
+        "undertaking in Form 4 (corrected Form 4 at Annexure-A of Corrigendum-1)"
+      ],
+      "numeric": [],
+      "amended_by": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "final_text_after_amendment": "Criterion unchanged; the Form 4 undertaking format is replaced by Annexure-A (declaration that the firm has not been blacklisted/debarred as on date of submission of the bids).",
+      "amendment_quote": {
+        "file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+        "page": 14,
+        "quote": "I hereby declare that my company/firm has not been blacklisted/debarred"
+      }
+    },
+    {
+      "sl": "3.7",
+      "title": "Conflict-of-interest undertaking/affidavit on current assignments with UP utilities",
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "pages": [
+        9
+      ],
+      "quote": "The Consultant is required to enclose an undertaking / affidavit (as at Annexure-1) about the details of current assignments with UPPCL, UPSLDC, UPNEDA and Generation, Transmission & Distribution Utilities operating in the State within the regulatory purview of the Commission.",
+      "key_facts": [
+        "undertaking/affidavit on current assignments",
+        "UPPCL, UPSLDC, UPNEDA and G/T/D utilities in UP",
+        "conflict of interest reviewed by Commission",
+        "no conflicting assignment during contract",
+        "format at Annexure-D of Corrigendum-1 (notarized Rs 100 stamp paper)"
+      ],
+      "numeric": [],
+      "amended_by": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "final_text_after_amendment": "Criterion unchanged; undertaking format now Annexure-D of Corrigendum-1.",
+      "amendment_quote": {
+        "file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+        "page": 4,
+        "quote": "The format to be submitted as per clause 3.7 in relation to conflict of interest is at Annexure-D."
+      }
+    },
+    {
+      "sl": "3.8",
+      "title": "Commit full-time manpower exclusively for the assignment; deployment within 60 days (5 resources within 30 days)",
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "pages": [
+        9
+      ],
+      "quote": "The bidder who can commit full time manpower deployment exclusively for the assignment of the Commission, will be eligible for consideration.",
+      "key_facts": [
+        "full time manpower deployment exclusively for the Commission",
+        "60 days from LOI for full team",
+        "minimum 5 resources (one per department) within 30 days of LOI"
+      ],
+      "numeric": [
+        {
+          "metric": "team deployment time from LOI",
+          "value": 60,
+          "unit": "days"
+        },
+        {
+          "metric": "initial resources",
+          "value": 5,
+          "unit": "count"
+        },
+        {
+          "metric": "initial deployment time from LOI",
+          "value": 30,
+          "unit": "days"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Corr-1 row 8 (need-based deployment) 'Not Accepted'."
+    },
+    {
+      "sl": "3.9",
+      "title": "Key professional staff must be full-time regular employees at bid submission; no alternates",
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "pages": [
+        9
+      ],
+      "quote": "The key professional staff proposed must be a full-time regular employees of the firm/company at the time of bid submission. No alternative to key professional staff may be proposed.",
+      "key_facts": [
+        "full-time regular employees",
+        "at the time of bid submission",
+        "no alternative key staff"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Corr-1 row 9 (employment at contract signing instead) 'Not Accepted'."
+    },
+    {
+      "sl": "3.10",
+      "title": "Team of nine resource persons stationed at UPERC Lucknow (4 Senior + 5 Junior across 5 departments) with minimum qualification/experience",
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "pages": [
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "quote": "The consultant team must consist of nine resource persons who are required to be necessarily stationed",
+      "key_facts": [
+        "nine resource persons|9 resources stationed at UPERC Office Lucknow for full period",
+        "two each for Generation, Transmission, Distribution, Tariff (1 Senior + 1 Junior each); one Junior for Legal & Licensing",
+        "Senior Resource: minimum 5 years power-sector experience, of which minimum 3 years in regulatory matters",
+        "Junior Resource: minimum 3 years power-sector experience, of which minimum 2 years in regulatory matters",
+        "Senior Generation/Transmission/Distribution: Graduate in Engineering with MBA/PGDBM/CA/CS/CMA",
+        "Junior Generation/Transmission/Distribution: Graduate in Engineering preferably with MBA/PGDBM/CA/CS/CMA/M.Tech/M.Sc.",
+        "Tariff Senior and Junior: Graduate in Engineering/MBA/PGDBM/CA/CS/CMA/CFA (all levels) (CFA added by Corrigendum-1)",
+        "at least one of Tariff Senior/Junior must be graduate in Engineering",
+        "Legal & Licensing Junior: Graduate in Engineering preferably with MBA/PGDBM/CA/CS/CMA/M.Tech/M.Sc./LLB/LLM (LLB/LLM added by Corrigendum-1)",
+        "Generation and Transmission experience 'including but not limited to tariff' (Corrigendum-1)",
+        "12 leaves a year plus Commission holidays",
+        "good drafting skills (concept papers, consultation papers, regulations, tariff orders)"
+      ],
+      "numeric": [
+        {
+          "metric": "total resource persons",
+          "value": 9,
+          "unit": "count"
+        },
+        {
+          "metric": "senior resources",
+          "value": 4,
+          "unit": "count"
+        },
+        {
+          "metric": "junior resources",
+          "value": 5,
+          "unit": "count"
+        },
+        {
+          "metric": "senior minimum power-sector experience",
+          "value": 5,
+          "unit": "years"
+        },
+        {
+          "metric": "senior minimum regulatory experience",
+          "value": 3,
+          "unit": "years"
+        },
+        {
+          "metric": "junior minimum power-sector experience",
+          "value": 3,
+          "unit": "years"
+        },
+        {
+          "metric": "junior minimum regulatory experience",
+          "value": 2,
+          "unit": "years"
+        },
+        {
+          "metric": "leaves per year per resource",
+          "value": 12,
+          "unit": "count"
+        }
+      ],
+      "amended_by": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+      "final_text_after_amendment": "Clause text unchanged; the table is replaced by Annexure-B (Corr-1 pp.15-18): Generation and Transmission Senior/Junior experience now '... and related matters including but not limited to tariff'; Distribution Senior qualification 'Graduate in Engineering with MBA/PGDBM/CA/CS/CMA'; Tariff Senior 'Graduate in Engineering/MBA/PGDBM/CA/CS/CMA/CFA (all levels)'; Tariff Junior 'Graduate in Engineering/MBA/PGDBM/CA/CS/CMA/CFA (all levels)'; Legal & Licensing Junior 'Graduate in Engineering preferably with MBA/PGDBM/CA/CS/CMA/M.Tech/M.Sc./LLB/LLM'. Experience years unchanged (Senior 5/3, Junior 3/2).",
+      "amendment_quote": {
+        "file": "02_corrigendum1_prebid_replies_amended_clauses.pdf",
+        "page": 17,
+        "quote": "CA/CS/CMA/CFA (all levels)"
+      },
+      "note": "Corr-1 row 10 (leave 24 days, partial stationing) 'Not Accepted'. Row 11 answered by Annexure-B: B.Com/BBA not added; CFA added for Tariff (both levels); LLB/LLM added for Legal Junior only; Senior G/T/D not harmonised to include M.Tech/M.Sc. Row 11 UPERC comment (pp.5-6, split over the page break): 'The revised table under clause 3.10 is placed as Annexure-B'."
+    }
+  ],
+  "tq_criteria": [
+    {
+      "sl": "(1)",
+      "title": "The Bidder's relevant experience as per clause 3.5",
+      "max_marks": 30,
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "pages": [
+        13
+      ],
+      "quote": "For each additional completed/ on-going assignment of value Rs. 5 Lacs or more (excluding assignments covered under i))with an Electricity Regulatory Commission in last seven years – 1 marks, subject to maximum of 5 marks",
+      "slabs": [],
+      "parts": [
+        {
+          "label": "i) Completed/ongoing assignments as per clause 3.5 - 5 marks per assignment",
+          "marks": 25
+        },
+        {
+          "label": "ii) Each additional completed/ongoing assignment of Rs. 5 Lacs or more with an ERC in last seven years (excluding those under i)) - 1 mark each, max 5",
+          "marks": 5
+        }
+      ],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "Marks unchanged by Corr-1. Indirectly affected because part i) refers to cl.3.5, whose client list Corr-1 widened (MOP/CEA/SLDC). Part ii) remains ERC-only. Note (a): certificates per cl.3.5 mandatory for additional ERC assignments."
+    },
+    {
+      "sl": "(2)",
+      "title": "Qualifications and relevant experience of each of the key professional staff for UPERC Departments as per clause 3.10",
+      "max_marks": 60,
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "pages": [
+        14
+      ],
+      "quote": "Qualifications and relevant experience of each of the key professional staff (who would be working on the proposed assignment) for UPERC Departments as per clause 3.10",
+      "slabs": [],
+      "parts": [
+        {
+          "label": "(a) Senior Resource (4 Nos.) - 10 marks each",
+          "marks": 40
+        },
+        {
+          "label": "(b) Junior Resource (5 Nos.) - 4 marks each",
+          "marks": 20
+        }
+      ],
+      "cv_roles": [
+        {
+          "role": "Senior Resource (4 Nos.: one each Generation, Transmission, Distribution, Tariff)",
+          "count": 4,
+          "marks_each": 10,
+          "marks": 40,
+          "sub": [
+            {
+              "label": "Relevant experience of 5 years (per resource)",
+              "marks": 6
+            },
+            {
+              "label": "Each additional year of relevant experience - 1 mark, max 4 (per resource)",
+              "marks": 4
+            }
+          ]
+        },
+        {
+          "role": "Junior Resource (5 Nos.: one each Generation, Transmission, Distribution, Tariff, Legal & Licensing)",
+          "count": 5,
+          "marks_each": 4,
+          "marks": 20,
+          "sub": [
+            {
+              "label": "Relevant experience of 3 years (per resource)",
+              "marks": 3
+            },
+            {
+              "label": "Each additional year of relevant experience - 1 mark (effectively max 1, per resource)",
+              "marks": 1
+            }
+          ]
+        }
+      ],
+      "amended_by": null,
+      "note": "Sub-marks are per resource. Per-department view: Senior Generation 10, Senior Transmission 10, Senior Distribution 10, Senior Tariff 10, Junior Generation 4, Junior Transmission 4, Junior Distribution 4, Junior Tariff 4, Junior Legal & Licensing 4 = 60. Scoring marks unchanged by Corr-1 (row 12 'Not Accepted'); the minimum qualifications that a CV must meet (cl.3.10) were changed by Annexure-B (see PQ-3.10). CVs in Form 3."
+    },
+    {
+      "sl": "(3)",
+      "title": "Approach & Methodology - understanding of requirements of Commission, preparation and organizational capacity (presentation)",
+      "max_marks": 10,
+      "file": "01_RFP_E-T-01-UPERC-2026-27.pdf",
+      "pages": [
+        14
+      ],
+      "quote": "Approach & Methodology – Understanding of requirements of Commission, preparation and organizational capacity to provide such support",
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "Note (e) p.14: awarded by the Consultancy Evaluation Committee based on a presentation of understanding of requirements, preparation and organizational capacity, and the presentation is to be submitted with the bid. No sub-marks given."
+    }
+  ],
+  "traps": [
+    "Corrigendum-1 strikethrough: the text layer of p.2 row 5 reads 'FY 2025-26, FY 2024-25 and FY 2023-24)FY 2024-25, FY 2023-24 and FY 2022-23)'. The final turnover window is FY 2022-23..2024-25, not FY 2023-24..2025-26. Likewise Form 2 'last five seven years' (p.19) means seven.",
+    "Net worth cl.3.3 still uses FY 2023-24..2025-26 (unchanged); do not shift it along with turnover.",
+    "Final dates are 08.12.2026 17:00 (submission) and 09.12.2026 16:00 (Part-I opening), from Corrigendum-4. The RFP, NIT and eProc page all show the original 24.09/25.09.2026. Corrigendum-1 also moved the opening TIME from 12:00 to 16:00.",
+    "Date corrigenda 2-4 have no heading or date; an extractor may miss which field each row changes or skip them as near-empty (138 characters each).",
+    "Technical criterion (1) is 30 marks (25 + 5). The first summary table on p.13 lists '(1) ... 30'; do not read it as 25.",
+    "The key-personnel criterion is 60 marks split 40 (4 Senior x 10) + 20 (5 Junior x 4). Sub-marks 6+4 (Senior) and 3+1 (Junior) are per resource, not per category.",
+    "The eligibility clauses are in Section 2 'Terms of Reference' cl.3 (pp.8-13), not in a section titled eligibility criteria. The key-staff table spans pp.10-13 and is itself the PQ for staff.",
+    "Corr-1 row 15 says 'Not Accepted' yet amends cl.4.4(b)/(c); row 11 has no 'Accepted' but its Annexure-B changes qualifications. Do not skip rows just because the UPERC Comments column is blank or negative.",
+    "MOP/CEA/SLDC widening applies to cl.3.5 (PQ and TQ-1 part i), but TQ-1 part ii (additional assignments) stays ERC-only.",
+    "Changes added by Corrigendum-1 that a pipeline may report but that are NOT scoring changes: Form 4 -> Annexure-A, conflict-of-interest -> Annexure-D, cl.5.1/5.3 additional resources, cl.4.4 replacement resource eligibility.",
+    "Pre-bid requests that were NOT accepted must not appear as amendments: 80:20 weights, A&M 20 marks, Rs 50 lakh single assignment, Rs 4.5 lakh each, 24 leave days, JV, EMD as BG, turnover base widened to Rs 100 Cr/Rs 5 Cr."
+  ],
+  "scoring_notes": "PQ = 10 rows (cl.3.1-3.10 of Section 2 ToR). 3.2 is a descriptive expectation with no document or number; accept either inclusion or omission. Tender fee/EMD/bid validity are bid-responsiveness requirements, recorded in meta rather than as PQ rows. TQ = 3 rows totalling 100 ((1) 30 = 25+5; (2) 60 = 40+20 with CV sub-marks; (3) 10). The RFP prints the scheme twice on p.13 (summary) and pp.13-14 (detailed); both agree. Minimum technical score 65; QCBS 70:30; financial score = 100 x lowest/quoted. No technical change from any corrigendum; criteria changes only in PQ 3.4, 3.5, 3.6/3.7 formats and 3.10 (Annexure-B). 'files' role 'excluded' for 03 is set by the brief (file not uploaded to the pipeline). eProc HTML has no pages; it is not cited for any quote."
+}

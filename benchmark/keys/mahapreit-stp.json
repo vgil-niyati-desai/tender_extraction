@@ -1,0 +1,721 @@
+{
+ "tender_id": "mahapreit-stp",
+ "built_by": "hand (agent reading documents); no model output used",
+ "files": [
+  {
+   "name": "RFQ.pdf",
+   "role": "base_rfp",
+   "pages": 42,
+   "scanned_pages": "none",
+   "notes": "MS Word 2016 PDF, text layer on every page. RFQ No. MAHAPREIT/ETAP/RFQ – 11/2025 dated 02nd July 2025. Printed page labels equal PDF page indexes. Section-1 notice + Time Schedule pp.3-5; RFQ Data at a Glance pp.6-8; Qualifying Conditions 3.10.1-3.10.15 pp.13-14; evaluation clause 3.11.5 p.14; no-financial-bid clause 3.28 p.20; Scope pp.22-25; Annexures 1-13 pp.27-42 (Annexure 13 minimum technical specs pp.41-42)."
+  },
+  {
+   "name": "Tendernotice_1.pdf",
+   "role": "duplicate",
+   "pages": 42,
+   "scanned_pages": "none",
+   "notes": "Same document as RFQ.pdf: pdftotext -layout output identical on pages 1-41; page 42 differs only by the digital-signature stamp ('Digitally signed by Satish Govindrao Chaware Date: 2025.07.02 14:18:09 IST'). md5 differs only because of the signature. Listed on eProc as the NIT document; RFQ.pdf is the 'Tender Documents' work-item file."
+  },
+  {
+   "name": "ddee6f3c-7ef5-4c24-8035-61ba373ecc53.html",
+   "role": "notice",
+   "pages": 1,
+   "scanned_pages": "none",
+   "notes": "mahatenders.gov.in eProc tender-details snapshot. Tender ID 2025_SJASA_1196643_1, ref MAHAPREIT/ETAP/RFQ/11/2025, Form of Contract Empanelment, No. of Covers 1, General Technical Evaluation Allowed No, Tender Fee 1,180 + Processing Fee 500 (Total 1,680), EMD 1,00,000 (exemption allowed), Bid Validity 120 days, Bid Submission End 16-Jul-2025 03:00 PM, Bid Opening 17-Jul-2025 03:13 PM. 'Latest Corrigendum List' is empty. Page field 1 = whole HTML file."
+  },
+  {
+   "name": "_official_results/*",
+   "role": "other",
+   "pages": null,
+   "scanned_pages": "AOCSTP.pdf: all (3 pages, no text layer); page 1 viewed by verifier",
+   "notes": "Context only, not used for the key. techsummary/finsummary/finance_2072922.pdf are the same one-page letter dated 04/09/2025: 4 bidders participated, 3 qualified after technical evaluation (pass/fail, no scores). Confirms no technical marks. AOCSTP.pdf (3 pp, scanned, signed 2025.09.05): page 1 is a Letter of Empanelment Ref MHA/ED/Opr./684/2025-26 dated 29/08/2025 to M/s. Amag24 Nxtgen Pvt. Ltd., empanelled 'for two years from the date of the issue of Letter of Empanelment (LOE)'; it cites e-RFQ MAHAPREIT/ETAP/RFQ/11/2025 and Tender Id 2025_SJASA_1196643_1. It is not a corrigendum. Pages 2-3 were not viewed (presumably the LoEs to the other qualified bidders)."
+  }
+ ],
+ "meta": {
+  "title": {
+   "value": "Empanelment of Agencies for Design, Installation, Commissioning and Operating of Active Magnetic Bearing Energy-Efficient Turbo Blowers for Sewage Treatment Plants (STPs) via ESCO Mechanism in Maharashtra and Other States",
+   "alt": [
+    "Empanelment of Agencies for Design, Installation, Commissioning and Operating of Active Magnetic Bearing Energy-Efficient Turbo Blowers for STPs via ESCO Mechanism in Maharashtra and Other States",
+    "Empanelment of Agencies for Active Magnetic Bearing Energy-Efficient Turbo Blowers for STPs via ESCO"
+   ],
+   "file": "RFQ.pdf",
+   "page": 1,
+   "quote": "Energy-Efficient Turbo Blowers for Sewage Treatment Plants (STPs) via ESCO Mechanism in Maharashtra and Other States.",
+   "scanned": false,
+   "note": "Title spans two lines on p.1 starting 'Empanelment of Agencies for Design, Installation, Commissioning and Operating of Active Magnetic Bearing'. Annexures 2/3/5 use the variant 'Magnetic Bearing Energy-Efficient Turbo Blowers/Compressors'."
+  },
+  "authority": {
+   "value": "Mahatma Phule Renewable Energy & Infrastructure Technology Ltd. (MAHAPREIT), A Govt. of Maharashtra Undertaking",
+   "alt": [
+    "MAHAPREIT",
+    "Mahatma Phule Renewable Energy and Infrastructure Technology Ltd",
+    "Executive Director (Operations), MAHAPREIT"
+   ],
+   "file": "RFQ.pdf",
+   "page": 1,
+   "quote": "MAHATMA PHULE RENEWABLE ENERGY & INFRASTRUCTURE TECHNOLOGY LTD. (MAHAPREIT),",
+   "scanned": false,
+   "note": "Bids invited by 'the Executive Director (Operations) on behalf of MAHAPREIT, Mumbai' (p.3); RFQ Acceptance Authority Executive Director (Operations) (p.8); Competent Authority = Managing Director (p.6). Subsidiary of MPBCDC Ltd. eProc org chain: Social Justice and Special Assistance Department."
+  },
+  "reference_no": {
+   "value": "MAHAPREIT/ETAP/RFQ – 11/2025",
+   "alt": [
+    "MAHAPREIT/ETAP/RFQ-11/2025",
+    "MAHAPREIT/ETAP/RFQ/11/2025",
+    "RFQ – 11/2025",
+    "2025_SJASA_1196643_1"
+   ],
+   "file": "RFQ.pdf",
+   "page": 3,
+   "quote": "RFQ No.: - MAHAPREIT/ETAP/RFQ – 11/2025",
+   "scanned": false,
+   "note": "eProc snapshot gives Tender Reference Number MAHAPREIT/ETAP/RFQ/11/2025 and Tender ID 2025_SJASA_1196643_1."
+  },
+  "emd_amount": {
+   "value": "Rs. 1,00,000/-",
+   "alt": [
+    "1,00,000",
+    "100000",
+    "1 lakh",
+    "One Lakh"
+   ],
+   "file": "RFQ.pdf",
+   "page": 5,
+   "quote": "Rs. 1,00,000/- (In words- Rs. One Lakh only).",
+   "scanned": false,
+   "note": "MSME bidders exempted on submitting valid MSME registration certificate (pp.5,6,12). Also p.3 table and p.6 clause 2.2.4."
+  },
+  "tender_fee": {
+   "value": "Rs. 1000/- (+ 18% GST)",
+   "alt": [
+    "1000 + 18% GST",
+    "1,000 plus GST",
+    "1180",
+    "1,180"
+   ],
+   "file": "RFQ.pdf",
+   "page": 5,
+   "quote": "Cost of RFQ Document (Non-Refundable) Rs. 1000/- (+ 18% GST)",
+   "scanned": false,
+   "note": "eProc snapshot: 'Tender Fee in ₹ 1,180' (=1000+18% GST); Tender Fee Exemption Allowed No. p.6 clause 2.2.3 'Rs. 1000/- plus 18% GST.'"
+  },
+  "processing_fee": {
+   "value": "Rs 500 per bid",
+   "alt": [
+    "500",
+    "Rs. 500"
+   ],
+   "file": "RFQ.pdf",
+   "page": 4,
+   "quote": "application fees of Rs 500 per bid shall be charged from the Bidders by Govern- ment of Maharashtra.",
+   "scanned": false,
+   "note": "Government of Maharashtra e-tender application fee (from 15th August 2024). eProc snapshot: 'Processing Fee in ₹ 500'; total fee 1,680."
+  },
+  "other_fees": [
+   {
+    "value": "Empanelment Fees Rs. 50,000/- + GST",
+    "alt": [
+     "50,000 + GST",
+     "50000",
+     "Fifty thousand"
+    ],
+    "file": "RFQ.pdf",
+    "page": 6,
+    "quote": "Empanelment Fees Rs. 50,000/- + GST (to be paid by qualified successful Bidders",
+    "scanned": false,
+    "note": "One-time, non-refundable, before LoA, for two years (clause 3.7 p.13: 'Rs. 50,000/- (Fifty thousand only) plus GST'). Not a bid-stage fee.",
+    "fee_type": "empanelment_fee"
+   }
+  ],
+  "bid_validity_days": {
+   "value": 120,
+   "file": "RFQ.pdf",
+   "page": 3,
+   "quote": "Validity Period: The bid of the Bidder shall remain valid for 120 days from the date of opening of the RFQ.",
+   "scanned": false,
+   "note": "Also p.7 clause 2.2.11 (120 days from opening of technical bid), p.15 clause 3.12.4 (120 days from 'opening price quote'), eProc 'Bid Validity(Days) 120'."
+  },
+  "original_submission_date": {
+   "value": "16/07/2025 at 15.00 Hrs",
+   "alt": [
+    "16-07-2025",
+    "16.07.2025",
+    "2025-07-16",
+    "16-Jul-2025 03:00 PM",
+    "16/07/2025 15:00"
+   ],
+   "file": "RFQ.pdf",
+   "page": 5,
+   "quote": "16/07/2025 at 15.00 Hrs",
+   "scanned": false,
+   "note": "Time Schedule row 6 'Last date of Submission of bids in response to RFQ'. eProc: Bid Submission End Date 16-Jul-2025 03:00 PM."
+  },
+  "final_submission_date": {
+   "value": "16/07/2025 at 15.00 Hrs",
+   "alt": [
+    "16-07-2025",
+    "16.07.2025",
+    "2025-07-16",
+    "16-Jul-2025 03:00 PM"
+   ],
+   "file": "RFQ.pdf",
+   "page": 5,
+   "quote": "16/07/2025 at 15.00 Hrs",
+   "scanned": false,
+   "note": "Unchanged: no corrigendum/extension among the files and the eProc 'Latest Corrigendum List' is empty."
+  },
+  "original_bid_open_date": {
+   "value": "17/07/2025 at 16.00 Hrs",
+   "alt": [
+    "17-07-2025",
+    "17.07.2025",
+    "2025-07-17",
+    "17-Jul-2025"
+   ],
+   "file": "RFQ.pdf",
+   "page": 5,
+   "quote": "Time and date of Opening of RFQ 17/07/2025 at 16.00 Hrs",
+   "scanned": false,
+   "note": "eProc snapshot shows Bid Opening Date 17-Jul-2025 03:13 PM (same date, different time) - see ambiguities. Date match is what matters; time 16:00 per RFQ."
+  },
+  "final_bid_open_date": {
+   "value": "17/07/2025 at 16.00 Hrs",
+   "alt": [
+    "17-07-2025",
+    "17.07.2025",
+    "2025-07-17",
+    "17-Jul-2025 03:13 PM"
+   ],
+   "file": "RFQ.pdf",
+   "page": 5,
+   "quote": "Time and date of Opening of RFQ 17/07/2025 at 16.00 Hrs",
+   "scanned": false,
+   "note": "Unchanged (no amendments). eProc time 03:13 PM also acceptable."
+  },
+  "prebid_meeting": {
+   "value": "09/07/2025 on 03: 00 PM",
+   "alt": [
+    "09-07-2025",
+    "09-Jul-2025 03:00 PM",
+    "2025-07-09"
+   ],
+   "file": "RFQ.pdf",
+   "page": 5,
+   "quote": "Pre-bid meeting 09/07/2025 on 03: 00 PM",
+   "scanned": false,
+   "note": "Pre-bid queries by 08/07/2025 by 03:00 PM (p.5). Venue MAHAPREIT BKC MUMBAI (eProc)."
+  },
+  "estimated_cost": {
+   "value": null,
+   "file": "RFQ.pdf",
+   "page": 6,
+   "quote": "2.2.2 Estimated Cost Not applicable.",
+   "scanned": false,
+   "note": "Estimated cost explicitly 'Not applicable' (p.6); '-----' in p.3 table; eProc Tender Value NA.",
+   "not_stated": true
+  },
+  "empanelment_period": {
+   "value": "2 years (24 months), extendable by one year",
+   "alt": [
+    "2 years",
+    "24 months",
+    "two years"
+   ],
+   "file": "RFQ.pdf",
+   "page": 18,
+   "quote": "The empanelment shall be valid for a period of 24 months",
+   "scanned": false,
+   "note": "p.3 table '2 years (From the date of issuing of LOA)'; clause 3.23 p.18 'may be extended by another one year'."
+  },
+  "document_download_period": {
+   "value": "02/07/2025 to 16/07/2025",
+   "file": "RFQ.pdf",
+   "page": 3,
+   "quote": "02/07/2025 to 16/07/2025 online.",
+   "scanned": false,
+   "note": "Start date for downloading 02/07/2025 (p.5)."
+  }
+ },
+ "evaluation_method": {
+  "type": "RFQ_EMPANELMENT",
+  "technical_weight": null,
+  "commercial_weight": null,
+  "min_technical_score": null,
+  "total_technical_marks": null,
+  "category_minimums": [],
+  "commercial_formula": null,
+  "evidence": [
+   {
+    "file": "RFQ.pdf",
+    "page": 14,
+    "quote": "The RFQ will be evaluated on suitability criteria mentioned above for the bid submitted by Bid- ders."
+   },
+   {
+    "file": "RFQ.pdf",
+    "page": 20,
+    "quote": "Bidders are not required to submit any financial bid for this RFQ."
+   },
+   {
+    "file": "RFQ.pdf",
+    "page": 10,
+    "quote": "At this stage, bids are invited for empanelment of the agencies. The financial offers will be called from empanelled agencies as and when the requirement of such service/work arises."
+   },
+   {
+    "file": "RFQ.pdf",
+    "page": 13,
+    "quote": "For the empanelment with MAHAPREIT, the prospective Bidders should fulfil the following eligi- bility criteria"
+   },
+   {
+    "file": "RFQ.pdf",
+    "page": 14,
+    "quote": "the qualified agencies have to match the highest revenue sharing rate of the bidder."
+   },
+   {
+    "file": "RFQ.pdf",
+    "page": 39,
+    "quote": "MAHAPREIT retains the right to empanel multiple agencies at L1 rate and allot work based on competitive selection."
+   },
+   {
+    "file": "ddee6f3c-7ef5-4c24-8035-61ba373ecc53.html",
+    "page": 1,
+    "quote": "General Technical Evaluation Allowed No"
+   }
+  ],
+  "notes": "Pure pass/fail qualification (RFQ) for empanelment, single cover (Fee/PreQual/Technical/Finance in one .rar). No technical marks, no weights, no minimum score, no financial bid at this stage. Price is only discovered later, project by project, among empanelled agencies (energy-saving/revenue-sharing offers, clause 3.11.10 p.14). Clause 3.11.9 (p.14) speaks of matching the 'highest revenue sharing rate' while Annexure 12 (p.39) speaks of 'L1 rate'; neither is applied in this RFQ. Accept 'RFQ/empanelment', 'pre-qualification only', 'pass/fail'; an output that invents QCBS weights or technical marks is wrong."
+ },
+ "amendments": [],
+ "amendment_notes": "No amendments, corrigenda, addenda, pre-bid minutes or extension notices are among the source files, and the eProc snapshot's 'Latest Corrigendum List' is empty. Tendernotice_1.pdf is a signed duplicate of RFQ.pdf (not an amendment). Original dates are final: submission 16/07/2025 15:00, opening 17/07/2025 16:00 (eProc 03:13 PM). An extractor must not report any change.",
+ "ambiguities": [
+  {
+   "file": "RFQ.pdf",
+   "page": 13,
+   "quote": "(FY 2021-21, FY 2022-23, FY 2023-24)",
+   "issue": "Typo in turnover years for PQ 3.10.4: 'FY 2021-21' should evidently be FY 2021-22; Annexure-5 (p.31) says 'FY 2021-22, FY 2022-23, FY 2023-24'. Accept FY 2021-22 or the literal text."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 5,
+   "quote": "17/07/2025 at 16.00 Hrs",
+   "issue": "RFQ gives bid opening at 16.00 Hrs; eProc snapshot says 'Bid Opening Date 17-Jul-2025 03:13 PM'. Same date, different time."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 15,
+   "quote": "The offer shall remain valid for a period of 120 days (One Hundred Twenty) day from the date of the opening price quote unless extended.",
+   "issue": "Validity start point stated three ways: from opening of the RFQ (p.3), from opening of technical bid (p.7), from 'opening price quote' (p.15) although there is no price quote in this RFQ. Days are 120 in all cases."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 14,
+   "quote": "the qualified agencies have to match the highest revenue sharing rate of the bidder.",
+   "issue": "Conflicts with Annexure 12 p.39 'empanel multiple agencies at L1 rate'. Applies to later work allotment only, not to this RFQ's evaluation."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 13,
+   "quote": "The Bidder or associated OEM should have completed at least 1 projects (national/international)",
+   "issue": "PQ 3.10.6 adds 'preference will be given who have achieved minimum 30% energy saving' but no marks or method for that preference are defined; it is not a scored criterion."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 5,
+   "quote": "Contact No. in case of any queries.",
+   "issue": "Time Schedule serial numbers repeat (rows 8 and 9 appear twice: pre-bid meeting/queries and contact/email). Cosmetic."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 27,
+   "quote": "Service Tax registration certificate",
+   "issue": "Annexure-1 checklist asks for Service Tax registration and lists only Annexures 1-8 although PQ 3.10.3 requires GST and Annexures 9-11 (OEM authorisation, tech specs, Rule 144 declaration) are also required (p.16)."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 30,
+   "quote": "Signatory for Correspondence (Attach",
+   "issue": "Annexure-4 says 'Attach Power of Attorney as per Annexure-6' but the POA format is Annexure-3 (Annexure-6 is similar assignments)."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 20,
+   "quote": "3.28 FINANCIAL BID:",
+   "issue": "Clause number 3.28 is used twice (Force Majeure p.19 and Financial Bid p.20); also '3.22.2.1 Technical bid Opening' sits under 3.21.2 (p.18). Cite by title if numbers clash."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 36,
+   "quote": "Controller as a package of European make only.",
+   "issue": "Annexure 10 requires European-make AMB/motor/controller and PLC/VFD/inverter, which is a de facto eligibility condition not listed in 3.10; 3.10.12 only asks for source and country of origin."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 31,
+   "quote": "based on audited annual accounts of the last three years (FY 2021-22, FY 2022-23, FY 2023-24) for ESCO works in Industries/ Buildings/organisations/institutes.",
+   "issue": "Annexure-5 limits the turnover certificate to turnover 'for ESCO works in Industries/Buildings/organisations/institutes', but PQ 3.10.4 (p.13) asks only for an average annual turnover of Rs 25 Cr, with no restriction to ESCO works. The two clauses disagree on what turnover counts. Annexure-5 also has no figure (blank '₹. ----')."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 32,
+   "quote": "Annexure-6 ASSIGNMENTS OF SIMILAR NATURE DURING LAST 3 YEARS",
+   "issue": "Annexure-6 frames the experience format as 'during last 3 years', but PQ 3.10.6 (p.13) sets no time window for the at-least-1 completed project. The 3-year figure in 3.10.8 is the OEM's years of commercial deployment, a different condition."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 41,
+   "quote": "Certifications (for OEM) CE / UL, ISO 9001, ISO 14001, ISO 50001 /ASME mandatory",
+   "issue": "PQ 3.10.11 asks for the bidder to hold 'valid ... ISO certificate' without naming a standard. Annexure-13 lists ISO 9001/14001/50001 and CE/UL/ASME as OEM product certifications. These are not the bidder's PQ ISO requirement."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 39,
+   "quote": "applicability as per Clause 3.34.5 (b).",
+   "issue": "Annexure 12 cites Clause 3.34.5 (b), but clause 3.34 (p.21) has only 3.34.1-3.34.3. The cross-reference points to a clause that does not exist."
+  },
+  {
+   "file": "RFQ.pdf",
+   "page": 41,
+   "quote": "RH: up to 95% non-",
+   "issue": "Annexure-13 ambient conditions give RH up to 95%, while the operating conditions in 3.2.11 (p.11) and Annexure 10 (p.36) say '65 % RH'. This is a spec inconsistency and does not affect the PQ rows."
+  }
+ ],
+ "pq_criteria": [
+  {
+   "sl": "3.10.1",
+   "title": "Indian registered legal entity + ASME OEM certificate",
+   "file": "RFQ.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "The Bidder, must be registered and incorporated in India, possessing a valid legal entity status, & required to submit ASME OEM certificate for the blower technology.",
+   "key_facts": [
+    "registered and incorporated in India",
+    "valid legal entity",
+    "ASME OEM certificate|ASME certificate"
+   ],
+   "numeric": [],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "3.10.2",
+   "title": "Office in India; office in Mumbai/Maharashtra within 3 months",
+   "file": "RFQ.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "Bidder should have office in India and should establish office in preferably in Mumbai or in any city of Maharashtra within 3 months from the date of empanelment.",
+   "key_facts": [
+    "office in India",
+    "Mumbai or any city of Maharashtra|Maharashtra",
+    "within 3 months|three months"
+   ],
+   "numeric": [
+    {
+     "metric": "months to establish Maharashtra office after empanelment",
+     "value": 3,
+     "unit": "months"
+    }
+   ],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "3.10.3",
+   "title": "Valid GST registration",
+   "file": "RFQ.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "The Bidder shall have valid GST registration.",
+   "key_facts": [
+    "GST registration"
+   ],
+   "numeric": [],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "3.10.4",
+   "title": "Average annual turnover Rs 25 Cr (3 FYs)",
+   "file": "RFQ.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "The Bidder shall have average annual turnover of Rs 25 Cr per annum during preceding 3 years",
+   "key_facts": [
+    "average annual turnover|average turnover",
+    "25 Cr|25 Crore|Rs. 25 crore",
+    "preceding 3 years|last three years",
+    "FY 2021-22|FY 2021-21",
+    "FY 2022-23",
+    "FY 2023-24",
+    "CA certificate|Chartered Accountant"
+   ],
+   "numeric": [
+    {
+     "metric": "average annual turnover",
+     "value": 25,
+     "unit": "INR_Cr"
+    },
+    {
+     "metric": "financial years averaged",
+     "value": 3,
+     "unit": "years"
+    }
+   ],
+   "amended_by": null,
+   "final_text_after_amendment": null,
+   "note": "Annexure-5 (p.31), the turnover certificate format, words it as turnover 'for ESCO works in Industries/ Buildings/organisations/institutes'. That restriction is not in 3.10.4 itself (see ambiguities). The PQ text governs: an average of Rs 25 Cr per annum over FY 2021-22 to FY 2023-24."
+  },
+  {
+   "sl": "3.10.5",
+   "title": "Positive net worth FY 2023-24",
+   "file": "RFQ.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "The Bidder shall have positive Net-worth during the last FY 2023-24. CA Certificate shall be at- tached.",
+   "key_facts": [
+    "positive net worth|positive net-worth",
+    "FY 2023-24",
+    "CA certificate"
+   ],
+   "numeric": [],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "3.10.6",
+   "title": "At least 1 AMB/magnetic turbo blower project in STPs",
+   "file": "RFQ.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "The Bidder or associated OEM should have completed at least 1 projects (national/international) in providing Magnetic Turbo blower Technology in Sewage Water Treatment Plants (STPs) in India or internationally.",
+   "key_facts": [
+    "Bidder or associated OEM|OEM",
+    "at least 1 project|one project",
+    "Magnetic Turbo blower",
+    "Sewage Water Treatment Plants|STPs",
+    "national/international|India or internationally",
+    "preference: minimum 30% energy saving certified|30% energy saving"
+   ],
+   "numeric": [
+    {
+     "metric": "completed projects (magnetic turbo blower in STPs)",
+     "value": 1,
+     "unit": "count"
+    },
+    {
+     "metric": "energy saving for preference (not mandatory)",
+     "value": 30,
+     "unit": "percent"
+    }
+   ],
+   "amended_by": null,
+   "final_text_after_amendment": null,
+   "note": "Second sentence: 'Additionally, preference will be given who have achieved minimum 30% energy saving duly Certified by concerned authorities.' Preference is unscored."
+  },
+  {
+   "sl": "3.10.7",
+   "title": "Authorised Distributor of OEM (or dealer tie-up) + OEM authorisation",
+   "file": "RFQ.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "The Bidder should be Authorised Distributor of the Original Equipment Manufacturer (“OEM”) Technology provider of Magnetic Turbo blowers or should have tie up as Authorised Dealer with Authorised Distributor of the OEM Technology provider of Magnetic Turbo blowers.",
+   "key_facts": [
+    "Authorised Distributor of OEM|authorized distributor",
+    "Authorised Dealer with Authorised Distributor|dealer tie-up",
+    "OEM Authorisation letter|Annexure 9|Annex"
+   ],
+   "numeric": [],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "3.10.8",
+   "title": "3 years commercial deployment of AMB turbo blower by OEM in STPs",
+   "file": "RFQ.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "Bidders must provide proof of at least 3 years of commercial deployment of Active Magnetic Bearing (“AMB”) Turbo Blower technology by OEM in STPs.",
+   "key_facts": [
+    "at least 3 years|three years",
+    "commercial deployment",
+    "Active Magnetic Bearing|AMB",
+    "by OEM",
+    "STPs"
+   ],
+   "numeric": [
+    {
+     "metric": "years of commercial deployment of AMB turbo blower by OEM in STPs",
+     "value": 3,
+     "unit": "years"
+    }
+   ],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "3.10.9",
+   "title": "At least four qualified engineers; no JV/consortium",
+   "file": "RFQ.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "Bidders should employ at least Four qualified engineers (B.E./B.Tech in Mechanical/Electri- cal/Computer Science/Electronics and Telecommunication) with experience in software / energy efficiency field.",
+   "key_facts": [
+    "at least Four qualified engineers|4 engineers",
+    "B.E./B.Tech",
+    "Mechanical|Electrical|Computer Science|Electronics and Telecommunication",
+    "software / energy efficiency",
+    "Joint ventures or consortiums are not allowed|no JV|no consortium"
+   ],
+   "numeric": [
+    {
+     "metric": "qualified engineers employed",
+     "value": 4,
+     "unit": "count"
+    }
+   ],
+   "amended_by": null,
+   "final_text_after_amendment": null,
+   "note": "Clause also states 'Joint ventures or consortiums are not allowed.' (p.13). The engineer requirement is a count only; no CVs or marks."
+  },
+  {
+   "sl": "3.10.10",
+   "title": "Not blacklisted",
+   "file": "RFQ.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "The Bidder should not be black listed by any Central or State Government or Public sector un- dertaking in India.",
+   "key_facts": [
+    "not black listed|not blacklisted",
+    "Central or State Government",
+    "Public sector undertaking|PSU"
+   ],
+   "numeric": [],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "3.10.11",
+   "title": "Valid ISO certificate",
+   "file": "RFQ.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "Bidder should have valid International Organization for Standardization (“ISO”) certificate.",
+   "key_facts": [
+    "ISO certificate|ISO certification"
+   ],
+   "numeric": [],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "3.10.12",
+   "title": "Source and country of origin of AMB turbo blower",
+   "file": "RFQ.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "Bidder to provide source and country of origin for the supply of Active Magnetic Turbo Blower.",
+   "key_facts": [
+    "source and country of origin|country of origin"
+   ],
+   "numeric": [],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "3.10.13",
+   "title": "Technical specifications signed by OEM",
+   "file": "RFQ.pdf",
+   "pages": [
+    13
+   ],
+   "quote": "Bidder to submit the detailed technical specifications for the Active Magnetic Turbo Blower duly signed by OEM.",
+   "key_facts": [
+    "detailed technical specifications",
+    "signed by OEM|Annexure 10"
+   ],
+   "numeric": [],
+   "amended_by": null,
+   "final_text_after_amendment": null
+  },
+  {
+   "sl": "3.10.14",
+   "title": "OEM declaration of compliance - Public Procurement Orders / GFR Rule 144(xi)",
+   "file": "RFQ.pdf",
+   "pages": [
+    14
+   ],
+   "quote": "OEM to submit Declaration of Compliance of Order (Public Procure- ment No.1, 2 & 3) dt. 23 July, 2020 & 24 July, 2020 on Restrictions under Rule 1.44 (xi) of the General Financial Rules (GFRs), 2O17",
+   "key_facts": [
+    "Declaration of Compliance|declaration",
+    "Public Procurement No.1, 2 & 3",
+    "23 July 2020|24 July 2020",
+    "Rule 144 (xi)|Rule 144(xi)|Rule 1.44 (xi)",
+    "General Financial Rules|GFR 2017",
+    "land border|Annexure 11"
+   ],
+   "numeric": [],
+   "amended_by": null,
+   "final_text_after_amendment": null,
+   "note": "Printed '2O17' (letter O) and 'Rule 1.44 (xi)' in clause; Annexure 11 p.37 has 'Rule 144 (xi)' and 2017. Items covered: Active Magnetic Turbo-Blowers, Active Magnetic Bearing, Magnetic Bearing Controller, Permanent Magnet Motor, PLC, Impeller and VFD."
+  },
+  {
+   "sl": "3.10.15",
+   "title": "CERT-In compliant monitoring, data in India; PO/completion cert of cloud data software in ULB/Govt",
+   "file": "RFQ.pdf",
+   "pages": [
+    14
+   ],
+   "quote": "Bidder must ensure that the blower monitoring system complies with the Government of India’s cybersecurity guidelines under CERT-In.",
+   "key_facts": [
+    "CERT-In",
+    "data stored within Indian servers|Indian servers",
+    "Purchase Order or Completion Certificate",
+    "Cloud based Data Software",
+    "ULB/Government organisations|ULB|Government"
+   ],
+   "numeric": [],
+   "amended_by": null,
+   "final_text_after_amendment": null,
+   "note": "Full text continues: 'All data shall be stored within Indian servers and comply with relevant data privacy standards. Bidder to submit Purchase Order or Completion Certificate of Cloud based Data Software Operating in ULB/Government organisations.'"
+  }
+ ],
+ "tq_criteria": [],
+ "traps": [
+  "No technical scoring at all: tq_criteria must be empty; total_technical_marks, weights and min score null (clause 3.11.5 p.14, 3.28 Financial Bid p.20, eProc 'General Technical Evaluation Allowed No'). Do not turn the 15 qualifying conditions into marks.",
+  "Tendernotice_1.pdf is a digitally signed duplicate of RFQ.pdf (identical except the p.42 signature stamp); do not double-count criteria or treat it as a corrigendum.",
+  "No amendments exist; do not report date changes. The only date discrepancy is eProc opening time 03:13 PM vs RFQ 16.00 Hrs (same day 17/07/2025).",
+  "Turnover years typo 'FY 2021-21' (p.13); Annexure-5 p.31 gives FY 2021-22.",
+  "Turnover is an AVERAGE of Rs 25 Cr per annum over 3 years, not a single-year or cumulative figure.",
+  "3.10.6 needs only at least 1 project; the 30% energy saving is a 'preference', not a requirement (the 30% guarantee also appears in Scope p.23 'over and above 30%' and Annexure 12 p.39 - those are contract terms, not PQ).",
+  "3.10.8 '3 years' is years of commercial deployment of AMB technology by the OEM in STPs, not bidder's years in business.",
+  "Fees: RFQ document cost Rs. 1000 + 18% GST (=1,180 on eProc) plus GoM processing/application fee Rs 500 per bid; EMD Rs. 1,00,000 (MSME exempt). Empanelment fee Rs. 50,000 + GST is payable only by successful bidders before LoA - not a bid fee.",
+  "Estimated cost is 'Not applicable' (p.6) - do not invent a value.",
+  "Clause 3.10.14 prints 'Rule 1.44 (xi)' and '2O17'; the correct reference is Rule 144(xi) of GFR 2017 (Annexure 11 p.37).",
+  "Annexure 13 (pp.41-42) minimum technical specifications and Annexure 10 'European make only' (p.36) are product spec requirements, not numbered PQ rows; and Section 4 Scope items are not criteria.",
+  "Section-1 note 4 (p.3) and 3.9.4 (p.13) bar agencies with conflict of interest - conflict-of-interest terms, not separate numbered PQ rows in 3.10.",
+  "3.10.4 turnover vs Annexure-5 (p.31): the annexure restricts the certificate to 'ESCO works', but the PQ clause does not. Do not add 'ESCO turnover' as the PQ requirement.",
+  "3.10.11 'valid ISO certificate' names no standard. ISO 9001/14001/50001, CE/UL and ASME in Annexure-13 (p.41) are OEM product certifications and do not belong to the bidder's PQ row.",
+  "Annexure-6 (p.32) says 'during last 3 years', but PQ 3.10.6 has no time window. Do not import a 3-year window into 3.10.6."
+ ],
+ "scoring_notes": "Eligibility = clause 3.10 'QUALIFYING CONDITIONS' rows 3.10.1-3.10.15 (pp.13-14), 15 rows, all pass/fail; there is no tabular PQ and no technical scoring table, CV table or key-personnel marks, so tq_criteria is [] by design. An extractor that lists 15 PQ rows (3.10.1-3.10.15) with no marks gets full PQ count; splitting the JV/consortium bar out of 3.10.9 or adding Annexure 10/13 specs as extra rows should be tolerated but not required. Supporting documents list (3.14.1, p.15) and Annexure-1 checklist (p.27) are submission lists, not separate criteria. Dates and fees are unchanged by any amendment (none exist). Official results (04/09/2025) report 3 of 4 bidders qualified, consistent with pass/fail evaluation.",
+ "verified_by": "independent agent",
+ "verification_log": [
+  "Mechanical quote check: pdftotext -layout per cited page (HTML stripped of tags for the eProc snapshot), whitespace and quote characters normalised, case-insensitive. All 48 quotes in the original key were found; 0 failed. After the additions, every quote was re-checked; 53 of 53 quotes pass (48 original plus 5 new ambiguity quotes).",
+  "Completeness: read RFQ.pdf pp.1-42 independently. Clause 3.10 QUALIFYING CONDITIONS (pp.13-14) has exactly 15 rows, 3.10.1-3.10.15, matching the key. The RFQ has no technical scoring table, marks, slabs or CV sub-marks anywhere (Annexures 1-13 checked), so tq_criteria [] is correct.",
+  "Amendments: there are no amendment files. Tendernotice_1.pdf was compared page by page with RFQ.pdf (pdftotext md5): identical on pp.1-41, and p.42 adds only the digital-signature block. The eProc snapshot's 'Latest Corrigendum List' has no rows. amendments [] is confirmed.",
+  "Meta confirmed against the pages: EMD Rs. 1,00,000/- (p.5, MSME exempt), RFQ cost Rs. 1000/- + 18% GST (p.5; eProc 1,180), processing fee Rs 500 (p.4; eProc 500, total 1,680), empanelment fee Rs. 50,000/- + GST (p.6, p.13), validity 120 days (p.3; eProc 120), submission 16/07/2025 15.00 Hrs (p.5; eProc 16-Jul-2025 03:00 PM), opening 17/07/2025 16.00 Hrs (p.5; eProc 03:13 PM), pre-bid 09/07/2025 03:00 PM. No value changes were needed.",
+  "Evaluation method confirmed: pass/fail RFQ empanelment (3.11.5 p.14), no financial bid (3.28 p.20), eProc 'General Technical Evaluation Allowed No', single cover.",
+  "Added 5 ambiguities: Annexure-5 'ESCO works' turnover restriction vs 3.10.4; Annexure-6 'last 3 years' vs 3.10.6; Annexure-13 OEM ISO/ASME certifications vs 3.10.11; the non-existent Clause 3.34.5 (b) cross-reference (p.39); RH 95% (p.41) vs 65% (p.11/p.36).",
+  "Added a note on PQ 3.10.4 and 3 traps covering the same points.",
+  "files: rendered and viewed AOCSTP.pdf p.1 (scanned Letter of Empanelment dated 29/08/2025 to Amag24 Nxtgen) and recorded it as context only. It is not an amendment."
+ ]
+}

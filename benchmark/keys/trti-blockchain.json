@@ -1,0 +1,757 @@
+{
+  "tender_id": "trti-blockchain",
+  "built_by": "hand (agent reading documents); no model output used",
+  "files": [
+    {
+      "name": "TenderDocument.pdf",
+      "role": "base_rfp",
+      "pages": 38,
+      "scanned_pages": "all",
+      "notes": "HP Scan, no text layer on any page; every relevant page read from 110-170 dpi renders. Printed page labels equal PDF page indexes (label 'N | Page'). Cover p1; NIT p2 (fees, QCBS, deadline); Key Events & Dates + EMD/fee/validity table p4; scope p5-16; tender fee/EMD clauses p16; Pre-qualification table p19 (section 15 a); disqualification/opening p20; Technical Evaluation Criteria p21-22 (6 rows, total 100); minimum 70 marks + QCBS 80:20 formula p23-24; GCC p25-27; Annexure I p28-29; Annexure II pre-bid query format p30; Annexures III-VI p31-35; Annexure VII checklist p36-37; Annexure VIII BOQ image p38."
+    },
+    {
+      "name": "MOM.pdf",
+      "role": "prebid_minutes",
+      "pages": 3,
+      "scanned_pages": "all",
+      "notes": "Minutes of pre-bid meeting No. TRTI/2026/IT/Desk-01/1028 dated 17/02/2026 (meeting held 11/02/2026 15:00). Scanned (intsig/CamScanner), read from 170 dpi renders. States minutes are part of tender conditions and binding. Rows Sr 1,2,4,5,6,7 (Sr 3 absent). Row 5 changes PQ-4 / TQ-5 (ISO 7.5+7.5, CMMI Level 3 or above 10, patent dropped); row 6 extends bid submission end date to 24/02/2026 17:00; row 7 changes TQ-3 value slabs. Rows 1, 2, 4 are clarifications with no change."
+    },
+    {
+      "name": "Corrigendum-.pdf",
+      "role": "amendment",
+      "pages": 1,
+      "scanned_pages": "none",
+      "notes": "Typed (Microsoft Word -> Microsoft Print To PDF, PDF CreationDate 25 Jun 2026 14:38 IST). Corrigendum No. TRTI/2026/IT/Desk-1 dated 25/06/2026 'to perform required updation and Technical Evaluation related schedule to the Bidders for further presentation purpose'. States all terms unchanged; gives no dates, criteria or marks. Signed 'Sd/- Authorised Signatory'; the PDF carries NO digital signature. Internal inconsistency: Tender ID line says 'Dated: 12th June 2024'."
+    },
+    {
+      "name": "Tendernotice_1.pdf",
+      "role": "notice",
+      "pages": 1,
+      "scanned_pages": [
+        1
+      ],
+      "notes": "Newspaper advertisement 'Advertise English Format', scanned (only the digital-signature overlay is text). Outward No. TRTI-2025-26/Information Technology/Block Chain & AI/ka-1 /[handwritten, approx. 194], dated 0?/02/2026 (handwritten day, looks like 03). Repeats title (worded 'for e-Tribe Validity Portal') and the deadline 19/02/2026 @ 17:00. No new rubric facts."
+    },
+    {
+      "name": "61d94e9b-7559-4c48-9e41-ca41568a2cba.html",
+      "role": "other",
+      "pages": null,
+      "scanned_pages": "none",
+      "notes": "mahatenders eProc tender-details snapshot (original, pre-MOM dates). Tender ID 2026_TRTIP_1274806_1; Ref TRTI/2026/IT/Desk-1/764; Form of Contract 'Empanelment'; Tender Fee 20,000; Processing Fee 500; total fee 20,500; EMD 2,00,000; Bid Validity 120 days; Period of Work 1185 days; bid submission end 19-Feb-2026 05:00 PM; bid opening 20-Feb-2026 05:00 PM; pre-bid 11-Feb-2026 03:00 PM. Corrigendum list empty in the snapshot. Only source for the Rs 500 processing fee."
+    },
+    {
+      "name": "BOQ_2194203.xls",
+      "role": "boq",
+      "pages": null,
+      "scanned_pages": "none",
+      "notes": "mahatenders item-rate BOQ template (commercial cover). Not used for rubric facts."
+    }
+  ],
+  "meta": {
+    "title": {
+      "value": "Request for Proposal (RFP) for Design and Implementation of a Blockchain and AI-Enabled Caste Validity Certificate Verification System for Tribal Research and Training Institute (TRTI), Maharashtra",
+      "alt": [
+        "Design and Implementation of a Blockchain and AI-Enabled Caste Validity Certificate Verification System",
+        "Blockchain and AI-Enabled Caste Validity Certificate Verification System for e-Tribe Validity Portal"
+      ],
+      "file": "TenderDocument.pdf",
+      "page": 1,
+      "quote": "\"Request for Proposal (RFP) for Design and Implementation of a Blockchain and AI-Enabled Caste Validity Certificate Verification System for Tribal Research and Training Institute (TRTI), Maharashtra\"",
+      "scanned": true
+    },
+    "authority": {
+      "value": "Tribal Research and Training Institute (TRTI), Pune",
+      "alt": [
+        "TRTI, Pune",
+        "Tribal Research and Training Institute Pune",
+        "Commissioner, TRTI, Pune",
+        "Tribal Development Department, Government of Maharashtra"
+      ],
+      "file": "TenderDocument.pdf",
+      "page": 1,
+      "quote": "Tribal Research and Training Institute (TRTI), Pune An Autonomous Institute of Govt. of Maharashtra under Tribal Development Department",
+      "scanned": true
+    },
+    "reference_no": {
+      "value": "TRTI/2026/IT/Desk-1/764",
+      "alt": [
+        "TRTI/2026/IT/Desk-01/764",
+        "TRTI/2026/Information Technology/Desk-1/764",
+        "2026_TRTIP_1274806_1"
+      ],
+      "file": "TenderDocument.pdf",
+      "page": 1,
+      "quote": "Tender Notification No.: TRTI/2026/IT/Desk-1/764 Dated- 04/02/2026",
+      "scanned": true,
+      "note": "'764' is handwritten on the RFP cover and p2. eProc Tender ID is 2026_TRTIP_1274806_1 (HTML snapshot, MOM p1, Corrigendum)."
+    },
+    "emd_amount": {
+      "value": "2,00,000",
+      "alt": [
+        "200000",
+        "Rs 2,00,000/-",
+        "2 lakh",
+        "Rs. 2,00,000"
+      ],
+      "file": "TenderDocument.pdf",
+      "page": 4,
+      "quote": "Earnest Money Deposit (EMD) (To be paid online) Rs 2,00,000/-",
+      "scanned": true,
+      "note": "Also p2 'The EMD of Rs. 2,00,000/- is required to be deposited online.' and p16. MOM row 2: no exemption for startups."
+    },
+    "tender_fee": {
+      "value": "20,000",
+      "alt": [
+        "20000",
+        "Rs 20,000/-",
+        "Rs.20,000/-"
+      ],
+      "file": "TenderDocument.pdf",
+      "page": 4,
+      "quote": "Tender Fee – (To be paid online) Rs 20,000/- (Non-Refundable)",
+      "scanned": true
+    },
+    "processing_fee": {
+      "value": "500",
+      "alt": [
+        "Rs 500",
+        "₹500"
+      ],
+      "file": "61d94e9b-7559-4c48-9e41-ca41568a2cba.html",
+      "page": null,
+      "quote": "Processing Fee in ₹ 500",
+      "scanned": false,
+      "note": "Only in the eProc HTML snapshot ('Total Fee in ₹ * - 20,500'); the RFP itself does not mention a processing fee."
+    },
+    "other_fees": [
+      {
+        "name": "Performance Bank Guarantee",
+        "value": "3% of the awarded contract value",
+        "file": "TenderDocument.pdf",
+        "page": 26,
+        "quote": "Successful Bidder has to submit performance bank guarantee/Demand Draft of 3% of the awarded contract value from any scheduled bank in India, within 15 days of award of work order",
+        "scanned": true
+      },
+      {
+        "name": "MoU stamp paper",
+        "value": "Rs. 500",
+        "file": "TenderDocument.pdf",
+        "page": 25,
+        "quote": "Initially MoU will be done with the selected bidder on a non-judicial stamp paper of Rs. 500.",
+        "scanned": true
+      }
+    ],
+    "bid_validity_days": {
+      "value": 120,
+      "alt": [
+        "One-hundred-and-twenty (120) days",
+        "120 days"
+      ],
+      "file": "TenderDocument.pdf",
+      "page": 4,
+      "quote": "Bid Validity Period One-hundred-and-twenty (120) days from the date of submission of Bid.",
+      "scanned": true
+    },
+    "original_submission_date": {
+      "value": "19/02/2026, 17.00 hrs.",
+      "alt": [
+        "19/02/2026",
+        "19-02-2026",
+        "19.02.2026",
+        "2026-02-19",
+        "19-Feb-2026 05:00 PM",
+        "19/02/2026, 17:00 hrs"
+      ],
+      "file": "TenderDocument.pdf",
+      "page": 4,
+      "quote": "7 Bid Submission End Date 19/02/2026, 17.00 hrs.",
+      "scanned": true,
+      "note": "Same date on p2 ('on or before 19/02/2026, 17:00 hrs.'), Tendernotice_1.pdf and eProc HTML."
+    },
+    "final_submission_date": {
+      "value": "24/02/2026,17:00 Hrs",
+      "alt": [
+        "24/02/2026",
+        "24-02-2026",
+        "24.02.2026",
+        "2026-02-24",
+        "24-Feb-2026 05:00 PM",
+        "24/02/2026 17:00"
+      ],
+      "file": "MOM.pdf",
+      "page": 2,
+      "quote": "Bid Submission End Date extended to 24/02/2026,17:00 Hrs",
+      "scanned": true,
+      "note": "Pre-bid minutes Sr 6 (dated 17/02/2026). No later extension found in the supplied files (the 25/06/2026 corrigendum carries no dates)."
+    },
+    "original_bid_open_date": {
+      "value": "20/02/2026, 17.00 hrs.",
+      "alt": [
+        "20/02/2026",
+        "20-02-2026",
+        "20.02.2026",
+        "2026-02-20",
+        "20-Feb-2026 05:00 PM"
+      ],
+      "file": "TenderDocument.pdf",
+      "page": 4,
+      "quote": "8 Technical Bid Opening 20/02/2026, 17.00 hrs.",
+      "scanned": true
+    },
+    "final_bid_open_date": {
+      "value": null,
+      "not_stated": true,
+      "note": "MOM.pdf p2 Sr 6 extends only the submission end date (to 24/02/2026); it gives no new opening date. The corrigendum (25/06/2026) mentions a 'Technical Evaluation related schedule' but states no date. The eProc HTML snapshot still shows 20-Feb-2026 05:00 PM (pre-MOM). The original 20/02/2026 opening falls before the extended deadline, so it must have moved, but no supplied document states the new date. An extractor reporting 20/02/2026 as the final opening date is wrong; null/unknown is correct."
+    }
+  },
+  "evaluation_method": {
+    "type": "QCBS",
+    "technical_weight": 0.8,
+    "commercial_weight": 0.2,
+    "min_technical_score": 70,
+    "total_technical_marks": 100,
+    "category_minimums": [],
+    "commercial_formula": "CS = (TS * 0.8) + (FS * 0.2); TS (X) = [Technical marks of bidder / highest technical marks] x 100; FS = (LFB / F) x 100 where LFB = lowest financial bid, F = quoted amount. Highest combined score wins; tie -> higher technical score.",
+    "evidence": [
+      {
+        "file": "TenderDocument.pdf",
+        "page": 2,
+        "quote": "The Bidder will be selected based on QCBS selection method.",
+        "scanned": true
+      },
+      {
+        "file": "TenderDocument.pdf",
+        "page": 23,
+        "quote": "The minimum qualifying marks required in technical criteria is 70 Marks (i.e., 70 %). The bidders who score is equal or more than 70 Marks shall be considered for financial evaluation.",
+        "scanned": true
+      },
+      {
+        "file": "TenderDocument.pdf",
+        "page": 23,
+        "quote": "The selection of the bidder shall be based on QCBS method in which weightage of technical score shall be 80% and weightage of financial score shall be 20%.",
+        "scanned": true
+      },
+      {
+        "file": "TenderDocument.pdf",
+        "page": 23,
+        "quote": "CS = ( TS * 0.8) + (FS * 0.2)",
+        "scanned": true
+      },
+      {
+        "file": "TenderDocument.pdf",
+        "page": 23,
+        "quote": "Technical Score (X) = [ Technical Marks gained by Respective Bidder / Higher Technical Marks secured by Bidder) X 100",
+        "scanned": true
+      },
+      {
+        "file": "TenderDocument.pdf",
+        "page": 23,
+        "quote": "Financial Score= (LFB/F*100)",
+        "scanned": true
+      },
+      {
+        "file": "TenderDocument.pdf",
+        "page": 22,
+        "quote": "Total Marks 100",
+        "scanned": true
+      }
+    ],
+    "notes": "Two-envelope (Technical Bid + Commercial BOQ). Only bidders meeting PQ are technically scored; >=70 raw marks out of 100 to open financial bid. Technical score is normalised to the highest bidder before the 80% weight (illustration p23: 95 -> 100.00 -> 80.00). Tie-break: 'If a tie occurs, the bid with the higher technical score is typically selected.' (p23). eProc HTML lists Form of Contract 'Empanelment', but the RFP is QCBS; type is QCBS."
+  },
+  "amendments": [
+    {
+      "source_file": "MOM.pdf",
+      "page": 2,
+      "field": "bid submission end date",
+      "before": "19/02/2026, 17.00 hrs.",
+      "after": "24/02/2026, 17:00 Hrs",
+      "quote_after": "Bid Submission End Date extended to 24/02/2026,17:00 Hrs",
+      "applies_to": "meta.final_submission_date"
+    },
+    {
+      "source_file": "MOM.pdf",
+      "page": 2,
+      "field": "TQ row 5 (certifications) part marks: ISO 9001:2015 5 -> 7.5; ISO/IEC 27001 5 -> 7.5; CMMI Level 5 (5 marks) -> CMMI Level 3 or above (10 marks); Patent (10 marks) removed. Row max stays 25.",
+      "before": "ISO 9001:2015 – 5 Marks; ISO/IEC 27001 – 5 Marks; CMMI Level 5 – 5 Marks; Patent – 10 Marks (total 25)",
+      "after": "ISO 9001:2015 – 7.5 Marks; ISO/IEC 27001 – 7.5 Marks; CMMI Level 3 or above – 10 Marks (total 25)",
+      "quote_after": "Changes done in Pre-qualification & Technical Evaluation as below, ISO 9001:2015 – 7.5 Marks ISO/IEC 27001 – 7.5 Marks CMMI Level 3 or above – 10 Marks",
+      "applies_to": "TQ-5"
+    },
+    {
+      "source_file": "MOM.pdf",
+      "page": 2,
+      "field": "PQ clause 4 (certifications): CMMI Level 5 relaxed to CMMI Level 3 or above (implied; minutes say 'Changes done in Pre-qualification & Technical Evaluation' for 'Pre-qualification Criteria, Point 4' in response to a request to change CMMI Level 5 to Level 3 or above and remove Patent)",
+      "before": "ISO 9001:2015; ISO/IEC 27001: 2022; CMMI Level 5 (Capability Maturity Model Integration)",
+      "after": "ISO 9001:2015; ISO/IEC 27001 (year not restated by MOM; RFP says 2022); CMMI Level 3 or above",
+      "quote_after": "Changes done in Pre-qualification & Technical Evaluation as below, ISO 9001:2015 – 7.5 Marks ISO/IEC 27001 – 7.5 Marks CMMI Level 3 or above – 10 Marks",
+      "applies_to": "PQ-4"
+    },
+    {
+      "source_file": "MOM.pdf",
+      "page": 3,
+      "field": "TQ row 3 (project value) slabs lowered",
+      "before": "1 project of more than Rs. 50 Lakh to 1 crore - 05 Marks; 1 project of more than Rs. 1 crore to 3 crore - 10 Marks; 1 project of more than Rs. 3 crores - 15 Marks",
+      "after": "1 project of more than Rs. 10 Lakh to Rs. 50 Lakh - 05 Marks; 1 project of more than Rs. 50 Lakh to Rs. 1 crore - 10 Marks; 1 project of more than Rs. 1 crore - 15 Marks",
+      "quote_after": "Technical Evaluation Criteria has been changed as per below, - 1 project of more than Rs. 10 Lakh to Rs. 50 Lakh - 05 Marks -1 project of more than Rs. 50 Lakh to Rs. 1 crore -10 Marks -1 project of more than Rs. 1 crore -15 Marks",
+      "applies_to": "TQ-3"
+    },
+    {
+      "source_file": "Corrigendum-.pdf",
+      "page": 1,
+      "field": "technical evaluation / presentation schedule (no concrete change stated)",
+      "before": null,
+      "after": "No dates, criteria or marks given; 'All the terms and conditions as published in the tender document remains unchanged.'",
+      "quote_after": "A corrigendum is being published with regard to subject Tender to perform required updation and Technical Evaluation related schedule to the Bidders for further presentation purpose. All the terms and conditions as published in the tender document remains unchanged.",
+      "applies_to": "none"
+    }
+  ],
+  "amendment_notes": "Order of issue: RFP dated 04/02/2026 (published 05/02/2026) -> pre-bid meeting 11/02/2026, minutes MOM.pdf dated 17/02/2026 -> Corrigendum dated 25/06/2026. MOM.pdf is the only document that changes anything: submission date (row 6), PQ-4/TQ-5 certifications (row 5) and TQ-3 slabs (row 7). MOM rows 1 (7.5 lac applications x ~15 pages), 2 (no EMD/tender fee exemption for DIPP startups: 'No Change in EOI conditions shall prevail.') and 4 (no turnover exemption for startups: 'No Change in EOI conditions shall prevail.') are clarifications with no change. MOM has no Sr 3. MOM does not state a new bid-opening date. The Corrigendum changes nothing concrete (it refers vaguely to a technical evaluation schedule for presentations and says all terms remain unchanged). Tendernotice_1.pdf and the eProc HTML are original, pre-amendment notices. No duplicates among the files (distinct md5). Opening date: no notice changes the bid-opening date. MOM Sr 6 (clause 'Bid Submission End Date', 'Page No 4') moves only the submission end date, and the Corrigendum gives no dates. So there is no opening-date amendment entry, and final_bid_open_date stays not_stated. The Corrigendum has no digital signature ('Sd/- Authorised Signatory').",
+  "ambiguities": [
+    {
+      "file": "TenderDocument.pdf",
+      "page": 19,
+      "quote": "The bidder must have an aggregate turnover of at least INR 5 Crores (Five Crores only) during the last three audited financial years i.e. FY 2022-23, FY 2023-24, FY 2024-25",
+      "issue": "Turnover rule stated three different ways: PQ-2 p19 = aggregate >= INR 5 Cr over FY 2022-23 to 2024-25; Annexure I item 10 p29 = 'minimum aggregate turnover of at least INR 5 Crores from any 3 financial years from last five years i.e. FY 2020-21 ... FY 2024-25' and only from IT/ITES projects; TQ-1 p21 and Annexure VII row 2 p36 = 'Average turnover ≥ INR 5 Cr in any 3 of 4 years (FY 2021–22 to 2024–25)'. PQ-2's supporting-documents column also says 'from last 3 financial years from last five years'. The key uses the PQ table (p19) as the PQ-2 requirement."
+    },
+    {
+      "file": "TenderDocument.pdf",
+      "page": 36,
+      "quote": "Bidder must be a legal entity registered in India and operational for at least the last 3 years and Average turnover ≥ INR 5 Cr in any 3 of 4 years (FY 2021–22 to 2024–25)",
+      "issue": "Annexure VII checklist row 2 says operational for 'last 3 years', while PQ-1 (p19) requires 'minimum last 5 Years from the date of registration' and TQ-1 (p21) says 'last 5 years'. The Annexure VII checklist (p36-37) does not mirror the PQ table: it mixes TQ rows (legal entity/turnover, project experience, ISO incl. Patent) and adds row 5 'Demonstration of Previous Blockchain & AI Use Cases' that is not a PQ row on p19."
+    },
+    {
+      "file": "MOM.pdf",
+      "page": 2,
+      "quote": "Changes done in Pre-qualification & Technical Evaluation as below, ISO 9001:2015 – 7.5 Marks ISO/IEC 27001 – 7.5 Marks CMMI Level 3 or above – 10 Marks",
+      "issue": "Minutes say Pre-qualification point 4 is changed but give only marks; the PQ-4 final wording (CMMI Level 3 or above instead of Level 5) is implied, not written out. ISO/IEC 27001 version: PQ-4 says '27001: 2022', TQ-5 and MOM give no year. Removal of Patent is also implied, not stated: the bidder asked for 'removal of Patent' and the reply lists only three items totalling 25. MOM Sr 5 cites 'Tender Page no. Page No 22' although PQ point 4 is on p19."
+    },
+    {
+      "file": "TenderDocument.pdf",
+      "page": 21,
+      "quote": "operational for at least the last 5 years and Average turnover ≥ INR 5 Cr in any 3 of 4 years (FY 2021–22 to 2024–25) >5 Cr: 05 Marks",
+      "issue": "TQ-1 criterion says ≥ INR 5 Cr but marking says '>5 Cr: 05 Marks' (strictly greater); only one slab, no partial marks."
+    },
+    {
+      "file": "TenderDocument.pdf",
+      "page": 21,
+      "quote": "<5 Projects: 05 Marks 5 to 10 Projects: 10 Marks >10 Projects: 15 Marks",
+      "issue": "TQ-2 gives 5 marks for fewer than 5 projects, while PQ-5 (p19) already requires at least 5 (five) completed blockchain/secured-credential projects, so the '<5' slab can never apply to a qualified bidder."
+    },
+    {
+      "file": "TenderDocument.pdf",
+      "page": 22,
+      "quote": "Technical Presentation: -20 Marks ... Marks will be awarded based on the submitted hard copy. No in-person or virtual presentation will be conducted.",
+      "issue": "TQ-6 awards 20 marks for 'Technical Presentation' but says no presentation will be conducted (marks from printed hard copy). Conflicts with p4 Key Events row 9 'Technical Presentation To be intimated later' and p20 clause 23 b 'shall only be called for presentation'. The Corrigendum (25/06/2026) refers to a schedule 'for further presentation purpose'."
+    },
+    {
+      "file": "TenderDocument.pdf",
+      "page": 23,
+      "quote": "CS = ( TS * 0.8) + (FS * 0.2) Where CTFS is Combined Technical and Financial Score;",
+      "issue": "Formula names CS but defines CTFS; technical threshold is on raw marks (70/100) while TS used in the formula is normalised to the highest bidder ('Higher Technical Marks secured by Bidder')."
+    },
+    {
+      "file": "Corrigendum-.pdf",
+      "page": 1,
+      "quote": "Tender ID: 2026_TRTIP_1274806_1, Dated: 12th June 2024",
+      "issue": "Corrigendum gives the tender date as 12th June 2024 (tender actually dated 04/02/2026, published 05/02/2026; MOM says 'dated 05th February 2026'), is itself dated 25/06/2026 (after the 24/02/2026 deadline), and states no concrete change; it mentions a 'Technical Evaluation related schedule ... for further presentation purpose' without giving any schedule."
+    },
+    {
+      "file": "61d94e9b-7559-4c48-9e41-ca41568a2cba.html",
+      "page": null,
+      "quote": "Form Of Contract Empanelment",
+      "issue": "eProc lists Form of Contract 'Empanelment' while the RFP specifies QCBS selection; RFP p4 heading also says 'Invitation for Expression of Interest (RFP)' and MOM replies 'No Change in EOI conditions shall prevail.'"
+    },
+    {
+      "file": "MOM.pdf",
+      "page": 2,
+      "quote": "Sr No Tender Page no. Clause no. Query raised by the bidder Clarification given for the query",
+      "issue": "Pre-bid minutes skip Sr No 3: p2 rows are numbered 1, 2, 4, 5, 6 and p3 has row 7. Nothing indicates a missing page."
+    },
+    {
+      "file": "TenderDocument.pdf",
+      "page": 22,
+      "quote": "The bidder must have issued a minimum of 5,00,000 (Five Lakh) blockchain-based certificates or secured digital certificates cumulatively.\"(in a single year)",
+      "scanned": true,
+      "issue": "TQ-4 says the 5,00,000 certificates are counted 'cumulatively' and also '(in a single year)'. The two readings conflict, and the row gives no partial marks below 500000."
+    },
+    {
+      "file": "TenderDocument.pdf",
+      "page": 24,
+      "quote": "Bidder 1 80.00 20.00 94.67 (H1) Bidder 2 73.26 20.00 90.19 (H2) Bidder 4 66.53 20.00 86.53 (H3)",
+      "scanned": true,
+      "issue": "The QCBS illustration's Stage 3 arithmetic is wrong for two of three rows: 80.00+20.00 = 100.00 (printed 94.67) and 73.26+20.00 = 93.26 (printed 90.19). Only Bidder 4 (66.53+20.00 = 86.53) adds up. The formula CS = TS*0.8 + FS*0.2 is what governs."
+    },
+    {
+      "file": "TenderDocument.pdf",
+      "page": 23,
+      "quote": "* Since the eligible Technical Score should be 70 and hence Bidder No. 3 will be rejected.",
+      "scanned": true,
+      "issue": "The illustration rejects Bidder 3 (raw 65, normalised 68.42) on the 'Technical Score'. The p23 Note sets the pass mark on raw marks ('70 Marks'), so it is unclear whether the threshold applies to raw or normalised scores. Here both readings fail Bidder 3."
+    }
+  ],
+  "pq_criteria": [
+    {
+      "sl": "1",
+      "title": "Legal entity / registration and minimum 5 years from registration",
+      "file": "TenderDocument.pdf",
+      "pages": [
+        19
+      ],
+      "quote": "The bidder shall be a company in India registered under the Companies Act 1956/2013, Proprietorship or a registered Partnership firm or a registered Limited Liability Partnership/Proprietorship / registered societies under Co-operative Societies Act, 1960 or trust and having experience of minimum last 5 Years from the date of registration.",
+      "scanned": true,
+      "key_facts": [
+        "Companies Act 1956/2013|Companies Act",
+        "Proprietorship",
+        "Partnership firm",
+        "Limited Liability Partnership|LLP",
+        "Co-operative Societies Act, 1960|societies",
+        "trust",
+        "minimum last 5 Years|5 years|five years",
+        "from the date of registration",
+        "Certificate of Incorporation|Registration|Partnership Deed|Shop act"
+      ],
+      "numeric": [
+        {
+          "metric": "minimum years since registration",
+          "value": 5,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "2",
+      "title": "Aggregate turnover",
+      "file": "TenderDocument.pdf",
+      "pages": [
+        19
+      ],
+      "quote": "The bidder must have an aggregate turnover of at least INR 5 Crores (Five Crores only) during the last three audited financial years i.e. FY 2022-23, FY 2023-24, FY 2024-25",
+      "scanned": true,
+      "key_facts": [
+        "aggregate turnover",
+        "INR 5 Crores|5 Crores|5 Cr|Five Crores",
+        "last three audited financial years|3 financial years",
+        "FY 2022-23",
+        "FY 2023-24",
+        "FY 2024-25",
+        "IT/ITES|IT/ITES Services",
+        "Audited Balance Sheet|CA Certificate|Income Tax Return"
+      ],
+      "numeric": [
+        {
+          "metric": "aggregate turnover over 3 FYs",
+          "value": 5,
+          "unit": "INR_Cr"
+        },
+        {
+          "metric": "financial years counted",
+          "value": 3,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "MOM row 4 rejected a startup turnover exemption ('No Change in EOI conditions shall prevail.'). See ambiguities for the conflicting wording on p21, p29, p36."
+    },
+    {
+      "sl": "3",
+      "title": "Minimum 5 years experience in IT/technology solutions",
+      "file": "TenderDocument.pdf",
+      "pages": [
+        19
+      ],
+      "quote": "The bidder must have a minimum of 5 (five) years of experience in providing IT/technology solutions",
+      "scanned": true,
+      "key_facts": [
+        "5 (five) years|5 years|five years",
+        "IT/technology solutions",
+        "Work Order|Contracts"
+      ],
+      "numeric": [
+        {
+          "metric": "minimum years of IT experience",
+          "value": 5,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "4",
+      "title": "ISO / CMMI certifications",
+      "file": "TenderDocument.pdf",
+      "pages": [
+        19
+      ],
+      "quote": "The bidder must have ISO ✓ ISO 9001:2015 ✓ ISO/IEC 27001: 2022 ✓ CMMI Level 5 (Capability Maturity Model Integration)",
+      "scanned": true,
+      "key_facts": [
+        "ISO 9001:2015",
+        "ISO/IEC 27001|ISO 27001|ISO/IEC 27001: 2022|ISO/IEC 27001:2022",
+        "CMMI Level 3 or above|CMMI Level 3|CMMI L3",
+        "valid ISO certificates"
+      ],
+      "numeric": [
+        {
+          "metric": "CMMI level (minimum, after MOM)",
+          "value": 3,
+          "unit": "level"
+        }
+      ],
+      "amended_by": "MOM.pdf",
+      "final_text_after_amendment": "The bidder must have ISO 9001:2015, ISO/IEC 27001 (RFP PQ-4 prints 'ISO/IEC 27001: 2022'; the MOM reply omits the year) and CMMI Level 3 or above (CMMI Level 5 relaxed per pre-bid minutes Sr 5, 'Changes done in Pre-qualification & Technical Evaluation as below'. Implied, because the reply lists only marks)."
+    },
+    {
+      "sl": "5",
+      "title": "At least 5 completed blockchain / secured digital credential projects",
+      "file": "TenderDocument.pdf",
+      "pages": [
+        19
+      ],
+      "quote": "The bidder must have successfully completed at least 5 (five) projects related to blockchain-based solutions or secured digital credentials for government departments, universities, educational institutions, or other reputed organizations in India or abroad",
+      "scanned": true,
+      "key_facts": [
+        "at least 5 (five) projects|5 projects|five projects",
+        "blockchain-based solutions",
+        "secured digital credentials",
+        "government departments|universities|educational institutions",
+        "India or abroad",
+        "Work Order|Contracts"
+      ],
+      "numeric": [
+        {
+          "metric": "minimum completed blockchain/digital-credential projects",
+          "value": 5,
+          "unit": "count"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    }
+  ],
+  "tq_criteria": [
+    {
+      "sl": "1",
+      "title": "Legal Entity & Establishment in India (turnover)",
+      "max_marks": 5,
+      "file": "TenderDocument.pdf",
+      "pages": [
+        21
+      ],
+      "quote": "Legal Entity & Establishment in India Bidder must be a legal entity registered in India and operational for at least the last 5 years and Average turnover ≥ INR 5 Cr in any 3 of 4 years (FY 2021–22 to 2024–25) >5 Cr: 05 Marks",
+      "scanned": true,
+      "slabs": [
+        {
+          "label": ">5 Cr",
+          "marks": 5
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    },
+    {
+      "sl": "2",
+      "title": "Relevant Project Experience (number of projects)",
+      "max_marks": 15,
+      "file": "TenderDocument.pdf",
+      "pages": [
+        21
+      ],
+      "quote": "The bidder must have Implemented similar projects related to blockchain-based digital credentialing, digital certificate issuance, or secure document verification / secured digital credential issuance. ... within the last five (5) financial years (2020-21, 2021-22, 2022-23, 2023-24 or 2024-25). <5 Projects: 05 Marks 5 to 10 Projects: 10 Marks >10 Projects: 15 Marks",
+      "scanned": true,
+      "slabs": [
+        {
+          "label": "<5 Projects",
+          "marks": 5
+        },
+        {
+          "label": "5 to 10 Projects",
+          "marks": 10
+        },
+        {
+          "label": ">10 Projects",
+          "marks": 15
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    },
+    {
+      "sl": "3",
+      "title": "Relevant Project Experience (single project value)",
+      "max_marks": 15,
+      "file": "TenderDocument.pdf",
+      "pages": [
+        22
+      ],
+      "quote": "Relevant Project Experience The bidder must have Implemented similar projects related to blockchain-based digital credentialing, digital certificate issuance, or secure document verification / secured digital credential issuance. ... within the last five (5) financial years (2020-21, 2021-22, 2022-23, 2023-24, 2024-25)",
+      "scanned": true,
+      "slabs": [
+        {
+          "label": "1 project of more than Rs. 10 Lakh to Rs. 50 Lakh",
+          "marks": 5
+        },
+        {
+          "label": "1 project of more than Rs. 50 Lakh to Rs. 1 crore",
+          "marks": 10
+        },
+        {
+          "label": "1 project of more than Rs. 1 crore",
+          "marks": 15
+        }
+      ],
+      "original_slabs_before_amendment": [
+        {
+          "label": "1 project of more than Rs. 50 Lakh to 1 crore",
+          "marks": 5
+        },
+        {
+          "label": "1 project of more than Rs. 1 crore to 3 crore",
+          "marks": 10
+        },
+        {
+          "label": "1 project of more than Rs. 3 crores",
+          "marks": 15
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": "MOM.pdf"
+    },
+    {
+      "sl": "4",
+      "title": "Blockchain-based / secured digital certificates issued (volume)",
+      "max_marks": 5,
+      "file": "TenderDocument.pdf",
+      "pages": [
+        22
+      ],
+      "quote": "The bidder must have issued a minimum of 5,00,000 (Five Lakh) blockchain-based certificates or secured digital certificates cumulatively.\"(in a single year) >= 500000 Certificates = 05 Marks",
+      "scanned": true,
+      "slabs": [
+        {
+          "label": ">= 500000 Certificates",
+          "marks": 5
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    },
+    {
+      "sl": "5",
+      "title": "Certifications (ISO 9001, ISO/IEC 27001, CMMI)",
+      "max_marks": 25,
+      "file": "TenderDocument.pdf",
+      "pages": [
+        22
+      ],
+      "quote": "a) ISO 9001:2015 (Quality Management System) b) ISO/IEC 27001 (Information Security Management System) c) CMMI Level 5 (Capability Maturity Model Integration) d) Patent ISO 9001:2015 – 5 Marks ISO/IEC 27001 – 5 Marks CMMI Level 5 – 5 Marks Patent – 10 Marks",
+      "scanned": true,
+      "slabs": [],
+      "parts": [
+        {
+          "label": "ISO 9001:2015",
+          "marks": 7.5
+        },
+        {
+          "label": "ISO/IEC 27001",
+          "marks": 7.5
+        },
+        {
+          "label": "CMMI Level 3 or above",
+          "marks": 10
+        }
+      ],
+      "original_parts_before_amendment": [
+        {
+          "label": "ISO 9001:2015",
+          "marks": 5
+        },
+        {
+          "label": "ISO/IEC 27001",
+          "marks": 5
+        },
+        {
+          "label": "CMMI Level 5",
+          "marks": 5
+        },
+        {
+          "label": "Patent",
+          "marks": 10
+        }
+      ],
+      "cv_roles": [],
+      "amended_by": "MOM.pdf"
+    },
+    {
+      "sl": "6",
+      "title": "Approach and Methodology",
+      "max_marks": 35,
+      "file": "TenderDocument.pdf",
+      "pages": [
+        22
+      ],
+      "quote": "Approach and Methodology Document covers: Technical Presentation: -20 Marks Working POC: - 05 Marks All Features MVP: - 05 Marks Commercial Product available: - 05 Marks",
+      "scanned": true,
+      "slabs": [],
+      "parts": [
+        {
+          "label": "Technical Presentation",
+          "marks": 20
+        },
+        {
+          "label": "Working POC",
+          "marks": 5
+        },
+        {
+          "label": "All Features MVP",
+          "marks": 5
+        },
+        {
+          "label": "Commercial Product available",
+          "marks": 5
+        }
+      ],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "Marks awarded on a printed presentation (hard copy): 'Bidders are required to submit a printed presentation covering key aspects of their technical proposal. Marks will be awarded based on the submitted hard copy. No in-person or virtual presentation will be conducted.'"
+    }
+  ],
+  "traps": [
+    "Every page of TenderDocument.pdf and MOM.pdf is a scan with no text layer; a text-only extractor finds nothing (the rubric is on p19, p21-23 and in MOM p2-3).",
+    "PQ table (p19, section 15 a) and the Technical Evaluation Criteria (p21-22) both contain turnover/experience/ISO rules; they are different tables. PQ has 5 rows with no marks; TQ has 6 scored rows totalling 100.",
+    "Section numbering jumps from '15. Technical Bid' to '21. Commercial Bid' on p19 (no sections 16-20); do not hunt for missing PQ rows.",
+    "TQ-5 marks must come from MOM Sr 5: 7.5 + 7.5 + 10 (CMMI Level 3 or above) = 25; Patent (10) is removed. Reporting the original 5/5/5/10 or keeping Patent is wrong.",
+    "TQ-3 slabs must come from MOM Sr 7: >10L-50L = 5, >50L-1Cr = 10, >1Cr = 15 (original was 50L-1Cr / 1-3Cr / >3Cr).",
+    "PQ-4 CMMI requirement relaxed to Level 3 or above by MOM Sr 5 (which explicitly says 'Changes done in Pre-qualification & Technical Evaluation').",
+    "Final bid submission deadline is 24/02/2026 17:00 (MOM Sr 6), not 19/02/2026 (RFP p2/p4, NIT, eProc HTML).",
+    "No document gives a new bid-opening date; 20/02/2026 is only the original date.",
+    "Corrigendum-.pdf (the only typed amendment) changes nothing concrete; its 'Dated: 12th June 2024' is an error, not the tender date.",
+    "Minimum technical score is 70 marks out of 100 (p23), applied to raw marks; technical score is then normalised to the highest bidder before 80% weight.",
+    "eProc 'Form Of Contract Empanelment' and the 'Expression of Interest' heading (p4) do not make this an empanelment/EOI: the method is QCBS 80:20.",
+    "Processing fee Rs 500 appears only in the eProc HTML; the RFP lists only the tender fee Rs 20,000 and EMD Rs 2,00,000.",
+    "Annexure VII checklist (p36-37) and Annexure I item 10 (p29) restate eligibility with different numbers (3 years; any 3 of last 5 FYs; demonstration row); the governing PQ table is p19.",
+    "MOM rows 2 and 4 refuse startup exemptions (EMD/fee and turnover); nothing changes there.",
+    "TQ-4 (p22) says both 'cumulatively' and '(in a single year)' for the 5,00,000 certificates; it has one slab only (>= 500000 = 5 marks).",
+    "The QCBS illustration on p24 prints wrong CTFS totals (94.67 and 90.19); do not take numbers from the illustration as the formula.",
+    "Corrigendum-.pdf (25/06/2026) has no digital signature and no new dates; do not take a schedule from it."
+  ],
+  "scoring_notes": "Total technical marks 100 = TQ1 5 + TQ2 15 + TQ3 15 + TQ4 5 + TQ5 25 + TQ6 35 (adds up both before and after the MOM; TQ5 parts 7.5+7.5+10 = 25 after, 5+5+5+10 = 25 before; TQ6 parts 20+5+5+5 = 35). No key-personnel/CV rows exist in this tender (cv_roles empty everywhere). The official technical summary (context only, _official_results/techsummary_2194203.pdf) uses exactly these post-MOM marks (ISO 9001 7.5, ISO/IEC 27001-2022 7.5, CMMI Level 3 10; TQ-3 10L/50L/1Cr slabs), confirming the amendment was applied. Quotes from scanned pages are faithful transcriptions; '...' marks an elided middle in long quotes. TQ-1 and TQ-4 are single-slab yes/no rows. TQ-3 slabs are by value of one project (highest single slab), TQ-2 by count of projects.",
+  "verified_by": "independent agent",
+  "verification_log": [
+    "files[Corrigendum-.pdf].notes: removed the false claim that the corrigendum carries a digital signature dated 2026.02.05 identical to Tendernotice_1.pdf. The file has no /Sig object (checked with strings) and the rendered page shows only 'Sd/- Authorised Signatory'. The 2026.02.05 09:54:43 signature belongs to Tendernotice_1.pdf only.",
+    "ambiguities[Corrigendum]: removed the wrong digital-signature statement from the issue text.",
+    "ambiguities[MOM Sr 3 gap]: replaced the stitched quote 'Sr No 1 ... 2 ... 4 ... 5 ... 6' (not a real line) with the actual table header from MOM p2, and stated the row numbers in the issue.",
+    "ambiguities: added 3 missed items: TQ-4 'cumulatively' vs '(in a single year)' (p22); wrong CTFS totals in the p24 illustration (94.67 and 90.19 printed where 100.00 and 93.26 are correct); raw vs normalised pass mark in the p23 illustration footnote.",
+    "pq_criteria[4].final_text_after_amendment and key_facts: the ':2022' version from the RFP was dropped without support. The final text now keeps it, notes that the MOM omits the year, and accepts both spellings.",
+    "amendment_notes: stated that no notice changes the bid-opening date, and why no opening-date amendment row exists.",
+    "traps: added 3 traps (TQ-4 wording, p24 illustration arithmetic, corrigendum with no dates).",
+    "VERIFIED UNCHANGED: 45 quotes checked. 4 typed quotes (Corrigendum x2, eProc HTML x2) found by a pdftotext/HTML-text script after whitespace normalisation, 0 failed. 41 scanned quotes compared by eye with page images rendered at 130-150 dpi (RFP p1, 2, 4, 19-26, 29, 36, 37; MOM p1-3; Tendernotice p1). All are faithful except the MOM 'Sr No 1 ... 2 ...' stitch, now fixed. PQ table (p19): 5 rows, matches. TQ table (p21-22): 6 rows, 5+15+15+5+25+35 = 100, matches. TQ-5 parts 7.5+7.5+10 = 25 after MOM; TQ-6 parts 20+5+5+5 = 35. All 38 RFP pages were scanned at contact-sheet resolution: no other eligibility or scoring table exists (Annexure VII p36-37 is a checklist). The MOM changes (Sr 5 TQ-5/PQ-4, Sr 6 submission date 24/02/2026 17:00, Sr 7 TQ-3 slabs) and the no-change rows 1, 2, 4 are all correctly recorded. The following match the pages: QCBS 80:20, pass mark 70/100, normalised TS, FS = LFB/F*100 (p2, p23); EMD Rs 2,00,000; tender fee Rs 20,000; validity 120 days (p4); processing fee 500, Empanelment, 120 days and 20-Feb-2026 opening (HTML); PBG 3% (p26); MoU stamp Rs. 500 (p25)."
+  ]
+}
