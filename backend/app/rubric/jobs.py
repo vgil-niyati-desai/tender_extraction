@@ -179,7 +179,17 @@ def _process(job_id: str) -> None:
         manifest = read_json(directory / "inputs" / "manifest.json")
         files = [TenderFile(directory / "inputs" / m["name"], m["label"], m["upload_index"]) for m in manifest]
 
+        info = {f.name: f for f in job.files}
+
+        def sync_files() -> None:  # classification happens inside the pipeline; show it even if a later step fails
+            for f in files:
+                info[f.name].role, info[f.name].classified_by = f.role, f.classified_by
+                if f.published:
+                    info[f.name].published = f.published.isoformat()
+                info[f.name].published_basis = f.published_basis
+
         def on_stage(stage: str) -> None:
+            sync_files()
             job.stage = stage
             save(job)
 
@@ -192,12 +202,7 @@ def _process(job_id: str) -> None:
             save(job)
 
         result = run_pipeline(files, settings, gateway, directory / "page-cache", on_stage, on_page)
-        info = {f.name: f for f in job.files}
-        for f in files:
-            info[f.name].role, info[f.name].classified_by = f.role, f.classified_by
-            if f.published:
-                info[f.name].published = f.published.isoformat()
-            info[f.name].published_basis = f.published_basis
+        sync_files()
         for dup, original in result.duplicates.items():
             info[dup].duplicate_of = original
         job.issues = result.issues

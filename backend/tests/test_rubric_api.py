@@ -99,6 +99,7 @@ def test_unreadable_tables_fail_the_job_with_a_clear_error(env, tmp_path, monkey
         job = client.get(f"/api/jobs/{job_id}").json()
     assert job["status"] == "failed" and job["error_code"] == "RUBRIC_NOT_READ"
     assert "no eligibility criteria found" in job["error"]
+    assert {f["role"] for f in job["files"]} == {"rfp", "amendment"}  # classification shown even on failure
 
 
 def test_scanned_amendment_goes_through_both_readers_and_unread_pages_are_warned(env, tmp_path, monkeypatch):
