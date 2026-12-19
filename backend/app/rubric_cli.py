@@ -1,0 +1,114 @@
+"""Run the rubric pipeline on files without the web app.
+
+    python -m backend.app.rubric_cli --rfp RFP.pdf [--rfp PART2.pdf] [--amendment CORR1.pdf --amendment NOTICE.html]
+                                     [--file UNLABELLED.pdf] --out OUT_DIR
+
+Writes to OUT_DIR:
+  rubric_raw.json   the model's answer as returned (before normalisation and validation)
+  rubric.json       after normalisation and deterministic validation (with the validation section)
+  pages.json        every page's text and how it was read (digital / read2 / merged / unclear / read_failed)
+  telemetry.json    every LLMThing call: purpose, model, think, max_tokens, finish_reason, usage, seconds
+  rubric-report.pdf the readable report (marked INCOMPLETE when the completeness check fails)
+The page cache lives in OUT_DIR/page-cache, so a rerun does not repeat image reading (failed pages are re-read).
+Exit code: 0 complete, 2 incomplete (completeness failure kept with a warning), 1 failed.
+The LLMThing key comes from LLMTHING_API_KEY or the app key file; it is never printed or written.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from .rubric.classify import TenderFile
+from .rubric.extract import RubricError
+from .rubric.gateway import Gateway, GatewayError
+from .rubric.pipeline import run_pipeline
+from .settings import settings
+from .storage import write_json_atomic
+
+
+def main(argv: list[str] | None = None, gateway_factory=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--rfp", action="append", default=[], type=Path, help="base RFP PDF (repeatable)")
+    ap.add_argument("--amendment", action="append", default=[], type=Path,
+                    help="corrigendum / addendum / pre-bid reply / extension notice: PDF, HTML or TXT (repeatable)")
+    ap.add_argument("--file", action="append", default=[], type=Path,
+                    help="unlabelled file, classified with the iTES name / first-page heuristics (repeatable)")
+    ap.add_argument("--out", required=True, type=Path)
+    args = ap.parse_args(argv)
+    labelled = [(p, "rfp") for p in args.rfp] + [(p, "amendment") for p in args.amendment] + [(p, "unlabelled") for p in args.file]
+    if not labelled:
+        ap.error("give at least one --rfp or --file")
+    for p, _ in labelled:
+        if not p.is_file():
+            ap.error(f"not a file: {p}")
+    out: Path = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    files = [TenderFile(p.resolve(), label, i) for i, (p, label) in enumerate(labelled)]
+
+    calls: list[dict[str, Any]] = []
+    lock = threading.Lock()
+    started = time.time()
+
+    def write_telemetry() -> None:
+        entries = [dict(c, seconds=c.get("duration_seconds")) for c in calls]
+        totals: dict[str, int] = {}
+        for c in calls:
+            for k, v in (c.get("usage") or {}).items():
+                totals[k] = totals.get(k, 0) + int(v)
+        write_json_atomic(out / "telemetry.json", {
+            "started_at": started, "elapsed_seconds": round(time.time() - started, 1),
+            "extraction_calls": sum(1 for c in calls if str(c.get("purpose")).startswith("rubric_")),
+            "ocr_calls": sum(1 for c in calls if str(c.get("purpose")).startswith("ocr_")),
+            "token_totals": totals, "calls": entries})
+
+    def on_call(entry: dict[str, Any]) -> None:
+        with lock:
+            calls.append(entry)
+            write_telemetry()
+
+    holder: dict[str, Gateway] = {}
+
+    def gateway() -> Gateway:
+        if "gw" not in holder:
+            holder["gw"] = (gateway_factory or (lambda cb: Gateway(settings, on_call=cb)))(on_call)
+        return holder["gw"]
+
+    seen_pages: list[dict] = []
+    status = 1
+    try:
+        result = run_pipeline(files, settings, gateway, out / "page-cache",
+                              on_stage=lambda s: print(f"[rubric] {s}", file=sys.stderr, flush=True),
+                              on_page=seen_pages.append)
+        write_json_atomic(out / "rubric_raw.json", result.raw)
+        write_json_atomic(out / "rubric.json", result.rubric)
+        write_json_atomic(out / "pages.json", result.pages_dump())
+        from .rubric.report import write_rubric_report
+
+        write_rubric_report(out / "rubric-report.pdf", result.rubric, {}, result.complete)
+        v = result.rubric["validation"]
+        print(json.dumps({"status": v["status"], "completeness_problem": v["completeness_problem"],
+                          "context_mode": result.context.mode, "warnings": v["counts"]["warnings"],
+                          "rows": v["counts"], "extraction_calls": [
+                              {k: c.get(k) for k in ("purpose", "think", "finish_reason", "outcome", "usage")}
+                              for c in result.calls]}, indent=1))
+        status = 0 if result.complete else 2
+    except (RubricError, GatewayError) as error:
+        print(f"[rubric] FAILED: {error}", file=sys.stderr)
+        write_json_atomic(out / "pages.json", [{k: p.get(k) for k in ("file", "page", "method", "unconfirmed", "notes", "text")}
+                                               for p in seen_pages])
+        write_json_atomic(out / "error.json", {"error": str(error), "type": type(error).__name__,
+                                                "code": getattr(error, "code", None)})
+    finally:
+        if "gw" in holder:
+            holder["gw"].close()
+        write_telemetry()
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,134 @@
+"""Extraction call policy: thinking-on first call, one thinking-off fallback, one targeted retry, ceiling of 3."""
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+
+from backend.app.rubric.extract import (MAX_EXTRACTION_CALLS, RubricError, build_context, extract_rubric,
+                                        input_budget_tokens, reasoning_loop)
+from rubric_helpers import Recorder, amendments, base_pages, completion, run_files, make_settings
+
+GOOD = {"tender_meta": {"title": "T"}, "evaluation_method": {"type": "L1", "total_technical_marks": 10},
+        "pq_criteria": [{"id": "PQ-1", "requirement": "x"}], "tq_criteria": [{"id": "TQ-1", "max_marks": 10}]}
+SHORT = dict(GOOD, tq_criteria=[{"id": "TQ-1", "max_marks": 6}])  # adds up to 6 of 10
+NO_PQ = dict(GOOD, pq_criteria=[])
+
+
+def _ctx(cfg=None):
+    return build_context(base_pages(), amendments(), cfg or make_settings())
+
+
+def _run(responses: list[httpx.Response]):
+    rec = Recorder(responses)
+    cfg = make_settings()
+    with rec.gateway(cfg) as gw:
+        try:
+            ex = extract_rubric(gw, _ctx(cfg), cfg)
+        except RubricError as error:
+            return rec, None, error
+    return rec, ex, None
+
+
+def test_first_call_payload_matches_the_bakeoff_configuration():
+    rec, ex, err = _run([completion(json.dumps(GOOD))])
+    assert err is None and len(rec.requests) == 1
+    body, headers = rec.requests[0], rec.headers[0]
+    assert body["model"] == "gemma-4-26b-a4b" and body["think"] is True
+    assert body["chat_template_kwargs"] == {"enable_thinking": True}
+    assert body["temperature"] == 0 and body["max_tokens"] == 14000
+    assert body["response_format"] == {"type": "json_object"}
+    assert headers["user-agent"].startswith("tender-extraction/")
+    assert headers["authorization"].startswith("Bearer ")
+    assert ex.calls[0]["outcome"] == "ok" and ex.calls[0]["usage"]["total_tokens"] == 15
+
+
+@pytest.mark.parametrize("first", [
+    completion("", "", "length"),                       # cut off while thinking
+    completion("", ""),                                 # empty answer
+    completion('{"tender_meta": {"title": "T"', "", "length"),  # truncated JSON
+    completion("Sorry, here is the rubric: not json"),  # not parseable
+])
+def test_bad_first_answer_gets_exactly_one_thinking_off_retry(first):
+    rec, ex, err = _run([first, completion(json.dumps(GOOD))])
+    assert err is None and len(rec.requests) == 2
+    second = rec.requests[1]
+    assert second["think"] is False and second["chat_template_kwargs"] == {"enable_thinking": False}
+    assert second["max_tokens"] == 12000 and second["temperature"] == 0
+    assert [c["purpose"] for c in ex.calls] == ["rubric_extract", "rubric_retry_thinking_off"]
+
+
+def test_looping_reasoning_is_detected():
+    _, run3 = run_files("3-gemma-think-repeat")
+    _, run2 = run_files("2-gemma-think")
+    assert reasoning_loop(run3) and not reasoning_loop(run2)
+
+
+def test_incomplete_rubric_gets_one_targeted_retry_naming_the_gap():
+    rec, ex, err = _run([completion(json.dumps(SHORT)), completion(json.dumps(GOOD))])
+    assert err is None and len(rec.requests) == 2
+    retry = rec.requests[1]
+    assert retry["think"] is False and retry["max_tokens"] == 12000
+    assert "YOUR PREVIOUS EXTRACTION WAS INCOMPLETE: technical rows add up to 6 but the tender's total is 10" in \
+        retry["messages"][1]["content"]
+    assert ex.problem == "" and "extraction_warning" not in ex.rubric["tender_meta"]
+
+
+def test_retry_that_stays_incomplete_is_kept_with_extraction_warning():
+    rec, ex, err = _run([completion(json.dumps(SHORT)), completion(json.dumps(SHORT))])
+    assert err is None and len(rec.requests) == 2
+    assert ex.rubric["tender_meta"]["extraction_warning"] == "technical rows add up to 6 but the tender's total is 10"
+
+
+def test_fatal_gap_after_retry_raises_rubric_error():
+    rec, ex, err = _run([completion(json.dumps(NO_PQ)), completion(json.dumps(NO_PQ))])
+    assert isinstance(err, RubricError) and "no eligibility criteria found" in str(err)
+
+
+def test_hard_ceiling_of_three_calls():
+    bad = completion("", "", "length")
+    rec, ex, err = _run([bad, bad, bad, completion(json.dumps(GOOD))])
+    assert MAX_EXTRACTION_CALLS == 3 and len(rec.requests) == 3
+    assert isinstance(err, RubricError) and "after 3 extraction call(s)" in str(err)
+    assert [r["think"] for r in rec.requests] == [True, False, False]
+
+
+def test_fallback_then_targeted_retry_uses_all_three_calls_and_no_more():
+    rec, ex, err = _run([completion("", "", "length"), completion(json.dumps(SHORT)), completion(json.dumps(SHORT))])
+    assert len(rec.requests) == 3 and err is None
+    assert [c["purpose"] for c in ex.calls] == ["rubric_extract", "rubric_retry_thinking_off", "rubric_targeted_retry"]
+
+
+def test_answer_inside_the_reasoning_field_is_used_when_content_is_empty():
+    rec, ex, err = _run([completion("", "thinking...\n" + json.dumps(GOOD), "stop")])
+    assert err is None and len(rec.requests) == 1 and ex.calls[0]["outcome"] == "ok_from_reasoning"
+
+
+def test_response_format_rejection_is_resent_without_it_in_the_same_call():
+    responses = [httpx.Response(400, json={"error": {"code": "bad", "message": "response_format not supported"}}),
+                 completion(json.dumps(GOOD))]
+    rec, ex, err = _run(responses)
+    assert err is None and len(rec.requests) == 2 and "response_format" not in rec.requests[1]
+    assert len(ex.calls) == 1 and ex.calls[0]["http_attempts"] == 2
+
+
+def test_busy_gateway_is_retried_with_retry_after():
+    responses = [httpx.Response(503, headers={"Retry-After": "1"}, json={"error": {"code": "model_loading"}}),
+                 completion(json.dumps(GOOD))]
+    rec, ex, err = _run(responses)
+    assert err is None and len(ex.calls) == 1 and ex.calls[0]["http_attempts"] == 2
+
+
+def test_context_uses_full_text_when_it_fits_else_key_pages():
+    cfg = make_settings()
+    ctx = _ctx(cfg)
+    assert ctx.mode == "full_text" and ctx.rfp_pages_sent == ctx.rfp_pages == 6
+    assert input_budget_tokens(cfg) == min(int(131072 * cfg.analysis_input_fraction), 131072 - 14000 - 256)
+    long_rfp = [{"file": "big.pdf", "page": n, "text": ("General conditions of contract and scope of work. " * 80
+                                                       if n not in (40, 41) else "4.1 Eligibility criteria " + "x " * 500),
+                 "typed": "", "method": "digital"} for n in range(1, 206)]
+    ctx = build_context(long_rfp, amendments(), cfg)
+    assert ctx.mode == "key_pages" and ctx.rfp_pages == 205 and ctx.rfp_pages_sent < 205
+    assert "[big.pdf p.40]" in ctx.user and "[big.pdf p.41]" in ctx.user  # anchor page + continuation
+    assert ctx.estimated_input_tokens <= input_budget_tokens(cfg)

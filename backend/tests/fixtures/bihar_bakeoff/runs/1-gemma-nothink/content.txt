@@ -1,0 +1,411 @@
+{
+  "tender_meta": {
+    "title": "RFP – Intelligent Tender Evaluation System (iTES)",
+    "authority": "Bihar State Electronics Development Corporation Limited (BSEDC / BELTRON)",
+    "reference_no": "NIT/BSEDC/08/27/2026-27",
+    "location": "Patna, Bihar",
+    "executive_brief": "BSEDC/BELTRON is seeking an Implementation Agency to design, develop, and operate the Intelligent Tender Evaluation System (iTES). The project involves deploying an on-premise, open-source AI platform at the Bihar State Data Centre to automate bid-document evaluation and provide a Human-in-the-Loop (HITL) workbench. The selected agency will manage the full lifecycle including GPU infrastructure, integration with e-Procurement 2.0, and 24 months of operation and maintenance.",
+    "original_submission_date": "07.10.2026",
+    "final_submission_date": "11.12.2026",
+    "final_bid_open_date": "14.12.2026",
+    "tender_fee": "INR 10,000/-",
+    "emd_amount": "INR 15,00,000/-",
+    "bid_validity_days": 180,
+    "consortium_allowed": false,
+    "base_rfp_files": [
+      "Bihar-ITES-RFP.pdf"
+    ],
+    "corrigendum_files": [
+      "eProc-extension-1_published-29-10-2026.html",
+      "eProc-extension-2_published-10-11-2026.html"
+    ]
+  },
+  "evaluation_method": {
+    "type": "L1",
+    "technical_weight": 1.0,
+    "commercial_weight": 0.0,
+    "min_technical_score": 75,
+    "total_technical_marks": 100,
+    "normalize_technical": true,
+    "commercial_formula": "lowest_quote / bidder_quote * 100",
+    "price_basis": "not_stated",
+    "category_minimums": [],
+    "score_decimals": null,
+    "summary_rule": "Bidders meeting the pre-qualification criteria shall be evaluated on the technical criteria (total 100 marks). Only bidders scoring at least seventy-five (75) marks shall be treated as technically qualified, and their Financial Bids alone shall be opened for L1 determination. (p.11)"
+  },
+  "corrigenda_changes": [
+    {
+      "source_file": "eProc-extension-1_published-29-10-2026.html",
+      "clause_ref": "1.2 Important Dates and Events",
+      "before": "Last date for submission of bids: 28.10.2026 till 5:00 PM",
+      "after": "Last date for submission of bids: 11.11.2026 05:00 PM",
+      "impact": "date"
+    },
+    {
+      "source_file": "eProc-extension-2_published-10-11-2026.html",
+      "clause_ref": "1.2 Important Dates and Events",
+      "before": "Last date for submission of bids: 11.11.2026 05:00 PM",
+      "after": "Last date for submission of bids: 11.12.2026 05:00 PM",
+      "impact": "date"
+    }
+  ],
+  "pq_criteria": [
+    {
+      "id": "PQ-1",
+      "rfp_sl_no": "1",
+      "title": "Legal entity",
+      "requirement": "The bidder must be a company registered under the Companies Act, 1956/2013 or an LLP registered under the LLP Act, 2008, and must be operational for at least the last five (5) years as on the bid submission date.",
+      "evidence_required": "Certificate of Incorporation with CA certificate / work orders / completion certificates establishing years in operation",
+      "rfp_page": "p.10",
+      "amended_by": null,
+      "check_type": "general",
+      "search_keywords": [
+        "Companies Act",
+        "LLP Act",
+        "Incorporation"
+      ],
+      "numeric_rule": {
+        "metric": "years in operation",
+        "min_value": 5,
+        "unit": "years"
+      }
+    },
+    {
+      "id": "PQ-2",
+      "rfp_sl_no": "2",
+      "title": "Tax registration",
+      "requirement": "The bidder must have valid PAN and GST registration.",
+      "evidence_required": "Copy of PAN and GSTIN certificates",
+      "rfp_page": "p.10",
+      "amended_by": null,
+      "check_type": "general",
+      "search_keywords": [
+        "PAN",
+        "GST"
+      ],
+      "numeric_rule": null
+    },
+    {
+      "id": "PQ-3",
+      "rfp_sl_no": "3",
+      "title": "Average annual turnover",
+      "requirement": "Minimum average annual turnover of INR 20 Crore over the previous three financial years (FY 2022-23, 2023-24, 2024-25), from IT / software / systems-integration/ AI services.",
+      "evidence_required": "CA certificate along with audited financial statements",
+      "rfp_page": "p.10",
+      "amended_by": null,
+      "check_type": "turnover_cumulative",
+      "search_keywords": [
+        "turnover",
+        "revenue"
+      ],
+      "numeric_rule": {
+        "metric": "average annual turnover",
+        "min_value": 20,
+        "unit": "INR_Cr",
+        "years": [
+          "2022-23",
+          "2023-24",
+          "2024-25"
+        ]
+      }
+    },
+    {
+      "id": "PQ-4",
+      "rfp_sl_no": "4",
+      "title": "Net worth",
+      "requirement": "The bidder must have positive net worth in each of the previous three financial years (FY 2022-23, 2023-24, 2024-25).",
+      "evidence_required": "CA certificate along with audited financial statements",
+      "rfp_page": "p.10",
+      "amended_by": null,
+      "check_type": "networth_profit",
+      "search_keywords": [
+        "net worth",
+        "positive"
+      ],
+      "numeric_rule": null
+    },
+    {
+      "id": "PQ-5",
+      "rfp_sl_no": "5",
+      "title": "Relevant project experience",
+      "requirement": "The bidder should have successfully completed or be currently operating similar projects during the last seven (7) years involving Decision Support Systems/ Enterprise Workflow Automation Platforms/ e-Governance Applications,/ Digital Transformation Solutions with Artificial Intelligence (AI)/ Machine Learning (ML)/ Document AI/OCR/ Natural Language Processing (NLP)/ Generative AI (GenAI)/ Intelligent Automation, with any one of the following credentials: One (1) project of value not less than INR 6 Crore, or Two (2) projects, each of value not less than INR 3 Crore, or Three (3) projects, each of value not less than INR 2 Crore.",
+      "evidence_required": "Work order / contract agreement / client completion certificate",
+      "rfp_page": "p.10",
+      "amended_by": null,
+      "check_type": "cbs_experience",
+      "search_keywords": [
+        "AI",
+        "ML",
+        "NLP",
+        "GenAI",
+        "OCR"
+      ],
+      "numeric_rule": null
+    },
+    {
+      "id": "PQ-6",
+      "rfp_sl_no": "6",
+      "title": "Data-security capability",
+      "requirement": "The bidder must hold a valid ISO/IEC 27001 (Information Security Management) certificate, given the on-premise data-privacy mandate of the project.",
+      "evidence_required": "Copy of valid ISO 27001 certificate in the name of the bidding entity",
+      "rfp_page": "p.10",
+      "amended_by": null,
+      "check_type": "certifications",
+      "search_keywords": [
+        "ISO 27001",
+        "Information Security"
+      ],
+      "numeric_rule": null
+    },
+    {
+      "id": "PQ-7",
+      "rfp_sl_no": "7",
+      "title": "Quality certification",
+      "requirement": "The bidder must hold a valid CMMI Level 3 (or higher) and ISO 9001 certificate.",
+      "evidence_required": "Copy of valid certificate in the name of the bidding entity",
+      "rfp_page": "p.10",
+      "amended_by": null,
+      "check_type": "certifications",
+      "search_keywords": [
+        "CMMI",
+        "ISO 9001"
+      ],
+      "numeric_rule": null
+    },
+    {
+      "id": "PQ-8",
+      "rfp_sl_no": "8",
+      "title": "Technical manpower strength",
+      "requirement": "The bidder must have a minimum of 50 full-time technical resources on its payroll in India, including resources in AI/ML, data engineering, OCR/NLP, software development, DevSecOps and cyber security.",
+      "evidence_required": "Certificate from HR department along with recent PF/ESIC challans",
+      "rfp_page": "p.10",
+      "amended_by": null,
+      "check_type": "general",
+      "search_keywords": [
+        "manpower",
+        "technical resources",
+        "payroll"
+      ],
+      "numeric_rule": {
+        "metric": "full-time technical resources",
+        "min_value": 50,
+        "unit": "count"
+      }
+    },
+    {
+      "id": "PQ-9",
+      "rfp_sl_no": "9",
+      "title": "Blacklisting",
+      "requirement": "The bidder must not be currently blacklisted / debarred by any Central Government, State Government, PSU or Government body for corrupt or fraudulent practices as on the bid submission date.",
+      "evidence_required": "Declaration on affidavit (Rs. 100 stamp paper), duly notarised (Form-9)",
+      "rfp_page": "p.10",
+      "amended_by": null,
+      "check_type": "non_blacklisting",
+      "search_keywords": [
+        "blacklisted",
+        "debarred"
+      ],
+      "numeric_rule": null
+    },
+    {
+      "id": "PQ-10",
+      "rfp_sl_no": "10",
+      "title": "Authorisation",
+      "requirement": "Power of Attorney / Board Resolution authorising the signatory to sign the bid.",
+      "evidence_required": "Duly signed PoA / latest Board Resolution (Form-8)",
+      "rfp_page": "p.10",
+      "amended_by": null,
+      "check_type": "general",
+      "search_keywords": [
+        "Power of Attorney",
+        "Board Resolution"
+      ],
+      "numeric_rule": null
+    }
+  ],
+  "tq_criteria": [
+    {
+      "id": "TQ-1",
+      "rfp_sl_no": "1",
+      "title": "Company Age/Operationality",
+      "description": "The bidder must be a company registered under the Companies Act, 1956/2013 or an LLP registered under the LLP Act, 2008, and must be operational for at least the last five (5) years as on the bid submission date. Slabs: 5 to 7 years = 7 marks; >7 to 10 years = 8 marks; >10 years = 10 marks",
+      "evidence_required": "Incorporation certificate / CA certificate",
+      "max_marks": 10,
+      "rfp_page": "p.11",
+      "evaluation_mode": "deterministic_slab",
+      "search_keywords": [
+        "years",
+        "operational"
+      ],
+      "slabs": [
+        {
+          "label": "5 to 7 years",
+          "min": 5,
+          "max": 7,
+          "marks": 7
+        },
+        {
+          "label": ">7 to 10 years",
+          "min": 7.01,
+          "max": 10,
+          "marks": 8
+        },
+        {
+          "label": ">10 years",
+          "min": 10.01,
+          "max": 99,
+          "marks": 10
+        }
+      ]
+    },
+    {
+      "id": "TQ-2",
+      "rfp_sl_no": "2",
+      "title": "Average Annual Turnover",
+      "description": "Minimum average annual turnover of INR 20 Crore over the previous three financial years (FY 2022-23, 2023-24, 2024-25), from IT / software / systems-integration/ AI services. Slabs: =>20 to 40 Cr = 12 marks; >40 to 60 Cr = 13 marks; >60 Cr = 15 marks",
+      "evidence_required": "CA certificate with audited statements",
+      "max_marks": 15,
+      "rfp_page": "p.11",
+      "evaluation_mode": "deterministic_slab",
+      "search_keywords": [
+        "turnover",
+        "revenue"
+      ],
+      "slabs": [
+        {
+          "label": "20 to 40 Cr",
+          "min": 20,
+          "max": 40,
+          "marks": 12
+        },
+        {
+          "label": "40 to 60 Cr",
+          "min": 40.01,
+          "max": 60,
+          "marks": 13
+        },
+        {
+          "label": ">60 Cr",
+          "min": 60.01,
+          "max": 999,
+          "marks": 15
+        }
+      ]
+    },
+    {
+      "id": "TQ-3",
+      "rfp_sl_no": "3",
+      "title": "Relevant Project Experience",
+      "description": "Successful completion/operation of similar projects (AI/ML/NLP/GenAI/etc) in last 7 years. Base: 10 marks for (1x6Cr OR 2x3Cr OR 3x2Cr). Additional: 2 marks for each additional similar project (up to max 10 marks for 5 additional projects).",
+      "evidence_required": "Work order / completion certificate",
+      "max_marks": 20,
+      "rfp_page": "p.11",
+      "evaluation_mode": "deterministic_slab",
+      "search_keywords": [
+        "experience",
+        "projects"
+      ],
+      "slabs": [
+        {
+          "label": "Base Requirement",
+          "min": 0,
+          "max": 1,
+          "marks": 10
+        },
+        {
+          "label": "Additional Projects",
+          "min": 1,
+          "max": 5,
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "id": "TQ-4",
+      "rfp_sl_no": "4",
+      "title": "Quality Certifications",
+      "description": "CMMI Level 3 (or higher) and ISO 9001. Slabs: ISO 9001 plus CMMI level 3 = 3 marks; ISO 9001 plus CMMI level 5 = 5 marks",
+      "evidence_required": "Valid Certificates",
+      "max_marks": 5,
+      "rfp_page": "p.12",
+      "evaluation_mode": "deterministic_slab",
+      "search_keywords": [
+        "CMMI",
+        "ISO 9001"
+      ],
+      "slabs": [
+        {
+          "label": "ISO 9001 + CMMI L3",
+          "min": 0,
+          "max": 1,
+          "marks": 3
+        },
+        {
+          "label": "ISO 9001 + CMMI L5",
+          "min": 2,
+          "max": 2,
+          "marks": 5
+        }
+      ]
+    },
+    {
+      "id": "TQ-5",
+      "rfp_sl_no": "5",
+      "title": "Turnkey Project Experience",
+      "description": "Experience in end to end turnkey implementation projects involving hardware, software, application development, integration and operations. Slabs: 1-2 projects = 3 marks; 3 or more = 5 marks",
+      "evidence_required": "Work order / completion certificate",
+      "max_marks": 5,
+      "rfp_page": "p.12",
+      "evaluation_mode": "deterministic_slab",
+      "search_keywords": [
+        "turnkey",
+        "end-to-end"
+      ],
+      "slabs": [
+        {
+          "label": "1-2 projects",
+          "min": 1,
+          "max": 2,
+          "marks": 3
+        },
+        {
+          "label": "3 or more",
+          "min": 3,
+          "max": 99,
+          "marks": 5
+        }
+      ]
+    },
+    {
+      "id": "TQ-6",
+      "rfp_sl_no": "6",
+      "title": "Profiles of proposed key personnel",
+      "description": "Evaluated on qualification, relevant experience and role fitment. Total 15 marks. Breakdown: Project Manager (5), AI/ML Engineer (5), Backend Engineer (3), Document Processing Engineer (2).",
+      "evidence_required": "CVs",
+      "max_marks": 15,
+      "rfp_page": "p.12",
+      "evaluation_mode": "cv_rubric",
+      "search_keywords": [
+        "Project Manager",
+        "AI/ML Engineer",
+        "Backend Engineer",
+        "Document Processing Engineer"
+      ]
+    },
+    {
+      "id": "TQ-7",
+      "rfp_sl_no": "7",
+      "title": "Solution approach, technical presentation & demonstration/POC",
+      "description": "Understanding of Requirements & Solution Architecture (2.5), AI/ML, OCR & Document Intelligence Approach (2.5), Evaluation Engine & Explainable AI Framework (2.5), Integration, Security & Compliance Architecture (2.5), Technical Presentation & Proof of Concept (POC) (20).",
+      "evidence_required": "Presentation of the submitted proposal and POC",
+      "max_marks": 30,
+      "rfp_page": "p.12",
+      "evaluation_mode": "committee_hitl",
+      "search_keywords": [
+        "presentation",
+        "POC",
+        "architecture"
+      ]
+    }
+  ]
+}

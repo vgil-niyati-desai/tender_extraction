@@ -19,13 +19,12 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
 
-from ..settings import OCR_CHECK_MODEL, OCR_MAIN_MODEL, RUBRIC_MODEL, settings
+from ..settings import settings
 from ..storage import read_json, utc_now, write_json_atomic
-from . import doc_extract
-from .classify import TenderFile, classify, order_amendments
-from .extract import RubricError, build_context, extract_rubric
+from .classify import TenderFile
+from .extract import RubricError
 from .gateway import Gateway, GatewayError
-from .validate import Sources, validate
+from .pipeline import run_pipeline
 
 logger = logging.getLogger(__name__)
 ALLOWED_SUFFIXES = {".pdf", ".html", ".htm", ".txt"}
@@ -136,34 +135,6 @@ def make_gateway(on_call: Callable[[dict[str, Any]], None]) -> Gateway:
     return Gateway(settings, on_call=on_call)
 
 
-def _brief(r: dict, key_dates: dict) -> dict:
-    """Plain key details for the screen (deterministic; the iTES brief used an extra model call)."""
-    tm, em = r.get("tender_meta") or {}, r.get("evaluation_method") or {}
-    method = em.get("type") or "Not stated"
-    if method == "L1":
-        label = "Lowest price (L1)"
-    elif method == "QCBS" and em.get("technical_weight") is not None:
-        label = f"QCBS {round(em['technical_weight'] * 100):g}:{round(em['commercial_weight'] * 100):g}"
-    elif method == "EMPANELMENT":
-        label = "Empanelment / RFQ"
-    else:
-        label = str(method)
-    chain = key_dates.get("submission") or []
-    note = " -> ".join(f"{c['date']} ({c['source']})" for c in chain) if len(chain) > 1 else ""
-    return {
-        "summary": tm.get("executive_brief") or "",
-        "submission_deadline": tm.get("final_submission_date") or "Not stated",
-        "deadline_history": note,
-        "bid_opening": tm.get("final_bid_open_date") or "Not stated",
-        "tender_fee": tm.get("tender_fee") or "Not stated",
-        "processing_fee": tm.get("tender_processing_fee") or "Not stated",
-        "emd": tm.get("emd_amount") or "Not stated",
-        "method": label,
-        "pass_mark": em.get("min_technical_score"),
-        "bid_validity_days": tm.get("bid_validity_days"),
-    }
-
-
 def process(job_id: str) -> None:
     try:
         _process(job_id)
@@ -207,103 +178,40 @@ def _process(job_id: str) -> None:
     try:
         manifest = read_json(directory / "inputs" / "manifest.json")
         files = [TenderFile(directory / "inputs" / m["name"], m["label"], m["upload_index"]) for m in manifest]
-        base, amend = classify(files)
-        info = {f.name: f for f in job.files}
-        for f in files:
-            info[f.name].role, info[f.name].classified_by = f.role, f.classified_by
-        if not base:
-            raise RubricError("No base RFP document was uploaded.")
 
-        job.stage = "reading_pages"
-        save(job)
-        cache = doc_extract.PageCache(directory / "page-cache")
-        workers = max(1, settings.llm_max_concurrent_requests // 2)
+        def on_stage(stage: str) -> None:
+            job.stage = stage
+            save(job)
 
         def on_page(rec: dict) -> None:
             job.pages_done += 1
-            if rec.get("method") not in ("digital",):
+            if rec.get("method") != "digital":
                 job.pages_image_read += 1
             if rec.get("method") == "read_failed":
                 job.pages_failed += 1
             save(job)
 
-        base_pages: list[dict] = []
-        for f in base:
-            base_pages.extend(doc_extract.read_document(f.path, cache, gateway, workers, on_page))
-        amend_docs: list[tuple[TenderFile, list[dict]]] = []
-        seen: dict[str, str] = {}
-        for f in amend:
-            pages = doc_extract.read_document(f.path, cache, gateway, workers, on_page)
-            unread = [p["page"] for p in pages if p.get("method") == "read_failed" or not (p.get("text") or "").strip()]
-            if unread:
-                job.issues.append(f"amendment pages could not be read: {f.name} page(s) {', '.join(map(str, unread[:8]))}")
-            sig = doc_extract.text_signature(pages)
-            full = "".join(p.get("text") or "" for p in pages)
-            if sig in seen:
-                info[f.name].duplicate_of = seen[sig]
-                job.issues.append(f"{f.name} has the same text as {seen[sig]}; the duplicate was not used")
-                continue
-            if len(full.strip()) < 40:
-                job.issues.append(f"{f.name} has no readable text; it was not used")
-                continue
-            seen[sig] = f.name
-            amend_docs.append((f, pages))
-        failed_base = [f"{p['file']} p.{p['page']}" for p in base_pages if p.get("method") == "read_failed"]
-        if failed_base:
-            job.issues.append(f"RFP pages could not be read from the image: {', '.join(failed_base[:12])}")
-        ordered = order_amendments([f for f, _ in amend_docs], {f.name: "\n".join(p["text"] for p in pg) for f, pg in amend_docs})
-        pages_by = {f.name: pg for f, pg in amend_docs}
-        amendments = [(f.name, pages_by[f.name]) for f in ordered]
-        amendment_order = [{"file": f.name, "published": f.published.isoformat() if f.published else None,
-                            "basis": f.published_basis} for f in ordered]
-        for f in ordered:
-            info[f.name].published = f.published.isoformat() if f.published else None
+        result = run_pipeline(files, settings, gateway, directory / "page-cache", on_stage, on_page)
+        info = {f.name: f for f in job.files}
+        for f in files:
+            info[f.name].role, info[f.name].classified_by = f.role, f.classified_by
+            if f.published:
+                info[f.name].published = f.published.isoformat()
             info[f.name].published_basis = f.published_basis
-        save(job)
-
-        job.stage = "extracting_rubric"
-        ctx = build_context(base_pages, amendments, settings)
-        job.context_mode = ctx.mode
-        save(job)
-        ex = extract_rubric(gateway(), ctx, settings)
-        write_json_atomic(directory / "model-answer.json", ex.raw_first or {})
-
-        job.stage = "validating"
-        save(job)
-        rubric = ex.rubric
-        rubric["tender_meta"]["base_rfp_files"] = [f.name for f in base]
-        rubric["tender_meta"]["corrigendum_files"] = [f.name for f, _ in amend_docs]
-        sources = Sources(base_pages, amendments)
-        validation = validate(rubric, sources, amendment_order)
-        for issue in job.issues:
-            validation["warnings"].append({"check": "reading", "row": None, "severity": "warning", "message": issue})
-        if any("amendment pages could not be read" in i for i in job.issues):
-            prev = rubric["tender_meta"].get("extraction_warning")
-            w = "; ".join(i for i in job.issues if "amendment pages could not be read" in i)
-            rubric["tender_meta"]["extraction_warning"] = f"{prev}; {w}" if prev else w
-        validation["counts"]["warnings"] = len(validation["warnings"])
-        rubric["validation"] = validation
-        rubric["tender_meta"]["brief"] = _brief(rubric, validation["key_dates"])
-        rubric["extraction"] = {
-            "model": RUBRIC_MODEL, "ocr_models": [OCR_MAIN_MODEL, OCR_CHECK_MODEL],
-            "context_mode": ctx.mode, "estimated_input_tokens": ctx.estimated_input_tokens,
-            "input_budget_tokens": ctx.budget_tokens, "rfp_pages": ctx.rfp_pages, "rfp_pages_sent": ctx.rfp_pages_sent,
-            "calls": ex.calls,
-            "pages": [{"file": p["file"], "page": p["page"], "method": p.get("method"),
-                       "unconfirmed": p.get("unconfirmed", []), "notes": p.get("notes", [])}
-                      for p in base_pages + [pg for _, pgs in amendments for pg in pgs] if p.get("method") != "digital"],
-        }
-        write_json_atomic(directory / "rubric.json", rubric)
-
-        job.stage = "writing_report"
-        save(job)
-        complete = validation["status"] == "complete"
+        for dup, original in result.duplicates.items():
+            info[dup].duplicate_of = original
+        job.issues = result.issues
+        job.context_mode = result.context.mode
+        write_json_atomic(directory / "model-answer.json", result.raw)
+        write_json_atomic(directory / "rubric.json", result.rubric)
+        on_stage("writing_report")
         from .report import write_rubric_report
 
-        write_rubric_report(directory / "rubric-report.pdf", rubric, job.model_dump(mode="json"), complete)
-        job.status = "complete" if complete else "incomplete"
+        write_rubric_report(directory / "rubric-report.pdf", result.rubric, job.model_dump(mode="json"), result.complete)
+        validation = result.rubric["validation"]
+        job.status = "complete" if result.complete else "incomplete"
         job.stage = job.status
-        job.report_available = complete
+        job.report_available = result.complete
         job.completeness_problem = validation["completeness_problem"]
         job.warnings_count = validation["counts"]["warnings"]
         job.rows_needing_review = validation["rows_needing_review"]

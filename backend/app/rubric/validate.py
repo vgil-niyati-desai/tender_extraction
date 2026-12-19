@@ -169,10 +169,16 @@ def _choose(locs: list[list[Page]], cited: set[int], tq: bool, row_numbers: list
     return sorted(locs, key=key)[0]
 
 
+def fmt_num(v: float) -> str:
+    return str(int(v)) if float(v).is_integer() else f"{v:.10g}"
+
+
 def number_in(v: float, normalised_text: str) -> bool:
-    s = f"{v:g}"
+    s = fmt_num(v)
     t = re.sub(r"(?<=\d),(?=\d)", "", normalised_text)
-    return bool(re.search(rf"(?<![\d.]){re.escape(s)}(?:\.0+)?(?![\d])", t))
+    # not inside a longer number, a decimal, a date (28.10.2026) or a year range (2024-25)
+    pattern = rf"(?<![\d.])(?<!\d\d\d\d[-/–]){re.escape(s)}(?:\.0+)?(?![\d]|\.\d|[-/]\d)"
+    return bool(re.search(pattern, t))
 
 
 def _fragments(row: dict, kind: str) -> list[str]:
@@ -366,12 +372,12 @@ def number_word_conflicts(text: str) -> list[tuple[str, str, str]]:
         w, d = words_to_number(m.group(1)), num(m.group(2))
         if w is not None and d is not None and abs(w - d) > 1e-9:
             out.append((re.sub(r"\s+", " ", m.group(0)), _sentence(text, m.start(), m.end()),
-                        f"number in words ({m.group(1).strip()} = {w:g}) disagrees with the digits ({d:g})"))
+                        f"number in words ({m.group(1).strip()} = {fmt_num(w)}) disagrees with the digits ({fmt_num(d)})"))
     for m in _DIGITS_THEN_WORDS.finditer(text):
         d, w = num(m.group(1)), words_to_number(m.group(2))
         if w is not None and d is not None and abs(w - d) > 1e-9:
             out.append((re.sub(r"\s+", " ", m.group(0)), _sentence(text, m.start(), m.end()),
-                        f"amount in figures ({d:g}) disagrees with the amount in words ({m.group(2).strip()} = {w:g})"))
+                        f"amount in figures ({fmt_num(d)}) disagrees with the amount in words ({m.group(2).strip()} = {fmt_num(w)})"))
     return out
 
 
@@ -511,7 +517,7 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             ctx = " ".join(p.n for p in ctx_pages)
             for label_, v in _row_numbers(row, kind):
                 if not number_in(v, ctx):
-                    msg = f"{rid}: {label_} = {v:g} not found in the row's source text"
+                    msg = f"{rid}: {label_} = {fmt_num(v)} not found in the row's source text"
                     info["warnings"].append(msg)
                     rep.add("value_not_in_source", msg, rid)
             for y in _year_tokens(row):
