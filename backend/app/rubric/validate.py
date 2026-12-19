@@ -39,6 +39,13 @@ def norm(s: Any) -> str:
     return re.sub(r"(?<=[a-z])- (?=[a-z])", "-", s)  # PDF line-break hyphen: "e- governance" == "e-governance"
 
 
+def relax(s: Any) -> str:
+    """``norm`` plus: punctuation at a word boundary is ignored (cells joined with '. ' or '; ' by the model).
+    Punctuation inside a token (2.5, 2022-23, BE/B.Tech, 15,00,000) is kept, so the words must still match."""
+    t = re.sub(r"[.,;:!?]+(?=\s|$)|(?<=\s)[.,;:!?]+", " ", norm(s))
+    return re.sub(r"\s+", " ", t).strip()
+
+
 def nodigsep(s: Any) -> str:
     return re.sub(r"(?<=\d)[,\s](?=\d)", "", norm(s))
 
@@ -56,12 +63,19 @@ class Page:
     role: str  # "rfp" | "amendment"
     unconfirmed: list[str] = field(default_factory=list)
     _n: str = ""
+    _r: str = ""
 
     @property
     def n(self) -> str:
         if not self._n:
             self._n = norm(self.text)
         return self._n
+
+    @property
+    def r(self) -> str:
+        if not self._r:
+            self._r = relax(self.text)
+        return self._r
 
 
 class Sources:
@@ -120,8 +134,9 @@ def _longest_prefix_in(t: str, hay: str, lo: int = 12) -> int:
     return a
 
 
-def find_text(text: str, pages: list[Page]) -> list[list[Page]]:
-    """Every place the text appears word for word: one page, or the end of one page and the start of the next."""
+def find_text(text: str, pages: list[Page], relaxed: bool = False) -> list[list[Page]]:
+    """Every place the text appears word for word: one page, or the end of one page and the start of the next.
+    ``relaxed`` also ignores punctuation at word boundaries (see ``relax``)."""
     t = norm(text)
     if len(t) < 12:
         return []
@@ -131,22 +146,28 @@ def find_text(text: str, pages: list[Page]) -> list[list[Page]]:
             return []
         hits = None
         for s in segments:
-            locs = {tuple((p.file, p.page) for p in loc) for loc in find_text(s, pages)}
+            locs = {tuple((p.file, p.page) for p in loc) for loc in find_text(s, pages, relaxed)}
             flat = {k for loc in locs for k in loc}
             hits = flat if hits is None else hits & flat
         by_key = {(p.file, p.page): p for p in pages}
         return [[by_key[k]] for k in sorted(hits or [])]
+    if relaxed:
+        t = relax(t)
+
+    def hay(p: Page) -> str:
+        return p.r if relaxed else p.n
+
     out: list[list[Page]] = []
     for p in pages:
-        if t in p.n:
+        if t in hay(p):
             out.append([p])
     if out:
         return out
     for a, b in zip(pages, pages[1:]):
         if a.file != b.file or b.page != a.page + 1:
             continue
-        i = _longest_prefix_in(t, a.n)
-        if i and i < len(t) and len(t[i:].strip()) >= 3 and t[i:].strip() in b.n:
+        i = _longest_prefix_in(t, hay(a))
+        if i and i < len(t) and len(t[i:].strip()) >= 3 and t[i:].strip() in hay(b):
             out.append([a, b])
     return out
 
@@ -449,23 +470,28 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             rid = row.get("id")
             cited = pages_of(row.get("rfp_page"))
             numbers = [v for _, v in _row_numbers(row, kind)]
-            found_field, locs = None, []
-            for fld in ("source_quote", "requirement" if kind == "pq" else "description", "title"):
-                if fld == "title":
+            found_field, locs, match_kind = None, [], None
+            # source_quote first, then the requirement / description; each exact (normalised) before ignoring
+            # punctuation at word boundaries
+            for fld in ("source_quote", "requirement" if kind == "pq" else "description"):
+                for relaxed in (False, True):
+                    if row.get(fld):
+                        locs = find_text(row[fld], base, relaxed)
+                        if locs:
+                            found_field, match_kind = fld, "words_ignoring_punctuation" if relaxed else "exact"
+                            break
+                if locs:
                     break
-                if row.get(fld):
-                    locs = find_text(row[fld], base)
-                    if locs:
-                        found_field = fld
-                        break
             info: dict[str, Any] = {"id": rid, "kind": kind, "warnings": []}
+            if match_kind:
+                info["match"] = match_kind
             if locs:
                 loc = _choose(locs, cited, kind == "tq", numbers)
                 label = sources.label(loc)
                 info["pages"] = [p.page for p in loc]
                 if len(locs) > 1:
                     info["also_found_on"] = sorted({sources.label(lc) for lc in locs if lc is not loc} - {label})
-                typed_ok = all(p.method == "digital" or norm(row.get(found_field)) in norm(p.typed) for p in loc)
+                typed_ok = all(p.method == "digital" or relax(row.get(found_field)) in relax(p.typed) for p in loc)
                 info["verification_status"] = "mechanically_verified" if typed_ok else "visual_source_verification_required"
                 loc_pages = {p.page for p in loc}
                 if not cited or not (loc_pages <= cited or cited <= loc_pages):

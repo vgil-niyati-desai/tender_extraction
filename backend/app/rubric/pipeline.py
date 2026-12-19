@@ -39,7 +39,7 @@ class PipelineResult:
                 out.append({"file": p["file"], "page": p["page"], "role": role, "method": p.get("method"),
                             "unconfirmed": p.get("unconfirmed", []), "clarity": p.get("clarity"),
                             "tesseract_used": p.get("tesseract_used", False), "notes": p.get("notes", []),
-                            "text": p.get("text", "")})
+                            "text": p.get("text", ""), "typed": p.get("typed", "")})
         return out
 
 
@@ -68,6 +68,25 @@ def brief(r: dict, key_dates: dict) -> dict:
         "pass_mark": em.get("min_technical_score"),
         "bid_validity_days": tm.get("bid_validity_days"),
     }
+
+
+def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple[str, list[dict]]],
+                    amendment_order: list[dict], issues: list[str], base_names: list[str]) -> dict:
+    """Validation and the code-owned fields of a normalised rubric (also used by ``rubric_cli --revalidate``)."""
+    rubric["tender_meta"]["base_rfp_files"] = base_names
+    rubric["tender_meta"]["corrigendum_files"] = [name for name, _ in amendments]
+    validation = validate(rubric, Sources(base_pages, amendments), amendment_order)
+    for issue in issues:
+        validation["warnings"].append({"check": "reading", "row": None, "severity": "warning", "message": issue})
+    unread_amend = [i for i in issues if i.startswith("amendment pages could not be read")]
+    if unread_amend:  # iTES: unread amendment pages go into extraction_warning
+        prev = rubric["tender_meta"].get("extraction_warning")
+        w = "; ".join(unread_amend)
+        rubric["tender_meta"]["extraction_warning"] = f"{prev}; {w}" if prev else w
+    validation["counts"]["warnings"] = len(validation["warnings"])
+    rubric["validation"] = validation
+    rubric["tender_meta"]["brief"] = brief(rubric, validation["key_dates"])
+    return rubric
 
 
 def run_pipeline(
@@ -123,20 +142,7 @@ def run_pipeline(
     ex = extract_rubric(gateway(), ctx, cfg)
 
     stage("validating")
-    rubric = ex.rubric
-    rubric["tender_meta"]["base_rfp_files"] = [f.name for f in base]
-    rubric["tender_meta"]["corrigendum_files"] = [f.name for f in ordered]
-    validation = validate(rubric, Sources(base_pages, amendments), amendment_order)
-    for issue in issues:
-        validation["warnings"].append({"check": "reading", "row": None, "severity": "warning", "message": issue})
-    unread_amend = [i for i in issues if i.startswith("amendment pages could not be read")]
-    if unread_amend:  # iTES: unread amendment pages go into extraction_warning
-        prev = rubric["tender_meta"].get("extraction_warning")
-        w = "; ".join(unread_amend)
-        rubric["tender_meta"]["extraction_warning"] = f"{prev}; {w}" if prev else w
-    validation["counts"]["warnings"] = len(validation["warnings"])
-    rubric["validation"] = validation
-    rubric["tender_meta"]["brief"] = brief(rubric, validation["key_dates"])
+    rubric = finalise_rubric(ex.rubric, base_pages, amendments, amendment_order, issues, [f.name for f in base])
     rubric["extraction"] = {
         "model": RUBRIC_MODEL, "ocr_models": [OCR_MAIN_MODEL, OCR_CHECK_MODEL],
         "context_mode": ctx.mode, "estimated_input_tokens": ctx.estimated_input_tokens,
@@ -149,5 +155,6 @@ def run_pipeline(
              "notes": p.get("notes", [])}
             for p in base_pages + [pg for _, pgs in amendments for pg in pgs] if p.get("method") != "digital"],
     }
+    validation = rubric["validation"]
     return PipelineResult(rubric, copy.deepcopy(ex.raw_first or {}), base, ordered, base_pages, amendments, issues,
                           duplicates, ctx, validation["status"] == "complete", ex.calls)

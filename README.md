@@ -60,6 +60,10 @@ The CLI writes `rubric_raw.json` (the model's answer before normalisation and va
 max_tokens, finish_reason, token usage, seconds) and `rubric-report.pdf`. Exit code 0 = complete, 2 = incomplete,
 1 = failed. Its page cache (`out/page-cache`) means a rerun does not repeat image reading.
 
+- `--revalidate OUT_DIR` re-runs normalisation and validation on `rubric_raw.json` + `pages.json` with **no**
+  LLMThing call (after a validator change).
+- `--pages-only` only reads the pages (image reading where needed) and writes `pages.json` + `telemetry.json`.
+
 ## How the pipeline works
 
 1. **Upload.** Base RFP PDFs and amendments (PDF, HTML or TXT) arrive in separate fields; files that arrive

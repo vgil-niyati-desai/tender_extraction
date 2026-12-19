@@ -167,3 +167,39 @@ def test_cli_writes_raw_validated_pages_and_telemetry(env, tmp_path):
     for path in out.rglob("*"):
         if path.is_file():
             assert TEST_KEY.encode() not in path.read_bytes()
+
+
+def test_cli_revalidate_reruns_validation_without_any_call(env, tmp_path):
+    rec = Recorder([replay("1-gemma-nothink")])
+    pdf = bihar_like_pdf(tmp_path / "Bihar-ITES-RFP.pdf")
+    out = tmp_path / "out"
+    args = ["--rfp", str(pdf)] + sum((["--amendment", str(p)] for p in amendment_paths()), []) + ["--out", str(out)]
+    assert rubric_cli.main(args, gateway_factory=lambda cb: rec.gateway(env, on_call=cb)) == 0
+    first = json.loads((out / "rubric.json").read_text())
+    (out / "rubric.json").write_text(json.dumps(dict(first, validation={**first["validation"], "warnings": []})))
+    calls_before = len(rec.requests)
+    assert rubric_cli.main(["--revalidate", str(out)]) == 0
+    again = json.loads((out / "rubric.json").read_text())
+    assert len(rec.requests) == calls_before  # no model call
+    assert again["validation"]["counts"] == first["validation"]["counts"]
+    assert [w["message"] for w in again["validation"]["warnings"]] == [w["message"] for w in first["validation"]["warnings"]]
+    assert again["extraction"]["calls"] == first["extraction"]["calls"]
+
+
+def test_cli_pages_only_reads_pages_without_extraction(env, tmp_path, monkeypatch):
+    scan = scanned_pdf(tmp_path / "notice.pdf", ["e-Tender Notice", "Last date 28.10.2026"])
+
+    def script(body, _i):
+        assert body["model"] in ("lightonocr-3-4b", "xiaomi-ocr-0")  # never the extraction model
+        return completion("e-Tender Notice\nLast date 28.10.2026", model=body["model"])
+
+    rec = Recorder(script)
+    out = tmp_path / "pages"
+    code = rubric_cli.main(["--pages-only", "--amendment", str(scan), "--out", str(out)],
+                           gateway_factory=lambda cb: rec.gateway(env, on_call=cb))
+    assert code == 0
+    pages = json.loads((out / "pages.json").read_text())
+    assert pages[0]["method"] == "read2" and "28.10.2026" in pages[0]["text"] and pages[0]["unconfirmed"] == []
+    tel = json.loads((out / "telemetry.json").read_text())
+    assert tel["extraction_calls"] == 0 and tel["ocr_calls"] == 2
+    assert not (out / "rubric.json").exists()

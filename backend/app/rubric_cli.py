@@ -9,7 +9,12 @@ Writes to OUT_DIR:
   pages.json        every page's text and how it was read (digital / read2 / merged / unclear / read_failed)
   telemetry.json    every LLMThing call: purpose, model, think, max_tokens, finish_reason, usage, seconds
   rubric-report.pdf the readable report (marked INCOMPLETE when the completeness check fails)
+With --pages-only, only pages.json and telemetry.json are written (page reading only, no extraction call).
 The page cache lives in OUT_DIR/page-cache, so a rerun does not repeat image reading (failed pages are re-read).
+
+    python -m backend.app.rubric_cli --revalidate OUT_DIR
+re-runs normalisation and validation on OUT_DIR/rubric_raw.json + pages.json with NO LLMThing call, and rewrites
+rubric.json and rubric-report.pdf (useful after a validator change).
 Exit code: 0 complete, 2 incomplete (completeness failure kept with a warning), 1 failed.
 The LLMThing key comes from LLMTHING_API_KEY or the app key file; it is never printed or written.
 """
@@ -38,8 +43,15 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
                     help="corrigendum / addendum / pre-bid reply / extension notice: PDF, HTML or TXT (repeatable)")
     ap.add_argument("--file", action="append", default=[], type=Path,
                     help="unlabelled file, classified with the iTES name / first-page heuristics (repeatable)")
-    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--out", type=Path)
+    ap.add_argument("--revalidate", type=Path, metavar="OUT_DIR", help="re-validate an earlier run; no model calls")
+    ap.add_argument("--pages-only", action="store_true",
+                    help="only read the pages (OCR where needed): writes pages.json and telemetry.json, no extraction")
     args = ap.parse_args(argv)
+    if args.revalidate:
+        return revalidate(args.revalidate)
+    if not args.out:
+        ap.error("--out is required")
     labelled = [(p, "rfp") for p in args.rfp] + [(p, "amendment") for p in args.amendment] + [(p, "unlabelled") for p in args.file]
     if not labelled:
         ap.error("give at least one --rfp or --file")
@@ -80,6 +92,24 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
 
     seen_pages: list[dict] = []
     status = 1
+    if args.pages_only:
+        from .rubric import doc_extract
+
+        try:
+            cache = doc_extract.PageCache(out / "page-cache")
+            dump = []
+            for f in files:
+                for p in doc_extract.read_document(f.path, cache, gateway, max(1, settings.llm_max_concurrent_requests // 2)):
+                    dump.append({k: p.get(k) for k in ("file", "page", "method", "unconfirmed", "clarity", "tesseract_used",
+                                                       "notes", "text", "typed")} | {"role": f.label})
+            write_json_atomic(out / "pages.json", dump)
+            print(json.dumps([{k: d[k] for k in ("file", "page", "method", "unconfirmed", "clarity", "tesseract_used")}
+                              for d in dump], indent=1))
+            return 0 if all(d["method"] != "read_failed" for d in dump) else 2
+        finally:
+            if "gw" in holder:
+                holder["gw"].close()
+            write_telemetry()
     try:
         result = run_pipeline(files, settings, gateway, out / "page-cache",
                               on_stage=lambda s: print(f"[rubric] {s}", file=sys.stderr, flush=True),
@@ -108,6 +138,48 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
             holder["gw"].close()
         write_telemetry()
     return status
+
+
+def revalidate(out: Path) -> int:
+    import copy
+
+    from .rubric.normalise import FATAL_PROBLEMS, normalise, rubric_problem
+    from .rubric.pipeline import finalise_rubric
+    from .rubric.report import write_rubric_report
+    from .storage import read_json
+
+    raw = read_json(out / "rubric_raw.json")
+    pages = read_json(out / "pages.json")
+    previous = read_json(out / "rubric.json") if (out / "rubric.json").is_file() else {}
+    base = [p for p in pages if p.get("role") == "rfp"]
+    amendments: list[tuple[str, list[dict]]] = []
+    for p in pages:
+        if p.get("role") != "amendment":
+            continue
+        if not amendments or amendments[-1][0] != p["file"]:
+            amendments.append((p["file"], []))
+        amendments[-1][1].append(p)
+    for group in [base] + [g for _, g in amendments]:
+        for p in group:
+            p.setdefault("typed", p.get("text", "") if p.get("method") == "digital" else "")
+    rubric = normalise(copy.deepcopy(raw))
+    problem = rubric_problem(rubric)
+    if problem and any(f in problem for f in FATAL_PROBLEMS):
+        print(f"[rubric] the saved answer is not usable: {problem}", file=sys.stderr)
+        return 1
+    if problem:
+        rubric["tender_meta"]["extraction_warning"] = problem
+    old_val = previous.get("validation") or {}
+    issues = [w["message"] for w in old_val.get("warnings", []) if w.get("check") == "reading"]
+    rubric = finalise_rubric(rubric, base, amendments, old_val.get("amendment_order") or [], issues,
+                             sorted({p["file"] for p in base}, key=[p["file"] for p in base].index))
+    if previous.get("extraction"):
+        rubric["extraction"] = previous["extraction"]
+    write_json_atomic(out / "rubric.json", rubric)
+    complete = rubric["validation"]["status"] == "complete"
+    write_rubric_report(out / "rubric-report.pdf", rubric, {}, complete)
+    print(json.dumps({"status": rubric["validation"]["status"], "warnings": rubric["validation"]["counts"]}, indent=1))
+    return 0 if complete else 2
 
 
 if __name__ == "__main__":

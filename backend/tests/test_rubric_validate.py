@@ -238,3 +238,22 @@ def test_normalise_renames_duplicate_ids_and_records_notes():
     r = normalise({"tender_meta": {}, "pq_criteria": [{"id": "PQ-1"}, {"id": "PQ-1"}], "tq_criteria": [{"max_marks": "5 marks"}]})
     assert [c["id"] for c in r["pq_criteria"]] == ["PQ-1", "PQ-2"] and r["tq_criteria"][0]["max_marks"] == 5.0
     assert any("renamed" in n for n in r["normalisation_notes"])
+
+
+def test_relaxed_match_ignores_only_punctuation_between_words():
+    from backend.app.rubric.validate import relax
+
+    src = _sources().base
+    # the model joined the table cells with '. ' and '; ' - same words, same order: found (second tier)
+    assert find_text("Years in operation. Max Marks: 10. 5 to 7 years = 7 marks; >7 years = 10 marks", src) == []
+    assert [[p.page for p in loc] for loc in find_text(
+        "Years in operation. Max Marks: 10. 5 to 7 years = 7 marks; >7 years = 10 marks", src, relaxed=True)] == [[6]]
+    # punctuation inside a token is kept and different words are not matched
+    assert relax("2.5 marks; FY 2022-23, BE/B.Tech.") == "2.5 marks fy 2022-23 be/b.tech"
+    assert find_text("Max Marks: 1.0 5 to 7 years = 7 marks", src, relaxed=True) == []
+    assert find_text("Years in operation. Max Marks: 12. 5 to 7 years = 7 marks", src, relaxed=True) == []
+    r = _rubric()
+    r["tq_criteria"][0]["source_quote"] = "Years in operation. Max Marks: 10. 5 to 7 years = 7 marks; >7 years = 10 marks"
+    r, v = _run(r)
+    row = next(x for x in v["rows"] if x["id"] == "TQ-1")
+    assert row["evidence_status"] == "found_on_cited_page" and row["match"] == "words_ignoring_punctuation"
