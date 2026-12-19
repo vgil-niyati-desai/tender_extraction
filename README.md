@@ -163,11 +163,13 @@ the errors seen. webworld-8b is not used anywhere.
 
 - **One extraction model.** Accuracy has been measured on one tender (Bihar iTES); see the PR for the live
   end-to-end scores. Do not read them as a general accuracy figure.
-- **Thinking-mode loops.** gemma looped in thinking in 2 of 3 thinking-on attempts so far: bake-off run 3 (a repeat
-  of run 2 at temperature 0) and the live end-to-end call on the full 37-page RFP, which spent 13,999 of 14,000 tokens
-  thinking and gave no answer. The loop detector plus the thinking-off retry handles it (the live run then scored
-  68/74 raw, 73/74 after validation), but the wasted first call costs about 2 minutes and ~42k tokens. Starting with
-  thinking off for long inputs may be the better default; that needs measuring on more tenders before changing it.
+- **Thinking-mode loops.** gemma's thinking-on call failed in 4 of 6 attempts so far (bake-off run 3; the live
+  full-RFP call; the details and pq calls of the sectioned smoke run on pp. 7-13), each time spending ~14,000 tokens
+  thinking with no answer; it answered in 2 (bake-off run 2; the sectioned smoke run's tq call). The thinking-off
+  retry handles it, at ~2-3 minutes and ~22-42k tokens per wasted call. `--first-think off` exists to measure the
+  alternative.
+- **Page numbers.** Page references are PDF page indexes (1 = first page of the file). Models often cite the page
+  number printed in the header instead; where the two differ the validator corrects the reference and warns.
 - **webworld-8b** scored 48/74 and is not used.
 - Paraphrased rows (most technical rows) cannot be verified word for word and are flagged for review; their page is
   corrected only when phrases of the row are printed on another page.
