@@ -133,7 +133,7 @@ def score_pages(pages: list[dict], anchors: list[tuple[str, int]] | None = None,
     return scores
 
 
-MAX_TQ_IMAGES = 6
+MAX_TQ_IMAGES = 4  # the LLMThing gateway accepts at most 4 images per prompt for gemma-4-26b-a4b
 IMAGE_MAX_SIDE = 1600
 IMAGE_NOTE = ("\n\nIMAGES: pictures of the technical-evaluation pages listed below are attached, each after its "
               "label. Where the text above and a picture disagree about which marks belong to which row or slab, the "

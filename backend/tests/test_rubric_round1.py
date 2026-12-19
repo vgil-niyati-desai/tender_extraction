@@ -140,7 +140,7 @@ def test_tq_section_sends_bounded_page_images_with_the_authority_note(tmp_path: 
         pages = [{"file": pdf.name, "page": i + 1, "text": p.get_text(), "typed": p.get_text(), "method": "digital",
                   "path": str(pdf)} for i, p in enumerate(d)]
     images = tq_page_images(pages)
-    assert 1 <= len(images) <= 6 and all(u.startswith("data:image/jpeg;base64,") for _, u in images)
+    assert 1 <= len(images) <= 4 and all(u.startswith("data:image/jpeg;base64,") for _, u in images)
     labels = [lab for lab, _ in images]
     assert "[Bihar-ITES-RFP.pdf p.11]" in labels and "[Bihar-ITES-RFP.pdf p.12]" in labels
     cfg = make_settings(rubric_mode="sectioned", rubric_first_think=False, rubric_tq_images=True)

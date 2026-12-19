@@ -57,7 +57,7 @@ class Settings:
     # Bake-off options (defaults = the PR #1 configuration)
     rubric_first_think: bool = False  # RUBRIC_FIRST_THINK: thinking on the first extraction call
     rubric_mode: str = "sectioned"  # RUBRIC_MODE: single (one iTES call) | sectioned (details / pq / tq calls)
-    rubric_tq_images: bool = True  # RUBRIC_TQ_IMAGES: send <= 6 technical-table page images with the tq section
+    rubric_tq_images: bool = True  # RUBRIC_TQ_IMAGES: send <= 4 technical-table page images (gateway limit) with the tq section
     rubric_max_inflight: int = 3  # RUBRIC_MAX_INFLIGHT: this process's in-flight LLMThing requests (rubric pipeline)
     rubric_repair: bool = False  # RUBRIC_REPAIR: one focused follow-up call per section with a source-shown gap
 
