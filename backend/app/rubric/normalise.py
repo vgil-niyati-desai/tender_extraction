@@ -101,9 +101,18 @@ def _normalise(r: dict) -> dict:
                 items = v if isinstance(v, list) else [v]
                 grouped[str(k)] = [e for e in items if isinstance(e, dict)]
         elif isinstance(fs, list):
+            from .validate import _value_key  # noqa: PLC0415 - validate imports this module
+
+            by_value = {}
+            for k, v in tm_.items():
+                if k != "field_sources" and v not in (None, "", [], {}) and not isinstance(v, bool):
+                    by_value.setdefault(_value_key(v), k)
             for e in fs:
-                if isinstance(e, dict) and (e.get("field") or e.get("name")):
-                    grouped.setdefault(str(e.get("field") or e.get("name")), []).append(e)
+                if not isinstance(e, dict):
+                    continue
+                name = e.get("field") or e.get("name") or by_value.get(_value_key(e.get("value")))
+                if name:  # an entry without a field name is matched to the meta field holding its value
+                    grouped.setdefault(str(name), []).append(e)
         if not isinstance(fs, dict):
             notes.append("tender_meta.field_sources given as a list; grouped by field")
         tm_["field_sources"] = grouped

@@ -229,3 +229,13 @@ def test_field_sources_as_a_list_or_garbage_never_breaks_validation():
         r = _rubric()
         r["tender_meta"].update(field_sources=junk, submission_mode="online")
         _run(r)  # no exception
+
+
+def test_list_field_sources_without_names_are_matched_by_value():
+    r = normalise({"tender_meta": {"final_submission_date": "11.12.2026 5:00 PM", "emd_amount": "INR 15,00,000/-",
+                                   "field_sources": [
+                                       {"file": "ext-2.txt", "value": "11-12-2026 05:00 PM", "quote": "Due Date 11-12-2026"},
+                                       {"file": "rfp.pdf", "value": "15,00,000", "quote": "EMD INR 15,00,000/-"},
+                                       {"file": "rfp.pdf", "value": "unrelated", "quote": "x"}]}})
+    fs = r["tender_meta"]["field_sources"]
+    assert set(fs) == {"final_submission_date", "emd_amount"} and fs["emd_amount"][0]["file"] == "rfp.pdf"
