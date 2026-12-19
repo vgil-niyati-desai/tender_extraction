@@ -12,7 +12,7 @@ from backend.app.rubric import pipeline
 from backend.app.rubric.extract import (MAX_SECTIONED_CALLS, SECTION_INSTRUCTIONS, RubricError, build_context,
                                         build_section_contexts, extract_rubric, merge_sections)
 from backend.app.rubric.normalise import normalise
-from backend.app.rubric.repair import apply_section, find_gaps, numbered_runs
+from backend.app.rubric.repair import apply_section, find_gaps, numbered_runs, validation_gaps
 from backend.app.rubric.validate import Page, Sources, validate
 from rubric_helpers import (Recorder, amendment_paths, amendments, base_pages, bihar_like_pdf, completion,
                             make_settings, run_files)
@@ -54,12 +54,14 @@ def by_section(answers: dict[str, list]):
 
 def test_settings_and_env_for_the_options(monkeypatch):
     s = settings_module.Settings.from_env()
-    assert (s.rubric_first_think, s.rubric_mode, s.rubric_repair) == (True, "single", False)  # defaults unchanged
-    monkeypatch.setenv("RUBRIC_FIRST_THINK", "off")
-    monkeypatch.setenv("RUBRIC_MODE", "sectioned")
+    # defaults = the round-1 benchmark winner: sectioned, thinking off, no repair; tq page images on
+    assert (s.rubric_first_think, s.rubric_mode, s.rubric_repair, s.rubric_tq_images) == (False, "sectioned", False, True)
+    monkeypatch.setenv("RUBRIC_FIRST_THINK", "on")
+    monkeypatch.setenv("RUBRIC_MODE", "single")
     monkeypatch.setenv("RUBRIC_REPAIR", "on")
+    monkeypatch.setenv("RUBRIC_TQ_IMAGES", "off")
     s = settings_module.Settings.from_env()
-    assert (s.rubric_first_think, s.rubric_mode, s.rubric_repair) == (False, "sectioned", True)
+    assert (s.rubric_first_think, s.rubric_mode, s.rubric_repair, s.rubric_tq_images) == (True, "single", True, False)
     monkeypatch.setenv("RUBRIC_MODE", "chunked")
     with pytest.raises(ValueError, match="RUBRIC_MODE"):
         settings_module.Settings.from_env()
@@ -166,8 +168,8 @@ def test_numbered_runs_and_gaps_found_from_the_source():
     assert "tq" not in gaps2  # run 2 split the CV table into roles with their sub-marks
     dropped = json.loads(json.dumps(RUN1))
     dropped["pq_criteria"] = dropped["pq_criteria"][:8]
-    gaps3 = find_gaps(_validated(dropped), Sources(base_pages(), amendments()))
-    assert any("numbers its rows 1 to 10, but the rubric has 8" in g for g in gaps3["pq"])
+    gaps3 = validation_gaps(_validated(dropped), Sources(base_pages(), amendments()))
+    assert any("numbered clause(s) 9, 10 that the rubric does not include" in g for g in gaps3["pq"])
 
 
 def test_apply_section_replaces_only_that_sections_keys():
@@ -250,10 +252,12 @@ def test_no_repair_call_without_a_gap_or_without_budget(tmp_path, monkeypatch):
 
 
 def test_cli_flags_select_the_mode(tmp_path, monkeypatch):
-    answers = {"details": [completion(json.dumps(DETAILS))], "pq": [completion(json.dumps(PQ))],
-               "tq": [completion(json.dumps({"tq_criteria": RUN2["tq_criteria"]}))]}
+    fixed = dict(DETAILS, tender_meta=dict(DETAILS["tender_meta"], original_submission_date="28.10.2026"))
+    answers = {"details": [completion(json.dumps(DETAILS)), completion(json.dumps(fixed))],
+               "pq": [completion(json.dumps(PQ))], "tq": [completion(json.dumps({"tq_criteria": RUN2["tq_criteria"]}))]}
     code, rec, out = _cli(tmp_path, monkeypatch, by_section(answers), "--mode", "sectioned", "--first-think", "off")
-    assert code == 0 and len(rec.requests) == 3 and all(r["think"] is False for r in rec.requests)
+    # 3 section calls + the always-on details retry (run 1's original deadline is the start date)
+    assert code == 0 and len(rec.requests) == 4 and all(r["think"] is False for r in rec.requests)
     r = json.loads((out / "rubric.json").read_text())
     assert r["extraction"]["mode"] == "sectioned" and r["extraction"]["first_think"] is False
     assert r["extraction"]["call_ceiling"] == 6 and set(r["extraction"]["sections"]) == {"details", "pq", "tq"}

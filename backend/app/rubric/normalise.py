@@ -78,6 +78,7 @@ def normalise(r: dict) -> dict:
         r["corrigenda_changes"] = []
     r["corrigenda_changes"] = [c for c in r["corrigenda_changes"] if isinstance(c, dict)]
 
+    _original_opening(r, notes)
     raw_type = em.get("type")
     em["type"] = method_kind(em) if raw_type else raw_type
     if raw_type and em["type"] != raw_type:
@@ -136,6 +137,41 @@ def normalise(r: dict) -> dict:
                 c["slabs"] = [s for s in (c.get("slabs") or []) if isinstance(s, dict)]
         r[key] = rows
     return r
+
+
+def _original_opening(r: dict, notes: list[str]) -> None:
+    """original_bid_open_date when the model gave none: the earliest 'before' of an opening-date change, else (no
+    amendment changes the opening date) the final opening date. Values come from the model's own answer."""
+    tm = r["tender_meta"]
+    if tm.get("original_bid_open_date") or not tm.get("final_bid_open_date") and not r["corrigenda_changes"]:
+        return
+    from .validate import dates_in  # noqa: PLC0415 - validate imports this module
+
+    finals = dates_in(tm.get("final_bid_open_date"))
+    if finals:  # follow the chain backwards: the entry whose 'after' is the final date, then its 'before', ...
+        current, seen = finals[0], set()
+        while current not in seen:
+            seen.add(current)
+            step = next((c for c in r["corrigenda_changes"] if current in dates_in(c.get("after"))
+                         and dates_in(c.get("before"))), None)
+            if step is None:
+                break
+            current = dates_in(step.get("before"))[0]
+        if current != finals[0]:
+            tm["original_bid_open_date"] = current.strftime("%d.%m.%Y")
+            notes.append("original_bid_open_date set from the opening-date change chain (earliest 'before')")
+            return
+    befores = []
+    for c in r["corrigenda_changes"]:
+        if re.search(r"open", f"{c.get('clause_ref') or ''} {c.get('before') or ''} {c.get('after') or ''}", re.I):
+            for d in dates_in(c.get("before")):
+                befores.append((d, str(c.get("before"))))
+    if befores:
+        tm["original_bid_open_date"] = min(befores)[0].strftime("%d.%m.%Y")
+        notes.append("original_bid_open_date set from the earliest 'before' of the opening-date changes")
+    elif tm.get("final_bid_open_date"):
+        tm["original_bid_open_date"] = tm["final_bid_open_date"]
+        notes.append("original_bid_open_date set to final_bid_open_date (no amendment changes the opening date)")
 
 
 def tq_groups(r: dict) -> dict[str, float]:

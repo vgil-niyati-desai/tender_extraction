@@ -15,6 +15,13 @@ from rubric_helpers import (TEST_KEY, Recorder, amendment_paths, bihar_like_pdf,
                             scanned_pdf)
 
 
+RUN1_ANSWER = json.loads(json.loads(replay("1-gemma-nothink").content)["choices"][0]["message"]["content"])
+# run 1 put the start date (07.10.2026) in original_submission_date; the always-on details retry gets this answer
+DETAILS_FIXED = {"tender_meta": dict(RUN1_ANSWER["tender_meta"], original_submission_date="28.10.2026"),
+                 "evaluation_method": RUN1_ANSWER["evaluation_method"],
+                 "corrigenda_changes": RUN1_ANSWER["corrigenda_changes"]}
+
+
 @pytest.fixture()
 def env(tmp_path: Path, monkeypatch):
     cfg = make_settings(tmp_path)
@@ -36,7 +43,7 @@ def _upload(client, tmp_path: Path, rfp: Path | None = None, extra=None):
 
 
 def test_full_job_produces_validated_rubric_report_and_telemetry(env, tmp_path, monkeypatch):
-    rec = Recorder([replay("3-gemma-think-repeat"), replay("1-gemma-nothink")])
+    rec = Recorder([replay("3-gemma-think-repeat"), replay("1-gemma-nothink"), completion(json.dumps(DETAILS_FIXED))])
     _use(monkeypatch, rec, env)
     with TestClient(app) as client:
         created = _upload(client, tmp_path)
@@ -44,13 +51,16 @@ def test_full_job_produces_validated_rubric_report_and_telemetry(env, tmp_path, 
         job_id = created.json()["job_id"]
         job = client.get(f"/api/jobs/{job_id}").json()
         assert job["status"] == "complete", job
-        assert job["extraction_calls"] == 2 and job["ocr_calls"] == 0  # all pages typed: no image reads
-        assert job["tokens"]["total_tokens"] == 27002 + 11773
+        # loop -> thinking-off answer -> one always-on details retry (wrong original deadline) = the ceiling of 3
+        assert job["extraction_calls"] == 3 and job["ocr_calls"] == 0  # all pages typed: no image reads
+        assert job["tokens"]["total_tokens"] == 27002 + 11773 + 15
         roles = {f["name"]: f["role"] for f in job["files"]}
         assert roles["Bihar-ITES-RFP.pdf"] == "rfp" and sum(r == "amendment" for r in roles.values()) == 2
         view = client.get(f"/api/jobs/{job_id}/rubric").json()["rubric"]
         assert view["validation"]["status"] == "complete"
-        assert [c["outcome"] for c in view["extraction"]["calls"]] == ["reasoning_loop", "ok"]
+        assert [c["outcome"] for c in view["extraction"]["calls"]] == ["reasoning_loop", "ok", "ok"]
+        assert view["tender_meta"]["original_submission_date"] == "28.10.2026"
+        assert view["extraction"]["repairs"][0]["purpose"] == "rubric_validation_retry"
         assert view["evaluation_method"]["technical_weight"] is None
         pdf = client.get(f"/api/jobs/{job_id}/report.pdf")
         assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
@@ -63,8 +73,8 @@ def test_full_job_produces_validated_rubric_report_and_telemetry(env, tmp_path, 
         assert client.get(f"/api/jobs/{job_id}/rubric.json").status_code == 200
     directory = jobs.job_dir(job_id)
     telemetry = json.loads((directory / "telemetry.json").read_text())
-    assert [c["finish_reason"] for c in telemetry["calls"]] == ["length", "stop"]
-    assert [c["usage"]["completion_tokens"] for c in telemetry["calls"]] == [20000, 4769]
+    assert [c["finish_reason"] for c in telemetry["calls"]] == ["length", "stop", "stop"]
+    assert [c["usage"]["completion_tokens"] for c in telemetry["calls"]] == [20000, 4769, 5]
     # the key is held in memory only: no job file contains it
     for path in directory.rglob("*"):
         if path.is_file():
@@ -75,14 +85,14 @@ def test_incomplete_rubric_is_marked_and_downloads_are_blocked(env, tmp_path, mo
     content = json.loads(replay("1-gemma-nothink").content)["choices"][0]["message"]["content"]
     short = json.loads(content)
     short["tq_criteria"] = short["tq_criteria"][:3]  # 45 of 100 marks
-    rec = Recorder([completion(json.dumps(short))] * 2)
+    rec = Recorder([completion(json.dumps(short))] * 3)
     _use(monkeypatch, rec, env)
     with TestClient(app) as client:
         job_id = _upload(client, tmp_path).json()["job_id"]
         job = client.get(f"/api/jobs/{job_id}").json()
         assert job["status"] == "incomplete" and job["report_available"] is False
         assert job["completeness_problem"] == "technical rows add up to 45 but the tender's total is 100"
-        assert len(rec.requests) == 2  # first call + one targeted retry
+        assert len(rec.requests) == 3  # first call + one targeted retry + the details retry (wrong original deadline)
         assert client.get(f"/api/jobs/{job_id}/report.pdf").status_code == 409
         assert client.get(f"/api/jobs/{job_id}/rubric.json").status_code == 409
         view = client.get(f"/api/jobs/{job_id}/rubric").json()["rubric"]
@@ -171,7 +181,7 @@ def test_cli_writes_raw_validated_pages_and_telemetry(env, tmp_path):
 
 
 def test_cli_revalidate_reruns_validation_without_any_call(env, tmp_path):
-    rec = Recorder([replay("1-gemma-nothink")])
+    rec = Recorder([replay("1-gemma-nothink"), completion(json.dumps(DETAILS_FIXED))])
     pdf = bihar_like_pdf(tmp_path / "Bihar-ITES-RFP.pdf")
     out = tmp_path / "out"
     args = ["--rfp", str(pdf)] + sum((["--amendment", str(p)] for p in amendment_paths()), []) + ["--out", str(out)]

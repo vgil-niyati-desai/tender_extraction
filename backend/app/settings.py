@@ -55,8 +55,9 @@ class Settings:
     rubric_retry_max_tokens: int = 12000
     ocr_max_tokens: int = 4096
     # Bake-off options (defaults = the PR #1 configuration)
-    rubric_first_think: bool = True  # RUBRIC_FIRST_THINK: thinking on the first extraction call
-    rubric_mode: str = "single"  # RUBRIC_MODE: single (one iTES call) | sectioned (details / pq / tq calls)
+    rubric_first_think: bool = False  # RUBRIC_FIRST_THINK: thinking on the first extraction call
+    rubric_mode: str = "sectioned"  # RUBRIC_MODE: single (one iTES call) | sectioned (details / pq / tq calls)
+    rubric_tq_images: bool = True  # RUBRIC_TQ_IMAGES: send <= 6 technical-table page images with the tq section
     rubric_max_inflight: int = 3  # RUBRIC_MAX_INFLIGHT: this process's in-flight LLMThing requests (rubric pipeline)
     rubric_repair: bool = False  # RUBRIC_REPAIR: one focused follow-up call per section with a source-shown gap
 
@@ -160,8 +161,9 @@ class Settings:
             rubric_context_tokens=int(os.environ.get("TENDER_RUBRIC_CONTEXT_TOKENS", "131072")),
             rubric_max_tokens=int(os.environ.get("TENDER_RUBRIC_MAX_TOKENS", "14000")),
             rubric_retry_max_tokens=int(os.environ.get("TENDER_RUBRIC_RETRY_MAX_TOKENS", "12000")),
-            rubric_first_think=_bool_env("RUBRIC_FIRST_THINK", "on"),
-            rubric_mode=os.environ.get("RUBRIC_MODE", "single").strip().lower(),
+            rubric_first_think=_bool_env("RUBRIC_FIRST_THINK", "off"),
+            rubric_mode=os.environ.get("RUBRIC_MODE", "sectioned").strip().lower(),
+            rubric_tq_images=_bool_env("RUBRIC_TQ_IMAGES", "on"),
             rubric_repair=_bool_env("RUBRIC_REPAIR", "off"),
             rubric_max_inflight=int(os.environ.get("RUBRIC_MAX_INFLIGHT", "3")),
         )

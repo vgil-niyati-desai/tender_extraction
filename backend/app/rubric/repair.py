@@ -7,8 +7,9 @@ Gaps looked for (generic, no tender-specific wording):
   (validation's ``amendment_missing_change`` warnings);
 - tq: a key-personnel / CV table on the pages of the CV rows lists many separately marked sub-criteria
   ("(1 marks)", "(2 Marks)" ...) while the rubric's CV rows record fewer than half as many marks;
-- pq / tq: the table pages number their rows 1..N in sequence, no such run matches the rubric's row count, and the
-  longest run is longer than it (rows were dropped).
+Always-on (``validation_gaps``, one targeted retry per section within the ceiling): the original submission date is
+not on a deadline line; pq rows whose text is in neither the RFP nor an amendment; numbered clauses (1, 2 ... /
+3.1, 3.2 ... / (1), (2) ...) on the table pages that no row carries.
 A repaired section is kept only if it does not make the completeness check worse.
 """
 from __future__ import annotations
@@ -27,7 +28,7 @@ MAIN_KEY = {"details": "tender_meta", "pq": "pq_criteria", "tq": "tq_criteria"}
 _CV_ROW = re.compile(r"key\s+personnel|key\s+expert|curriculum\s+vitae|\bcvs?\b|\bresumes?\b|team\s+leader", re.I)
 _SOURCE_SUBMARK = re.compile(r"\(\s*\d+(?:\.\d+)?\s*marks?\s*\)", re.I)
 _RUBRIC_MARK = re.compile(r"\(\s*\d+(?:\.\d+)?\s*(?:marks?)?\s*\)|\b\d+(?:\.\d+)?\s*marks?\b", re.I)
-_BARE_NUMBER = re.compile(r"^\s*(\d{1,2})\s*\.?\s*$")
+_BARE_NUMBER = re.compile(r"^\s*(\d{1,2})\s*\.?\s*$")  # used by numbered_runs (kept for callers)
 
 
 def _row_pages(rubric: dict, rows: list[dict], base: list[Page]) -> list[Page]:
@@ -88,17 +89,85 @@ def find_gaps(rubric: dict, sources: Sources) -> dict[str, list[str]]:
                 f"the key-personnel / CV table on {label} lists {source_count} separately marked sub-criteria, but "
                 f"the rubric's CV rows record only {rubric_count} marks; give each role's sub-criteria and their marks")
 
+    return gaps
+
+
+_LABEL = re.compile(r"^\s*(\(\d{1,2}\)|\d{1,2}(?:\.\d{1,2}){0,2})\.?(?=\s|$)")
+
+
+def _norm_label(v: Any) -> str:
+    t = re.sub(r"\s+", "", str(v or "")).lower().strip(".")
+    t = re.sub(r"\((\d{1,2})\)", r".\1", t).strip(".")
+    return t
+
+
+def clause_runs(pages: list[Page]) -> list[list[str]]:
+    """Runs of consecutive clause numbers at line starts, per numbering family: 1, 2, 3 ... / 3.1, 3.2 ... /
+    (1), (2) ... A run restarts at 1."""
+    families: dict[tuple[str, str], list[list[str]]] = {}
+    for p in pages:
+        for line in p.text.splitlines():
+            m = _LABEL.match(line)
+            if not m:
+                continue
+            raw = m.group(1)
+            if raw.startswith("("):
+                fam, n, full = ("paren", ""), int(raw.strip("()")), raw.strip("()")
+            elif "." in raw:
+                parent, last = raw.rsplit(".", 1)
+                fam, n, full = ("dot", parent), int(last), raw
+            else:
+                fam, n, full = ("int", ""), int(raw), raw
+            runs = families.setdefault(fam, [])
+            if n == 1:
+                runs.append([full])
+            elif runs and runs[-1] and int(runs[-1][-1].rsplit(".", 1)[-1]) == n - 1:
+                runs[-1].append(full)
+    return [r for runs in families.values() for r in runs]
+
+
+def missing_clause_numbers(rows: list[dict], pages: list[Page]) -> list[str]:
+    """Clause numbers of the numbered table on these pages that no row carries (best-matching run, >= 2 matches)."""
+    have = {_norm_label(r.get("rfp_sl_no") or r.get("id")) for r in rows}
+
+    def matches(label: str) -> bool:
+        lab = _norm_label(label)
+        return any(h == lab or h.endswith("." + lab) for h in have)
+
+    best, best_hits = [], 0
+    for run in clause_runs(pages):
+        hits = sum(1 for lab in run if matches(lab))
+        if hits > best_hits or (hits == best_hits and len(run) > len(best)):
+            best, best_hits = run, hits
+    if best_hits < 2:
+        return []
+    return [lab for lab in best if not matches(lab)]
+
+
+def validation_gaps(rubric: dict, sources: Sources) -> dict[str, list[str]]:
+    """Gaps that always get one targeted retry of their section (within the ceiling): F3, F5b, F5c."""
+    gaps: dict[str, list[str]] = {}
+    for w in (rubric.get("validation") or {}).get("warnings") or []:
+        if w.get("check") == "key_dates" and "original_submission_date" in w["message"] and "deadline line gives" in w["message"]:
+            gaps.setdefault("details", []).append(
+                w["message"] + ". original_submission_date is the bid submission deadline before any extension, never "
+                "the publication or issue date")
+    info = {r["id"]: r for r in (rubric.get("validation") or {}).get("rows", [])}
+    lost = [r["id"] for r in rubric.get("pq_criteria") or [] if info.get(r.get("id"), {}).get("evidence_status") == "not_found_in_source"]
+    if lost:
+        gaps.setdefault("pq", []).append(
+            f"the text of row(s) {', '.join(lost)} is found neither in the RFP nor in any amendment; copy each clause "
+            "exactly as printed, and apply an amendment only to the clause it names")
     for kind, key, label in (("pq", "pq_criteria", "eligibility"), ("tq", "tq_criteria", "technical")):
         rows = rubric.get(key) or []
         if not rows:
             continue
-        have = len({str(r.get("rfp_sl_no") or r.get("id")).strip() for r in rows})
         span = _span(_row_pages(rubric, rows, sources.base), sources.base)
-        runs = numbered_runs(span)
-        if runs and have not in runs and max(runs) > have:
+        missing = missing_clause_numbers(rows, span)
+        if missing:
             gaps.setdefault(kind, []).append(
-                f"the {label} table on {sources.label(span)} numbers its rows 1 to {max(runs)}, but the rubric has "
-                f"{have} {label} row number(s); include every numbered row")
+                f"the {label} table on {sources.label(span)} has numbered clause(s) {', '.join(missing)} that the "
+                f"rubric does not include; include every numbered clause")
     return gaps
 
 
@@ -119,7 +188,11 @@ def apply_section(raw: dict, section: str, answer: dict) -> dict:
     return out
 
 
-def repair(session: Session, raw: dict, gaps: dict[str, list[str]], ctxs: dict[str, Context]) -> tuple[dict, list[dict[str, Any]]]:
+def repair(session: Session, raw: dict, gaps: dict[str, list[str]], ctxs: dict[str, Context],
+           repair_sections: set[str] | None = None) -> tuple[dict, list[dict[str, Any]]]:
+    """One call per section with a gap. Purpose ``rubric_repair`` when the section has a --repair gap, else
+    ``rubric_validation_retry`` (the always-on targeted retries)."""
+    repair_sections = set(gaps) if repair_sections is None else repair_sections
     log: list[dict[str, Any]] = []
     for section in ("tq", "pq", "details"):
         if section not in gaps:
@@ -132,7 +205,9 @@ def repair(session: Session, raw: dict, gaps: dict[str, list[str]], ctxs: dict[s
             continue
         ctx = ctxs[section]
         user = (ctx.user if ctx.mode == "full_text" else ctx.full_user) + REPAIR_SUFFIX.format(gap=gap)
-        answer = session.call("rubric_repair", section, False, session.cfg.rubric_retry_max_tokens, user)
+        purpose = "rubric_repair" if section in repair_sections else "rubric_validation_retry"
+        entry["purpose"] = purpose
+        answer = session.call(purpose, section, False, session.cfg.rubric_retry_max_tokens, user, ctx.images)
         if not answer or not answer.get(MAIN_KEY[section]):
             entry["outcome"] = "rejected: no usable answer for this section"
             continue

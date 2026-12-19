@@ -31,8 +31,10 @@ RUN_META = {
 
 
 def make_settings(tmp_path: Path | None = None, **changes: Any):
+    # Tests written for the PR #1 configuration pin it; tests of the newer defaults override these.
     values = {"llm_api_key": TEST_KEY, "llm_base_url": "https://llmthing.test/v1", "llm_max_retries": 1,
-              "llm_max_wait_seconds": 30, "llm_timeout_seconds": 5}
+              "llm_max_wait_seconds": 30, "llm_timeout_seconds": 5,
+              "rubric_mode": "single", "rubric_first_think": True, "rubric_tq_images": False}
     if tmp_path is not None:
         values["job_root"] = tmp_path / "jobs"
     values.update(changes)
@@ -104,7 +106,8 @@ def bihar_like_pdf(path: Path) -> Path:
         page = doc.new_page(width=595, height=1400)
         text = pages.get(n) or (f"Page {n} of the request for proposal. General instructions to bidders, "
                                 f"definitions and the background of the project are described on this page.")
-        page.insert_textbox(pymupdf.Rect(20, 20, 575, 1380), text, fontsize=7)
+        # the base-14 font has no glyph for the private-use bullet the real PDF uses; draw a normal bullet instead
+        page.insert_textbox(pymupdf.Rect(20, 20, 575, 1380), text.replace("\uf0b7", "\u2022"), fontsize=7)
     doc.save(path)
     doc.close()
     return path

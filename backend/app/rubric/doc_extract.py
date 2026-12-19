@@ -152,7 +152,7 @@ def extract_pdf_pages(
     with fitz.open(str(pdf_path)) as doc:
         for i, page in enumerate(doc):
             if (i + 1) in cached:
-                rec = dict(cached[i + 1], file=pdf_path.name)
+                rec = dict(cached[i + 1], file=pdf_path.name, path=str(pdf_path))
                 pages.append(rec)
                 if on_page:
                     on_page(rec)
@@ -160,10 +160,12 @@ def extract_pdf_pages(
             txt = page.get_text("text").strip()
             cleaned = _SIG_RE.sub("", txt).strip()
             if _needs_image_read(cleaned, _image_ratio(page)):
-                pages.append({"file": pdf_path.name, "page": i + 1, "method": "pending_ocr", "text": txt, "typed": txt})
+                pages.append({"file": pdf_path.name, "page": i + 1, "method": "pending_ocr", "text": txt, "typed": txt,
+                              "path": str(pdf_path)})
                 need.append(i)
             else:
-                rec = {"file": pdf_path.name, "page": i + 1, "method": "digital", "text": txt, "typed": txt}
+                rec = {"file": pdf_path.name, "page": i + 1, "method": "digital", "text": txt, "typed": txt,
+                       "path": str(pdf_path)}
                 pages.append(rec)
                 if on_page:
                     on_page(rec)

@@ -16,7 +16,7 @@ from . import doc_extract
 from .classify import TenderFile, classify, order_amendments
 from .extract import Context, RubricError, build_context, build_section_contexts, extract_rubric
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
-from .repair import find_gaps, repair
+from .repair import find_gaps, repair, validation_gaps
 from .gateway import Gateway
 from .validate import Sources, validate
 
@@ -142,7 +142,7 @@ def run_pipeline(
 
     stage("extracting_rubric")
     ctx = build_context(base_pages, amendments, cfg)
-    ctxs = build_section_contexts(base_pages, amendments, cfg) if (cfg.rubric_mode == "sectioned" or cfg.rubric_repair) else {}
+    ctxs = build_section_contexts(base_pages, amendments, cfg)
     ex = extract_rubric(gateway(), ctx, cfg, ctxs)
 
     stage("validating")
@@ -150,12 +150,17 @@ def run_pipeline(
     raw_used = copy.deepcopy(ex.raw_first or {})
     rubric = finalise_rubric(ex.rubric, base_pages, amendments, amendment_order, issues, base_names)
     repairs: list[dict] = []
-    gaps: dict[str, list[str]] = {}
+    sources = Sources(base_pages, amendments)
+    gaps = validation_gaps(rubric, sources)  # always: targeted retries for source-shown gaps
+    repair_sections: set[str] = set()
     if cfg.rubric_repair:
-        gaps = find_gaps(rubric, Sources(base_pages, amendments))
-        if gaps:
+        for section, items in find_gaps(rubric, sources).items():
+            gaps.setdefault(section, []).extend(i for i in items if i not in gaps.get(section, []))
+            repair_sections.add(section)
+    if gaps:
+        if True:
             stage("repairing_gaps")
-            repaired_raw, repairs = repair(ex.session, raw_used, gaps, ctxs)
+            repaired_raw, repairs = repair(ex.session, raw_used, gaps, ctxs, repair_sections)
             if any(r.get("outcome") == "accepted" for r in repairs):
                 raw_used = repaired_raw
                 repaired = normalise(copy.deepcopy(repaired_raw))

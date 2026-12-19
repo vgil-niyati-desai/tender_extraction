@@ -108,9 +108,9 @@ SECTION_ANCHORS = {
 }
 
 
-def select_rfp_key_pages(pages: list[dict], max_chars: int = 58000, anchors: list[tuple[str, int]] | None = None,
-                         front_bonus: bool = True) -> str:
-    """iTES ``_select_rfp_key_pages``: the highest-signal pages AND contiguous table continuation pages."""
+def score_pages(pages: list[dict], anchors: list[tuple[str, int]] | None = None,
+                front_bonus: bool = True) -> dict[tuple, int]:
+    """iTES page scoring: keyword weights; a keyword of weight >= 14 marks a table header and lifts the next 1-4 pages."""
     anchor_keywords = anchors or ITES_ANCHORS
     by_key = {(p.get("file"), p["page"]): p for p in pages}
     scores: dict[tuple, int] = {}
@@ -130,6 +130,44 @@ def select_rfp_key_pages(pages: list[dict], max_chars: int = 58000, anchors: lis
                 nk = (p.get("file"), pno + offset)
                 if nk in by_key:
                     scores[nk] = max(scores.get(nk, 0), 15 - offset)
+    return scores
+
+
+MAX_TQ_IMAGES = 6
+IMAGE_MAX_SIDE = 1600
+IMAGE_NOTE = ("\n\nIMAGES: pictures of the technical-evaluation pages listed below are attached, each after its "
+              "label. Where the text above and a picture disagree about which marks belong to which row or slab, the "
+              "picture is authoritative.")
+
+
+def tq_page_images(base_pages: list[dict], limit: int = MAX_TQ_IMAGES) -> list[tuple[str, str]]:
+    """(label, JPEG data URL) for the highest-scoring technical-table pages (same scoring), in page order."""
+    import base64
+
+    import pymupdf
+
+    scores = score_pages([p for p in base_pages if p.get("path")], SECTION_ANCHORS["tq"], front_bonus=False)
+    top = sorted(sorted(scores.items(), key=lambda x: (-x[1], str(x[0][0]), x[0][1]))[:limit], key=lambda x: (str(x[0][0]), x[0][1]))
+    by_key = {(p.get("file"), p["page"]): p for p in base_pages}
+    out = []
+    for (fname, pno), _ in top:
+        page = by_key[(fname, pno)]
+        try:
+            with pymupdf.open(page["path"]) as doc:
+                pg = doc[pno - 1]
+                zoom = IMAGE_MAX_SIDE / max(pg.rect.width, pg.rect.height)
+                jpg = pg.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom)).tobytes("jpeg", jpg_quality=80)
+        except Exception:  # noqa: BLE001 - no image for this page; the text is still sent
+            continue
+        out.append((f"[{fname} p.{pno}]", "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii")))
+    return out
+
+
+def select_rfp_key_pages(pages: list[dict], max_chars: int = 58000, anchors: list[tuple[str, int]] | None = None,
+                         front_bonus: bool = True) -> str:
+    """iTES ``_select_rfp_key_pages``: the highest-signal pages AND contiguous table continuation pages."""
+    by_key = {(p.get("file"), p["page"]): p for p in pages}
+    scores = score_pages(pages, anchors, front_bonus)
     ranked = sorted(scores.items(), key=lambda x: (-x[1], str(x[0][0]), x[0][1]))
     chosen, used = [], 0
     for key, _ in ranked:
@@ -157,6 +195,7 @@ class Context:
     budget_tokens: int
     rfp_pages: int
     rfp_pages_sent: int
+    images: list[tuple[str, str]] = field(default_factory=list)  # (label, data URL), tq section only
 
 
 def build_context(base_pages: list[dict], amendments: list[tuple[str, list[dict]]], cfg: Settings) -> Context:
@@ -191,12 +230,20 @@ SECTION_INSTRUCTIONS = {
     "details": (
         "\n\nTHIS CALL COVERS ONLY: tender_meta, evaluation_method, corrigenda_changes and ambiguities. Return a JSON "
         "object with exactly these four top-level keys. Leave out pq_criteria and tq_criteria: they are extracted in "
-        "separate calls. All rules above still apply."
+        "separate calls. All rules above still apply. Also: "
+        "original_submission_date is the bid submission deadline before any extension - never the publication or "
+        "issue date; original_bid_open_date is the bid opening date before any extension. "
+        "A notice or portal page that restates the tender's own details is not an amendment: record a change in "
+        "corrigenda_changes only when a document states a new value replacing an earlier one. "
+        "When the tender document and a portal page or notice disagree on a value, use the tender document's value "
+        "and record the disagreement in ambiguities. Never fill a field the documents do not state: use null."
     ),
     "pq": (
         "\n\nTHIS CALL COVERS ONLY pq_criteria: every numbered row of the eligibility / pre-qualification table, with "
         "any amendment applied. Return a JSON object with the top-level key pq_criteria (and ambiguities, for "
-        "contradictory or unclear wording in these rows). All rules above still apply."
+        "contradictory or unclear wording in these rows). All rules above still apply. Each row's requirement is the "
+        "COMPLETE clause text up to the next numbered clause - every sentence, with every number in it - and an "
+        "amendment is applied only to the clause it names."
     ),
     "tq": (
         "\n\nTHIS CALL COVERS ONLY tq_criteria: every row of the technical evaluation table, including key-personnel / "
@@ -235,7 +282,10 @@ def build_section_context(base_pages: list[dict], amendments: list[tuple[str, li
 
 def build_section_contexts(base_pages: list[dict], amendments: list[tuple[str, list[dict]]],
                            cfg: Settings) -> dict[str, Context]:
-    return {s: build_section_context(base_pages, amendments, cfg, s) for s in SECTIONS}
+    ctxs = {s: build_section_context(base_pages, amendments, cfg, s) for s in SECTIONS}
+    if cfg.rubric_tq_images:
+        ctxs["tq"].images = tq_page_images(base_pages)
+    return ctxs
 
 
 @dataclass
@@ -281,25 +331,34 @@ class Session:
     def remaining(self) -> int:
         return self.ceiling - len(self.calls)
 
-    def call(self, purpose: str, section: str, think: bool, max_tokens: int, user: str) -> dict | None:
+    def call(self, purpose: str, section: str, think: bool, max_tokens: int, user: str,
+             images: list[tuple[str, str]] | None = None) -> dict | None:
         if self.remaining <= 0:
             raise RubricError("Extraction call ceiling reached.")
+        content: Any = user
+        if images:
+            content = [{"type": "text", "text": user + IMAGE_NOTE}]
+            for label, url in images:
+                content += [{"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": url}}]
         res = self.gw.chat(purpose=purpose, section=section, model=RUBRIC_MODEL, max_tokens=max_tokens,
                            temperature=0.0, think=think, json_mode=True,
-                           messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}])
+                           messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}])
         parsed, outcome = _judge(res.content, res.reasoning, res.finish_reason)
         res.telemetry["outcome"] = outcome
+        res.telemetry["images"] = len(images or [])
         self.calls.append({k: res.telemetry.get(k) for k in ("purpose", "section", "model", "think", "max_tokens",
                                                               "finish_reason", "usage", "duration_seconds",
-                                                              "http_attempts", "outcome")})
+                                                              "http_attempts", "outcome", "images")})
         return parsed
 
-    def first_with_fallback(self, section: str, user: str) -> dict | None:
+    def first_with_fallback(self, section: str, user: str, images: list | None = None) -> dict | None:
         """The first call (thinking per RUBRIC_FIRST_THINK); if its answer is cut off / empty / not JSON / a
         thinking loop, one controlled retry with thinking off."""
-        parsed = self.call("rubric_extract", section, self.cfg.rubric_first_think, self.cfg.rubric_max_tokens, user)
+        parsed = self.call("rubric_extract", section, self.cfg.rubric_first_think, self.cfg.rubric_max_tokens, user,
+                           images)
         if parsed is None:
-            parsed = self.call("rubric_retry_thinking_off", section, False, self.cfg.rubric_retry_max_tokens, user)
+            parsed = self.call("rubric_retry_thinking_off", section, False, self.cfg.rubric_retry_max_tokens, user,
+                               images)
         return parsed
 
 
@@ -363,13 +422,14 @@ def extract_single(session: Session, ctx: Context) -> Extraction:
 def extract_sectioned(session: Session, ctxs: dict[str, Context]) -> Extraction:
     """Three focused calls (details / pq / tq) on the same input, merged, then one targeted retry per section."""
     cfg = session.cfg
-    parts: dict[str, dict | None] = {s: session.first_with_fallback(s, ctxs[s].user) for s in SECTIONS}
+    parts: dict[str, dict | None] = {s: session.first_with_fallback(s, ctxs[s].user, ctxs[s].images) for s in SECTIONS}
     retried: set[str] = set()
 
     def retry(section: str, problem: str) -> None:
         ctx = ctxs[section]
         retry_user = (ctx.user if ctx.mode == "full_text" else ctx.full_user) + targeted_retry_suffix(problem)
-        answer = session.call("rubric_targeted_retry", section, False, cfg.rubric_retry_max_tokens, retry_user)
+        answer = session.call("rubric_targeted_retry", section, False, cfg.rubric_retry_max_tokens, retry_user,
+                              ctx.images)
         retried.add(section)
         if answer is not None:
             parts[section] = answer

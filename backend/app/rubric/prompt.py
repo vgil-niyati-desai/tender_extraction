@@ -132,6 +132,7 @@ ADDITIONS_SYSTEM = (
 
 ADDITIONS_SCHEMA = """
 Additional fields (same JSON object):
+- tender_meta.original_bid_open_date: "..." (the bid opening date before any amendment) or null
 - tender_meta.tender_processing_fee: "..." or null
 - tender_meta.other_fees: [{"name": "...", "amount": "...", "page": "p.7"}]
 - top-level "ambiguities": [{"page": "p.11", "quote": "exact text copied from the page", "issue": "what is contradictory or unclear"}]

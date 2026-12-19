@@ -482,6 +482,19 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                             break
                 if locs:
                     break
+            amend_hit = None
+            if not locs:  # an amended row may be printed only in the amendment
+                amend_pages = [p for _, pgs in sources.amendments for p in pgs]
+                for fld in ("source_quote", "requirement" if kind == "pq" else "description"):
+                    for relaxed in (False, True):
+                        if row.get(fld) and amend_pages:
+                            al = find_text(row[fld], amend_pages, relaxed)
+                            if al:
+                                amend_hit = (fld, al[0])
+                                match_kind = "words_ignoring_punctuation" if relaxed else "exact"
+                                break
+                    if amend_hit:
+                        break
             info: dict[str, Any] = {"id": rid, "kind": kind, "warnings": []}
             if match_kind:
                 info["match"] = match_kind
@@ -519,6 +532,19 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                             msg = f"{rid}: value(s) {', '.join(hit)} on {sources.label([p])} were seen by only one reader"
                             info["warnings"].append(msg)
                             rep.add("unconfirmed_value", msg, rid)
+            elif amend_hit:
+                fld, loc = amend_hit
+                label = f"{loc[0].file} p.{loc[0].page}" + (f"-{loc[-1].page}" if len(loc) > 1 else "")
+                typed_ok = all(p.method == "digital" or relax(row.get(fld)) in relax(p.typed) for p in loc)
+                info.update(evidence_status="found_in_amendment", pages=[], amendment_pages=label,
+                            verification_status="mechanically_verified" if typed_ok else "visual_source_verification_required")
+                if row.get("rfp_page") and row.get("rfp_page") != label:
+                    row["page_cited_by_model"] = row.get("rfp_page")
+                row["rfp_page"] = label
+                msg = f"{rid}: text found in the amendment ({label}), not in the base RFP; page reference set to it"
+                info["warnings"].append(msg)
+                rep.add("evidence_amendment", msg, rid, severity="info")
+                ctx_pages = loc
             else:
                 info.update(evidence_status="not_found_in_source", verification_status="source_mismatch", pages=[])
                 row["needs_review"] = True
@@ -582,6 +608,44 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         if "cleared weights" in note:
             rep.add("method", note)
 
+    # F4: a date / amount / number in tender_meta must appear in some uploaded page, else it is nulled (not invented)
+    meta = rubric.setdefault("tender_meta", {})
+    all_pages = base + [p for _, pgs in sources.amendments for p in pgs]
+    all_text = "\n".join(p.text for p in all_pages)
+    all_dates = set(dates_in(all_text))
+    all_norm = norm(all_text)
+    nulled: dict[str, Any] = {}
+    for fld in ("original_submission_date", "final_submission_date", "original_bid_open_date", "final_bid_open_date",
+                "tender_fee", "tender_processing_fee", "emd_amount", "bid_validity_days"):
+        value = meta.get(fld)
+        if value in (None, "") or isinstance(value, bool):
+            continue
+        ds = dates_in(value)
+        if ds:
+            ok = all(d in all_dates for d in ds)
+        else:
+            nums = [num(x) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", str(value))]
+            nums = [x for x in nums if x is not None]
+            ok = not nums or all(number_in(x, all_norm) for x in nums)
+        if not ok:
+            nulled[fld] = value
+            meta[fld] = None
+            rep.add("value_not_in_documents", f"tender_meta.{fld} {value!r} does not appear in any uploaded page; set to null")
+
+    # F2: entries that restate the tender's own details are not changes
+    kept, dropped = [], []
+    base_all = sources.base_text()
+    for c in rubric.get("corrigenda_changes") or []:
+        before, after = c.get("before"), c.get("after")
+        restated = (not str(before or "").strip() or norm(before) == norm(after)
+                    or (not _value_found(before, base_all) and after and _value_found(after, base_all)
+                        and not any(d not in set(dates_in(base_all)) for d in dates_in(after))))
+        (dropped if restated else kept).append(c)
+    for c in dropped:
+        rep.add("restated_not_change", f"restated, not a change: {c.get('source_file')}: "
+                                       f"{str(c.get('before'))[:60]!r} -> {str(c.get('after'))[:60]!r}; removed from corrigenda_changes")
+    rubric["corrigenda_changes"] = kept
+
     # (e) amendments
     sched_base = schedule(sources.base_text())
     chains: dict[str, list[tuple[str, date]]] = {}
@@ -590,7 +654,7 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         chains[kind] = [("base RFP", vals[0])] if len(vals) == 1 else []
         if len(vals) > 1:
             rep.add("dates", f"the base RFP gives {len(vals)} different {kind} dates ({', '.join(map(fmt, vals))})")
-    changes = rubric.get("corrigenda_changes") or []
+    changes = kept
     amend_names = [n for n, _ in sources.amendments]
     for i, (name, pages) in enumerate(sources.amendments):
         sched = schedule("\n".join(p.text for p in pages))
@@ -654,6 +718,12 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         rep.add("key_dates", "tender_meta.original_submission_date is missing"
                 + (f"; the RFP's deadline line gives {', '.join(map(fmt, base_sub))}" if base_sub else ""))
 
+    base_open = sched_base.get("opening") or []
+    orig_open = dates_in(meta.get("original_bid_open_date"))
+    if meta.get("original_bid_open_date") and len(base_open) == 1 and orig_open and orig_open[0] != base_open[0]:
+        rep.add("key_dates", f"tender_meta.original_bid_open_date {meta.get('original_bid_open_date')!r} differs from the "
+                             f"RFP's opening line ({fmt(base_open[0])})")
+
     # (f) number words vs digits
     ambig = rubric.setdefault("ambiguities", [])
     for p in base + [pg for _, pgs in sources.amendments for pg in pgs]:
@@ -683,6 +753,8 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         "rows_needing_review": review_rows,
         "key_dates": key_dates,
         "amendment_order": amendment_order or [],
+        "nulled_fields": nulled,
+        "dropped_changes": dropped,
         "warnings": rep.warnings,
         "counts": {
             "warnings": len(rep.warnings),
