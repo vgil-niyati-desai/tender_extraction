@@ -241,6 +241,55 @@ def _call(gw: Gateway, cfg: Settings, purpose: str, system: str, user: str, max_
         return None
 
 
+
+_SPEC_STD_LINE = re.compile(
+    r"(?i)\b(?:iec\s*[-]?\s*\d{4,5}(?:-\d+){0,2}|en\s+iso\s*\d{4,5}|"
+    r"iso\s*[-]?\s*(?:13485|9001|27001|14001|20000|45001)\b|cdsco\b|us-?fda\b|"
+    r"ce\s+(?:certif\w*|mark\w*|approv\w*)|bis\s+(?:certif\w*|licen[cs]e|mark|is\s*\d)|"
+    r"\bis\s*[:\-]?\s*\d{4,5}\b|rohs\b|epeat\b|energy\s+star\b|"
+    r"masimo\b|nellcor\b|proven\s+technology|type\s+approval\s+certificate)\b"
+)
+
+
+def _spec_standard_clauses(pages: list[dict], existing: list[Clause]) -> list[Clause]:
+    """W3-F2: capture terse product/technology standard lines (IEC/ISO/EN/CDSCO/USFDA/BIS/RoHS/make-model)
+    on Technical Specification pages that lack numbered clauses or '_PARTY' words."""
+    covered_snippets = {re.sub(r"\s+", " ", c.text).lower() for c in existing}
+    extra: list[Clause] = []
+    seen_key: set[tuple[str, int, str]] = set()
+    for p in pages:
+        txt = p.get("text") or ""
+        if not _SPEC_STD_LINE.search(txt):
+            continue
+        lines = txt.splitlines()
+        for i, ln in enumerate(lines):
+            m = _SPEC_STD_LINE.search(ln)
+            if not m:
+                continue
+            std_tok = re.sub(r"\s+", "", m.group(0).lower())
+            skey = (p["file"], p["page"], std_tok)
+            if skey in seen_key:
+                continue
+            block = "\n".join(x.strip() for x in lines[max(0, i - 1):min(len(lines), i + 3)] if x.strip())
+            if len(block) < 25:
+                continue
+            norm_b = re.sub(r"\s+", " ", block).lower()
+            if any(norm_b[:60] in cov for cov in covered_snippets):
+                continue
+            seen_key.add(skey)
+            extra.append(Clause(
+                id=f"SPEC-p.{p['page']}.{len(extra) + 1}",
+                file=p["file"],
+                pages=[p["page"]],
+                text=block[:1200],
+                heading="Technical Specification Standard",
+                group_id=100000 + len(extra),
+            ))
+            if len(extra) >= 20:
+                return extra
+    return extra
+
+
 def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple[str, int]] | None = None) -> Harvest:
     from .prompt import SCHEMA_V2
 
@@ -252,6 +301,10 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     h.clauses = len(clauses)
     cands = [c for c in candidates(clauses)
              if not (skip_pages and all((c.file, pg) in skip_pages for pg in c.pages))]  # the PQ table is read already
+    spec_cands = _spec_standard_clauses(clean_pages or pages, cands)
+    if spec_cands:
+        clauses.extend(spec_cands)
+        cands.extend(spec_cands)
     h.candidates = len(cands)
     budget = [MAX_HARVEST_CALLS]
     budget_lock = threading.Lock()
@@ -417,21 +470,44 @@ def _same_category(h: dict, table: list[dict]) -> dict | None:
     if not same:
         return None
     sl = _sl(h.get("rfp_sl_no"))
-    parent = sl.rsplit(".", 1)[0] if "." in sl else ""
-    table_sls = {_sl(r.get("rfp_sl_no")) for r in table}
-    if parent and sl not in table_sls and any(t.rsplit(".", 1)[0] == parent for t in table_sls if "." in t):
-        return None  # numbered as a sibling of the table's rows (3.10 next to 3.1 .. 3.9): a row the table call missed
+    def _stem(s: str) -> str:
+        s0 = re.sub(r"\([a-z0-9ivx]+\)$", "", s)
+        if s0 != s:
+            return s0
+        return s.rsplit(".", 1)[0] if "." in s else ""
+    parent = _stem(sl)
+    table_sls = {_sl(r.get("rfp_sl_no")) for r in table if _sl(r.get("rfp_sl_no"))}
+    if parent and sl not in table_sls and any(
+        _stem(t) == parent or t.startswith(parent + ".") or t.startswith(parent + "(")
+        for t in table_sls
+    ):
+        return None  # distinct sibling clause under same parent (e.g. 5.2.3 next to 5.2.1(vii), 4.5A(c) next to 4.5A(a))
     lots = lambda r: {str(x).strip().lower() for x in (r.get('applies_to_lot') or []) if str(x).strip()}
     if lots(h):
         same = [r for r in same if not lots(r) or lots(h) == lots(r)]
         if not same:
             return None
+    # Same clause number or direct parent/child of a table row of same category -> merge
+    same_sls = {_sl(r.get("rfp_sl_no")) for r in same if _sl(r.get("rfp_sl_no"))}
+    if sl and any(sl == t or sl.startswith(t + "(") or t.startswith(sl + "(") for t in same_sls):
+        return same[0]
     vals = _values_of(h)
     have = set().union(*(_values_of(r) for r in same))
     cl = cat.strip().lower()
-    if cl in SINGLE_TOPIC and (not have or vals <= have or cl in ("bid_capacity", "bid_security", "jv_consortium", "blacklisting_debarment", "conflict_of_interest", "land_border_restriction", "legal_entity")):
+    # Non-empty values that are a subset of table values -> true numeric restatement
+    if vals and vals <= have:
         return same[0]
-    return same[0] if vals <= have else None
+    # Singular topics where table row lacks numbers (e.g. ITB stub) or restates the same single rule
+    if cl in ("bid_capacity", "bid_security", "jv_consortium", "blacklisting_debarment", "conflict_of_interest", "land_border_restriction"):
+        if not have or not vals or vals <= have:
+            return same[0]
+    # W3-F1: when vals is EMPTY, do NOT blindly swallow distinct clauses (set() <= anything is True!).
+    # Only merge empty-vals rows if they are pure documentary-proof restatements (e.g. 'Audited balance sheets').
+    if not vals:
+        h_text = f"{h.get('title') or ''} {h.get('requirement') or ''}"
+        if re.search(r"(?i)\b(?:audited\s+(?:balance\s+sheets?|accounts?|financial\s+statement)|profit\s*&?\s*loss|ca\s+certificate|documentary\s+evidence|supporting\s+document)\b", h_text) and cl in ("turnover", "net_worth", "profitability"):
+            return same[0]
+    return None
 
 
 # what the last merge_rows call in this context merged, for the run's harvest record (analysis of the merge rules)
@@ -533,10 +609,9 @@ def _combine_parts(rows: list[dict]) -> list[dict]:
 
 # categories a tender states as one requirement however many clauses restate it (amount, form and exemptions of the
 # bid security; the conflict-of-interest rule; the JV rule ...)
-SINGLE_TOPIC = frozenset({"bid_security", "portal_registration", "tax_registration", "conflict_of_interest",
+SINGLE_TOPIC = frozenset({"bid_security", "portal_registration", "conflict_of_interest",
                           "blacklisting_debarment", "land_border_restriction", "jv_consortium", "site_visit",
-                          "local_presence", "legal_entity", "bid_capacity", "turnover", "net_worth",
-                          "profitability", "equipment"})
+                          "local_presence", "bid_capacity", "equipment"})
 
 
 def combine_topics(rows: list[dict]) -> tuple[list[dict], int]:
