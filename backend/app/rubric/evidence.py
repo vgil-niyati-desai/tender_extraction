@@ -224,7 +224,7 @@ _NEXT_CLAUSE_BOUNDARY = re.compile(
 )
 
 
-def local_clause_window(spans: list[dict], pages: list[Page], max_before: int = 250, max_after: int = 1100) -> str | None:
+def local_clause_window(spans: list[dict], pages: list[Page], max_before: int = 180, max_after: int = 650) -> str | None:
     """Bounded local clause/paragraph around a located span when next_label() cannot bound the clause."""
     if not spans:
         return None
@@ -245,6 +245,8 @@ def local_clause_window(spans: list[dict], pages: list[Page], max_before: int = 
     hi_bound = min(len(pg.text), after + max_after)
     tail = pg.text[after:hi_bound]
     m_end = _NEXT_CLAUSE_BOUNDARY.search(tail, 15) if len(tail) > 15 else None
-    end = after + m_end.start() if m_end else hi_bound
+    bn_end = tail.find("\n\n", 15) if len(tail) > 15 else -1
+    stops = [x for x in (m_end.start() if m_end else None, bn_end if bn_end >= 0 else None) if x is not None]
+    end = after + min(stops) if stops else hi_bound
     out = pg.text[start:end].strip()
     return out if len(out) > len(first["text"]) + 20 else None

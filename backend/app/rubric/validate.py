@@ -934,11 +934,13 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             if row.get("source_spans"):
                 span_role_pages = amend_all if by_key[(row["source_spans"][0]["file"], row["source_spans"][0]["page"])].role == "amendment" else base
                 ct = clause_text(str(row["rfp_sl_no"]), row["source_spans"], span_role_pages) if row.get("rfp_sl_no") else None
-                if not ct and kind == "pq" and not row.get("clause_text"):
-                    ct = local_clause_window(row["source_spans"], span_role_pages)
                 if ct and len(ct) >= len(str(row.get("clause_text") or "")):
                     row["clause_text"] = ct
                     corrections["clauses_expanded"] += 1
+                elif not ct and kind == "pq" and not row.get("clause_text"):
+                    cw = local_clause_window(row["source_spans"], span_role_pages)
+                    if cw:
+                        row["context_window"] = cw
             tick("clause_expansion", t0)
             if kind == "pq" and row.get("clause_text"):
                 vpgs = [p for p in base if p.page in (set(info.get("pages") or []) or cited)]
