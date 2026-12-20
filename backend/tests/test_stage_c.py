@@ -442,3 +442,12 @@ def test_report_builds_when_a_row_is_longer_than_a_page(tmp_path):
     out = tmp_path / "report.pdf"
     write_rubric_report(out, r, {}, True)
     assert out.stat().st_size > 1000
+
+
+def test_c5_second_opinion_is_off_by_default(monkeypatch):
+    from backend.app.settings import Settings
+
+    monkeypatch.delenv("RUBRIC_SECOND_OPINION", raising=False)
+    assert Settings.from_env().rubric_second_opinion is False
+    monkeypatch.setenv("RUBRIC_SECOND_OPINION", "1")
+    assert Settings.from_env().rubric_second_opinion is True
