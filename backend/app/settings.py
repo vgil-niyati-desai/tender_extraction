@@ -8,7 +8,7 @@ from pathlib import Path
 PRIMARY_MODEL = "gemma-4-26b-a4b"
 REVIEWER_MODEL = "lightonocr-3-4b"
 # Rubric pipeline (default flow). Every AI call goes to LLMThing; nothing else is supported.
-RUBRIC_MODEL = "gemma-4-26b-a4b"
+RUBRIC_MODEL = os.environ.get("RUBRIC_MODEL_OVERRIDE", "gemma-4-26b-a4b")
 # C5: the cross-model second opinion (a different model family from the extractor)
 SECOND_MODEL = "qwen3.8-27b"
 OCR_MAIN_MODEL = "lightonocr-3-4b"

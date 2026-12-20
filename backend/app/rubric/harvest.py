@@ -13,6 +13,7 @@ annexures, not only a pre-qualification table. So:
 from __future__ import annotations
 
 import concurrent.futures as cf
+import os
 import re
 import threading
 from contextvars import ContextVar
@@ -67,7 +68,7 @@ class Harvest:
 
 
 # R-C2b: sub-items of a clause at the start of a line - (a) / a) / (i) / (A) / A. - become clauses of their own
-_SUB = re.compile(r"^\s*(?:\(([a-zA-Z]{1,4})\)|([a-z]{1,4})\)|([A-H])\.)(?:\s+(\S.{2,})|\s*$)")
+_SUB = re.compile(r"^\s*(?:\*\s*)?(?:\(([a-zA-Z]{1,4})\)|([a-z]{1,4})\)|([A-H])\.)(?:\s+(\S.{2,})|\s*$)")
 # a part heading ('Annexure - I', 'Appendix IA', 'Schedule B', 'Section VII') starts a new clause id
 _PART = re.compile(r"(?i)^\s*((?:annexure|annex|appendix|schedule|section|chapter|part|form|format)\s*[-–:.]?\s*"
                    r"(?:[A-Z]{1,3}|[IVX]{1,5}|\d{1,2})(?:\s*[-–]\s*\d{1,2}|[A-Z])?)\b[\s:.)–-]*(.{0,70})$")
@@ -226,10 +227,10 @@ EXTRACT_RULES = (
 )
 
 
-def _call(gw: Gateway, cfg: Settings, purpose: str, system: str, user: str, max_tokens: int) -> dict | None:
+def _call(gw: Gateway, cfg: Settings, purpose: str, system: str, user: str, max_tokens: int, think: bool = False) -> dict | None:
     try:
         res = gw.chat(purpose=purpose, section="harvest", model=RUBRIC_MODEL, max_tokens=max_tokens, temperature=0.0,
-                      think=False, json_mode=True,
+                      think=think, json_mode=True,
                       messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
     except GatewayError:
         return None
@@ -726,7 +727,8 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
     def run(batch: list[dict]) -> None:
         listing = "\n".join(f"{k + 1}. [clause {r.get('rfp_sl_no') or '?'}] {r.get('title') or ''}: "
                             f"{re.sub(r'\\s+', ' ', str(r.get('requirement') or ''))[:700]}" for k, r in enumerate(batch))
-        ans = _call(gw, cfg, "rubric_harvest_verify", CLASSIFY_SYSTEM, VERIFY_RULES + listing, 1500) or {}
+        v_think = os.environ.get("RUBRIC_VERIFY_THINK", "0") == "1"
+        ans = _call(gw, cfg, "rubric_harvest_verify", CLASSIFY_SYSTEM, VERIFY_RULES + listing, 3500 if v_think else 1500, think=v_think) or {}
         for x in ans.get("rows") or []:
             n = str(x.get("n") or "").strip() if isinstance(x, dict) else ""
             st = str(x.get("stage") or "").strip().lower() if isinstance(x, dict) else ""
