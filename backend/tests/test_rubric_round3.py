@@ -99,7 +99,9 @@ def test_opening_before_submission_is_nulled_and_original_deadline_defaults_to_f
     r = _rubric()
     r["tender_meta"]["final_bid_open_date"] = "30.10.2026"  # the extension did not restate the opening
     r, v = _run(r)
-    assert r["tender_meta"]["final_bid_open_date"] is None and v["corrections"]["impossible_dates_nulled"] == 1
+    # the impossible date is nulled; the latest amendment's opening date (schedule + recorded change) then fills it
+    assert v["corrections"]["impossible_dates_nulled"] == 1 and v["corrections"]["final_date_from_amendment"] == 1
+    assert r["tender_meta"]["final_bid_open_date"] == "14-12-2026"
     base = [p for p in _sources().base]
     src = Sources([{"file": p.file, "page": p.page, "text": p.text, "typed": p.typed} for p in base], [])
     r2 = normalise({"tender_meta": {"original_submission_date": "07.10.2026", "final_submission_date": "28.10.2026"},

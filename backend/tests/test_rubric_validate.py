@@ -197,9 +197,21 @@ def test_final_dates_must_match_the_latest_amendment():
     r = _rubric()
     r["tender_meta"]["final_submission_date"] = "11.11.2026"
     r, v = _run(r)
-    assert any("final_submission_date is '11.11.2026', but the latest amendment setting it (ext-2.txt) gives 11.12.2026" in m
-               for m in _msgs(v, "final_dates"))
-    assert r["tender_meta"]["final_submission_date"] == "11.11.2026"  # dates are warned about, never rewritten
+    # exact evidence (ext-2's labelled schedule AND its recorded change give 11.12.2026; extensions only move dates
+    # later): the final date is corrected, the model's value kept and the correction reported
+    assert r["tender_meta"]["final_submission_date"] == "11-12-2026"
+    assert r["tender_meta"]["final_submission_date_by_model"] == "11.11.2026"
+    assert v["corrections"]["final_date_from_amendment"] == 1
+    assert any("final_submission_date set to '11-12-2026': the latest amendment setting it (ext-2.txt) gives 11.12.2026"
+               in m for m in _msgs(v, "final_dates"))
+    # without a recorded change carrying the date there is no exact evidence: warned about, never rewritten
+    r = _rubric()
+    r["tender_meta"]["final_submission_date"] = "11.11.2026"
+    r["corrigenda_changes"] = [c for c in r["corrigenda_changes"] if c["after"] != "11-12-2026"]
+    r, v = _run(r)
+    assert r["tender_meta"]["final_submission_date"] == "11.11.2026"
+    assert any("final_submission_date is '11.11.2026', but the latest amendment setting it (ext-2.txt) gives 11.12.2026"
+               in m for m in _msgs(v, "final_dates"))
 
 
 def test_original_deadline_must_be_on_a_deadline_line():

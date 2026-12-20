@@ -1179,8 +1179,21 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             want = chain[-1]
             got = dates_in(meta.get(fld))
             if want[1] not in got:
-                rep.add("final_dates", f"tender_meta.{fld} is {meta.get(fld)!r}, but the latest amendment setting it "
-                                       f"({want[0]}) gives {fmt(want[1])}")
+                # exact evidence: the newest amendment's labelled schedule sets the date AND a recorded change from that
+                # file carries it; the model's value is missing or earlier (extensions only move dates later)
+                ai = amend_names.index(want[0]) if want[0] in amend_names else None
+                carrier = next((c for c in changes if ai is not None and want[1] in dates_in(c.get("after"))
+                                and _match_amendment(c.get("source_file"), sources) == ai), None)
+                if carrier is not None and (not got or got[0] < want[1]):
+                    meta[f"{fld}_by_model"] = meta.get(fld)
+                    meta[fld] = carrier.get("after")
+                    corrections["final_date_from_amendment"] += 1
+                    rep.add("final_dates", f"tender_meta.{fld} set to {carrier.get('after')!r}: the latest amendment "
+                                           f"setting it ({want[0]}) gives {fmt(want[1])} (the model gave "
+                                           f"{meta.get(f'{fld}_by_model')!r})", severity="info")
+                else:
+                    rep.add("final_dates", f"tender_meta.{fld} is {meta.get(fld)!r}, but the latest amendment setting it "
+                                           f"({want[0]}) gives {fmt(want[1])}")
 
     tick("amendments", t0)
     t0 = time.perf_counter()
