@@ -234,6 +234,10 @@ class Gateway:
                     payload.pop("response_format")  # iTES quirk: some models reject it before running
                     entry["response_format_dropped"] = True
                     continue
+                if response.status_code >= 400 and _MODEL_UNAVAILABLE.search(response.text[:2000]):
+                    entry["http_status"] = response.status_code  # no room for this model now: no retry
+                    raise GatewayError("LLMTHING_MODEL_UNAVAILABLE",
+                                       f"LLMThing cannot run {model} now ({_invalid_detail(response)}).")
                 if response.status_code in RETRYABLE:
                     delay = self._retry_after(response, retries)
                     if retries < self.config.llm_max_retries and self._clock() + delay < deadline:

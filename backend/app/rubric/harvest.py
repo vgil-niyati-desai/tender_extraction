@@ -117,9 +117,11 @@ CLASSIFY_RULES = (
     "- submission: a document, form, fee, bid security, bid validity or other condition the bid must meet to be "
     "responsive\n- price_bid: a condition on the price bid\n- later_stage: evidence or a condition checked only later "
     "(on request, after shortlisting, at demonstration)\n- post_award: an obligation of the selected bidder after award "
-    "(agreement, performance security, execution, O&M, penalties)\n- none: procedure, information, or an obligation of "
-    "the employer / purchaser.\n"
-    'Return {"clauses": [{"id": "<clause id>", "stage": "bid|submission|price_bid|later_stage|post_award|none"}]} '
+    "(agreement, performance security, execution, O&M, penalties)\n- none: procedure, information, an obligation of "
+    "the employer / purchaser, or the scope of work: the services, deliverables, functions or features the selected "
+    "bidder will provide (unless the bidder must already meet it to qualify).\n"
+    "How the bid is prepared, signed, paged, formatted, sealed or uploaded is submission, never bid.\n"
+    'Return {"clauses": [{"n": <clause number>, "stage": "bid|submission|price_bid|later_stage|post_award|none"}]} '
     "with one entry per clause.\n\nCLAUSES:\n"
 )
 EXTRACT_RULES = (
@@ -175,13 +177,15 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         if not take():
             h.skipped_for_budget += len(batch)
             return
-        listing = "\n".join(f"[{c.id}] {('(' + c.heading + ') ') if c.heading else ''}{re.sub(r'\\s+', ' ', c.text)[:700]}"
-                            for c in batch)
+        # clauses are numbered by position: a clause id such as '3.10' read back as the JSON number 3.1, or two
+        # sections both numbering a clause '2.1', would otherwise lose the answer
+        listing = "\n".join(f"{k + 1}. [{c.id}] {('(' + c.heading + ') ') if c.heading else ''}"
+                            f"{re.sub(r'\\s+', ' ', c.text)[:700]}" for k, c in enumerate(batch))
         ans = _call(gw, cfg, "rubric_harvest_classify", CLASSIFY_SYSTEM, CLASSIFY_RULES + listing, 2500) or {}
-        stage_of = {str(x.get("id")).strip(): str(x.get("stage") or "").strip().lower()
-                    for x in ans.get("clauses") or [] if isinstance(x, dict)}
-        for c in batch:
-            c.stage = stage_of.get(c.id, "") if stage_of.get(c.id, "") in STAGES else ""
+        for x in ans.get("clauses") or []:
+            if isinstance(x, dict) and str(x.get("n") or "").strip().isdigit() and 1 <= int(str(x["n"]).strip()) <= len(batch):
+                st = str(x.get("stage") or "").strip().lower()
+                batch[int(str(x["n"]).strip()) - 1].stage = st if st in STAGES else ""
 
     with cf.ThreadPoolExecutor(4) as ex:
         list(ex.map(classify, batches))

@@ -604,7 +604,11 @@ def same_meaning(before: Any, after: Any) -> bool:
     if mb or ma:
         return mb == ma
     tb, ta = set(re.findall(r"[a-z0-9]+", norm(b))), set(re.findall(r"[a-z0-9]+", norm(a)))
-    return bool(tb) and tb <= ta and not re.search(r"\d", " ".join(ta - tb))
+    added = ta - tb
+    # qualifiers only: at most two added words, no number, and no added acronym / name (new eligible parties, bodies,
+    # documents widen or narrow a requirement - 'Utilities' -> 'Utilities / MOP / CEA' is a change)
+    named = {w.lower() for w in re.findall(r"\b[A-Z][A-Za-z]*[A-Z]\b|\b[A-Z]{2,}\b", a)} & added
+    return bool(tb) and tb <= ta and not re.search(r"\d", " ".join(added)) and len(added) <= 2 and not named
 
 
 _NOT_STATED = re.compile(r"(?i)^\W*(?:not\s+(?:stated|specified|mentioned|given|available|provided)|none|nil|n\.?\s?a\.?|"

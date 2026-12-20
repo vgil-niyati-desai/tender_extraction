@@ -45,6 +45,7 @@ def test_c6_no_prompt_asks_the_model_to_fill_a_gap():
 # C2 / C3 ------------------------------------------------------------------------------------------------------------
 
 import json  # noqa: E402
+import re  # noqa: E402
 
 from backend.app.rubric.harvest import candidates, file_roles, harvest, merge_rows, segment  # noqa: E402
 from rubric_helpers import Recorder, completion, make_settings  # noqa: E402
@@ -72,7 +73,9 @@ def test_c3_harvest_classifies_then_structures_only_the_given_clauses():
         user = body["messages"][1]["content"]
         if body["messages"][0]["content"].startswith("You classify"):
             stages = {"1.3.1": "bid", "1.3.2": "bid", "3.5.1": "submission", "5.1.1": "none", "7.1": "post_award"}
-            return completion(json.dumps({"clauses": [{"id": k, "stage": v} for k, v in stages.items()]}))
+            listed = re.findall(r"(?m)^(\d+)\. \[([^\]]+)\]", user)  # answers name clauses by position
+            return completion(json.dumps({"clauses": [{"n": int(n), "stage": stages[cid]} for n, cid in listed
+                                                      if cid in stages]}))
         assert "[1.3.1 | sbd.pdf p.8 | stage: bid]" in user and "7.1" not in user.split("CLAUSES:")[1]
         return completion(json.dumps({"pq_criteria": [
             {"rfp_sl_no": "1.3.1", "title": "Registered contractor", "stage": "bid", "category": "registration_class",

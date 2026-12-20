@@ -34,6 +34,13 @@ def test_same_meaning_dates_amounts_and_qualifiers():
     assert not same_meaning("28.10.2026", "11.11.2026")
     assert not same_meaning("INR 20 Crore", "INR 15 Crore")
     assert not same_meaning("Bid validity 180 days", "Bid validity 120 days")
+    assert same_meaning("ISO certificate", "valid ISO certificate")
+    # added parties or a new sentence widen a requirement: a change, not a restatement
+    assert not same_meaning("Regulatory Commissions / Public or Private Electrical Utilities in India",
+                            "Regulatory Commissions / Public or Private Electrical Utilities in India / MOP / CEA / SLDC")
+    assert not same_meaning("the value of assignments specified above.",
+                            "a CA certificate of the fee received; the fee shall be equal to or more than the value of "
+                            "assignments specified above.")
 
 
 def test_restated_changes_and_fills_are_not_amendments():
