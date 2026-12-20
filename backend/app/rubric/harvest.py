@@ -220,7 +220,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             if src is not None:  # the verbatim clause the row was read from (evidence for checks and readers)
                 r["clause_text"] = src.text.strip()
                 r.setdefault("rfp_page", f"p.{src.pages[0]}" if len(src.pages) == 1 else f"p.{src.pages[0]}-{src.pages[-1]}")
-        return rows
+        return _combine_parts(rows)
 
     with cf.ThreadPoolExecutor(4) as ex:
         for rows in ex.map(extract, groups):
@@ -357,6 +357,35 @@ VERIFY_RULES = (
     'Return {"rows": [{"n": <row number>, "stage": "bid|submission|later_stage|post_award|none"}]} with one entry per '
     "row.\n\nROWS:\n"
 )
+
+
+def _combine_parts(rows: list[dict]) -> list[dict]:
+    """Rows read from ONE clause with the same category and stage are parts of one requirement (the sub-conditions
+    of 'not a non-performer', the parts of a JV rule): one row, the parts' titles and texts kept in it."""
+    out: list[dict] = []
+    by_key: dict[tuple, dict] = {}
+    for r in rows:
+        cat = r.get("category")
+        cat = cat[0] if isinstance(cat, list) and cat else cat
+        key = (r.get("clause_text") or None, str(cat or "").lower(), str(r.get("stage") or "bid").lower(),
+               str(r.get("status") or "active").lower())
+        if key[0] is None or not key[1] or key[1] == "other" or key not in by_key:
+            out.append(r)
+            if key[0] is not None and key[1] and key[1] != "other":
+                by_key[key] = r
+            continue
+        base = by_key[key]
+        base.setdefault("parts", [{"title": base.get("title"), "requirement": base.get("requirement")}])
+        base["parts"].append({"title": r.get("title"), "requirement": r.get("requirement")})
+        if str(r.get("requirement") or "") and str(r.get("requirement")) not in str(base.get("requirement") or ""):
+            base["requirement"] = f"{base.get('requirement') or ''} {r['requirement']}".strip()
+        for lf in ("personnel", "equipment", "certifications"):
+            if isinstance(r.get(lf), list) and r[lf]:
+                base[lf] = (base.get(lf) if isinstance(base.get(lf), list) else []) + r[lf]
+        for k in ("numeric_rule", "formula", "applies_if", "counting_rules", "updation_rule"):
+            if base.get(k) in (None, "", [], {}) and r.get(k) not in (None, "", [], {}):
+                base[k] = r[k]
+    return out
 
 
 def _source_clause(row: dict, group: list[Clause]) -> Clause | None:

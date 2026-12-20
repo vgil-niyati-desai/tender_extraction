@@ -325,3 +325,20 @@ def test_c5_code_reconciles_a_disagreement_by_meaning():
     assert reconcile("disagree", "clause 4.1: Average annual turnover Rs 10 crore", "Rs 12 crore") == "disagree"
     assert reconcile("disagree", "11.12.2026 5:00 PM", "28.10.2026 till 5:00 PM") == "disagree"
     assert reconcile("agree", "x", "y") == "agree"
+
+
+def test_c3_parts_of_one_clause_become_one_row():
+    from backend.app.rubric.harvest import _combine_parts
+
+    clause = "2.1.14 A non-performer is not eligible: (a) insolvency admitted; (b) expelled or terminated; (c) barred."
+    rows = [{"title": "Insolvency", "requirement": "No insolvency admitted.", "category": "blacklisting_debarment",
+             "clause_text": clause},
+            {"title": "Expulsion", "requirement": "Not expelled or terminated.", "category": "blacklisting_debarment",
+             "clause_text": clause},
+            {"title": "JV", "requirement": "JV not allowed.", "category": "jv_consortium", "clause_text": clause},
+            {"title": "Other", "requirement": "Something else.", "category": "blacklisting_debarment",
+             "clause_text": "another clause"}]
+    out = _combine_parts(rows)
+    assert [r["title"] for r in out] == ["Insolvency", "JV", "Other"]
+    assert out[0]["requirement"] == "No insolvency admitted. Not expelled or terminated."
+    assert [p["title"] for p in out[0]["parts"]] == ["Insolvency", "Expulsion"]
