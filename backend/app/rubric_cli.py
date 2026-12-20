@@ -1,6 +1,6 @@
 """Run the rubric pipeline on files without the web app.
 
-    python -m backend.app.rubric_cli --rfp RFP.pdf [--rfp PART2.pdf] [--amendment CORR1.pdf --amendment NOTICE.html]
+    python -m backend.app.rubric_cli --rfp RFP.pdf [--rfp PART2.docx] [--amendment CORR1.pdf --amendment NOTICE.html]
                                      [--file UNLABELLED.pdf] --out OUT_DIR
 
 Writes to OUT_DIR:

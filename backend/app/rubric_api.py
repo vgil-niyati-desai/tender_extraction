@@ -5,6 +5,9 @@ from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
 from .pdf_input import PDFInputError, inspect_pdf
+from .rubric.doc_extract import WORD_SUFFIXES
+
+_WORD_MAGIC = {".docx": b"PK\x03\x04", ".odt": b"PK\x03\x04", ".doc": b"\xd0\xcf\x11\xe0", ".rtf": b"{\\rtf"}
 from .rubric import jobs
 from .settings import OCR_CHECK_MODEL, OCR_MAIN_MODEL, RUBRIC_MODEL, settings
 
@@ -55,9 +58,9 @@ async def create_job(
             name = f.filename or "file"
             suffix = "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
             if suffix not in jobs.ALLOWED_SUFFIXES:
-                raise HTTPException(415, f"{name}: upload PDF, HTML or TXT files.")
-            if label == "rfp" and suffix != ".pdf":
-                raise HTTPException(415, f"{name}: the base RFP must be a PDF.")
+                raise HTTPException(415, f"{name}: upload PDF, Word (.docx / .doc / .odt / .rtf), HTML or TXT files.")
+            if label == "rfp" and suffix not in {".pdf"} | WORD_SUFFIXES:
+                raise HTTPException(415, f"{name}: the base RFP must be a PDF or a Word file.")
             data = await _read_limited(f, budget)
             if suffix == ".pdf":
                 try:
@@ -65,6 +68,10 @@ async def create_job(
                     document.close()
                 except PDFInputError as error:
                     raise HTTPException(422, {"code": error.code, "message": f"{name}: {error}"}) from error
+            elif suffix in WORD_SUFFIXES:  # C7: converted to PDF when the job runs; the content must match the type
+                if not data.startswith(_WORD_MAGIC[suffix]):
+                    raise HTTPException(415, f"{name}: not a {suffix} file.")
+                pages = 1  # known only after conversion
             else:
                 if b"\x00" in data[:4096]:
                     raise HTTPException(415, f"{name}: not a text or HTML file.")

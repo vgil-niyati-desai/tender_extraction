@@ -27,7 +27,7 @@ from .gateway import Gateway, GatewayError
 from .pipeline import run_pipeline
 
 logger = logging.getLogger(__name__)
-ALLOWED_SUFFIXES = {".pdf", ".html", ".htm", ".txt"}
+ALLOWED_SUFFIXES = {".pdf", ".html", ".htm", ".txt", ".docx", ".doc", ".odt", ".rtf"}  # Word types: C7
 
 
 class FileInfo(BaseModel):

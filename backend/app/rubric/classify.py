@@ -40,10 +40,14 @@ class TenderFile:
 def _first_page_text(p: Path) -> tuple[str, int]:
     suffix = p.suffix.lower()
     try:
+        from .doc_extract import WORD_SUFFIXES, convert_to_pdf, read_text_file
+
+        if suffix in WORD_SUFFIXES:  # C7: the converted PDF (conversion is reused when the file is read)
+            p = convert_to_pdf(p)
+            suffix = ".pdf"
         if suffix == ".pdf":
             with fitz.open(str(p)) as doc:
                 return (doc[0].get_text("text") if len(doc) else "").lower(), len(doc)
-        from .doc_extract import read_text_file
 
         pages = read_text_file(p)
         return (pages[0]["text"] if pages else "").lower(), len(pages)
@@ -72,7 +76,7 @@ def classify(files: list[TenderFile]) -> tuple[list[TenderFile], list[TenderFile
         elif f.path.suffix.lower() in {".html", ".htm", ".txt"}:
             f.role, f.classified_by = "amendment", "an HTML/TXT file (RFPs are PDFs)"
         else:
-            f.role, f.classified_by = "rfp", "default for an unlabelled PDF"
+            f.role, f.classified_by = "rfp", "default for an unlabelled PDF / Word file"
         (base if f.role == "rfp" else amend).append(f)
     # A short unlabelled "base" file whose first page reads like minutes / a corrigendum is an amendment.
     if len(base) > 1:

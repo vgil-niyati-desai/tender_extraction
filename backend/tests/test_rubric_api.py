@@ -145,6 +145,9 @@ def test_upload_validation(env, tmp_path):
         exe = [("rfp_files", ("a.pdf", bihar_like_pdf(tmp_path / "a.pdf").read_bytes(), "application/pdf")),
                ("amendment_files", ("x.exe", b"MZ", "application/octet-stream"))]
         assert client.post("/api/jobs", files=exe).status_code == 415
+        # C7: a Word base RFP is accepted (converted when the job runs) only when its content is that type
+        fake_docx = [("rfp_files", ("rfp.docx", b"plain text pretending", "application/octet-stream"))]
+        assert client.post("/api/jobs", files=fake_docx).status_code == 415
         cfg = client.get("/api/config").json()
         assert cfg["legacy_reports_enabled"] is False and cfg["extraction_model"] == "gemma-4-26b-a4b"
         assert TEST_KEY not in json.dumps(cfg)

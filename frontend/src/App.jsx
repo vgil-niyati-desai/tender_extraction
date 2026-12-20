@@ -329,12 +329,12 @@ function App() {
       <section className="workspace">
         {!job && (
           <form className="upload-card" onSubmit={submit}>
-            <FileField id="rfp" label="Base RFP (PDF)" hint="One or more PDFs" accept="application/pdf,.pdf"
+            <FileField id="rfp" label="Base RFP (PDF or Word)" hint="One or more PDF / Word files" accept="application/pdf,.pdf,.docx,.doc,.odt,.rtf"
               files={rfpFiles} onChange={setRfpFiles} />
             <FileField id="amendments" label="Amendments" hint="Corrigenda, addenda, pre-bid replies, extension notices · PDF, HTML or TXT"
-              accept=".pdf,.html,.htm,.txt" files={amendmentFiles} onChange={setAmendmentFiles} />
+              accept=".pdf,.html,.htm,.txt,.docx,.doc,.odt,.rtf" files={amendmentFiles} onChange={setAmendmentFiles} />
             <FileField id="other" label="Unsorted files (optional)" hint="Sorted automatically by file name and first page"
-              accept=".pdf,.html,.htm,.txt" files={otherFiles} onChange={setOtherFiles} />
+              accept=".pdf,.html,.htm,.txt,.docx,.doc,.odt,.rtf" files={otherFiles} onChange={setOtherFiles} />
             <div className="upload-footer">
               <p>Files are processed on this machine and on the private LLMThing server only.</p>
               <button className="primary-button" type="submit" disabled={uploading}>

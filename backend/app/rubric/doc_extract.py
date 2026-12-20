@@ -14,7 +14,11 @@ import hashlib
 import html as html_lib
 import json
 import os
+import atexit
 import re
+import shutil
+import subprocess
+import tempfile
 import uuid
 from pathlib import Path
 from typing import Any, Callable
@@ -131,6 +135,55 @@ def read_text_file(path: Path) -> list[dict[str, Any]]:
             for i, c in enumerate(chunks, 1)]
 
 
+# C7: Word / OpenDocument / RTF tenders are converted to PDF by LibreOffice and read like any PDF. Pages keep the
+# ORIGINAL file name and use the converted PDF's page numbers (the benchmark scorer resolves Word citations with the
+# same conversion).
+WORD_SUFFIXES = {".docx", ".doc", ".odt", ".rtf"}
+CONVERT_TIMEOUT_SECONDS = 300
+_CONVERTED: dict[str, Path] = {}  # original file hash -> converted PDF (this process)
+_TMP_DIRS: list[Path] = []
+
+
+class DocumentConversionError(RuntimeError):
+    """A Word-type file could not be converted to PDF (LibreOffice missing, failed or timed out)."""
+
+
+@atexit.register
+def _cleanup_converted() -> None:
+    for d in _TMP_DIRS:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def convert_to_pdf(path: Path) -> Path:
+    """The PDF LibreOffice makes from a .docx / .doc / .odt / .rtf file (converted once per process per content)."""
+    sha = file_sha256(path)
+    done = _CONVERTED.get(sha)
+    if done is not None and done.is_file():
+        return done
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if not soffice:
+        raise DocumentConversionError(f"{path.name}: LibreOffice (soffice) is not installed, so the Word file cannot "
+                                      "be converted to PDF")
+    out = Path(tempfile.mkdtemp(prefix="tender-word-"))
+    _TMP_DIRS.append(out)
+    src = out / f"in{path.suffix.lower()}"  # a plain name: soffice output is <stem>.pdf
+    shutil.copyfile(path, src)
+    cmd = [soffice, f"-env:UserInstallation={(out / 'profile').as_uri()}", "--headless", "--convert-to", "pdf",
+           "--outdir", str(out), str(src)]  # own profile: parallel conversions do not lock each other out
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=CONVERT_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as error:
+        raise DocumentConversionError(f"{path.name}: LibreOffice did not finish converting it to PDF within "
+                                      f"{CONVERT_TIMEOUT_SECONDS} s") from error
+    pdf = out / "in.pdf"
+    if res.returncode != 0 or not pdf.is_file() or pdf.stat().st_size == 0:
+        detail = (res.stderr or res.stdout or "").strip().splitlines()[-1:] or ["no output"]
+        raise DocumentConversionError(f"{path.name}: LibreOffice could not convert it to PDF (exit {res.returncode}: "
+                                      f"{detail[0][:200]})")
+    _CONVERTED[sha] = pdf
+    return pdf
+
+
 def pdf_page_count(path: Path) -> int:
     with fitz.open(str(path)) as doc:
         return len(doc)
@@ -143,16 +196,21 @@ def extract_pdf_pages(
     max_workers: int = 1,
     on_page: Callable[[dict[str, Any]], None] | None = None,
     reader: Callable[..., dict] = page_reader.read_page,
+    display_name: str | None = None,
+    cache_key: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Return [{file, page, method, text, typed, unconfirmed, clarity, notes}] for every page of the PDF."""
-    sha = file_sha256(pdf_path)
+    """Return [{file, page, method, text, typed, unconfirmed, clarity, notes}] for every page of the PDF.
+    ``display_name`` is the file name pages cite (a converted Word file keeps its own name); ``cache_key`` replaces
+    the PDF's hash as the page-cache key (a conversion's bytes differ from run to run, the original's do not)."""
+    sha = cache_key or file_sha256(pdf_path)
+    name = display_name or pdf_path.name
     cached = cache.load(sha) if cache else {}
     pages: list[dict[str, Any]] = []
     need: list[int] = []
     with fitz.open(str(pdf_path)) as doc:
         for i, page in enumerate(doc):
             if (i + 1) in cached:
-                rec = dict(cached[i + 1], file=pdf_path.name, path=str(pdf_path))
+                rec = dict(cached[i + 1], file=name, path=str(pdf_path))
                 pages.append(rec)
                 if on_page:
                     on_page(rec)
@@ -160,11 +218,11 @@ def extract_pdf_pages(
             txt = page.get_text("text").strip()
             cleaned = _SIG_RE.sub("", txt).strip()
             if _needs_image_read(cleaned, _image_ratio(page)):
-                pages.append({"file": pdf_path.name, "page": i + 1, "method": "pending_ocr", "text": txt, "typed": txt,
+                pages.append({"file": name, "page": i + 1, "method": "pending_ocr", "text": txt, "typed": txt,
                               "path": str(pdf_path)})
                 need.append(i)
             else:
-                rec = {"file": pdf_path.name, "page": i + 1, "method": "digital", "text": txt, "typed": txt,
+                rec = {"file": name, "page": i + 1, "method": "digital", "text": txt, "typed": txt,
                        "path": str(pdf_path), "sorted": page.get_text("text", sort=True).strip()}
                 pages.append(rec)
                 if on_page:
@@ -205,6 +263,10 @@ def read_document(path: Path, cache: PageCache | None, gateway_factory: Callable
                   reader: Callable[..., dict] = page_reader.read_page) -> list[dict[str, Any]]:
     if path.suffix.lower() == ".pdf":
         return extract_pdf_pages(path, cache, gateway_factory, max_workers, on_page, reader)
+    if path.suffix.lower() in WORD_SUFFIXES:  # never read as text: converted, or a DocumentConversionError
+        pdf = convert_to_pdf(path)
+        return extract_pdf_pages(pdf, cache, gateway_factory, max_workers, on_page, reader, display_name=path.name,
+                                 cache_key=f"word-{file_sha256(path)}")
     pages = read_text_file(path)
     for p in pages:
         if on_page:

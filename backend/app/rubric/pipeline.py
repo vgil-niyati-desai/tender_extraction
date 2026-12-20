@@ -138,17 +138,28 @@ def run_pipeline(
     if not base:
         raise RubricError("No base RFP document was given.")
 
+    document_errors: list[dict] = []
+    issues: list[str] = []
+
     def read(f: TenderFile) -> list[dict]:
         with m.stage("text_extraction", file=f.name) as entry:
-            pages = doc_extract.read_document(f.path, cache, gateway, workers, on_page)
+            try:
+                pages = doc_extract.read_document(f.path, cache, gateway, workers, on_page)
+            except doc_extract.DocumentConversionError as error:  # C7: never dropped silently, never read as text
+                pages = []
+                entry["error"] = str(error)
+                document_errors.append({"file": f.name, "role": f.role, "error": str(error)})
             entry.update(pages=len(pages), ocr_pages=sum(1 for p in pages if p.get("method") != "digital"))
-        m.files.append({k: entry[k] for k in ("file", "pages", "ocr_pages")})
+        m.files.append({k: entry[k] for k in ("file", "pages", "ocr_pages", "error") if k in entry})
+        if entry.get("error"):
+            if f.role == "rfp":
+                raise RubricError(f"The base document could not be read: {entry['error']}.")
+            issues.append(f"document could not be read: {entry['error']}; it was not used")
         return pages
 
     stage("reading_pages")
     cache = doc_extract.PageCache(cache_dir) if cache_dir else None
     workers = max(1, cfg.llm_max_concurrent_requests // 2)
-    issues: list[str] = []
     base_pages: list[dict] = []
     for f in base:
         base_pages.extend(read(f))
@@ -289,6 +300,7 @@ def run_pipeline(
         "changes_applied_to_rows": m.sections.get("changes_applied_to_rows"),
         "second_opinion": m.sections.get("second_opinion"),
         "files": [{"name": f.name, "role": f.role, "classified_by": f.classified_by} for f in files],
+        "document_errors": document_errors,
         "duplicates_removed": duplicates,
         "pages_read_from_image": [
             {"file": p["file"], "page": p["page"], "method": p.get("method"), "unconfirmed": p.get("unconfirmed", []),
