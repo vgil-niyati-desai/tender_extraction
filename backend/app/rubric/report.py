@@ -17,6 +17,12 @@ def _p(value: Any, style) -> Paragraph:
     return Paragraph(_safe(value), style)
 
 
+def _both_values(item: dict) -> str:
+    """C5: a disagreement shows both readings (the extraction and the second model's)."""
+    vals = item.get("values") or {}
+    return "".join(f"; {k}: {str(v)[:120]}" for k, v in vals.items()) if vals else ""
+
+
 def _table(header: list[str], rows: list[list[Any]], widths: list[float], styles, shade_rows: dict[int, Any] | None = None):
     data = [[Paragraph(_safe(h), styles["TableHeader"]) for h in header]]
     for r in rows:
@@ -209,8 +215,8 @@ def write_rubric_report(path: Path, rubric: dict, job: dict, complete: bool) -> 
     items = conf.get("review_items") or []
     if items:
         story.append(_table(["Section", "Item", "Why", "Page"],
-                            [[i.get("section"), i.get("item"), ", ".join(i.get("reasons") or []), i.get("page") or ""]
-                             for i in items],
+                            [[i.get("section"), i.get("item"), ", ".join(i.get("reasons") or []) + _both_values(i),
+                              i.get("page") or ""] for i in items],
                             [30 * mm, 48 * mm, 70 * mm, 26 * mm], styles, {k: WARNING_PALE for k in range(len(items))}))
     else:
         story.append(Paragraph("Nothing needs review.", styles["Body"]))

@@ -194,7 +194,9 @@ function RubricView({ rubric }) {
             <tbody>
               {rubric.confidence_summary.review_items.map((i, k) => (
                 <tr key={k} className="needs-review"><td>{i.section}</td><td>{text(i.item)}</td>
-                  <td>{(i.reasons || []).join(', ')}</td><td>{text(i.page)}</td></tr>
+                  <td>{(i.reasons || []).join(', ')}
+                    {Object.entries(i.values || {}).map(([who, v]) => <div key={who} className="muted">{who}: {text(v)}</div>)}
+                  </td><td>{text(i.page)}</td></tr>
               ))}
             </tbody>
           </table></div>
