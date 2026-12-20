@@ -381,3 +381,33 @@ def test_c5_agreement_clears_only_the_calibrated_reasons():
     assert r["pq_criteria"][0]["confidence"]["status"] == "verified"
     assert r["pq_criteria"][1]["confidence"]["reasons"] == ["no_exact_span"]
     assert [i["item"] for i in r["confidence_summary"]["review_items"]] == ["PQ2"]
+
+
+def test_marks_conflict_is_reread_once_and_kept_only_when_consistent():
+    from types import SimpleNamespace
+
+    from backend.app.rubric.repair import recheck_marks
+
+    raw = {"tender_meta": {}, "evaluation_method": {"total_technical_marks": 100},
+           "tq_criteria": [{"id": "TQ-1", "rfp_sl_no": "1", "max_marks": 60}, {"id": "TQ-2", "rfp_sl_no": "2", "max_marks": 45}],
+           "pq_criteria": []}
+    ctx = SimpleNamespace(mode="full_text", user="RFP TEXT", full_user="RFP TEXT", images=[])
+
+    class S:
+        remaining = 3
+        cfg = SimpleNamespace(rubric_retry_max_tokens=12000)
+
+        def __init__(self, answer):
+            self.answer, self.users = answer, []
+
+        def call(self, purpose, section, think, max_tokens, user, images):
+            self.users.append((purpose, section, user))
+            return self.answer
+
+    good = S({"tq_criteria": [{"id": "TQ-1", "rfp_sl_no": "1", "max_marks": 60}, {"id": "TQ-2", "rfp_sl_no": "2", "max_marks": 40}]})
+    fixed, entry = recheck_marks(good, raw, ctx, "technical rows add up to 105 but the tender's total is 100")
+    assert entry["outcome"] == "accepted" and [r["max_marks"] for r in fixed["tq_criteria"]] == [60, 40]
+    assert good.users[0][:2] == ("rubric_marks_recheck", "tq") and "CONFLICT (not a gap)" in good.users[0][2]
+    still = S({"tq_criteria": [{"id": "TQ-1", "rfp_sl_no": "1", "max_marks": 70}, {"id": "TQ-2", "rfp_sl_no": "2", "max_marks": 45}]})
+    fixed, entry = recheck_marks(still, raw, ctx, "technical rows add up to 105 but the tender's total is 100")
+    assert fixed is None and entry["outcome"].startswith("rejected: still in conflict")

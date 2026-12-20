@@ -21,8 +21,8 @@ from .harvest import MERGE_NOTES, file_roles, harvest, merge_rows, verify_new_ro
 from .confidence import apply_opinions
 from .qa import apply_changes
 from .second import second_opinion
-from .normalise import normalise
-from .repair import find_gaps, validation_gaps
+from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
+from .repair import find_gaps, marks_conflict, recheck_marks, validation_gaps
 from .gateway import Gateway
 from .validate import Sources, validate
 
@@ -243,7 +243,25 @@ def run_pipeline(
         on_raw(copy.deepcopy(raw_used))
     with m.stage("validation"):
         rubric = finalise_rubric(ex.rubric, base_pages, amendments, amendment_order, issues, base_names, m)
+    repairs: list[dict] = []
     m.sections["changes_applied_to_rows"] = rubric["validation"].get("changes_applied_to_rows", 0)
+    problem = marks_conflict(rubric)
+    if problem and cfg.rubric_mode == "sectioned" and ex.session is not None and "tq" in ctxs:
+        stage("rechecking marks")  # a conflict, not a gap: one re-read, kept only if code finds it consistent
+        with m.stage("marks_recheck"):
+            fixed, entry = recheck_marks(ex.session, raw_used, ctxs["tq"], problem)
+        repairs.append(entry)
+        if fixed is not None:
+            raw_used = fixed
+            candidate = normalise(copy.deepcopy(fixed))
+            new_problem = rubric_problem(candidate)
+            if not (new_problem and any(f in new_problem for f in FATAL_PROBLEMS)):
+                if new_problem:
+                    candidate["tender_meta"]["extraction_warning"] = new_problem
+                with m.stage("validation_after_recheck"):
+                    rubric = finalise_rubric(candidate, base_pages, amendments, amendment_order, issues, base_names, m)
+            if on_raw:
+                on_raw(copy.deepcopy(raw_used))
     if cfg.rubric_second_opinion and cfg.rubric_mode == "sectioned":
         stage("second opinion")
         with m.stage("second_opinion"):
@@ -255,7 +273,6 @@ def run_pipeline(
                                         "verdicts": rubric["validation"]["second_opinion"]}
         if on_raw:
             on_raw(copy.deepcopy(raw_used))
-    repairs: list[dict] = []
     rubric["extraction"] = {
         "model": RUBRIC_MODEL, "ocr_models": [OCR_MAIN_MODEL, OCR_CHECK_MODEL],
         "second_model": SECOND_MODEL if cfg.rubric_second_opinion and cfg.rubric_mode == "sectioned" else None,

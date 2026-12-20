@@ -19,7 +19,7 @@ import re
 from typing import Any
 
 from .extract import SECTION_KEYS, Context, Session
-from .normalise import normalise, rubric_problem
+from .normalise import normalise, rubric_problem, tq_groups
 from .validate import Page, Sources, pages_of
 
 REPAIR_SUFFIX = ("\n\nA CHECK OF YOUR PREVIOUS ANSWER AGAINST THE TENDER TEXT FOUND THIS GAP: {gap}. Re-read those "
@@ -220,3 +220,45 @@ def repair(session: Session, raw: dict, gaps: dict[str, list[str]], ctxs: dict[s
         raw = candidate
         entry["outcome"] = "accepted"
     return raw, log
+
+
+MARKS_SUFFIX = ("\n\nA CHECK OF YOUR PREVIOUS ANSWER FOUND A CONFLICT (not a gap): {problem}. Re-read the technical "
+                "evaluation table and its page images and return tq_criteria again with each row's marks exactly as "
+                "printed (a sub-row's marks belong to its group, not added to it).")
+
+
+def marks_conflict(r: dict) -> str:
+    """The technical rows' marks against the tender's printed total ('' = consistent or nothing to compare)."""
+    try:
+        total = float((r.get("evaluation_method") or {}).get("total_technical_marks") or 0)
+        tq_sum = sum(tq_groups(r).values())
+    except (TypeError, ValueError):
+        return ""
+    if r.get("tq_criteria") and total and abs(tq_sum - total) > 0.5:
+        return f"technical rows add up to {tq_sum:g} but the tender's total is {total:g}"
+    return ""
+
+
+def recheck_marks(session: Session, raw: dict, ctx: Context, problem: str) -> tuple[dict | None, dict[str, Any]]:
+    """C6-compatible consistency re-ask: the technical rows contradict the tender's printed total, so the tq section is
+    asked once to re-read its marks. Code keeps the new answer only when its rows add up to the printed total and it
+    keeps most rows; otherwise the first answer stays (flagged)."""
+    entry: dict[str, Any] = {"section": "tq", "purpose": "rubric_marks_recheck", "conflict": problem}
+    if session.remaining <= 0:
+        entry["outcome"] = "skipped: extraction call ceiling reached"
+        return None, entry
+    user = (ctx.user if ctx.mode == "full_text" else ctx.full_user) + MARKS_SUFFIX.format(problem=problem)
+    answer = session.call("rubric_marks_recheck", "tq", False, session.cfg.rubric_retry_max_tokens, user, ctx.images)
+    if not answer or not answer.get("tq_criteria"):
+        entry["outcome"] = "rejected: no usable answer"
+        return None, entry
+    candidate = apply_section(raw, "tq", answer)
+    conflict = marks_conflict(normalise(copy.deepcopy(candidate)))
+    if conflict:
+        entry["outcome"] = f"rejected: still in conflict ({conflict})"
+        return None, entry
+    if len(candidate.get("tq_criteria") or []) < 0.7 * len(raw.get("tq_criteria") or []):
+        entry["outcome"] = "rejected: the new answer drops rows"
+        return None, entry
+    entry["outcome"] = "accepted"
+    return candidate, entry
