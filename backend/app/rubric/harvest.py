@@ -155,7 +155,7 @@ def segment(pages: list[dict]) -> list[Clause]:
     if cur:
         out.append(cur)
     # M4: running-text fallback for short NITs/notices with no numbered clauses (e.g. 4-page prose NITs)
-    if pages and len(pages) <= 10 and len(out) <= max(2, len(pages)):
+    if pages and len(pages) <= 10 and len(out) <= max(2, len(pages) // 2):
         para_out: list[Clause] = []
         for p in pages:
             paras = [pr.strip() for pr in re.split(r"\n\s*\n+", p.get("text") or "") if len(pr.strip()) >= 35]
@@ -176,9 +176,17 @@ def segment(pages: list[dict]) -> list[Clause]:
     return split
 
 
+_CERT_OR_STATUTORY = re.compile(
+    r"(?i)\b(?:iso\s*\d{4,5}|iec\s*\d{4,5}|cdsco|usfda|ce\s+(?:certif|mark)|bis\b|rohs\b|epeat\b|"
+    r"rpfc\b|epf\s+reg|esic\s+reg|bank\s+solvency|electrical\s+licen[cs]e|sanitary\s+licen[cs]e|"
+    r"earnest\s+money|bid\s+security|foreign\s+firms?\s+not\s+eligible)\b"
+)
+
+
 def candidates(clauses: list[Clause]) -> list[Clause]:
     """Clauses that read like a requirement on bidders (code pre-filter)."""
-    return [c for c in clauses if len(c.text) >= 25 and _OBLIGATION.search(c.text) and _PARTY.search(c.text)
+    return [c for c in clauses if len(c.text) >= 25 and _OBLIGATION.search(c.text)
+            and (_PARTY.search(c.text) or _CERT_OR_STATUTORY.search(c.text))
             and not is_template_clause(c.text) and not is_employer_procedure_clause(c.text)]
 
 
@@ -574,7 +582,7 @@ def combine_topics(rows: list[dict]) -> tuple[list[dict], int]:
                     pw = _words(prev)
                     if len(pw) >= 3:
                         ov = len(rw & pw) / min(len(rw), len(pw))
-                        if ov >= 0.72 and len(rw & pw) >= 3:
+                        if ov >= 0.80 and len(rw & pw) >= 4:
                             dup_target = prev
                             break
             if dup_target is not None:

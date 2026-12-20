@@ -312,7 +312,7 @@ def enrich_clauses(clauses: list[Any], entries: list[BdsEntry]) -> int:
             if snippet[:80].lower() in low_c:
                 continue
             pg_lbl = f"p.{e.pages[0]}" if len(e.pages) == 1 else f"p.{e.pages[0]}-{e.pages[-1]}"
-            additions.append(f"[Appendix to ITB / Data Sheet {e.raw_ref} ({pg_lbl})]:\n{snippet}")
+            additions.append(f"[Appendix to ITB / Data Sheet {e.raw_ref} ({pg_lbl}) — copy numbers/details into requirement/structured fields, keep source_quote verbatim from the MAIN clause above]:\n{snippet}")
         if additions:
             c.text = (c.text.rstrip() + "\n\n" + "\n\n".join(additions))[:6500]
             attached += 1

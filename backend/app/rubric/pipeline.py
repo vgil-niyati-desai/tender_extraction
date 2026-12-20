@@ -7,6 +7,7 @@ validate -> optional gap repair (within the same ceiling) -> validate again.
 from __future__ import annotations
 
 import copy
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -87,6 +88,44 @@ def brief(r: dict, key_dates: dict) -> dict:
     }
 
 
+
+_CORE_BID_CATS = frozenset({
+    "turnover", "net_worth", "profitability", "bid_capacity", "experience_similar_works",
+    "technical_capacity", "bid_security", "oem_authorization", "product_certification",
+    "certification", "registration_class", "tax_registration", "blacklisting_debarment",
+    "conflict_of_interest", "land_border_restriction", "jv_consortium", "equipment",
+    "manpower_strength", "legal_entity",
+})
+_PURE_SUBMISSION_RE = re.compile(
+    r"(?i)\b(?:digital\s+signature|\bdsc\b|e-?procurement\s+portal\s+registration|"
+    r"portal\s+registration|page\s+number(?:ing|ed)|covering\s+letter|sealing\s+of\s+bid|"
+    r"uploading\s+(?:of\s+)?(?:bid|document)|file\s+(?:type|format|size)|"
+    r"physical\s+submission\s+of\s+original|hard\s+copy\s+submission|electronic\s+submission|"
+    r"power\s+of\s+attorney\s+for\s+signing|apostille|signed\s+and\s+stamped\s+on\s+each\s+page)\b"
+)
+
+
+def _fix_core_bid_stages(rubric: dict) -> int:
+    """W2b: core pass/fail qualification categories (EMD, turnover, GST, OEM auth, experience, registration)
+    mistakenly tagged 'submission' because a table says 'documents to be submitted' belong at stage 'bid'."""
+    fixed = 0
+    for row in rubric.get("pq_criteria") or []:
+        if not isinstance(row, dict):
+            continue
+        if row.get("harvested") or str(row.get("stage") or "").lower() != "submission":
+            continue
+        cat = row.get("category")
+        cat_s = str(cat[0] if isinstance(cat, list) and cat else cat or "").lower()
+        if cat_s not in _CORE_BID_CATS:
+            continue
+        blob = f"{row.get('title') or ''} {str(row.get('requirement') or '')[:220]}"
+        if _PURE_SUBMISSION_RE.search(blob):
+            continue
+        row["stage"] = "bid"
+        fixed += 1
+    return fixed
+
+
 def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple[str, list[dict]]],
                     amendment_order: list[dict], issues: list[str], base_names: list[str],
                     metrics: Metrics | None = None) -> dict:
@@ -94,6 +133,7 @@ def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple
     rubric["tender_meta"]["base_rfp_files"] = base_names
     rubric["tender_meta"]["corrigendum_files"] = [name for name, _ in amendments]
     n_applied = apply_changes(rubric)  # C4: code applies criteria changes to the rows they name (replayed by revalidate)
+    _fix_core_bid_stages(rubric)
     n_bds = enrich_rubric_rows(rubric, base_pages + [pg for _, pgs in amendments for pg in pgs])
     n_derived = derive_thresholds(rubric)  # R-C2a: '20% of the estimated cost' -> the rupee figure, computed in code
     timings: dict[str, float] = {}

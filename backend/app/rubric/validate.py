@@ -734,26 +734,34 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                 corrections["sub_rows_renumbered"] += 1
     # M2/TQ: also collapse orphan synthetic sub-rows like '3(a).A' / '3(a).B' when the composite label is not
     # printed in the RFP, 2+ rows share the stem, and the stem itself IS printed in the RFP
+    def _printed_stem(csl: str) -> str | None:
+        if _label_re(csl).search(base_text_all):
+            return None
+        cur = csl
+        for _ in range(2):  # strip up to 2 synthetic suffix levels: 3(a).B.i -> 3(a).B -> 3(a)
+            m_s = re.fullmatch(r"(.+?)(?:[.\-]|(?<=\)))([A-Za-z]|[ivxIVX]{1,4})", cur)
+            if not m_s:
+                break
+            cur = m_s.group(1)
+            if _label_re(cur).search(base_text_all):
+                return cur
+            m_al = re.fullmatch(r"(\d{1,2})([a-z])", cur)
+            if m_al:
+                cand_stem = f"{m_al.group(1)}({m_al.group(2)})"
+                if _label_re(cand_stem).search(base_text_all) or re.search(rf"(?i)\b{re.escape(cand_stem)}", base_text_all):
+                    return cand_stem
+        return None
+
     stem_groups: dict[str, list[dict]] = {}
     for child in tq_rows:
         if child.get("is_group") or child.get("sub_no"):
             continue
         csl = str(child.get("rfp_sl_no") or "").strip()
-        m_stem = re.fullmatch(r"(.+?)(?:[.\-]|(?<=\)))([A-Za-z]|[ivxIVX]{1,4})", csl)
-        if m_stem and not _label_re(csl).search(base_text_all):
-            stem_groups.setdefault(m_stem.group(1), []).append(child)
-    for stem, children in stem_groups.items():
-        if len(children) < 2:
-            continue
-        # Match either verbatim stem ('3(a)') or parenthesised letter form ('3a' -> '3(a)') printed in RFP
-        target = stem if _label_re(stem).search(base_text_all) else None
-        if target is None:
-            m_al = re.fullmatch(r"(\d{1,2})([a-z])", stem)
-            if m_al:
-                cand_stem = f"{m_al.group(1)}({m_al.group(2)})"
-                if _label_re(cand_stem).search(base_text_all) or re.search(rf"(?i)\b{re.escape(cand_stem)}", base_text_all):
-                    target = cand_stem
-        if target is not None:
+        st = _printed_stem(csl)
+        if st:
+            stem_groups.setdefault(st, []).append(child)
+    for target, children in stem_groups.items():
+        if len(children) >= 2:
             for child in children:
                 child["sub_no"], child["rfp_sl_no"] = str(child.get("rfp_sl_no") or "").strip(), target
                 corrections["sub_rows_renumbered"] += 1
@@ -932,6 +940,16 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                     row["clause_text"] = ct
                     corrections["clauses_expanded"] += 1
             tick("clause_expansion", t0)
+            if kind == "pq" and row.get("clause_text"):
+                vpgs = [p for p in base if p.page in (set(info.get("pages") or []) or cited)]
+                if vpgs and (not row.get("source_quote") or not find_text(row["source_quote"], vpgs, True)):
+                    for seg in re.split(r"(?<=[.;])\s+|\n+", str(row["clause_text"])):
+                        seg = seg.strip()
+                        if 25 <= len(seg) <= 220 and find_text(seg, vpgs, True):
+                            row["quote_by_model"] = row.get("source_quote")
+                            row["source_quote"] = seg
+                            corrections["quotes_snapped"] += 1
+                            break
             if kind == "tq":
                 _marks_structure(row, rubric, rep, corrections)
             ctx = " ".join(p.n for p in ctx_pages)
