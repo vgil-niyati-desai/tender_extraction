@@ -51,7 +51,9 @@ DO ONLY THESE TWO HIGH-PRECISION CLEAN-UPS:
    - Merge when TWO rows state the SAME underlying eligibility criterion in two different sections or files of the tender:
      * A "Qualification Information" / bidder-information document-checklist line (listing documents to furnish for turnover, similar works, equipment, personnel, financial statements, etc.) AND the actual Qualification Threshold clause stating the numeric minimum -> ALWAYS merge the checklist stub (`from_id`) INTO the richer threshold clause (`into_id`)!
      * The SAME criterion repeated in a summary NIT / Notice / Hindi NIT AND in the main ITB / SBD / Qualification section -> merge the shorter/summary duplicate (`from_id`) into the richer defining row (`into_id`)!
-     * The SAME statutory or financial requirement repeated identically for two bidder classes (e.g. enlisted vs un-enlisted GST, EPF, EMD/DD, Bid Security Declaration) -> merge into ONE row!
+     * The EXACT SAME statutory document repeated identically for enlisted vs un-enlisted contractors in a single NIT cover-1 checklist (e.g. Enlisted GST + Un-enlisted GST, Enlisted EPF + Un-enlisted EPF) -> merge into ONE row!
+     * NEVER merge Manufacturer/OEM/Importer eligibility clauses with Authorised Distributor/Dealer eligibility clauses (they are SEPARATE bidder-class clauses with separate clause numbers and thresholds!).
+     * NEVER merge distinct product/quality standard clauses (e.g. ISO 9001 vs EN ISO 13485 vs USFDA/CE vs IEC 80601 vs CDSCO vs BIS), and NEVER merge a special eligibility annexure into a general JV/registration clause!
      * Sub-clauses that are merely fragments or supporting-certificate lines of a single parent criterion (e.g. individual expert roles split out from a single Key Personnel eligibility clause, or a certificate-format/annexure restatement of an ITB clause) -> merge the child/form restatement (`from_id`) into the main parent ITB/Qualification criterion (`into_id`)!
    - NEVER merge genuinely DIFFERENT criteria:
      * Do NOT merge Legal Status/Constitution with Power of Attorney!
@@ -77,8 +79,12 @@ _CORE_PROTECT_RETAG = {
     "conflict_of_interest", "land_border", "land_border_restriction",
     "joint_venture", "jv_consortium", "oem_authorization", "product_certification",
 }
-_ANNEX_SL_RE = re.compile(r"(?i)^\s*(?:annex|form|schedule|appendix|format)\b")
+_ANNEX_SL_RE = re.compile(r"(?i)^\s*(?:annex|form|schedule|appendix|format|t\d+\b)")
 _CLAUSE_SL_RE = re.compile(r"^\s*\d+(?:\.\d+)+")
+_MFR_RE = re.compile(r"(?i)\b(?:manufacturer|importer|oem)\b")
+_DIST_RE = re.compile(r"(?i)\b(?:distributor|dealer|authorised\s+agent|authorized\s+agent)\b")
+_STD_RE = re.compile(r"(?i)\b(?:usfda|fda\s*510|eu[- ]?ce|\bce\b|iec\s*\d{4,}|iso\s*13485|iso\s*9001|cdsco|bis\b|rohs)\b")
+_AMOUNT_RE = re.compile(r"(?i)(?:(?:\brs\.?|\binr|₹)\s*\d|\d[\d,.]*\s*(?:lakh|lac|crore|cr\b|%|percent))")
 
 
 def filter_other_noise(
@@ -228,12 +234,36 @@ def consolidate_bid_rows(
             continue
         s, into = by_id[fid], by_id[tid_]
         f_sl, t_sl = str(s.get("rfp_sl_no") or ""), str(into.get("rfp_sl_no") or "")
-        # Never merge a numbered ITB clause INTO an Annex/Form stub
-        if _ANNEX_SL_RE.search(t_sl) and _CLAUSE_SL_RE.search(f_sl):
+        st_l, it_l = str(s.get("title") or "").lower(), str(into.get("title") or "").lower()
+        s_blob = f"{st_l} {str(s.get('applies_to_bidder_type') or '').lower()}"
+        i_blob = f"{it_l} {str(into.get('applies_to_bidder_type') or '').lower()}"
+        # Guard A: NEVER merge Manufacturer/Importer rows with Authorised Distributor/Dealer rows
+        s_mfr, s_dist = bool(_MFR_RE.search(s_blob)), bool(_DIST_RE.search(s_blob))
+        i_mfr, i_dist = bool(_MFR_RE.search(i_blob)), bool(_DIST_RE.search(i_blob))
+        if (s_mfr and not s_dist and i_dist and not i_mfr) or (s_dist and not s_mfr and i_mfr and not i_dist):
+            continue
+        # Guard C: NEVER merge rows with distinct technical/product standards or SPEC-* labels
+        if f_sl.upper().startswith("SPEC-") or t_sl.upper().startswith("SPEC-"):
+            continue
+        s_stds = {x.lower().replace(" ", "") for x in _STD_RE.findall(f"{s.get('title') or ''} {str(s.get('requirement') or '')[:260]}")}
+        i_stds = {x.lower().replace(" ", "") for x in _STD_RE.findall(f"{into.get('title') or ''} {str(into.get('requirement') or '')[:260]}")}
+        if s_stds and i_stds and s_stds.isdisjoint(i_stds):
+            continue
+        # Guard B: Prefer primary table [T] row over harvested [H] row ONLY when [T] is at least as rich
+        # (or carries a currency/% threshold), so a [T] checklist stub never swaps ahead of a richer [H] threshold.
+        s_is_h = bool(s.get("harvested") or fid.startswith("PQ-H"))
+        i_is_h = bool(into.get("harvested") or tid_.startswith("PQ-H"))
+        req_s_txt = str(s.get("requirement") or "")
+        req_i_txt = str(into.get("requirement") or "")
+        if (_ANNEX_SL_RE.search(t_sl) and _CLAUSE_SL_RE.search(f_sl)) or (
+            (not s_is_h and i_is_h)
+            and len(req_s_txt) >= 90
+            and (len(req_s_txt) >= len(req_i_txt) or bool(_AMOUNT_RE.search(req_s_txt)))
+        ):
             fid, tid_ = tid_, fid
             s, into = into, s
+            st_l, it_l = it_l, st_l
         # Never swallow Legal Status / Constitution into Power of Attorney
-        st_l, it_l = str(s.get("title") or "").lower(), str(into.get("title") or "").lower()
         if ("legal status" in st_l or "constitution" in st_l) and "power of attorney" in it_l and "legal status" not in it_l:
             continue
         req_s = str(s.get("requirement") or "").strip()

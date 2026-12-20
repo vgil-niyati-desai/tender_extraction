@@ -452,13 +452,16 @@ class Session:
     def first_with_fallback(self, section: str, user: str, images: list | None = None) -> dict | None:
         """The first call (thinking per RUBRIC_FIRST_THINK); if its answer is cut off / empty / not JSON / a
         thinking loop, one controlled retry with thinking off."""
-        sec_max = 20000 if section == "pq" else (9000 if section == "tq" else self.cfg.rubric_max_tokens)
+        sec_max = (20000 if section == "pq" else (9000 if section == "tq" else self.cfg.rubric_max_tokens)) if not self.cfg.rubric_first_think else self.cfg.rubric_max_tokens
         parsed = self.call("rubric_extract", section, self.cfg.rubric_first_think, sec_max, user,
                            images)
-        if parsed is None:
+        empty_pq = (section == "pq" and isinstance(parsed, dict) and not (parsed.get("pq_criteria") or []))
+        if parsed is None or empty_pq:
             fb_model = RUBRIC_MODEL if section in ("pq", "tq", "amendments") and RUBRIC_STRONG_MODEL != RUBRIC_MODEL else None
-            parsed = self.call("rubric_retry_thinking_off", section, False, self.cfg.rubric_retry_max_tokens, user,
-                               images, model_override=fb_model)
+            alt = self.call("rubric_retry_thinking_off", section, False, self.cfg.rubric_retry_max_tokens, user,
+                            images, model_override=fb_model)
+            if alt is not None and (not empty_pq or (alt.get("pq_criteria") or [])):
+                parsed = alt
         return parsed
 
 

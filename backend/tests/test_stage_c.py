@@ -774,3 +774,98 @@ def test_w3_spec_standard_clauses_captures_unnumbered_goods_certs():
     extra = _spec_standard_clauses(pages, [])
     blob = " ".join(c.text for c in extra)
     assert "IEC 80601-2-49" in blob and "ISO 13485" in blob and "CDSCO" in blob
+
+
+def test_consolidate_guards_bidder_class_standards_and_direction():
+    """Hybrid v4 consolidate_bid_rows guards: A (mfr vs distributor), B ([T] vs [H] direction), C (distinct standards)."""
+    import json
+    from types import SimpleNamespace
+    from backend.app.rubric.consolidate import consolidate_bid_rows
+    from backend.app.settings import Settings
+
+    rows = [
+        {"id": "PQ-1", "rfp_sl_no": "5.2.1(vii)", "rfp_page": "p.15", "stage": "bid", "status": "active",
+         "category": "turnover", "applies_to_bidder_type": "manufacturer",
+         "title": "Turnover (Manufacturer)", "requirement": "Manufacturer must have average annual turnover of Rs 40 Crore over last 3 FYs."},
+        {"id": "PQ-2", "rfp_sl_no": "5.2.2(iv)", "rfp_page": "p.17", "stage": "bid", "status": "active",
+         "category": "turnover", "applies_to_bidder_type": "distributor",
+         "title": "Turnover (Authorised Distributor)", "requirement": "Authorised Distributor must have average annual turnover of Rs 15 Crore."},
+        {"id": "PQ-3", "rfp_sl_no": "4.2(b)", "rfp_page": "p.12", "stage": "bid", "status": "active",
+         "category": "turnover", "title": "Turnover Checklist Stub",
+         "requirement": "Furnish audited balance sheets and turnover statements for the last 5 financial years as per Form."},
+        {"id": "PQ-H4", "harvested": True, "rfp_sl_no": "4.4A(a)", "rfp_page": "p.14", "stage": "bid", "status": "active",
+         "category": "turnover", "title": "Minimum Annual Financial Turnover",
+         "requirement": "To qualify for award of the contract, each bidder must have achieved in any one of the last five financial years a minimum annual financial turnover of Rs 36.89 Lakh."},
+        {"id": "PQ-H5", "harvested": True, "rfp_sl_no": "SPEC-p.58.1", "rfp_page": "p.58", "stage": "bid", "status": "active",
+         "category": "product_certification", "title": "USFDA / CE Certification",
+         "requirement": "Quoted model must be USFDA 510(k) or EU-CE certified."},
+        {"id": "PQ-H6", "harvested": True, "rfp_sl_no": "SPEC-p.58.2", "rfp_page": "p.58", "stage": "bid", "status": "active",
+         "category": "product_certification", "title": "IEC 80601 Standard",
+         "requirement": "Quoted model must comply with IEC 80601-2-49 safety standard."},
+    ]
+    fake_ans = json.dumps({
+        "merges": [
+            {"from_id": "PQ-1", "into_id": "PQ-2", "reason": "same turnover across bidder classes"},
+            {"from_id": "PQ-3", "into_id": "PQ-H4", "reason": "checklist stub into threshold"},
+            {"from_id": "PQ-H5", "into_id": "PQ-H6", "reason": "product certs"},
+        ],
+        "retag": [],
+    })
+
+    class FakeGW:
+        def chat(self, **_kw):
+            return SimpleNamespace(content=fake_ans, finish_reason="stop")
+
+    out, stats = consolidate_bid_rows(rows, FakeGW(), Settings.from_env())
+    ids = {r["id"] for r in out}
+    # Guard A: Manufacturer (PQ-1) NOT merged into Distributor (PQ-2)
+    assert "PQ-1" in ids and "PQ-2" in ids
+    # Guard B (Opus fix): shorter checklist stub PQ-3 (no amount) stays merged INTO richer threshold PQ-H4
+    assert "PQ-H4" in ids and "PQ-3" not in ids
+    # Guard C: SPEC-* / distinct standards (USFDA vs IEC) NOT merged
+    assert "PQ-H5" in ids and "PQ-H6" in ids
+
+
+def test_normalise_personnel_experience_years_and_stranded_emd_rescue():
+    from backend.app.rubric.normalise import normalise
+    from backend.app.rubric.pipeline import _fix_core_bid_stages
+
+    raw = {
+        "tender_meta": {},
+        "pq_criteria": [
+            {"id": "PQ-1", "rfp_sl_no": "4.3(f)", "title": "Key Personnel", "stage": "bid",
+             "requirement": "Project Manager with 15 years exp", "category": "personnel",
+             "personnel": [{"role": "Project Manager", "count": 1, "qualification": "B.E. Civil + 15 Years Exp."}]},
+            {"id": "PQ-H2", "harvested": True, "rfp_sl_no": "6(b)", "title": "Bid Security Submission",
+             "stage": "submission", "category": "bid_security",
+             "requirement": "Bid security of 2% of estimated cost Rs 16,00,000 must be deposited."},
+        ],
+        "tq_criteria": [],
+        "corrigenda_changes": [],
+    }
+    normed = normalise(raw)
+    assert normed["pq_criteria"][0]["personnel"][0]["experience_years"] == 15
+    fixed = _fix_core_bid_stages(normed)
+    assert fixed == 1
+    assert normed["pq_criteria"][1]["stage"] == "bid"
+
+
+def test_validate_parenthesised_synthetic_tq_subrows_collapse():
+    from backend.app.rubric.validate import Sources, validate
+
+    base_pages = [{"file": "rfp.pdf", "page": 47, "method": "digital",
+                   "text": "3(a) Senior Technical Expert cum Team Leader 10 marks. Educational qualification 3 marks. Experience 7 marks."}]
+    rubric = {
+        "tender_meta": {"evaluation_type": "QCBS", "technical_max_marks": 100},
+        "pq_criteria": [],
+        "tq_criteria": [
+            {"id": "TQ-1", "rfp_sl_no": "3(a)(A)", "description": "Educational qualification", "max_marks": 3,
+             "rfp_page": "p.47", "source_quote": "Educational qualification 3 marks"},
+            {"id": "TQ-2", "rfp_sl_no": "3(a)(B)", "description": "Experience", "max_marks": 7,
+             "rfp_page": "p.47", "source_quote": "Experience 7 marks"},
+        ],
+        "corrigenda_changes": [],
+    }
+    validate(rubric, Sources(base_pages, []), [], {})
+    assert [r["rfp_sl_no"] for r in rubric["tq_criteria"]] == ["3(a)", "3(a)"]
+    assert [r["sub_no"] for r in rubric["tq_criteria"]] == ["3(a)(A)", "3(a)(B)"]
