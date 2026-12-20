@@ -139,8 +139,40 @@ Additional fields (same JSON object):
 - every pq_criteria / tq_criteria row: "source_quote": "exact text copied from the page"
 - evaluation_method for L1 / RFQ: "technical_weight": null, "commercial_weight": null, "commercial_formula": null, "normalize_technical": null"""
 
+# Schema v2 (SCHEMA_V2.md, frozen 2026-12-20): optional fields for works, goods, services and EOI tenders.
+SCHEMA_V2 = """
+Schema v2 fields (null or empty when the tender does not state them):
+- every pq_criteria row also: "stage": "bid" (eligibility / qualification the bidder must meet) | "submission" (documents,
+  forms, responsiveness tests) | "price_bid" | "later_stage" (evidence only on request / later envelope) | "post_award";
+  "category": legal_entity | registration_class | tax_registration | portal_registration | turnover | net_worth |
+  profitability | experience_similar_works | technical_capacity | bid_capacity | certification | product_certification |
+  spec_compliance | oem_authorization | personnel | equipment | manpower_strength | blacklisting_debarment |
+  conflict_of_interest | land_border_restriction | jv_consortium | site_visit | bid_security | local_presence | other;
+  "applies_to_bidder_type": ["all"] or e.g. ["manufacturer", "importer"]; "applies_to_lot": [lot ids] (empty = all);
+  "applies_if": condition text; "status": "active" | "deleted" | "not_applicable";
+  "numeric_rule" may add "alternatives": [{"count": 3, "pct_of_estimate": 20, "value_abs": null, "unit": "..."}],
+  "period_years", "years"; "formula": {"expression": "...", "variables": {"A": "..."}}; "updation_rule"; "counting_rules";
+  "personnel": [{"role", "count", "qualification", "experience_years", "max_age"}];
+  "equipment": [{"type", "capacity", "count"}]; "certifications": [{"type", "standard", "alternatives"}]
+- tq_criteria rows also: "qualitative": true for unscored shortlisting parameters
+- tender_meta also: "lots": [{"id", "name", "quantity", "emd", "estimated_value", "thresholds"}], "package_id",
+  "contract_rate_type" (percentage_rate | item_rate | lump_sum | epc | rate_contract | other), "construction_period",
+  "defects_liability_period", "contract_extension_option", "hard_copy_submission": {"required", "what", "deadline"},
+  "site_visit": {"mandatory", "deadline", "contact"}, "clarification_deadline",
+  "submission_channel": {"portal", "email", "subject_line"}, "competition_scope",
+  "bid_security": {"amount", "forms", "validity_days", "exemptions"}
+- evaluation_method also: "envelopes": [{"name", "contents", "gate"}], "l1_basis" (overall | per_lot | per_item),
+  "evaluated_price_formula": {"expression", "variables"}, "price_preferences": [{"beneficiary", "margin_pct", "condition"}],
+  "abnormally_low_bid_rule", "tie_break", "negotiation", "qualitative_criteria": [{"title", "description"}],
+  "stages": [{"name", "timing"}], "jv_rules": {"allowed", "condition", "max_members", "lead_share_pct",
+  "member_share_pct", "lead_execution_pct", "experience_split"}, "winner_label"
+- top-level "contract_terms": {"performance_security": {"pct", "parts", "deadline"}, "additional_performance_security",
+  "retention_pct", "liquidated_damages", "warranty": {"years", "cmc", "uptime"}, "rate_contract": {"validity",
+  "price_firmness", "quantity_variation"}, "mobilisation_advance", "om": {"years", "staff"},
+  "penalties": [{"trigger", "amount", "basis", "cap"}], "delivery": {"period_days", "locations"}}"""
+
 SYSTEM = ITES_SYSTEM + ADDITIONS_SYSTEM
-SCHEMA_HINT = ITES_SCHEMA + "\n" + ADDITIONS_SCHEMA
+SCHEMA_HINT = ITES_SCHEMA + "\n" + ADDITIONS_SCHEMA + "\n" + SCHEMA_V2
 
 
 def build_user(rfp_context: str, corr_context: str) -> str:

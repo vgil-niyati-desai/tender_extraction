@@ -135,10 +135,12 @@ def write_rubric_report(path: Path, rubric: dict, job: dict, complete: bool) -> 
     pq = rubric.get("pq_criteria") or []
     shade = {i: RED_PALE for i, r in enumerate(pq) if r.get("evidence_status") == "not_found_in_source"}
     story.append(_table(
-        ["ID", "Sl", "Requirement", "Evidence required", "Page", "Source check"],
-        [[r.get("id"), r.get("rfp_sl_no"), r.get("requirement"), r.get("evidence_required"), r.get("rfp_page"), _evidence(r)]
+        ["ID", "Sl / stage", "Requirement", "Evidence required", "Page", "Source check"],
+        [[r.get("id"), f"{r.get('rfp_sl_no') or ''}\n{r.get('stage') or ''}{' / ' + r['category'] if r.get('category') else ''}"
+          f"{chr(10) + ', '.join(r['applies_to_bidder_type']) if r.get('applies_to_bidder_type') and r['applies_to_bidder_type'] != ['all'] else ''}",
+          r.get("requirement"), r.get("evidence_required"), r.get("rfp_page"), _evidence(r)]
          for r in pq],
-        [14 * mm, 9 * mm, 66 * mm, 38 * mm, 15 * mm, 32 * mm], styles, shade))
+        [14 * mm, 20 * mm, 58 * mm, 35 * mm, 15 * mm, 32 * mm], styles, shade))
 
     story.append(Paragraph("Technical score sheet", styles["ReportSectionHeading"]))
     tq = rubric.get("tq_criteria") or []
@@ -151,6 +153,18 @@ def write_rubric_report(path: Path, rubric: dict, job: dict, complete: bool) -> 
     total = sum(float(r.get("max_marks") or 0) for r in tq)
     story.append(Paragraph(f"Sum of technical rows: {total:g} (tender total: {em.get('total_technical_marks')})",
                            styles["Meta"]))
+
+    v2 = [("Lots", tm.get("lots")), ("Envelopes", em.get("envelopes")), ("L1 basis", em.get("l1_basis")),
+          ("Evaluated price formula", em.get("evaluated_price_formula")), ("Price preferences", em.get("price_preferences")),
+          ("JV rules", em.get("jv_rules")), ("Stages", em.get("stages")), ("Qualitative criteria", em.get("qualitative_criteria")),
+          ("Bid security", tm.get("bid_security")), ("Site visit", tm.get("site_visit")),
+          ("Contract rate type", tm.get("contract_rate_type")), ("Construction period", tm.get("construction_period")),
+          ("Defects liability period", tm.get("defects_liability_period"))]
+    v2 = [(k, v) for k, v in v2 if v not in (None, "", [], {})]
+    terms = [(k, v) for k, v in (rubric.get("contract_terms") or {}).items() if v not in (None, "", [], {})]
+    if v2 or terms:
+        story.append(Paragraph("Lots, envelopes, preferences and contract terms", styles["ReportSectionHeading"]))
+        story.append(_kv([(k, v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)) for k, v in v2 + terms], styles))
 
     story.append(Paragraph("Amendments: before and after", styles["ReportSectionHeading"]))
     changes = rubric.get("corrigenda_changes") or []

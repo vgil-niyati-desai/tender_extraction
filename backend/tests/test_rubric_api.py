@@ -51,16 +51,15 @@ def test_full_job_produces_validated_rubric_report_and_telemetry(env, tmp_path, 
         job_id = created.json()["job_id"]
         job = client.get(f"/api/jobs/{job_id}").json()
         assert job["status"] == "complete", job
-        # loop -> thinking-off answer -> one always-on details retry (wrong original deadline) = the ceiling of 3
-        assert job["extraction_calls"] == 3 and job["ocr_calls"] == 0  # all pages typed: no image reads
-        assert job["tokens"]["total_tokens"] == 27002 + 11773 + 15
+        # loop -> thinking-off answer; no gap retry (C6)
+        assert job["extraction_calls"] == 2 and job["ocr_calls"] == 0  # all pages typed: no image reads
+        assert job["tokens"]["total_tokens"] == 27002 + 11773
         roles = {f["name"]: f["role"] for f in job["files"]}
         assert roles["Bihar-ITES-RFP.pdf"] == "rfp" and sum(r == "amendment" for r in roles.values()) == 2
         view = client.get(f"/api/jobs/{job_id}/rubric").json()["rubric"]
         assert view["validation"]["status"] == "complete"
-        assert [c["outcome"] for c in view["extraction"]["calls"]] == ["reasoning_loop", "ok", "ok"]
-        assert view["tender_meta"]["original_submission_date"] == "28.10.2026"
-        assert view["extraction"]["repairs"][0]["purpose"] == "rubric_validation_retry"
+        assert [c["outcome"] for c in view["extraction"]["calls"]] == ["reasoning_loop", "ok"]
+        assert "details" in view["validation"]["gaps"]  # run 1's start-date-as-deadline is flagged, not re-asked
         assert view["evaluation_method"]["technical_weight"] is None
         pdf = client.get(f"/api/jobs/{job_id}/report.pdf")
         assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
@@ -73,8 +72,8 @@ def test_full_job_produces_validated_rubric_report_and_telemetry(env, tmp_path, 
         assert client.get(f"/api/jobs/{job_id}/rubric.json").status_code == 200
     directory = jobs.job_dir(job_id)
     telemetry = json.loads((directory / "telemetry.json").read_text())
-    assert [c["finish_reason"] for c in telemetry["calls"]] == ["length", "stop", "stop"]
-    assert [c["usage"]["completion_tokens"] for c in telemetry["calls"]] == [20000, 4769, 5]
+    assert [c["finish_reason"] for c in telemetry["calls"]] == ["length", "stop"]
+    assert [c["usage"]["completion_tokens"] for c in telemetry["calls"]] == [20000, 4769]
     # the key is held in memory only: no job file contains it
     for path in directory.rglob("*"):
         if path.is_file():
@@ -92,7 +91,7 @@ def test_incomplete_rubric_is_marked_and_downloads_are_blocked(env, tmp_path, mo
         job = client.get(f"/api/jobs/{job_id}").json()
         assert job["status"] == "incomplete" and job["report_available"] is False
         assert job["completeness_problem"] == "technical rows add up to 45 but the tender's total is 100"
-        assert len(rec.requests) == 3  # first call + one targeted retry + the details retry (wrong original deadline)
+        assert len(rec.requests) == 1  # C6: the gap is flagged, not re-asked
         assert client.get(f"/api/jobs/{job_id}/report.pdf").status_code == 409
         assert client.get(f"/api/jobs/{job_id}/rubric.json").status_code == 409
         view = client.get(f"/api/jobs/{job_id}/rubric").json()["rubric"]

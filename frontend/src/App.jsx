@@ -102,11 +102,14 @@ function RubricView({ rubric }) {
       <section>
         <h3>Eligibility criteria ({(rubric.pq_criteria || []).length})</h3>
         <div className="table-wrap"><table className="grid">
-          <thead><tr><th>ID</th><th>Sl</th><th>Requirement</th><th>Evidence required</th><th>Page</th><th>Source check</th></tr></thead>
+          <thead><tr><th>ID</th><th>Sl</th><th>Stage / category</th><th>Requirement</th><th>Evidence required</th><th>Page</th><th>Source check</th></tr></thead>
           <tbody>
             {(rubric.pq_criteria || []).map((row) => (
               <tr key={row.id} className={row.needs_review ? 'needs-review' : ''}>
-                <td>{row.id}</td><td>{text(row.rfp_sl_no)}</td><td>{text(row.requirement)}</td>
+                <td>{row.id}</td><td>{text(row.rfp_sl_no)}</td>
+                <td>{text(row.stage)}{row.category ? ` / ${row.category}` : ''}
+                  {row.applies_to_bidder_type?.length && row.applies_to_bidder_type[0] !== 'all' && <small className="muted"><br />{row.applies_to_bidder_type.join(', ')}</small>}</td>
+                <td>{text(row.requirement)}</td>
                 <td>{text(row.evidence_required)}</td><td><PageRef row={row} /></td><td>{evidenceLabel(row)} <ConfidenceBadge conf={row.confidence} /></td>
               </tr>
             ))}
@@ -130,6 +133,20 @@ function RubricView({ rubric }) {
           </tbody>
         </table></div>
       </section>
+
+      {(() => {
+        const em = rubric.evaluation_method || {}
+        const tm = rubric.tender_meta || {}
+        const items = [['Lots', tm.lots], ['Envelopes', em.envelopes], ['L1 basis', em.l1_basis],
+          ['Price preferences', em.price_preferences], ['JV rules', em.jv_rules], ['Bid security', tm.bid_security],
+          ['Contract terms', rubric.contract_terms]].filter(([, v]) => v && (typeof v !== 'object' || Object.keys(v).length))
+        return items.length > 0 && (
+          <section>
+            <h3>Lots, envelopes, preferences and contract terms</h3>
+            <table className="kv"><tbody>{items.map(([k, v]) => <tr key={k}><th>{k}</th><td>{text(v)}</td></tr>)}</tbody></table>
+          </section>
+        )
+      })()}
 
       <section>
         <h3>Amendments</h3>

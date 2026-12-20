@@ -32,7 +32,7 @@ from ..settings import RUBRIC_MODEL, Settings
 from .gateway import Gateway, parse_json_lenient
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
 from .page_reader import bad_reading
-from .prompt import SCHEMA_HINT, SYSTEM, build_user, targeted_retry_suffix
+from .prompt import SCHEMA_HINT, SYSTEM, build_user
 
 MAX_EXTRACTION_CALLS = 3  # single mode
 MAX_SECTIONED_CALLS = 12  # 3 sections + up to 6 amendment calls (files / chunks) + retries
@@ -233,15 +233,16 @@ def build_context(base_pages: list[dict], amendments: list[tuple[str, list[dict]
 
 SECTIONS = ("details", "pq", "tq")
 SECTION_KEYS = {
-    "details": ("tender_meta", "evaluation_method", "corrigenda_changes", "ambiguities"),
+    "details": ("tender_meta", "evaluation_method", "corrigenda_changes", "ambiguities", "contract_terms"),
     "pq": ("pq_criteria", "ambiguities"),
     "tq": ("tq_criteria", "ambiguities"),
 }
 SECTION_INSTRUCTIONS = {
     "details": (
-        "\n\nTHIS CALL COVERS ONLY: tender_meta, evaluation_method, corrigenda_changes and ambiguities. Return a JSON "
-        "object with exactly these four top-level keys. Leave out pq_criteria and tq_criteria: they are extracted in "
-        "separate calls. All rules above still apply. Also: "
+        "\n\nTHIS CALL COVERS ONLY: tender_meta, evaluation_method, corrigenda_changes, ambiguities and contract_terms. "
+        "Return a JSON object with exactly these five top-level keys. Leave out pq_criteria and tq_criteria: they are "
+        "extracted in separate calls. All rules above still apply. If a notice covers several packages or works, use "
+        "only the values of this tender's package (the base RFP's name of work / package). Also: "
         "original_submission_date is the bid submission deadline before any extension - never the publication or "
         "issue date; original_bid_open_date is the bid opening date before any extension. "
         "A notice or portal page that restates the tender's own details is not an amendment: record a change in "
@@ -478,18 +479,11 @@ def _finish(rubric: dict | None, problem: str, session: Session) -> None:
 
 
 def extract_single(session: Session, ctx: Context) -> Extraction:
-    cfg = session.cfg
     parsed = session.first_with_fallback("all", ctx.user)
     raw = copy.deepcopy(parsed) if parsed is not None else None
     rubric = normalise(parsed) if parsed is not None else None
+    # C6: a completeness gap is flagged (extraction_warning / validation), never re-asked
     problem = rubric_problem(rubric) if rubric is not None else "the answer was cut off or not valid JSON"
-    if problem and session.remaining > 0:  # one targeted retry naming the gap (iTES)
-        retry_user = (ctx.user if ctx.mode == "full_text" else ctx.full_user) + targeted_retry_suffix(problem)
-        second_raw = session.call("rubric_targeted_retry", "all", False, cfg.rubric_retry_max_tokens, retry_user)
-        if second_raw is not None:  # iTES keeps the retry's answer, with its own remaining problem if any
-            raw = copy.deepcopy(second_raw)
-            rubric = normalise(second_raw)
-            problem = rubric_problem(rubric)
     _finish(rubric, problem, session)
     return Extraction(rubric, problem, session.calls, raw)
 
@@ -558,35 +552,20 @@ def merge_changes(details_changes: list, amend_changes: list[dict], covered: set
 
 def extract_sectioned(session: Session, ctxs: dict[str, Context],
                       amend_ctxs: list[tuple[str, Context]] | None = None) -> Extraction:
-    """B: the amendment files first; then three focused calls (details / pq / tq) on the same input, merged, then one
-    targeted retry per section."""
-    cfg = session.cfg
+    """B: the amendment files first; then three focused calls (details / pq / tq) on the same input, run at the same
+    time, merged. A completeness gap is flagged, not re-asked (C6)."""
+    import concurrent.futures as cf
+
     amend_changes, covered = run_amendment_section(session, amend_ctxs or [], ctxs)
-    parts: dict[str, dict | None] = {s: session.first_with_fallback(s, ctxs[s].user, ctxs[s].images) for s in SECTIONS}
-    retried: set[str] = set()
-
-    def retry(section: str, problem: str) -> None:
-        ctx = ctxs[section]
-        retry_user = (ctx.user if ctx.mode == "full_text" else ctx.full_user) + targeted_retry_suffix(problem)
-        answer = session.call("rubric_targeted_retry", section, False, cfg.rubric_retry_max_tokens, retry_user,
-                              ctx.images)
-        retried.add(section)
-        if answer is not None:
-            parts[section] = answer
-
-    for section in SECTIONS:  # a section with no usable answer after its fallback
-        if parts[section] is None and session.remaining > 0:
-            retry(section, f"the {section} answer was cut off or not valid JSON")
-    while True:
-        merged = merge_sections(parts)
-        if amend_changes or covered:
-            merged["corrigenda_changes"] = merge_changes(merged.get("corrigenda_changes"), amend_changes, covered)
-        rubric = normalise(copy.deepcopy(merged))
-        problem = rubric_problem(rubric)
-        section = section_for_problem(problem) if problem else ""
-        if not problem or section in retried or session.remaining <= 0:
-            break
-        retry(section, problem)
+    with cf.ThreadPoolExecutor(len(SECTIONS)) as ex:
+        futures = {s: ex.submit(session.first_with_fallback, s, ctxs[s].user, ctxs[s].images) for s in SECTIONS}
+        parts: dict[str, dict | None] = {s: f.result() for s, f in futures.items()}
+    # C6: no targeted retry - a completeness gap is flagged, never re-asked
+    merged = merge_sections(parts)
+    if amend_changes or covered:
+        merged["corrigenda_changes"] = merge_changes(merged.get("corrigenda_changes"), amend_changes, covered)
+    rubric = normalise(copy.deepcopy(merged))
+    problem = rubric_problem(rubric)
     missing = [s for s in SECTIONS if parts[s] is None]
     if missing and not problem:
         problem = f"no usable answer for section(s) {', '.join(missing)}"

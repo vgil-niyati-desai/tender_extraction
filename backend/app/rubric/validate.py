@@ -272,6 +272,13 @@ def _row_numbers(row: dict, kind: str) -> list[tuple[str, float]]:
                 vals.append((f"numeric_rule.{f}", v))
     if row.get("threshold") is not None and num(row.get("threshold")) is not None:
         vals.append(("threshold", num(row.get("threshold"))))
+    if isinstance(nr, dict):  # schema v2: "3 x 20% / 2 x 30% / 1 x 50%"-type alternatives
+        for i, a in enumerate(nr.get("alternatives") or [], 1):
+            if isinstance(a, dict):
+                for f in ("pct_of_estimate", "value_abs"):
+                    v = num(a.get(f)) if a.get(f) is not None else None
+                    if v is not None:
+                        vals.append((f"alternative {i} {f}", v))
     return vals
 
 

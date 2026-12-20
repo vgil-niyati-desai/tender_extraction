@@ -16,9 +16,8 @@ from . import doc_extract
 from .classify import TenderFile, _shingles, classify, order_amendments, rfp_overlap
 from .extract import (Context, RubricError, amendment_contexts, build_context, build_section_contexts,
                       extract_rubric)
-from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
 from .metrics import Metrics
-from .repair import find_gaps, repair, validation_gaps
+from .repair import find_gaps, validation_gaps
 from .gateway import Gateway
 from .validate import Sources, validate
 
@@ -98,8 +97,17 @@ def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple
         prev = rubric["tender_meta"].get("extraction_warning")
         w = "; ".join(unread_amend)
         rubric["tender_meta"]["extraction_warning"] = f"{prev}; {w}" if prev else w
-    validation["counts"]["warnings"] = len(validation["warnings"])
     rubric["validation"] = validation
+    # C6: gaps the source shows are flagged for review only - no prompt asks the model to fill a gap
+    src = Sources(base_pages, amendments)
+    gaps = validation_gaps(rubric, src)
+    for section, items in find_gaps(rubric, src).items():
+        gaps.setdefault(section, []).extend(i for i in items if i not in gaps.get(section, []))
+    for section, items in gaps.items():
+        for item in items:
+            validation["warnings"].append({"check": "gap", "row": None, "severity": "warning", "message": f"{section}: {item}"})
+    validation["gaps"] = gaps
+    validation["counts"]["warnings"] = len(validation["warnings"])
     rubric["tender_meta"]["brief"] = brief(rubric, validation["key_dates"])
     return rubric
 
@@ -190,29 +198,6 @@ def run_pipeline(
     with m.stage("validation"):
         rubric = finalise_rubric(ex.rubric, base_pages, amendments, amendment_order, issues, base_names, m)
     repairs: list[dict] = []
-    sources = Sources(base_pages, amendments)
-    gaps = validation_gaps(rubric, sources)  # always: targeted retries for source-shown gaps
-    repair_sections: set[str] = set()
-    if cfg.rubric_repair:
-        for section, items in find_gaps(rubric, sources).items():
-            gaps.setdefault(section, []).extend(i for i in items if i not in gaps.get(section, []))
-            repair_sections.add(section)
-    if gaps:
-        if True:
-            stage("repairing_gaps")
-            with m.stage("gap_retries", sections=sorted(gaps)):
-                repaired_raw, repairs = repair(ex.session, raw_used, gaps, ctxs, repair_sections)
-            if any(r.get("outcome") == "accepted" for r in repairs):
-                raw_used = repaired_raw
-                repaired = normalise(copy.deepcopy(repaired_raw))
-                problem = rubric_problem(repaired)
-                if not (problem and any(f in problem for f in FATAL_PROBLEMS)):
-                    if problem:
-                        repaired["tender_meta"]["extraction_warning"] = problem
-                    stage("validating")
-                    with m.stage("validation_after_retries"):
-                        rubric = finalise_rubric(repaired, base_pages, amendments, amendment_order, issues,
-                                                 base_names, m)
     rubric["extraction"] = {
         "model": RUBRIC_MODEL, "ocr_models": [OCR_MAIN_MODEL, OCR_CHECK_MODEL],
         "context_mode": ctx.mode, "estimated_input_tokens": ctx.estimated_input_tokens,
@@ -222,7 +207,7 @@ def run_pipeline(
         "sections": {s: {"context_mode": c.mode, "estimated_input_tokens": c.estimated_input_tokens,
                          "rfp_pages_sent": c.rfp_pages_sent} for s, c in ctxs.items()},
         "calls": ex.session.calls if ex.session else ex.calls,
-        "gaps_found": gaps, "repairs": repairs,
+        "gaps_found": rubric["validation"].get("gaps", {}), "repairs": repairs,
         "files": [{"name": f.name, "role": f.role, "classified_by": f.classified_by} for f in files],
         "duplicates_removed": duplicates,
         "pages_read_from_image": [

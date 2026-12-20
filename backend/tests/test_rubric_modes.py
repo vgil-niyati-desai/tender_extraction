@@ -108,24 +108,19 @@ def test_sectioned_fallback_is_per_section():
         ("pq", "rubric_extract", True), ("tq", "rubric_extract", True)]
 
 
-def test_sectioned_targeted_retry_names_the_gap_once_per_section():
+def test_sectioned_gap_is_flagged_not_reasked():
     short = {"tq_criteria": RUN1["tq_criteria"][:3]}  # 45 of 100 marks
     rec, ex, err = _sectioned(by_section({"details": [completion(json.dumps(DETAILS))],
-                                          "pq": [completion(json.dumps(PQ))],
-                                          "tq": [completion(json.dumps(short)), completion(json.dumps(short))]}))
-    assert err is None and len(rec.requests) == 4
-    retry = rec.requests[3]
-    assert _section_of(retry) == "tq" and retry["think"] is False and retry["max_tokens"] == 12000
-    assert "YOUR PREVIOUS EXTRACTION WAS INCOMPLETE: technical rows add up to 45 but the tender's total is 100" in \
-        retry["messages"][1]["content"]
+                                          "pq": [completion(json.dumps(PQ))], "tq": [completion(json.dumps(short))]}))
+    assert err is None and len(rec.requests) == 3  # C6: no targeted retry
     assert ex.rubric["tender_meta"]["extraction_warning"] == "technical rows add up to 45 but the tender's total is 100"
 
 
 def test_sectioned_hard_ceiling_of_twelve_calls():
-    # no amendment files: the per-section bounds (first + fallback + targeted retry) stop at 9 calls
+    # no amendment files: the per-section bounds (first call + thinking-off fallback) stop at 6 calls
     rec, ex, err = _sectioned(lambda body, i: completion("", "", "length"))
     assert MAX_SECTIONED_CALLS == 12
-    assert len(rec.requests) == 9 and isinstance(err, RubricError) and "after 9 extraction call(s)" in str(err)
+    assert len(rec.requests) == 6 and isinstance(err, RubricError) and "after 6 extraction call(s)" in str(err)
     # the session itself refuses call 13 whatever the caller does
     from backend.app.rubric.extract import Session
 
@@ -211,58 +206,14 @@ FIXED_CHANGES = DETAILS["corrigenda_changes"] + [
      "impact": "date"}]
 
 
-def test_repair_asks_once_per_gapped_section_and_revalidates(tmp_path, monkeypatch):
-    def script(body, i):
-        if i == 0:
-            return completion(json.dumps(RUN1))  # single mode, first call
-        section = _section_of(body)
-        assert "A CHECK OF YOUR PREVIOUS ANSWER AGAINST THE TENDER TEXT FOUND THIS GAP" in body["messages"][1]["content"]
-        assert body["think"] is False
-        if section == "tq":
-            return completion(json.dumps({"tq_criteria": RUN2["tq_criteria"]}))
-        return completion(json.dumps(dict(DETAILS, corrigenda_changes=FIXED_CHANGES)))
-
-    code, rec, out = _cli(tmp_path, monkeypatch, script, "--repair", "on")
-    assert code == 0 and len(rec.requests) == 3  # 1 extraction + 2 repairs = the single-mode ceiling
-    assert [_section_of(b) for b in rec.requests[1:]] == ["tq", "details"]
+def test_gaps_are_flagged_and_never_sent_back_to_the_model(tmp_path, monkeypatch):
+    """C6: missing amendment date changes and missing CV sub-marks are flagged as 'gap' warnings; no extra call."""
+    code, rec, out = _cli(tmp_path, monkeypatch, lambda body, i: completion(json.dumps(RUN1)), "--repair", "on")
+    assert len(rec.requests) == 1
     r = json.loads((out / "rubric.json").read_text())
-    assert [x["outcome"] for x in r["extraction"]["repairs"]] == ["accepted", "accepted"]
-    assert len([c for c in r["tq_criteria"] if c["rfp_sl_no"] == "6"]) == 4  # CV roles with their sub-marks
-    assert not any(w["check"] == "amendment_missing_change" for w in r["validation"]["warnings"])
-    tel = json.loads((out / "telemetry.json").read_text())
-    assert [(c["purpose"], c["section"]) for c in tel["calls"]] == [
-        ("rubric_extract", "all"), ("rubric_repair", "tq"), ("rubric_repair", "details")]
-    raw = json.loads((out / "rubric_raw.json").read_text())
-    assert len(raw["tq_criteria"]) == len(RUN2["tq_criteria"])  # the answers as used, before validation
-
-
-def test_repair_that_breaks_completeness_is_rejected_and_ceiling_respected(tmp_path, monkeypatch):
-    def script(body, i):
-        if i == 0:
-            return completion(json.dumps(RUN1))
-        if _section_of(body) == "tq":
-            return completion(json.dumps({"tq_criteria": RUN1["tq_criteria"][:2]}))  # 25 of 100
-        return completion("not json")
-
-    code, rec, out = _cli(tmp_path, monkeypatch, script, "--repair", "on")
-    r = json.loads((out / "rubric.json").read_text())
-    outcomes = [x["outcome"] for x in r["extraction"]["repairs"]]
-    assert outcomes[0].startswith("rejected: the new answer fails the completeness check")
-    assert outcomes[1] == "rejected: no usable answer for this section"
-    assert len(r["tq_criteria"]) == 7 and code == 0
-
-
-def test_no_repair_call_without_a_gap_or_without_budget(tmp_path, monkeypatch):
-    clean = json.loads(json.dumps(RUN2))
-    clean["corrigenda_changes"] = FIXED_CHANGES
-    code, rec, out = _cli(tmp_path, monkeypatch, lambda body, i: completion(json.dumps(clean)), "--repair", "on")
-    assert len(rec.requests) == 1 and json.loads((out / "rubric.json").read_text())["extraction"]["repairs"] == []
-    # 3 calls used by extraction (cut off, thinking-off answer incomplete, targeted retry): repair is skipped
-    short = dict(RUN1, tq_criteria=RUN1["tq_criteria"][:6])
-    answers = [completion("", "", "length"), completion(json.dumps(short)), completion(json.dumps(short))]
-    code, rec, out = _cli(tmp_path / "b", monkeypatch, lambda body, i: answers[i], "--repair", "on")
-    r = json.loads((out / "rubric.json").read_text())
-    assert len(rec.requests) == 3 and all(x["outcome"].startswith("skipped") for x in r["extraction"]["repairs"])
+    gaps = r["validation"]["gaps"]
+    assert "details" in gaps and "tq" in gaps
+    assert any(w["check"] == "gap" for w in r["validation"]["warnings"])
 
 
 def test_cli_flags_select_the_mode(tmp_path, monkeypatch):
@@ -270,8 +221,8 @@ def test_cli_flags_select_the_mode(tmp_path, monkeypatch):
     answers = {"details": [completion(json.dumps(DETAILS)), completion(json.dumps(fixed))],
                "pq": [completion(json.dumps(PQ))], "tq": [completion(json.dumps({"tq_criteria": RUN2["tq_criteria"]}))]}
     code, rec, out = _cli(tmp_path, monkeypatch, by_section(answers), "--mode", "sectioned", "--first-think", "off")
-    # 3 section calls + the always-on details retry (run 1's original deadline is the start date)
-    assert code == 0 and len(rec.requests) == 4 and all(r["think"] is False for r in rec.requests)
+    # 3 section calls, no retry (C6)
+    assert code == 0 and len(rec.requests) == 3 and all(r["think"] is False for r in rec.requests)
     r = json.loads((out / "rubric.json").read_text())
     assert r["extraction"]["mode"] == "sectioned" and r["extraction"]["first_think"] is False
     assert r["extraction"]["call_ceiling"] == 12 and set(r["extraction"]["sections"]) == {"details", "pq", "tq"}

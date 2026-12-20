@@ -65,39 +65,31 @@ def test_looping_reasoning_is_detected():
     assert reasoning_loop(run3) and not reasoning_loop(run2)
 
 
-def test_incomplete_rubric_gets_one_targeted_retry_naming_the_gap():
+def test_incomplete_rubric_is_flagged_not_reasked():
+    """C6: no prompt asks the model to fill a gap; the gap is flagged."""
     rec, ex, err = _run([completion(json.dumps(SHORT)), completion(json.dumps(GOOD))])
-    assert err is None and len(rec.requests) == 2
-    retry = rec.requests[1]
-    assert retry["think"] is False and retry["max_tokens"] == 12000
-    assert "YOUR PREVIOUS EXTRACTION WAS INCOMPLETE: technical rows add up to 6 but the tender's total is 10" in \
-        retry["messages"][1]["content"]
-    assert ex.problem == "" and "extraction_warning" not in ex.rubric["tender_meta"]
-
-
-def test_retry_that_stays_incomplete_is_kept_with_extraction_warning():
-    rec, ex, err = _run([completion(json.dumps(SHORT)), completion(json.dumps(SHORT))])
-    assert err is None and len(rec.requests) == 2
+    assert err is None and len(rec.requests) == 1
     assert ex.rubric["tender_meta"]["extraction_warning"] == "technical rows add up to 6 but the tender's total is 10"
 
 
-def test_fatal_gap_after_retry_raises_rubric_error():
-    rec, ex, err = _run([completion(json.dumps(NO_PQ)), completion(json.dumps(NO_PQ))])
-    assert isinstance(err, RubricError) and "no eligibility criteria found" in str(err)
+def test_fatal_gap_raises_rubric_error_without_a_retry():
+    rec, ex, err = _run([completion(json.dumps(NO_PQ)), completion(json.dumps(GOOD))])
+    assert isinstance(err, RubricError) and "no eligibility criteria found" in str(err) and len(rec.requests) == 1
 
 
-def test_hard_ceiling_of_three_calls():
+def test_two_unusable_answers_end_the_extraction():
     bad = completion("", "", "length")
-    rec, ex, err = _run([bad, bad, bad, completion(json.dumps(GOOD))])
-    assert MAX_EXTRACTION_CALLS == 3 and len(rec.requests) == 3
-    assert isinstance(err, RubricError) and "after 3 extraction call(s)" in str(err)
-    assert [r["think"] for r in rec.requests] == [True, False, False]
+    rec, ex, err = _run([bad, bad, completion(json.dumps(GOOD))])
+    assert MAX_EXTRACTION_CALLS == 3 and len(rec.requests) == 2
+    assert isinstance(err, RubricError) and "after 2 extraction call(s)" in str(err)
+    assert [r["think"] for r in rec.requests] == [True, False]
 
 
-def test_fallback_then_targeted_retry_uses_all_three_calls_and_no_more():
-    rec, ex, err = _run([completion("", "", "length"), completion(json.dumps(SHORT)), completion(json.dumps(SHORT))])
-    assert len(rec.requests) == 3 and err is None
-    assert [c["purpose"] for c in ex.calls] == ["rubric_extract", "rubric_retry_thinking_off", "rubric_targeted_retry"]
+def test_fallback_answer_that_is_incomplete_is_kept_with_a_warning():
+    rec, ex, err = _run([completion("", "", "length"), completion(json.dumps(SHORT))])
+    assert len(rec.requests) == 2 and err is None
+    assert [c["purpose"] for c in ex.calls] == ["rubric_extract", "rubric_retry_thinking_off"]
+    assert ex.rubric["tender_meta"]["extraction_warning"]
 
 
 def test_answer_inside_the_reasoning_field_is_used_when_content_is_empty():

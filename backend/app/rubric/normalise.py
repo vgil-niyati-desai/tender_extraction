@@ -88,6 +88,8 @@ def _normalise(r: dict) -> dict:
     r["ambiguities"] = [a for a in r["ambiguities"] if isinstance(a, dict)]
     for a in r["ambiguities"]:
         a.setdefault("origin", "model")
+    if r.get("contract_terms") is not None and not isinstance(r.get("contract_terms"), dict):
+        r["contract_terms"] = {}
     if not isinstance(r.get("corrigenda_changes"), list):
         r["corrigenda_changes"] = []
     r["corrigenda_changes"] = [c for c in r["corrigenda_changes"] if isinstance(c, dict)]
@@ -187,6 +189,20 @@ def _normalise(r: dict) -> dict:
             if key == "tq_criteria":
                 c["max_marks"] = num(c.get("max_marks")) or 0.0
                 c["slabs"] = [s for s in (c.get("slabs") or []) if isinstance(s, dict)]
+            else:  # schema v2 eligibility fields: one consistent form
+                c["stage"] = str(c.get("stage") or "bid").strip().lower().replace("-", "_").replace(" ", "_")
+                c["status"] = str(c.get("status") or "active").strip().lower().replace(" ", "_")
+                for lf in ("applies_to_bidder_type", "applies_to_lot"):
+                    v = c.get(lf)
+                    if isinstance(v, str):
+                        c[lf] = [x.strip() for x in re.split(r"[/,;]", v) if x.strip()]
+                    elif v is not None and not isinstance(v, list):
+                        c[lf] = [str(v)]
+                for lf in ("personnel", "equipment", "certifications"):
+                    if c.get(lf) is not None and not isinstance(c.get(lf), list):
+                        c[lf] = [c[lf]] if isinstance(c[lf], dict) else []
+                    if isinstance(c.get(lf), list):
+                        c[lf] = [x for x in c[lf] if isinstance(x, dict)]
         r[key] = rows
     _collapse_groups(r, notes)
     return r
