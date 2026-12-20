@@ -451,3 +451,81 @@ def test_c5_second_opinion_is_off_by_default(monkeypatch):
     assert Settings.from_env().rubric_second_opinion is False
     monkeypatch.setenv("RUBRIC_SECOND_OPINION", "1")
     assert Settings.from_env().rubric_second_opinion is True
+
+
+def test_rc2_sub_clauses_are_segmented_with_their_own_text():
+    text = ("2.2.1 For determining the eligibility of Bidder the following shall apply:\n"
+            "(a) The Bidder may be a single entity or a group of entities.\n"
+            "(b) A Bidder shall not have a conflict of interest that affects the bidding.\n"
+            "(i) common controlling shareholders;\n(ii) the same legal representative;\n"
+            "the conditions in clause\n2.1.11 above.\n"
+            "(c) Bidders from a country sharing a land border must be registered.\n"
+            "Annexure - I\nFINANCIAL REQUIREMENT\nA.\nThe bidder should have completed either of the below:\n"
+            "a) three similar works of 20% each; or\nb) two similar works of 30% each; or\nc) one similar work of 50%.\n"
+            "B.\nThe bidder shall have an average turnover of 50% of the cost.\n")
+    cl = segment([{"file": "rfp.pdf", "page": 7, "text": text}])
+    ids = [c.id for c in cl]
+    assert ids == ["2.2.1", "2.2.1(a)", "2.2.1(b)", "2.2.1(c)", "Annexure-I", "Annexure-I(A)", "Annexure-I(B)"]
+    b = cl[2]
+    assert "(ii) the same legal representative" in b.text and "2.1.11 above." in b.text  # romans and wrapped refs stay
+    assert b.heading.startswith("2.2.1 For determining")  # the parent's lead-in gives the context
+    assert "c) one similar work of 50%" in cl[5].text  # alternatives of one requirement stay together
+
+
+def test_rc2_thresholds_as_a_share_of_the_estimate_are_computed_in_code():
+    from backend.app.rubric.derive import derive_thresholds
+
+    r = {"tender_meta": {"estimated_value": "904.70 Lacs",
+                         "lots": []},
+         "pq_criteria": [
+             {"requirement": "three similar works each of 20% of the estimated cost; or one of 50% of the estimated cost"},
+             {"requirement": "Bid capacity of 2.5 times the estimated cost"},
+             {"requirement": "Turnover of Rs 5 crore; 25% equity of the lead member; see clause 5 of the estimate"},
+             {"requirement": "40% of PAC", "status": "deleted"}]}
+    assert derive_thresholds(r) == 2
+    a, b, c, d = r["pq_criteria"]
+    assert [(x["formula"], x["value_inr"], x["value_lakh"], x["derived"]) for x in a["derived_values"]] == [
+        ("20% of Rs 90,470,000", 18094000, 180.94, True), ("50% of Rs 90,470,000", 45235000, 452.35, True)]
+    assert b["derived_values"][0]["value_crore"] == 22.6175 and "derived_values" not in c and "derived_values" not in d
+    assert a["requirement"].startswith("three similar works")  # the row's own text is not changed
+    # per lot when the lots carry their own estimates
+    r = {"tender_meta": {"lots": [{"id": "A", "estimated_value": "Rs 100 crore"}, {"id": "B", "estimated_value": "Rs 10 crore"}]},
+         "pq_criteria": [{"requirement": "Average turnover of 30% of the estimated cost", "applies_to_lot": ["B"]}]}
+    derive_thresholds(r)
+    assert [(x["lot"], x["value_crore"]) for x in r["pq_criteria"][0]["derived_values"]] == [("B", 3.0)]
+    r = {"tender_meta": {}, "pq_criteria": [{"requirement": "20% of the estimated cost"}]}
+    assert derive_thresholds(r) == 0  # no estimate known: nothing is guessed
+
+
+def test_rc2_notice_clauses_are_harvested_and_cite_their_own_file():
+    nit = "4. The bidder shall be registered as Class-A contractor with the PWD and hold a valid GST registration.\n"
+    pages = _pages() + [{"file": "NIT.pdf", "page": 2, "text": nit, "typed": nit, "doc_role": "notice"}]
+
+    def script(body, i):
+        user = body["messages"][1]["content"]
+        if body["messages"][0]["content"].startswith("You classify"):
+            listed = re.findall(r"(?m)^(\d+)\. \[([^\]]+)\]", user)
+            return completion(json.dumps({"clauses": [{"n": int(n), "stage": "bid" if cid == "4" else "none"}
+                                                      for n, cid in listed]}))
+        return completion(json.dumps({"pq_criteria": [{"rfp_sl_no": "4", "category": "registration_class", "stage": "bid",
+                                                        "requirement": "Class-A contractor with the PWD"}]}))
+
+    rec = Recorder(script)
+    cfg = make_settings()
+    with rec.gateway(cfg) as gw:
+        h = harvest(pages, gw, cfg)
+    [row] = h.rows
+    assert row["rfp_page"] == "NIT.pdf p.2" and row["source_file"] == "NIT.pdf" and row["clause_text"].startswith("4.")
+
+
+def test_rc2_a_merged_restatement_keeps_its_detail_on_the_row():
+    table = [{"id": "PQ-1", "rfp_sl_no": "7", "category": "bid_security", "requirement": "EMD of Rs 1,00,000",
+              "rfp_page": "p.3"}]
+    harvested = [{"rfp_sl_no": "7", "category": "bid_security", "harvested": True, "rfp_page": "p.12",
+                  "requirement": "EMD of Rs 1,00,000 shall be paid online through the payment gateway only"}]
+    rows, dup = merge_rows(table, harvested)
+    assert dup == 1 and len(rows) == 1
+    assert rows[0]["parts"] == [{"title": None, "rfp_sl_no": "7", "rfp_page": "p.12",
+                                 "requirement": "EMD of Rs 1,00,000 shall be paid online through the payment gateway only"}]
+    rows2, _ = merge_rows(rows, harvested)  # the same detail is not added twice
+    assert len(rows2[0]["parts"]) == 1

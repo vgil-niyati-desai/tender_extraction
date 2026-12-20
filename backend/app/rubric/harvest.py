@@ -61,20 +61,75 @@ class Harvest:
     skipped_for_budget: int = 0
 
 
+# R-C2b: sub-items of a clause at the start of a line - (a) / a) / (i) / (A) / A. - become clauses of their own
+_SUB = re.compile(r"^\s*(?:\(([a-zA-Z]{1,4})\)|([a-z]{1,4})\)|([A-H])\.)(?:\s+(\S.{2,})|\s*$)")
+# a part heading ('Annexure - I', 'Appendix IA', 'Schedule B', 'Section VII') starts a new clause id
+_PART = re.compile(r"(?i)^\s*((?:annexure|annex|appendix|schedule|section|chapter|part|form|format)\s*[-–:.]?\s*"
+                   r"(?:[A-Z]{1,3}|[IVX]{1,5}|\d{1,2})(?:\s*[-–]\s*\d{1,2}|[A-Z])?)\b[\s:.)–-]*(.{0,70})$")
+_ALTERNATIVES = re.compile(r"(?i)\beither\b|\bany\s+one\b|\bone\s+of\s+the\s+(?:following|below)|\balternatives?\b")
+_OR_END = re.compile(r"(?i)\bor\s*[;,.:]?\s*$")
+_ROMAN = re.compile(r"(?i)^(?:i{1,3}|iv|vi{0,3}|ix|x{1,2}i{0,3})$")
+
+
+def _sub_label(m: re.Match, last_letter: str) -> tuple[str, bool] | None:
+    """(label, is_roman) of a sub-item line, or None. 'i' after 'h' is a letter; otherwise i / ii / iv ... are roman."""
+    lab = m.group(1) or m.group(2) or m.group(3)
+    if lab is None:
+        return None
+    if len(lab) > 1 and not _ROMAN.match(lab):
+        return None  # '(ab)' / 'etc)' are not labels
+    roman = bool(_ROMAN.match(lab)) and not (lab.lower() in ("i", "v", "x") and last_letter.lower() == chr(ord(lab.lower()) - 1))
+    return lab, roman
+
+
 def segment(pages: list[dict]) -> list[Clause]:
-    """Numbered clauses of the base document(s), across pages; a clause too long for one question is split."""
+    """Numbered clauses of the base document(s), across pages, and their (a) / (i) / A. sub-items; a clause too long
+    for one question is split."""
     out: list[Clause] = []
     heads: dict[str, str] = {}
     cur: Clause | None = None
+    base_id, lead, letter, sect = "", "", "", ""  # enclosing numbered clause, its lead-in, current (a) and (A) items
     pre_n = 0
     for p in pages:
         if cur and cur.file != p["file"]:
             out.append(cur)
             cur = None
+            base_id, lead, letter, sect = "", "", "", ""
         for line in (p.get("text") or "").splitlines():
+            sm = _SUB.match(line)
+            sub = _sub_label(sm, letter) if sm and cur is not None and not _LABEL.match(line) else None
+            if sub is not None and sub[1]:
+                sub = None  # (i) / (ii) items are the parts of their clause's requirement: kept inside it
+            if sub is not None and not (sub[0].isupper() and len(sub[0]) == 1) and \
+                    ((not letter and _ALTERNATIVES.search(cur.text[-300:])) or _OR_END.search(cur.text)):
+                sub = None  # 'either of the below: a) ... or b) ...' - alternatives of ONE requirement
+            if sub is not None:
+                lab, roman = sub
+                if not base_id:
+                    base_id = re.sub(r"\s*\(cont\. \d+\)$", "", cur.id) if not cur.id.startswith(cur.file) else ""
+                if lab.isupper() and len(lab) == 1:  # A. / (A): a section of its own; its (a) items sit under it
+                    sect, letter = lab, ""
+                    sid = f"{base_id}({lab})"
+                else:
+                    letter = lab
+                    sid = f"{base_id}({sect})({lab})" if sect else f"{base_id}({lab})"
+                out.append(cur)
+                cur = Clause(sid if base_id else f"({lab})", p["file"], [p["page"]], line.strip(),
+                             (lead or cur.heading)[:160])
+                continue
+            pm = _PART.match(line)
+            if pm and len(line.strip()) <= 90:
+                if cur:
+                    out.append(cur)
+                pid = re.sub(r"\s+", " ", re.sub(r"\s*[-–:.]\s*", "-", pm.group(1).strip()))
+                cur = Clause(pid, p["file"], [p["page"]], line.strip(), pm.group(2).strip()[:90])
+                base_id, lead, letter, sect = pid, line.strip(), "", ""
+                continue
             m = _LABEL.match(line)
             label = m.group(1).strip() if m else ""
             is_label = bool(m) and ("." in label or re.search(r"[A-Za-z]", label) or len(m.group(2).strip()) >= 3)
+            if is_label and re.match(r"\s*[a-z(,;]", m.group(2)) and not re.search(r"[A-Za-z]", label):
+                is_label = False  # '2.1.11 above.' - a wrapped cross-reference, not a new clause
             if is_label and not re.fullmatch(r"\d{4}", label):  # a year is not a clause number
                 if cur:
                     out.append(cur)
@@ -84,6 +139,7 @@ def segment(pages: list[dict]) -> list[Clause]:
                 if rest and len(rest) < 90:
                     heads[core] = rest
                 cur = Clause(label, p["file"], [p["page"]], line.strip(), heads.get(parent, ""))
+                base_id, lead, letter, sect = label, line.strip(), "", ""
                 continue
             if cur is None:
                 pre_n += 1
@@ -207,6 +263,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         groups[-1].append(c)
         size += len(c.text)
 
+    base_files = {p["file"] for p in pages if p.get("doc_role") != "notice"}
     whole: dict[tuple[str, str], list[Clause]] = {}  # a long clause's pieces, in order
     for c in clauses:
         whole.setdefault((c.file, re.sub(r"\s*\(cont\. \d+\)$", "", c.id)), []).append(c)
@@ -233,7 +290,11 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             src = _source_clause(r, group)
             if src is not None:  # the verbatim clause the row was read from (all its pieces), as evidence
                 r["clause_text"], pgs = full_clause(src)
-                r.setdefault("rfp_page", f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}")
+                label = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
+                if src.file not in base_files:  # a notice's clause cites its own file
+                    label = f"{src.file} {label}"
+                    r["source_file"] = src.file
+                r["rfp_page"] = label
         return _combine_parts(rows)
 
     with cf.ThreadPoolExecutor(4) as ex:
@@ -343,6 +404,12 @@ def merge_rows(table_rows: list[dict], harvested: list[dict]) -> tuple[list[dict
                       "rfp_page": h.get("rfp_page"), "stage": h.get("stage"), "requirement": h.get("requirement"),
                       "into": match.get("rfp_sl_no"), "by_category": bool(_cat_hit)}
             merged_notes.append(h_note)
+            # R-C2d: the restatement's own detail (the EMD's form, PAN beside GST, the JV shares) stays with the row
+            have = re.sub(r"\s+", " ", " ".join(str(match.get(k) or "") for k in ("requirement", "clause_text"))).lower()
+            req = re.sub(r"\s+", " ", str(h.get("requirement") or "")).strip()
+            if req and req.lower() not in have and not any(req == pt.get("requirement") for pt in match.get("parts") or []):
+                match.setdefault("parts", []).append({"title": h.get("title"), "rfp_sl_no": h.get("rfp_sl_no"),
+                                                      "requirement": req, "rfp_page": h.get("rfp_page")})
             for k in ("stage", "category", "applies_to_bidder_type", "applies_to_lot", "applies_if", "personnel",
                       "equipment", "certifications", "formula", "counting_rules", "updation_rule", "clause_text"):
                 if k == "clause_text" and _cat_hit is not None:

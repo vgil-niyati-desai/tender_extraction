@@ -19,6 +19,7 @@ from .extract import (Context, RubricError, amendment_contexts, build_context, b
 from .metrics import Metrics
 from .harvest import MERGE_NOTES, combine_topics, file_roles, harvest, merge_rows, verify_new_rows
 from .confidence import apply_opinions
+from .derive import derive_thresholds
 from .qa import apply_changes
 from .second import second_opinion
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
@@ -92,9 +93,11 @@ def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple
     rubric["tender_meta"]["base_rfp_files"] = base_names
     rubric["tender_meta"]["corrigendum_files"] = [name for name, _ in amendments]
     n_applied = apply_changes(rubric)  # C4: code applies criteria changes to the rows they name (replayed by revalidate)
+    n_derived = derive_thresholds(rubric)  # R-C2a: '20% of the estimated cost' -> the rupee figure, computed in code
     timings: dict[str, float] = {}
     validation = validate(rubric, Sources(base_pages, amendments), amendment_order, timings)
     validation["changes_applied_to_rows"] = n_applied
+    validation["rows_with_derived_thresholds"] = n_derived
     if metrics is not None:
         metrics.validation_passes.append(timings)
     for issue in issues:
@@ -224,8 +227,10 @@ def run_pipeline(
     import concurrent.futures as _cf
 
     with _cf.ThreadPoolExecutor(1) as hx:  # C3: harvesting runs while the section calls run
-        h_future = hx.submit(harvest, base_pages, gateway(), cfg) if cfg.rubric_harvest and cfg.rubric_mode == "sectioned" \
-            else None
+        # R-C2c: notice / NIT files state eligibility too; their clauses come after the base document's (dedup below)
+        notice_pages = [pg for _, pgs in amendments for pg in pgs if pg.get("doc_role") == "notice"]
+        h_future = hx.submit(harvest, base_pages + notice_pages, gateway(), cfg) \
+            if cfg.rubric_harvest and cfg.rubric_mode == "sectioned" else None
         with m.stage("model_extraction"):
             ex = extract_rubric(gateway(), ctx, cfg, ctxs, amend_ctxs=amend_ctxs)
         with m.stage("harvest_wait"):
