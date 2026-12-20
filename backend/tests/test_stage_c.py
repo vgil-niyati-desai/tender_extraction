@@ -529,3 +529,19 @@ def test_rc2_a_merged_restatement_keeps_its_detail_on_the_row():
                                  "requirement": "EMD of Rs 1,00,000 shall be paid online through the payment gateway only"}]
     rows2, _ = merge_rows(rows, harvested)  # the same detail is not added twice
     assert len(rows2[0]["parts"]) == 1
+
+
+def test_report_cells_are_capped_by_column_width():
+    from reportlab.lib.units import mm
+
+    from backend.app.rubric.report import MAX_CELL_LINES, _cell
+    from backend.app.rubric.report import _styles as styles_fn
+
+    styles = styles_fn()
+    long = "word " * 3000
+    narrow = _cell(long, styles, 20 * mm).getPlainText()
+    wide = _cell(long, styles, 120 * mm).getPlainText()
+    assert len(narrow) < len(wide) < len(long) and narrow.endswith("full text in rubric.json)")
+    many_lines = "\n".join(f"item {i}" for i in range(300))
+    assert _cell(many_lines, styles, 120 * mm).getPlainText().endswith("full text in rubric.json)")
+    assert MAX_CELL_LINES == 40

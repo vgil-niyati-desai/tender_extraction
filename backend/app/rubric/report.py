@@ -23,20 +23,31 @@ def _both_values(item: dict) -> str:
     return "".join(f"; {k}: {str(v)[:120]}" for k, v in vals.items()) if vals else ""
 
 
-MAX_CELL_CHARS = 1200  # a table cell cannot split across pages: a longer text is shortened (rubric.json keeps it)
+MAX_CELL_LINES = 40  # a table cell cannot split across pages: a longer text is shortened (rubric.json keeps it)
 
 
-def _cell(c: Any, styles) -> Paragraph:
+def _cell(c: Any, styles, width: float) -> Paragraph:
+    """The cell, shortened to about MAX_CELL_LINES lines of its column (a cell taller than a page fails the PDF)."""
+    style = c.style if isinstance(c, Paragraph) else styles["TableText"]
+    per_line = max(8, int((width - 8) / (style.fontSize * 0.5)))
     text = c.getPlainText() if isinstance(c, Paragraph) else str("" if c is None else c)
-    if len(text) <= MAX_CELL_CHARS:
-        return c if isinstance(c, Paragraph) else _p(c, styles["TableText"])
-    return _p(text[:MAX_CELL_CHARS].rstrip() + " … (shortened here; the full text is in rubric.json)", styles["TableText"])
+    kept, used = [], 0
+    for line in text.split("\n"):  # line breaks count: a list of short lines is as tall as a long text
+        need = max(1, -(-len(line) // per_line))
+        if used + need > MAX_CELL_LINES:
+            room = (MAX_CELL_LINES - used) * per_line
+            if room > 0:
+                kept.append(line[:room])
+            return _p("\n".join(kept).rstrip() + " … (shortened; full text in rubric.json)", style)
+        kept.append(line)
+        used += need
+    return c if isinstance(c, Paragraph) else _p(c, styles["TableText"])
 
 
 def _table(header: list[str], rows: list[list[Any]], widths: list[float], styles, shade_rows: dict[int, Any] | None = None):
     data = [[Paragraph(_safe(h), styles["TableHeader"]) for h in header]]
     for r in rows:
-        data.append([_cell(c, styles) for c in r])
+        data.append([_cell(c, styles, w) for c, w in zip(r, widths)])
     t = LongTable(data, colWidths=widths, repeatRows=1, hAlign="LEFT")
     style = [
         ("BACKGROUND", (0, 0), (-1, 0), INK),
