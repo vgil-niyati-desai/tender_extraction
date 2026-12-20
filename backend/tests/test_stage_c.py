@@ -430,3 +430,15 @@ def test_c3_one_requirement_restated_across_clauses_becomes_one_row():
     out, n = combine_topics(rows)
     assert n == 1 and [r["id"] for r in out] == ["PQ-1", "PQ-H2", "PQ-H4", "PQ-H5", "PQ-H6"]
     assert [p["rfp_sl_no"] for p in out[1]["parts"]] == ["6.6", "6.7"]  # table rows and other categories untouched
+
+
+def test_report_builds_when_a_row_is_longer_than_a_page(tmp_path):
+    from backend.app.rubric.report import write_rubric_report
+
+    r = _rubric()
+    r = normalise(r)
+    r["pq_criteria"][0]["requirement"] = "The bidder shall comply with every condition stated here. " * 400
+    r["pq_criteria"][0]["clause_text"] = "x " * 9000
+    out = tmp_path / "report.pdf"
+    write_rubric_report(out, r, {}, True)
+    assert out.stat().st_size > 1000
