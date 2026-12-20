@@ -115,15 +115,45 @@ def trim_loop(text: str) -> str:
     return "\n".join(out)
 
 
-def tesseract_text(pdf_path: str, page_idx: int, dpi: int = 220) -> str:
-    """Plain character reading of the page (no language model, so it never invents a plausible value)."""
+_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+_LANGS: set[str] | None = None
+
+
+def tesseract_langs() -> set[str]:
+    """Languages the installed Tesseract has data for (asked once per process)."""
+    global _LANGS
+    if _LANGS is None:
+        try:
+            out = subprocess.run(["tesseract", "--list-langs"], capture_output=True, timeout=30, text=True).stdout
+            _LANGS = {ln.strip() for ln in out.splitlines()[1:] if ln.strip()}
+        except Exception:  # noqa: BLE001 - Tesseract missing: tesseract_text returns ""
+            _LANGS = set()
+    return _LANGS
+
+
+def tesseract_langs_for(hint_text: str = "") -> list[str]:
+    """C8: the Tesseract passes for a page. Always 'eng'; plus 'hin+eng' when the readers' text contains Devanagari
+    (Hindi / bilingual pages) and Hindi data is installed. 'eng' stays because the Hindi data misreads Latin digits
+    on such pages ('11.12.2026' -> '44.42.2026'), and the tie-break confirms numbers. Plain Tesseract either way."""
+    langs = ["eng"]
+    if _DEVANAGARI.search(hint_text or "") and "hin" in tesseract_langs():
+        langs.append("hin+eng")
+    return langs
+
+
+def tesseract_text(pdf_path: str, page_idx: int, hint_text: str = "", dpi: int = 220) -> str:
+    """Plain character reading of the page (no language model, so it never invents a plausible value).
+    ``hint_text`` is what the OCR readers read; it only chooses the scripts (see ``tesseract_langs_for``)."""
     try:
         with fitz.open(pdf_path) as doc:
             png = doc[page_idx].get_pixmap(dpi=dpi, colorspace=fitz.csGRAY).tobytes("png")
         env = dict(os.environ, OMP_THREAD_LIMIT="1")
-        p = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "3", "-l", "eng"], input=png,
-                           capture_output=True, timeout=120, env=env)
-        return p.stdout.decode("utf-8", "ignore")
+        out = []
+        for lang in tesseract_langs_for(hint_text):
+            p = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "3", "-l", lang], input=png,
+                               capture_output=True, timeout=120, env=env)
+            out.append(p.stdout.decode("utf-8", "ignore"))
+        return "\n".join(t for t in out if t.strip())
     except Exception:  # noqa: BLE001 - Tesseract missing or failed: no tie-break, values stay unconfirmed
         return ""
 
@@ -269,7 +299,7 @@ def read_page(pdf_path: str, page_idx: int, typed_text: str, gw: Gateway,
     res["tesseract_used"] = False
     if res.get("unconfirmed"):  # a third, plain reader settles values the two readers disagree on
         t0 = time.perf_counter()
-        tess = tesseract(pdf_path, page_idx)
+        tess = tesseract(pdf_path, page_idx, f"{main}\n{check}")
         timings["tesseract"] = round(time.perf_counter() - t0, 3)
         if tess:
             res = combine(main, check + "\n" + tess, typed_text)

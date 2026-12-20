@@ -5,7 +5,8 @@ from pathlib import Path
 
 from backend.app.rubric import doc_extract, page_reader
 from backend.app.rubric.page_reader import UNCONF, bad_reading, combine, mark_unconfirmed, trim_loop
-from rubric_helpers import Recorder, completion, scanned_pdf
+import pytest
+from rubric_helpers import Recorder, completion, make_settings, scanned_pdf
 
 
 def test_value_seen_by_one_reader_is_marked_unconfirmed():
@@ -151,3 +152,53 @@ def test_needs_image_read_rules():
     assert doc_extract._needs_image_read("x" * 900, 0.3)
     assert doc_extract._needs_image_read("Turnover certificate " * 20, 0.12)
     assert not doc_extract._needs_image_read("Plain paragraph text " * 20, 0.12)
+
+
+def test_c8_tesseract_adds_hindi_only_on_devanagari_pages(monkeypatch):
+    monkeypatch.setattr(page_reader, "_LANGS", {"eng", "hin", "osd"})
+    assert page_reader.tesseract_langs_for("EMD Rs. 15,00,000 Date 11.12.2026") == ["eng"]
+    assert page_reader.tesseract_langs_for("बोलीदाता का टर्नओवर Rs. 5 crore") == ["eng", "hin+eng"]
+    monkeypatch.setattr(page_reader, "_LANGS", {"eng"})  # no Hindi data installed: English only, no error
+    assert page_reader.tesseract_langs_for("बोलीदाता") == ["eng"]
+
+
+def test_c8_read_page_gives_tesseract_the_readers_text(tmp_path):
+    pdf = tmp_path / "p.pdf"
+    doc = __import__("pymupdf").open()
+    doc.new_page()
+    doc.save(pdf)
+    seen = []
+
+    def tess(path, idx, hint=""):
+        seen.append(hint)
+        return ""
+
+    rec = Recorder([completion("अंतिम तिथि Date 11.12.2026"), completion("अंतिम तिथि Date 11.12.2O26")])
+    with rec.gateway(make_settings()) as gw:
+        page_reader.read_page(str(pdf), 0, "", gw, tesseract=tess)
+    assert seen and "अंतिम तिथि" in seen[0]
+
+
+@pytest.mark.skipif(not __import__("shutil").which("tesseract"), reason="Tesseract is not installed")
+def test_c8_bilingual_page_is_read_in_both_scripts_and_keeps_latin_digits(tmp_path):
+    if "hin" not in page_reader.tesseract_langs():
+        pytest.skip("Hindi data is not installed")
+    import pymupdf
+
+    fonts = [f for f in ("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+                         "/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.ttf") if __import__("os").path.exists(f)]
+    if not fonts:
+        pytest.skip("no Devanagari font")
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_font(fontname="deva", fontfile=fonts[0])
+    page.insert_text((60, 100), "सूचना", fontname="deva", fontsize=28)
+    page.insert_text((60, 160), "EMD Rs. 2,00,000 Last date 11.12.2026", fontsize=16)
+    img = pymupdf.open()
+    ip = img.new_page(width=page.rect.width, height=page.rect.height)
+    ip.insert_image(ip.rect, pixmap=page.get_pixmap(dpi=200))
+    pdf = tmp_path / "bilingual.pdf"
+    img.save(pdf)
+    out = page_reader.tesseract_text(str(pdf), 0, "सूचना")
+    assert "11.12.2026" in out and "2,00,000" in out  # the English pass keeps the Latin digits
+    assert __import__("re").search(r"[ऀ-ॿ]", out)  # the Hindi pass reads Devanagari
