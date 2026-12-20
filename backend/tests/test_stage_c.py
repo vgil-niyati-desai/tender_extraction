@@ -171,3 +171,90 @@ def test_c4_apply_changes_only_to_one_named_row():
     assert r53["amended_by"] == "C1.pdf"
     assert r54["requirement"] == "Experience" and r54["amendment_text"] == "5 years" and "amended_by" not in r54
     assert "amendment_text" not in a and "amendment_text" not in b  # ambiguous target: left alone
+
+
+# ---- C5: cross-model second opinion ----
+
+def _c5_rubric():
+    return {
+        "pq_criteria": [
+            {"id": "PQ1", "rfp_sl_no": "4.1", "requirement": "Average annual turnover Rs 10 crore", "stage": "bid",
+             "status": "active", "clause_text": "4.1 Average annual turnover of Rs 12 crore in the last 3 years.",
+             "confidence": {"status": "verified", "reasons": []}},
+            {"id": "PQ2", "rfp_sl_no": "4.2", "requirement": "Valid GST registration", "stage": "bid", "status": "active",
+             "clause_text": "4.2 The bidder shall have valid GST registration.",
+             "confidence": {"status": "verified", "reasons": []}},
+            {"id": "PQ3", "rfp_sl_no": "9.1", "requirement": "Performance security 5%", "stage": "post_award",
+             "status": "active", "clause_text": "9.1 Performance security of 5%.",
+             "confidence": {"status": "verified", "reasons": []}},
+        ],
+        "tq_criteria": [], "corrigenda_changes": [],
+        "tender_meta": {"emd_amount": "Rs 2,00,000"}, "evaluation_method": {},
+        "field_confidence": {"emd_amount": {"status": "verified", "reasons": []}},
+    }
+
+
+def test_c5_second_model_checks_bid_rows_and_meta_against_their_evidence():
+    from types import SimpleNamespace
+
+    from backend.app.rubric.second import second_opinion
+    from backend.app.rubric.validate import Sources
+    from backend.app.settings import SECOND_MODEL
+
+    sent = []
+
+    class GW:
+        def chat(self, **kw):
+            sent.append(kw)
+            return SimpleNamespace(finish_reason="stop", content=json.dumps({"items": [
+                {"n": 1, "evidence_value": "Rs 12 crore turnover", "verdict": "disagree"},
+                {"n": 2, "evidence_value": "valid GST", "verdict": "agree"},
+                {"n": 3, "evidence_value": "Rs 2 lakh", "verdict": "agree"}]}))
+
+    pages = [{"file": "RFP.pdf", "page": 2, "text": "Earnest Money Deposit (EMD): Rs 2,00,000 by bank guarantee."}]
+    op = second_opinion(_c5_rubric(), Sources(pages, []), GW(), None)
+    assert sent[0]["model"] == SECOND_MODEL == "qwen3.8-27b" and sent[0]["purpose"] == "rubric_second_opinion"
+    prompt = sent[0]["messages"][1]["content"]
+    assert "Rs 12 crore" in prompt and "EMD" in prompt and "Performance security" not in prompt  # stage=bid only
+    assert op.items == 3 and op.calls == 1
+    assert op.opinions["pq:PQ1"]["verdict"] == "disagree" and op.opinions["meta:emd_amount"]["verdict"] == "agree"
+
+
+def test_c5_disagreement_goes_to_review_with_both_values_and_is_replayed():
+    from backend.app.rubric.confidence import apply_opinions, summarise
+
+    r = _c5_rubric()
+    summarise(r, [])
+    r["second_opinion"] = {
+        "pq:PQ1": {"model": "qwen3.8-27b", "verdict": "disagree", "value": "Rs 12 crore", "extracted": "Rs 10 crore"},
+        "pq:PQ2": {"model": "qwen3.8-27b", "verdict": "agree", "value": "valid GST", "extracted": "GST"},
+        "meta:emd_amount": {"model": "qwen3.8-27b", "verdict": "unclear", "value": "", "extracted": "Rs 2,00,000"}}
+    tally = apply_opinions(r)
+    assert tally == {"disagree": 1, "agree": 1, "unclear": 1}
+    pq1, pq2, _ = r["pq_criteria"]
+    assert pq1["confidence"]["status"] == "review" and pq1["confidence"]["reasons"] == ["models_disagree"]
+    assert pq1["confidence"]["second_value"] == "Rs 12 crore"
+    assert pq2["confidence"]["status"] == "verified" and pq2["confidence"]["second_verdict"] == "agree"
+    s = r["confidence_summary"]
+    assert s["eligibility"] == {"verified": 2, "review": 1}
+    [item] = s["review_items"]
+    assert item["item"] == "PQ1" and item["values"] == {"extracted": "Rs 10 crore", "qwen3.8-27b": "Rs 12 crore"}
+    assert apply_opinions(r) == tally and len(r["confidence_summary"]["review_items"]) == 1  # replay is stable
+
+
+def test_c5_an_unavailable_second_model_stops_after_one_call():
+    from backend.app.rubric.gateway import GatewayError
+    from backend.app.rubric.second import BATCH, second_opinion
+    from backend.app.rubric.validate import Sources
+
+    calls = []
+
+    class GW:
+        def chat(self, **kw):
+            calls.append(kw)
+            raise GatewayError("LLMTHING_MODEL_UNAVAILABLE", "cannot run")
+
+    r = _c5_rubric()
+    r["pq_criteria"] = [dict(r["pq_criteria"][0], id=f"PQ{i}") for i in range(BATCH * 3)]
+    op = second_opinion(r, Sources([], []), GW(), None)
+    assert len(calls) == 1 and op.calls == 1 and op.error == "LLMTHING_MODEL_UNAVAILABLE" and op.opinions == {}

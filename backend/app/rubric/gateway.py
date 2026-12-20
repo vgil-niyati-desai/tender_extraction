@@ -62,6 +62,9 @@ class CallResult:
     telemetry: dict[str, Any] = field(default_factory=dict)
 
 
+_MODEL_UNAVAILABLE = re.compile(r"(?i)cannot load|not loaded|unknown model|model .{0,40}not (?:found|available)")
+
+
 def _invalid_detail(response: httpx.Response) -> str:
     """A short, secret-free description of a 200 response that carries no completion (kept in telemetry)."""
     try:
@@ -249,6 +252,9 @@ class Gateway:
                     # _call retries this; so does the gateway, within the same retry and time budget as a 503.
                     detail = _invalid_detail(response)
                     entry.setdefault("invalid_responses", []).append(detail)
+                    if _MODEL_UNAVAILABLE.search(detail):  # the server has no room for this model now: no retry
+                        raise GatewayError("LLMTHING_MODEL_UNAVAILABLE",
+                                           f"LLMThing cannot run {model} now ({detail}).") from error
                     if retries < self.config.llm_max_retries and self._clock() < deadline:
                         retries += 1
                         self._sleep(min(2.0 ** retries, 30.0))

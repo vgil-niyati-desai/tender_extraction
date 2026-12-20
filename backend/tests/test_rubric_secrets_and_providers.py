@@ -109,7 +109,7 @@ def test_no_other_ai_provider_backend_sdk_or_url_in_the_code():
 
 
 def test_every_model_called_is_an_llmthing_model_and_every_url_is_llmthing():
-    allowed_models = {"gemma-4-26b-a4b", "lightonocr-3-4b", "xiaomi-ocr-0"}
+    allowed_models = {"gemma-4-26b-a4b", "qwen3.8-27b", "lightonocr-3-4b", "xiaomi-ocr-0"}
     for path in _code_files():
         text = path.read_text(encoding="utf-8")
         for url in re.findall(r"https?://[^\s\"'<>)]+", text):
@@ -117,6 +117,6 @@ def test_every_model_called_is_an_llmthing_model_and_every_url_is_llmthing():
             assert "llmthing" in host or host in {"127.0.0.1", "localhost"} or host.endswith(("reportlab.com", "vite.dev")), \
                 f"{path.relative_to(ROOT)} references {url}"
     models = {settings_module.RUBRIC_MODEL, settings_module.OCR_MAIN_MODEL, settings_module.OCR_CHECK_MODEL,
-              settings_module.PRIMARY_MODEL, settings_module.REVIEWER_MODEL}
+              settings_module.PRIMARY_MODEL, settings_module.REVIEWER_MODEL, settings_module.SECOND_MODEL}
     assert models <= allowed_models
     assert "webworld" not in "".join(p.read_text() for p in _code_files())

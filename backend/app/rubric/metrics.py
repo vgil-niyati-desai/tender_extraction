@@ -19,6 +19,18 @@ def _by_section(calls: list[dict]) -> dict[str, float]:
     return out
 
 
+def _by_model(calls: list[dict]) -> dict[str, dict[str, float]]:
+    """Calls and model seconds per model (calls of one model may overlap, so seconds can exceed wall time)."""
+    out: dict[str, dict[str, float]] = {}
+    for c in calls:
+        e = out.setdefault(c.get("model") or "?", {"calls": 0, "seconds": 0.0, "tokens_in": 0, "tokens_out": 0})
+        e["calls"] += 1
+        e["seconds"] = round(e["seconds"] + (c.get("seconds") or 0), 3)
+        e["tokens_in"] += c.get("tokens_in") or 0
+        e["tokens_out"] += c.get("tokens_out") or 0
+    return out
+
+
 class Metrics:
     def __init__(self) -> None:
         self.started = time.time()
@@ -44,7 +56,7 @@ class Metrics:
         validation = (rubric or {}).get("validation") or {}
         retries = [c for c in calls if c.get("purpose") not in ("rubric_extract",) and str(c.get("purpose")).startswith("rubric_")]
         model_calls = [{
-            "section": c.get("section"), "purpose": c.get("purpose"), "attempt": i + 1,
+            "section": c.get("section"), "purpose": c.get("purpose"), "model": c.get("model"), "attempt": i + 1,
             "http_attempts": c.get("http_attempts"), "think": c.get("think"), "images": c.get("images", 0),
             "tokens_in": (c.get("usage") or {}).get("prompt_tokens"), "tokens_out": (c.get("usage") or {}).get("completion_tokens"),
             "reasoning_tokens": (c.get("usage") or {}).get("reasoning_tokens"),
@@ -71,6 +83,8 @@ class Metrics:
             "model_calls": model_calls,
             "model_seconds": round(sum(c["seconds"] or 0 for c in model_calls), 3),
             "section_wall_seconds": _by_section(model_calls),
+            "by_model": _by_model(model_calls),
+            "phase_seconds": {e["stage"]: e["seconds"] for e in self.stages if not e.get("file")},
             "dropped_changes": [{"file": c.get("source_file"), "after": str(c.get("after"))[:80], "reason": c.get("drop_reason")}
                                 for c in validation.get("dropped_changes") or []],
             "dropped_rows": validation.get("dropped_rows") or [],

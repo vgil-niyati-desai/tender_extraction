@@ -141,3 +141,16 @@ def test_200_without_a_completion_is_retried_and_described_in_telemetry():
     assert entry["error_code"] == "LLMTHING_INVALID_RESPONSE" and entry["http_attempts"] == 2  # llm_max_retries=1
     assert entry["invalid_responses"][0] == "error upstream_timeout: model load timed out"
     assert "upstream_timeout" in message
+
+
+def test_a_model_the_server_cannot_load_fails_at_once_without_retries():
+    full = httpx.Response(200, json={"error": {"type": "error", "message": "'m' cannot load: Needs 44 GB but only 25 GB free."}})
+    rec = Recorder([full, completion("{}")])
+    with rec.gateway(make_settings()) as gw:
+        try:
+            gw.chat(purpose="rubric_second_opinion", model="qwen3.8-27b", messages=[{"role": "user", "content": "x"}],
+                    max_tokens=10)
+        except Exception:  # noqa: BLE001
+            pass
+        entry = gw.calls[0]
+    assert entry["error_code"] == "LLMTHING_MODEL_UNAVAILABLE" and entry["http_attempts"] == 1

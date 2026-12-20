@@ -11,14 +11,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from ..settings import OCR_CHECK_MODEL, OCR_MAIN_MODEL, RUBRIC_MODEL, Settings
+from ..settings import OCR_CHECK_MODEL, OCR_MAIN_MODEL, RUBRIC_MODEL, SECOND_MODEL, Settings
 from . import doc_extract
 from .classify import TenderFile, _shingles, classify, order_amendments, rfp_overlap
 from .extract import (Context, RubricError, amendment_contexts, build_context, build_section_contexts,
                       extract_rubric)
 from .metrics import Metrics
 from .harvest import file_roles, harvest, merge_rows
+from .confidence import apply_opinions
 from .qa import apply_changes
+from .second import second_opinion
 from .normalise import normalise
 from .repair import find_gaps, validation_gaps
 from .gateway import Gateway
@@ -89,8 +91,10 @@ def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple
     """Validation and the code-owned fields of a normalised rubric (also used by ``rubric_cli --revalidate``)."""
     rubric["tender_meta"]["base_rfp_files"] = base_names
     rubric["tender_meta"]["corrigendum_files"] = [name for name, _ in amendments]
+    n_applied = apply_changes(rubric)  # C4: code applies criteria changes to the rows they name (replayed by revalidate)
     timings: dict[str, float] = {}
     validation = validate(rubric, Sources(base_pages, amendments), amendment_order, timings)
+    validation["changes_applied_to_rows"] = n_applied
     if metrics is not None:
         metrics.validation_passes.append(timings)
     for issue in issues:
@@ -112,6 +116,8 @@ def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple
     validation["gaps"] = gaps
     validation["counts"]["warnings"] = len(validation["warnings"])
     rubric["tender_meta"]["brief"] = brief(rubric, validation["key_dates"])
+    if rubric.get("second_opinion"):  # C5: stored verdicts are replayed on every (re)validation
+        validation["second_opinion"] = apply_opinions(rubric)
     return rubric
 
 
@@ -223,10 +229,8 @@ def run_pipeline(
                                  "rows": len(h_res.rows), "merged_as_duplicates": n_dup, "calls": h_res.calls,
                                  "skipped_for_budget": h_res.skipped_for_budget}
 
-    n_applied = apply_changes(ex.rubric)  # C4: code applies criteria changes to the rows they name
     if ex.session is not None and ex.session.qa:
         m.sections["qa_tables"] = ex.session.qa
-    m.sections["changes_applied_to_rows"] = n_applied
 
     stage("validating")
     base_names = [f.name for f in base]
@@ -235,9 +239,22 @@ def run_pipeline(
         on_raw(copy.deepcopy(raw_used))
     with m.stage("validation"):
         rubric = finalise_rubric(ex.rubric, base_pages, amendments, amendment_order, issues, base_names, m)
+    m.sections["changes_applied_to_rows"] = rubric["validation"].get("changes_applied_to_rows", 0)
+    if cfg.rubric_second_opinion and cfg.rubric_mode == "sectioned":
+        stage("second opinion")
+        with m.stage("second_opinion"):
+            op = second_opinion(rubric, Sources(base_pages, amendments), gateway(), cfg)
+        rubric["second_opinion"] = raw_used["second_opinion"] = op.opinions
+        rubric["validation"]["second_opinion"] = apply_opinions(rubric)
+        m.sections["second_opinion"] = {"model": SECOND_MODEL, "items": op.items, "calls": op.calls,
+                                        "seconds": op.seconds, "skipped_no_evidence": op.skipped_no_evidence, "error": op.error,
+                                        "verdicts": rubric["validation"]["second_opinion"]}
+        if on_raw:
+            on_raw(copy.deepcopy(raw_used))
     repairs: list[dict] = []
     rubric["extraction"] = {
         "model": RUBRIC_MODEL, "ocr_models": [OCR_MAIN_MODEL, OCR_CHECK_MODEL],
+        "second_model": SECOND_MODEL if cfg.rubric_second_opinion and cfg.rubric_mode == "sectioned" else None,
         "context_mode": ctx.mode, "estimated_input_tokens": ctx.estimated_input_tokens,
         "input_budget_tokens": ctx.budget_tokens, "rfp_pages": ctx.rfp_pages, "rfp_pages_sent": ctx.rfp_pages_sent,
         "mode": cfg.rubric_mode, "first_think": cfg.rubric_first_think, "repair": cfg.rubric_repair,
@@ -248,6 +265,7 @@ def run_pipeline(
         "gaps_found": rubric["validation"].get("gaps", {}), "repairs": repairs,
         "file_roles": roles, "harvest": m.sections.get("harvest"), "qa_tables": m.sections.get("qa_tables"),
         "changes_applied_to_rows": m.sections.get("changes_applied_to_rows"),
+        "second_opinion": m.sections.get("second_opinion"),
         "files": [{"name": f.name, "role": f.role, "classified_by": f.classified_by} for f in files],
         "duplicates_removed": duplicates,
         "pages_read_from_image": [

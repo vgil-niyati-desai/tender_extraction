@@ -5,7 +5,8 @@ review for a cosmetic difference.
 
 Reason codes: no_exact_span, unconfirmed_ocr, no_clause_number, clause_not_located, number_not_in_clause,
 printed_max_mismatch, total_mismatch, slab_mark_not_by_label, group_mismatch, flagged_by_validation, amendment_file_unknown,
-amendment_text_not_found, change_not_applied, conflict, inferred_no_evidence, method_not_in_text, schedule_mismatch.
+amendment_text_not_found, change_not_applied, conflict, inferred_no_evidence, method_not_in_text, schedule_mismatch,
+models_disagree (C5: the second model reads a different value in the evidence).
 """
 from __future__ import annotations
 
@@ -387,22 +388,78 @@ def assess(rubric: dict, sources: Sources, rows_info: list[dict], warnings: list
         if fld in ("type", "min_technical_score", "total_technical_marks", "technical_weight", "commercial_weight"):
             record("evaluation method", fld, conf)
 
+    rubric["field_confidence"] = field_conf
+    return summarise(rubric, review_items)
+
+
+METHOD_KEYS = {"type", "min_technical_score", "total_technical_marks", "technical_weight", "commercial_weight"}
+
+
+def summarise(rubric: dict, review_items: list[dict]) -> dict[str, Any]:
     def counts(items: list[dict]) -> dict[str, int]:
         c = Counter(i["status"] for i in items)
         return {"verified": c.get("verified", 0), "review": c.get("review", 0)}
 
-    method_keys = {"type", "min_technical_score", "total_technical_marks", "technical_weight", "commercial_weight"}
+    field_conf = rubric.get("field_confidence") or {}
     summary = {
-        "eligibility": counts([r["confidence"] for r in rubric.get("pq_criteria") or []]),
-        "technical": counts([r["confidence"] for r in tq]),
-        "amendments": counts([c["confidence"] for c in rubric.get("corrigenda_changes") or []]),
-        "tender_details": counts([v for k, v in field_conf.items() if k not in method_keys]),
-        "evaluation_method": counts([v for k, v in field_conf.items() if k in method_keys]),
+        "eligibility": counts([r["confidence"] for r in rubric.get("pq_criteria") or [] if r.get("confidence")]),
+        "technical": counts([r["confidence"] for r in rubric.get("tq_criteria") or [] if r.get("confidence")]),
+        "amendments": counts([c["confidence"] for c in rubric.get("corrigenda_changes") or [] if c.get("confidence")]),
+        "tender_details": counts([v for k, v in field_conf.items() if k not in METHOD_KEYS]),
+        "evaluation_method": counts([v for k, v in field_conf.items() if k in METHOD_KEYS]),
         "top_reasons": Counter(r for i in review_items for r in i["reasons"]).most_common(10),
         "review_items": review_items,
     }
     summary["total"] = {k: sum(summary[s][k] for s in ("eligibility", "technical", "amendments", "tender_details",
                                                         "evaluation_method")) for k in ("verified", "review")}
-    rubric["field_confidence"] = field_conf
     rubric["confidence_summary"] = summary
     return summary
+
+
+# C5: reasons an agreeing second model clears (structural, never a value check); calibrated on the saved runs
+AGREE_CLEARS: frozenset[str] = frozenset()
+
+
+def apply_opinions(rubric: dict) -> dict[str, int]:
+    """Fold the stored second-model verdicts into the item statuses: a disagreement sends the item to review with both
+    values (reason models_disagree); an agreement is recorded and clears only AGREE_CLEARS."""
+    from .second import change_key  # noqa: PLC0415
+
+    ops = rubric.get("second_opinion") or {}
+    summary = rubric.get("confidence_summary") or {}
+    if not ops or not summary:
+        return {}
+    items = [("eligibility", f"pq:{r.get('id')}", r.get("id"), r) for r in rubric.get("pq_criteria") or []]
+    items += [("technical", f"tq:{r.get('id')}", r.get("id"), r) for r in rubric.get("tq_criteria") or []]
+    items += [("amendments", change_key(c), f"{c.get('source_file')}: {str(c.get('clause_ref') or c.get('after'))[:50]}", c)
+              for c in rubric.get("corrigenda_changes") or []]
+    fc = rubric.get("field_confidence") or {}
+    items += [("evaluation method" if k in METHOD_KEYS else "tender details", f"{'method' if k in METHOD_KEYS else 'meta'}:{k}",
+               k, None) for k in fc]
+    review = {(i["section"], i["item"]): i for i in summary.get("review_items") or []}
+    tally = Counter()
+    for section, key, label, holder in items:
+        op = ops.get(key)
+        conf = holder.get("confidence") if holder is not None else fc.get(label)
+        if not op or not conf:
+            continue
+        reasons = set(conf.get("reasons") or [])
+        conf["second_model"] = op.get("model")
+        conf["second_verdict"] = op.get("verdict")
+        tally[op.get("verdict")] += 1
+        if op.get("verdict") == "disagree":
+            reasons.add("models_disagree")
+            conf["second_value"] = op.get("value")
+        elif op.get("verdict") == "agree":
+            reasons -= AGREE_CLEARS
+        conf.update(_status(list(reasons)))
+        page = holder.get("rfp_page") if holder is not None else None
+        if conf["status"] == "review":
+            entry = review.setdefault((section, label), {"section": section, "item": label, "page": page})
+            entry["reasons"] = conf["reasons"]
+            if op.get("verdict") == "disagree":
+                entry["values"] = {"extracted": op.get("extracted"), op.get("model"): op.get("value")}
+        else:
+            review.pop((section, label), None)
+    summarise(rubric, list(review.values()))
+    return dict(tally)
