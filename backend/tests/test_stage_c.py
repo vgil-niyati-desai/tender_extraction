@@ -302,6 +302,11 @@ def test_c3_new_harvested_bid_rows_are_rechecked_and_restatements_merge_by_categ
     cfg = make_settings()
     with rec.gateway(cfg) as gw:
         out, tally = verify_new_rows(rows, gw, cfg)
+    changed = tally.pop("changed")
     assert tally == {"bid": 2, "post_award": 1, "none": 1}
+    assert [(c["rfp_sl_no"], c["to"]) for c in changed] == [("21.1", "post_award"), ("4", "none")]
+    from backend.app.rubric.harvest import MERGE_NOTES
+    merge_rows(table, harvested)
+    assert [(n["rfp_sl_no"], n["into"], n["by_category"]) for n in MERGE_NOTES.get()] == [("6.2", "3.1", True)]
     assert [(r["rfp_sl_no"], r.get("stage")) for r in out if r.get("harvested")] == [
         ("6.3", "bid"), ("3.3", "bid"), ("21.1", "post_award")]

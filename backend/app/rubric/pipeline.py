@@ -17,7 +17,7 @@ from .classify import TenderFile, _shingles, classify, order_amendments, rfp_ove
 from .extract import (Context, RubricError, amendment_contexts, build_context, build_section_contexts,
                       extract_rubric)
 from .metrics import Metrics
-from .harvest import file_roles, harvest, merge_rows, verify_new_rows
+from .harvest import MERGE_NOTES, file_roles, harvest, merge_rows, verify_new_rows
 from .confidence import apply_opinions
 from .qa import apply_changes
 from .second import second_opinion
@@ -221,6 +221,7 @@ def run_pipeline(
             h_res = h_future.result() if h_future else None
     if h_res is not None:
         merged_rows, n_dup = merge_rows(ex.rubric.get("pq_criteria") or [], h_res.rows)
+        merge_notes = list(MERGE_NOTES.get())
         with m.stage("harvest_verify"):
             merged_rows, verdicts = verify_new_rows(merged_rows, gateway(), cfg)
         ex.rubric["pq_criteria"] = merged_rows
@@ -229,7 +230,8 @@ def run_pipeline(
         ex.rubric = normalise(ex.rubric)
         m.sections["harvest"] = {"clauses": h_res.clauses, "candidates": h_res.candidates, "by_stage": h_res.by_stage,
                                  "rows": len(h_res.rows), "merged_as_duplicates": n_dup, "calls": h_res.calls,
-                                 "skipped_for_budget": h_res.skipped_for_budget, "verify": verdicts}
+                                 "skipped_for_budget": h_res.skipped_for_budget, "verify": verdicts,
+                                 "merged": merge_notes}
 
     if ex.session is not None and ex.session.qa:
         m.sections["qa_tables"] = ex.session.qa

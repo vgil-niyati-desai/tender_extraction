@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import concurrent.futures as cf
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -271,11 +272,17 @@ def _same_category(h: dict, table: list[dict]) -> dict | None:
     return same[0] if vals <= have else None
 
 
+# what the last merge_rows call in this context merged, for the run's harvest record (analysis of the merge rules)
+MERGE_NOTES: ContextVar[list[dict]] = ContextVar("harvest_merge_notes", default=[])
+
+
 def merge_rows(table_rows: list[dict], harvested: list[dict]) -> tuple[list[dict], int]:
     """PQ-table rows first; a harvested row with the same clause number or the same meaning (>= 60% shared words), or
     one restating a table requirement of the same category, only adds the v2 fields the table row lacks."""
     out = [dict(r) for r in table_rows]
     dup = 0
+    merged_notes: list[dict] = []
+    MERGE_NOTES.set(merged_notes)
     for h in harvested:
         hw = _words(h)
         match = None
@@ -288,10 +295,15 @@ def merge_rows(table_rows: list[dict], harvested: list[dict]) -> tuple[list[dict
             if (same_sl and overlap >= 0.3) or (same_page and overlap >= 0.4) or overlap >= 0.6:
                 match = r
                 break
+        _cat_hit = None
         if match is None:  # the table already states this kind of requirement and the clause adds no new value
-            match = _same_category(h, [r for r in out if not r.get("harvested")])
+            match = _cat_hit = _same_category(h, [r for r in out if not r.get("harvested")])
         if match is not None:
             dup += 1
+            h_note = {"rfp_sl_no": h.get("rfp_sl_no"), "title": h.get("title"), "category": h.get("category"),
+                      "rfp_page": h.get("rfp_page"), "stage": h.get("stage"), "requirement": h.get("requirement"),
+                      "into": match.get("rfp_sl_no"), "by_category": bool(_cat_hit)}
+            merged_notes.append(h_note)
             for k in ("stage", "category", "applies_to_bidder_type", "applies_to_lot", "applies_if", "personnel",
                       "equipment", "certifications", "formula", "counting_rules", "updation_rule"):
                 if match.get(k) in (None, "", [], {}) and h.get(k) not in (None, "", [], {}):
@@ -342,14 +354,19 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
     with cf.ThreadPoolExecutor(4) as ex:
         list(ex.map(run, batches))
     out = []
+    changed = []
     for r in rows:
         st = r.pop("verified_stage", None)
         if st:
             tally[st] = tally.get(st, 0) + 1
+            if st != "bid":
+                changed.append({"rfp_sl_no": r.get("rfp_sl_no"), "title": r.get("title"), "category": r.get("category"),
+                                "rfp_page": r.get("rfp_page"), "requirement": r.get("requirement"), "to": st})
             if st == "none":
                 continue
             r["stage"] = st
         out.append(r)
+    tally["changed"] = changed  # type: ignore[assignment]
     return out, tally
 
 
