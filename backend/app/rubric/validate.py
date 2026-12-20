@@ -190,21 +190,25 @@ _MARKS_CTX = re.compile(r"\bmarks?\b")
 _MAX_CTX = re.compile(r"\bmax(?:imum)?\.?\s*marks?\b")
 
 
-def _choose(locs: list[list[Page]], cited: set[int], tq: bool, row_numbers: list[float]) -> list[Page]:
+def _choose(locs: list[list[Page]], cited: set[int], tq: bool, row_numbers: list[float],
+            file_rank: dict[str, int] | None = None) -> list[Page]:
     def has_numbers(loc: list[Page]) -> int:
         ctx = " ".join(p.n for p in loc)
         return sum(1 for v in row_numbers if number_in(v, ctx))
+
+    multi_file_dup = bool(file_rank) and len({loc[0].file for loc in locs}) > 1
 
     def key(loc: list[Page]):
         pages = {p.page for p in loc}
         ctx = " ".join(p.n for p in loc)
         toc_pen = any(is_toc_page(p.text) for p in loc)
         form_pen = any(is_template_form_page(p.text) for p in loc)
+        frank = file_rank.get(loc[0].file, 99) if multi_file_dup else 0
         # a technical row prefers the page with a marks column; an eligibility row the page without one (the same
         # criterion wording is often printed in both tables)
         marks_ctx = bool(_MARKS_CTX.search(ctx)) if tq else not _MAX_CTX.search(ctx)
         dist = min((abs(a - b) for a in pages for b in cited), default=0)
-        return (toc_pen, form_pen, not marks_ctx, not (pages & cited), -has_numbers(loc), dist, min(pages))
+        return (toc_pen, form_pen, frank, not marks_ctx, len(loc) > 1, not (pages & cited), -has_numbers(loc), dist, min(pages))
 
     return sorted(locs, key=key)[0]
 
@@ -706,6 +710,7 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
     rep = Report()
     rows_out: list[dict] = []
     base = sources.base
+    base_file_rank = {f: i for i, f in enumerate(dict.fromkeys(p.file for p in base))}
     timings = {} if timings is None else timings
     corrections: Counter = Counter()
     amend_all = [p for _, pgs in sources.amendments for p in pgs]
@@ -822,7 +827,7 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             if match_kind:
                 info["match"] = match_kind
             if locs:
-                loc = _choose(locs, cited, kind == "tq", numbers)
+                loc = _choose(locs, cited, kind == "tq", numbers, file_rank=base_file_rank)
                 label = sources.label(loc)
                 info["pages"] = [p.page for p in loc]
                 if len(locs) > 1:

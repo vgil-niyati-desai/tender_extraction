@@ -334,6 +334,9 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             src = _source_clause(r, group)
             if src is not None:  # the verbatim clause the row was read from (all its pieces), as evidence
                 r["clause_text"], pgs = full_clause(src)
+                # W3-C: cite pgs[0] alone if the clause spans 2 pages only because a short tail wrapped
+                if len(pgs) == 2 and len(src.pages) == 1:
+                    pgs = [src.pages[0]]
                 label = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
                 if src.file not in base_files:  # a notice's clause cites its own file
                     label = f"{src.file} {label}"
@@ -543,7 +546,33 @@ def combine_topics(rows: list[dict]) -> tuple[list[dict], int]:
     first: dict[tuple, dict] = {}
     by_title: dict[str, dict] = {}
     merged = 0
-    def _merge_into(base: dict, r: dict) -> None:
+    _STUB_REF = re.compile(r"(?i)\b(?:as\s+per\s+clause|referred\s+to\s+in\s+clause|in\s+accordance\s+with\s+clause|specified\s+in\s+(?:clause|section|appendix))\b")
+    _FORM_SL = re.compile(r"(?i)^\s*(?:form|format|checklist|annexure\s*[-–]?\s*t)\b")
+
+    def _defining_score(r: dict) -> float:
+        req = str(r.get("requirement") or "")
+        sl = str(r.get("rfp_sl_no") or "")
+        sc = 3.0 * len(_values_of(r)) + min(len(req), 1200) / 300.0
+        if _STUB_REF.search(req) and len(req) < 260 and not _values_of(r):
+            sc -= 5.0
+        if _FORM_SL.search(sl) or _FORM_SL.search(str(r.get("title") or "")):
+            sc -= 4.0
+        return sc
+
+    def _promote_defining(base: dict, r: dict) -> None:
+        """If r is clearly the richer defining clause (and base is a harvested stub/passing mention), swap primary fields."""
+        if (base.get("harvested") and str(base.get("id", "")).startswith("PQ-H")) and _defining_score(r) > _defining_score(base) + 1.5:
+            old_part = {"title": base.get("title"), "rfp_sl_no": base.get("rfp_sl_no"),
+                        "requirement": base.get("requirement"), "rfp_page": base.get("rfp_page"),
+                        "source_quote": base.get("source_quote")}
+            for k in ("rfp_sl_no", "title", "requirement", "rfp_page", "source_quote", "clause_text", "source_file"):
+                if r.get(k) not in (None, ""):
+                    base[k] = r[k]
+            base.setdefault("parts", []).append(old_part)
+            for k in ("numeric_rule", "formula", "counting_rules", "updation_rule", "personnel", "equipment", "certifications"):
+                if r.get(k) not in (None, '', [], {}):
+                    base[k] = r[k]
+            return
         base.setdefault("parts", [{"title": base.get("title"), "rfp_sl_no": base.get("rfp_sl_no"),
                                    "requirement": base.get("requirement")}])
         base["parts"].append({"title": r.get("title"), "rfp_sl_no": r.get("rfp_sl_no"), "requirement": r.get("requirement"),
@@ -551,6 +580,9 @@ def combine_topics(rows: list[dict]) -> tuple[list[dict], int]:
         for k in ("numeric_rule", "formula", "counting_rules", "updation_rule"):
             if base.get(k) in (None, '', [], {}) and r.get(k) not in (None, '', [], {}):
                 base[k] = r[k]
+
+    def _merge_into(base: dict, r: dict) -> None:
+        _promote_defining(base, r)
     for r in rows:
         cat = r.get("category")
         cat = str(cat[0] if isinstance(cat, list) and cat else cat or "").lower()
