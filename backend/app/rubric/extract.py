@@ -329,8 +329,14 @@ def amendment_contexts(amendments: list[tuple[str, list[dict]]], cfg: Settings) 
     room = int(budget * CHARS_PER_TOKEN) - len(SYSTEM) - len(SCHEMA_HINT) - len(AMENDMENT_INSTRUCTION) - 1000
     from .classify import is_notice  # noqa: PLC0415
 
+    def notice(n: str, pgs: list[dict]) -> bool:
+        role = (pgs[0].get("doc_role") if pgs else "") or ""
+        if role:  # C2: the file's role decides
+            return role in ("notice", "annexure_price_form", "base_rfp")
+        return is_notice(n, "\n".join(p.get("text") or "" for p in pgs))
+
     picked = [(n, pgs) for n, pgs in amendments
-              if not is_notice(n, "\n".join(p.get("text") or "" for p in pgs))  # S2: notices are not amendments
+              if not notice(n, pgs)  # S2 / C2: notices and forms are not amendments
               and (len(pgs) > 2 or len(_TABLE_LIKE.findall("\n".join(p.get("text") or "" for p in pgs))) >= 3)]
     picked.sort(key=lambda x: -sum(len(p.get("text") or "") for p in x[1]))
     out = []

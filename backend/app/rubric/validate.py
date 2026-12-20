@@ -73,6 +73,7 @@ class Page:
     role: str  # "rfp" | "amendment"
     unconfirmed: list[str] = field(default_factory=list)
     sorted: str = ""  # reading-order text layer (PyMuPDF sort=True), typed pages only
+    doc_role: str = ""  # C2: the file's role (amendment / prebid_replies / extension / notice / annexure_price_form)
     _n: str = ""
     _r: str = ""
 
@@ -98,7 +99,8 @@ class Sources:
     @staticmethod
     def _page(p: dict, role: str) -> Page:
         return Page(p.get("file", ""), int(p.get("page") or 0), p.get("text") or "", p.get("typed") or "",
-                    p.get("method") or "digital", role, list(p.get("unconfirmed") or []), p.get("sorted") or "")
+                    p.get("method") or "digital", role, list(p.get("unconfirmed") or []), p.get("sorted") or "",
+                    p.get("doc_role") or "")
 
     def base_text(self) -> str:
         return "\n".join(p.text for p in self.base)
@@ -573,6 +575,11 @@ def file_kind(name: Any, sources: "Sources") -> str:
     for n, pages in sources.amendments:
         low = n.lower()
         if s and (low == s.lower() or low.rsplit(".", 1)[0] in s.lower() or s.lower().rsplit(".", 1)[0] in low):
+            role = pages[0].doc_role if pages else ""
+            if role in ("notice", "annexure_price_form"):
+                return "notice"
+            if role in ("amendment", "prebid_replies", "extension"):
+                return "amendment"
             return "notice" if is_notice(n, "\n".join(p.text for p in pages)) else "amendment"
     return "amendment" if AMENDMENT_WORDING.search(s) else "unknown"
 

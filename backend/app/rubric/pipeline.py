@@ -17,6 +17,8 @@ from .classify import TenderFile, _shingles, classify, order_amendments, rfp_ove
 from .extract import (Context, RubricError, amendment_contexts, build_context, build_section_contexts,
                       extract_rubric)
 from .metrics import Metrics
+from .harvest import file_roles, harvest, merge_rows
+from .normalise import normalise
 from .repair import find_gaps, validation_gaps
 from .gateway import Gateway
 from .validate import Sources, validate
@@ -179,6 +181,20 @@ def run_pipeline(
                         "basis": f.published_basis} for f in ordered]
 
     stage("extracting_rubric")
+    # C2: the role of every non-base file (one focused question); notices / forms / duplicates feed no changes
+    roles: dict[str, str] = {}
+    if amendments and cfg.rubric_file_roles:
+        with m.stage("file_roles"):
+            roles = file_roles(amendments, [f.name for f in base], gateway(), cfg)
+        dropped_dup = [n for n, r_ in roles.items() if r_ == "duplicate"]
+        for n in dropped_dup:
+            duplicates[n] = "duplicate (file role)"
+            issues.append(f"{n} is another copy of a tender file; it was not used")
+        amendments = [(n, pg) for n, pg in amendments if roles.get(n) != "duplicate"]
+        amendment_order = [o for o in amendment_order if roles.get(o["file"]) != "duplicate"]
+        for n, pg in amendments:
+            for p in pg:
+                p["doc_role"] = roles.get(n, "")
     with m.stage("key_page_selection"):
         ctx = build_context(base_pages, amendments, cfg)
         ctxs = build_section_contexts(base_pages, amendments, cfg)
@@ -187,8 +203,24 @@ def run_pipeline(
                       "images": len(c.images)} for s, c in ctxs.items()}
     m.sections.update({f"amendments:{c.mode}": {"seconds": 0.0, "context_mode": "file_text", "pages": c.rfp_pages_sent}
                        for _, c in amend_ctxs})
-    with m.stage("model_extraction"):
-        ex = extract_rubric(gateway(), ctx, cfg, ctxs, amend_ctxs=amend_ctxs)
+    import concurrent.futures as _cf
+
+    with _cf.ThreadPoolExecutor(1) as hx:  # C3: harvesting runs while the section calls run
+        h_future = hx.submit(harvest, base_pages, gateway(), cfg) if cfg.rubric_harvest and cfg.rubric_mode == "sectioned" \
+            else None
+        with m.stage("model_extraction"):
+            ex = extract_rubric(gateway(), ctx, cfg, ctxs, amend_ctxs=amend_ctxs)
+        with m.stage("harvest_wait"):
+            h_res = h_future.result() if h_future else None
+    if h_res is not None:
+        merged_rows, n_dup = merge_rows(ex.rubric.get("pq_criteria") or [], h_res.rows)
+        ex.rubric["pq_criteria"] = merged_rows
+        if ex.raw_first is not None:
+            ex.raw_first["pq_criteria"], _ = merge_rows(ex.raw_first.get("pq_criteria") or [], h_res.rows)
+        ex.rubric = normalise(ex.rubric)
+        m.sections["harvest"] = {"clauses": h_res.clauses, "candidates": h_res.candidates, "by_stage": h_res.by_stage,
+                                 "rows": len(h_res.rows), "merged_as_duplicates": n_dup, "calls": h_res.calls,
+                                 "skipped_for_budget": h_res.skipped_for_budget}
 
     stage("validating")
     base_names = [f.name for f in base]
@@ -208,6 +240,7 @@ def run_pipeline(
                          "rfp_pages_sent": c.rfp_pages_sent} for s, c in ctxs.items()},
         "calls": ex.session.calls if ex.session else ex.calls,
         "gaps_found": rubric["validation"].get("gaps", {}), "repairs": repairs,
+        "file_roles": roles, "harvest": m.sections.get("harvest"),
         "files": [{"name": f.name, "role": f.role, "classified_by": f.classified_by} for f in files],
         "duplicates_removed": duplicates,
         "pages_read_from_image": [

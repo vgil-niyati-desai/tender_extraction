@@ -58,7 +58,9 @@ class Settings:
     rubric_first_think: bool = False  # RUBRIC_FIRST_THINK: thinking on the first extraction call
     rubric_mode: str = "sectioned"  # RUBRIC_MODE: single (one iTES call) | sectioned (details / pq / tq calls)
     rubric_tq_images: bool = True  # RUBRIC_TQ_IMAGES: send <= 4 technical-table page images (gateway limit) with the tq section
-    rubric_max_inflight: int = 3  # RUBRIC_MAX_INFLIGHT: this process's in-flight LLMThing requests (rubric pipeline)
+    rubric_file_roles: bool = True  # RUBRIC_FILE_ROLES: one focused question for every non-base file's role (Stage C2)
+    rubric_harvest: bool = True  # RUBRIC_HARVEST: harvest eligibility from every requirement-bearing clause (Stage C)
+    rubric_max_inflight: int = 6  # RUBRIC_MAX_INFLIGHT: this process's in-flight LLMThing requests (rubric pipeline)
     rubric_repair: bool = False  # RUBRIC_REPAIR: one focused follow-up call per section with a source-shown gap
 
     def __post_init__(self) -> None:
@@ -165,7 +167,9 @@ class Settings:
             rubric_mode=os.environ.get("RUBRIC_MODE", "sectioned").strip().lower(),
             rubric_tq_images=_bool_env("RUBRIC_TQ_IMAGES", "on"),
             rubric_repair=_bool_env("RUBRIC_REPAIR", "off"),
-            rubric_max_inflight=int(os.environ.get("RUBRIC_MAX_INFLIGHT", "3")),
+            rubric_max_inflight=int(os.environ.get("RUBRIC_MAX_INFLIGHT", "6")),
+            rubric_harvest=_bool_env("RUBRIC_HARVEST", "on"),
+            rubric_file_roles=_bool_env("RUBRIC_FILE_ROLES", "on"),
         )
 
 

@@ -34,7 +34,8 @@ def make_settings(tmp_path: Path | None = None, **changes: Any):
     # Tests written for the PR #1 configuration pin it; tests of the newer defaults override these.
     values = {"llm_api_key": TEST_KEY, "llm_base_url": "https://llmthing.test/v1", "llm_max_retries": 1,
               "llm_max_wait_seconds": 30, "llm_timeout_seconds": 5,
-              "rubric_mode": "single", "rubric_first_think": True, "rubric_tq_images": False}
+              "rubric_mode": "single", "rubric_first_think": True, "rubric_tq_images": False,
+              "rubric_harvest": False, "rubric_file_roles": False}
     if tmp_path is not None:
         values["job_root"] = tmp_path / "jobs"
     values.update(changes)

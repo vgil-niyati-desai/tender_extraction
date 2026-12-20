@@ -1,0 +1,282 @@
+"""Stage C: eligibility harvested from EVERY requirement-bearing clause (C3), and file roles (C2).
+
+Works, road and goods tenders spread eligibility over the instructions to bidders, the data sheet, the NIT and the
+annexures, not only a pre-qualification table. So:
+1. segment the base document(s) into clauses (numbering + headings) in code;
+2. keep clauses that read like a requirement (obligation word + a bidder / contractor / firm ...) in code;
+3. a focused Gemma question per batch: does this clause impose a requirement on bidders, and at which stage
+   (bid / submission / price_bid / later_stage / post_award / none);
+4. structured pq rows extracted batch by batch from the VERBATIM clause text handed to the model (it structures the
+   given text; it cannot skip text it was given). Post-award clauses are counted, not extracted.
+5. merged with the PQ-table rows, de-duplicated by clause number and meaning.
+"""
+from __future__ import annotations
+
+import concurrent.futures as cf
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..settings import RUBRIC_MODEL, Settings
+from .gateway import Gateway, GatewayError, parse_json_lenient
+from .prompt import SYSTEM
+
+_LABEL = re.compile(r"^[ \t]*((?:(?:ITB|GCC|SCC|BDS|NIT|ITT|ITC|Clause|Section)[ \t.-]*)?\d{1,2}(?:\.\d{1,2}){0,3})\.?(?=[ \t]|$)(.*)$",
+                    re.I)
+_OBLIGATION = re.compile(r"(?i)\b(shall|must|should|required?|requirement|eligib\w*|qualif\w*|minimum|not\s+less\s+than|"
+                         r"at\s+least|turnover|experience|certificat\w*|registration|registered|licen[cs]e|bid\s+security|"
+                         r"earnest|emd|net\s*-?\s*worth|solvency|bid\s+capacity|personnel|equipment|machinery|"
+                         r"joint\s+venture|consortium|blacklist\w*|debar\w*|affidavit|undertaking|authori[sz]ation|"
+                         r"iso\s*\d|bis\b|cdsco|gst|pan\b|land\s+border|class\s+[a-z0-9]{1,3}\b|validity|not\s+eligible)\b")
+_PARTY = re.compile(r"(?i)\b(bidders?|tenderers?|contractors?|firms?|applicants?|agenc(?:y|ies)|suppliers?|manufacturers?|"
+                    r"consultants?|vendors?|compan(?:y|ies)|jv|consortium|partners?|offerors?|participants?|"
+                    r"bids?|offers?|proposals?|tenders?|applications?|he|she|they|it\s+shall)\b")
+STAGES = ("bid", "submission", "price_bid", "later_stage", "post_award", "none")
+EXTRACT_STAGES = ("bid", "submission", "price_bid", "later_stage")
+MAX_CLAUSE_CHARS = 3500
+CLASSIFY_BATCH = 28
+EXTRACT_BATCH_CHARS = 9000
+MAX_HARVEST_CALLS = 40
+
+
+@dataclass
+class Clause:
+    id: str
+    file: str
+    pages: list[int]
+    text: str
+    heading: str = ""
+    stage: str = ""
+
+
+@dataclass
+class Harvest:
+    rows: list[dict] = field(default_factory=list)
+    clauses: int = 0
+    candidates: int = 0
+    by_stage: dict[str, int] = field(default_factory=dict)
+    calls: int = 0
+    skipped_for_budget: int = 0
+
+
+def segment(pages: list[dict]) -> list[Clause]:
+    """Numbered clauses of the base document(s), across pages; a clause too long for one question is split."""
+    out: list[Clause] = []
+    heads: dict[str, str] = {}
+    cur: Clause | None = None
+    pre_n = 0
+    for p in pages:
+        if cur and cur.file != p["file"]:
+            out.append(cur)
+            cur = None
+        for line in (p.get("text") or "").splitlines():
+            m = _LABEL.match(line)
+            label = m.group(1).strip() if m else ""
+            is_label = bool(m) and ("." in label or re.search(r"[A-Za-z]", label) or len(m.group(2).strip()) >= 3)
+            if is_label and not re.fullmatch(r"\d{4}", label):  # a year is not a clause number
+                if cur:
+                    out.append(cur)
+                core = re.sub(r"^\D+", "", label)
+                parent = core.rsplit(".", 1)[0] if "." in core else ""
+                rest = m.group(2).strip()
+                if rest and len(rest) < 90:
+                    heads[core] = rest
+                cur = Clause(label, p["file"], [p["page"]], line.strip(), heads.get(parent, ""))
+                continue
+            if cur is None:
+                pre_n += 1
+                cur = Clause(f"{p['file']} p.{p['page']}", p["file"], [p["page"]], "")
+            if p["page"] not in cur.pages:
+                cur.pages.append(p["page"])
+            cur.text += "\n" + line
+    if cur:
+        out.append(cur)
+    split: list[Clause] = []
+    for c in out:
+        t = c.text.strip()
+        if not t:
+            continue
+        for i in range(0, len(t), MAX_CLAUSE_CHARS):
+            part = t[i:i + MAX_CLAUSE_CHARS]
+            split.append(Clause(c.id if i == 0 else f"{c.id} (cont. {i // MAX_CLAUSE_CHARS + 1})", c.file, c.pages, part,
+                                c.heading))
+    return split
+
+
+def candidates(clauses: list[Clause]) -> list[Clause]:
+    """Clauses that read like a requirement on bidders (code pre-filter)."""
+    return [c for c in clauses if len(c.text) >= 25 and _OBLIGATION.search(c.text) and _PARTY.search(c.text)]
+
+
+CLASSIFY_SYSTEM = "You classify clauses of a public tender document. Return strict JSON only."
+CLASSIFY_RULES = (
+    "For each clause decide whether it imposes a requirement on BIDDERS and when it applies:\n"
+    "- bid: an eligibility or qualification condition a bidder must meet to be eligible or qualified (who may bid, "
+    "registration / class, turnover, net worth, experience, bid capacity, certifications, personnel or equipment to be "
+    "offered, JV rules, conflict of interest, debarment, land-border restriction, product / specification compliance)\n"
+    "- submission: a document, form, fee, bid security, bid validity or other condition the bid must meet to be "
+    "responsive\n- price_bid: a condition on the price bid\n- later_stage: evidence or a condition checked only later "
+    "(on request, after shortlisting, at demonstration)\n- post_award: an obligation of the selected bidder after award "
+    "(agreement, performance security, execution, O&M, penalties)\n- none: procedure, information, or an obligation of "
+    "the employer / purchaser.\n"
+    'Return {"clauses": [{"id": "<clause id>", "stage": "bid|submission|price_bid|later_stage|post_award|none"}]} '
+    "with one entry per clause.\n\nCLAUSES:\n"
+)
+EXTRACT_RULES = (
+    "Below are clauses copied from the tender (id, page, verbatim text). Turn each clause that imposes a requirement on "
+    "bidders into pq_criteria rows. Rules: rfp_sl_no = the clause id given; requirement = the clause text as printed "
+    "(complete, every sentence, tables included); source_quote = exact text copied from the clause; rfp_page = the page "
+    "given; stage = the stage given unless the clause clearly says otherwise; one row per separately assessable "
+    "requirement; skip a clause that imposes none. Use only these clauses - add nothing that is not in them; leave a "
+    "field empty when the clause does not state it.\n\n"
+    "Each row: {\"id\", \"rfp_sl_no\", \"title\", \"requirement\", \"evidence_required\", \"rfp_page\", \"source_quote\", "
+    "\"stage\", \"category\", \"applies_to_bidder_type\", \"applies_to_lot\", \"applies_if\", \"status\", "
+    "\"numeric_rule\" (with \"alternatives\", \"years\", \"period_years\" when stated), \"formula\", \"updation_rule\", "
+    "\"counting_rules\", \"personnel\", \"equipment\", \"certifications\"} - field meanings as in this schema:\n"
+)
+
+
+def _call(gw: Gateway, cfg: Settings, purpose: str, system: str, user: str, max_tokens: int) -> dict | None:
+    try:
+        res = gw.chat(purpose=purpose, section="harvest", model=RUBRIC_MODEL, max_tokens=max_tokens, temperature=0.0,
+                      think=False, json_mode=True,
+                      messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
+    except GatewayError:
+        return None
+    if res.finish_reason == "length" or not (res.content or "").strip():
+        return None
+    try:
+        return parse_json_lenient(res.content)
+    except ValueError:
+        return None
+
+
+def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple[str, int]] | None = None) -> Harvest:
+    from .prompt import SCHEMA_V2
+
+    h = Harvest()
+    clauses = segment(pages)
+    h.clauses = len(clauses)
+    cands = [c for c in candidates(clauses)
+             if not (skip_pages and all((c.file, pg) in skip_pages for pg in c.pages))]  # the PQ table is read already
+    h.candidates = len(cands)
+    budget = [MAX_HARVEST_CALLS]
+
+    def take() -> bool:
+        if budget[0] <= 0:
+            return False
+        budget[0] -= 1
+        h.calls += 1
+        return True
+
+    batches = [cands[i:i + CLASSIFY_BATCH] for i in range(0, len(cands), CLASSIFY_BATCH)]
+
+    def classify(batch: list[Clause]) -> None:
+        if not take():
+            h.skipped_for_budget += len(batch)
+            return
+        listing = "\n".join(f"[{c.id}] {('(' + c.heading + ') ') if c.heading else ''}{re.sub(r'\\s+', ' ', c.text)[:700]}"
+                            for c in batch)
+        ans = _call(gw, cfg, "rubric_harvest_classify", CLASSIFY_SYSTEM, CLASSIFY_RULES + listing, 2500) or {}
+        stage_of = {str(x.get("id")).strip(): str(x.get("stage") or "").strip().lower()
+                    for x in ans.get("clauses") or [] if isinstance(x, dict)}
+        for c in batch:
+            c.stage = stage_of.get(c.id, "") if stage_of.get(c.id, "") in STAGES else ""
+
+    with cf.ThreadPoolExecutor(4) as ex:
+        list(ex.map(classify, batches))
+    for c in cands:
+        h.by_stage[c.stage or "unclassified"] = h.by_stage.get(c.stage or "unclassified", 0) + 1
+    chosen = [c for c in cands if c.stage in EXTRACT_STAGES]
+    groups: list[list[Clause]] = []
+    size = 0
+    for c in chosen:
+        if not groups or size + len(c.text) > EXTRACT_BATCH_CHARS:
+            groups.append([])
+            size = 0
+        groups[-1].append(c)
+        size += len(c.text)
+
+    def extract(group: list[Clause]) -> list[dict]:
+        if not take():
+            h.skipped_for_budget += len(group)
+            return []
+        listing = "\n\n".join(f"[{c.id} | {c.file} p.{c.pages[0]} | stage: {c.stage}]"
+                              f"{(' (' + c.heading + ')') if c.heading else ''}\n{c.text.strip()}" for c in group)
+        ans = _call(gw, cfg, "rubric_harvest_extract", SYSTEM, EXTRACT_RULES + SCHEMA_V2 + "\n\nCLAUSES:\n" + listing
+                    + '\n\nReturn {"pq_criteria": [...]}.', 9000) or {}
+        rows = [r for r in ans.get("pq_criteria") or [] if isinstance(r, dict)]
+        ids = {c.id for c in group}
+        for r in rows:
+            r["harvested"] = True
+            if str(r.get("rfp_sl_no") or "") not in ids and len(group) == 1:
+                r["rfp_sl_no"] = group[0].id
+        return rows
+
+    with cf.ThreadPoolExecutor(4) as ex:
+        for rows in ex.map(extract, groups):
+            h.rows.extend(rows)
+    return h
+
+
+_WORDS = re.compile(r"[a-z]{4,}")
+
+
+def _words(row: dict) -> set[str]:
+    return set(_WORDS.findall(" ".join(str(row.get(k) or "") for k in ("requirement", "source_quote", "title")).lower()))
+
+
+def _sl(v: Any) -> str:
+    s = re.sub(r"\s+", "", str(v or "").lower()).strip(".()")
+    return re.sub(r"^(?:pq|tq|sl|clause|itb|gcc|scc|bds|nit|itt|itc|section)[-_.]*", "", s)
+
+
+def merge_rows(table_rows: list[dict], harvested: list[dict]) -> tuple[list[dict], int]:
+    """PQ-table rows first; a harvested row with the same clause number or the same meaning (>= 60% shared words)
+    only adds the v2 fields the table row lacks."""
+    out = [dict(r) for r in table_rows]
+    dup = 0
+    for h in harvested:
+        hw = _words(h)
+        match = None
+        for r in out:
+            rw = _words(r)
+            same_sl = _sl(h.get("rfp_sl_no")) and _sl(h.get("rfp_sl_no")) == _sl(r.get("rfp_sl_no"))
+            same_page = bool(re.findall(r"\d+", str(h.get("rfp_page") or ""))) and \
+                set(re.findall(r"\d+", str(h.get("rfp_page") or ""))) & set(re.findall(r"\d+", str(r.get("rfp_page") or "")))
+            overlap = len(hw & rw) / max(1, min(len(hw), len(rw))) if hw and rw else 0
+            if (same_sl and overlap >= 0.3) or (same_page and overlap >= 0.4) or overlap >= 0.6:
+                match = r
+                break
+        if match is not None:
+            dup += 1
+            for k in ("stage", "category", "applies_to_bidder_type", "applies_to_lot", "applies_if", "personnel",
+                      "equipment", "certifications", "formula", "counting_rules", "updation_rule"):
+                if match.get(k) in (None, "", [], {}) and h.get(k) not in (None, "", [], {}):
+                    match[k] = h[k]
+            continue
+        out.append(dict(h, id=f"PQ-H{len(out) + 1}"))
+    return out, dup
+
+
+ROLE_SYSTEM = "You sort the files uploaded for one public tender. Return strict JSON only."
+ROLES = ("base_rfp", "amendment", "prebid_replies", "extension", "notice", "annexure_price_form", "duplicate")
+
+
+def file_roles(files: list[tuple[str, list[dict]]], base_names: list[str], gw: Gateway, cfg: Settings) -> dict[str, str]:
+    """C2: one focused question for every non-base file: its role in the tender."""
+    if not files:
+        return {}
+    listing = "\n\n".join(f"FILE: {n} ({len(pgs)} pages)\n{re.sub(r'\\s+', ' ', ' '.join(p.get('text') or '' for p in pgs[:2]))[:1200]}"
+                          for n, pgs in files)
+    user = (f"The base tender document is: {', '.join(base_names)}. For each other file give its role: base_rfp (another "
+            "part of the tender document), amendment (corrigendum / addendum changing the tender), prebid_replies (replies "
+            "to bidders' queries / pre-bid meeting minutes), extension (only extends dates), notice (tender notice / NIT / "
+            "portal page / newspaper advert restating the tender), annexure_price_form (forms, BOQ, price schedule), "
+            'duplicate (another copy of a file). Return {"files": [{"name": "...", "role": "..."}]}.\n\n' + listing)
+    ans = _call(gw, cfg, "rubric_file_roles", ROLE_SYSTEM, user, 1200) or {}
+    out = {}
+    for x in ans.get("files") or []:
+        if isinstance(x, dict) and str(x.get("role")) in ROLES:
+            out[str(x.get("name"))] = str(x["role"])
+    return out

@@ -132,7 +132,7 @@ def test_in_flight_requests_are_capped_per_process_across_gateways():
 def test_max_inflight_setting(monkeypatch):
     from backend.app import settings as settings_module
 
-    assert settings_module.Settings.from_env().rubric_max_inflight == 3
+    assert settings_module.Settings.from_env().rubric_max_inflight == 6
     monkeypatch.setenv("RUBRIC_MAX_INFLIGHT", "0")
     with pytest.raises(ValueError, match="RUBRIC_MAX_INFLIGHT"):
         settings_module.Settings.from_env()
