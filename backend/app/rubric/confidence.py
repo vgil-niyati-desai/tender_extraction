@@ -416,8 +416,10 @@ def summarise(rubric: dict, review_items: list[dict]) -> dict[str, Any]:
     return summary
 
 
-# C5: reasons an agreeing second model clears (structural, never a value check); calibrated on the saved runs
-AGREE_CLEARS: frozenset[str] = frozenset()
+# C5: reasons an agreeing second model clears. Calibrated on the saved Stage C runs (dev + probe, c6 answers): items
+# in review only for these reasons were right 36 times out of 37 when the second model read the same value in the
+# evidence; amendment_text_not_found (13 of 15) and the structural reasons are not cleared.
+AGREE_CLEARS: frozenset[str] = frozenset({"inferred_no_evidence", "number_not_in_clause"})
 
 
 def apply_opinions(rubric: dict) -> dict[str, int]:

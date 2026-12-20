@@ -365,3 +365,19 @@ def test_c3_a_row_from_a_long_clause_carries_the_whole_clause():
         h = harvest(pages, gw, cfg)
     ct = h.rows[0]["clause_text"]
     assert ct.startswith("2.1 Eligible bidders") and ct.rstrip().endswith("Rs 10 crore.")
+
+
+def test_c5_agreement_clears_only_the_calibrated_reasons():
+    from backend.app.rubric.confidence import apply_opinions, summarise
+
+    r = _c5_rubric()
+    r["pq_criteria"][0]["confidence"] = {"status": "review", "reasons": ["number_not_in_clause"]}
+    r["pq_criteria"][1]["confidence"] = {"status": "review", "reasons": ["no_exact_span"]}
+    summarise(r, [{"section": "eligibility", "item": "PQ1", "reasons": ["number_not_in_clause"], "page": None},
+                  {"section": "eligibility", "item": "PQ2", "reasons": ["no_exact_span"], "page": None}])
+    agree = {"model": "qwen3.8-27b", "verdict": "agree", "value": "v", "extracted": "v"}
+    r["second_opinion"] = {"pq:PQ1": agree, "pq:PQ2": agree}
+    apply_opinions(r)
+    assert r["pq_criteria"][0]["confidence"]["status"] == "verified"
+    assert r["pq_criteria"][1]["confidence"]["reasons"] == ["no_exact_span"]
+    assert [i["item"] for i in r["confidence_summary"]["review_items"]] == ["PQ2"]
