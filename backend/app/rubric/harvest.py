@@ -216,6 +216,10 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             r["harvested"] = True
             if str(r.get("rfp_sl_no") or "") not in ids and len(group) == 1:
                 r["rfp_sl_no"] = group[0].id
+            src = _source_clause(r, group)
+            if src is not None:  # the verbatim clause the row was read from (evidence for checks and readers)
+                r["clause_text"] = src.text.strip()
+                r.setdefault("rfp_page", f"p.{src.pages[0]}" if len(src.pages) == 1 else f"p.{src.pages[0]}-{src.pages[-1]}")
         return rows
 
     with cf.ThreadPoolExecutor(4) as ex:
@@ -326,7 +330,9 @@ def merge_rows(table_rows: list[dict], harvested: list[dict]) -> tuple[list[dict
                       "into": match.get("rfp_sl_no"), "by_category": bool(_cat_hit)}
             merged_notes.append(h_note)
             for k in ("stage", "category", "applies_to_bidder_type", "applies_to_lot", "applies_if", "personnel",
-                      "equipment", "certifications", "formula", "counting_rules", "updation_rule"):
+                      "equipment", "certifications", "formula", "counting_rules", "updation_rule", "clause_text"):
+                if k == "clause_text" and _cat_hit is not None:
+                    continue  # a category restatement is another clause: never the row's own text
                 if match.get(k) in (None, "", [], {}) and h.get(k) not in (None, "", [], {}):
                     match[k] = h[k]
             continue
@@ -351,6 +357,18 @@ VERIFY_RULES = (
     'Return {"rows": [{"n": <row number>, "stage": "bid|submission|later_stage|post_award|none"}]} with one entry per '
     "row.\n\nROWS:\n"
 )
+
+
+def _source_clause(row: dict, group: list[Clause]) -> Clause | None:
+    """The clause of the batch a row was read from: by clause id, else the clause sharing most of its words."""
+    sl = _sl(row.get("rfp_sl_no"))
+    same = [c for c in group if _sl(c.id) == sl]
+    if len(same) == 1:
+        return same[0]
+    pool = same or group
+    rw = _words(row)
+    scored = sorted(((len(rw & _words({"requirement": c.text})) / max(1, len(rw)), i) for i, c in enumerate(pool)), reverse=True)
+    return pool[scored[0][1]] if scored and scored[0][0] >= 0.5 else None
 
 
 def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[dict], dict[str, int]]:

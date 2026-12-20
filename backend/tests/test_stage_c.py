@@ -91,6 +91,9 @@ def test_c3_harvest_classifies_then_structures_only_the_given_clauses():
         h = harvest(_pages(), gw, cfg)
     assert h.by_stage == {"bid": 2, "submission": 1, "none": 1, "post_award": 1}
     assert [r["rfp_sl_no"] for r in h.rows] == ["1.3.1", "1.3.2", "3.5.1"] and all(r["harvested"] for r in h.rows)
+    # each row carries the verbatim clause it was read from
+    assert all(r["clause_text"] and r["clause_text"] in ITB for r in h.rows)
+    assert h.rows[1]["clause_text"].startswith("1.3.2") and h.rows[0]["rfp_page"] == "p.8"
     assert h.calls == 2
 
 
