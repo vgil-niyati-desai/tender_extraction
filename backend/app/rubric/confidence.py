@@ -199,6 +199,11 @@ def assess(rubric: dict, sources: Sources, rows_info: list[dict], warnings: list
         if text.strip() and not _numbers_ok(text, row.get("requirement"), nr.get("min_value"), nr.get("max_value"),
                                             " ".join(map(str, nr.get("years") or []))):
             reasons.append("number_not_in_clause")
+        if (row.get("stage") or "bid") == "bid" and not row.get("parts"):
+            req_s = str(row.get("requirement") or "")
+            if re.search(r"(?i)\bas\s+per\s+(?:the\s+)?(?:appendix|nit|bid\s+data\s+sheet|data\s+sheet)\b", req_s) \
+                    and not re.search(r"(?:rs\.?|inr|₹|lakh|crore|%)\s*\d|\d+\s*(?:%|lakh|crore|years?)", req_s, re.I):
+                reasons.append("unresolved_cross_ref")
         row["confidence"] = _status(reasons)
         record("eligibility", row.get("id"), row["confidence"], row.get("rfp_page"))
 

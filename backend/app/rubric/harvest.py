@@ -23,7 +23,7 @@ from ..settings import RUBRIC_MODEL, Settings
 from .bds_join import enrich_clauses, extract_bds_entries
 from .gateway import Gateway, GatewayError, parse_json_lenient
 from .page_filter import (is_employer_procedure_clause, is_template_clause,
-                          is_template_form_page, is_toc_page)
+                          non_rule_page_keys)
 from .prompt import SYSTEM
 
 _LABEL = re.compile(r"^[ \t]*((?:(?:ITB|GCC|SCC|BDS|NIT|ITT|ITC|Clause|Section)[ \t.-]*)?\d{1,2}(?:\.\d{1,2}){0,3})\.?(?=[ \t]|$)(.*)$",
@@ -154,6 +154,16 @@ def segment(pages: list[dict]) -> list[Clause]:
             cur.text += "\n" + line
     if cur:
         out.append(cur)
+    # M4: running-text fallback for short NITs/notices with no numbered clauses (e.g. 4-page prose NITs)
+    if pages and len(pages) <= 10 and len(out) <= max(2, len(pages)):
+        para_out: list[Clause] = []
+        for p in pages:
+            paras = [pr.strip() for pr in re.split(r"\n\s*\n+", p.get("text") or "") if len(pr.strip()) >= 35]
+            if len(paras) > 1:
+                for idx, pr in enumerate(paras, 1):
+                    para_out.append(Clause(f"{p['file']} p.{p['page']}.{idx}", p["file"], [p["page"]], pr))
+        if len(para_out) > len(out):
+            out = para_out
     split: list[Clause] = []
     for gid, c in enumerate(out):
         t = c.text.strip()
@@ -176,13 +186,15 @@ CLASSIFY_SYSTEM = "You classify clauses of a public tender document. Return stri
 CLASSIFY_RULES = (
     "For each clause decide whether it imposes a requirement on BIDDERS and when it applies:\n"
     "- bid: a pass / fail condition the bidder or its bid must meet at the bid stage, failing which the bid is "
-    "rejected: who may bid, registration / class, portal registration, turnover, net worth, experience, bid capacity, "
+    "rejected: who may bid, registration / class, GST / PAN / EPF / ESIC / ITR tax registrations, turnover, net worth, "
+    "experience, bid capacity, "
     "certifications, personnel or equipment required, JV / consortium rules, one bid per bidder, conflict of interest, "
     "debarment / blacklisting and the declarations about them, land-border restriction, product / specification "
     "compliance, bid security / EMD (amount, form, exemptions), bid validity, and the documents that prove such a "
     "condition (audited accounts for turnover, registration certificates)\n"
-    "- submission: only how the bid is prepared and submitted: formats, covering letter, signing, page numbering, "
-    "sealing, language, file types, uploading\n- price_bid: a condition on the price bid\n- later_stage: evidence or a "
+    "- submission: only how the bid is prepared and submitted: formats, covering letter, digital signature (DSC), "
+    "e-procurement portal registration, signing, page numbering, sealing, language, file types, uploading, PoA undertaking, "
+    "completeness of information, no conditional/alternative bids\n- price_bid: a condition on the price bid\n- later_stage: evidence or a "
     "condition checked only later (on request, after shortlisting, scored with marks)\n- post_award: an obligation of "
     "the selected bidder after award (agreement, performance security, execution, O&M, penalties)\n- none: procedure, "
     "information, an obligation of "
@@ -225,7 +237,9 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     from .prompt import SCHEMA_V2
 
     h = Harvest()
-    clean_pages = [p for p in pages if not is_toc_page(p.get('text') or '') and not is_template_form_page(p.get('text') or '')]
+    toc_keys, form_keys = non_rule_page_keys(pages)
+    drop_keys = toc_keys | form_keys
+    clean_pages = [p for p in pages if (p.get('file', ''), p.get('page', 0)) not in drop_keys]
     clauses = segment(clean_pages or pages)
     h.clauses = len(clauses)
     cands = [c for c in candidates(clauses)
@@ -455,13 +469,16 @@ VERIFY_BATCH = 20
 VERIFY_RULES = (
     "Each row below was taken from a tender as a bid-stage ELIGIBILITY / QUALIFICATION condition. Check each one. "
     "Answer 'bid' when the tender makes it a pass / fail condition the bidder or its bid must meet at the bid stage, "
-    "checked before technical scoring or price opening: legal status, registration / licence / class, tax or portal "
-    "registration, turnover, net worth, solvency, bid capacity, similar-work experience, minimum personnel or "
+    "checked before technical scoring or price opening: legal status, registration / licence / class, GST / PAN / EPF / "
+    "ESIC / Income Tax Returns (ITR), turnover, net worth, solvency, bid capacity, similar-work experience, minimum personnel or "
     "equipment required to qualify, certifications, manufacturer / OEM authorisation, standards the offered goods "
     "must meet, not blacklisted / debarred, conflict of interest, joint venture / consortium rules, one bid per "
     "bidder, land-border or nationality restrictions, bid security / EMD, bid validity, and the documents or "
-    "declarations that prove such a condition. Otherwise give its real stage: 'submission' (only how the bid is "
-    "prepared, signed, paged, formatted or uploaded), 'later_stage' (scored with marks in technical "
+    "affidavits/declarations (non-blacklisting, near relations, not an employee, police verification, bid securing declaration, "
+    "tests of responsiveness, experience certificates). Otherwise give its real stage: 'submission' (how the bid is "
+    "prepared, signed, DSC / Digital Signature Certificate, e-procurement portal registration, PoA undertaking, Integrity Pact "
+    "formality, alternative/conditional bids, commissions/gratuities disclosure, completeness of information, paged, formatted "
+    "or uploaded), 'later_stage' (scored with marks in technical "
     "evaluation - e.g. key experts' qualifications and CVs - or checked at demonstration / on request), 'post_award' "
     "(what the selected bidder must do under the contract: performance security, contract clauses, obligations of "
     "the contractor / system integrator / consultant, scope of work, deliverables, warranties, approved makes / "
@@ -508,7 +525,7 @@ def _combine_parts(rows: list[dict]) -> list[dict]:
 SINGLE_TOPIC = frozenset({"bid_security", "portal_registration", "tax_registration", "conflict_of_interest",
                           "blacklisting_debarment", "land_border_restriction", "jv_consortium", "site_visit",
                           "local_presence", "legal_entity", "bid_capacity", "turnover", "net_worth",
-                          "profitability"})
+                          "profitability", "equipment"})
 
 
 def combine_topics(rows: list[dict]) -> tuple[list[dict], int]:
@@ -547,6 +564,23 @@ def combine_topics(rows: list[dict]) -> tuple[list[dict], int]:
             _merge_into(by_title[tkey], r)
             merged += 1
             continue
+        elif new_bid:
+            rw = _words(r)
+            dup_target = None
+            if len(rw) >= 3:
+                for prev in out:
+                    if (prev.get('stage') or 'bid') != 'bid':
+                        continue
+                    pw = _words(prev)
+                    if len(pw) >= 3:
+                        ov = len(rw & pw) / min(len(rw), len(pw))
+                        if ov >= 0.72 and len(rw & pw) >= 3:
+                            dup_target = prev
+                            break
+            if dup_target is not None:
+                _merge_into(dup_target, r)
+                merged += 1
+                continue
         if tkey and (r.get('stage') or 'bid') == 'bid':
             by_title.setdefault(tkey, r)
         out.append(r)

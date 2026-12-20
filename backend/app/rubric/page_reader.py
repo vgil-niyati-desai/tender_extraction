@@ -69,10 +69,13 @@ def tidy(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", t).strip()
 
 
+_DEVA_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+
 def value_tokens(text: str) -> set[str]:
     """Amounts, dates, IDs and reference numbers on a page (tokens with at least 4 digits), normalised."""
     out = set()
-    for m in _TOK.finditer(_clean(text)):
+    for m in _TOK.finditer(_clean(text).translate(_DEVA_DIGITS)):
         v = norm_token(m.group())
         if sum(c.isdigit() for c in v) >= 4:
             out.add(v)
@@ -80,7 +83,7 @@ def value_tokens(text: str) -> set[str]:
 
 
 def _digits(v: str) -> str:
-    return re.sub(r"\D", "", v)
+    return re.sub(r"\D", "", (v or "").translate(_DEVA_DIGITS))
 
 
 def bad_reading(text: str) -> str:

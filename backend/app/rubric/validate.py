@@ -701,7 +701,7 @@ def _marks_structure(row: dict, rubric: dict, rep: "Report", corrections: Counte
 
 def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None = None,
              timings: dict[str, float] | None = None) -> dict:
-    from .evidence import clause_text, exact_span, snap_quote  # noqa: PLC0415 - evidence imports this module
+    from .evidence import clause_text, exact_span, local_clause_window, snap_quote  # noqa: PLC0415
 
     rep = Report()
     rows_out: list[dict] = []
@@ -739,7 +739,7 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         if child.get("is_group") or child.get("sub_no"):
             continue
         csl = str(child.get("rfp_sl_no") or "").strip()
-        m_stem = re.fullmatch(r"(.+?)[.\-]([A-Za-z]|[ivxIVX]{1,4})", csl)
+        m_stem = re.fullmatch(r"(.+?)(?:[.\-]|(?<=\)))([A-Za-z]|[ivxIVX]{1,4})", csl)
         if m_stem and not _label_re(csl).search(base_text_all):
             stem_groups.setdefault(m_stem.group(1), []).append(child)
     for stem, children in stem_groups.items():
@@ -923,9 +923,11 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                     corrections["quotes_filled_from_page"] += 1
             tick("snap", t0)
             t0 = time.perf_counter()
-            if row.get("source_spans") and row.get("rfp_sl_no"):
+            if row.get("source_spans"):
                 span_role_pages = amend_all if by_key[(row["source_spans"][0]["file"], row["source_spans"][0]["page"])].role == "amendment" else base
-                ct = clause_text(str(row["rfp_sl_no"]), row["source_spans"], span_role_pages)
+                ct = clause_text(str(row["rfp_sl_no"]), row["source_spans"], span_role_pages) if row.get("rfp_sl_no") else None
+                if not ct and kind == "pq" and not row.get("clause_text"):
+                    ct = local_clause_window(row["source_spans"], span_role_pages)
                 if ct and len(ct) >= len(str(row.get("clause_text") or "")):
                     row["clause_text"] = ct
                     corrections["clauses_expanded"] += 1

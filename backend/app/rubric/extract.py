@@ -31,7 +31,7 @@ from typing import Any
 from ..settings import RUBRIC_MODEL, Settings
 from .gateway import Gateway, parse_json_lenient
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
-from .page_filter import is_template_form_page, is_toc_page
+from .page_filter import non_rule_page_keys
 from .page_reader import bad_reading
 from .prompt import SCHEMA_HINT, SYSTEM, build_user
 
@@ -124,13 +124,15 @@ def score_pages(pages: list[dict], anchors: list[tuple[str, int]] | None = None,
     by_key = {(p.get("file"), p["page"]): p for p in pages}
     scores: dict[tuple, int] = {}
     filter_forms = anchors in (SECTION_ANCHORS.get("pq"), SECTION_ANCHORS.get("tq"))
+    toc_keys, form_keys = non_rule_page_keys(pages)
+    skip_keys = toc_keys | (form_keys if filter_forms else set())
     for p in pages:
         raw_text = p.get("text") or ""
-        if is_toc_page(raw_text):
-            continue
-        if filter_forms and is_template_form_page(raw_text) and not (boost is not None and boost.search(raw_text.lower())):
-            continue
         key = (p.get("file"), p["page"])
+        if key in toc_keys:
+            continue
+        if key in skip_keys and not (boost is not None and boost.search(raw_text.lower())):
+            continue
         pno, low = p["page"], raw_text.lower()
         sc = 12 if (front_bonus and pno <= 5) else 0
         is_table_anchor = False
@@ -145,7 +147,7 @@ def score_pages(pages: list[dict], anchors: list[tuple[str, int]] | None = None,
         if is_table_anchor and pno > 3:
             for offset in (1, 2, 3, 4):
                 nk = (p.get("file"), pno + offset)
-                if nk in by_key:
+                if nk in by_key and nk not in skip_keys:
                     scores[nk] = max(scores.get(nk, 0), 15 - offset)
     return scores
 

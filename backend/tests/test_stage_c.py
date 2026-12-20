@@ -702,3 +702,40 @@ def test_m12_synthetic_tq_subrows_collapse_to_printed_stem():
     validate(rub, Sources(pages, []))
     assert [r["rfp_sl_no"] for r in rub["tq_criteria"]] == ["3(a)", "3(a)"]
     assert [r["sub_no"] for r in rub["tq_criteria"]] == ["3a-A", "3a-B"]
+
+
+def test_w2_devanagari_digits_crosscheck_and_local_clause_window():
+    """W2: Devanagari digits normalise for OCR cross-check (keeping printed quotes intact) + local_clause_window."""
+    from backend.app.rubric.evidence import local_clause_window
+    from backend.app.rubric.page_reader import value_tokens, _digits
+    from backend.app.rubric.validate import Page
+
+    assert "11.12.2026" in value_tokens("अंतिम तिथि ११.१२.२०२६ तक")
+    assert _digits("₹५०,०००") == "50000"
+
+    pg = Page(
+        file="nit.pdf", page=4, typed="", method="digital", role="rfp",
+        text="3.1 Turnover\nMinimum turnover Rs 10 Cr.\n\n3.2 EMD\nBidder shall submit EMD of Rs 3 Cr valid for 180 days; bid without EMD summarily rejected.\n\n3.3 Bid Validity\nValid 90 days.",
+    )
+    win = local_clause_window([{"file": "nit.pdf", "page": 4, "text": "EMD of Rs 3 Cr"}], [pg])
+    assert win is not None and "180 days" in win and "summarily rejected" in win and "3.3 Bid Validity" not in win
+
+
+def test_w2_synthetic_tq_subrows_without_dot_collapse():
+    """W2: synthetic TQ labels like 3(a)A / 3(a)B (no separator after ')') collapse to 3(a)."""
+    from backend.app.rubric.validate import Sources, validate
+    pages = [{"file": "rfp.pdf", "page": 48, "method": "digital", "typed": "",
+              "text": "3(a) Team Leader (20 marks): (A) Assignments 15 marks (B) Experience 5 marks."}]
+    rub = {
+        "tender_meta": {}, "evaluation_method": {"type": "QCBS", "total_technical_marks": 100},
+        "pq_criteria": [],
+        "tq_criteria": [
+            {"id": "TQ-1", "rfp_sl_no": "3(a)A", "title": "Assignments", "max_marks": 15, "rfp_page": "p.48",
+             "description": "Assignments 15 marks", "source_quote": "Assignments 15 marks"},
+            {"id": "TQ-2", "rfp_sl_no": "3(a)B", "title": "Experience", "max_marks": 5, "rfp_page": "p.48",
+             "description": "Experience 5 marks", "source_quote": "Experience 5 marks"},
+        ],
+        "corrigenda_changes": [],
+    }
+    validate(rub, Sources(pages, []))
+    assert [r["rfp_sl_no"] for r in rub["tq_criteria"]] == ["3(a)", "3(a)"]

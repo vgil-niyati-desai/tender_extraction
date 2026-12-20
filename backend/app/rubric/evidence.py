@@ -216,3 +216,35 @@ def exact_span(quote: str, pages: list[Page]) -> dict[str, Any] | None:
         if m:
             return {"coverage": 1.0, "spans": [{"file": pg.file, "page": pg.page, "text": m.group(0)}]}
     return None
+
+
+_NEXT_CLAUSE_BOUNDARY = re.compile(
+    r"(?m)^[ \t]*(?:(?:ITB|GCC|SCC|BDS|NIT|Clause|Section|Annexure|Appendix|Form)\s*)?"
+    r"(?:\d{1,2}(?:\.\d{1,2}){1,3}|\d{1,2}\.[ \t]+[A-Z]|[A-Z]\.\d{1,2})\b"
+)
+
+
+def local_clause_window(spans: list[dict], pages: list[Page], max_before: int = 250, max_after: int = 1100) -> str | None:
+    """Bounded local clause/paragraph around a located span when next_label() cannot bound the clause."""
+    if not spans:
+        return None
+    first = spans[0]
+    pg = next((p for p in pages if p.file == first["file"] and p.page == first["page"]), None)
+    if pg is None or not pg.text:
+        return None
+    pos = pg.text.find(first["text"])
+    if pos < 0:
+        return None
+    # Walk backward to nearest double-newline or clause start within max_before
+    lo_bound = max(0, pos - max_before)
+    prefix = pg.text[lo_bound:pos]
+    bn = prefix.rfind("\n\n")
+    start = lo_bound + bn + 2 if bn >= 0 else lo_bound
+    # Walk forward to next numbered clause boundary within max_after
+    after = pos + len(first["text"])
+    hi_bound = min(len(pg.text), after + max_after)
+    tail = pg.text[after:hi_bound]
+    m_end = _NEXT_CLAUSE_BOUNDARY.search(tail, 15) if len(tail) > 15 else None
+    end = after + m_end.start() if m_end else hi_bound
+    out = pg.text[start:end].strip()
+    return out if len(out) > len(first["text"]) + 20 else None

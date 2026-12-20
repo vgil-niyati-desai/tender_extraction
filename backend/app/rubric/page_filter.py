@@ -139,3 +139,55 @@ def is_employer_procedure_clause(text: str) -> bool:
     if not text:
         return False
     return bool(_EMPLOYER_AWARD_CLAUSE.search(text.strip()[:500]))
+
+
+_MULTIPAGE_FORM_START = re.compile(
+    r"(?i)(?:the\s+information\s+to\s+be\s+filled\s+in\s+by\s+the\s+bidder|"
+    r"format\s+for\s+(?:bank\s+guarantee|surety\s+bond|power\s+of\s+attorney|joint\s+bidding\s+agreement)|"
+    r"insurance\s+surety\s+bond\s+for\s+bid\s+security|"
+    r"bank\s+guarantee\s+for\s+(?:bid\s+security|earnest\s+money|performance\s+security)|"
+    r"letter\s+comprising\s+the\s+(?:technical|financial)\s+bid|"
+    r"technical\s+bid\s+submission\s+sheet|"
+    r"this\s+joint\s+bidding\s+agreement\s+is\s+entered\s+into)"
+)
+_MAJOR_SECTION_RESUME = re.compile(
+    r"(?im)^\s*(?:section\s*[-–:\s]*(?:[ivx]+|\d+)\b|part\s*[-–:\s]*(?:[ivx]+|\d+)\b|"
+    r"appendix\s+to\s+(?:the\s+)?itb\b|bid\s+data\s+sheet\b|general\s+conditions\s+of\s+contract\b|"
+    r"special\s+conditions\s+of\s+contract\b|contract\s+data\b|technical\s+specifications?\b|"
+    r"schedule\s+of\s+(?:requirements|prices|rates)\b|bill\s+of\s+quantities\b|"
+    r"eligibility\s+criteria\b|qualification\s+criteria\b|evaluation\s+criteria\b|"
+    r"notice\s+inviting\b|annex(?:ure)?\s*[-–:.]?\s*(?:[ivx]+|\d+)\b)"
+)
+
+
+def non_rule_page_keys(pages: list[dict]) -> tuple[set[tuple[str, int]], set[tuple[str, int]]]:
+    """Return (toc_keys, form_keys) across pages, propagating multi-page fill-in form/template sections."""
+    toc_keys: set[tuple[str, int]] = set()
+    form_keys: set[tuple[str, int]] = set()
+    by_file: dict[str, list[dict]] = {}
+    for p in pages:
+        by_file.setdefault(p.get("file", ""), []).append(p)
+    for fname, fpages in by_file.items():
+        fpages.sort(key=lambda x: x.get("page", 0))
+        in_form = 0  # remaining max continuation pages inside a multi-page form/template
+        for p in fpages:
+            pno = p.get("page", 0)
+            txt = p.get("text") or ""
+            key = (fname, pno)
+            if is_toc_page(txt):
+                toc_keys.add(key)
+                in_form = 0
+                continue
+            head = "\n".join([ln.strip() for ln in txt.splitlines() if ln.strip()][:8])
+            if in_form > 0:
+                if _MAJOR_SECTION_RESUME.search(head) or _SAFE_RULE_HEADING.search(head[:400]):
+                    in_form = 0
+                else:
+                    form_keys.add(key)
+                    in_form -= 1
+                    continue
+            if is_template_form_page(txt):
+                form_keys.add(key)
+                if _MULTIPAGE_FORM_START.search(txt[:900]):
+                    in_form = 5  # Qualification Information / Surety Bond / JBA span up to 5 continuation pages
+    return toc_keys, form_keys

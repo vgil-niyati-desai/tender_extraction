@@ -32,7 +32,8 @@ def _entry(kind: str, factor: float, phrase: str, base: float, lot: str | None) 
     pretty = f"{factor * 100:g}% of" if kind == "pct" else f"{factor:g} x"
     return {"rule": phrase.strip()[:120], "formula": f"{pretty} Rs {base:,.0f}" + (f" (lot {lot})" if lot else ""),
             "value_inr": int(v) if float(v).is_integer() else v, "value_lakh": round(v / 1e5, 4),
-            "value_crore": round(v / 1e7, 4), "lot": lot, "derived": True}
+            "value_crore": round(v / 1e7, 4), "value_lakh_2dp": round(v / 1e5, 2),
+            "value_crore_2dp": round(v / 1e7, 2), "lot": lot, "derived": True}
 
 
 def derive_thresholds(rubric: dict) -> int:
@@ -46,7 +47,7 @@ def derive_thresholds(rubric: dict) -> int:
         if row.get("status", "active") != "active":
             continue
         nr = row.get("numeric_rule") if isinstance(row.get("numeric_rule"), dict) else {}
-        text = " ".join([str(row.get("requirement") or "")] + [str(p.get("requirement") or "") for p in row.get("parts") or []
+        text = " ".join([str(row.get("requirement") or ""), str(row.get("clause_text") or "")] + [str(p.get("requirement") or "") for p in row.get("parts") or []
                                                               if isinstance(p, dict)])
         found: list[tuple[str, float, str]] = []
         for m in _PCT.finditer(text):
@@ -56,6 +57,8 @@ def derive_thresholds(rubric: dict) -> int:
             f = float(w) if re.fullmatch(r"\d+(?:\.\d+)?", w) else _TIMES_WORDS.get(re.sub(r"\s+", " ", w))
             if f and f <= 10:
                 found.append(("times", f, m.group(0)))
+        if re.search(r"(?i)(?:(?:equal\s+to\s+or\s+)?(?:more|greater)\s+than|exceed(?:s|ing)?|at\s+least\s+(?:equal\s+to)?|not\s+less\s+than)\s+" + _BASE, text):
+            found.append(("pct", 1.0, "100% of estimated cost"))
         for a in nr.get("alternatives") or []:
             if isinstance(a, dict) and a.get("pct_of_estimate") not in (None, ""):
                 try:
