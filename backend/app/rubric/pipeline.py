@@ -19,6 +19,7 @@ from .extract import (Context, RubricError, amendment_contexts, build_context, b
 from .metrics import Metrics
 from .harvest import MERGE_NOTES, combine_topics, file_roles, harvest, merge_rows, verify_new_rows
 from .confidence import apply_opinions
+from .bds_join import enrich_rubric_rows
 from .derive import derive_thresholds
 from .qa import apply_changes
 from .second import second_opinion
@@ -93,11 +94,13 @@ def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple
     rubric["tender_meta"]["base_rfp_files"] = base_names
     rubric["tender_meta"]["corrigendum_files"] = [name for name, _ in amendments]
     n_applied = apply_changes(rubric)  # C4: code applies criteria changes to the rows they name (replayed by revalidate)
+    n_bds = enrich_rubric_rows(rubric, base_pages + [pg for _, pgs in amendments for pg in pgs])
     n_derived = derive_thresholds(rubric)  # R-C2a: '20% of the estimated cost' -> the rupee figure, computed in code
     timings: dict[str, float] = {}
     validation = validate(rubric, Sources(base_pages, amendments), amendment_order, timings)
     validation["changes_applied_to_rows"] = n_applied
     validation["rows_with_derived_thresholds"] = n_derived
+    validation["rows_enriched_from_bds"] = n_bds
     if metrics is not None:
         metrics.validation_passes.append(timings)
     for issue in issues:

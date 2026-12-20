@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..settings import RUBRIC_MODEL, Settings
+from .bds_join import enrich_clauses, extract_bds_entries
 from .gateway import Gateway, GatewayError, parse_json_lenient
 from .page_filter import (is_employer_procedure_clause, is_template_clause,
                           is_template_form_page, is_toc_page)
@@ -267,6 +268,9 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     for c in cands:
         h.by_stage[c.stage or "unclassified"] = h.by_stage.get(c.stage or "unclassified", 0) + 1
     chosen = [c for c in cands if c.stage in EXTRACT_STAGES]
+    bds_entries = extract_bds_entries(clean_pages or pages)
+    if bds_entries:
+        enrich_clauses(chosen, bds_entries)
     groups: list[list[Clause]] = []
     size = 0
     for c in chosen:

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
 
+from .page_filter import is_template_form_page, is_toc_page
 from .validate import Page, norm
 
 THRESHOLD = 0.9
@@ -91,9 +92,11 @@ def snap_quote(quote: str, pages: list[Page]) -> dict[str, Any] | None:
     if len(q) < 4:
         return None
     content = {t for t in q if t not in _STOP}
-    singles = [[p] for p in pages]
+    real_pages = [p for p in pages if not is_toc_page(p.text) and not is_template_form_page(p.text)] or pages
+    singles = [[p] for p in real_pages]
     pairs = [[p, pages[i + 1]] for i, p in enumerate(pages[:-1])
-             if pages[i + 1].file == p.file and pages[i + 1].page == p.page + 1]
+             if pages[i + 1].file == p.file and pages[i + 1].page == p.page + 1
+             and not is_toc_page(p.text)]
     best = None
     for groups in (singles, pairs):  # one page when one page suffices; a page pair only for a page-break row
         for group in groups:
@@ -154,13 +157,19 @@ def _label_re(label: str) -> re.Pattern:
 
 
 def next_label(label: str) -> str | None:
-    s = str(label or "").strip().rstrip(".")
+    s = re.sub(r"^(?:ITB|BDS|NIT|Clause|Cl\.?|Section)\s+", "", str(label or "").strip(), flags=re.I).rstrip(".")
     m = re.fullmatch(r"\((\d{1,2})\)", s)
     if m:
         return f"({int(m.group(1)) + 1})"
     m = re.fullmatch(r"((?:\d{1,2}\.){0,2})(\d{1,2})", s)
     if m:
         return f"{m.group(1)}{int(m.group(2)) + 1}"
+    m = re.fullmatch(r"([A-Z]\.)(\d{1,2})", s)
+    if m:
+        return f"{m.group(1)}{int(m.group(2)) + 1}"
+    m = re.fullmatch(r"(.*?)\(([a-y])\)", s)
+    if m:
+        return f"{m.group(1)}({chr(ord(m.group(2)) + 1)})"
     return None
 
 

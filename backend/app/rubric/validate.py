@@ -732,6 +732,31 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             if child is not parent and _is_child(psl, csl) and not _label_re(csl).search(base_text_all):
                 child["sub_no"], child["rfp_sl_no"] = csl, psl
                 corrections["sub_rows_renumbered"] += 1
+    # M2/TQ: also collapse orphan synthetic sub-rows like '3(a).A' / '3(a).B' when the composite label is not
+    # printed in the RFP, 2+ rows share the stem, and the stem itself IS printed in the RFP
+    stem_groups: dict[str, list[dict]] = {}
+    for child in tq_rows:
+        if child.get("is_group") or child.get("sub_no"):
+            continue
+        csl = str(child.get("rfp_sl_no") or "").strip()
+        m_stem = re.fullmatch(r"(.+?)[.\-]([A-Za-z]|[ivxIVX]{1,4})", csl)
+        if m_stem and not _label_re(csl).search(base_text_all):
+            stem_groups.setdefault(m_stem.group(1), []).append(child)
+    for stem, children in stem_groups.items():
+        if len(children) < 2:
+            continue
+        # Match either verbatim stem ('3(a)') or parenthesised letter form ('3a' -> '3(a)') printed in RFP
+        target = stem if _label_re(stem).search(base_text_all) else None
+        if target is None:
+            m_al = re.fullmatch(r"(\d{1,2})([a-z])", stem)
+            if m_al:
+                cand_stem = f"{m_al.group(1)}({m_al.group(2)})"
+                if _label_re(cand_stem).search(base_text_all) or re.search(rf"(?i)\b{re.escape(cand_stem)}", base_text_all):
+                    target = cand_stem
+        if target is not None:
+            for child in children:
+                child["sub_no"], child["rfp_sl_no"] = str(child.get("rfp_sl_no") or "").strip(), target
+                corrections["sub_rows_renumbered"] += 1
 
     # (a) + (b) rows
     for kind, key in (("pq", "pq_criteria"), ("tq", "tq_criteria")):
@@ -901,7 +926,7 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             if row.get("source_spans") and row.get("rfp_sl_no"):
                 span_role_pages = amend_all if by_key[(row["source_spans"][0]["file"], row["source_spans"][0]["page"])].role == "amendment" else base
                 ct = clause_text(str(row["rfp_sl_no"]), row["source_spans"], span_role_pages)
-                if ct:
+                if ct and len(ct) >= len(str(row.get("clause_text") or "")):
                     row["clause_text"] = ct
                     corrections["clauses_expanded"] += 1
             tick("clause_expansion", t0)

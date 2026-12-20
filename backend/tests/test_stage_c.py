@@ -650,3 +650,55 @@ def test_m3_combine_topics_dedups_bid_validity_and_bid_capacity():
     out, merged = combine_topics(rows)
     assert merged == 2
     assert len(out) == 2
+
+
+def test_m12_bds_join_extracts_parenthesised_and_sequential_appendix_entries():
+    """M1+M2: bds_join parses both PMGSY '(4.4 A) (b)' and sequential '3. Required minimum turnover' entries."""
+    from backend.app.rubric.bds_join import enrich_rubric_rows, extract_bds_entries
+
+    pages_pmgsy = [
+        {"file": "sbd.pdf", "page": 31, "text": (
+            "Appendix to ITB\n"
+            "(3.1) Eligible Bidders are Class I contractors & other State bidders meeting ITB 4.\n"
+            "(4.4 A) (b) Rs. 20.50 Lakhs [one-third of estimated cost]\n"
+            "(4.4 B) (b)(ii) Technical Personnel: Degree Holder in Civil Engineering 2 (5 years)\n"
+        )},
+    ]
+    ents = extract_bds_entries(pages_pmgsy)
+    refs = {e.norm_ref for e in ents}
+    assert "3.1" in refs and "4.4a(b)" in refs and "4.4b(b)(ii)" in refs
+
+    rub = {
+        "tender_meta": {"emd_amount": "Rs 18,100"},
+        "pq_criteria": [
+            {"id": "PQ-1", "rfp_sl_no": "4.4A(b)", "stage": "bid", "category": "experience_similar_works",
+             "title": "Similar work", "requirement": "One similar work as specified in Appendix to ITB"},
+            {"id": "PQ-2", "rfp_sl_no": "16", "stage": "bid", "category": "bid_security",
+             "title": "Bid Security", "requirement": "As per NIT"},
+        ],
+    }
+    n = enrich_rubric_rows(rub, pages_pmgsy)
+    assert n == 2
+    assert any("20.50" in pt["requirement"] for pt in rub["pq_criteria"][0]["parts"])
+    assert any("18,100" in pt["requirement"] for pt in rub["pq_criteria"][1]["parts"])
+
+
+def test_m12_synthetic_tq_subrows_collapse_to_printed_stem():
+    """M2/TQ: synthetic sub-rows like 3a-A / 3a-B collapse to printed parent 3(a) with sub_no preserved."""
+    from backend.app.rubric.validate import Sources, validate
+    pages = [{"file": "rfp.pdf", "page": 48, "method": "digital", "typed": "",
+              "text": "3(a) Senior Technical Expert (20 marks): (A) Eligible Assignments 15 marks (B) Experience 5 marks."}]
+    rub = {
+        "tender_meta": {}, "evaluation_method": {"type": "QCBS", "total_technical_marks": 100},
+        "pq_criteria": [],
+        "tq_criteria": [
+            {"id": "TQ-1", "rfp_sl_no": "3a-A", "title": "STE Assignments", "max_marks": 15, "rfp_page": "p.48",
+             "description": "Eligible Assignments 15 marks", "source_quote": "Eligible Assignments 15 marks"},
+            {"id": "TQ-2", "rfp_sl_no": "3a-B", "title": "STE Experience", "max_marks": 5, "rfp_page": "p.48",
+             "description": "Experience 5 marks", "source_quote": "Experience 5 marks"},
+        ],
+        "corrigenda_changes": [],
+    }
+    validate(rub, Sources(pages, []))
+    assert [r["rfp_sl_no"] for r in rub["tq_criteria"]] == ["3(a)", "3(a)"]
+    assert [r["sub_no"] for r in rub["tq_criteria"]] == ["3a-A", "3a-B"]

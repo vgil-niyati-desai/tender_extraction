@@ -48,7 +48,7 @@ _SAMPLE_INSTRUMENT_HEAD = re.compile(
     r"insurance\s+surety\s+bond\s+for\s+bid\s+security|"
     r"letter\s+comprising\s+the\s+(?:technical|financial)\s+bid|"
     r"technical\s+bid\s+submission\s+sheet|"
-    r"curriculum\s+vitae\s*\(cv\)\s*for\s+proposed)\b"
+    r"curriculum\s+vitae\s*\(cv\)\s*for\s+proposed|sample\s+format\s+for\b)\b"
 )
 
 _REFER_CLAUSE_FORM = re.compile(
