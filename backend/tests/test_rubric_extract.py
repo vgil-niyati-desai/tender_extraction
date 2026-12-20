@@ -143,7 +143,7 @@ def test_200_without_a_completion_is_retried_and_described_in_telemetry():
     assert "upstream_timeout" in message
 
 
-def test_a_model_the_server_cannot_load_fails_at_once_without_retries():
+def test_a_model_the_server_cannot_load_fails_at_once_only_for_an_optional_step():
     for status in (200, 503):
         full = httpx.Response(status, json={"error": {"type": "error",
                                                       "message": "'m' cannot load: Needs 44 GB but only 25 GB free."}})
@@ -151,8 +151,14 @@ def test_a_model_the_server_cannot_load_fails_at_once_without_retries():
         with rec.gateway(make_settings()) as gw:
             try:
                 gw.chat(purpose="rubric_second_opinion", model="qwen3.8-27b",
-                        messages=[{"role": "user", "content": "x"}], max_tokens=10)
+                        messages=[{"role": "user", "content": "x"}], max_tokens=10, give_up_if_unavailable=True)
             except Exception:  # noqa: BLE001
                 pass
             entry = gw.calls[0]
         assert entry["error_code"] == "LLMTHING_MODEL_UNAVAILABLE" and entry["http_attempts"] == 1, status
+    # a core call (OCR, extraction) keeps waiting for the model within the retry budget
+    full = httpx.Response(503, json={"error": {"message": "'m' cannot load: Needs 12 GB but only 4 GB free."}})
+    rec = Recorder([full, completion("{}")])
+    with rec.gateway(make_settings()) as gw:
+        gw.chat(purpose="ocr_main", model="lightonocr-3-4b", messages=[{"role": "user", "content": "x"}], max_tokens=10)
+        assert gw.calls[0]["error_code"] is None and gw.calls[0]["http_attempts"] == 2

@@ -224,11 +224,39 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     return h
 
 
-_WORDS = re.compile(r"[a-z]{4,}")
+
+
+_COMMON = {"bidder", "bidders", "shall", "should", "must", "have", "having", "with", "from", "that", "this", "which", "been",
+           "will", "their", "such", "also", "more", "than", "valid", "submit", "submitted", "copy", "copies", "documents",
+           "document", "proof", "required", "tender", "bids", "firm", "company", "agency", "applicant", "consultant",
+           "contractor", "under", "same", "other", "least", "provide", "along", "details", "case", "where", "and", "the",
+           "for", "any", "all", "not", "are", "its", "has", "per", "etc", "was", "who", "may", "can", "into", "each"}
 
 
 def _words(row: dict) -> set[str]:
-    return set(_WORDS.findall(" ".join(str(row.get(k) or "") for k in ("requirement", "source_quote", "title")).lower()))
+    """Content words of a row (common tender words left out, so two rows do not match on 'bidder shall have')."""
+    text = " ".join(str(row.get(k) or "") for k in ("requirement", "source_quote", "title")).lower()
+    return set(re.findall(r"[a-z][a-z0-9]{2,}", text)) - _COMMON
+
+
+def _match_score(h: dict, hw: set[str], r: dict) -> float:
+    """How surely a harvested row restates row r: 0 = not the same requirement."""
+    rw = _words(r)
+    if not hw or not rw:
+        return 0.0
+    small, big = min(len(hw), len(rw)), max(len(hw), len(rw))
+    common = len(hw & rw)
+    o_min, o_max = common / small, common / big
+    same_sl = bool(_sl(h.get("rfp_sl_no"))) and _sl(h.get("rfp_sl_no")) == _sl(r.get("rfp_sl_no"))
+    pages = lambda x: set(re.findall(r"\d+", str(x.get("rfp_page") or "")))  # noqa: E731
+    same_page = bool(pages(h) & pages(r))
+    if same_sl and small >= 3 and o_min >= 0.3:
+        return 1.0 + o_min
+    if small >= 4 and ((same_page and o_min >= 0.5) or (o_min >= 0.7 and o_max >= 0.25)):
+        return o_min
+    if 2 <= small < 4 and same_page and o_min == 1.0 and o_max >= 0.4:  # a short row stated whole on the same page
+        return o_min
+    return 0.0
 
 
 def _sl(v: Any) -> str:
@@ -285,16 +313,9 @@ def merge_rows(table_rows: list[dict], harvested: list[dict]) -> tuple[list[dict
     MERGE_NOTES.set(merged_notes)
     for h in harvested:
         hw = _words(h)
-        match = None
-        for r in out:
-            rw = _words(r)
-            same_sl = _sl(h.get("rfp_sl_no")) and _sl(h.get("rfp_sl_no")) == _sl(r.get("rfp_sl_no"))
-            same_page = bool(re.findall(r"\d+", str(h.get("rfp_page") or ""))) and \
-                set(re.findall(r"\d+", str(h.get("rfp_page") or ""))) & set(re.findall(r"\d+", str(r.get("rfp_page") or "")))
-            overlap = len(hw & rw) / max(1, min(len(hw), len(rw))) if hw and rw else 0
-            if (same_sl and overlap >= 0.3) or (same_page and overlap >= 0.4) or overlap >= 0.6:
-                match = r
-                break
+        scored = [(_match_score(h, hw, r), i) for i, r in enumerate(out)]
+        best = max(scored, default=(0.0, -1))
+        match = out[best[1]] if best[0] > 0 else None  # the best match, not the first
         _cat_hit = None
         if match is None:  # the table already states this kind of requirement and the clause adds no new value
             match = _cat_hit = _same_category(h, [r for r in out if not r.get("harvested")])
