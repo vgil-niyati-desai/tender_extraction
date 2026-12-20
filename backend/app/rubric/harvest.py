@@ -35,6 +35,7 @@ _PARTY = re.compile(r"(?i)\b(bidders?|tenderers?|contractors?|firms?|applicants?
 STAGES = ("bid", "submission", "price_bid", "later_stage", "post_award", "none")
 EXTRACT_STAGES = ("bid", "submission", "price_bid", "later_stage")
 MAX_CLAUSE_CHARS = 3500
+FULL_CLAUSE_CHARS = 12000  # the clause text a harvested row carries (all pieces of a long clause)
 CLASSIFY_BATCH = 28
 EXTRACT_BATCH_CHARS = 9000
 MAX_HARVEST_CALLS = 40
@@ -202,6 +203,15 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         groups[-1].append(c)
         size += len(c.text)
 
+    whole: dict[tuple[str, str], list[Clause]] = {}  # a long clause's pieces, in order
+    for c in clauses:
+        whole.setdefault((c.file, re.sub(r"\s*\(cont\. \d+\)$", "", c.id)), []).append(c)
+
+    def full_clause(c: Clause) -> tuple[str, list[int]]:
+        parts = whole.get((c.file, re.sub(r"\s*\(cont\. \d+\)$", "", c.id))) or [c]
+        pages = sorted({pg for x in parts for pg in x.pages})
+        return "\n".join(x.text.strip() for x in parts)[:FULL_CLAUSE_CHARS], pages
+
     def extract(group: list[Clause]) -> list[dict]:
         if not take():
             h.skipped_for_budget += len(group)
@@ -217,9 +227,9 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             if str(r.get("rfp_sl_no") or "") not in ids and len(group) == 1:
                 r["rfp_sl_no"] = group[0].id
             src = _source_clause(r, group)
-            if src is not None:  # the verbatim clause the row was read from (evidence for checks and readers)
-                r["clause_text"] = src.text.strip()
-                r.setdefault("rfp_page", f"p.{src.pages[0]}" if len(src.pages) == 1 else f"p.{src.pages[0]}-{src.pages[-1]}")
+            if src is not None:  # the verbatim clause the row was read from (all its pieces), as evidence
+                r["clause_text"], pgs = full_clause(src)
+                r.setdefault("rfp_page", f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}")
         return _combine_parts(rows)
 
     with cf.ThreadPoolExecutor(4) as ex:

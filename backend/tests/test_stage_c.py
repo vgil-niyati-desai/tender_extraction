@@ -342,3 +342,26 @@ def test_c3_parts_of_one_clause_become_one_row():
     assert [r["title"] for r in out] == ["Insolvency", "JV", "Other"]
     assert out[0]["requirement"] == "No insolvency admitted. Not expelled or terminated."
     assert [p["title"] for p in out[0]["parts"]] == ["Insolvency", "Expulsion"]
+
+
+def test_c3_a_row_from_a_long_clause_carries_the_whole_clause():
+    long_text = "2.1 Eligible bidders. The Bidder shall have valid registration. " + "Filler words here. " * 250 + \
+        "The Bidder shall have a net worth of Rs 10 crore."
+    pages = [{"file": "rfp.pdf", "page": 3, "text": long_text, "typed": long_text, "method": "digital"}]
+    assert len([c for c in segment(pages) if c.id.startswith("2.1")]) == 2  # split into pieces
+
+    def script(body, i):
+        user = body["messages"][1]["content"]
+        if body["messages"][0]["content"].startswith("You classify"):
+            listed = re.findall(r"(?m)^(\d+)\. \[([^\]]+)\]", user)
+            return completion(json.dumps({"clauses": [{"n": int(n), "stage": "bid"} for n, _ in listed]}))
+        return completion(json.dumps({"pq_criteria": [
+            {"rfp_sl_no": "2.1 (cont. 2)", "category": "net_worth", "stage": "bid",
+             "requirement": "The Bidder shall have a net worth of Rs 10 crore."}]}))
+
+    rec = Recorder(script)
+    cfg = make_settings()
+    with rec.gateway(cfg) as gw:
+        h = harvest(pages, gw, cfg)
+    ct = h.rows[0]["clause_text"]
+    assert ct.startswith("2.1 Eligible bidders") and ct.rstrip().endswith("Rs 10 crore.")
