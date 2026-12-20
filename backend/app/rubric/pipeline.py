@@ -18,6 +18,7 @@ from .extract import (Context, RubricError, amendment_contexts, build_context, b
                       extract_rubric)
 from .metrics import Metrics
 from .harvest import file_roles, harvest, merge_rows
+from .qa import apply_changes
 from .normalise import normalise
 from .repair import find_gaps, validation_gaps
 from .gateway import Gateway
@@ -222,6 +223,11 @@ def run_pipeline(
                                  "rows": len(h_res.rows), "merged_as_duplicates": n_dup, "calls": h_res.calls,
                                  "skipped_for_budget": h_res.skipped_for_budget}
 
+    n_applied = apply_changes(ex.rubric)  # C4: code applies criteria changes to the rows they name
+    if ex.session is not None and ex.session.qa:
+        m.sections["qa_tables"] = ex.session.qa
+    m.sections["changes_applied_to_rows"] = n_applied
+
     stage("validating")
     base_names = [f.name for f in base]
     raw_used = copy.deepcopy(ex.raw_first or {})
@@ -240,7 +246,8 @@ def run_pipeline(
                          "rfp_pages_sent": c.rfp_pages_sent} for s, c in ctxs.items()},
         "calls": ex.session.calls if ex.session else ex.calls,
         "gaps_found": rubric["validation"].get("gaps", {}), "repairs": repairs,
-        "file_roles": roles, "harvest": m.sections.get("harvest"),
+        "file_roles": roles, "harvest": m.sections.get("harvest"), "qa_tables": m.sections.get("qa_tables"),
+        "changes_applied_to_rows": m.sections.get("changes_applied_to_rows"),
         "files": [{"name": f.name, "role": f.role, "classified_by": f.classified_by} for f in files],
         "duplicates_removed": duplicates,
         "pages_read_from_image": [

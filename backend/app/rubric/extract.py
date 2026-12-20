@@ -207,6 +207,7 @@ class Context:
     rfp_pages_sent: int
     images: list[tuple[str, str]] = field(default_factory=list)  # (label, data URL), tq section only
     build_seconds: float = 0.0
+    pages: list[dict] = field(default_factory=list)  # the pages behind an amendments-section context (C4 table rows)
 
 
 def build_context(base_pages: list[dict], amendments: list[tuple[str, list[dict]]], cfg: Settings) -> Context:
@@ -348,7 +349,7 @@ def amendment_contexts(amendments: list[tuple[str, list[dict]]], cfg: Settings) 
             user = (f"Extract the changes made by this amendment file"
                     f"{' (pages ' + str(chunk[0]['page']) + '-' + str(chunk[-1]['page']) + ' of ' + str(len(pgs)) + ')' if label != name else ''}"
                     f".\n\n{SCHEMA_HINT}\n\n================ AMENDMENT FILE ================\n{block}" + AMENDMENT_INSTRUCTION)
-            out.append((name, Context(user, user, label, estimate_tokens(SYSTEM, user), budget, 0, len(chunk))))
+            out.append((name, Context(user, user, label, estimate_tokens(SYSTEM, user), budget, 0, len(chunk), pages=chunk)))
     return out[:MAX_AMENDMENT_CALLS]
 
 
@@ -406,6 +407,7 @@ class Session:
     def __init__(self, gw: Gateway, cfg: Settings, ceiling: int):
         self.gw, self.cfg, self.ceiling = gw, cfg, ceiling
         self.calls: list[dict[str, Any]] = []
+        self.qa: dict[str, dict] = {}
 
     @property
     def remaining(self) -> int:
@@ -505,7 +507,26 @@ def run_amendment_section(session: Session, amend_ctxs: list[tuple[str, Context]
     changes: list[dict] = []
     covered: set[str] = set()
     used = 0
+    # C4: a reply / corrigendum TABLE is read row by row (rows split in code, each row classified); only amendment rows
+    # become changes. A file without such a table keeps the whole-text call below.
+    from .qa import classify_rows, table_rows  # noqa: PLC0415
+
+    session.qa = {}
+    by_file: dict[str, list[dict]] = {}
     for name, ctx in amend_ctxs:
+        by_file.setdefault(name, []).extend(ctx.pages)
+    for name, pages in by_file.items():
+        rows = table_rows(pages)
+        if len(rows) >= 4:
+            res = classify_rows(name, rows, session.gw, session.cfg)
+            session.qa[name] = {"rows": res.rows, "by_class": res.by_class, "calls": res.calls,
+                                "changes": len(res.changes)}
+            if res.calls:
+                covered.add(name)
+                changes.extend(res.changes)
+    for name, ctx in amend_ctxs:
+        if name in session.qa and session.qa[name]["calls"]:
+            continue
         # the three sections always keep their first calls; amendment calls (fallbacks included) stay <= 6
         if session.remaining <= len(SECTIONS) or used >= MAX_AMENDMENT_CALLS:
             break

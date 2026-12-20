@@ -112,3 +112,62 @@ def test_c2_file_roles_from_one_question():
     with rec.gateway(cfg) as gw:
         roles = file_roles(files, ["rfp.pdf"], gw, cfg)
     assert roles == {"corr.pdf": "amendment", "nit.html": "notice"} and len(rec.requests) == 1
+
+
+# ---- C4: pre-bid reply / corrigendum tables row by row ----
+
+def test_c4_table_rows_from_ocr_html():
+    from backend.app.rubric.qa import table_rows
+
+    page = {"page": 3, "text": "<table><tr><th>Clause</th><th>Query</th><th>Reply</th></tr>"
+                               "<tr><td>5.2</td><td>Reduce turnover</td><td>No change</td></tr>"
+                               "<tr><td></td><td>only one cell</td><td></td></tr></table>"}
+    rows = table_rows([page])
+    assert [r["cells"] for r in rows] == [["Clause", "Query", "Reply"], ["5.2", "Reduce turnover", "No change"]]
+    assert rows[0]["page"] == 3
+
+
+def test_c4_only_amendment_rows_become_changes():
+    from types import SimpleNamespace
+
+    from backend.app.rubric.qa import classify_rows
+
+    sent = []
+
+    class GW:
+        def chat(self, **kw):
+            sent.append(kw)
+            return SimpleNamespace(finish_reason="stop", content=json.dumps({"rows": [
+                {"n": 1, "class": "no_change"},
+                {"n": 2, "class": "clarification"},
+                {"n": 3, "class": "amendment", "clause_ref": "5.3", "before": "Rs 10 crore", "after": "Rs 8 crore",
+                 "impact": "eligibility"}]}))
+
+    rows = [{"page": 1, "cells": ["Clause", "Query", "Reply"]}] + [
+        {"page": 2, "cells": [f"5.{i}", "q", "r"]} for i in (1, 2, 3)]
+    res = classify_rows("Prebid.pdf", rows, GW(), None)
+    assert res.calls == 1 and res.rows == 4
+    assert res.by_class == {"no_change": 1, "clarification": 1, "amendment": 1}
+    assert res.changes == [{"source_file": "Prebid.pdf", "clause_ref": "5.3", "before": "Rs 10 crore",
+                            "after": "Rs 8 crore", "impact": "eligibility", "page": "p.2", "extracted_by": "qa_rows"}]
+    assert "HEADER: Clause | Query | Reply" in sent[0]["messages"][1]["content"]
+
+
+def test_c4_apply_changes_only_to_one_named_row():
+    from backend.app.rubric.qa import apply_changes
+
+    long_after = "The bidder shall have an average annual turnover of Rs 8 crore in the last three financial years."
+    rubric = {"pq_criteria": [{"rfp_sl_no": "5.3", "requirement": "Turnover Rs 10 crore"},
+                              {"rfp_sl_no": "5.4", "requirement": "Experience"},
+                              {"rfp_sl_no": "6.1", "requirement": "A"}, {"rfp_sl_no": "6.1", "requirement": "B"}],
+              "corrigenda_changes": [
+                  {"clause_ref": "Clause 5.3", "after": long_after, "impact": "eligibility", "source_file": "C1.pdf"},
+                  {"clause_ref": "5.4", "after": "5 years", "impact": "eligibility", "source_file": "C1.pdf"},
+                  {"clause_ref": "6.1", "after": long_after, "impact": "eligibility", "source_file": "C1.pdf"},
+                  {"clause_ref": "5.4", "after": long_after, "impact": "date", "source_file": "C1.pdf"}]}
+    assert apply_changes(rubric) == 2
+    r53, r54, a, b = rubric["pq_criteria"]
+    assert r53["requirement"] == long_after and r53["requirement_before"] == "Turnover Rs 10 crore"
+    assert r53["amended_by"] == "C1.pdf"
+    assert r54["requirement"] == "Experience" and r54["amendment_text"] == "5 years" and "amended_by" not in r54
+    assert "amendment_text" not in a and "amendment_text" not in b  # ambiguous target: left alone
