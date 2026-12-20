@@ -310,3 +310,15 @@ def test_c3_new_harvested_bid_rows_are_rechecked_and_restatements_merge_by_categ
     assert [(n["rfp_sl_no"], n["into"], n["by_category"]) for n in MERGE_NOTES.get()] == [("6.2", "3.1", True)]
     assert [(r["rfp_sl_no"], r.get("stage")) for r in out if r.get("harvested")] == [
         ("6.3", "bid"), ("3.3", "bid"), ("21.1", "post_award")]
+
+
+def test_c5_code_reconciles_a_disagreement_by_meaning():
+    from backend.app.rubric.second import reconcile
+
+    assert reconcile("disagree", "180 days", "6 months") == "agree"
+    assert reconcile("disagree", "clause 3: Turnover of Rs 25 lakh. Accounts audited.", "Turnover of Rs 25 lakh") == "agree"
+    assert reconcile("disagree", "clause 3: The bidder shall be registered with GST and PAN. Copies attached.",
+                     "The bidder shall be registered with GST and PAN") == "unclear"
+    assert reconcile("disagree", "clause 4.1: Average annual turnover Rs 10 crore", "Rs 12 crore") == "disagree"
+    assert reconcile("disagree", "11.12.2026 5:00 PM", "28.10.2026 till 5:00 PM") == "disagree"
+    assert reconcile("agree", "x", "y") == "agree"

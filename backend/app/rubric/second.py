@@ -18,7 +18,7 @@ from typing import Any
 
 from ..settings import SECOND_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
-from .validate import Sources, find_text, norm
+from .validate import Sources, find_text, norm, same_value
 
 BATCH = 8
 MAX_CALLS = 24
@@ -127,10 +127,15 @@ def items_for(rubric: dict, sources: Sources) -> tuple[list[Item], int]:
         claim = f"{c.get('clause_ref') or '?'}: changed from {c.get('before') or '?'} to {after}"
         items.append(Item(change_key(c), f"amendment in {c.get('source_file')}", claim, ev[:EVIDENCE_CHARS]))
     meta = rubric.get("tender_meta") or {}
+    newest_first = [p for _, pgs in reversed(sources.amendments) for p in pgs] + sources.base
     for fld, pat in META_FIELDS.items():
         if meta.get(fld) not in (None, "", [], {}):
-            pages = (sources.base if fld.startswith("original") else all_pages)
-            items.append(Item(f"meta:{fld}", fld.replace("_", " "), _value(meta[fld]), _windows(pages, pat)))
+            # an original value is the base RFP's; a final value is the newest document's that states it
+            pages = sources.base if fld.startswith("original") else newest_first if fld.startswith("final") else all_pages
+            v = _value(meta[fld])
+            if fld.endswith("_days") and re.fullmatch(r"\s*\d+\s*", v):
+                v = f"{v.strip()} days"  # a bare number in a *_days field is a number of days
+            items.append(Item(f"meta:{fld}", fld.replace("_", " "), v, _windows(pages, pat)))
     em = rubric.get("evaluation_method") or {}
     for fld, pat in METHOD_FIELDS.items():
         if em.get(fld) not in (None, "", [], {}):
@@ -143,6 +148,20 @@ def items_for(rubric: dict, sources: Sources) -> tuple[list[Item], int]:
         else:
             skipped += 1
     return kept, skipped
+
+
+def reconcile(verdict: str, claim: str, value: str) -> str:
+    """Code has the last word on a disagreement: the same value by the shared rules (dates by meaning, lakh / crore,
+    '180 days' = '6 months') is agreement; a second reading that only restates part of the extracted text is unclear."""
+    if verdict != "disagree":
+        return verdict
+    stated = re.sub(r"^clause [^:]*:\s*", "", claim)
+    if same_value(stated, value):
+        return "agree"
+    v = norm(value).strip(" .")
+    if len(v) >= 15 and v in norm(stated):
+        return "unclear"
+    return verdict
 
 
 SYSTEM = "You check facts extracted from Indian government tender documents against the document text. Return strict JSON only."
@@ -194,7 +213,8 @@ def second_opinion(rubric: dict, sources: Sources, gw: Gateway, cfg: Settings | 
             verdict = str(x.get("verdict") or "").lower()
             if verdict not in ("agree", "disagree", "unclear"):
                 continue
-            res.opinions[it.key] = {"model": SECOND_MODEL, "verdict": verdict,
-                                    "value": str(x.get("evidence_value") or "")[:400], "extracted": it.claim[:400]}
+            value = str(x.get("evidence_value") or "")
+            res.opinions[it.key] = {"model": SECOND_MODEL, "verdict": reconcile(verdict, it.claim, value),
+                                    "model_verdict": verdict, "value": value[:400], "extracted": it.claim[:400]}
     res.seconds = round(time.perf_counter() - t0, 3)
     return res
