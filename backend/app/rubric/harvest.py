@@ -20,7 +20,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..settings import RUBRIC_MODEL, Settings
+from ..settings import RUBRIC_MODEL, RUBRIC_STRONG_MODEL, Settings
 from .bds_join import enrich_clauses, extract_bds_entries
 from .gateway import Gateway, GatewayError, parse_json_lenient
 from .page_filter import (is_employer_procedure_clause, is_template_clause,
@@ -42,7 +42,7 @@ EXTRACT_STAGES = ("bid", "submission", "price_bid", "later_stage")
 MAX_CLAUSE_CHARS = 3500
 FULL_CLAUSE_CHARS = 12000  # the clause text a harvested row carries (all pieces of a long clause)
 CLASSIFY_BATCH = 28
-EXTRACT_BATCH_CHARS = 9000
+EXTRACT_BATCH_CHARS = 6500
 MAX_HARVEST_CALLS = 64
 
 
@@ -216,7 +216,7 @@ CLASSIFY_RULES = (
 EXTRACT_RULES = (
     "Below are clauses copied from the tender (id, page, verbatim text). Turn each clause that imposes a requirement on "
     "bidders into pq_criteria rows. Rules: rfp_sl_no = the clause id given; requirement = the clause text as printed "
-    "(complete, every sentence, tables included); source_quote = exact text copied from the clause; rfp_page = the page "
+    "(complete, every sentence, tables included); source_quote = concise exact verbatim excerpt (1-2 sentences, <= 240 chars) copied from the clause; rfp_page = the page "
     "given; stage = the stage given unless the clause clearly says otherwise; one row per separately assessable "
     "requirement; skip a clause that imposes none. Use only these clauses - add nothing that is not in them; leave a "
     "field empty when the clause does not state it.\n\n"
@@ -229,7 +229,8 @@ EXTRACT_RULES = (
 
 def _call(gw: Gateway, cfg: Settings, purpose: str, system: str, user: str, max_tokens: int, think: bool = False) -> dict | None:
     try:
-        res = gw.chat(purpose=purpose, section="harvest", model=RUBRIC_MODEL, max_tokens=max_tokens, temperature=0.0,
+        model_name = RUBRIC_STRONG_MODEL
+        res = gw.chat(purpose=purpose, section="harvest", model=model_name, max_tokens=max_tokens, temperature=0.0,
                       think=think, json_mode=True,
                       messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
     except GatewayError:

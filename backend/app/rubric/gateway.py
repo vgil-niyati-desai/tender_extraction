@@ -184,6 +184,8 @@ class Gateway:
             payload["top_p"] = top_p
         if seed is not None and temperature == 0.0:
             payload["seed"] = seed
+        if "qwen" in model.lower() and temperature == 0.0:
+            payload["presence_penalty"] = 0.15
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
         entry: dict[str, Any] = {
@@ -240,6 +242,9 @@ class Gateway:
                     continue
                 if response.status_code == 400 and "seed" in payload and "seed" in response.text:
                     payload.pop("seed")
+                    continue
+                if response.status_code == 400 and "presence_penalty" in payload and "presence_penalty" in response.text:
+                    payload.pop("presence_penalty")
                     continue
                 if give_up_if_unavailable and response.status_code >= 400 and \
                         _MODEL_UNAVAILABLE.search(response.text[:2000]):

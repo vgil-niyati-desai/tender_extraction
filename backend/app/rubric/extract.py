@@ -28,7 +28,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..settings import RUBRIC_MODEL, Settings
+from ..settings import RUBRIC_MODEL, RUBRIC_STRONG_MODEL, Settings
 from .gateway import Gateway, parse_json_lenient
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
 from .page_filter import non_rule_page_keys
@@ -426,7 +426,8 @@ class Session:
         return self.ceiling - len(self.calls)
 
     def call(self, purpose: str, section: str, think: bool, max_tokens: int, user: str,
-             images: list[tuple[str, str]] | None = None, detail: str | None = None) -> dict | None:
+             images: list[tuple[str, str]] | None = None, detail: str | None = None,
+             model_override: str | None = None) -> dict | None:
         if self.remaining <= 0:
             raise RubricError("Extraction call ceiling reached.")
         content: Any = user
@@ -434,7 +435,8 @@ class Session:
             content = [{"type": "text", "text": user + IMAGE_NOTE}]
             for label, url in images:
                 content += [{"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": url}}]
-        res = self.gw.chat(purpose=purpose, section=section, model=RUBRIC_MODEL, max_tokens=max_tokens,
+        model_name = model_override or (RUBRIC_STRONG_MODEL if section in ("pq", "tq", "amendments") else RUBRIC_MODEL)
+        res = self.gw.chat(purpose=purpose, section=section, model=model_name, max_tokens=max_tokens,
                            temperature=0.0, think=think, json_mode=True,
                            messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}])
         parsed, outcome = _judge(res.content, res.reasoning, res.finish_reason)
@@ -450,11 +452,13 @@ class Session:
     def first_with_fallback(self, section: str, user: str, images: list | None = None) -> dict | None:
         """The first call (thinking per RUBRIC_FIRST_THINK); if its answer is cut off / empty / not JSON / a
         thinking loop, one controlled retry with thinking off."""
-        parsed = self.call("rubric_extract", section, self.cfg.rubric_first_think, self.cfg.rubric_max_tokens, user,
+        sec_max = 20000 if section == "pq" else (9000 if section == "tq" else self.cfg.rubric_max_tokens)
+        parsed = self.call("rubric_extract", section, self.cfg.rubric_first_think, sec_max, user,
                            images)
         if parsed is None:
+            fb_model = RUBRIC_MODEL if section in ("pq", "tq", "amendments") and RUBRIC_STRONG_MODEL != RUBRIC_MODEL else None
             parsed = self.call("rubric_retry_thinking_off", section, False, self.cfg.rubric_retry_max_tokens, user,
-                               images)
+                               images, model_override=fb_model)
         return parsed
 
 

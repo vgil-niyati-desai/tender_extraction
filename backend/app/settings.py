@@ -9,6 +9,9 @@ PRIMARY_MODEL = "gemma-4-26b-a4b"
 REVIEWER_MODEL = "lightonocr-3-4b"
 # Rubric pipeline (default flow). Every AI call goes to LLMThing; nothing else is supported.
 RUBRIC_MODEL = os.environ.get("RUBRIC_MODEL_OVERRIDE", "gemma-4-26b-a4b")
+# Hybrid routing: fast MoE (RUBRIC_MODEL) handles file_roles/details/tq/harvest_classify;
+# dense 27B (RUBRIC_STRONG_MODEL) handles pq/amendments/harvest_extract/verify/consolidate/fact_enrich.
+RUBRIC_STRONG_MODEL = os.environ.get("RUBRIC_MODEL_OVERRIDE") or os.environ.get("RUBRIC_STRONG_MODEL", "qwen3.8-27b")
 # C5: the cross-model second opinion (a different model family from the extractor)
 SECOND_MODEL = "qwen3.8-27b"
 OCR_MAIN_MODEL = "lightonocr-3-4b"

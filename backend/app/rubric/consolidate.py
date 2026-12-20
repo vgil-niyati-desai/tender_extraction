@@ -1,11 +1,10 @@
-"""Wave 3-A4: Ultra-conservative noise filter for harvested bid rows categorized as 'other'.
+"""High-precision post-harvest consolidation for active bid-stage eligibility rows.
 
-Mini bake-off W3-A1..A4 showed:
-- Aggressive cross-row merging or retagging typed qualification categories hurts recall (-3 to -5 checks per
-  wrong merge/retag vs -1 for an extra row).
-- Restricting a single fast call strictly to harvested [H] rows with category=='other' (and preserving
-  real criteria like tender fee, bid validity, affidavits, disqualification) cuts extra-row noise with
-  near-100% precision in ~1s/tender.
+1. `filter_other_noise`: ultra-conservative gate on harvested category=='other' boilerplate rows.
+2. `consolidate_bid_rows`: general Indian procurement duplicate-merge and document-checklist-stub
+   consolidation across BOTH table (`[T]`) and harvested (`[H]`) active bid-stage rows using
+   `RUBRIC_STRONG_MODEL`. Preserves all merged details in `parts[]`, protects core pass/fail
+   categories from accidental retag, and guards against merging ITB clauses into Annex/Form stubs.
 """
 from __future__ import annotations
 
@@ -13,7 +12,7 @@ import copy
 import re
 from typing import Any
 
-from ..settings import RUBRIC_MODEL, Settings
+from ..settings import RUBRIC_STRONG_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
 
 OTHER_FILTER_SYSTEM = "You filter harvested tender clauses categorized as 'other'. Return STRICT JSON only."
@@ -38,6 +37,48 @@ Return {"rows": [{"id": "PQ-H...", "stage": "bid|submission|post_award|none"}]}.
 
 ROWS:
 """
+
+CONSOL_SYSTEM = (
+    "You are a senior Indian public-procurement auditor removing duplicate rows and non-threshold "
+    "document-checklist stubs from a tender's bid-stage eligibility list. Return STRICT JSON only."
+)
+
+CONSOL_RULES = """Inspect all active bid-stage eligibility rows below from ONE Indian government tender.
+
+DO ONLY THESE TWO HIGH-PRECISION CLEAN-UPS:
+
+1. MERGE EXACT DUPLICATES / RESTATEMENTS OF THE SAME CRITERION ("merges"):
+   - Merge when TWO rows state the SAME underlying eligibility criterion in two different sections or files of the tender:
+     * A "Qualification Information" / bidder-information document-checklist line (listing documents to furnish for turnover, similar works, equipment, personnel, financial statements, etc.) AND the actual Qualification Threshold clause stating the numeric minimum -> ALWAYS merge the checklist stub (`from_id`) INTO the richer threshold clause (`into_id`)!
+     * The SAME criterion repeated in a summary NIT / Notice / Hindi NIT AND in the main ITB / SBD / Qualification section -> merge the shorter/summary duplicate (`from_id`) into the richer defining row (`into_id`)!
+     * The SAME statutory or financial requirement repeated identically for two bidder classes (e.g. enlisted vs un-enlisted GST, EPF, EMD/DD, Bid Security Declaration) -> merge into ONE row!
+     * Sub-clauses that are merely fragments or supporting-certificate lines of a single parent criterion (e.g. individual expert roles split out from a single Key Personnel eligibility clause, or a certificate-format/annexure restatement of an ITB clause) -> merge the child/form restatement (`from_id`) into the main parent ITB/Qualification criterion (`into_id`)!
+   - NEVER merge genuinely DIFFERENT criteria:
+     * Do NOT merge Legal Status/Constitution with Power of Attorney!
+     * Do NOT merge PAN with GST, Turnover with Net Worth, Solvency with Bid Capacity, Equipment with Key Personnel, Conflict of Interest with Blacklisting, Electrical/Trade Licence with Contractor Registration Class, JV general eligibility rules with JV quantitative aggregation rules, or two distinct product/quality certifications.
+
+2. RETAG UNMISTAKABLE NON-QUALIFICATION CHECKLIST / PROCEDURAL STUBS ("retag" -> "submission"):
+   - ONLY retag rows that impose NO pass/fail bidder qualification threshold and are purely informational, administrative, or bid-submission formalities:
+     e.g., Banker Reference / Authority to seek references, Subcontracting proposal/information form, Construction Programme / Work Methodology / QMP submission, Litigation/Arbitration history info form (unless it specifies a disqualification bar), Provision of Supplemental Information, Employer Verification-of-Claims procedure, Generic "compliance with government orders / pre-qualification procedure" wrapper, Possession of standard schedule of rates / reference manual, Bid Validity period restated in a checklist, Character Certificate, General agreement to follow guidelines, or purely procedural portal/DSC/fee-receipt instructions where EMD is already separate.
+   - NEVER retag ANY real pass/fail qualification criterion (Legal Status/Constitution, Annual Turnover, Net Worth, Solvency/Credit Line, Similar Work Experience, Bid Capacity, EMD/Bid Security, Contractor Registration/Class, PAN, GST, EPF, ESIC, ITR, Equipment/Machinery, Key Personnel, Non-Blacklisting/Debarment, Conflict of Interest, Land-Border Restriction, Joint Venture eligibility/aggregation, Mandatory Affidavits/Undertakings, Site Visit, OEM Authorization, Product/Quality Certifications, Local Content / Make in India, Service Centre / Presence).
+
+Return JSON:
+{"merges": [{"from_id": "PQ-...", "into_id": "PQ-...", "reason": "..."}],
+ "retag": [{"id": "PQ-...", "stage": "submission|none", "reason": "..."}]}
+
+ROWS:
+"""
+
+_CORE_PROTECT_RETAG = {
+    "legal_entity", "turnover", "net_worth", "solvency", "bid_capacity",
+    "experience_similar_works", "technical_capacity", "equipment", "personnel",
+    "bid_security", "non_blacklisting", "blacklisting_debarment",
+    "tax_registration", "epf_esic", "registration_class",
+    "conflict_of_interest", "land_border", "land_border_restriction",
+    "joint_venture", "jv_consortium", "oem_authorization", "product_certification",
+}
+_ANNEX_SL_RE = re.compile(r"(?i)^\s*(?:annex|form|schedule|appendix|format)\b")
+_CLAUSE_SL_RE = re.compile(r"^\s*\d+(?:\.\d+)+")
 
 
 def filter_other_noise(
@@ -66,14 +107,14 @@ def filter_other_noise(
 
     lines = [
         f"- {r['id']} | sl={r.get('rfp_sl_no') or '?'} | {r.get('rfp_page') or '?'} | "
-        f"{str(r.get('title') or '')[:80]} :: {re.sub(r'\\s+', ' ', str(r.get('requirement') or ''))[:300]}"
+        f"{str(r.get('title') or '')[:80]} :: {re.sub(r'\s+', ' ', str(r.get('requirement') or ''))[:300]}"
         for r in cands
     ]
     try:
         res = gw.chat(
             purpose="rubric_other_gate",
             section="harvest",
-            model=RUBRIC_MODEL,
+            model=RUBRIC_STRONG_MODEL,
             max_tokens=1500,
             temperature=0.0,
             think=False,
@@ -113,3 +154,126 @@ def filter_other_noise(
     if not any(str(r.get("stage") or "bid").lower() in ("", "bid") for r in final):
         return rows, {"checked": len(cands), "retagged": 0, "aborted": "would_empty_bid"}
     return final, {"checked": len(cands), "retagged": len(changed), "changed": changed}
+
+
+def consolidate_bid_rows(
+    rows: list[dict],
+    gw: Gateway,
+    cfg: Settings,
+) -> tuple[list[dict], dict[str, Any]]:
+    """Merge duplicate/checklist rows and retag unmistakable non-threshold stubs across all bid rows."""
+    out = [copy.deepcopy(r) for r in rows]
+    bid_rows = [
+        r for r in out
+        if isinstance(r, dict)
+        and str(r.get("stage") or "bid").lower() in ("", "bid")
+        and str(r.get("status") or "active").lower() == "active"
+        and r.get("id")
+    ]
+    if len(bid_rows) < 6:
+        return out, {"checked": len(bid_rows), "merged": 0, "retagged": 0}
+
+    lines = []
+    for r in bid_rows:
+        tag = "[H]" if r.get("harvested") else "[T]"
+        cat = r.get("category")
+        cat_s = str(cat[0] if isinstance(cat, list) and cat else cat or "other")
+        req = re.sub(r"\s+", " ", str(r.get("requirement") or ""))[:280]
+        lines.append(f"- {r['id']} {tag} | sl={r.get('rfp_sl_no') or '?'} | {r.get('rfp_page') or '?'} | cat={cat_s} | {r.get('title') or ''} :: {req}")
+
+    try:
+        res = gw.chat(
+            purpose="rubric_consolidate",
+            section="harvest",
+            model=RUBRIC_STRONG_MODEL,
+            max_tokens=3000,
+            temperature=0.0,
+            think=False,
+            json_mode=True,
+            messages=[
+                {"role": "system", "content": CONSOL_SYSTEM},
+                {"role": "user", "content": CONSOL_RULES + "\n".join(lines)},
+            ],
+        )
+    except GatewayError:
+        return out, {"checked": len(bid_rows), "merged": 0, "retagged": 0, "error": "gateway"}
+
+    if res.finish_reason == "length" or not (res.content or "").strip():
+        return out, {"checked": len(bid_rows), "merged": 0, "retagged": 0, "error": "empty_or_length"}
+
+    try:
+        ans = parse_json_lenient(res.content)
+    except ValueError:
+        return out, {"checked": len(bid_rows), "merged": 0, "retagged": 0, "error": "not_json"}
+
+    by_id = {str(r.get("id")): r for r in out if isinstance(r, dict) and r.get("id")}
+    dropped: set[str] = set()
+    redir: dict[str, str] = {}
+    merges_done: list[dict] = []
+    retags_done: list[dict] = []
+
+    def resolve(x: str) -> str:
+        seen: set[str] = set()
+        while x in redir and x not in seen:
+            seen.add(x)
+            x = redir[x]
+        return x
+
+    for m in ans.get("merges") or []:
+        if not isinstance(m, dict):
+            continue
+        fid = str(m.get("from_id") or "").strip()
+        tid_ = resolve(str(m.get("into_id") or "").strip())
+        if not fid or not tid_ or fid == tid_ or fid in dropped or fid not in by_id or tid_ not in by_id:
+            continue
+        s, into = by_id[fid], by_id[tid_]
+        f_sl, t_sl = str(s.get("rfp_sl_no") or ""), str(into.get("rfp_sl_no") or "")
+        # Never merge a numbered ITB clause INTO an Annex/Form stub
+        if _ANNEX_SL_RE.search(t_sl) and _CLAUSE_SL_RE.search(f_sl):
+            fid, tid_ = tid_, fid
+            s, into = into, s
+        # Never swallow Legal Status / Constitution into Power of Attorney
+        st_l, it_l = str(s.get("title") or "").lower(), str(into.get("title") or "").lower()
+        if ("legal status" in st_l or "constitution" in st_l) and "power of attorney" in it_l and "legal status" not in it_l:
+            continue
+        req_s = str(s.get("requirement") or "").strip()
+        if req_s:
+            into.setdefault("parts", []).append({
+                "title": s.get("title"),
+                "rfp_sl_no": s.get("rfp_sl_no"),
+                "rfp_page": s.get("rfp_page"),
+                "requirement": req_s,
+            })
+        for pt in s.get("parts") or []:
+            if isinstance(pt, dict):
+                into.setdefault("parts", []).append(copy.deepcopy(pt))
+        for lf in ("personnel", "equipment", "certifications", "derived_values"):
+            if isinstance(s.get(lf), list) and s[lf]:
+                into[lf] = (into.get(lf) or []) + copy.deepcopy(s[lf])
+        dropped.add(fid)
+        redir[fid] = tid_
+        merges_done.append({"from": fid, "into": tid_})
+
+    for rt in ans.get("retag") or []:
+        if not isinstance(rt, dict):
+            continue
+        rid = str(rt.get("id") or "").strip()
+        st = str(rt.get("stage") or "").strip().lower()
+        if rid not in by_id or rid in dropped or st not in ("submission", "none"):
+            continue
+        r = by_id[rid]
+        cat = r.get("category")
+        cat_s = str(cat[0] if isinstance(cat, list) and cat else cat or "other").lower()
+        blob = f"{r.get('title') or ''} {str(r.get('requirement') or '')[:140]}".lower()
+        if cat_s in _CORE_PROTECT_RETAG and not re.search(r"bid\s+validity|statement\s+of\s+legal\s+capacity|verification\s+of", blob):
+            continue
+        retags_done.append({"id": rid, "to": st})
+        if st == "none":
+            dropped.add(rid)
+        else:
+            r["stage"] = st
+
+    final = [r for r in out if str(r.get("id") or "") not in dropped]
+    if not any(str(r.get("stage") or "bid").lower() in ("", "bid") for r in final):
+        return rows, {"checked": len(bid_rows), "merged": 0, "retagged": 0, "aborted": "would_empty_bid"}
+    return final, {"checked": len(bid_rows), "merged": len(merges_done), "retagged": len(retags_done)}

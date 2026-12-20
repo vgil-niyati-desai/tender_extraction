@@ -21,7 +21,7 @@ from .metrics import Metrics
 from .harvest import MERGE_NOTES, combine_topics, file_roles, harvest, merge_rows, verify_new_rows
 from .confidence import apply_opinions
 from .bds_join import enrich_rubric_rows
-from .consolidate import filter_other_noise
+from .consolidate import consolidate_bid_rows, filter_other_noise
 from .fact_enrich import enrich_missing_facts
 from .derive import derive_thresholds
 from .qa import apply_changes
@@ -125,6 +125,28 @@ def _fix_core_bid_stages(rubric: dict) -> int:
             continue
         row["stage"] = "bid"
         fixed += 1
+    # Stranded bid_security rescue: if ZERO active bid-stage bid_security row exists, promote the best
+    # single submission-stage bid_security row (excluding post-award performance security).
+    pq_all = [r for r in (rubric.get("pq_criteria") or []) if isinstance(r, dict)]
+    has_bid_emd = any(
+        str(r.get("stage") or "bid").lower() in ("", "bid")
+        and (
+            str((r.get("category")[0] if isinstance(r.get("category"), list) and r.get("category") else r.get("category")) or "").lower() == "bid_security"
+            or re.search(r"(?i)\b(emd|earnest\s+money|bid\s+security)\b", str(r.get("title") or ""))
+        )
+        for r in pq_all
+    )
+    if not has_bid_emd:
+        emd_cands = [
+            r for r in pq_all
+            if str(r.get("stage") or "").lower() == "submission"
+            and str((r.get("category")[0] if isinstance(r.get("category"), list) and r.get("category") else r.get("category")) or "").lower() == "bid_security"
+            and not re.search(r"(?i)performance\s+(?:security|guarantee|bank)", f"{r.get('title') or ''} {str(r.get('requirement') or '')[:160]}")
+        ]
+        if emd_cands:
+            best = max(emd_cands, key=lambda r: (bool(re.search(r"\d", str(r.get("requirement") or ""))), len(str(r.get("requirement") or ""))))
+            best["stage"] = "bid"
+            fixed += 1
     return fixed
 
 
@@ -288,8 +310,8 @@ def run_pipeline(
         merged_rows, n_topics = combine_topics(merged_rows)  # one requirement restated across clauses
         with m.stage("other_noise_gate"):
             merged_rows, other_stats = filter_other_noise(merged_rows, gateway(), cfg)
-        with m.stage("fact_enrich"):
-            merged_rows, enrich_stats = enrich_missing_facts(merged_rows, base_pages + notice_pages, gateway(), cfg)
+        with m.stage("consolidate_bid_rows"):
+            merged_rows, consol_stats = consolidate_bid_rows(merged_rows, gateway(), cfg)
         ex.rubric["pq_criteria"] = merged_rows
         if ex.raw_first is not None:  # the raw answer carries the same rows (and stages) as the merged rubric
             ex.raw_first["pq_criteria"] = copy.deepcopy(merged_rows)
@@ -314,6 +336,30 @@ def run_pipeline(
         on_raw(copy.deepcopy(raw_used))
     with m.stage("validation"):
         rubric = finalise_rubric(ex.rubric, base_pages, amendments, amendment_order, issues, base_names, m)
+    if h_res is not None:
+        with m.stage("fact_enrich"):
+            enriched_pq, enrich_stats = enrich_missing_facts(
+                rubric.get("pq_criteria") or [], base_pages + notice_pages, gateway(), cfg
+            )
+        if enrich_stats.get("enriched"):
+            # Sync enriched fields back into raw_used and ex.rubric, then re-run fast validation + derive_thresholds
+            enr_by_id = {str(r.get("id")): r for r in enriched_pq if isinstance(r, dict) and r.get("id")}
+            for target_r in (ex.rubric, raw_used):
+                for rr in target_r.get("pq_criteria") or []:
+                    if isinstance(rr, dict) and str(rr.get("id") or "") in enr_by_id:
+                        src_e = enr_by_id[str(rr["id"])]
+                        rr["requirement"] = src_e.get("requirement")
+                        if src_e.get("parts"):
+                            rr["parts"] = copy.deepcopy(src_e["parts"])
+                        if src_e.get("personnel"):
+                            rr["personnel"] = copy.deepcopy(src_e["personnel"])
+                        if src_e.get("equipment"):
+                            rr["equipment"] = copy.deepcopy(src_e["equipment"])
+            if on_raw:
+                on_raw(copy.deepcopy(raw_used))
+            ex.rubric = normalise(ex.rubric)
+            with m.stage("validation_after_enrich"):
+                rubric = finalise_rubric(ex.rubric, base_pages, amendments, amendment_order, issues, base_names, m)
     repairs: list[dict] = []
     m.sections["changes_applied_to_rows"] = rubric["validation"].get("changes_applied_to_rows", 0)
     problem = marks_conflict(rubric)

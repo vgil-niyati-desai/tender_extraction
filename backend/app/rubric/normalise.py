@@ -219,6 +219,12 @@ def _normalise(r: dict) -> dict:
                         c[lf] = [c[lf]] if isinstance(c[lf], dict) else []
                     if isinstance(c.get(lf), list):
                         c[lf] = [x for x in c[lf] if isinstance(x, dict)]
+                for p_it in c.get("personnel") or []:
+                    if isinstance(p_it, dict) and p_it.get("experience_years") is None:
+                        q_s = str(p_it.get("qualification") or "")
+                        m_exp = re.search(r"(?i)\b(\d{1,2})\s*(?:\+\s*)?(?:years?|yrs?)\b", q_s)
+                        if m_exp:
+                            p_it["experience_years"] = int(m_exp.group(1))
         r[key] = rows
     _collapse_groups(r, notes)
     return r

@@ -744,7 +744,7 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             return None
         cur = csl
         for _ in range(2):  # strip up to 2 synthetic suffix levels: 3(a).B.i -> 3(a).B -> 3(a)
-            m_s = re.fullmatch(r"(.+?)(?:[.\-]|(?<=\)))([A-Za-z]|[ivxIVX]{1,4})", cur)
+            m_s = re.fullmatch(r"(.+?)(?:(?:[.\-]|(?<=\)))([A-Za-z]|[ivxIVX]{1,4})|\(([A-Za-z]|[ivxIVX]{1,4})\))", cur)
             if not m_s:
                 break
             cur = m_s.group(1)
@@ -925,8 +925,30 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                 elif amend_hit:
                     spans_res = snap_quote(quote_text, amend_hit[1]) or exact_span(quote_text, amend_hit[1])
             if spans_res:
-                row["source_spans"] = spans_res["spans"]
-                joined = " ".join(re.sub(r"\s+", " ", sp["text"]).strip() for sp in spans_res["spans"])
+                # Opus A: if a quote match straddles 2 pages but >=65% sits on one page (with >=25 chars),
+                # anchor rfp_page + source_spans to that dominant single page so op <= kp never fails on a spillover.
+                sps = spans_res["spans"]
+                if kind == "pq" and len(sps) == 2 and sps[0].get("file") == sps[1].get("file"):
+                    t0_s = re.sub(r"\s+", " ", str(sps[0].get("text") or "")).strip()
+                    t1_s = re.sub(r"\s+", " ", str(sps[1].get("text") or "")).strip()
+                    tot_l = len(t0_s) + len(t1_s)
+                    dom = None
+                    if tot_l > 0 and len(t0_s) >= 25 and len(t0_s) / tot_l >= 0.65:
+                        dom = sps[0]
+                    elif tot_l > 0 and len(t1_s) >= 25 and len(t1_s) / tot_l >= 0.65:
+                        dom = sps[1]
+                    if dom is not None:
+                        sps = [dom]
+                        spans_res = {**spans_res, "spans": sps}
+                        dom_p = by_key.get((dom["file"], dom["page"]))
+                        if dom_p is not None:
+                            row["rfp_page"] = (
+                                f"{dom_p.file} p.{dom_p.page}" if dom_p.role == "amendment"
+                                else sources.label([dom_p])
+                            )
+                            info["pages"] = [] if dom_p.role == "amendment" else [dom_p.page]
+                row["source_spans"] = sps
+                joined = " ".join(re.sub(r"\s+", " ", sp["text"]).strip() for sp in sps)
                 if row.get("source_quote") and norm(joined) != norm(row["source_quote"]):
                     row["quote_by_model"] = row["source_quote"]
                     row["source_quote"] = joined
@@ -942,10 +964,7 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                 if ct and len(ct) >= len(str(row.get("clause_text") or "")):
                     row["clause_text"] = ct
                     corrections["clauses_expanded"] += 1
-                elif not ct and kind == "pq" and not row.get("clause_text"):
-                    cw = local_clause_window(row["source_spans"], span_role_pages)
-                    if cw:
-                        row["context_window"] = cw
+                # context_window dropped: facts belong in requirement/parts
             tick("clause_expansion", t0)
             if kind == "pq" and row.get("clause_text"):
                 vpgs = [p for p in base if p.page in (set(info.get("pages") or []) or cited)]
