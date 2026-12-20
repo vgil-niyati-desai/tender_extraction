@@ -411,3 +411,22 @@ def test_marks_conflict_is_reread_once_and_kept_only_when_consistent():
     still = S({"tq_criteria": [{"id": "TQ-1", "rfp_sl_no": "1", "max_marks": 70}, {"id": "TQ-2", "rfp_sl_no": "2", "max_marks": 45}]})
     fixed, entry = recheck_marks(still, raw, ctx, "technical rows add up to 105 but the tender's total is 100")
     assert fixed is None and entry["outcome"].startswith("rejected: still in conflict")
+
+
+def test_c3_one_requirement_restated_across_clauses_becomes_one_row():
+    from backend.app.rubric.harvest import combine_topics
+
+    rows = [{"id": "PQ-1", "rfp_sl_no": "3.1", "category": "bid_security", "stage": "bid", "requirement": "EMD Rs 1 lakh"},
+            {"id": "PQ-H2", "harvested": True, "rfp_sl_no": "6.6", "category": "bid_security", "stage": "bid",
+             "title": "Bid security form", "requirement": "Bank guarantee or DD"},
+            {"id": "PQ-H3", "harvested": True, "rfp_sl_no": "6.7", "category": "bid_security", "stage": "bid",
+             "title": "Exemption", "requirement": "MSEs are exempt"},
+            {"id": "PQ-H4", "harvested": True, "rfp_sl_no": "2.2", "category": "experience_similar_works", "stage": "bid",
+             "requirement": "Two similar works"},
+            {"id": "PQ-H5", "harvested": True, "rfp_sl_no": "2.3", "category": "experience_similar_works", "stage": "bid",
+             "requirement": "One work of 80%"},
+            {"id": "PQ-H6", "harvested": True, "rfp_sl_no": "9.1", "category": "bid_security", "stage": "submission",
+             "requirement": "Upload the EMD receipt"}]
+    out, n = combine_topics(rows)
+    assert n == 1 and [r["id"] for r in out] == ["PQ-1", "PQ-H2", "PQ-H4", "PQ-H5", "PQ-H6"]
+    assert [p["rfp_sl_no"] for p in out[1]["parts"]] == ["6.6", "6.7"]  # table rows and other categories untouched

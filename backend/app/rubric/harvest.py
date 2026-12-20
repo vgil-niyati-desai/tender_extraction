@@ -403,6 +403,40 @@ def _combine_parts(rows: list[dict]) -> list[dict]:
     return out
 
 
+# categories a tender states as one requirement however many clauses restate it (amount, form and exemptions of the
+# bid security; the conflict-of-interest rule; the JV rule ...)
+SINGLE_TOPIC = frozenset({"bid_security", "portal_registration", "tax_registration", "conflict_of_interest",
+                          "blacklisting_debarment", "land_border_restriction", "jv_consortium", "site_visit",
+                          "local_presence", "legal_entity"})
+
+
+def combine_topics(rows: list[dict]) -> tuple[list[dict], int]:
+    """NEW harvested bid rows of a single-topic category become one row (parts kept): the same requirement restated
+    across clauses (bid security amount / form / exemption / validity) is one requirement."""
+    out: list[dict] = []
+    first: dict[str, dict] = {}
+    merged = 0
+    for r in rows:
+        cat = r.get("category")
+        cat = str(cat[0] if isinstance(cat, list) and cat else cat or "").lower()
+        new_bid = r.get("harvested") and str(r.get("id", "")).startswith("PQ-H") and r.get("stage") == "bid" \
+            and r.get("status", "active") == "active"
+        if not new_bid or cat not in SINGLE_TOPIC:
+            out.append(r)
+            continue
+        if cat not in first:
+            first[cat] = r
+            out.append(r)
+            continue
+        base = first[cat]
+        base.setdefault("parts", [{"title": base.get("title"), "rfp_sl_no": base.get("rfp_sl_no"),
+                                   "requirement": base.get("requirement")}])
+        base["parts"].append({"title": r.get("title"), "rfp_sl_no": r.get("rfp_sl_no"), "requirement": r.get("requirement"),
+                              "rfp_page": r.get("rfp_page"), "source_quote": r.get("source_quote")})
+        merged += 1
+    return out, merged
+
+
 def _source_clause(row: dict, group: list[Clause]) -> Clause | None:
     """The clause of the batch a row was read from: by clause id, else the clause sharing most of its words."""
     sl = _sl(row.get("rfp_sl_no"))
