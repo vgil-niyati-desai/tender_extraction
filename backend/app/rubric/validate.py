@@ -557,6 +557,11 @@ _NON_CHANGE = re.compile(
 _AMEND_FILE = re.compile(r"(?i)corrigend|addend|amend|pre-?\s?bid|repl(?:y|ies)|clarif|minutes|modif|errata|extension|revis")
 
 
+# an 'after' that is the reader's comment instead of a value ('[not specified in text, but implies extension]')
+_NO_VALUE = re.compile(r"(?i)\bnot\s+(?:specified|stated|mentioned|given|provided|available)\b|\bimplie[sd]\b|"
+                       r"\bnot\s+explicitly\b")
+
+
 def non_change_reply(after: Any) -> bool:
     """R4: a reply such as 'As per RFP', 'No change', 'Refer Corrigendum-2' with no new text is not a change."""
     t = str(after or "").strip()
@@ -1100,6 +1105,8 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             reason = "restated: before and after mean the same"
         elif non_change_reply(after):
             reason = "reply without new text (as per RFP / no change / refer corrigendum)"
+        elif _NO_VALUE.search(str(after or "")) and not dates_in(after) and not amounts_in(str(after or "")):
+            reason = "no new value: the entry says the document does not state one"
         elif kind_ == "notice":
             reason = "notice without amendment wording: a source of tender details, not an amendment"
         elif (not str(before or "").strip() or _NOT_STATED.match(str(before or ""))) and after and any(

@@ -231,3 +231,12 @@ def test_found_by_the_smoke_numbers_on_adjacent_lines_pq_page_and_structured_val
     r2["tender_meta"]["location"] = {"state": "Nowhere-state", "district": "Atlantis"}
     r2, v2 = _run(r2)
     assert r2["field_confidence"]["location"]["reasons"] == ["inferred_no_evidence"]
+
+
+def test_a_change_whose_after_is_a_comment_not_a_value_is_dropped():
+    r = _rubric()
+    r["corrigenda_changes"].append({"source_file": "ext-2.txt", "clause_ref": "Schedule", "impact": "date",
+                                    "after": "Technical opening date: [Not specified in text, but implies extension]"})
+    r, v = _run(r)
+    assert not any("Not specified" in str(c.get("after")) for c in r["corrigenda_changes"])
+    assert any("no new value" in str(d.get("drop_reason")) for d in v["dropped_changes"])
