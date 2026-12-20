@@ -261,3 +261,47 @@ def test_c5_an_unavailable_second_model_stops_after_one_call():
     r["pq_criteria"] = [dict(r["pq_criteria"][0], id=f"PQ{i}") for i in range(BATCH * 3)]
     op = second_opinion(r, Sources([], []), GW(), None)
     assert len(calls) == 1 and op.calls == 1 and op.error == "LLMTHING_MODEL_UNAVAILABLE" and op.opinions == {}
+
+
+def test_c1_numeric_rule_years_count_becomes_period_years():
+    r = normalise({"pq_criteria": [
+        {"id": "PQ-1", "numeric_rule": {"min_value": 10, "years": 3, "alternatives": [{"count": 3}, "x"]}},
+        {"id": "PQ-2", "numeric_rule": {"years": "2022-23, 2023-24 and 2024-25"}},
+        {"id": "PQ-3", "numeric_rule": {"years": 5, "period_years": 7}}]})
+    a, b, c = (x["numeric_rule"] for x in r["pq_criteria"])
+    assert a["years"] == [] and a["period_years"] == 3 and a["alternatives"] == [{"count": 3}]
+    assert b["years"] == ["2022-23", "2023-24", "2024-25"]
+    assert c["years"] == [] and c["period_years"] == 7
+
+
+def test_c3_new_harvested_bid_rows_are_rechecked_and_restatements_merge_by_category():
+    from backend.app.rubric.harvest import verify_new_rows
+
+    table = [{"id": "PQ-1", "rfp_sl_no": "3.1", "category": "turnover",
+              "requirement": "The bidder must have average annual turnover of Rs 20 crore over three years"},
+             {"id": "PQ-2", "rfp_sl_no": "3.2", "category": "personnel", "requirement": "Key staff on payroll"}]
+    harvested = [
+        {"rfp_sl_no": "6.2", "category": "turnover", "requirement": "Audited balance sheets of the last three years"},
+        {"rfp_sl_no": "6.3", "category": "turnover", "requirement": "Turnover of Rs 50 crore in the last year"},
+        {"rfp_sl_no": "3.3", "category": "personnel", "requirement": "A team of nine resource persons at site"},
+        {"rfp_sl_no": "21.1", "category": "other", "stage": "bid", "requirement": "The SI shall keep all components supported"},
+        {"rfp_sl_no": "4", "category": "jv_consortium", "stage": "bid", "requirement": "Joint ventures are not allowed"}]
+    for h in harvested:
+        h.setdefault("stage", "bid")
+        h["harvested"] = True
+    rows, dup = merge_rows(table, harvested)
+    assert dup == 1  # balance sheets restate the turnover row; Rs 50 crore is a new value; 3.3 is a missed table row
+    assert [r["rfp_sl_no"] for r in rows] == ["3.1", "3.2", "6.3", "3.3", "21.1", "4"]
+
+    def script(body, i):
+        assert body["messages"][1]["content"].count("[clause ") == 4
+        return completion(json.dumps({"rows": [{"n": 1, "stage": "bid"}, {"n": 2, "stage": "bid"},
+                                               {"n": 3, "stage": "post_award"}, {"n": 4, "stage": "none"}]}))
+
+    rec = Recorder(script)
+    cfg = make_settings()
+    with rec.gateway(cfg) as gw:
+        out, tally = verify_new_rows(rows, gw, cfg)
+    assert tally == {"bid": 2, "post_award": 1, "none": 1}
+    assert [(r["rfp_sl_no"], r.get("stage")) for r in out if r.get("harvested")] == [
+        ("6.3", "bid"), ("3.3", "bid"), ("21.1", "post_award")]

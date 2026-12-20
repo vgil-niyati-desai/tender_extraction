@@ -235,9 +235,45 @@ def _sl(v: Any) -> str:
     return re.sub(r"^(?:pq|tq|sl|clause|itb|gcc|scc|bds|nit|itt|itc|section)[-_.]*", "", s)
 
 
+_PCT = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+
+
+def _values_of(row: dict) -> set[float]:
+    from .validate import amounts_in  # noqa: PLC0415
+
+    text = " ".join(str(row.get(k) or "") for k in ("requirement", "title", "source_quote", "clause_text"))
+    return {v for v in amounts_in(text) if v >= 1000} | {float(m) for m in _PCT.findall(text)}
+
+
+def _same_category(h: dict, table: list[dict]) -> dict | None:
+    """A harvested row restating a requirement of the eligibility table: the table has a row of the same category
+    (not 'other') for the same bidder types, and every amount / percentage the harvested row states is in those
+    rows (registration documents, a debarment clause, the balance sheets behind a turnover row ...)."""
+    cat = h.get("category")
+    cat = cat[0] if isinstance(cat, list) and cat else cat
+    if not isinstance(cat, str) or not cat.strip() or cat.strip().lower() == "other":
+        return None
+    def cats(r: dict) -> set[str]:
+        c = r.get("category")
+        return {str(x).strip().lower() for x in (c if isinstance(c, list) else [c]) if x}
+    def types(r: dict) -> set[str]:
+        return {str(x).strip().lower() for x in r.get("applies_to_bidder_type") or [] if str(x).strip().lower() != "all"}
+    same = [r for r in table if cat.strip().lower() in cats(r) and (not types(h) or not types(r) or types(h) & types(r))]
+    if not same:
+        return None
+    sl = _sl(h.get("rfp_sl_no"))
+    parent = sl.rsplit(".", 1)[0] if "." in sl else ""
+    table_sls = {_sl(r.get("rfp_sl_no")) for r in table}
+    if parent and sl not in table_sls and any(t.rsplit(".", 1)[0] == parent for t in table_sls if "." in t):
+        return None  # numbered as a sibling of the table's rows (3.10 next to 3.1 .. 3.9): a row the table call missed
+    vals = _values_of(h)
+    have = set().union(*(_values_of(r) for r in same))
+    return same[0] if vals <= have else None
+
+
 def merge_rows(table_rows: list[dict], harvested: list[dict]) -> tuple[list[dict], int]:
-    """PQ-table rows first; a harvested row with the same clause number or the same meaning (>= 60% shared words)
-    only adds the v2 fields the table row lacks."""
+    """PQ-table rows first; a harvested row with the same clause number or the same meaning (>= 60% shared words), or
+    one restating a table requirement of the same category, only adds the v2 fields the table row lacks."""
     out = [dict(r) for r in table_rows]
     dup = 0
     for h in harvested:
@@ -252,6 +288,8 @@ def merge_rows(table_rows: list[dict], harvested: list[dict]) -> tuple[list[dict
             if (same_sl and overlap >= 0.3) or (same_page and overlap >= 0.4) or overlap >= 0.6:
                 match = r
                 break
+        if match is None:  # the table already states this kind of requirement and the clause adds no new value
+            match = _same_category(h, [r for r in out if not r.get("harvested")])
         if match is not None:
             dup += 1
             for k in ("stage", "category", "applies_to_bidder_type", "applies_to_lot", "applies_if", "personnel",
@@ -261,6 +299,58 @@ def merge_rows(table_rows: list[dict], harvested: list[dict]) -> tuple[list[dict
             continue
         out.append(dict(h, id=f"PQ-H{len(out) + 1}"))
     return out, dup
+
+
+VERIFY_BATCH = 20
+VERIFY_RULES = (
+    "Each row below was taken from a tender as a bid-stage ELIGIBILITY / QUALIFICATION condition. Check each one. "
+    "Answer 'bid' only when the tender makes it a condition the bidder must already meet to be eligible or qualified, "
+    "checked before technical scoring or price opening: legal status, registration / licence / class, tax or portal "
+    "registration, turnover, net worth, solvency, bid capacity, similar-work experience, minimum personnel or "
+    "equipment required to qualify, certifications, manufacturer / OEM authorisation, standards the offered goods "
+    "must meet, not blacklisted / debarred, conflict of interest, joint venture / consortium rules, land-border or "
+    "nationality restrictions. Otherwise give its real stage: 'submission' (a document, declaration, form, fee, EMD, "
+    "bid validity, or how the bid is prepared, signed or uploaded), 'later_stage' (scored with marks in technical "
+    "evaluation - e.g. key experts' qualifications and CVs - or checked at demonstration / on request), 'post_award' "
+    "(what the selected bidder must do under the contract: performance security, contract clauses, obligations of "
+    "the contractor / system integrator / consultant, scope of work, deliverables, warranties), 'none' (not a "
+    "requirement: information, a definition, or text of a sample form or another document).\n"
+    'Return {"rows": [{"n": <row number>, "stage": "bid|submission|later_stage|post_award|none"}]} with one entry per '
+    "row.\n\nROWS:\n"
+)
+
+
+def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[dict], dict[str, int]]:
+    """C3 precision: a focused question re-checks every NEW harvested bid row (rows the eligibility table already has
+    are not asked). A row answered with another stage takes that stage; 'none' drops it. Unanswered rows stay."""
+    ask = [r for r in rows if r.get("harvested") and str(r.get("id", "")).startswith("PQ-H") and r.get("stage") == "bid"]
+    tally: dict[str, int] = {}
+    if not ask:
+        return rows, tally
+    batches = [ask[i:i + VERIFY_BATCH] for i in range(0, len(ask), VERIFY_BATCH)]
+
+    def run(batch: list[dict]) -> None:
+        listing = "\n".join(f"{k + 1}. [clause {r.get('rfp_sl_no') or '?'}] {r.get('title') or ''}: "
+                            f"{re.sub(r'\\s+', ' ', str(r.get('requirement') or ''))[:700]}" for k, r in enumerate(batch))
+        ans = _call(gw, cfg, "rubric_harvest_verify", CLASSIFY_SYSTEM, VERIFY_RULES + listing, 1500) or {}
+        for x in ans.get("rows") or []:
+            n = str(x.get("n") or "").strip() if isinstance(x, dict) else ""
+            st = str(x.get("stage") or "").strip().lower() if isinstance(x, dict) else ""
+            if n.isdigit() and 1 <= int(n) <= len(batch) and st in STAGES:
+                batch[int(n) - 1]["verified_stage"] = st
+
+    with cf.ThreadPoolExecutor(4) as ex:
+        list(ex.map(run, batches))
+    out = []
+    for r in rows:
+        st = r.pop("verified_stage", None)
+        if st:
+            tally[st] = tally.get(st, 0) + 1
+            if st == "none":
+                continue
+            r["stage"] = st
+        out.append(r)
+    return out, tally
 
 
 ROLE_SYSTEM = "You sort the files uploaded for one public tender. Return strict JSON only."

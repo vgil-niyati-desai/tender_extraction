@@ -198,6 +198,22 @@ def _normalise(r: dict) -> dict:
                         c[lf] = [x.strip() for x in re.split(r"[/,;]", v) if x.strip()]
                     elif v is not None and not isinstance(v, list):
                         c[lf] = [str(v)]
+                nr = c.get("numeric_rule")
+                if isinstance(nr, dict):  # 'years' is the list of years named; a count of years is period_years
+                    yrs = nr.get("years")
+                    if isinstance(yrs, (int, float)) and not isinstance(yrs, bool):
+                        if nr.get("period_years") in (None, ""):
+                            nr["period_years"] = yrs
+                        nr["years"] = []
+                    elif isinstance(yrs, str):
+                        nr["years"] = [x.strip() for x in re.split(r"[,;]|\band\b", yrs) if x.strip()]
+                    elif yrs is not None and not isinstance(yrs, list):
+                        nr["years"] = []
+                    if isinstance(nr.get("years"), list):
+                        nr["years"] = [y for y in nr["years"] if isinstance(y, (str, int, float)) and not isinstance(y, bool)]
+                    alts = nr.get("alternatives")
+                    if alts is not None:
+                        nr["alternatives"] = [a for a in (alts if isinstance(alts, list) else [alts]) if isinstance(a, dict)]
                 for lf in ("personnel", "equipment", "certifications"):
                     if c.get(lf) is not None and not isinstance(c.get(lf), list):
                         c[lf] = [c[lf]] if isinstance(c[lf], dict) else []
