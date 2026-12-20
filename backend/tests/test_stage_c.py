@@ -739,3 +739,38 @@ def test_w2_synthetic_tq_subrows_without_dot_collapse():
     }
     validate(rub, Sources(pages, []))
     assert [r["rfp_sl_no"] for r in rub["tq_criteria"]] == ["3(a)", "3(a)"]
+
+
+def test_w3_same_category_does_not_swallow_numberless_distinct_clause():
+    """W3-F1: empty vals set() must NOT swallow a distinct numbered clause of the same category."""
+    from backend.app.rubric.harvest import merge_rows
+    table = [
+        {"id": "PQ-1", "rfp_sl_no": "5.2.1(vii)", "category": "turnover",
+         "requirement": "Average annual turnover of Rs 41.05 Cr over 3 years"},
+        {"id": "PQ-2", "rfp_sl_no": "5.2.2", "category": "oem_authorization",
+         "requirement": "Manufacturer authorisation letter required"},
+    ]
+    harvested = [
+        {"rfp_sl_no": "5.2.3", "category": "turnover", "stage": "bid", "harvested": True,
+         "requirement": "Turnover must be the bidder entity's own; group or sister company turnover is not counted."},
+        {"rfp_sl_no": "5.2.7", "category": "oem_authorization", "stage": "bid", "harvested": True,
+         "requirement": "Manufacturer and its authorised dealer cannot both bid for the same item."},
+    ]
+    rows, dup = merge_rows(table, harvested)
+    assert dup == 0
+    sls = {r.get("rfp_sl_no") for r in rows}
+    assert "5.2.3" in sls and "5.2.7" in sls
+
+
+def test_w3_spec_standard_clauses_captures_unnumbered_goods_certs():
+    """W3-F2: unnumbered IEC/ISO/CDSCO spec lines without a 'bidder' word are captured as SPEC candidates."""
+    from backend.app.rubric.harvest import _spec_standard_clauses
+    pages = [{"file": "rfp.pdf", "page": 62, "text": (
+        "Technical Specifications - Patient Monitor\n"
+        "• Safety standard: Quoted model must be certified to IEC 80601-2-49.\n"
+        "• Quality: Manufacturer holds valid EN ISO 13485 certificate.\n"
+        "• Regulatory: Device must be registered with CDSCO licence to manufacture/import.\n"
+    )}]
+    extra = _spec_standard_clauses(pages, [])
+    blob = " ".join(c.text for c in extra)
+    assert "IEC 80601-2-49" in blob and "ISO 13485" in blob and "CDSCO" in blob

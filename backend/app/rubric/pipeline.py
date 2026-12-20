@@ -22,6 +22,7 @@ from .harvest import MERGE_NOTES, combine_topics, file_roles, harvest, merge_row
 from .confidence import apply_opinions
 from .bds_join import enrich_rubric_rows
 from .consolidate import filter_other_noise
+from .fact_enrich import enrich_missing_facts
 from .derive import derive_thresholds
 from .qa import apply_changes
 from .second import second_opinion
@@ -287,6 +288,8 @@ def run_pipeline(
         merged_rows, n_topics = combine_topics(merged_rows)  # one requirement restated across clauses
         with m.stage("other_noise_gate"):
             merged_rows, other_stats = filter_other_noise(merged_rows, gateway(), cfg)
+        with m.stage("fact_enrich"):
+            merged_rows, enrich_stats = enrich_missing_facts(merged_rows, base_pages + notice_pages, gateway(), cfg)
         ex.rubric["pq_criteria"] = merged_rows
         if ex.raw_first is not None:  # the raw answer carries the same rows (and stages) as the merged rubric
             ex.raw_first["pq_criteria"] = copy.deepcopy(merged_rows)
