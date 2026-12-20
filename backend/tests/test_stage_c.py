@@ -545,3 +545,24 @@ def test_report_cells_are_capped_by_column_width():
     many_lines = "\n".join(f"item {i}" for i in range(300))
     assert _cell(many_lines, styles, 120 * mm).getPlainText().endswith("full text in rubric.json)")
     assert MAX_CELL_LINES == 40
+
+
+def test_rc2_a_failed_classification_batch_is_asked_again_in_two_halves():
+    calls = []
+
+    def script(body, i):
+        user = body["messages"][1]["content"]
+        if body["messages"][0]["content"].startswith("You classify"):
+            listed = re.findall(r"(?m)^(\d+)\. \[([^\]]+)\]", user)
+            calls.append(len(listed))
+            if len(calls) == 1:
+                return completion("not json at all")  # the first, full batch fails
+            return completion(json.dumps({"clauses": [{"n": int(n), "stage": "none"} for n, _ in listed]}))
+        return completion(json.dumps({"pq_criteria": []}))
+
+    text = "".join(f"{k}.1 The bidder shall have registration number {k} with the department.\n" for k in range(1, 9))
+    rec = Recorder(script)
+    cfg = make_settings()
+    with rec.gateway(cfg) as gw:
+        h = harvest([{"file": "rfp.pdf", "page": 1, "text": text}], gw, cfg)
+    assert calls == [8, 4, 4] and h.by_stage == {"none": 8}

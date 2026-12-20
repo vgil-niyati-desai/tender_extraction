@@ -235,7 +235,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
 
     batches = [cands[i:i + CLASSIFY_BATCH] for i in range(0, len(cands), CLASSIFY_BATCH)]
 
-    def classify(batch: list[Clause]) -> None:
+    def classify(batch: list[Clause], retry: bool = True) -> None:
         if not take():
             h.skipped_for_budget += len(batch)
             return
@@ -248,6 +248,11 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             if isinstance(x, dict) and str(x.get("n") or "").strip().isdigit() and 1 <= int(str(x["n"]).strip()) <= len(batch):
                 st = str(x.get("stage") or "").strip().lower()
                 batch[int(str(x["n"]).strip()) - 1].stage = st if st in STAGES else ""
+        missed = [c for c in batch if not c.stage]
+        if retry and len(missed) > len(batch) / 2 and len(batch) > 4:  # the call failed (cut off / not JSON)
+            half = len(missed) // 2
+            for part in (missed[:half], missed[half:]):  # once, in two smaller questions
+                classify(part, retry=False)
 
     with cf.ThreadPoolExecutor(4) as ex:
         list(ex.map(classify, batches))
