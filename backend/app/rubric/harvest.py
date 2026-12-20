@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import concurrent.futures as cf
 import re
+import threading
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
@@ -38,7 +39,7 @@ MAX_CLAUSE_CHARS = 3500
 FULL_CLAUSE_CHARS = 12000  # the clause text a harvested row carries (all pieces of a long clause)
 CLASSIFY_BATCH = 28
 EXTRACT_BATCH_CHARS = 9000
-MAX_HARVEST_CALLS = 40
+MAX_HARVEST_CALLS = 64
 
 
 @dataclass
@@ -49,6 +50,7 @@ class Clause:
     text: str
     heading: str = ""
     stage: str = ""
+    group_id: int = 0
 
 
 @dataclass
@@ -150,14 +152,14 @@ def segment(pages: list[dict]) -> list[Clause]:
     if cur:
         out.append(cur)
     split: list[Clause] = []
-    for c in out:
+    for gid, c in enumerate(out):
         t = c.text.strip()
         if not t:
             continue
         for i in range(0, len(t), MAX_CLAUSE_CHARS):
             part = t[i:i + MAX_CLAUSE_CHARS]
             split.append(Clause(c.id if i == 0 else f"{c.id} (cont. {i // MAX_CLAUSE_CHARS + 1})", c.file, c.pages, part,
-                                c.heading))
+                                c.heading, group_id=gid))
     return split
 
 
@@ -225,13 +227,15 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
              if not (skip_pages and all((c.file, pg) in skip_pages for pg in c.pages))]  # the PQ table is read already
     h.candidates = len(cands)
     budget = [MAX_HARVEST_CALLS]
+    budget_lock = threading.Lock()
 
     def take() -> bool:
-        if budget[0] <= 0:
-            return False
-        budget[0] -= 1
-        h.calls += 1
-        return True
+        with budget_lock:
+            if budget[0] <= 0:
+                return False
+            budget[0] -= 1
+            h.calls += 1
+            return True
 
     batches = [cands[i:i + CLASSIFY_BATCH] for i in range(0, len(cands), CLASSIFY_BATCH)]
 
@@ -269,23 +273,28 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         size += len(c.text)
 
     base_files = {p["file"] for p in pages if p.get("doc_role") != "notice"}
-    whole: dict[tuple[str, str], list[Clause]] = {}  # a long clause's pieces, in order
+    whole: dict[tuple[str, int], list[Clause]] = {}  # contiguous pieces of ONE clause instance (never cross-section)
     for c in clauses:
-        whole.setdefault((c.file, re.sub(r"\s*\(cont\. \d+\)$", "", c.id)), []).append(c)
+        whole.setdefault((c.file, c.group_id), []).append(c)
 
     def full_clause(c: Clause) -> tuple[str, list[int]]:
-        parts = whole.get((c.file, re.sub(r"\s*\(cont\. \d+\)$", "", c.id))) or [c]
+        parts = whole.get((c.file, c.group_id)) or [c]
         pages = sorted({pg for x in parts for pg in x.pages})
         return "\n".join(x.text.strip() for x in parts)[:FULL_CLAUSE_CHARS], pages
 
-    def extract(group: list[Clause]) -> list[dict]:
+    def extract(group: list[Clause], retry: bool = True) -> list[dict]:
         if not take():
             h.skipped_for_budget += len(group)
             return []
         listing = "\n\n".join(f"[{c.id} | {c.file} p.{c.pages[0]} | stage: {c.stage}]"
                               f"{(' (' + c.heading + ')') if c.heading else ''}\n{c.text.strip()}" for c in group)
         ans = _call(gw, cfg, "rubric_harvest_extract", SYSTEM, EXTRACT_RULES + SCHEMA_V2 + "\n\nCLAUSES:\n" + listing
-                    + '\n\nReturn {"pq_criteria": [...]}.', 9000) or {}
+                    + '\n\nReturn {"pq_criteria": [...]}.', 9000)
+        if ans is None:
+            if retry and len(group) > 1:
+                half = len(group) // 2
+                return extract(group[:half], retry=False) + extract(group[half:], retry=False)
+            return []
         rows = [r for r in ans.get("pq_criteria") or [] if isinstance(r, dict)]
         ids = {c.id for c in group}
         for r in rows:

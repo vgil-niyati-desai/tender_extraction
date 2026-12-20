@@ -165,6 +165,7 @@ class Gateway:
         messages: list[dict[str, Any]],
         max_tokens: int,
         temperature: float = 0.0,
+        seed: int | None = 42,
         think: bool = False,
         json_mode: bool = False,
         top_p: float | None = None,
@@ -181,6 +182,8 @@ class Gateway:
         }
         if top_p is not None:
             payload["top_p"] = top_p
+        if seed is not None and temperature == 0.0:
+            payload["seed"] = seed
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
         entry: dict[str, Any] = {
@@ -234,6 +237,9 @@ class Gateway:
                 if response.status_code == 400 and "response_format" in payload and "response_format" in response.text:
                     payload.pop("response_format")  # iTES quirk: some models reject it before running
                     entry["response_format_dropped"] = True
+                    continue
+                if response.status_code == 400 and "seed" in payload and "seed" in response.text:
+                    payload.pop("seed")
                     continue
                 if give_up_if_unavailable and response.status_code >= 400 and \
                         _MODEL_UNAVAILABLE.search(response.text[:2000]):

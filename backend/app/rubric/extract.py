@@ -479,8 +479,9 @@ def section_for_problem(problem: str) -> str:
     return "details"
 
 
-def _finish(rubric: dict | None, problem: str, session: Session) -> None:
-    if rubric is None or (problem and any(f in problem for f in FATAL_PROBLEMS)):
+def _finish(rubric: dict | None, problem: str, session: Session, allow_empty_pq: bool = False) -> None:
+    fatal = tuple(f for f in FATAL_PROBLEMS if not (allow_empty_pq and f == "no eligibility"))
+    if rubric is None or (problem and any(f in problem for f in fatal)):
         raise RubricError(
             f"The tender's evaluation tables could not be read ({problem}) after {len(session.calls)} extraction "
             "call(s). Check that the full RFP was uploaded."
@@ -581,7 +582,8 @@ def merge_changes(details_changes: list, amend_changes: list[dict], covered: set
 
 
 def extract_sectioned(session: Session, ctxs: dict[str, Context],
-                      amend_ctxs: list[tuple[str, Context]] | None = None) -> Extraction:
+                      amend_ctxs: list[tuple[str, Context]] | None = None,
+                      allow_empty_pq: bool = False) -> Extraction:
     """B: the amendment files first; then three focused calls (details / pq / tq) on the same input, run at the same
     time, merged. A completeness gap is flagged, not re-asked (C6)."""
     import concurrent.futures as cf
@@ -599,16 +601,17 @@ def extract_sectioned(session: Session, ctxs: dict[str, Context],
     missing = [s for s in SECTIONS if parts[s] is None]
     if missing and not problem:
         problem = f"no usable answer for section(s) {', '.join(missing)}"
-    _finish(rubric, problem, session)
+    _finish(rubric, problem, session, allow_empty_pq=allow_empty_pq)
     return Extraction(rubric, problem, session.calls, merged)
 
 
 def extract_rubric(gw: Gateway, ctx: Context, cfg: Settings, ctxs: dict[str, Context] | None = None,
-                   session: Session | None = None, amend_ctxs: list[tuple[str, Context]] | None = None) -> Extraction:
+                   session: Session | None = None, amend_ctxs: list[tuple[str, Context]] | None = None,
+                   allow_empty_pq: bool = False) -> Extraction:
     """Single mode (one iTES call) or sectioned mode (``cfg.rubric_mode``)."""
     if cfg.rubric_mode == "sectioned":
         session = session or Session(gw, cfg, MAX_SECTIONED_CALLS)
-        ex = extract_sectioned(session, ctxs or {}, amend_ctxs)
+        ex = extract_sectioned(session, ctxs or {}, amend_ctxs, allow_empty_pq=allow_empty_pq)
     else:
         session = session or Session(gw, cfg, MAX_EXTRACTION_CALLS)
         ex = extract_single(session, ctx)

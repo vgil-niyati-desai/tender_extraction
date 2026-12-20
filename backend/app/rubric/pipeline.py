@@ -232,7 +232,7 @@ def run_pipeline(
         h_future = hx.submit(harvest, base_pages + notice_pages, gateway(), cfg) \
             if cfg.rubric_harvest and cfg.rubric_mode == "sectioned" else None
         with m.stage("model_extraction"):
-            ex = extract_rubric(gateway(), ctx, cfg, ctxs, amend_ctxs=amend_ctxs)
+            ex = extract_rubric(gateway(), ctx, cfg, ctxs, amend_ctxs=amend_ctxs, allow_empty_pq=bool(h_future))
         with m.stage("harvest_wait"):
             h_res = h_future.result() if h_future else None
     if h_res is not None:
@@ -245,6 +245,11 @@ def run_pipeline(
         if ex.raw_first is not None:  # the raw answer carries the same rows (and stages) as the merged rubric
             ex.raw_first["pq_criteria"] = copy.deepcopy(merged_rows)
         ex.rubric = normalise(ex.rubric)
+        post_prob = rubric_problem(ex.rubric)
+        if post_prob and any(f in post_prob for f in FATAL_PROBLEMS):
+            raise RubricError(f"The tender's evaluation tables could not be read ({post_prob}) after harvest.")
+        if ex.rubric.get("tender_meta", {}).get("extraction_warning") == "no eligibility criteria found" and not post_prob:
+            ex.rubric["tender_meta"]["extraction_warning"] = None
         m.sections["harvest"] = {"clauses": h_res.clauses, "candidates": h_res.candidates, "by_stage": h_res.by_stage,
                                  "rows": len(h_res.rows), "merged_as_duplicates": n_dup, "calls": h_res.calls,
                                  "skipped_for_budget": h_res.skipped_for_budget, "verify": verdicts, "topics_combined": n_topics,

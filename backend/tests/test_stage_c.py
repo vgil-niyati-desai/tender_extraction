@@ -566,3 +566,46 @@ def test_rc2_a_failed_classification_batch_is_asked_again_in_two_halves():
     with rec.gateway(cfg) as gw:
         h = harvest([{"file": "rfp.pdf", "page": 1, "text": text}], gw, cfg)
     assert calls == [8, 4, 4] and h.by_stage == {"none": 8}
+
+
+def test_m0_full_clause_never_collides_across_sections():
+    """M0: two clauses with the same number in different sections must not merge pages in full_clause()."""
+    from backend.app.rubric.harvest import segment
+    pages = [
+        {"file": "rfp.pdf", "page": 3, "text": "2.1 Overview of project scope for bidders shall be read carefully."},
+        {"file": "rfp.pdf", "page": 42, "text": "2.1 Bidder shall have minimum annual turnover of Rs 50 crore in last 3 years."},
+    ]
+    clauses = segment(pages)
+    c21 = [c for c in clauses if c.id == "2.1"]
+    assert len(c21) == 2
+    assert c21[0].group_id != c21[1].group_id
+
+
+def test_m0_extract_retries_by_splitting_on_none(tmp_path):
+    """M0: a failed harvest_extract batch splits in two halves instead of silently dropping clauses."""
+    from backend.app.rubric.harvest import harvest
+
+    pages = [
+        {"file": "rfp.pdf", "page": 10, "text": (
+            "4.1 Bidder shall have minimum annual turnover of Rs 10 crore.\n"
+            "4.2 Bidder must have completed one similar work of Rs 5 crore."
+        )},
+    ]
+    calls = []
+    def handler(body, i):
+        calls.append(body)
+        user = body["messages"][-1]["content"]
+        if "CLAUSES:" in user and "bid|submission" in user:
+            return completion('{"clauses": [{"n": 1, "stage": "bid"}, {"n": 2, "stage": "bid"}]}')
+        # First extract call with both clauses fails (empty/cut off); split retries succeed
+        if "4.1" in user and "4.2" in user:
+            return completion("")
+        if "4.1" in user:
+            return completion('{"pq_criteria": [{"rfp_sl_no": "4.1", "title": "Turnover", "requirement": "Turnover Rs 10 crore", "stage": "bid", "source_quote": "minimum annual turnover of Rs 10 crore"}]}')
+        return completion('{"pq_criteria": [{"rfp_sl_no": "4.2", "title": "Experience", "requirement": "Similar work Rs 5 crore", "stage": "bid", "source_quote": "completed one similar work of Rs 5 crore"}]}')
+
+    rec = Recorder(handler)
+    cfg = make_settings()
+    res = harvest(pages, rec.gateway(cfg), cfg)
+    sls = {r.get("rfp_sl_no") for r in res.rows}
+    assert "4.1" in sls and "4.2" in sls
