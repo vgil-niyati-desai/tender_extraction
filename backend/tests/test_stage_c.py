@@ -609,3 +609,44 @@ def test_m0_extract_retries_by_splitting_on_none(tmp_path):
     res = harvest(pages, rec.gateway(cfg), cfg)
     sls = {r.get("rfp_sl_no") for r in res.rows}
     assert "4.1" in sls and "4.2" in sls
+
+
+def test_m3_page_filter_catches_toc_and_templates_not_real_itb():
+    """M3: TOC pages and fill-in proformas/templates are filtered; Appendix to ITB and real clauses stay."""
+    from backend.app.rubric.page_filter import (
+        is_employer_procedure_clause, is_template_clause, is_template_form_page, is_toc_page
+    )
+    toc = "TABLE OF CONTENTS\n1. Introduction ...... 4\n2.1 Eligibility ...... 12\n2.3 Conflict of Interest ...... 18\n"
+    assert is_toc_page(toc) is True
+
+    form = "QUALIFICATION INFORMATION\nThe information to be filled in by the bidder in the following pages will be used for post qualification as provided for in Clause 4."
+    assert is_template_form_page(form) is True
+
+    ref_form = "APPENDIX-I\nForm-5\nFinancial Capacity of the Applicant\n(Refer Clause 2.2.2 (B))"
+    assert is_template_form_page(ref_form) is True
+
+    real_apx = "Appendix to ITB\n(4.4 A) (b) Rs. 20.50 Lakhs\n(3.1) Eligible Bidders are Class I contractors."
+    assert is_template_form_page(real_apx) is False
+    assert is_toc_page(real_apx) is False
+
+    assert is_template_clause("We, the Surety Insurer, do hereby unconditionally undertake to pay...") is True
+    assert is_template_clause("14. I/We hereby irrevocably waive any right or remedy...") is True
+    assert is_employer_procedure_clause("27.1 Subject to Clause 30, the Employer will award the Contract to the Bidder...") is True
+
+
+def test_m3_combine_topics_dedups_bid_validity_and_bid_capacity():
+    """M3: duplicate harvested bid validity and bid capacity rows collapse into one row with parts kept."""
+    from backend.app.rubric.harvest import combine_topics
+    rows = [
+        {"id": "PQ-H1", "harvested": True, "stage": "bid", "category": "other", "title": "Validity of Offer",
+         "requirement": "Valid for 120 days", "rfp_sl_no": "10", "rfp_page": "p.39"},
+        {"id": "PQ-H2", "harvested": True, "stage": "bid", "category": "other", "title": "Bid Validity",
+         "requirement": "Valid for 120 days from due date", "rfp_sl_no": "17", "rfp_page": "p.40"},
+        {"id": "PQ-H3", "harvested": True, "stage": "bid", "category": "bid_capacity", "title": "Bid Capacity Requirement",
+         "requirement": "A*N*2 - B", "rfp_sl_no": "4.7", "rfp_page": "p.15"},
+        {"id": "PQ-H4", "harvested": True, "stage": "bid", "category": "bid_capacity", "title": "Bid Capacity Calculation",
+         "requirement": "Available bid capacity must exceed estimated cost", "rfp_sl_no": "4.7.1", "rfp_page": "p.16"},
+    ]
+    out, merged = combine_topics(rows)
+    assert merged == 2
+    assert len(out) == 2

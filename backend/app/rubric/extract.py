@@ -31,6 +31,7 @@ from typing import Any
 from ..settings import RUBRIC_MODEL, Settings
 from .gateway import Gateway, parse_json_lenient
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
+from .page_filter import is_template_form_page, is_toc_page
 from .page_reader import bad_reading
 from .prompt import SCHEMA_HINT, SYSTEM, build_user
 
@@ -122,9 +123,15 @@ def score_pages(pages: list[dict], anchors: list[tuple[str, int]] | None = None,
     anchor_keywords = anchors or ITES_ANCHORS
     by_key = {(p.get("file"), p["page"]): p for p in pages}
     scores: dict[tuple, int] = {}
+    filter_forms = anchors in (SECTION_ANCHORS.get("pq"), SECTION_ANCHORS.get("tq"))
     for p in pages:
+        raw_text = p.get("text") or ""
+        if is_toc_page(raw_text):
+            continue
+        if filter_forms and is_template_form_page(raw_text) and not (boost is not None and boost.search(raw_text.lower())):
+            continue
         key = (p.get("file"), p["page"])
-        pno, low = p["page"], p["text"].lower()
+        pno, low = p["page"], raw_text.lower()
         sc = 12 if (front_bonus and pno <= 5) else 0
         is_table_anchor = False
         for kw, w in anchor_keywords:

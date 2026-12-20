@@ -21,6 +21,8 @@ from typing import Any
 
 from ..settings import RUBRIC_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
+from .page_filter import (is_employer_procedure_clause, is_template_clause,
+                          is_template_form_page, is_toc_page)
 from .prompt import SYSTEM
 
 _LABEL = re.compile(r"^[ \t]*((?:(?:ITB|GCC|SCC|BDS|NIT|ITT|ITC|Clause|Section)[ \t.-]*)?\d{1,2}(?:\.\d{1,2}){0,3})\.?(?=[ \t]|$)(.*)$",
@@ -165,7 +167,8 @@ def segment(pages: list[dict]) -> list[Clause]:
 
 def candidates(clauses: list[Clause]) -> list[Clause]:
     """Clauses that read like a requirement on bidders (code pre-filter)."""
-    return [c for c in clauses if len(c.text) >= 25 and _OBLIGATION.search(c.text) and _PARTY.search(c.text)]
+    return [c for c in clauses if len(c.text) >= 25 and _OBLIGATION.search(c.text) and _PARTY.search(c.text)
+            and not is_template_clause(c.text) and not is_employer_procedure_clause(c.text)]
 
 
 CLASSIFY_SYSTEM = "You classify clauses of a public tender document. Return strict JSON only."
@@ -221,7 +224,8 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     from .prompt import SCHEMA_V2
 
     h = Harvest()
-    clauses = segment(pages)
+    clean_pages = [p for p in pages if not is_toc_page(p.get('text') or '') and not is_template_form_page(p.get('text') or '')]
+    clauses = segment(clean_pages or pages)
     h.clauses = len(clauses)
     cands = [c for c in candidates(clauses)
              if not (skip_pages and all((c.file, pg) in skip_pages for pg in c.pages))]  # the PQ table is read already
@@ -388,8 +392,16 @@ def _same_category(h: dict, table: list[dict]) -> dict | None:
     table_sls = {_sl(r.get("rfp_sl_no")) for r in table}
     if parent and sl not in table_sls and any(t.rsplit(".", 1)[0] == parent for t in table_sls if "." in t):
         return None  # numbered as a sibling of the table's rows (3.10 next to 3.1 .. 3.9): a row the table call missed
+    lots = lambda r: {str(x).strip().lower() for x in (r.get('applies_to_lot') or []) if str(x).strip()}
+    if lots(h):
+        same = [r for r in same if not lots(r) or lots(h) == lots(r)]
+        if not same:
+            return None
     vals = _values_of(h)
     have = set().union(*(_values_of(r) for r in same))
+    cl = cat.strip().lower()
+    if cl in SINGLE_TOPIC and (not have or vals <= have or cl in ("bid_capacity", "bid_security", "jv_consortium", "blacklisting_debarment", "conflict_of_interest", "land_border_restriction", "legal_entity")):
+        return same[0]
     return same[0] if vals <= have else None
 
 
@@ -425,7 +437,7 @@ def merge_rows(table_rows: list[dict], harvested: list[dict]) -> tuple[list[dict
                 match.setdefault("parts", []).append({"title": h.get("title"), "rfp_sl_no": h.get("rfp_sl_no"),
                                                       "requirement": req, "rfp_page": h.get("rfp_page")})
             for k in ("stage", "category", "applies_to_bidder_type", "applies_to_lot", "applies_if", "personnel",
-                      "equipment", "certifications", "formula", "counting_rules", "updation_rule", "clause_text"):
+                      "equipment", "certifications", "numeric_rule", "formula", "counting_rules", "updation_rule", "clause_text"):
                 if k == "clause_text" and _cat_hit is not None:
                     continue  # a category restatement is another clause: never the row's own text
                 if match.get(k) in (None, "", [], {}) and h.get(k) not in (None, "", [], {}):
@@ -448,8 +460,11 @@ VERIFY_RULES = (
     "prepared, signed, paged, formatted or uploaded), 'later_stage' (scored with marks in technical "
     "evaluation - e.g. key experts' qualifications and CVs - or checked at demonstration / on request), 'post_award' "
     "(what the selected bidder must do under the contract: performance security, contract clauses, obligations of "
-    "the contractor / system integrator / consultant, scope of work, deliverables, warranties), 'none' (not a "
-    "requirement: information, a definition, or text of a sample form or another document).\n"
+    "the contractor / system integrator / consultant, scope of work, deliverables, warranties, approved makes / "
+    "brand lists of construction materials), 'none' (not a bidder eligibility criterion: employer evaluation or "
+    "award procedure like 'Employer will award to lowest responsive bidder' or 'Responsiveness determination', "
+    "generic boilerplate like 'comply with bidding documents' or 'no conditional bid', information, a definition, "
+    "or text of a sample form / proforma / bank guarantee / surety bond / affidavit template).\n"
     'Return {"rows": [{"n": <row number>, "stage": "bid|submission|later_stage|post_award|none"}]} with one entry per '
     "row.\n\nROWS:\n"
 )
@@ -488,33 +503,49 @@ def _combine_parts(rows: list[dict]) -> list[dict]:
 # bid security; the conflict-of-interest rule; the JV rule ...)
 SINGLE_TOPIC = frozenset({"bid_security", "portal_registration", "tax_registration", "conflict_of_interest",
                           "blacklisting_debarment", "land_border_restriction", "jv_consortium", "site_visit",
-                          "local_presence", "legal_entity"})
+                          "local_presence", "legal_entity", "bid_capacity", "turnover", "net_worth",
+                          "profitability"})
 
 
 def combine_topics(rows: list[dict]) -> tuple[list[dict], int]:
-    """NEW harvested bid rows of a single-topic category become one row (parts kept): the same requirement restated
-    across clauses (bid security amount / form / exemption / validity) is one requirement."""
+    """NEW harvested bid rows of a single-topic category (or identical title/validity topic) become one row
+    (parts kept): the same requirement restated across clauses is one requirement."""
     out: list[dict] = []
-    first: dict[str, dict] = {}
+    first: dict[tuple, dict] = {}
+    by_title: dict[str, dict] = {}
     merged = 0
+    def _merge_into(base: dict, r: dict) -> None:
+        base.setdefault("parts", [{"title": base.get("title"), "rfp_sl_no": base.get("rfp_sl_no"),
+                                   "requirement": base.get("requirement")}])
+        base["parts"].append({"title": r.get("title"), "rfp_sl_no": r.get("rfp_sl_no"), "requirement": r.get("requirement"),
+                              "rfp_page": r.get("rfp_page"), "source_quote": r.get("source_quote")})
+        for k in ("numeric_rule", "formula", "counting_rules", "updation_rule"):
+            if base.get(k) in (None, '', [], {}) and r.get(k) not in (None, '', [], {}):
+                base[k] = r[k]
     for r in rows:
         cat = r.get("category")
         cat = str(cat[0] if isinstance(cat, list) and cat else cat or "").lower()
         new_bid = r.get("harvested") and str(r.get("id", "")).startswith("PQ-H") and r.get("stage") == "bid" \
             and r.get("status", "active") == "active"
-        if not new_bid or cat not in SINGLE_TOPIC:
-            out.append(r)
+        tkey = re.sub(r"\W+", " ", str(r.get("title") or "").lower()).strip()
+        if re.search(r"\b(bid\s+validity|validity\s+of\s+(?:bid|offer|tender|proposal))\b", tkey):
+            tkey = "__bid_validity__"
+        if new_bid and cat in SINGLE_TOPIC:
+            lot_key = tuple(sorted(str(x).strip().lower() for x in (r.get("applies_to_lot") or []) if str(x).strip()))
+            btype_key = tuple(sorted(str(x).strip().lower() for x in (r.get("applies_to_bidder_type") or []) if str(x).strip().lower() != "all"))
+            ckey = (cat, lot_key, btype_key)
+            if ckey in first:
+                _merge_into(first[ckey], r)
+                merged += 1
+                continue
+            first[ckey] = r
+        elif new_bid and tkey and tkey in by_title:
+            _merge_into(by_title[tkey], r)
+            merged += 1
             continue
-        if cat not in first:
-            first[cat] = r
-            out.append(r)
-            continue
-        base = first[cat]
-        base.setdefault("parts", [{"title": base.get("title"), "rfp_sl_no": base.get("rfp_sl_no"),
-                                   "requirement": base.get("requirement")}])
-        base["parts"].append({"title": r.get("title"), "rfp_sl_no": r.get("rfp_sl_no"), "requirement": r.get("requirement"),
-                              "rfp_page": r.get("rfp_page"), "source_quote": r.get("source_quote")})
-        merged += 1
+        if tkey and (r.get('stage') or 'bid') == 'bid':
+            by_title.setdefault(tkey, r)
+        out.append(r)
     return out, merged
 
 

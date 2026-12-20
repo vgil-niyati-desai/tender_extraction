@@ -23,6 +23,7 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from .page_filter import is_template_form_page, is_toc_page
 from datetime import date
 from typing import Any, Iterable
 
@@ -197,11 +198,13 @@ def _choose(locs: list[list[Page]], cited: set[int], tq: bool, row_numbers: list
     def key(loc: list[Page]):
         pages = {p.page for p in loc}
         ctx = " ".join(p.n for p in loc)
+        toc_pen = any(is_toc_page(p.text) for p in loc)
+        form_pen = any(is_template_form_page(p.text) for p in loc)
         # a technical row prefers the page with a marks column; an eligibility row the page without one (the same
         # criterion wording is often printed in both tables)
         marks_ctx = bool(_MARKS_CTX.search(ctx)) if tq else not _MAX_CTX.search(ctx)
         dist = min((abs(a - b) for a in pages for b in cited), default=0)
-        return (not marks_ctx, not (pages & cited), -has_numbers(loc), dist, min(pages))
+        return (toc_pen, form_pen, not marks_ctx, not (pages & cited), -has_numbers(loc), dist, min(pages))
 
     return sorted(locs, key=key)[0]
 
@@ -246,10 +249,13 @@ def locate_by_fragments(row: dict, kind: str, pages: list[Page], cited: set[int]
     good = [k for k in counts if counts[k] >= 2 or longest[k] >= 20]
     if not good:
         return [], 0
+    non_toc = [k for k in good if not is_toc_page(by_key[k].text)]
+    if non_toc:
+        good = non_toc
     on_cited = [k for k in good if k[1] in cited]
     if on_cited:  # the cited page carries the row's phrases: the citation stands
         good = on_cited
-    best = sorted(good, key=lambda k: (-counts[k], not (k[1] in cited), min((abs(k[1] - c) for c in cited), default=0), k[1]))[0]
+    best = sorted(good, key=lambda k: (is_template_form_page(by_key[k].text), -counts[k], not (k[1] in cited), min((abs(k[1] - c) for c in cited), default=0), k[1]))[0]
     return [by_key[best]], counts[best]
 
 
