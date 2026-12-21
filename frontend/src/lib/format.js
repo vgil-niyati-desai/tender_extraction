@@ -188,6 +188,40 @@ export function dateKey(value) {
   return null
 }
 
+/** Minutes after midnight for a time written in a tender date ("3:00 PM", "15:00 Hrs", "4 PM", "1500 hrs"), else null. */
+export function timeOfDay(value) {
+  if (typeof value !== 'string') return null
+  const s = value.replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g, ' ').replace(/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/g, ' ')
+  const ap = (h, mer) => {
+    const m = String(mer || '').toLowerCase().replace(/\./g, '')
+    if (m === 'pm' && h < 12) return h + 12
+    if (m === 'am' && h === 12) return 0
+    return h
+  }
+  let m = s.match(/\b(\d{1,2}):(\d{2})\s*(a\.?m\.?|p\.?m\.?)?/i)
+  if (!m) m = s.match(/\b(\d{1,2})\.(\d{2})\s*(a\.?m\.?|p\.?m\.?|hrs|hours)/i)
+  if (m) {
+    const h = ap(+m[1], m[3]); const mi = +m[2]
+    return h < 24 && mi < 60 ? h * 60 + mi : null
+  }
+  m = s.match(/\b(\d{1,2})\s*(a\.?m\.?|p\.?m\.?)(?![a-z])/i)
+  if (m) { const h = ap(+m[1], m[2]); return h < 24 ? h * 60 : null }
+  m = s.match(/\b([01]\d|2[0-3])([0-5]\d)\s*(hrs|hours)\b/i)
+  if (m) return +m[1] * 60 + +m[2]
+  return null
+}
+
+/** Compare two tender dates: day first; time only when both have one. Returns <0, 0, >0, or null if either has no date. */
+export function compareMoments(a, b) {
+  const da = dateKey(typeof a === 'string' ? a : null)
+  const db = dateKey(typeof b === 'string' ? b : null)
+  if (da === null || db === null) return null
+  if (da !== db) return da - db
+  const ta = timeOfDay(a)
+  const tb = timeOfDay(b)
+  return ta !== null && tb !== null ? ta - tb : 0
+}
+
 export function sameDate(a, b) {
   const x = dateKey(a)
   return x !== null && x === dateKey(b)

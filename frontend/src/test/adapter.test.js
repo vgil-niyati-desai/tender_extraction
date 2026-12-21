@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import diprl from './fixtures/diprl-pmu-rubric.json'
-import { buildView, expectedItems } from '../lib/adapter.js'
+import { buildView, expectedItems, openingDateCheck } from '../lib/adapter.js'
 import { buildAmendments } from '../lib/amendments.js'
 import { computeReadiness, effectiveStage, stageBadge } from '../lib/desk.js'
 import { refCode, refTitle } from '../lib/docs.js'
@@ -238,8 +238,8 @@ describe('redesign & bid-desk helpers', () => {
 
   it('flags bid opening date earlier than amended submission deadline and duplicate processing fee', () => {
     const open = view.dates.find((d) => d.key === 'final_bid_open_date')
-    expect(open.warning).toContain('before the amended submission deadline')
-    expect(open.display).toContain('Not updated by the amendments')
+    expect(open.verifyNote).toContain('Not revised by the amendments')
+    expect(open.display).toBe('07 Aug 2026, 3:00 PM (original date)')
     const pfee = view.fees.find((f) => f.key === 'tender_processing_fee')
     expect(pfee.possibleDuplicate).toBe(true)
     expect(pfee.note).toContain('Same amount as the tender fee')
@@ -277,5 +277,44 @@ describe('redesign & bid-desk helpers', () => {
     expect(r.blockers).toHaveLength(1)
     expect(r.blockers[0].row.id).toBe('PQ-3')
     expect(r.technical).toMatchObject({ selfScore: 63, scoredCount: 3, minTech: 60, meetsMin: true })
+  })
+})
+
+describe('openingDateCheck: bid opening vs the (amended) submission deadline', () => {
+  const meta = (os, fs, oo, fo) => ({ original_submission_date: os, final_submission_date: fs, original_bid_open_date: oo, final_bid_open_date: fo })
+
+  it('flags DIPRL: deadline moved to 12 Aug, opening left at 07 Aug', () => {
+    const c = openingDateCheck(meta('06 Aug 2026, 3:00 PM', '12 Aug 2026, 3:00 PM', '07 Aug 2026, 3:00 PM', null))
+    expect(c).toMatchObject({ flag: true, reason: 'deadline_moved', isOriginal: true, effective: '07 Aug 2026, 3:00 PM' })
+    expect(c.note).toContain('12 Aug 2026, 3:00 PM')
+  })
+
+  it('flags HMSCL: date-only values, deadline extended to 02.09.2026', () => {
+    expect(openingDateCheck(meta('29.07.2026', '02.09.2026', '29.07.2026', null))).toMatchObject({ flag: true, reason: 'deadline_moved' })
+  })
+
+  it('flags OCAC: dotted P.M. times, deadline extended to 28.12.2026', () => {
+    expect(openingDateCheck(meta('21.11.2026 03:00 P.M.', '28.12.2026 04:00 PM', '21.11.2026 04:00 PM', null))).toMatchObject({ flag: true, reason: 'deadline_moved' })
+  })
+
+  it('does not flag PHED: deadline extended and the opening revised after it', () => {
+    const c = openingDateCheck(meta('13.10.26 17:00Hrs', '12.11.26 15:00Hrs', '13.10.2026', '13.11.26 17:00Hrs'))
+    expect(c).toMatchObject({ flag: false, isOriginal: false, effective: '13.11.26 17:00Hrs' })
+  })
+
+  it('does not flag an unamended tender whose opening follows the deadline', () => {
+    expect(openingDateCheck(meta(null, '21.12.2026 15:00 Hrs', null, '22.12.2026 11:00 Hrs')).flag).toBe(false)
+  })
+
+  it('flags an opening before the deadline even without amendments, and compares time on the same day', () => {
+    expect(openingDateCheck(meta(null, '21.12.2026 3:00 PM', null, '21.12.2026 11:00 AM'))).toMatchObject({ flag: true, reason: 'before_deadline' })
+    expect(openingDateCheck(meta(null, '21.12.2026 11:00 AM', null, '21.12.2026 3:30 PM')).flag).toBe(false)
+  })
+
+  it('shows the note in the view model next to Bid opening', () => {
+    const v = buildView({ tender_meta: meta('06 Aug 2026, 3:00 PM', '12 Aug 2026, 3:00 PM', '07 Aug 2026, 3:00 PM', null) })
+    const open = v.dates.find((d) => d.key === 'final_bid_open_date')
+    expect(open.display).toBe('07 Aug 2026, 3:00 PM (original date)')
+    expect(open.verifyNote).toMatch(/^Not revised by the amendments/)
   })
 })

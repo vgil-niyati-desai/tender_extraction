@@ -4,7 +4,7 @@
 import { buildAmendments } from './amendments.js'
 import { buildDocCodes } from './docs.js'
 import {
-  amountHint, asArray, asObject, categoryGroup, CATEGORY_GROUPS, dateKey, figuresIn, formatRule, humanize, isEmpty,
+  amountHint, compareMoments, asArray, asObject, categoryGroup, CATEGORY_GROUPS, dateKey, figuresIn, formatRule, humanize, isEmpty,
   lakhCrore, normText, num, sameDate, STAGES, str,
 } from './format.js'
 import { parseRef, rowRefs } from './sources.js'
@@ -195,6 +195,37 @@ function fact(rubric, meta, key, label, am, extraProps = {}) {
     evidence: str(asObject(asObject(rubric.validation).meta_evidence)[key]), ...extraProps }
 }
 
+/**
+ * Bid opening vs submission deadline. The opening in force is final_bid_open_date, else original_bid_open_date.
+ * Flags (a) a deadline that the amendments moved while the opening date was not revised and is now on or before the new
+ * deadline, and (b) any opening strictly before the deadline. Compares day + time when both have a time, else the day.
+ */
+export function openingDateCheck(tenderMeta) {
+  const meta = asObject(tenderMeta)
+  const s = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  const finalOpen = s(meta.final_bid_open_date)
+  const origOpen = s(meta.original_bid_open_date)
+  const finalSub = s(meta.final_submission_date)
+  const origSub = s(meta.original_submission_date)
+  const effective = finalOpen || origOpen
+  if (!effective) return null
+  const notRevised = Boolean(origOpen) && (!finalOpen || finalOpen === origOpen || compareMoments(finalOpen, origOpen) === 0)
+  const base = { effective, isOriginal: notRevised, flag: false, note: null }
+  if (!finalSub) return base
+  const cmp = compareMoments(effective, finalSub)
+  if (cmp === null) return base
+  const subAmended = Boolean(origSub) && origSub !== finalSub && compareMoments(origSub, finalSub) !== 0
+  if (subAmended && notRevised && cmp <= 0) {
+    return { ...base, flag: true, reason: 'deadline_moved',
+      note: `Not revised by the amendments. The deadline moved to ${finalSub}, but no new opening date was issued. Verify the opening date on the portal or with the authority.` }
+  }
+  if (cmp < 0) {
+    return { ...base, flag: true, reason: 'before_deadline',
+      note: `This opening date is before the submission deadline (${finalSub}). Verify the opening date on the portal or with the authority.` }
+  }
+  return base
+}
+
 export function buildView(rubric, job = null) {
   const r = asObject(rubric)
   const meta = asObject(r.tender_meta)
@@ -231,19 +262,11 @@ export function buildView(rubric, job = null) {
       original: isEmpty(original) ? null : original, originalKey, amended,
       subject: (f && f.subject) || am.byMeta[key] || (originalKey && am.byMeta[originalKey]) || null })
   }
-  const sub = dates.find((d) => d.key === 'final_submission_date')
   const open = dates.find((d) => d.key === 'final_bid_open_date')
-  if (open && sub?.value) {
-    const shown = open.value || open.original
-    const before = dateKey(str(shown)) !== null && dateKey(str(sub.value)) !== null && dateKey(str(shown)) < dateKey(str(sub.value))
-    if (!open.value && open.original) {
-      open.warning = before
-        ? `The amendments do not update the bid opening date. The original date (${open.original}) falls before the amended submission deadline (${sub.value}), so verify the opening date.`
-        : `No bid opening date is stated after the amendments; the original date was ${open.original}.`
-      open.display = `Not updated by the amendments (original ${open.original})`
-    } else if (open.value && before) {
-      open.warning = `The bid opening date (${open.value}) falls before the submission deadline (${sub.value}); verify it.`
-    }
+  const opening = openingDateCheck(meta)
+  if (open && opening) {
+    if (opening.isOriginal) open.display = `${opening.effective} (original date)`
+    if (opening.flag) open.verifyNote = opening.note
   }
   const prebid = asObject(meta.pre_bid_meeting)
   if (!isEmpty(meta.pre_bid_meeting)) {

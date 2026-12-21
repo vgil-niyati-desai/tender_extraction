@@ -145,3 +145,17 @@ button.doc-code { cursor: pointer; }
   .overview-grid { grid-template-columns: 1fr; }
   .brief-card { padding: 20px 20px 22px; }
 }
+
+/* Calm "verify this" note (e.g. bid opening not revised when the deadline moved). Not an error. */
+.verify-note {
+  flex-basis: 100%;
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  max-width: 62ch;
+  border-left: 3px solid var(--warn-dot);
+  background: var(--warn-bg);
+  border-radius: 0 6px 6px 0;
+  color: var(--body);
+  font-size: var(--fs-meta);
+  line-height: 1.5;
+}

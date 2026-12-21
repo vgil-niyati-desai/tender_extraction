@@ -62,13 +62,15 @@ export default function Dates({ embedded = false }) {
                       <td className="dt-event">{d.label}</td>
                       <td>
                         <div className="dt-when">
-                          {d.value ? <span className="num strong">{d.value}</span>
-                            : d.original ? <span className="num strong">{d.original}</span>
-                              : d.display ? <span>{d.display}</span>
+                          {d.display && d.key === 'final_bid_open_date' ? <span className="num strong">{d.display}</span>
+                            : d.value ? <span className="num strong">{d.value}</span>
+                              : d.original ? <span className="num strong">{d.original}</span>
+                                : d.display ? <span>{d.display}</span>
                                 : <span className="muted">Not stated</span>}
                           {cd && <Chip tone={cd.tone}>{cd.text}</Chip>}
                           {d.subject && <AmendedChip subject={d.subject} />}
                         </div>
+                        {d.verifyNote && <p className="verify-note">{d.verifyNote}</p>}
                         {extra && <div className="dt-note">{extra}</div>}
                       </td>
                       {anyAmended && (

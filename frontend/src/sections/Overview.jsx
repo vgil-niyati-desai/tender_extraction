@@ -43,6 +43,7 @@ function Detail({ label, fact, children, mono = false }) {
           <span className="kd-was">was <span className="struck">{fact.original}</span></span>
         )}
         {fact?.sources?.length > 0 && <SourceChips refs={fact.sources} max={2} />}
+        {fact?.verifyNote && <p className="verify-note">{fact.verifyNote}</p>}
       </dd>
     </div>
   )
@@ -158,7 +159,7 @@ export default function Overview() {
   const eyebrow = [o.keywords[0], o.authority].filter(Boolean)
   const baseFile = view.documents.base.length === 1 ? view.documents.base[0] : null
   const rule = method.summary_rule ? ruleWithRefs(method.summary_rule, baseFile) : null
-  const openingText = opening?.value || opening?.original || opening?.display || null
+  const openingText = opening?.display || opening?.value || opening?.original || null
 
   const pills = [
     deadline?.value && { label: 'Deadline', value: deadline.value, sub: cd?.text },
