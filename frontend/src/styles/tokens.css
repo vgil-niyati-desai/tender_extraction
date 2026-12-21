@@ -59,14 +59,14 @@
   --r-lg: 14px;
   --r-pill: 999px;
 
-  /* Type scale (px): caption 12 · meta 13.5 · body 15 · row title 15.5 · card title 17 · section title 19 · page title 22 */
-  --fs-caption: 12px;
-  --fs-meta: 13.5px;
-  --fs-body: 15px;
-  --fs-row: 15.5px;
-  --fs-card: 17px;
-  --fs-section: 19px;
-  --fs-page: 22px;
+  /* Type scale (px): caption 11.5 · meta 12.5 · body 14 · row title 14.5 · card title 15.5 · section title 17.5 · page title 20 */
+  --fs-caption: 11.5px;
+  --fs-meta: 12.5px;
+  --fs-body: 14px;
+  --fs-row: 14.5px;
+  --fs-card: 15.5px;
+  --fs-section: 17.5px;
+  --fs-page: 20px;
 
   /* Spacing (px): 4 · 8 · 12 · 16 · 24 · 32 · 48. Inside cards 24; between cards 24; between sections 40. */
   --sp-1: 4px;

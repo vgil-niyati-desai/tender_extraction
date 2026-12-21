@@ -109,7 +109,7 @@
   margin: 0;
   padding: 32px var(--pad-card) 8px;
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0;
   color: var(--muted);
@@ -136,7 +136,7 @@
 .pq-item:not(.open) > .pq-row:hover { background: #f8fafc; }
 .pq-code {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--brand);
   line-height: 24px;
@@ -205,7 +205,7 @@
 .pq-history-head .pq-label { margin: 0; }
 .pq-history-step { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 16px; align-items: baseline; font-size: var(--fs-body); line-height: var(--lh-body); }
 .pq-history-tag { font-size: var(--fs-meta); font-weight: 500; color: var(--muted); }
-.pq-history-tag.is-new { color: var(--amend); font-family: var(--font-mono); font-size: 13px; }
+.pq-history-tag.is-new { color: var(--amend); font-family: var(--font-mono); font-size: 12.5px; }
 .pq-history .struck { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
 
 .pq-mark { gap: 16px; }

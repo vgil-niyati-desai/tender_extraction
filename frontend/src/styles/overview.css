@@ -16,7 +16,7 @@
 .brief-eyebrow { font-size: var(--fs-meta); font-weight: 500; color: var(--brand); line-height: 1.5; max-width: 100ch; }
 .brief-title {
   font-family: var(--font-display);
-  font-size: 20px;
+  font-size: 18px;
   font-weight: var(--fw-title);
   line-height: 1.4;
   color: var(--heading);
@@ -93,7 +93,7 @@
 .key-details .kv > div { grid-template-columns: 140px minmax(0, 1fr); gap: 20px; padding: 15px 0; }
 .kd-val { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .kd-main { font-size: var(--fs-body); font-weight: 500; color: var(--heading); }
-.kd-main.mono { font-family: var(--font-mono); font-weight: 400; font-size: 14px; }
+.kd-main.mono { font-family: var(--font-mono); font-weight: 400; font-size: 13px; }
 .kd-hint { font-weight: 400; color: var(--muted); }
 .kd-was { font-size: var(--fs-meta); color: var(--muted); }
 
@@ -108,7 +108,7 @@
 .eval-card .kv > div { grid-template-columns: 150px minmax(0, 1fr); gap: 20px; padding: 14px 0; }
 .eval-card .kv dd { font-size: var(--fs-body); }
 .eval-card .kv dd strong { font-weight: 500; }
-.eval-card .kv code { background: transparent; padding: 0; font-size: 13.5px; color: var(--heading); }
+.eval-card .kv code { background: transparent; padding: 0; font-size: 12.5px; color: var(--heading); }
 /* Technical / financial split: labels over a thin bar */
 .weight-split { display: grid; gap: 8px; max-width: 360px; }
 .ws-labels { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-meta); color: var(--body); }

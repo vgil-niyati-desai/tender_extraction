@@ -29,7 +29,7 @@
 .drawer-id { display: grid; gap: 10px; min-width: 0; }
 .drawer-eyebrow { display: flex; align-items: center; gap: 10px; }
 .drawer-page { font-size: var(--fs-meta); font-weight: 400; color: var(--muted); }
-.drawer-head h3 { font-size: 16px; font-weight: var(--fw-title); color: var(--heading); line-height: 1.45; overflow-wrap: anywhere; margin: 0; }
+.drawer-head h3 { font-size: 15px; font-weight: var(--fw-title); color: var(--heading); line-height: 1.45; overflow-wrap: anywhere; margin: 0; }
 .drawer-close { flex-shrink: 0; }
 .drawer-quote {
   padding: 20px 24px 24px;

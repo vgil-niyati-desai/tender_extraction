@@ -19,7 +19,7 @@
 .tq-facts dd {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 24px;
+  font-size: 21px;
   font-weight: 600;
   color: var(--heading);
   line-height: 1.2;
@@ -54,7 +54,7 @@
 .tq-row.depth-0.is-group > td { background: #fbfcfd; }
 .tq-code {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   line-height: 23px;
   color: var(--brand);
@@ -76,7 +76,7 @@
   overflow-wrap: anywhere;
 }
 .tq-title > span:first-child { max-width: var(--measure); }
-.tq-row:not(.depth-0) .tq-title { font-size: 15px; }
+.tq-row:not(.depth-0) .tq-title { font-size: 14px; }
 .tq-desc {
   margin: 6px 0 0;
   max-width: var(--measure);
@@ -161,7 +161,7 @@
 /* Key personnel */
 .tq-people td { vertical-align: top; padding-top: var(--row-pad); padding-bottom: var(--row-pad); border-bottom-color: var(--line); }
 .tq-people td.tq-code { line-height: 22px; }
-.tq-people .tq-title { font-size: 15px; line-height: 22px; }
+.tq-people .tq-title { font-size: 14px; line-height: 22px; }
 .tq-people .tq-marks { line-height: 22px; }
 .tq-people .tq-cv { color: var(--body); }
 .tq-req + .tq-req { margin-top: 6px; }

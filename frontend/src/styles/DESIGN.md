@@ -82,7 +82,7 @@ small count pill after the label only where the count helps (Eligibility, Amendm
 
 Feedback: "cramped, looks like content was dumped". The fix is air, lighter type and fewer boxes.
 
-- **Type:** body face is **IBM Plex Sans** (`--font-sans`), 15px, line height 1.65 (`--lh-body`). **Sen** is for
+- **Type:** body face is **IBM Plex Sans** (`--font-sans`), 14px (v4: one notch down; see tokens.css), line height 1.65 (`--lh-body`). **Sen** is for
   headings only (`--font-display`, weight 600 `--fw-title`). No 700/800 weights anywhere except numbers in stat
   strips. Running text is capped at `--measure` (72ch). Titles clamp to 2 lines max.
 - **Caps:** exactly ONE uppercase label type: `.caps-label` / table `th` (11.5px, 600, .06em, `--faint`). All
