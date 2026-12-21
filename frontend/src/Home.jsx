@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Shell from './Shell.jsx'
 import { buildView, shortTitle } from './lib/adapter.js'
-import { deadlineState, hardestThresholds, placePoints } from './lib/bid.js'
+import { deadlineState, placePoints } from './lib/bid.js'
 import { effectiveStage, formatTimestamp, PIPELINE_STAGES, stageBadge } from './lib/desk.js'
 import { amountHint, str } from './lib/format.js'
 import { buildAppNav, isClosed, jobDeadline } from './lib/nav.js'
@@ -146,7 +146,6 @@ function triage(job, entry) {
     method: [method, rate].filter(Boolean).join(', '),
     location,
     workType,
-    thresholds: view ? hardestThresholds(view) : [],
     points: view ? placePoints(view).all.length : null,
   }
 }
@@ -179,28 +178,6 @@ function TenderCard({ job, info, isDiscarded = false }) {
         {metaLine.length > 0 && <p className="tc-meta" title={metaLine.join(' · ')}>{metaLine.join(' · ')}</p>}
         {job.status === 'failed' && <p className="tc-meta tone-text-bad">Processing failed.</p>}
         {job.status === 'processing' && <p className="tc-meta">Still processing.</p>}
-
-        {!isDiscarded && job.status !== 'failed' && job.status !== 'processing' && (
-          <div className="tc-thresholds">
-            <span className="tc-th-label">Hardest to meet</span>
-            {info.loading ? (
-              <span className="tc-th-empty">Loading…</span>
-            ) : info.thresholds.length > 0 ? (
-              <ul>
-                {info.thresholds.map((t) => (
-                  <li key={t.id} title={`${t.kindLabel}: ${t.title}`}>
-                    <span className="tc-th-value">
-                      {!t.value.toLowerCase().includes(t.kindLabel.split(/[\s/]/)[0].toLowerCase()) && <span className="tc-th-kind">{t.kindLabel}: </span>}
-                      {t.value}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <span className="tc-th-empty">{info.failed ? 'Open the tender to see its requirements' : 'No turnover, net worth or work-value figure at bid stage'}</span>
-            )}
-          </div>
-        )}
 
         {isDiscarded && (
           <div className="tc-reason">
@@ -377,7 +354,7 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', jobs: jobs
               ? 'Tenders VGIL decided not to bid for, each with the reason recorded at the time. Open one to review it or move it back to screening.'
               : stageFilter === 'closed'
                 ? 'Tenders whose submission deadline passed before a bid went in. Their bid stage is kept as it was.'
-                : 'Every open tender VGIL is looking at, soonest submission deadline first, with the thresholds that decide whether we can bid.'}
+                : 'Every open tender VGIL is looking at, soonest submission deadline first.'}
           </Lead>
 
           {view === 'pipeline' && (
