@@ -19,12 +19,16 @@ QUOTE = "The Applicant must have a minimum annual turnover of INR 20 crore"
 def _rubric(**over) -> dict:
     rubric = {
         "tender_meta": {"title": "PMU for DIPRL", "authority": "DIPRL", "reference_no": "RFP-1",
-                        "base_rfp_files": ["RFP.pdf"], "corrigendum_files": ["Corrigendum.pdf"]},
+                        "base_rfp_files": ["RFP.pdf"], "corrigendum_files": ["Corrigendum.pdf"],
+                        "final_submission_date": "12 Aug 2026, 3:00 PM", "original_submission_date": "06 Aug 2026",
+                        "estimated_value": "Rs. 59,81,70,489", "emd_amount": "INR 1,00,000/-"},
         "evaluation_method": {"type": "QCBS", "total_technical_marks": 100},
         "corrigenda_changes": [{"source_file": "Corrigendum.pdf", "clause_ref": "3.1", "before": "INR 50 crore",
                                 "after": "INR 20 crore", "impact": "eligibility"}],
         "pq_criteria": [{"id": "PQ-1", "rfp_sl_no": "iii", "title": "Turnover", "requirement": QUOTE,
-                         "rfp_page": "p.2", "source_quote": QUOTE, "stage": "bid", "category": "turnover"}],
+                         "rfp_page": "p.2", "source_quote": QUOTE, "stage": "bid", "category": "turnover"},
+                        {"id": "PQ-H2", "title": "Forms", "requirement": "Submit forms", "stage": "submission"},
+                        {"id": "PQ-3", "title": "Old", "requirement": "x", "stage": "bid", "status": "deleted"}],
         "tq_criteria": [{"id": "TQ-1", "rfp_sl_no": "A", "title": "AAT", "max_marks": 10.0, "slabs": []}],
         "confidence_summary": {"review_items": [{"section": "eligibility", "item": "PQ-1", "reasons": ["x"]}]},
         "validation": {"status": "complete", "completeness_problem": None, "counts": {"warnings": 2},
@@ -72,7 +76,10 @@ def test_import_lists_views_and_builds_report(client, tmp_path):
     listed = client.get("/api/jobs").json()
     assert listed[0]["job_id"] == job["job_id"] and listed[0]["imported"] is True
     assert listed[0]["title"] == "PMU for DIPRL" and listed[0]["method"] == "QCBS"
-    assert listed[0]["counts"] == {"pq": 1, "tq": 1, "changes": 1, "review": 1}
+    assert listed[0]["counts"] == {"pq": 3, "tq": 1, "changes": 1, "review": 1}
+    assert listed[0]["bid_stage_total"] == 1  # active bid-stage rows only
+    assert (listed[0]["deadline"], listed[0]["original_deadline"]) == ("12 Aug 2026, 3:00 PM", "06 Aug 2026")
+    assert (listed[0]["estimated_value"], listed[0]["emd"]) == ("Rs. 59,81,70,489", "INR 1,00,000/-")
     view = client.get(f"/api/jobs/{job['job_id']}/rubric").json()
     assert view["rubric"]["pq_criteria"][0]["id"] == "PQ-1"  # stored exactly as given
     pdf = client.get(f"/api/jobs/{job['job_id']}/report.pdf")  # built with the pipeline's own report

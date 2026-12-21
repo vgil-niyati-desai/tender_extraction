@@ -19,7 +19,7 @@ import pymupdf
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import job_import
+from . import bid_desk, job_import
 from .rubric import jobs
 from .rubric.doc_extract import WORD_SUFFIXES
 from .settings import settings
@@ -47,6 +47,8 @@ def _summary(job: jobs.RubricJob) -> dict:
         "updated_at": job.updated_at, "files": [{"name": f.name, "role": f.role or f.label} for f in job.files],
         "report_available": job.report_available, "imported": False, "label": "", "title": None,
         "authority": None, "reference_no": None, "method": None, "counts": None,
+        "deadline": None, "original_deadline": None, "estimated_value": None, "emd": None, "bid_stage_total": 0,
+        "desk": bid_desk.summary(job.job_id),
     }
     info = job_import.import_info(job.job_id)
     if info is not None:
@@ -60,6 +62,11 @@ def _summary(job: jobs.RubricJob) -> dict:
     conf = rubric.get("confidence_summary") if isinstance(rubric.get("confidence_summary"), dict) else {}
     out.update(title=meta.get("title"), authority=meta.get("authority"), reference_no=meta.get("reference_no"),
                method=method.get("type"))
+    pq = [r for r in rubric.get("pq_criteria") or [] if isinstance(r, dict)]
+    out.update(deadline=meta.get("final_submission_date"), original_deadline=meta.get("original_submission_date"),
+               estimated_value=meta.get("estimated_value") if isinstance(meta.get("estimated_value"), str) else None,
+               emd=meta.get("emd_amount") if isinstance(meta.get("emd_amount"), str) else None,
+               bid_stage_total=sum(1 for r in pq if (r.get("stage") or "bid") == "bid" and (r.get("status") or "active") == "active"))
     out["counts"] = {
         "pq": _count(rubric.get("pq_criteria")), "tq": _count(rubric.get("tq_criteria")),
         "changes": _count(rubric.get("corrigenda_changes")),
