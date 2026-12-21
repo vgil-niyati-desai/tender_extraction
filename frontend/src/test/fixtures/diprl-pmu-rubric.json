@@ -1,0 +1,3102 @@
+{
+  "tender_meta": {
+    "title": "Request for Proposal (RFP) for setting up Project Management Unit in Directorate of Information, Public Relations & Languages, Haryana (DIPRL)",
+    "authority": "Directorate of Information, Public Relations & Languages (DIPRL), Haryana",
+    "reference_no": null,
+    "location": {
+      "state": "Haryana",
+      "district": "Chandigarh"
+    },
+    "executive_brief": "The RFP is issued to establish a dedicated Project Management Unit (PMU) within the DIPRL to support planning, implementation, and monitoring of government projects. The scope includes project conceptualization, process re-engineering, bid management, SLA monitoring, and enhancing press releases through AI-driven tools. The agency selected will provide a team of six specialized professionals for a 12-month engagement.",
+    "original_submission_date": "06 Aug 2026, 3:00 PM",
+    "final_submission_date": "12 Aug 2026, 3:00 PM",
+    "final_bid_open_date": null,
+    "tender_fee": "INR 10,000 + GST 18%",
+    "emd_amount": "INR 1,00,000/-",
+    "bid_validity_days": 180,
+    "consortium_allowed": false,
+    "base_rfp_files": [
+      "RFP_v2_revised_July2026_TechnicalDocument.pdf"
+    ],
+    "corrigendum_files": [
+      "Corrigendum_postprebid_PMUDateExtend.pdf",
+      "PreBid_Query_Responses.pdf",
+      "eProc_Tendernotice_1.pdf"
+    ],
+    "tender_processing_fee": "INR 10,000 + GST 18%",
+    "other_fees": [],
+    "estimated_value": null,
+    "contract_duration": "12 months",
+    "pre_bid_meeting": {
+      "date": "29 July 2026, 3:00 PM",
+      "venue": null
+    },
+    "submission_mode": "online",
+    "consortium_jv_allowed": {
+      "allowed": false,
+      "conditions": null
+    },
+    "mse_startup_relaxations": null,
+    "performance_security": "INR 5,00,000/-",
+    "scope_summary": "Establishment of a PMU for project conceptualization, monitoring, and digital transformation. Includes managing bid lifecycles, SLA monitoring, and implementing AI-based media analytics and communication tools.",
+    "domain_keywords": [
+      "Project Management Unit",
+      "Public Relations",
+      "AI-based media analytics",
+      "Digital Transformation",
+      "SLA Monitoring",
+      "e-Governance",
+      "Communication Strategy"
+    ],
+    "field_sources": {
+      "title": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": "p.1",
+          "value": "setting up Program Management Unit in Directorate of Information, Public Relations & Languages, Haryana (DIPRL)",
+          "quote": "Request for Proposal for setting up Program Management Unit in Directorate of Information, Public Relations & Languages, Haryana (DIPRL)"
+        }
+      ],
+      "original_submission_date": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": "p.4",
+          "value": "06 Aug 2026, 3:00 PM",
+          "quote": "Proposal End Date 06 Aug 2026, 3:00 PM"
+        }
+      ],
+      "final_submission_date": [
+        {
+          "file": "Corrigendum_postprebid_PMUDateExtend.pdf",
+          "page": "p.1",
+          "value": "12 Aug 2026, 3:00 PM",
+          "quote": "Proposal End Date:- 12 Aug 2026, 3:00 PM"
+        }
+      ],
+      "tender_fee": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": "p.4",
+          "value": "INR 10,000 + GST 18%",
+          "quote": "Non-refundable fee of INR 10,000 + GST 18%"
+        }
+      ],
+      "emd_amount": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": "p.4",
+          "value": "INR 1,00,000/-",
+          "quote": "Refundable amount of INR 1,00,000/-incl. tax/GST etc."
+        }
+      ],
+      "bid_validity_days": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": "p.4",
+          "value": 180,
+          "quote": "Proposal Validity Period 180 days from proposal due date"
+        }
+      ],
+      "performance_security": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": "p.4",
+          "value": "INR 5,00,000/-",
+          "quote": "Performance Guarantee INR 5,00,000/-"
+        }
+      ]
+    },
+    "processing_fee": "INR 10,000 + GST 18%",
+    "original_bid_open_date": "07 Aug 2026, 3:00 PM",
+    "brief": {
+      "summary": "The RFP is issued to establish a dedicated Project Management Unit (PMU) within the DIPRL to support planning, implementation, and monitoring of government projects. The scope includes project conceptualization, process re-engineering, bid management, SLA monitoring, and enhancing press releases through AI-driven tools. The agency selected will provide a team of six specialized professionals for a 12-month engagement.",
+      "submission_deadline": "12 Aug 2026, 3:00 PM",
+      "deadline_history": "",
+      "bid_opening": "Not stated",
+      "tender_fee": "INR 10,000 + GST 18%",
+      "processing_fee": "INR 10,000 + GST 18%",
+      "emd": "INR 1,00,000/-",
+      "method": "QCBS 80:20",
+      "pass_mark": 60.0,
+      "bid_validity_days": 180
+    }
+  },
+  "evaluation_method": {
+    "type": "QCBS",
+    "technical_weight": 0.8,
+    "commercial_weight": 0.2,
+    "min_technical_score": 60.0,
+    "total_technical_marks": 100.0,
+    "normalize_technical": true,
+    "commercial_formula": "lowest_quote / bidder_quote * 100",
+    "price_basis": "excl_gst",
+    "category_minimums": [],
+    "score_decimals": null,
+    "summary_rule": "QCBS (80% Technical and 20% Financial). Technical score (St) is normalized against highest technical score (Tm). Financial score (Sf) is normalized against lowest financial score (Fm). Final score S = St * 0.80 + Sf * 0.20. (RFP p.14, p.15, p.15)"
+  },
+  "corrigenda_changes": [
+    {
+      "source_file": "PreBid_Query_Responses.pdf",
+      "clause_ref": "Section 1 – Data Sheet (Page 4)",
+      "before": "06 Aug 2026, 3:00 PM",
+      "after": "12 Aug 2026, 3:00 PM",
+      "impact": "date",
+      "page": "p.1",
+      "extracted_by": "qa_rows",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "source_file": "PreBid_Query_Responses.pdf",
+      "clause_ref": "Section 2 (Pg 5-8) Clause 2.3 Proposed Team",
+      "before": "Data Analyst: Minimum 5 years of experience in data analytics, MIS, research, monitoring & evaluation sectors.",
+      "after": "Digital Transformation Specialist: Education: Post-Graduate/Graduate in Data Analytics/Artificial Intelligence/ Data Science/IT, or related areas Experience: Minimum 5 years of experience in data analytics, MIS, research, monitoring & evaluation sectors.",
+      "impact": "technical",
+      "page": "p.1",
+      "extracted_by": "qa_rows",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "source_file": "PreBid_Query_Responses.pdf",
+      "clause_ref": "Section 3.1 Page 12",
+      "before": "minimum annual turnover of INR 50 crore",
+      "after": "minimum annual turnover of INR 20 crore",
+      "impact": "eligibility",
+      "page": "p.1",
+      "extracted_by": "qa_rows",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "source_file": "PreBid_Query_Responses.pdf",
+      "clause_ref": "Section 3.2 Page 13",
+      "before": "Experience of ongoing/completed projects for management and monitoring of public relations.",
+      "after": "Experience of experience of ongoing / completed projects having a component of management and monitoring of Public Relations/ Communication Campaigns / Social and Public Awareness Campaigns.",
+      "impact": "technical",
+      "page": "p.2",
+      "extracted_by": "qa_rows",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "source_file": "PreBid_Query_Responses.pdf",
+      "clause_ref": "Section 3.2 Page 13",
+      "before": "Experience in e- governance projects with Central/State Government in the last 5 years. Ten (10) ongoing/completed experiences with a minimum consulting fee of INR 50 Lakh each during past five (5) years",
+      "after": "Experience in government projects with the Central/State Government or Industry Associations in the last 5 years. Further, it is requested that the number of projects required be reduced to a maximum of five (5)",
+      "impact": "technical",
+      "page": "p.2",
+      "extracted_by": "qa_rows",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "source_file": "PreBid_Query_Responses.pdf",
+      "clause_ref": "Section 3.2 Page 13",
+      "before": "INR 50 Cr to INR 100 Cr – 5 marks - INR 100 Cr to INR 500 Cr – 7 marks - Greater than 500 Cr – 10 marks",
+      "after": "INR 20 Cr to INR 100 Cr – 5 marks - INR 100 Cr to INR 200 Cr – 7 marks - Greater than 200 Cr – 10 marks",
+      "impact": "eligibility",
+      "page": "p.3",
+      "extracted_by": "qa_rows",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "source_file": "Corrigendum_postprebid_PMUDateExtend.pdf",
+      "clause_ref": "Section 1 – Data Sheet (Page 4) Clause 2.3",
+      "before": "06 Aug 2026, 3:00 PM",
+      "after": "12 Aug 2026, 3:00 PM",
+      "impact": "date",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "source_file": "Corrigendum_postprebid_PMUDateExtend.pdf",
+      "clause_ref": "Section 3.1 Page 12 Point iii",
+      "before": "minimum annual turnover of INR 50 crore",
+      "after": "minimum annual turnover of INR 20 crore",
+      "impact": "eligibility",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "source_file": "Corrigendum_postprebid_PMUDateExtend.pdf",
+      "clause_ref": "Section 3.2 Page 13 A",
+      "before": "INR 50 Cr to 100 Cr – 5 marks; INR 100 Cr to 500 Cr – 7 marks; Greater than 500 Cr – 10 marks",
+      "after": "INR 20 Cr to 100 Cr – 5 marks; INR 100 Cr to 200 Cr – 7 marks; Greater than 200 Cr – 10 marks",
+      "impact": "technical",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "source_file": "Corrigendum_postprebid_PMUDateExtend.pdf",
+      "clause_ref": "Section 3.2 Page 13 B3",
+      "before": "Experience of ongoing/completed projects for management and monitoring of public relations.",
+      "after": "Experience of ongoing / completed projects having a component of management and monitoring of Public Relations/ Communication Campaigns / Social and Public Awareness Campaigns.",
+      "impact": "technical",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "source_file": "Corrigendum_postprebid_PMUDateExtend.pdf",
+      "clause_ref": "Section 2 (Page 9) Clause 2.3",
+      "before": "Data Analyst: Post-Graduate Degree/ Post Graduate Diploma in Data Analytics/ Data Science/IT/ Statistics...",
+      "after": "Digital Transformation Specialist: Post-Graduate/Graduate in Data Analytics/Artificial Intelligence/ Data Science/IT...",
+      "impact": "technical",
+      "confidence": {
+        "status": "review",
+        "reasons": [
+          "amendment_text_not_found"
+        ]
+      }
+    }
+  ],
+  "contract_terms": {
+    "performance_security": {
+      "pct": null,
+      "parts": null,
+      "deadline": "at the time of contract signing"
+    },
+    "additional_performance_security": null,
+    "retention_pct": null,
+    "liquidated_damages": null,
+    "warranty": {
+      "years": null,
+      "cmc": null,
+      "uptime": null
+    },
+    "rate_contract": {
+      "validity": null,
+      "price_firmness": "subject to yearly escalation of 5% during the contract duration",
+      "quantity_variation": null
+    },
+    "mobilisation_advance": null,
+    "om": {
+      "years": null,
+      "staff": null
+    },
+    "penalties": [],
+    "delivery": {
+      "period_days": null,
+      "locations": null
+    }
+  },
+  "pq_criteria": [
+    {
+      "id": "PQ-1",
+      "rfp_sl_no": "i",
+      "title": "Legal Entity Registration",
+      "requirement": "The Applicant shall be a Company registered under the Companies Act or Partnership firm registered under the Partnership Act of 1932 or registered (converted to) under the Indian Limited Liability Partnership Act, 2008. The legal status shall be demonstrated through a copy of registration certificate OR a copy of certificate of incorporation.",
+      "evidence_required": "Copy of registration certificate OR copy of certificate of incorporation",
+      "rfp_page": "p.12",
+      "amended_by": null,
+      "check_type": "general",
+      "search_keywords": [
+        "Companies Act",
+        "Partnership Act of 1932",
+        "Limited Liability Partnership Act, 2008",
+        "registration certificate",
+        "certificate of incorporation"
+      ],
+      "numeric_rule": null,
+      "source_quote": "The Applicant shall be a Company registered under the Companies Act or Partnership firm registered under the Partnership Act of 1932 or registered (converted to) under the Indian Limited Liability Partnership Act, 2008.",
+      "stage": "bid",
+      "category": "legal_entity",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "clause_text": "3.1 Eligibility\nThe Applicants/Advisor/Consultant should meet all the criteria provided below: \ni. \nThe Applicant shall be a Company registered under the Companies Act or Partnership firm \nregistered under the Partnership Act of 1932 or registered (converted to) under the Indian \nLimited Liability Partnership Act, 2008. The legal status shall be demonstrated through a \ncopy of registration certificate OR a copy of certificate of incorporation. \nii. \nThe Applicant must have at least eight (8) years of experience in providing consultancy \nservices in India to the Government organizations/departments. \niii. \nThe Applicant must have a minimum annual turnover of INR 50 crore during FY 2022-23, \n2023-24, 2024-25 from India operations. The same shall be demonstrated by submitting \naudited financial statements for these three (3) years and certificate from Statutory \nAuditor/Chartered Accountant. \niv. \nThe Applicant should have at least one (1) ongoing/completed (during past 5 \nyears)projects for management and monitoring of public relations,with a minimum \nconsulting fee of INR 50 lakhs. \nv. \nThe Applicant should not stand blacklisted / debarred from contract except for reasons of \nconvenience of client by any Government / Government Board/ Corporation / Company/ \nStatutory Body /PSU company/ Government of India/ Private Agencies and Funding \nAgencies in India as on the date of submission of the proposal. \nvi. \nThe Bid document fee and EMD as specified in the Data Sheet must be submitted. \n \nPlease Note:  \n Bidder fulfilling all the eligibility criteria shall be eligible for technical evaluation, and \nhereinafter referred to as Eligible Bidders \n The project experiences that would be claimed by the Applicant against any criteria both \nfor eligibility as well as for technical evaluation must have been executed as the primary/ \nlead consultant by the Applicant’s legal entity submitting the bid for this RFP.\nRFP for Setting upProgram Management UnitinDirectorate of Information, Public Relations & Languages, Haryana (DIPRL) \n \n \nPage 13 of 35",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 12,
+          "text": "The Applicant shall be a Company registered under the Companies Act or Partnership firm \nregistered under the Partnership Act of 1932 or registered (converted to) under the Indian \nLimited Liability Partnership Act, 2008."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-2",
+      "rfp_sl_no": "ii",
+      "title": "Experience in Government Consultancy",
+      "requirement": "The Applicant must have at least eight (8) years of experience in providing consultancy services in India to the Government organizations/departments. The project experiences that would be claimed by the Applicant against any criteria both for eligibility as well as for technical evaluation must have been executed as the primary/lead consultant by the Applicant’s legal entity submitting the bid for this RFP.",
+      "evidence_required": "Work orders/contracts/completion certificates demonstrating 8 years of experience",
+      "rfp_page": "p.12",
+      "amended_by": null,
+      "check_type": "cbs_experience",
+      "search_keywords": [
+        "eight (8) years",
+        "consultancy services",
+        "Government organizations",
+        "Government departments"
+      ],
+      "numeric_rule": {
+        "metric": "years_experience",
+        "min_value": 8,
+        "unit": "years",
+        "years": []
+      },
+      "source_quote": "The Applicant must have at least eight (8) years of experience in providing consultancy services in India to the Government organizations/departments.",
+      "stage": "bid",
+      "category": "experience_similar_works",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "parts": [
+        {
+          "title": "Experience in Consultancy Services",
+          "rfp_sl_no": "3.1(ii)",
+          "requirement": "The Applicant must have at least eight (8) years of experience in providing consultancy services in India to the Government organizations/departments. The Applicant should have at least one (1) ongoing/completed (during past 5 years)projects for management and monitoring of public relations,with a minimum consulting fee of INR 50 lakhs.",
+          "rfp_page": "p.12-13"
+        },
+        {
+          "title": "Fact-audit detail",
+          "rfp_sl_no": "ii",
+          "rfp_page": "p.12",
+          "requirement": "The project experiences that would be claimed by the Applicant against any criteria both for eligibility as well as for technical evaluation must have been executed as the primary/lead consultant by the Applicant’s legal entity submitting the bid for this RFP."
+        }
+      ],
+      "clause_text": "3.1 Eligibility\nThe Applicants/Advisor/Consultant should meet all the criteria provided below: \ni. \nThe Applicant shall be a Company registered under the Companies Act or Partnership firm \nregistered under the Partnership Act of 1932 or registered (converted to) under the Indian \nLimited Liability Partnership Act, 2008. The legal status shall be demonstrated through a \ncopy of registration certificate OR a copy of certificate of incorporation. \nii. \nThe Applicant must have at least eight (8) years of experience in providing consultancy \nservices in India to the Government organizations/departments. \niii. \nThe Applicant must have a minimum annual turnover of INR 50 crore during FY 2022-23, \n2023-24, 2024-25 from India operations. The same shall be demonstrated by submitting \naudited financial statements for these three (3) years and certificate from Statutory \nAuditor/Chartered Accountant. \niv. \nThe Applicant should have at least one (1) ongoing/completed (during past 5 \nyears)projects for management and monitoring of public relations,with a minimum \nconsulting fee of INR 50 lakhs. \nv. \nThe Applicant should not stand blacklisted / debarred from contract except for reasons of \nconvenience of client by any Government / Government Board/ Corporation / Company/ \nStatutory Body /PSU company/ Government of India/ Private Agencies and Funding \nAgencies in India as on the date of submission of the proposal. \nvi. \nThe Bid document fee and EMD as specified in the Data Sheet must be submitted. \n \nPlease Note:  \n Bidder fulfilling all the eligibility criteria shall be eligible for technical evaluation, and \nhereinafter referred to as Eligible Bidders \n The project experiences that would be claimed by the Applicant against any criteria both \nfor eligibility as well as for technical evaluation must have been executed as the primary/ \nlead consultant by the Applicant’s legal entity submitting the bid for this RFP.\nRFP for Setting upProgram Management UnitinDirectorate of Information, Public Relations & Languages, Haryana (DIPRL) \n \n \nPage 13 of 35",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 12,
+          "text": "The Applicant must have at least eight (8) years of experience in providing consultancy \nservices in India to the Government organizations/departments."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-3",
+      "rfp_sl_no": "iii",
+      "title": "Annual Turnover",
+      "requirement": "The Applicant must have a minimum annual turnover of INR 20 crore during FY 2022-23, 2023-24, 2024-25 from India operations. The same shall be demonstrated by submitting audited financial statements for these three (3) years and certificate from Statutory Auditor/Chartered Accountant. The Applicant must have a minimum annual turnover of INR 50 crore during FY 2022-23, 2023-24, 2024-25 from India operations.",
+      "evidence_required": "Audited financial statements for FY 2022-23, 2023-24, 2024-25 and certificate from Statutory Auditor/Chartered Accountant",
+      "rfp_page": "p.12",
+      "amended_by": "Corrigendum_postprebid_PMUDateExtend.pdf",
+      "check_type": "turnover_cumulative",
+      "search_keywords": [
+        "minimum annual turnover",
+        "INR 20 crore",
+        "FY 2022-23",
+        "FY 2023-24",
+        "FY 2024-25",
+        "audited financial statements"
+      ],
+      "numeric_rule": {
+        "metric": "annual_turnover",
+        "min_value": 20,
+        "unit": "INR_Cr",
+        "years": [
+          "2022-23",
+          "2023-24",
+          "2024-25"
+        ]
+      },
+      "source_quote": "The Applicants/Advisor/Consultant should meet all the criteria provided below:",
+      "stage": "bid",
+      "category": "turnover",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "parts": [
+        {
+          "title": "Minimum Annual Turnover",
+          "rfp_sl_no": "3.1(iii)",
+          "requirement": "The Applicant must have a minimum annual turnover of INR 50 crore during FY 2022-23, 2023-24, 2024-25 from India operations. The same shall be demonstrated by submitting audited financial statements for these three (3) years and certificate from Statutory Auditor/Chartered Accountant.",
+          "rfp_page": "p.12-13"
+        },
+        {
+          "title": "Fact-audit detail",
+          "rfp_sl_no": "iii",
+          "rfp_page": "PreBid_Query_Responses.pdf p.3",
+          "requirement": "The Applicant must have a minimum annual turnover of INR 50 crore during FY 2022-23, 2023-24, 2024-25 from India operations."
+        }
+      ],
+      "clause_text": "3.1 Eligibility\nThe Applicants/Advisor/Consultant should meet all the criteria provided below: \ni. \nThe Applicant shall be a Company registered under the Companies Act or Partnership firm \nregistered under the Partnership Act of 1932 or registered (converted to) under the Indian \nLimited Liability Partnership Act, 2008. The legal status shall be demonstrated through a \ncopy of registration certificate OR a copy of certificate of incorporation. \nii. \nThe Applicant must have at least eight (8) years of experience in providing consultancy \nservices in India to the Government organizations/departments. \niii. \nThe Applicant must have a minimum annual turnover of INR 50 crore during FY 2022-23, \n2023-24, 2024-25 from India operations. The same shall be demonstrated by submitting \naudited financial statements for these three (3) years and certificate from Statutory \nAuditor/Chartered Accountant. \niv. \nThe Applicant should have at least one (1) ongoing/completed (during past 5 \nyears)projects for management and monitoring of public relations,with a minimum \nconsulting fee of INR 50 lakhs. \nv. \nThe Applicant should not stand blacklisted / debarred from contract except for reasons of \nconvenience of client by any Government / Government Board/ Corporation / Company/ \nStatutory Body /PSU company/ Government of India/ Private Agencies and Funding \nAgencies in India as on the date of submission of the proposal. \nvi. \nThe Bid document fee and EMD as specified in the Data Sheet must be submitted. \n \nPlease Note:  \n Bidder fulfilling all the eligibility criteria shall be eligible for technical evaluation, and \nhereinafter referred to as Eligible Bidders \n The project experiences that would be claimed by the Applicant against any criteria both \nfor eligibility as well as for technical evaluation must have been executed as the primary/ \nlead consultant by the Applicant’s legal entity submitting the bid for this RFP.\nRFP for Setting upProgram Management UnitinDirectorate of Information, Public Relations & Languages, Haryana (DIPRL) \n \n \nPage 13 of 35",
+      "page_cited_by_model": "PreBid_Query_Responses.pdf p.3",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 12,
+          "text": "The Applicants/Advisor/Consultant should meet all the criteria provided below:"
+        }
+      ],
+      "quote_by_model": "The Applicant must have a minimum annual turnover of INR 20 crore during FY 2022-23, 2023-24, 2024-25 from India operations.",
+      "evidence_status": "found_on_other_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "review",
+        "reasons": [
+          "amendment_text_not_found"
+        ]
+      }
+    },
+    {
+      "id": "PQ-4",
+      "rfp_sl_no": "iv",
+      "title": "Specific Project Experience",
+      "requirement": "The Applicant should have at least one (1) ongoing/completed (during past 5 years)projects for management and monitoring of public relations,with a minimum consulting fee of INR 50 lakhs. The project experiences that would be claimed by the Applicant against any criteria both for eligibility as well as for technical evaluation must have been executed as the primary/lead consultant by the Applicant’s legal entity submitting the bid for this RFP. Applicants will be required to provide work orders/extension orders/contracts/completion certificates as proof of experience. Extension work orders on an existing project will not be counted as separate projects but may be counted towards monetary value of total project. All experiences should be from India. Only projects carried out in India will be considered for evaluation.",
+      "evidence_required": "Work orders/contracts/completion certificates for at least one project",
+      "rfp_page": "p.12",
+      "amended_by": null,
+      "check_type": "cbs_experience",
+      "search_keywords": [
+        "one (1) ongoing/completed",
+        "past 5 years",
+        "management and monitoring of public relations",
+        "INR 50 lakhs"
+      ],
+      "numeric_rule": {
+        "metric": "project_count",
+        "min_value": 1,
+        "unit": "projects",
+        "years": [
+          "past 5 years"
+        ]
+      },
+      "source_quote": "The Applicant should have at least one (1) ongoing/completed (during past 5 years)projects for management and monitoring of public relations,with a minimum consulting fee of INR 50 lakhs.",
+      "stage": "bid",
+      "category": "experience_similar_works",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 12,
+          "text": "The Applicant should have at least one (1) ongoing/completed (during past 5 \nyears)projects for management and monitoring of public relations,with a minimum \nconsulting fee of INR 50 lakhs."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      },
+      "parts": [
+        {
+          "title": "Fact-audit detail",
+          "rfp_sl_no": "iv",
+          "rfp_page": "p.12",
+          "requirement": "The project experiences that would be claimed by the Applicant against any criteria both for eligibility as well as for technical evaluation must have been executed as the primary/lead consultant by the Applicant’s legal entity submitting the bid for this RFP. Applicants will be required to provide work orders/extension orders/contracts/completion certificates as proof of experience. Extension work orders on an existing project will not be counted as separate projects but may be counted towards monetary value of total project. All experiences should be from India. Only projects carried out in India will be considered for evaluation."
+        }
+      ]
+    },
+    {
+      "id": "PQ-5",
+      "rfp_sl_no": "v",
+      "title": "Non-Blacklisting",
+      "requirement": "The Applicant should not stand blacklisted / debarred from contract except for reasons of convenience of client by any Government / Government Board/ Corporation / Company/ Statutory Body /PSU company/ Government of India/ Private Agencies and Funding Agencies in India as on the date of submission of the proposal.",
+      "evidence_required": "Self-declaration or affidavit of non-blacklisting",
+      "rfp_page": "p.12",
+      "amended_by": null,
+      "check_type": "non_blacklisting",
+      "search_keywords": [
+        "blacklisted",
+        "debarred",
+        "Government",
+        "PSU",
+        "Private Agencies"
+      ],
+      "numeric_rule": null,
+      "source_quote": "The Applicant should not stand blacklisted / debarred from contract except for reasons of convenience of client by any Government / Government Board/ Corporation / Company/ Statutory Body /PSU company/ Government of India/ Private Agencies and Funding Agencies in India as on the date of submission of the proposal.",
+      "stage": "bid",
+      "category": "blacklisting_debarment",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "clause_text": "3.1 Eligibility\nThe Applicants/Advisor/Consultant should meet all the criteria provided below: \ni. \nThe Applicant shall be a Company registered under the Companies Act or Partnership firm \nregistered under the Partnership Act of 1932 or registered (converted to) under the Indian \nLimited Liability Partnership Act, 2008. The legal status shall be demonstrated through a \ncopy of registration certificate OR a copy of certificate of incorporation. \nii. \nThe Applicant must have at least eight (8) years of experience in providing consultancy \nservices in India to the Government organizations/departments. \niii. \nThe Applicant must have a minimum annual turnover of INR 50 crore during FY 2022-23, \n2023-24, 2024-25 from India operations. The same shall be demonstrated by submitting \naudited financial statements for these three (3) years and certificate from Statutory \nAuditor/Chartered Accountant. \niv. \nThe Applicant should have at least one (1) ongoing/completed (during past 5 \nyears)projects for management and monitoring of public relations,with a minimum \nconsulting fee of INR 50 lakhs. \nv. \nThe Applicant should not stand blacklisted / debarred from contract except for reasons of \nconvenience of client by any Government / Government Board/ Corporation / Company/ \nStatutory Body /PSU company/ Government of India/ Private Agencies and Funding \nAgencies in India as on the date of submission of the proposal. \nvi. \nThe Bid document fee and EMD as specified in the Data Sheet must be submitted. \n \nPlease Note:  \n Bidder fulfilling all the eligibility criteria shall be eligible for technical evaluation, and \nhereinafter referred to as Eligible Bidders \n The project experiences that would be claimed by the Applicant against any criteria both \nfor eligibility as well as for technical evaluation must have been executed as the primary/ \nlead consultant by the Applicant’s legal entity submitting the bid for this RFP.\nRFP for Setting upProgram Management UnitinDirectorate of Information, Public Relations & Languages, Haryana (DIPRL) \n \n \nPage 13 of 35",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 12,
+          "text": "The Applicant should not stand blacklisted / debarred from contract except for reasons of \nconvenience of client by any Government / Government Board/ Corporation / Company/ \nStatutory Body /PSU company/ Government of India/ Private Agencies and Funding \nAgencies in India as on the date of submission of the proposal."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-6",
+      "rfp_sl_no": "vi",
+      "title": "Bid Fee and EMD Submission",
+      "requirement": "The Bid document fee and EMD as specified in the Data Sheet must be submitted.",
+      "evidence_required": "Proof of payment for Bid Processing Fee and EMD",
+      "rfp_page": "p.12",
+      "amended_by": null,
+      "check_type": "general",
+      "search_keywords": [
+        "Bid document fee",
+        "EMD",
+        "Data Sheet"
+      ],
+      "numeric_rule": {
+        "value_abs": 100000,
+        "unit": "INR"
+      },
+      "source_quote": "The Bid document fee and EMD as specified in the Data Sheet must be submitted.",
+      "stage": "bid",
+      "category": "bid_security",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "parts": [
+        {
+          "title": "EMD Submission",
+          "rfp_sl_no": "1",
+          "requirement": "Refundable amount of INR 1,00,000/-incl. tax/GST etc.",
+          "rfp_page": "p.4"
+        },
+        {
+          "title": "Bid Processing Fee RTGS Details",
+          "rfp_sl_no": "9.2.5",
+          "requirement": "The Applicant should read the terms & condition before proceeding to pay the Bid Processing Fee payment details. The details of the RTGS should tally with the details available in the scanned copy and the date entered during e-bid/Proposal submission time otherwise the e-bid/Proposal submitted will not be accepted.",
+          "rfp_page": "p.19"
+        },
+        {
+          "title": "Bid Processing Fee RTGS Timing",
+          "rfp_sl_no": "14.2",
+          "requirement": "The Applicant’s representatives who are present shall sign a register evidencing their attendance. In the event of the specified date e-bid/Proposal opening being declared a holiday for the Client, the e-bids shall be opened at the appointed time and place on the next working day. The Applicant who is participating in e-bid/Proposal should ensure that the RTGS of Bid Processing Fee must be submitted in the prescribed account of Client within the duration (strictly within opening & closing date and time of individual e-bid/Proposal) of the work as mentioned in RFP, otherwise, in any case, bid shall be rejected.",
+          "rfp_page": "p.21"
+        },
+        {
+          "title": "Bid Processing Fee and EMD",
+          "rfp_sl_no": "16.1.6",
+          "requirement": "Bids are accompanied with Bid Processing Fee (non-refundable) and EMD in the form of RTGS as specified in the Data Sheet of this RFP.",
+          "rfp_page": "p.22"
+        }
+      ],
+      "clause_text": "3.1 Eligibility\nThe Applicants/Advisor/Consultant should meet all the criteria provided below: \ni. \nThe Applicant shall be a Company registered under the Companies Act or Partnership firm \nregistered under the Partnership Act of 1932 or registered (converted to) under the Indian \nLimited Liability Partnership Act, 2008. The legal status shall be demonstrated through a \ncopy of registration certificate OR a copy of certificate of incorporation. \nii. \nThe Applicant must have at least eight (8) years of experience in providing consultancy \nservices in India to the Government organizations/departments. \niii. \nThe Applicant must have a minimum annual turnover of INR 50 crore during FY 2022-23, \n2023-24, 2024-25 from India operations. The same shall be demonstrated by submitting \naudited financial statements for these three (3) years and certificate from Statutory \nAuditor/Chartered Accountant. \niv. \nThe Applicant should have at least one (1) ongoing/completed (during past 5 \nyears)projects for management and monitoring of public relations,with a minimum \nconsulting fee of INR 50 lakhs. \nv. \nThe Applicant should not stand blacklisted / debarred from contract except for reasons of \nconvenience of client by any Government / Government Board/ Corporation / Company/ \nStatutory Body /PSU company/ Government of India/ Private Agencies and Funding \nAgencies in India as on the date of submission of the proposal. \nvi. \nThe Bid document fee and EMD as specified in the Data Sheet must be submitted. \n \nPlease Note:  \n Bidder fulfilling all the eligibility criteria shall be eligible for technical evaluation, and \nhereinafter referred to as Eligible Bidders \n The project experiences that would be claimed by the Applicant against any criteria both \nfor eligibility as well as for technical evaluation must have been executed as the primary/ \nlead consultant by the Applicant’s legal entity submitting the bid for this RFP.\nRFP for Setting upProgram Management UnitinDirectorate of Information, Public Relations & Languages, Haryana (DIPRL) \n \n \nPage 13 of 35",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 12,
+          "text": "The Bid document fee and EMD as specified in the Data Sheet must be submitted."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H7",
+      "rfp_sl_no": "6",
+      "title": "RFP Processing Fee",
+      "requirement": "Non-refundable fee of INR 10,000 + GST 18%",
+      "evidence_required": "Proof of fee payment via e-tender portal",
+      "rfp_page": "p.4",
+      "source_quote": "Non-refundable fee of INR 10,000 + GST 18%",
+      "stage": "submission",
+      "category": "other",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": {
+        "value_abs": 10000,
+        "unit": "INR"
+      },
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "1. Data Sheet\n \n1 \nName of the RFP \nRequest for Proposal (RFP) for setting up Project Management \nUnit in Directorate of Information, Public Relations & \nLanguages, Haryana (DIPRL) \n2 \nTime Period of Project  \n12 months  \n3 \nMethod of Selection \nQCBS (80% Technical and 20% Financial) \n4 \nPerformance Guarantee  \nINR 5,00,000/-  \n5 \nEarnest Money Deposit \n(EMD) \nRefundable amount of INR 1,00,000/-incl. tax/GST etc. \n6 \nRFP processing fee \nNon-refundable fee of INR 10,000 + GST 18% \n7 \nName of the Department \nand address for clarification / \nqueries \nDirector General,  \nDirectorate of Information, Public Relations & Languages \n(DIPRLL), S.C.O No. 200-201, Sector-17 C,  \nChandigarh \nE-mail: itcell.DIPRL-hry@nic.in, DIPRLitcell@gmail.com \n8 \nPayments Details  \nThe payment for the Bid Processing Fee and EMD shall be \nmade through the e-tender portal https://etenders.hry.nic.in/ \n9 \nProposal Validity Period  \n180 days from proposal due date \n10 \nBid Upload date",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 4,
+          "text": "Non-refundable fee of INR 10,000 + GST 18%"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H8",
+      "rfp_sl_no": "17",
+      "title": "Consortium/JV Restriction",
+      "requirement": "Not allowed",
+      "evidence_required": "Bidder declaration of single entity participation",
+      "rfp_page": "p.4",
+      "source_quote": "Consortium/JV Not allowed",
+      "stage": "bid",
+      "category": "jv_consortium",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "07 Aug 2026, 3:00 PM\n15 \nOpening of Financial Bids \nTo be communicated later \n16 \nDate of Presentation \nTo be Communicated later \n17 \nConsortium/JV  \nNot allowed\nRFP for Setting upProgram Management UnitinDirectorate of Information, Public Relations & Languages, Haryana (DIPRL) \n \n \nPage 5 of 35",
+      "parts": [
+        {
+          "title": "Consortium/JV Restriction",
+          "rfp_sl_no": "17",
+          "requirement": "Not allowed"
+        },
+        {
+          "title": "Joint Venture/Consortium Prohibition",
+          "rfp_sl_no": "1.3",
+          "requirement": "Joint venture/Consortium is not allowed under this RFP.",
+          "rfp_page": "p.17",
+          "source_quote": "Joint venture/Consortium is not allowed under this RFP."
+        }
+      ],
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 4,
+          "text": "Consortium/JV  \nNot allowed"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H9",
+      "rfp_sl_no": "2.3",
+      "title": "Team Lead Qualification & Experience",
+      "requirement": "Digital Transformation Specialist: Post-Graduate/Graduate in Data Analytics/Artificial Intelligence/ Data Science/IT...",
+      "evidence_required": "CV, Degree Certificates, Experience Certificates",
+      "rfp_page": "Corrigendum_postprebid_PMUDateExtend.pdf p.1",
+      "source_quote": "Digital Transformation Specialist:</strong> <strong>Education:</strong> Post-Graduate/Graduate in Data Analytics/Artificial Intelligence/ Data Science/IT,",
+      "stage": "later_stage",
+      "category": "personnel",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": {
+        "years": [],
+        "period_years": 7
+      },
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": [
+        {
+          "role": "Team Lead",
+          "count": 1,
+          "qualification": "Post-Graduate Degree/Diploma in Public Relations/ Mass Communication/ Journalism/ Marketing/ Business Administration or related areas with Graduate Degree in Communication/ Journalism/ Media Studies/ Business Administration or related fields",
+          "experience_years": 7,
+          "max_age": null
+        },
+        {
+          "role": "Research Analyst",
+          "count": 1,
+          "qualification": "Post-Graduate Degree/Diploma in Business Administration/ Economics/ Social Sciences or related areas with Graduate Degree in Statistics/ Economics/ Public Relations/ Journalism/ Data Science or related fields",
+          "experience_years": 7,
+          "max_age": null
+        },
+        {
+          "role": "Data Analyst",
+          "count": 1,
+          "qualification": "Post-Graduate Degree/ Post Graduate Diploma in Data Analytics/ Data Science/IT/ Statistics, or related areas with Graduate Degree in Engineering/ Business Administration/ Journalism/ Mass Communication or related fields",
+          "experience_years": 5,
+          "max_age": null
+        }
+      ],
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "2.3 Proposed Team\nThe Consultant shall be required to deploy a minimum of six (6) full-time, dedicated professionals \nto be stationed at the Department’s office for the duration of the engagement. These resources \nwill work exclusively on assignments pertaining to the Department and will support day-to-day \noperations and implementation needs. \nThe detailed scope, qualifications and experience requirements are detailed below: \n# \nPosition \nNos \nEducational Qualification \nMinimum experience \n1.  \nTeam Lead \n1 \nPost-Graduate \nDegree/Diploma in Public \nRelations/ Mass \nCommunication/ \nJournalism/ Marketing/ \nBusiness Administration or \nrelated areas \nwith \nGraduate Degree in \nCommunication/ \nJournalism/ Media \nStudies/ Business \nAdministration or related \nMinimum 7 years of experience in public relations, \ncorporate communications, media management, \nor stakeholder engagement \nPreferably have following experiences: \n• Experience with any State/Central Government \ndepartments /Boards/ PSUs/ Agencies or any \nother equivalent government organizations \n• Experience in designing and implementing \nlarge-scale public communication strategies \nand media outreach programs \n• Prior experience in handling crisis \ncommunication, and inter-departmental \ncoordination with managing teams and leading\nRFP for Setting upProgram Management UnitinDirectorate of Information, Public Relations & Languages, Haryana (DIPRL) \n \n \nPage 9 of 35 \n \nfields \nmulti-channel communication campaigns. \n Experience in working with digital media \nplatforms, press relations, and public \ninformation dissemination systems \n2.  \nResearch Analyst \n1 \nPost-Graduate \nDegree/Diploma in \nBusiness Administration/ \nEconomics/ Social \nSciences or related areas \nwith \nGraduate Degree in \nStatistics/ Economics/ \nPublic Relations/ \nJournalism/ Data Science \nor related fields \nMinimum 7 years of experience in research, data \nanalytics, media monitoring, or evaluation of \ncommunication programs \nPreferably have following experiences: \n• Experience with any State/Central Government \ndepartments /Boards/ PSUs/ Agencies or any \nother equivalent government organizations \n• Experience in conducting media analyticsand \nevaluation of public communication campaigns \n• Experience in working with government \nprograms, social sector initiatives, or public \noutreach assessments \n• Prior experience working with large datasets, \ndashboards, and reporting systems for \nmonitoring public perception \n Experience in preparing analytical reports, \npolicy briefs, and actionable insights for \ndecision-making \n3.  \nData Analyst \n1 \nPost-Graduate Degree/ \nPost Graduate Diploma \ninData Analytics/ Data \nScience/IT/ Statistics, or \nrelated areas \nwith \nGraduate Degree in \nEngineering/ Business \nAdministration/ \nJournalism/ Mass \nCommunication or related \nfields \nMinimum5 years of experience in data analytics, \nMIS, research, monitoring & evaluation sectors \nPreferably have following experiences  \n Experience with any State/Central Government \ndepartments /Boards/ PSUs/ Agencies or any \nother equivalent government organizations.  \n Experience in working withgovernment \ndepartments/ public sector projects for media \nanalytics/ social sector programs \n Prior experience working with inter-\ndepartmental data systems, public \ncommunication data, or media monitoring \nanalytics will be preferred \n4.  \nStrategist/ \nPlanning & \nExecution \nConsultant \n1 \nPost-Graduate Degree in \nManagement/ Public \nPolicy/Mass \nCommunication/\nPublic \nAdministration, or related \nfields \nMinimum 5 years of total experience  \nPreferably have following experiences  \n Experience with any State/Central Government \ndepartments /Boards/ PSUs/ Agencies or any \nother equivalent government organizations  \n Experience in Strategic planning/ policy \nadvisory/ institutional reform/ stakeholder \ncoordination/ performance monitoring/ \noutcome-based planning, or program\nRFP for Setting upProgram Management UnitinDirectorate of Information, Public Relations & Languages, Haryana (DIPRL) \n \n \nPage 10 of 35 \n \nmanagement \n Experience of working with Digital governance, \ne‑Governance initiatives, or reform-linked \nprograms will be advantageous \n5.  \nSoftware \nDeveloper \n1 \nPost-Graduate Degree/ \nDiploma in Computer \nScience/ Information \nTechnology/ Software \nEngineering or related \nareas \nwith \nGraduate Degree in \nComputer Science/ IT/ \nEngineering or related \nfields \nMinimum 5 years of experience in software \ndevelopment, application design, or IT systems \nmanagement \nPreferably have following experiences: \n• Experience with any State/Central Government \ndepartments /Boards/ PSUs/ Agencies or any \nother equivalent government organizations \n• Experience in developing and maintaining \ndigital platforms and MIS platforms such as \nmedia monitoring systems, public \ncommunication portals, or dashboards \n• Experience in integrating APIs and third-party \ntools related to social media, analytics, or \ncontent management systems \n• Prior experience working on e-governance \nplatforms, MIS systems, or public data systems \n Familiarity with cloud platforms, data \nvisualization tools, and automation of reporting \nprocesses \n6.  \nFeature Writer/ \nContent \nManager \n1 \nGraduate Degree in \nJournalism/ Mass \nCommunication/ Media \nStudies or related fields \n \nMinimum 5 years of total experience  \nPreferably have following experiences  \n Experience with Government communication, \npublic sector media, development sector, \ninstitutional branding or any entities working in \nurban sector \n Experience in Writing press releases, features, \nop-eds, media briefs, and long-form content \nand Content development for print, digital, \nsocial media, and broadcast platforms \n Experience in Feature writing, journalism, \npublic relations, government communication, \nor content management \n \nNote:  \n In case there is a requirementfor additional resources to be deployed by the Consultant, \nDIPRL may increase team members based on agreed rates applicable for above positions. \n Any changes or replacement in resources shall be made after the approval of the \nDepartment. The replacement of the team member post approval of the Departmentshall\nRFP for Setting upProgram Management UnitinDirectorate of Information, Public Relations & Languages, Haryana (DIPRL) \n \n \nPage 11 of 35 \n \nbe done within mutually decided timelines and the new proposed team member shall \nhave equivalent or better qualifications and experience. \nSpecial/Additional Requirements  \nIn addition to the regular scope of services, the Consultant may be required to undertake special \nor additional technical tasks as part of this engagement. Such assignments will fall within the \noverall framework of this contract and may involve consultation with domain-specific experts. \nFor each such requirement, the Consultant shall be responsible for: \n Preparing a detailed scope of work \n Assessing the technical expertise, resources, and effort required \n Ensuring timely deliv\nery and quality outputs aligned with the Department's expectations \nIf execution of these special services necessitates additional manpower or domain expertise, the \nConsultant shall accordingly propose to onboard additional resources. \nAll decisions regarding the initiation, scope, and award of such special tasks will be made by the \nReview Committees constituted for this engagement.",
+      "parts": [
+        {
+          "title": "Team Lead Qualification & Experience",
+          "requirement": "Post-Graduate Degree/Diploma in Public Relations/ Mass Communication/ Journalism/ Marketing/ Business Administration or related areas with Graduate Degree in Communication/ Journalism/ Media Studies/ Business Administration or related fields. Minimum 7 years of experience in public relations, corporate communications, media management, or stakeholder engagement."
+        },
+        {
+          "title": "Research Analyst Qualification & Experience",
+          "requirement": "Post-Graduate Degree/Diploma in Business Administration/ Economics/ Social Sciences or related areas with Graduate Degree in Statistics/ Economics/ Public Relations/ Journalism/ Data Science or related fields. Minimum 7 years of experience in research, data analytics, media monitoring, or evaluation of communication programs."
+        },
+        {
+          "title": "Data Analyst Qualification & Experience",
+          "requirement": "Post-Graduate Degree/ Post Graduate Diploma in Data Analytics/ Data Science/IT/ Statistics, or related areas with Graduate Degree in Engineering/ Business Administration/ Journalism/ Mass Communication or related fields. Minimum 5 years of experience in data analytics, MIS, research, monitoring & evaluation sectors."
+        }
+      ],
+      "amendment_text": "Digital Transformation Specialist: Post-Graduate/Graduate in Data Analytics/Artificial Intelligence/ Data Science/IT...",
+      "amended_by": "Corrigendum_postprebid_PMUDateExtend.pdf",
+      "requirement_before": "Post-Graduate Degree/Diploma in Public Relations/ Mass Communication/ Journalism/ Marketing/ Business Administration or related areas with Graduate Degree in Communication/ Journalism/ Media Studies/ Business Administration or related fields. Minimum 7 years of experience in public relations, corporate communications, media management, or stakeholder engagement. Post-Graduate Degree/Diploma in Business Administration/ Economics/ Social Sciences or related areas with Graduate Degree in Statistics/ Economics/ Public Relations/ Journalism/ Data Science or related fields. Minimum 7 years of experience in research, data analytics, media monitoring, or evaluation of communication programs. Post-Graduate Degree/ Post Graduate Diploma in Data Analytics/ Data Science/IT/ Statistics, or related areas with Graduate Degree in Engineering/ Business Administration/ Journalism/ Mass Communication or related fields. Minimum 5 years of experience in data analytics, MIS, research, monitoring & evaluation sectors.",
+      "page_cited_by_model": "p.8-11",
+      "source_spans": [
+        {
+          "file": "Corrigendum_postprebid_PMUDateExtend.pdf",
+          "page": 1,
+          "text": "Digital Transformation Specialist:</strong>\n<strong>Education:</strong>\nPost-Graduate/Graduate in Data Analytics/Artificial Intelligence/ Data Science/IT,"
+        }
+      ],
+      "quote_by_model": "Digital Transformation Specialist: Post-Graduate/Graduate in Data Analytics/Artificial Intelligence/ Data Science/IT...",
+      "evidence_status": "found_in_amendment",
+      "verification_status": "visual_source_verification_required",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H10",
+      "rfp_sl_no": "1.1",
+      "title": "Single Proposal Submission",
+      "requirement": "No Applicant shall submit more than one (1) Proposal, in response to this RFP.",
+      "evidence_required": null,
+      "rfp_page": "p.17",
+      "source_quote": "No Applicant shall submit more than one (1) Proposal, in response to this RFP.",
+      "stage": "submission",
+      "category": "other",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "1.1. No Applicant shall submit more than one (1) Proposal, in response to this RFP.",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 17,
+          "text": "No Applicant shall submit more than one (1) Proposal, in response to this RFP."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H11",
+      "rfp_sl_no": "1.2",
+      "title": "Non-transferable RFP",
+      "requirement": "The RFP is non-transferable, and Proposals shall be submitted only by the respective Applicants to whom the RFP has been issued by Client.",
+      "evidence_required": null,
+      "rfp_page": "p.17",
+      "source_quote": "The RFP is non-transferable, and Proposals shall be submitted only by the respective Applicants to whom the RFP has been issued by Client.",
+      "stage": "submission",
+      "category": "other",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "1.2. The RFP is non-transferable, and Proposals shall be submitted only by the respective Applicants to whom \nthe RFP has been issued by Client.",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 17,
+          "text": "The RFP is non-transferable, and Proposals shall be submitted only by the respective Applicants to whom \nthe RFP has been issued by Client."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H13",
+      "rfp_sl_no": "3.2.3",
+      "title": "Adherence to RFP Formats",
+      "requirement": "The Applicant does not adhere to the formats provided in the Annexures to the RFP while furnishing the required information/details.",
+      "evidence_required": "Proposal documents formatted according to RFP Annexures",
+      "rfp_page": "p.17",
+      "source_quote": "The Applicant does not adhere to the formats provided in the Annexures to the RFP while furnishing the required information/details.",
+      "stage": "submission",
+      "category": "other",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "3.2.3. The Applicant does not adhere to the formats provided in the Annexures to the RFP while furnishing \nthe required information/details. \n4. Amendment of the RFP",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 17,
+          "text": "The Applicant does not adhere to the formats provided in the Annexures to the RFP while furnishing \nthe required information/details."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H14",
+      "rfp_sl_no": "6.1",
+      "title": "Language of Proposal",
+      "requirement": "The Proposal and all related correspondence and documents should be written in the English/Hindi language. Supporting documents and printed literature furnished by the Applicants with the Proposal may be in any other language provided that they are accompanied by appropriate translations of the pertinent passages in the respective language.",
+      "evidence_required": "Proposal in English or Hindi; translations for other languages",
+      "rfp_page": "p.18",
+      "source_quote": "The Proposal and all related correspondence and documents should be written in the English/Hindi language.",
+      "stage": "submission",
+      "category": "other",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "6.1. The Proposal and all related correspondence and documents should be written in the English/Hindi \nlanguage. Supporting documents and printed literature furnished by the Applicants with the Proposal may \nbe in any other language provided that they are accompanied by appropriate translations of the pertinent \npassages in the respective language.",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 18,
+          "text": "The Proposal and all related correspondence and documents should be written in the English/Hindi \nlanguage."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H15",
+      "rfp_sl_no": "6.2",
+      "title": "Currency of Proposal",
+      "requirement": "The currency for the purpose of the Proposal shall be the Indian National Rupee (INR).",
+      "evidence_required": "Financial proposal in INR",
+      "rfp_page": "p.18",
+      "source_quote": "The currency for the purpose of the Proposal shall be the Indian National Rupee (INR).",
+      "stage": "price_bid",
+      "category": "other",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "6.2. The currency for the purpose of the Proposal shall be the Indian National Rupee (INR). \n7. Proposal validity period and extension",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 18,
+          "text": "The currency for the purpose of the Proposal shall be the Indian National Rupee (INR)."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H16",
+      "rfp_sl_no": "7.1",
+      "title": "Proposal Validity Period",
+      "requirement": "Proposals shall remain valid for a period of 180 days from the Proposal Due Date (\"Proposal Validity Period\") and Client may solicit the Applicant’s consent for extension of the period of validity, if required. Client reserves the right to reject any Proposal, which does not meet this requirement.",
+      "evidence_required": "Bid validity declaration of 180 days",
+      "rfp_page": "p.18",
+      "source_quote": "Proposals shall remain valid for a period of 180 days from the Proposal Due Date (\"Proposal Validity Period\")",
+      "stage": "submission",
+      "category": "other",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": {
+        "years": null,
+        "period_years": null,
+        "alternatives": null
+      },
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "7.1. Proposals shall remain valid for a period of 180 days from the Proposal Due Date (\"Proposal Validity \nPeriod\") and Client may solicit the Applicant’s consent for extension of the period of validity, if required. \nClient reserves the right to reject any Proposal, which does not meet this requirement.",
+      "parts": [
+        {
+          "title": "Information in Specified Formats",
+          "rfp_sl_no": "8.2",
+          "requirement": "Applicants should provide all the information as per the RFP and in the specified formats. Client reserves the right to reject any Proposal that is not in the specified formats.",
+          "rfp_page": "p.18-19"
+        },
+        {
+          "title": "Technical Proposal Submission Form",
+          "rfp_sl_no": "7.1",
+          "requirement": "7.1 Form TECH-1: Technical Proposal Submission Form [Location, Date] To: [Name and address of Client] Dear Sir, We, the undersigned, offer to provide the consulting services for [Insert title of assignment] in accordance with your Request for Proposal dated [Insert Date] and our Proposal. We are hereby submitting our Proposal, which includes this a Technical Proposal, and a Financial Proposal. We hereby declare that all the information and statements made in this Proposal are true and accept that any misinterpretation contained in it may lead to our disqualification. If negotiations are held during the Proposal Validity Period, we undertake to negotiate on the basis of the proposed staff. Our Proposal is binding upon us and subject to the modifications resulting from Contract negotiations. We undertake, if our Proposal is accepted, to initiate the consulting services related to the assignment at a date mutually agreed between us. We understand you are not bound to accept any Proposal you receive. We remain, Yours sincerely, Authorized Signature [In full and initials]: _______________________ Name and Title of Signatory:_____________________ Name of Firm: _________________________ Address: _____________________ Phone: ____________________",
+          "rfp_page": "p.32-33"
+        }
+      ],
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 18,
+          "text": "Proposals shall remain valid for a period of 180 days from the Proposal Due Date (\"Proposal Validity \nPeriod\")"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H17",
+      "rfp_sl_no": "8.1",
+      "title": "Separate Technical and Financial Bids",
+      "requirement": "The Applicants shall prepare electronic copies of the technical and financial e-bid/Proposals separately.",
+      "evidence_required": "Separate technical and financial bid files",
+      "rfp_page": "p.18",
+      "source_quote": "The Applicants shall prepare electronic copies of the technical and financial e-bid/Proposals separately.",
+      "stage": "submission",
+      "category": "other",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "8.1. The Applicants shall prepare electronic copies of the technical and financial e-bid/Proposals separately.",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 18,
+          "text": "The Applicants shall prepare electronic copies of the technical and financial e-bid/Proposals separately."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H18",
+      "rfp_sl_no": "9.1",
+      "title": "Online Submission via Portal",
+      "requirement": "The bid submission module of e-procurement websitehttps://etenders.hry.nic.in/enables the Applicants to submit the Proposal online in response to this RFP published by the Client. Submission can be done till the Proposal Due Date specified in the RFP on the portal. Applicants should start the process well in advance so that they can submit their Proposal in time. The Applicant should submit their Proposal considering the server time displayed in the e- procurement website. This server time is the time by which the submission activity will be allowed on the Proposal Due Date indicated in the RFP schedule. Once the submission date and time has passed, the Applicants cannot submit their Proposals. For delay in submission of Proposal due to any reasons, the Applicants shall only be held responsible.",
+      "evidence_required": "Submission receipt from etenders.hry.nic.in",
+      "rfp_page": "p.19",
+      "source_quote": "The bid submission module of e-procurement websitehttps://etenders.hry.nic.in/enables the Applicants to submit the Proposal online",
+      "stage": "submission",
+      "category": "portal_registration",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "9.1. The bid submission module of e-procurement websitehttps://etenders.hry.nic.in/enables the Applicants to \nsubmit the Proposal online in response to this RFP published by the Client. Submission can be done till the \nProposal Due Date specified in the RFP on the portal. Applicants should start the process well in advance so \nthat they can submit their Proposal in time. The Applicant should submit their Proposal considering the \nserver time displayed in the e- procurement website. This server time is the time by which the submission \nactivity will be allowed on the Proposal Due Date indicated in the RFP schedule. Once the submission date \nand time has passed, the Applicants cannot submit their Proposals. For delay in submission of Proposal due \nto any reasons, the Applicants shall only be held responsible.",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 19,
+          "text": "The bid submission module of e-procurement websitehttps://etenders.hry.nic.in/enables the Applicants to \nsubmit the Proposal online"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H19",
+      "rfp_sl_no": "9.2.1",
+      "title": "Portal Registration",
+      "requirement": "For participating through the e-tendering system, it is necessary for the Applicants to be the registered users of the e-procurement websitehttps://etenders.hry.nic.in/.The Applicants must obtain a user login ID and password by registering themselves on the e-procurement website if they have not done so previously.",
+      "evidence_required": "User login ID and password for etenders.hry.nic.in",
+      "rfp_page": "p.19",
+      "source_quote": "For participating through the e-tendering system, it is necessary for the Applicants to be the registered users of the e-procurement",
+      "stage": "submission",
+      "category": "portal_registration",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "9.2.1. For participating through the e-tendering system, it is necessary for the Applicants to be the \nregistered users of the e-procurement websitehttps://etenders.hry.nic.in/.The Applicants must obtain \na user login ID and password by registering themselves on the e-procurement website if they have not \ndone so previously.",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 19,
+          "text": "For participating through the e-tendering system, it is necessary for the Applicants to be the \nregistered users of the e-procurement"
+        }
+      ],
+      "quote_by_model": "For participating through the e-tendering system, it is necessary for the Applicants to be the registered users of the e-procurement website",
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H20",
+      "rfp_sl_no": "9.2.2",
+      "title": "Digital Signature Certificate (DSC) Registration",
+      "requirement": "In addition to the normal registration, the Applicant may have to register with his/her Digital Signature Certificate (DSC) in the e-tendering system and subsequently he/she may be allowed to carry out his/her e-bid/Proposal submission activities.",
+      "evidence_required": "DSC registered in e-tendering system",
+      "rfp_page": "p.19",
+      "source_quote": "In addition to the normal registration, the Applicant may have to register with his/her Digital Signature Certificate (DSC) in the e-tendering system",
+      "stage": "submission",
+      "category": "portal_registration",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "9.2.2. In addition to the normal registration, the Applicant may have to register with his/her Digital \nSignature Certificate (DSC) in the e-tendering system and subsequently he/she may be allowed to \ncarry out his/her e-bid/Proposal submission activities.",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 19,
+          "text": "In addition to the normal registration, the Applicant may have to register with his/her Digital \nSignature Certificate (DSC) in the e-tendering system"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H21",
+      "rfp_sl_no": "9.2.3",
+      "title": "DSC Class Requirement",
+      "requirement": "For successful registration of DSC on e-procurement website the Applicant must ensure that he/she should possess class-2/class-3 DSC issued by any Certifying Authorities approved by Controller of Certifying Authorities, Government of India, as the e-procurement websitehttps://etenders.hry.nic.in/ is presently accepting DSC issued by these authorities only.",
+      "evidence_required": "Class-2 or Class-3 DSC from approved CA",
+      "rfp_page": "p.19",
+      "source_quote": "the Applicant must ensure that he/she should possess class-2/class-3 DSC issued by any Certifying Authorities approved by Controller of Certifying Authorities,",
+      "stage": "submission",
+      "category": "portal_registration",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": [
+        {
+          "type": "Digital Signature Certificate",
+          "standard": "Class-2/Class-3",
+          "alternatives": null
+        }
+      ],
+      "harvested": true,
+      "clause_text": "9.2.3. For successful registration of DSC on e-procurement website the Applicant must ensure that he/she \nshould possess class-2/class-3 DSC issued by any Certifying Authorities approved by Controller of \nCertifying Authorities, Government of India, as the e-procurement websitehttps://etenders.hry.nic.in/ \nis presently accepting DSC issued by these authorities only.",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 19,
+          "text": "the Applicant must ensure that he/she \nshould possess class-2/class-3 DSC issued by any Certifying Authorities approved by Controller of \nCertifying Authorities,"
+        }
+      ],
+      "quote_by_model": "the Applicant must ensure that he/she should possess class-2/class-3 DSC issued by any Certifying Authorities approved by Controller of Certifying Authorities",
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H22",
+      "rfp_sl_no": "9.2.4",
+      "title": "Document Preparation in PDF",
+      "requirement": "The Applicant can search for active tenders, select a tender in which he/she is interested in. After selecting the tender, for which the Applicant intends to e-bid/Proposal, the Applicant can pay as necessary. Before this, the Applicant should download the RFP document including financial format and study them carefully. The Applicant should keep all the documents ready as per the requirements of RFP document in the PDF format.",
+      "evidence_required": "Documents in PDF format",
+      "rfp_page": "p.19",
+      "source_quote": "The Applicant should keep all the documents ready as per the requirements of RFP document in the PDF format.",
+      "stage": "submission",
+      "category": "other",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "9.2.4. The Applicant can search for active tenders, select a tender in which he/she is interested in. After \nselecting the tender, for which the Applicant intends to e-bid/Proposal, the Applicant can pay as \nnecessary. Before this, the Applicant should download the RFP document including financial format \nand study them carefully. The Applicant should keep all the documents ready as per the requirements \nof RFP document in the PDF format.",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 19,
+          "text": "The Applicant should keep all the documents ready as per the requirements \nof RFP document in the PDF format."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H23",
+      "rfp_sl_no": "10.1",
+      "title": "Submission Deadline",
+      "requirement": "E-bid/Proposal (technical and financial) must be submitted by the Applicant at e-procurement websitehttps://etenders.hry.nic.in/no later than the time specified on the Proposal Due Date. The Client may, at its discretion, extend this deadline for submission of Proposal by amending the RFP document, in which case all rights and obligations of the Client and Applicants previously subject to the deadline will thereafter be subject to the deadline, as extended.",
+      "evidence_required": "Submission before Proposal Due Date",
+      "rfp_page": "p.20",
+      "source_quote": "E-bid/Proposal (technical and financial) must be submitted by the Applicant at e-procurement website https://etenders.hry.nic.in/no later than the time specified on the Proposal Due Date.",
+      "stage": "submission",
+      "category": "other",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "10.1. E-bid/Proposal (technical and financial) must be submitted by the Applicant at e-procurement website \nhttps://etenders.hry.nic.in/no later than the time specified on the Proposal Due Date. The Client may, at \nits discretion, extend this deadline for submission of Proposal by amending the RFP document, in which \ncase all rights and obligations of the Client and Applicants previously subject to the deadline will \nthereafter be subject to the deadline, as extended. \n11. Late submission",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 20,
+          "text": "E-bid/Proposal (technical and financial) must be submitted by the Applicant at e-procurement website \nhttps://etenders.hry.nic.in/no later than the time specified on the Proposal Due Date."
+        }
+      ],
+      "quote_by_model": "E-bid/Proposal (technical and financial) must be submitted by the Applicant at e-procurement websitehttps://etenders.hry.nic.in/no later than the time specified on the Proposal Due Date.",
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H24",
+      "rfp_sl_no": "12.2",
+      "title": "No Withdrawal During Validity",
+      "requirement": "No e-bid/Proposal may be withdrawn in the interval between the Proposal Due Date and the Proposal Validity Period. Withdrawal of an e-bid/Proposal during this interval may result in the Applicant’s forfeited of his/her e-bid/Proposal security.",
+      "evidence_required": "No withdrawal of bid",
+      "rfp_page": "p.20",
+      "source_quote": "No e-bid/Proposal may be withdrawn in the interval between the Proposal Due Date and the Proposal Validity Period.",
+      "stage": "submission",
+      "category": "other",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "12.2. No e-bid/Proposal may be withdrawn in the interval between the Proposal Due Date and the Proposal \nValidity Period. Withdrawal of an e-bid/Proposal during this interval may result in the Applicant’s \nforfeited of his/her e-bid/Proposal security.",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 20,
+          "text": "No e-bid/Proposal may be withdrawn in the interval between the Proposal Due Date and the Proposal \nValidity Period."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H25",
+      "rfp_sl_no": "12.3",
+      "title": "Resubmission Rules",
+      "requirement": "The Applicant can re-submit his/her e-bid/Proposal as when required till the e-bid submission end date and time. The e-bid/Proposal submitted earlier will be replaced by the new one. The payment made by the Applicant earlier will be used for revised e-bid and the new e-bid submission summary generated after the successful submission of the revised e-bid will considered for evaluation purposes.",
+      "evidence_required": "Latest submission summary",
+      "rfp_page": "p.20",
+      "source_quote": "The Applicant can re-submit his/her e-bid/Proposal as when required till the e-bid submission end date and time.",
+      "stage": "submission",
+      "category": "other",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "12.3. The Applicant can re-submit his/her e-bid/Proposal as when required till the e-bid submission end date \nand time. The e-bid/Proposal submitted earlier will be replaced by the new one. The payment made by \nthe Applicant earlier will be used for revised e-bid and the new e-bid submission summary generated \nafter the successful submission of the revised e-bid will considered for evaluation purposes.",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 20,
+          "text": "The Applicant can re-submit his/her e-bid/Proposal as when required till the e-bid submission end date \nand time."
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H26",
+      "rfp_sl_no": "7.2",
+      "title": "Applicant’s Organization and Experience",
+      "requirement": "7.2 Form Tech -2: Applicant’s Organization and Experience\n \nApplicant’s Organization  \n[Provide here a brief (one/two pages) description of the background and organization of your firm/entity] \nApplicant’s Experience  \n[Using the format below, provide information on each assignment for which your firm, and each associate for this assignment, was legally contracted either individually as a corporate entity or as one of the major companies within an association, for carrying out consulting services similar to the ones requested under this assignment] \n \n- \nAssignment name: \n- \nCountry: \n- \nLocation within country: \n- \nDuration of assignment (months): \n- \nName of Client: \n- \nTotal No of person-months of the assignment: \n- \nAddress: \n- \nAmount of consulting fee received by your firm (INR) \n- \nStart date (month/year): \n- \nCompletion date (month/year): \n- \nName of associated Consultants, if any: \n- \nNo of professional person-months provided by associated Consultants: \n- \nNarrative description of Project: \n- \nDescription of actual services provided by your staff within the assignment: \n- \nFirm’s Name:",
+      "evidence_required": "Signed Form Tech-2 with organization description and experience details",
+      "rfp_page": "p.33",
+      "source_quote": "[Provide here a brief (one/two pages) description of the background and organization of your firm/entity]",
+      "stage": "submission",
+      "category": "experience_similar_works",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "7.2 Form Tech -2: Applicant’s Organization and Experience \n \nApplicant’s Organization  \n[Provide here a brief (one/two pages) description of the background and organization of your firm/entity] \nApplicant’s Experience  \n[Using the format below, provide information on each assignment for which your firm, and each associate for this \nassignment, was legally contracted either individually as a corporate entity or as one of the major companies within \nan association, for carrying out consulting services similar to the ones requested under this assignment] \n \n- \nAssignment name: \n- \nCountry: \n- \nLocation within country: \n- \nDuration of assignment (months): \n- \nName of Client: \n- \nTotal No of person-months of the assignment: \n- \nAddress: \n- \nAmount of consulting fee received by your firm (INR) \n- \nStart date (month/year): \n- \nCompletion date (month/year): \n- \nName of associated Consultants, if any: \n- \nNo of professional person-months provided by associated Consultants: \n- \nNarrative description of Project: \n- \nDescription of actual services provided by your staff within the assignment: \n- \nFirm’s Name:\nRFP for Setting upProgram Management UnitinDirectorate of Information, Public Relations & Languages, Haryana (DIPRL) \n \n \nPage 34 of 35",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 33,
+          "text": "[Provide here a brief (one/two pages) description of the background and organization of your firm/entity]"
+        }
+      ],
+      "quote_by_model": "Provide here a brief (one/two pages) description of the background and organization of your firm/entity",
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "PQ-H27",
+      "rfp_sl_no": "8",
+      "title": "Financial Proposal Submission Form",
+      "requirement": "8. Financial Proposal Submission Form\n \n(On Bidder’s letter head) \n[Location, Date]  \nTo,  \nDirector General \nDepartment of Information, Public Relations& Languages (DIPRL) \nSCO 200-201,Sector 17 C \n160017, Chandigarh \n \nSub: Financial Bid for “Program Management Unit in Directorate of Information, Public Relations & Languages, Haryana (DIPRL)” \nDear Sir/Ma’am,  \nWe, the undersigned, offer to provide the services for the above in accordance with your e-Bid and our Bid (Response to Technical Bid and Financial Bid). \nOur attached Financial Bid – Total of person-month rate for 06 resources is as uploaded on e-bid portal in the .XLS format [inclusive of statutory taxes, duties, and levies during the contractual period except GST which will be paid extra by DIPRL at the rate applicable on the date of invoicing, Amount in words and figures].  \nWe understand that the Departmentreserves the right to negotiate the Financial Bid for the services as a whole or for individual tasks of the services.  \nWe undertake that our Financial Bid shall be binding upon us subject to the modifications resulting from contract negotiations, up to expiration of the validity period of the Bid, i.e. 180 days from the date of submission of the e-Bid.  \nWe undertake that, in competing for (and, if the award is made to us, in executing) the above contract, we will strictly observe the laws against fraud and corruption in force in India. \nWe understand you are not bound to accept any Bid you receive.  \nYours sincerely, \n \nSignature:  \nName and title of Signatory:  \nName & address of the Bidder",
+      "evidence_required": "Signed Financial Proposal Submission Form on letterhead",
+      "rfp_page": "p.35",
+      "source_quote": "Our attached Financial Bid – Total of person-month rate for 06 resources is as uploaded on e-bid portal in the .XLS format",
+      "stage": "price_bid",
+      "category": "other",
+      "applies_to_bidder_type": [
+        "all"
+      ],
+      "applies_to_lot": [],
+      "applies_if": null,
+      "status": "active",
+      "numeric_rule": null,
+      "formula": null,
+      "updation_rule": null,
+      "counting_rules": null,
+      "personnel": null,
+      "equipment": null,
+      "certifications": null,
+      "harvested": true,
+      "clause_text": "8. Financial Proposal Submission Form\n \n(On Bidder’s letter head) \n[Location, Date]  \nTo,  \nDirector General \nDepartment of Information, Public Relations& Languages (DIPRL) \nSCO 200-201,Sector 17 C \n160017, Chandigarh \n \nSub: Financial Bid for “Program Management Unit in Directorate of Information, Public Relations & Languages, \nHaryana (DIPRL)” \nDear Sir/Ma’am,  \nWe, the undersigned, offer to provide the services for the above in accordance with your e-Bid and our Bid \n(Response to Technical Bid and Financial Bid). \nOur attached Financial Bid – Total of person-month rate for 06 resources is as uploaded on e-bid portal in the \n.XLS format [inclusive of statutory taxes, duties, and levies during the contractual period except GST which will \nbe paid extra by DIPRL at the rate applicable on the date of invoicing, Amount in words and figures].  \nWe understand that the Departmentreserves the right to negotiate the Financial Bid for the services as a whole \nor for individual tasks of the services.  \nWe undertake that our Financial Bid shall be binding upon us subject to the modifications resulting from \ncontract negotiations, up to expiration of the validity period of the Bid, i.e. 180 days from the date of \nsubmission of the e-Bid.  \nWe undertake that, in competing for (and, if the award is made to us, in executing) the above contract, we will \nstrictly observe the laws against fraud and corruption in force in India. \nWe understand you are not bound to accept any Bid you receive.  \nYours sincerely,  \n \nSignature:  \nName and title of Signatory:  \nName & address of the Bidder",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 35,
+          "text": "Our attached Financial Bid – Total of person-month rate for 06 resources is as uploaded on e-bid portal in the \n.XLS format"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "review",
+        "reasons": [
+          "number_not_in_clause"
+        ]
+      }
+    }
+  ],
+  "tq_criteria": [
+    {
+      "id": "TQ-1",
+      "rfp_sl_no": "A",
+      "title": "Financial Capability - Average Annual Turnover (AAT)",
+      "description": "Average Annual Turnover (AAT) from India Operations, for preceding 3 financial years ending 31st March 2025. Slabs: INR 20 Cr to INR 100 Cr – 5 marks; INR 100 Cr to INR 200 Cr – 7 marks; Greater than 200 Cr – 10 marks.",
+      "evidence_required": "Audited financial statements for FY 2022-23, 2023-24, 2024-25 and certificate from Statutory Auditor/Chartered Accountant.",
+      "max_marks": 10.0,
+      "rfp_page": "p.13",
+      "evaluation_mode": "deterministic_slab",
+      "search_keywords": [
+        "Average Annual Turnover",
+        "AAT",
+        "India Operations",
+        "Financial Capability"
+      ],
+      "slabs": [
+        {
+          "label": "INR 20 Cr to INR 100 Cr",
+          "min": 20,
+          "max": 100,
+          "marks": 5
+        },
+        {
+          "label": "INR 100 Cr to INR 200 Cr",
+          "min": 100,
+          "max": 200,
+          "marks": 7
+        },
+        {
+          "label": "Greater than 200 Cr",
+          "min": 200,
+          "max": null,
+          "marks": 10
+        }
+      ],
+      "source_quote": "Average Annual Turnover (AAT) from India Operations, for preceding 3 financial years ending 31st March 2025",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 13,
+          "text": "Average Annual Turnover (AAT) from India Operations, for preceding 3 financial years ending \n31st March 2025"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "TQ-2",
+      "rfp_sl_no": "B1",
+      "title": "Experience in e-governance projects",
+      "description": "Experience in e-governance projects with Central/State Government in the last 5 years. Ten (10) ongoing/completed experiences with a minimum consulting fee of INR 50 Lakh each during past five (5) years – two (02) mark per experience/project (Maximum 20 Marks).",
+      "evidence_required": "Work orders/extension orders/contracts/completion certificates as proof of experience.",
+      "max_marks": 20.0,
+      "rfp_page": "p.13",
+      "evaluation_mode": "deterministic_slab",
+      "search_keywords": [
+        "e-governance",
+        "Central/State Government",
+        "consulting fee",
+        "INR 50 Lakh"
+      ],
+      "slabs": [
+        {
+          "label": "Per project",
+          "min": 1,
+          "max": 10,
+          "marks": 2
+        }
+      ],
+      "source_quote": "Experience in e- governance projects with Central/State Government in the last 5 years. Ten (10) ongoing/completed experiences with a minimum consulting fee of INR 50 Lakh each",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 13,
+          "text": "Experience in e- governance projects with Central/State Government in the last 5 years.  \nTen (10) ongoing/completed experiences with a minimum consulting fee of INR 50 Lakh each"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "TQ-3",
+      "rfp_sl_no": "B2",
+      "title": "Experience of Government consulting projects in India",
+      "description": "Experience of Government consulting projects in India. Slabs: 20+ years – 5 marks; 16 to 20 years – 4 marks; 12 to 16 years – 3 marks; 8 to 12 years – 2 marks.",
+      "evidence_required": "Work orders/extension orders/contracts/completion certificates as proof of experience.",
+      "max_marks": 5.0,
+      "rfp_page": "p.13",
+      "evaluation_mode": "deterministic_slab",
+      "search_keywords": [
+        "Government consulting",
+        "years of experience",
+        "India"
+      ],
+      "slabs": [
+        {
+          "label": "20+ years",
+          "min": 20,
+          "max": null,
+          "marks": 5
+        },
+        {
+          "label": "16 to 20 years",
+          "min": 16,
+          "max": 20,
+          "marks": 4
+        },
+        {
+          "label": "12 to 16 years",
+          "min": 12,
+          "max": 16,
+          "marks": 3
+        },
+        {
+          "label": "8 to 12 years",
+          "min": 8,
+          "max": 12,
+          "marks": 2
+        }
+      ],
+      "source_quote": "Experience of Government consulting projects in India. 20+ years – 5 marks 16 to 20 years – 4 marks 12 to 16 years – 3 marks 8 to 12 years – 2 marks",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 13,
+          "text": "Experience of Government consulting projects in India. \n \n20+ years – 5 marks \n \n16 to 20 years – 4 marks \n \n12 to 16 years – 3 marks \n \n8 to 12 years – 2 marks"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "TQ-4",
+      "rfp_sl_no": "B3",
+      "title": "Experience of ongoing/completed projects for management and monitoring of public relations",
+      "description": "Experience of ongoing / completed projects having a component of management and monitoring of Public Relations/ Communication Campaigns / Social and Public Awareness Campaigns. Five (5) ongoing/completed experiences with a minimum consulting fee of INR 50 Lakh each during past five (5) years – two (02) mark per experience/project (Maximum 10 Marks).",
+      "evidence_required": "Work orders/extension orders/contracts/completion certificates as proof of experience.",
+      "max_marks": 10.0,
+      "rfp_page": "p.13",
+      "evaluation_mode": "deterministic_slab",
+      "search_keywords": [
+        "management and monitoring",
+        "public relations",
+        "Communication Campaigns",
+        "Social and Public Awareness Campaigns"
+      ],
+      "slabs": [
+        {
+          "label": "Per project",
+          "min": 1,
+          "max": 5,
+          "marks": 2
+        }
+      ],
+      "source_quote": "Experience of ongoing/completed projects for management and monitoring of public relations. Five (5) ongoing/completed experiences with a minimum consulting fee of INR 50 Lakh each",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 13,
+          "text": "Experience of ongoing/completed projects for management and monitoring of public relations. \nFive (5) ongoing/completed experiences with a minimum consulting fee of INR 50 Lakh each"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "TQ-5",
+      "rfp_sl_no": "C",
+      "title": "Team CVs/Credential - Team Leader",
+      "description": "Team Leader: 5 Marks. [Detailed qualification and experience as per Section 2.3]",
+      "evidence_required": "Curriculum Vitae (CV) for Proposed Professional Staff (Form TECH-3).",
+      "max_marks": 5.0,
+      "rfp_page": "p.13",
+      "evaluation_mode": "cv_rubric",
+      "search_keywords": [
+        "Team Leader",
+        "CV",
+        "Credential"
+      ],
+      "slabs": [],
+      "source_quote": "Team Leader: 5 Marks",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 13,
+          "text": "Team Leader: 5 Marks"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "TQ-6",
+      "rfp_sl_no": "C",
+      "title": "Team CVs/Credential - Research Analyst",
+      "description": "Research Analyst: 4 Marks. [Detailed qualification and experience as per Section 2.3]",
+      "evidence_required": "Curriculum Vitae (CV) for Proposed Professional Staff (Form TECH-3).",
+      "max_marks": 4.0,
+      "rfp_page": "p.13",
+      "evaluation_mode": "cv_rubric",
+      "search_keywords": [
+        "Research Analyst",
+        "CV",
+        "Credential"
+      ],
+      "slabs": [],
+      "source_quote": "Research Analyst: 4 Marks",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 13,
+          "text": "Research Analyst: 4 Marks"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "TQ-7",
+      "rfp_sl_no": "C",
+      "title": "Team CVs/Credential - Data Analyst",
+      "description": "Data Analyst: 4 Marks. [Detailed qualification and experience as per Section 2.3]",
+      "evidence_required": "Curriculum Vitae (CV) for Proposed Professional Staff (Form TECH-3).",
+      "max_marks": 4.0,
+      "rfp_page": "p.13",
+      "evaluation_mode": "cv_rubric",
+      "search_keywords": [
+        "Data Analyst",
+        "CV",
+        "Credential"
+      ],
+      "slabs": [],
+      "source_quote": "Data Analyst:4 Marks",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 13,
+          "text": "Data Analyst:4 Marks"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "TQ-8",
+      "rfp_sl_no": "C",
+      "title": "Team CVs/Credential - Software Developer",
+      "description": "Software Developer: 4 Marks. [Detailed qualification and experience as per Section 2.3]",
+      "evidence_required": "Curriculum Vitae (CV) for Proposed Professional Staff (Form TECH-3).",
+      "max_marks": 4.0,
+      "rfp_page": "p.13",
+      "evaluation_mode": "cv_rubric",
+      "search_keywords": [
+        "Software Developer",
+        "CV",
+        "Credential"
+      ],
+      "slabs": [],
+      "source_quote": "Software Developer: 4 Marks",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 13,
+          "text": "Software Developer: 4 Marks"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "TQ-9",
+      "rfp_sl_no": "C",
+      "title": "Team CVs/Credential - Strategist/ Planning & Execution Consultant",
+      "description": "Strategist/ Planning & Execution Consultant: 4 Marks. [Detailed qualification and experience as per Section 2.3]",
+      "evidence_required": "Curriculum Vitae (CV) for Proposed Professional Staff (Form TECH-3).",
+      "max_marks": 4.0,
+      "rfp_page": "p.13",
+      "evaluation_mode": "cv_rubric",
+      "search_keywords": [
+        "Strategist",
+        "Planning & Execution Consultant",
+        "CV",
+        "Credential"
+      ],
+      "slabs": [],
+      "source_quote": "Strategist/ Planning & Execution Consultant: 4 Marks",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 13,
+          "text": "Strategist/ Planning & Execution Consultant: 4 Marks"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "TQ-10",
+      "rfp_sl_no": "C",
+      "title": "Team CVs/Credential - Feature Writer/ Content Manager",
+      "description": "Feature Writer/ Content Manager: 4 Marks. [Detailed qualification and experience as per Section 2.3]",
+      "evidence_required": "Curriculum Vitae (CV) for Proposed Professional Staff (Form TECH-3).",
+      "max_marks": 4.0,
+      "rfp_page": "p.13",
+      "evaluation_mode": "cv_rubric",
+      "search_keywords": [
+        "Feature Writer",
+        "Content Manager",
+        "CV",
+        "Credential"
+      ],
+      "slabs": [],
+      "source_quote": "Feature Writer/ Content Manager: 4 Marks",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 13,
+          "text": "Feature Writer/ Content Manager: 4 Marks"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    },
+    {
+      "id": "TQ-11",
+      "rfp_sl_no": "D",
+      "title": "Technical presentation",
+      "description": "Eligible bidders shall be called for technical presentation. Brief requirement, date and time of the presentation shall be intimated to the Eligible bidders.",
+      "evidence_required": "Live presentation before the Selection Committee.",
+      "max_marks": 30.0,
+      "rfp_page": "p.13",
+      "evaluation_mode": "committee_hitl",
+      "search_keywords": [
+        "Technical presentation",
+        "Eligible bidders",
+        "Selection Committee"
+      ],
+      "slabs": [],
+      "source_quote": "Eligible bidders shall be called for technical presentation.Brief requirement, date and time of the presentation shall be intimated to the Eligible bidders",
+      "source_spans": [
+        {
+          "file": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+          "page": 13,
+          "text": "Eligible bidders shall be called for technical presentation.Brief requirement, date and time of \nthe presentation shall be intimated to the Eligible bidders"
+        }
+      ],
+      "evidence_status": "found_on_cited_page",
+      "verification_status": "mechanically_verified",
+      "confidence": {
+        "status": "verified",
+        "reasons": []
+      }
+    }
+  ],
+  "ambiguities": [
+    {
+      "page": "p.4",
+      "quote": "Proposal End Date 06 Aug 2026, 3:00 PM",
+      "issue": "The eProc_Tendernotice_1.pdf shows different dates (e.g., 22.06.2026) for similar work, creating potential confusion for the specific PMU tender.",
+      "origin": "model"
+    },
+    {
+      "page": "p.12",
+      "quote": "The Applicant must have a minimum annual turnover of INR 50 crore during FY 2022-23, 2023-24, 2024-25 from India operations. The same shall be demonstrated by submitting audited financial statements for these three (3) years and certificate from Statutory Auditor/Chartered Accountant.",
+      "issue": "The base RFP states 'minimum annual turnover of INR 50 crore', but the Corrigendum changes this to 'minimum annual turnover of INR 20 crore'. Additionally, the Corrigendum text in the 'before' column of the table on p.1 of Corrigendum_postprebid_PMUDateExtend.pdf incorrectly states 'maximum annual turnover' instead of 'minimum annual turnover', which is a contradiction in the amendment document itself.",
+      "origin": "model"
+    },
+    {
+      "page": "p.12",
+      "quote": "The Applicant must have a minimum annual turnover of INR 50 crore during FY 2022-23, 2023-24, 2024-25 from India operations.",
+      "issue": "The base RFP requires turnover for three years (2022-23, 2023-24, 2024-25), but the Corrigendum amendment text in the 'before' column only lists two years (FY2022-23, 2023-24), while the 'after' column also lists only two years (FY2022-23, 2023-24). This creates ambiguity about whether the third year (2024-25) is still required.",
+      "origin": "model"
+    },
+    {
+      "page": "p.13",
+      "quote": "Experience of ongoing/completed projects for management and monitoring of public relations.",
+      "issue": "The base RFP text on p.13 is specific to 'public relations', but the Corrigendum (PreBid_Query_Responses.pdf p.4) amends this to include 'Communication Campaigns / Social and Public Awareness Campaigns'. The image provided is of the base RFP, not the amended version, so the exact final wording depends on the corrigendum.",
+      "origin": "model"
+    },
+    {
+      "page": "p.13",
+      "quote": "Ten (10) ongoing/completed experiences with a minimum consulting fee of INR 50 Lakh each during past five (5) years – two (02) mark per experience/project (Maximum 20 Marks)",
+      "issue": "The base RFP requires 10 projects. The PreBid_Query_Responses.pdf (p.2, row 7) contains a request from APCO to reduce this to 5 projects, but the response is 'Please refer corrigendum 1'. The provided Corrigendum (Corrigendum_postprebid_PMUDateExtend.pdf) does NOT contain this change. It is unclear if the 10-project requirement stands or was reduced to 5 in a separate, unprovided corrigendum.",
+      "origin": "model"
+    },
+    {
+      "page": "p.25",
+      "quote": "In such an occurrence the Client shall give a not less than twenty-one (30) days’ written notice of termination to the Consultant, and thirty (30) days’ in the case of the event referred to in (e).",
+      "issue": "number in words (twenty-one = 21) disagrees with the digits (30)",
+      "origin": "validation",
+      "confirmed_by_validation": true
+    }
+  ],
+  "normalisation_notes": [
+    "original_bid_open_date set to final_bid_open_date (no amendment changes the opening date)"
+  ],
+  "field_confidence": {
+    "title": {
+      "status": "verified",
+      "reasons": []
+    },
+    "authority": {
+      "status": "verified",
+      "reasons": []
+    },
+    "location": {
+      "status": "verified",
+      "reasons": []
+    },
+    "original_submission_date": {
+      "status": "verified",
+      "reasons": []
+    },
+    "final_submission_date": {
+      "status": "verified",
+      "reasons": []
+    },
+    "tender_fee": {
+      "status": "verified",
+      "reasons": []
+    },
+    "emd_amount": {
+      "status": "verified",
+      "reasons": []
+    },
+    "bid_validity_days": {
+      "status": "verified",
+      "reasons": []
+    },
+    "consortium_allowed": {
+      "status": "verified",
+      "reasons": []
+    },
+    "tender_processing_fee": {
+      "status": "verified",
+      "reasons": []
+    },
+    "contract_duration": {
+      "status": "verified",
+      "reasons": []
+    },
+    "pre_bid_meeting": {
+      "status": "verified",
+      "reasons": []
+    },
+    "submission_mode": {
+      "status": "verified",
+      "reasons": []
+    },
+    "consortium_jv_allowed": {
+      "status": "verified",
+      "reasons": []
+    },
+    "performance_security": {
+      "status": "verified",
+      "reasons": []
+    },
+    "processing_fee": {
+      "status": "verified",
+      "reasons": []
+    },
+    "original_bid_open_date": {
+      "status": "verified",
+      "reasons": []
+    },
+    "type": {
+      "status": "verified",
+      "reasons": []
+    },
+    "min_technical_score": {
+      "status": "verified",
+      "reasons": []
+    },
+    "total_technical_marks": {
+      "status": "verified",
+      "reasons": []
+    },
+    "technical_weight": {
+      "status": "verified",
+      "reasons": []
+    },
+    "commercial_weight": {
+      "status": "verified",
+      "reasons": []
+    }
+  },
+  "confidence_summary": {
+    "eligibility": {
+      "verified": 24,
+      "review": 2
+    },
+    "technical": {
+      "verified": 11,
+      "review": 0
+    },
+    "amendments": {
+      "verified": 10,
+      "review": 1
+    },
+    "tender_details": {
+      "verified": 17,
+      "review": 0
+    },
+    "evaluation_method": {
+      "verified": 5,
+      "review": 0
+    },
+    "top_reasons": [
+      [
+        "amendment_text_not_found",
+        2
+      ],
+      [
+        "number_not_in_clause",
+        1
+      ]
+    ],
+    "review_items": [
+      {
+        "section": "eligibility",
+        "item": "PQ-3",
+        "reasons": [
+          "amendment_text_not_found"
+        ],
+        "page": "p.12"
+      },
+      {
+        "section": "eligibility",
+        "item": "PQ-H27",
+        "reasons": [
+          "number_not_in_clause"
+        ],
+        "page": "p.35"
+      },
+      {
+        "section": "amendments",
+        "item": "Corrigendum_postprebid_PMUDateExtend.pdf: Section 2 (Page 9) Clause 2.3",
+        "reasons": [
+          "amendment_text_not_found"
+        ],
+        "page": null
+      }
+    ],
+    "total": {
+      "verified": 67,
+      "review": 3
+    }
+  },
+  "validation": {
+    "status": "complete",
+    "completeness_problem": null,
+    "technical_marks_by_rfp_row": {
+      "A": 10.0,
+      "B1": 20.0,
+      "B2": 5.0,
+      "B3": 10.0,
+      "C": 25.0,
+      "D": 30.0
+    },
+    "rows": [
+      {
+        "id": "PQ-1",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          12
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-2",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          12
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-3",
+        "kind": "pq",
+        "warnings": [
+          "PQ-3: model cited PreBid_Query_Responses.pdf p.3, but the text is on p.12; page corrected",
+          "PQ-3: marked amended by 'Corrigendum_postprebid_PMUDateExtend.pdf', but that amendment does not contain this row's text"
+        ],
+        "match": "exact",
+        "pages": [
+          12
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_other_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-4",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          12
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-5",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          12
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-6",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          12
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H7",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          4
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H8",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          4
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H9",
+        "kind": "pq",
+        "warnings": [],
+        "evidence_status": "found_in_amendment",
+        "pages": [],
+        "snap_coverage": 1.0,
+        "match": "snapped",
+        "verification_status": "visual_source_verification_required",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H10",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          17
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H11",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          17
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H13",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          17
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H14",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          18
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H15",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          18
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H16",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          18
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H17",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          18
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H18",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          19
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H19",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          19
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H20",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          19
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H21",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          19
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H22",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          19
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H23",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          20
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H24",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          20
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H25",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          20
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H26",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          33
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "PQ-H27",
+        "kind": "pq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          35
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "TQ-1",
+        "kind": "tq",
+        "warnings": [
+          "TQ-1: slab 2 max = 200 not found in the row's source text",
+          "TQ-1: slab 3 min = 200 not found in the row's source text"
+        ],
+        "match": "exact",
+        "pages": [
+          13
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "TQ-2",
+        "kind": "tq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          13
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "TQ-3",
+        "kind": "tq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          13
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "TQ-4",
+        "kind": "tq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          13
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "TQ-5",
+        "kind": "tq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          13
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "TQ-6",
+        "kind": "tq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          13
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "TQ-7",
+        "kind": "tq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          13
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "TQ-8",
+        "kind": "tq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          13
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "TQ-9",
+        "kind": "tq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          13
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "TQ-10",
+        "kind": "tq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          13
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      },
+      {
+        "id": "TQ-11",
+        "kind": "tq",
+        "warnings": [],
+        "match": "exact",
+        "pages": [
+          13
+        ],
+        "verification_status": "mechanically_verified",
+        "evidence_status": "found_on_cited_page",
+        "needs_review": false
+      }
+    ],
+    "rows_needing_review": [],
+    "key_dates": {
+      "submission": [],
+      "opening": [
+        {
+          "source": "base RFP",
+          "date": "07.08.2026"
+        }
+      ]
+    },
+    "amendment_order": [
+      {
+        "file": "Corrigendum_postprebid_PMUDateExtend.pdf",
+        "published": null,
+        "basis": "no publication date found; upload order used"
+      },
+      {
+        "file": "PreBid_Query_Responses.pdf",
+        "published": null,
+        "basis": "no publication date found; upload order used"
+      },
+      {
+        "file": "eProc_Tendernotice_1.pdf",
+        "published": null,
+        "basis": "no publication date found; upload order used"
+      }
+    ],
+    "nulled_fields": {},
+    "corrections": {
+      "quotes_snapped": 1,
+      "clauses_expanded": 16,
+      "rows_dropped": 0,
+      "pages_corrected": 2,
+      "slabs_deduped": 0,
+      "values_nulled": 0,
+      "changes_dropped": 0
+    },
+    "timings": {
+      "snap": 0.6551,
+      "clause_expansion": 0.0023,
+      "rows_evidence_and_numbers": 0.7192,
+      "completeness": 0.0,
+      "method": 0.0089,
+      "nulling": 0.0581,
+      "dates": 0.0001,
+      "amendments": 0.2811,
+      "key_dates": 0.0,
+      "contradictions": 0.0415,
+      "confidence": 0.448
+    },
+    "dropped_changes": [],
+    "meta_evidence": {
+      "original_submission_date": "found",
+      "final_submission_date": "found",
+      "original_bid_open_date": "found",
+      "tender_fee": "found",
+      "tender_processing_fee": "found",
+      "processing_fee": "found",
+      "emd_amount": "found",
+      "bid_validity_days": "found",
+      "submission_mode": "no_evidence_quote",
+      "consortium_jv_allowed": "no_evidence_quote",
+      "contract_duration": "no_evidence_quote",
+      "performance_security": "quote_found",
+      "pre_bid_meeting": "no_evidence_quote",
+      "scope_summary": "summary",
+      "domain_keywords": "summary"
+    },
+    "dropped_rows": [],
+    "warnings": [
+      {
+        "check": "evidence_page",
+        "row": "PQ-3",
+        "severity": "warning",
+        "message": "PQ-3: model cited PreBid_Query_Responses.pdf p.3, but the text is on p.12; page corrected"
+      },
+      {
+        "check": "amendment_row",
+        "row": "PQ-3",
+        "severity": "warning",
+        "message": "PQ-3: marked amended by 'Corrigendum_postprebid_PMUDateExtend.pdf', but that amendment does not contain this row's text"
+      },
+      {
+        "check": "evidence_snapped",
+        "row": "PQ-H9",
+        "severity": "info",
+        "message": "PQ-H9: quote not word for word; aligned to the page text on Corrigendum_postprebid_PMUDateExtend.pdf p.1 (100% of its words)"
+      },
+      {
+        "check": "value_not_in_source",
+        "row": "TQ-1",
+        "severity": "warning",
+        "message": "TQ-1: slab 2 max = 200 not found in the row's source text"
+      },
+      {
+        "check": "value_not_in_source",
+        "row": "TQ-1",
+        "severity": "warning",
+        "message": "TQ-1: slab 3 min = 200 not found in the row's source text"
+      },
+      {
+        "check": "meta_evidence",
+        "row": null,
+        "severity": "warning",
+        "message": "tender_meta.submission_mode: no evidence quote; kept - check it against the tender"
+      },
+      {
+        "check": "meta_evidence",
+        "row": null,
+        "severity": "warning",
+        "message": "tender_meta.consortium_jv_allowed: no evidence quote; kept - check it against the tender"
+      },
+      {
+        "check": "meta_evidence",
+        "row": null,
+        "severity": "warning",
+        "message": "tender_meta.contract_duration: no evidence quote; kept - check it against the tender"
+      },
+      {
+        "check": "meta_evidence",
+        "row": null,
+        "severity": "warning",
+        "message": "tender_meta.pre_bid_meeting: no evidence quote; kept - check it against the tender"
+      },
+      {
+        "check": "dates",
+        "row": null,
+        "severity": "warning",
+        "message": "the base RFP gives 2 different submission dates (23.07.2026, 06.08.2026)"
+      },
+      {
+        "check": "amendment_change",
+        "row": null,
+        "severity": "warning",
+        "message": "change (Corrigendum_postprebid_PMUDateExtend.pdf: 'minimum annual turnover of INR 50 crore' -> 'minimum annual turnover of INR 20 crore'): eligibility change that Corrigendum_postprebid_PMUDateExtend.pdf does not actually contain"
+      },
+      {
+        "check": "amendment_change",
+        "row": null,
+        "severity": "warning",
+        "message": "change (Corrigendum_postprebid_PMUDateExtend.pdf: 'INR 50 Cr to 100 Cr – 5 marks; INR 100 C' -> 'INR 20 Cr to 100 Cr – 5 marks; INR 100 C'): technical change that Corrigendum_postprebid_PMUDateExtend.pdf does not actually contain"
+      },
+      {
+        "check": "amendment_change",
+        "row": null,
+        "severity": "warning",
+        "message": "change (Corrigendum_postprebid_PMUDateExtend.pdf: 'Data Analyst: Post-Graduate Degree/ Post' -> 'Digital Transformation Specialist: Post-'): the 'after' value is not in Corrigendum_postprebid_PMUDateExtend.pdf"
+      },
+      {
+        "check": "amendment_change",
+        "row": null,
+        "severity": "warning",
+        "message": "change (Corrigendum_postprebid_PMUDateExtend.pdf: 'Data Analyst: Post-Graduate Degree/ Post' -> 'Digital Transformation Specialist: Post-'): the 'before' value is not in the base RFP or an earlier amendment"
+      },
+      {
+        "check": "amendment_change",
+        "row": null,
+        "severity": "warning",
+        "message": "change (Corrigendum_postprebid_PMUDateExtend.pdf: 'Data Analyst: Post-Graduate Degree/ Post' -> 'Digital Transformation Specialist: Post-'): technical change that Corrigendum_postprebid_PMUDateExtend.pdf does not actually contain"
+      },
+      {
+        "check": "final_dates",
+        "row": null,
+        "severity": "warning",
+        "message": "tender_meta.final_bid_open_date is None, but the latest amendment setting it (base RFP) gives 07.08.2026"
+      },
+      {
+        "check": "gap",
+        "row": null,
+        "severity": "warning",
+        "message": "pq: the eligibility table on p.1-35 has numbered clause(s) 5, 7, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19 that the rubric does not include; include every numbered clause"
+      }
+    ],
+    "counts": {
+      "warnings": 17,
+      "rows": 37,
+      "rows_found_word_for_word": 37,
+      "rows_page_corrected": 1,
+      "rows_not_found": 0
+    },
+    "changes_applied_to_rows": 1,
+    "rows_with_derived_thresholds": 0,
+    "rows_enriched_from_bds": 0,
+    "gaps": {
+      "pq": [
+        "the eligibility table on p.1-35 has numbered clause(s) 5, 7, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19 that the rubric does not include; include every numbered clause"
+      ]
+    }
+  },
+  "extraction": {
+    "model": "gemma-4-26b-a4b",
+    "ocr_models": [
+      "lightonocr-3-4b",
+      "xiaomi-ocr-0"
+    ],
+    "second_model": null,
+    "context_mode": "full_text",
+    "estimated_input_tokens": 38648,
+    "input_budget_tokens": 72089,
+    "rfp_pages": 35,
+    "rfp_pages_sent": 35,
+    "mode": "sectioned",
+    "first_think": false,
+    "repair": false,
+    "call_ceiling": 12,
+    "sections": {
+      "details": {
+        "context_mode": "full_text",
+        "estimated_input_tokens": 39440,
+        "rfp_pages_sent": 35
+      },
+      "pq": {
+        "context_mode": "full_text",
+        "estimated_input_tokens": 38831,
+        "rfp_pages_sent": 35
+      },
+      "tq": {
+        "context_mode": "full_text",
+        "estimated_input_tokens": 38842,
+        "rfp_pages_sent": 35
+      }
+    },
+    "calls": [
+      {
+        "purpose": "rubric_extract",
+        "section": "details",
+        "model": "gemma-4-26b-a4b",
+        "think": false,
+        "max_tokens": 14000,
+        "finish_reason": "stop",
+        "usage": {
+          "prompt_tokens": 34130,
+          "completion_tokens": 2528,
+          "total_tokens": 36658,
+          "reasoning_tokens": 0
+        },
+        "duration_seconds": 44.723,
+        "http_attempts": 1,
+        "outcome": "ok",
+        "images": 0,
+        "detail": null
+      },
+      {
+        "purpose": "rubric_extract",
+        "section": "pq",
+        "model": "qwen3.8-27b",
+        "think": false,
+        "max_tokens": 20000,
+        "finish_reason": "stop",
+        "usage": {
+          "prompt_tokens": 32759,
+          "completion_tokens": 2497,
+          "total_tokens": 35256,
+          "reasoning_tokens": 0
+        },
+        "duration_seconds": 100.041,
+        "http_attempts": 1,
+        "outcome": "ok",
+        "images": 0,
+        "detail": null
+      },
+      {
+        "purpose": "rubric_extract",
+        "section": "tq",
+        "model": "qwen3.8-27b",
+        "think": false,
+        "max_tokens": 9000,
+        "finish_reason": "stop",
+        "usage": {
+          "prompt_tokens": 39922,
+          "completion_tokens": 3157,
+          "total_tokens": 43079,
+          "reasoning_tokens": 0
+        },
+        "duration_seconds": 117.012,
+        "http_attempts": 1,
+        "outcome": "ok",
+        "images": 4,
+        "detail": null
+      }
+    ],
+    "gaps_found": {
+      "pq": [
+        "the eligibility table on p.1-35 has numbered clause(s) 5, 7, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19 that the rubric does not include; include every numbered clause"
+      ]
+    },
+    "repairs": [],
+    "file_roles": {
+      "Corrigendum_postprebid_PMUDateExtend.pdf": "amendment",
+      "PreBid_Query_Responses.pdf": "prebid_replies",
+      "eProc_Tendernotice_1.pdf": "notice"
+    },
+    "harvest": {
+      "clauses": 197,
+      "candidates": 77,
+      "by_stage": {
+        "none": 23,
+        "bid": 14,
+        "later_stage": 5,
+        "price_bid": 2,
+        "post_award": 18,
+        "submission": 15
+      },
+      "rows": 32,
+      "merged_as_duplicates": 11,
+      "calls": 8,
+      "skipped_for_budget": 0,
+      "verify": {
+        "bid": 7,
+        "later_stage": 1,
+        "changed": [
+          {
+            "rfp_sl_no": "2.3",
+            "title": "Team Lead Qualification & Experience",
+            "category": "personnel",
+            "rfp_page": "p.8-11",
+            "requirement": "Post-Graduate Degree/Diploma in Public Relations/ Mass Communication/ Journalism/ Marketing/ Business Administration or related areas with Graduate Degree in Communication/ Journalism/ Media Studies/ Business Administration or related fields. Minimum 7 years of experience in public relations, corporate communications, media management, or stakeholder engagement. Post-Graduate Degree/Diploma in Business Administration/ Economics/ Social Sciences or related areas with Graduate Degree in Statistics/ Economics/ Public Relations/ Journalism/ Data Science or related fields. Minimum 7 years of experience in research, data analytics, media monitoring, or evaluation of communication programs. Post-Graduate Degree/ Post Graduate Diploma in Data Analytics/ Data Science/IT/ Statistics, or related areas with Graduate Degree in Engineering/ Business Administration/ Journalism/ Mass Communication or related fields. Minimum 5 years of experience in data analytics, MIS, research, monitoring & evaluation sectors.",
+            "to": "later_stage"
+          }
+        ]
+      },
+      "topics_combined": 1,
+      "merged": [
+        {
+          "rfp_sl_no": "1",
+          "title": "EMD Submission",
+          "category": "bid_security",
+          "rfp_page": "p.4",
+          "stage": "bid",
+          "requirement": "Refundable amount of INR 1,00,000/-incl. tax/GST etc.",
+          "into": "vi",
+          "by_category": true
+        },
+        {
+          "rfp_sl_no": "3.1(i)",
+          "title": "Legal Entity Registration",
+          "category": "legal_entity",
+          "rfp_page": "p.12-13",
+          "stage": "bid",
+          "requirement": "The Applicant shall be a Company registered under the Companies Act or Partnership firm registered under the Partnership Act of 1932 or registered (converted to) under the Indian Limited Liability Partnership Act, 2008. The legal status shall be demonstrated through a copy of registration certificate OR a copy of certificate of incorporation.",
+          "into": "i",
+          "by_category": false
+        },
+        {
+          "rfp_sl_no": "3.1(ii)",
+          "title": "Experience in Consultancy Services",
+          "category": "experience_similar_works",
+          "rfp_page": "p.12-13",
+          "stage": "bid",
+          "requirement": "The Applicant must have at least eight (8) years of experience in providing consultancy services in India to the Government organizations/departments. The Applicant should have at least one (1) ongoing/completed (during past 5 years)projects for management and monitoring of public relations,with a minimum consulting fee of INR 50 lakhs.",
+          "into": "ii",
+          "by_category": false
+        },
+        {
+          "rfp_sl_no": "3.1(iii)",
+          "title": "Minimum Annual Turnover",
+          "category": "turnover",
+          "rfp_page": "p.12-13",
+          "stage": "bid",
+          "requirement": "The Applicant must have a minimum annual turnover of INR 50 crore during FY 2022-23, 2023-24, 2024-25 from India operations. The same shall be demonstrated by submitting audited financial statements for these three (3) years and certificate from Statutory Auditor/Chartered Accountant.",
+          "into": "iii",
+          "by_category": false
+        },
+        {
+          "rfp_sl_no": "3.1(v)",
+          "title": "Blacklisting/Debarment Status",
+          "category": "blacklisting_debarment",
+          "rfp_page": "p.12-13",
+          "stage": "bid",
+          "requirement": "The Applicant should not stand blacklisted / debarred from contract except for reasons of convenience of client by any Government / Government Board/ Corporation / Company/ Statutory Body /PSU company/ Government of India/ Private Agencies and Funding Agencies in India as on the date of submission of the proposal.",
+          "into": "v",
+          "by_category": false
+        },
+        {
+          "rfp_sl_no": "3.1(vi)",
+          "title": "Bid Document Fee and EMD",
+          "category": "bid_security",
+          "rfp_page": "p.12-13",
+          "stage": "bid",
+          "requirement": "The Bid document fee and EMD as specified in the Data Sheet must be submitted.",
+          "into": "vi",
+          "by_category": false
+        },
+        {
+          "rfp_sl_no": "8.2",
+          "title": "Information in Specified Formats",
+          "category": "other",
+          "rfp_page": "p.18-19",
+          "stage": "submission",
+          "requirement": "Applicants should provide all the information as per the RFP and in the specified formats. Client reserves the right to reject any Proposal that is not in the specified formats.",
+          "into": "7.1",
+          "by_category": false
+        },
+        {
+          "rfp_sl_no": "9.2.5",
+          "title": "Bid Processing Fee RTGS Details",
+          "category": "bid_security",
+          "rfp_page": "p.19",
+          "stage": "submission",
+          "requirement": "The Applicant should read the terms & condition before proceeding to pay the Bid Processing Fee payment details. The details of the RTGS should tally with the details available in the scanned copy and the date entered during e-bid/Proposal submission time otherwise the e-bid/Proposal submitted will not be accepted.",
+          "into": "vi",
+          "by_category": true
+        },
+        {
+          "rfp_sl_no": "14.2",
+          "title": "Bid Processing Fee RTGS Timing",
+          "category": "bid_security",
+          "rfp_page": "p.21",
+          "stage": "bid",
+          "requirement": "The Applicant’s representatives who are present shall sign a register evidencing their attendance. In the event of the specified date e-bid/Proposal opening being declared a holiday for the Client, the e-bids shall be opened at the appointed time and place on the next working day. The Applicant who is participating in e-bid/Proposal should ensure that the RTGS of Bid Processing Fee must be submitted in the prescribed account of Client within the duration (strictly within opening & closing date and time of individual e-bid/Proposal) of the work as mentioned in RFP, otherwise, in any case, bid shall be rejected.",
+          "into": "vi",
+          "by_category": true
+        },
+        {
+          "rfp_sl_no": "16.1.6",
+          "title": "Bid Processing Fee and EMD",
+          "category": "bid_security",
+          "rfp_page": "p.22",
+          "stage": "bid",
+          "requirement": "Bids are accompanied with Bid Processing Fee (non-refundable) and EMD in the form of RTGS as specified in the Data Sheet of this RFP.",
+          "into": "vi",
+          "by_category": false
+        },
+        {
+          "rfp_sl_no": "7.1",
+          "title": "Technical Proposal Submission Form",
+          "category": "other",
+          "rfp_page": "p.32-33",
+          "stage": "submission",
+          "requirement": "7.1 Form TECH-1: Technical Proposal Submission Form\n[Location, Date] \nTo: [Name and address of Client] \n \nDear Sir, \n \nWe, the undersigned, offer to provide the consulting services for [Insert title of assignment] in accordance with your Request for Proposal dated [Insert Date] and our Proposal. We are hereby submitting our Proposal, which includes this a Technical Proposal, and a Financial Proposal. We hereby declare that all the information and statements made in this Proposal are true and accept that any misinterpretation contained in it may lead to our disqualification. If negotiations are held during the Proposal Validity Period, we undertake to negotiate on the basis of the proposed staff. Our Proposal is binding upon us and subject to the modifications resulting from Contract negotiations. We undertake, if our Proposal is accepted, to initiate the consulting services related to the assignment at a date mutually agreed between us. \n \nWe understand you are not bound to accept any Proposal you receive. \n \n \nWe remain, \nYours sincerely, \n \n \nAuthorized Signature [In full and initials]: _______________________ \nName and Title of Signatory:_____________________ \nName of Firm: _________________________ \nAddress: _____________________ \nPhone: ____________________",
+          "into": "7.1",
+          "by_category": false
+        }
+      ]
+    },
+    "qa_tables": {
+      "PreBid_Query_Responses.pdf": {
+        "rows": 17,
+        "by_class": {
+          "amendment": 11,
+          "clarification": 2
+        },
+        "calls": 1,
+        "changes": 11
+      }
+    },
+    "changes_applied_to_rows": 1,
+    "second_opinion": null,
+    "files": [
+      {
+        "name": "RFP_v2_revised_July2026_TechnicalDocument.pdf",
+        "role": "rfp",
+        "classified_by": "uploaded in the RFP field"
+      },
+      {
+        "name": "Corrigendum_postprebid_PMUDateExtend.pdf",
+        "role": "amendment",
+        "classified_by": "uploaded in the amendment field"
+      },
+      {
+        "name": "PreBid_Query_Responses.pdf",
+        "role": "amendment",
+        "classified_by": "uploaded in the amendment field"
+      },
+      {
+        "name": "eProc_Tendernotice_1.pdf",
+        "role": "amendment",
+        "classified_by": "uploaded in the amendment field"
+      }
+    ],
+    "document_errors": [],
+    "duplicates_removed": {},
+    "pages_read_from_image": [
+      {
+        "file": "Corrigendum_postprebid_PMUDateExtend.pdf",
+        "page": 1,
+        "method": "read2",
+        "unconfirmed": [],
+        "notes": []
+      },
+      {
+        "file": "Corrigendum_postprebid_PMUDateExtend.pdf",
+        "page": 2,
+        "method": "read2",
+        "unconfirmed": [
+          "3/8/26",
+          "5485"
+        ],
+        "notes": []
+      },
+      {
+        "file": "eProc_Tendernotice_1.pdf",
+        "page": 1,
+        "method": "read2",
+        "unconfirmed": [
+          "01666235721",
+          "02.06.2026",
+          "03.06.2026",
+          "04.06.2026",
+          "05.06.2026",
+          "09.06.2026",
+          "11.06.2026",
+          "11/2027/280/45902/1/608/4",
+          "15.06.2026",
+          "16.06.2026",
+          "22.06.2026",
+          "23.05.2026",
+          "24.06.2026",
+          "5-6-2026",
+          "9034925655",
+          "9896411404",
+          "LIG/P-1/2025-26/34/R",
+          "PRINT-22301111112927143002/C/0001/4"
+        ],
+        "notes": []
+      },
+      {
+        "file": "eProc_Tendernotice_1.pdf",
+        "page": 2,
+        "method": "read2",
+        "unconfirmed": [
+          "11/2027/280/45902/II/1/4",
+          "11549",
+          "12-06-26",
+          "12:04:16",
+          "13/2027/200/45882/II/1/4",
+          "193.3",
+          "198.99",
+          "20.07.2024",
+          "2026",
+          "2026-2027",
+          "27824",
+          "3500",
+          "45000",
+          "5000",
+          "5800",
+          "9896410404"
+        ],
+        "notes": []
+      }
+    ]
+  }
+}

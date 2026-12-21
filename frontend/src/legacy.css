@@ -1,0 +1,693 @@
+/* Styles of the opt-in legacy reports page, scoped under .legacy-root so they do not affect the analysis UI. */
+.legacy-root {
+  min-height: 100vh;
+}
+
+.legacy-root .app-shell {
+  width: min(1120px, calc(100% - 48px));
+  margin: 0 auto;
+}
+
+.legacy-root .topbar {
+  min-height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #dfe6ea;
+}
+
+.legacy-root .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  color: #19354a;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.legacy-root .brand-mark {
+  display: grid;
+  width: 31px;
+  height: 31px;
+  place-items: center;
+  border-radius: 9px;
+  background: #173c55;
+  color: #fff;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+.legacy-root .privacy-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #657887;
+  font-size: 12px;
+}
+
+.legacy-root .status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #5da985;
+}
+
+.legacy-root .intro {
+  max-width: 760px;
+  padding: 66px 0 42px;
+}
+
+.legacy-root .eyebrow {
+  margin: 0 0 11px;
+  color: #357497;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.legacy-root .intro h1 {
+  margin: 0;
+  color: #18364c;
+  font-size: clamp(32px, 5vw, 48px);
+  font-weight: 650;
+  letter-spacing: -0.055em;
+  line-height: 1.12;
+}
+
+.legacy-root .intro h1 span {
+  color: #608094;
+}
+
+.legacy-root .intro-copy {
+  max-width: 570px;
+  margin: 19px 0 0;
+  color: #5c6e7c;
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.legacy-root .workspace {
+  padding-bottom: 72px;
+}
+
+.legacy-root .upload-card, .legacy-root .job-card {
+  padding: 30px;
+  border: 1px solid #dce5e9;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: 0 12px 35px rgb(22 53 73 / 5%);
+}
+
+.legacy-root .card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.legacy-root .card-heading .eyebrow {
+  margin-bottom: 6px;
+}
+
+.legacy-root .card-heading h2 {
+  margin: 0;
+  color: #17384f;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
+.legacy-root .step-count {
+  padding: 6px 9px;
+  border: 1px solid #dce6eb;
+  border-radius: 6px;
+  color: #69808e;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+.legacy-root .drop-zone {
+  min-height: 230px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  border: 1px dashed #a9bfcc;
+  border-radius: 11px;
+  background: #f9fbfc;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.legacy-root .drop-zone:hover, .legacy-root .drop-zone.has-file {
+  border-color: #4383a3;
+  background: #f2f8fb;
+}
+
+.legacy-root .drop-zone input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.legacy-root .upload-icon {
+  display: grid;
+  width: 41px;
+  height: 41px;
+  margin-bottom: 13px;
+  place-items: center;
+  border: 1px solid #d2e0e7;
+  border-radius: 12px;
+  background: #fff;
+  color: #367493;
+  font-size: 21px;
+  font-weight: 400;
+}
+
+.legacy-root .drop-title {
+  max-width: 100%;
+  color: #1b3a50;
+  font-size: 15px;
+  font-weight: 650;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.legacy-root .drop-hint {
+  margin-top: 6px;
+  color: #71818c;
+  font-size: 12px;
+  text-align: center;
+}
+
+.legacy-root .browse-button {
+  margin-top: 17px;
+  padding: 8px 13px;
+  border: 1px solid #c9d8e0;
+  border-radius: 7px;
+  background: #fff;
+  color: #275b78;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.legacy-root .upload-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding-top: 22px;
+}
+
+.legacy-root .upload-footer p, .legacy-root .muted-copy {
+  max-width: 500px;
+  color: #73828c;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.legacy-root .primary-button {
+  display: inline-flex;
+  min-height: 43px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 17px;
+  border: 0;
+  border-radius: 7px;
+  background: #1d5878;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.legacy-root .primary-button:hover:not(:disabled) {
+  background: #164762;
+}
+
+.legacy-root .primary-button:disabled {
+  background: #9eb4c0;
+  cursor: not-allowed;
+}
+
+.legacy-root .error-banner {
+  margin: 15px 0 0;
+  padding: 11px 13px;
+  border: 1px solid #e8c9c0;
+  border-radius: 7px;
+  background: #fff7f4;
+  color: #8f3f2a;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.legacy-root .status-pill {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.legacy-root .status-queued, .legacy-root .status-processing {
+  background: #edf4f7;
+  color: #28617f;
+}
+
+.legacy-root .status-complete {
+  background: #e8f4ec;
+  color: #36734e;
+}
+
+.legacy-root .status-incomplete, .legacy-root .status-failed {
+  background: #fff2e4;
+  color: #8a5319;
+}
+
+.legacy-root .progress-block {
+  padding: 16px;
+  border: 1px solid #e2e9ed;
+  border-radius: 9px;
+  background: #fbfcfd;
+}
+
+.legacy-root .progress-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: #365367;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.legacy-root .progress-track {
+  height: 6px;
+  margin: 13px 0 10px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #e5edf1;
+}
+
+.legacy-root .progress-indicator {
+  display: block;
+  width: 36%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #337a9a, #70afbd);
+  animation: progress 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes progress {
+  from { transform: translateX(-8%); }
+  to { transform: translateX(190%); }
+}
+
+.legacy-root .muted-copy {
+  max-width: none;
+  margin: 0;
+}
+
+.legacy-root .terminal-message {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 23px;
+  padding: 13px 15px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.legacy-root .terminal-message span {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.legacy-root .success-message {
+  background: #eef7f0;
+  color: #366d49;
+}
+
+.legacy-root .warning-message {
+  background: #fff6eb;
+  color: #80511d;
+}
+
+.legacy-root .coverage-section, .legacy-root .issues-section {
+  margin-top: 24px;
+}
+
+.legacy-root .section-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.legacy-root .section-title-row h3, .legacy-root .issues-section h3 {
+  margin: 0;
+  color: #27465a;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.legacy-root .section-title-row span {
+  color: #788892;
+  font-size: 11px;
+}
+
+.legacy-root .model-picker {
+  margin: 0 0 24px;
+  padding: 17px;
+  border: 1px solid #e0e8ec;
+  border-radius: 9px;
+  background: #fbfcfd;
+}
+
+.legacy-root .model-picker .muted-copy {
+  margin: 0 0 12px;
+  font-size: 11px;
+}
+
+.legacy-root .model-select-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.legacy-root .model-select-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #3e5868;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.legacy-root .model-select-grid select {
+  width: 100%;
+  min-height: 39px;
+  padding: 0 9px;
+  border: 1px solid #cfdde4;
+  border-radius: 6px;
+  background: #fff;
+  color: #27465a;
+  font: inherit;
+}
+
+.legacy-root .model-selection-hint {
+  margin: 0;
+  color: #788892;
+  font-size: 11px;
+}
+
+.legacy-root .model-run-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.legacy-root .model-run-list h3 {
+  margin: 0;
+  color: #27465a;
+  font-size: 13px;
+}
+
+.legacy-root .model-run-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(120px, 1.4fr) minmax(140px, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 9px 11px;
+  border: 1px solid #e0e8ec;
+  border-radius: 6px;
+  background: #fbfcfd;
+  color: #637783;
+  font-size: 10px;
+}
+
+.legacy-root .model-run-row strong {
+  color: #27465a;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.legacy-root .model-run-row small {
+  color: #788892;
+  text-align: right;
+}
+
+.legacy-root .terminal-models {
+  margin: 18px 0;
+}
+
+.legacy-root .page-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.legacy-root .page-chip {
+  position: relative;
+  display: grid;
+  width: 34px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid #dce5e9;
+  border-radius: 5px;
+  background: #f2f5f6;
+  color: #647680;
+  font-size: 10px;
+}
+
+.legacy-root .page-chip span {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  display: grid;
+  width: 13px;
+  height: 13px;
+  place-items: center;
+  border-radius: 50%;
+  background: #bd6a39;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.legacy-root .page-readable {
+  border-color: #c9e2d2;
+  background: #edf7f0;
+  color: #39744f;
+}
+
+.legacy-root .page-partially_readable {
+  border-color: #f0d7b6;
+  background: #fff7e9;
+  color: #92601d;
+}
+
+.legacy-root .page-unreadable {
+  border-color: #e7c5c0;
+  background: #fff2ef;
+  color: #9a4d3e;
+}
+
+.legacy-root .issues-section h3 {
+  margin-bottom: 9px;
+}
+
+.legacy-root .issues-section ul {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding-left: 18px;
+  color: #80511d;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.legacy-root .page-issues {
+  max-height: 240px;
+  overflow: auto;
+  padding: 13px;
+  border: 1px solid #edf0f1;
+  border-radius: 8px;
+  background: #fbfcfc;
+}
+
+.legacy-root .page-issues ul {
+  color: #61727e;
+}
+
+.legacy-root .download-section {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+  margin-top: 25px;
+}
+
+.legacy-root .download-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 14px;
+  border: 1px solid #dce6ea;
+  border-radius: 9px;
+  color: #1c3e55;
+  text-decoration: none;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.legacy-root .download-card:hover {
+  border-color: #77a6bd;
+  background: #f7fbfd;
+}
+
+.legacy-root .report-icon {
+  display: grid;
+  width: 33px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #d2e0e6;
+  border-radius: 5px;
+  color: #347393;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.legacy-root .download-card strong, .legacy-root .download-card small {
+  display: block;
+}
+
+.legacy-root .download-card strong {
+  font-size: 11px;
+}
+
+.legacy-root .download-card small {
+  margin-top: 4px;
+  color: #778792;
+  font-size: 9px;
+  line-height: 1.35;
+}
+
+.legacy-root .download-arrow {
+  margin-left: auto;
+  color: #347393;
+  font-size: 17px;
+}
+
+.legacy-root .job-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 1px solid #e7ecef;
+  color: #84919a;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 9px;
+}
+
+.legacy-root .text-button {
+  padding: 5px 0;
+  border: 0;
+  background: none;
+  color: #2e718e;
+  font-family: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.legacy-root .page-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 0 28px;
+  border-top: 1px solid #dfe6ea;
+  color: #798791;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+@media (max-width: 700px) {
+  .legacy-root .app-shell {
+    width: min(100% - 30px, 560px);
+  }
+
+  .legacy-root .intro {
+    padding: 46px 0 30px;
+  }
+
+  .legacy-root .upload-card, .legacy-root .job-card {
+    padding: 20px 16px;
+  }
+
+  .legacy-root .upload-footer, .legacy-root .page-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .legacy-root .upload-footer .primary-button {
+    width: 100%;
+  }
+
+  .legacy-root .download-section {
+    grid-template-columns: 1fr;
+  }
+
+  .legacy-root .model-select-grid, .legacy-root .model-run-row {
+    grid-template-columns: 1fr;
+  }
+
+  .legacy-root .model-run-row small {
+    text-align: left;
+  }
+
+  .legacy-root .card-heading {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .legacy-root .progress-label {
+    flex-direction: column;
+    gap: 5px;
+  }
+}
+
+/* Rubric extraction view (default flow) */
+.legacy-root .intro.compact { padding: 36px 0 24px; }
+.legacy-root .intro.compact h1 { font-size: 30px; }
+.legacy-root .file-field { display: grid; gap: 6px; padding: 14px 0; border-bottom: 1px solid #e6ecef; }
+.legacy-root .file-field label { display: grid; gap: 2px; color: #19354a; }
+.legacy-root .file-field small, .legacy-root .muted { color: #657887; font-size: 12px; }
+.legacy-root .file-list, .legacy-root .plain-list { margin: 6px 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.legacy-root .file-roles { margin: 12px 0; }
+.legacy-root .rubric-view { display: grid; gap: 26px; margin-top: 24px; }
+.legacy-root .rubric-view h3 { margin: 0 0 10px; color: #19354a; font-size: 16px; }
+.legacy-root .table-wrap { overflow-x: auto; }
+.legacy-root table.grid, .legacy-root table.kv { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.legacy-root table.grid th, .legacy-root table.grid td, .legacy-root table.kv th, .legacy-root table.kv td { border: 1px solid #d5e0e7; padding: 6px 8px; vertical-align: top; text-align: left; }
+.legacy-root table.grid thead th { background: #18324b; color: #fff; font-weight: 600; }
+.legacy-root table.kv th { width: 220px; background: #edf4f8; font-weight: 600; }
+.legacy-root tr.needs-review td { background: #fff0ee; }
+.legacy-root .note { margin: 8px 0 0; color: #536575; font-size: 12.5px; }
+.legacy-root .warnings li { margin-bottom: 4px; }
+.legacy-root .warnings li.blocking { color: #8d2d27; font-weight: 600; }
+.legacy-root .warnings code { background: #edf4f8; padding: 0 4px; border-radius: 3px; font-size: 11.5px; }
+.legacy-root .badge { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; font-size: 11px; font-weight: 600; }
+.legacy-root .badge.ok { background: #edf7f0; color: #28634d; }
+.legacy-root .badge.review { background: #fff4e5; color: #8b4b12; }

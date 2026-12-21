@@ -1,0 +1,22 @@
+[Unit]
+Description=Tender Analysis app (127.0.0.1:18280)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/apps/tender-analysis/app
+# Skipped (not failed) while user lingering is off or the cron-started copy already holds the port; see bin/tactl.
+ExecCondition=%h/apps/tender-analysis/bin/tactl unit-precheck
+ExecStart=%h/apps/tender-analysis/bin/run.sh
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=30
+# Stay well clear of PMS / KRCL / World Bank on this machine.
+CPUWeight=50
+CPUQuota=600%
+MemoryHigh=6G
+MemoryMax=8G
+
+[Install]
+WantedBy=default.target

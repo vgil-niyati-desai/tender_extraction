@@ -1,0 +1,59 @@
+/* ==================== SOURCE DRAWER (iTES evidence drawer) ==================== */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(11, 18, 32, 0.32);
+  display: flex;
+  justify-content: flex-end;
+}
+.drawer {
+  width: min(720px, 92vw);
+  height: 100%;
+  background: var(--surface);
+  box-shadow: var(--shadow-drawer);
+  display: flex;
+  flex-direction: column;
+  animation: drawer-in 180ms ease-out;
+}
+@keyframes drawer-in { from { transform: translateX(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
+.drawer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 24px 24px 20px;
+  border-bottom: 1px solid var(--subtle);
+}
+.drawer-id { display: grid; gap: 10px; min-width: 0; }
+.drawer-eyebrow { display: flex; align-items: center; gap: 10px; }
+.drawer-page { font-size: var(--fs-meta); font-weight: 400; color: var(--muted); }
+.drawer-head h3 { font-size: 15px; font-weight: var(--fw-title); color: var(--heading); line-height: 1.45; overflow-wrap: anywhere; margin: 0; }
+.drawer-close { flex-shrink: 0; }
+.drawer-quote {
+  padding: 20px 24px 24px;
+  border-bottom: 1px solid var(--subtle);
+  background: var(--surface);
+  max-height: 28vh;
+  overflow: auto;
+  display: grid;
+  gap: 10px;
+}
+.drawer-label { font-size: var(--fs-meta); font-weight: 400; color: var(--muted); }
+.drawer-quote blockquote { font-size: var(--fs-body); line-height: 1.6; padding: 12px 16px; border-left-color: var(--brand-border); background: var(--subtle); max-width: var(--measure); }
+.drawer-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--subtle);
+}
+.drawer-pageno { font-size: var(--fs-meta); font-weight: 500; color: var(--heading); padding: 0 4px; }
+.drawer-hint { font-size: var(--fs-meta); color: var(--muted); }
+.drawer .pad { padding: 20px 24px; }
+.page-frame { flex: 1; overflow: auto; background: var(--well); padding: 24px; position: relative; }
+.page-frame img { display: block; max-width: 100%; margin: 0 auto; border-radius: 4px; box-shadow: 0 8px 28px rgba(16, 24, 40, 0.14); background: #fff; }
+.page-loading { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-card); font-size: var(--fs-meta); }
+.source-text { flex: 1; overflow: auto; margin: 0; padding: 24px; white-space: pre-wrap; font: 13px/1.65 var(--font-mono); color: var(--body); }

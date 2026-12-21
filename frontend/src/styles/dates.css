@@ -1,0 +1,56 @@
+/* ==================== DATES & FEES ==================== */
+/* Tables sit flush with the card title: no outer box, hairline row dividers, 16px cells. */
+.dates-table th:first-child, .dates-table td:first-child { padding-left: 0; }
+.dates-table th:last-child, .dates-table td:last-child { padding-right: 0; }
+.dates-table td { padding: 16px; border-bottom-color: var(--subtle); }
+.dates-table th { padding: 4px 16px 12px; border-bottom-color: var(--line); }
+.dates-table .dt-event { width: 26%; min-width: 180px; font-size: var(--fs-body); font-weight: 500; color: var(--heading); }
+.dates-table .dt-when { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+.dates-table .dt-when .strong { font-weight: 500; }
+.dates-table .dt-note { margin-top: 6px; font-size: var(--fs-meta); font-weight: 400; color: var(--muted); line-height: 1.55; max-width: 64ch; }
+.dates-table td:last-child { white-space: nowrap; }
+.dates-table .struck { font-size: var(--fs-body); white-space: nowrap; }
+.dates-table .verify-note { margin-top: 10px; }
+.kv-src { margin-top: 8px; }
+.was-line { margin-top: 4px; font-size: var(--fs-meta); color: var(--muted); }
+.term-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 24px; }
+.term { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.term h4 { font-size: var(--fs-body); font-weight: var(--fw-title); }
+/* legacy timeline (print view / other screens may still use it) */
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; }
+.timeline li { display: grid; grid-template-columns: 16px auto 1fr; gap: 10px; align-items: baseline; padding: 7px 0; position: relative; }
+.tl-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--surface); border: 3px solid var(--brand); align-self: center; }
+.tl-date { font-weight: 600; white-space: nowrap; font-size: var(--fs-meta); color: var(--heading); }
+.tl-label { color: var(--body); font-size: var(--fs-meta); }
+@media (max-width: 1100px) {
+  .dates-table .dt-event { min-width: 140px; width: 22%; }
+  .dates-table .struck { white-space: normal; }
+  .dates-table td { padding-left: 12px; padding-right: 12px; }
+}
+
+/* Label | value | source tables (bid security, submission & participation): the value column gets the width */
+.fact-table { table-layout: auto; }
+.fact-table th[scope="row"] {
+  width: 1%; white-space: nowrap; padding: 16px 32px 16px 0; vertical-align: top;
+  text-transform: none; letter-spacing: 0; font-size: var(--fs-body); font-weight: 400; color: var(--muted);
+  background: transparent; border-bottom: 1px solid var(--subtle);
+}
+.fact-table td { padding: 16px; vertical-align: top; border-bottom: 1px solid var(--subtle); }
+.fact-table tr:last-child th, .fact-table tr:last-child td { border-bottom: 0; }
+.fact-table .ft-value { width: auto; color: var(--heading); line-height: 1.6; overflow-wrap: break-word; }
+.fact-table .ft-value .value-text { max-width: 72ch; display: inline; }
+.fact-table .ft-src { width: 1%; white-space: nowrap; padding-right: 0; text-align: right; }
+/* nested objects (e.g. relaxations by type): key column sized to its content, value wraps */
+.fact-table .kv-inline > div { grid-template-columns: minmax(110px, max-content) minmax(0, 1fr); gap: 16px; padding: 2px 0; }
+.fact-table .kv-inline dd { overflow-wrap: break-word; }
+.fact-table a, .fact-table .mono { overflow-wrap: anywhere; }
+.clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.long-text { display: grid; gap: 4px; justify-items: start; max-width: 72ch; }
+.jv-verdict { font-weight: 500; }
+.jv-verdict.jv-unclear { color: var(--warn); }
+.jv-amended { margin-left: 10px; font-size: var(--fs-meta); color: var(--amend); }
+.jv-conditions { margin-top: 6px; font-size: var(--fs-meta); color: var(--body); }
+.fact-table .verify-note { margin-top: 10px; }
+@media (max-width: 1100px) {
+  .fact-table th[scope="row"] { white-space: normal; width: 160px; padding-right: 20px; }
+}

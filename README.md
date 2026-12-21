@@ -206,6 +206,56 @@ longer the default. Its code and tests are kept and still pass, behind `TENDER_L
 `/api/legacy`, a "Legacy reports" link in the UI). In the default flow `lightonocr-3-4b` only reads page images; it
 never reviews clauses.
 
+## Analysis screens
+
+The web app opens on a list of analysed tenders. Each tender has eight sections in a side navigation (a tab strip on
+tablets), each with counts and markers for amended values (violet) and items to review (amber):
+
+| Section | What it shows |
+| --- | --- |
+| Overview | reference, authority, estimated value, submission deadline and bid opening (amended values marked), EMD, fee, method, duration, location; how bids are evaluated (weights, minimum score, formula, envelopes, stages); documents analysed; verification by section |
+| Key dates & fees | every date with its original and current value and a timeline; EMD, tender / processing / other fees, bid validity, performance security as printed (with a lakh / crore reading aid); bid security, relaxations, submission and JV rules |
+| Eligibility | bid-stage requirements grouped by category (financial, experience, personnel, certifications, legal, integrity, bid security, JV ...), with threshold, evidence to submit, stage, source and check; search, category, review and amended filters; rows expand to the full requirement, original vs amended text, parts, rules, personnel / equipment / certification lists, the verbatim quote, file + page and the clause text |
+| Technical evaluation | criteria -> sub-criteria -> slabs as a tree; marks roll up, the total is compared with the stated total, and a criterion whose sub-criteria do not add up is flagged; key personnel with the qualification rows that name them and their CV marks |
+| Amendments | the documents in order (base RFP, A1, A2 ...); per item, original -> each amendment -> current, old values struck through; a by-document view of every change |
+| Other conditions | submission, price-bid, later-stage and post-award requirements; contract terms; other evaluation rules |
+| Review items | items code could not verify (with reasons and links to the row), ambiguities in the tender, possible gaps, validation notes, corrections |
+| Reports & downloads | the PDF report (preview / download), rubric.json, CSV exports, a print view with every section, and how the analysis was produced |
+
+Every source reference opens the cited page of the tender (rendered on the server, with the quoted text highlighted)
+when the tender files are part of the job. The view model is built in the browser by `frontend/src/lib/adapter.js`
+from `rubric.json` as it is; missing or partial fields are shown as "Not stated", and fields the screens do not lay out
+are listed under the row so nothing extracted is hidden. The parent / sub-criterion tree is read from the serials
+(`3(a)` under `3`, `III.1.a` under `III.1`), the same way the pipeline groups technical rows; amendment histories join
+changes by what they set (dates), the row they change, or their wording (a chain, or two documents stating the same
+change).
+
+Read-only endpoints for the screens (`backend/app/job_views.py`, additive): `GET /api/jobs` (list), `GET
+/api/jobs/{id}/files`, `GET /api/jobs/{id}/files/{name}` (PDF inline; text files as plain text),
+`GET /api/jobs/{id}/files/{name}/pages/{n}.png?q=` (one page, `q` highlighted), `GET /api/jobs/{id}/metrics`.
+
+### Opening an existing rubric.json
+
+A rubric produced earlier (CLI or benchmark run) can be opened without running any extraction, from the home page
+("Open an existing rubric") or `POST /api/jobs/import` (`rubric`, optional `report`, optional `sources`), or:
+
+```bash
+.venv/bin/python -m backend.app.job_import BENCH_DIR --sources SOURCES_DIR [--label TEXT]
+```
+
+The rubric is stored as given; the PDF report is copied or built with the pipeline's own report; an imported job cannot
+be resumed. Jobs (including imported ones) are removed after `TENDER_JOB_TTL_HOURS` (default 24).
+
+### Frontend checks
+
+```bash
+(cd frontend && npm test)                       # adapter tests + completeness check on the example tender
+RUBRIC_FILES=out/rubric.json:other/rubric.json npm --prefix frontend run check:completeness
+```
+
+The completeness check renders every section and counts rendered eligibility rows, technical rows and amendment changes
+(both in the history and by document) against `rubric.json`; it fails if any is missing.
+
 ## Bake-off (model choice)
 
 One identical prompt (the exact iTES rubric prompt on real Bihar iTES RFP text, pp. 7, 8, 10-13, plus the two real

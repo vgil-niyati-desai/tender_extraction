@@ -1,0 +1,103 @@
+/* ==================== DOCUMENTS: legend, points to check, downloads ==================== */
+.documents-tab { gap: var(--gap-sections); }
+.review-section, .documents-tab .dates-section { gap: var(--gap-cards); }
+
+/* Card lists that run edge to edge: rows keep the card's side padding, dividers are hairlines. */
+
+.doc-table td { vertical-align: middle; padding-top: 16px; padding-bottom: 16px; }
+.doc-table th { padding-top: 4px; }
+.doc-table th:first-child, .doc-table td:first-child { padding-left: 0; }
+.doc-table th:last-child, .doc-table td:last-child { padding-right: 0; }
+.doc-table .doc-file { font-size: var(--fs-body); font-weight: 500; color: var(--heading); overflow-wrap: anywhere; }
+.doc-table .doc-meta { font-size: var(--fs-meta); color: var(--muted); margin-top: 2px; }
+.doc-table th.r, .doc-table td.r { text-align: right; }
+.doc-table td:first-child { width: 72px; }
+
+/* Ambiguities: expandable rows; <li><div class="amb-head"> is counted by the completeness test */
+.amb-list { list-style: none; margin: -4px calc(-1 * var(--pad-card)) calc(-1 * var(--pad-card)); padding: 0; display: grid; }
+.amb-list > li { border-bottom: 1px solid var(--subtle); }
+.amb-list > li:last-child { border-bottom: 0; }
+.amb-head { display: grid; gap: 8px; padding: var(--row-pad) var(--pad-card); }
+.amb-toggle {
+  all: unset;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.amb-toggle:disabled { cursor: default; }
+.amb-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.amb-issue { font-size: var(--fs-body); font-weight: 500; color: var(--heading); line-height: 1.6; max-width: var(--measure); }
+.amb-meta { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.amb-kind { font-size: var(--fs-meta); color: var(--muted); }
+.amb-body { display: grid; gap: 12px; padding: 0 var(--pad-card) var(--row-pad); margin-top: -4px; max-width: calc(var(--measure) + 2 * var(--pad-card)); }
+.amb-full { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--body); overflow-wrap: anywhere; }
+.amb-list blockquote.amb-quote { margin: 0; max-width: var(--measure); font-size: var(--fs-body); line-height: 1.6; }
+.check-chev { flex-shrink: 0; color: var(--faint); transform: rotate(90deg); transition: transform 150ms; margin-top: 3px; }
+.check-chev.is-open, .check-row.open .check-chev { transform: rotate(-90deg); }
+
+/* Items to read on the source page: same row layout as the unclear clauses, in the same list */
+.check-row { border-bottom: 1px solid var(--subtle); }
+.check-row:last-child { border-bottom: 0; }
+.check-main { display: grid; gap: 8px; padding: var(--row-pad) var(--pad-card); }
+.check-head {
+  all: unset;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.check-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.check-title { font-size: var(--fs-body); font-weight: 500; color: var(--heading); line-height: 1.6; }
+.check-body { padding: 0 var(--pad-card) var(--row-pad); display: grid; gap: 10px; justify-items: start; margin-top: -4px; }
+.check-val { font-size: var(--fs-body); }
+.reasons { list-style: disc; margin: 0; padding-left: 18px; display: grid; gap: 4px; max-width: var(--measure); }
+.reasons li { font-size: var(--fs-body); color: var(--body); }
+
+.gap-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 16px; }
+.gap-list li { display: flex; gap: 12px; align-items: baseline; font-size: var(--fs-body); line-height: var(--lh-body); max-width: 80ch; }
+
+/* Downloads */
+.dl-held { margin: 0; font-size: var(--fs-body); color: var(--muted); }
+.dl-list { list-style: none; margin: 0; padding: 0; }
+.dl-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 18px;
+  align-items: center;
+  padding: var(--row-pad) var(--pad-card);
+  border-bottom: 1px solid var(--subtle);
+}
+.dl-row:last-child { border-bottom: 0; }
+.dl-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--subtle); color: var(--heading); }
+.dl-body { display: grid; gap: 4px; min-width: 0; }
+.dl-body strong { font-size: var(--fs-body); font-weight: 500; color: var(--heading); }
+.dl-detail { font-size: var(--fs-meta); color: var(--muted); line-height: 1.5; }
+.dl-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.pdf-preview { width: 100%; height: 76vh; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+
+/* Where a point applies */
+.pt-place { font-size: var(--fs-meta); font-weight: 500; overflow-wrap: anywhere; }
+.pt-place-area { font-weight: 400; color: var(--muted); }
+.points-card { scroll-margin-top: 120px; }
+.points-card.is-focused { box-shadow: 0 0 0 2px var(--brand-border), var(--shadow-card); }
+
+/* Technical notes (collapsed, bottom of Documents) */
+.tech-notes .card-body { padding-top: 4px; }
+.tn-stack { display: grid; gap: 32px; padding-top: 8px; }
+.tn-block { display: grid; gap: 32px; }
+.tn-part { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.tn-part > .sub-head:first-child { margin-top: 0; }
+.tn-intro { margin: 0; font-size: var(--fs-meta); color: var(--muted); max-width: var(--measure); line-height: 1.55; }
+
+@media (max-width: 1100px) {
+  .dl-row { grid-template-columns: 40px minmax(0, 1fr); }
+  .dl-actions { grid-column: 2; justify-content: flex-start; }
+}
+.review-section .section-heading h2 { display: flex; align-items: center; gap: 8px; }
+.review-section .section-heading .pt-counts { font-size: var(--fs-meta); }
+.points-card > .card-body { padding-top: 4px; }

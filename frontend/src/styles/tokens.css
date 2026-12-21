@@ -1,0 +1,166 @@
+/* Tender Desk design tokens — modelled on iTES (ites.vanshraja.me): Sen type, alabaster canvas, white cards,
+   one blue accent, status colour only where it carries meaning. See src/styles/DESIGN.md for the rules. */
+:root {
+  color-scheme: light;
+  --canvas: #f6f7f9;
+  --surface: #ffffff;
+  --subtle: #f1f5f9;
+  --well: #eef0f3;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+
+  --heading: #0b1220;
+  --body: #334155;
+  --muted: #64748b;
+  --faint: #94a3b8;
+
+  --brand: #2563eb;
+  --brand-hover: #1d4ed8;
+  --brand-soft: rgba(37, 99, 235, 0.08);
+  --brand-border: rgba(37, 99, 235, 0.24);
+
+  /* Links use the text colours at rest and the accent only on hover; never browser blue/purple, never an
+     underline at rest, and visited = unvisited. See DESIGN.md "Links & clickable text". */
+  --link: var(--heading);
+  --link-hover: var(--heading);
+  --link-active: var(--heading);
+  --link-line: transparent;
+  /* keyboard focus ring: dark neutral, never blue */
+  --focus-ring: rgba(11, 18, 32, 0.45);
+
+  --ok: #047857;
+  --ok-dot: #10b981;
+  --ok-bg: #ecfdf5;
+  --ok-line: #a7f3d0;
+
+  --warn: #b45309;
+  --warn-dot: #f59e0b;
+  --warn-bg: #fffbeb;
+  --warn-line: #fde68a;
+
+  --bad: #dc2626;
+  --bad-dot: #ef4444;
+  --bad-bg: #fef2f2;
+  --bad-line: #fecaca;
+
+  --info: #1d4ed8;
+  --info-bg: #eff6ff;
+  --info-line: #bfdbfe;
+
+  --amend: #6d28d9;
+  --amend-bg: #f5f3ff;
+  --amend-line: #ddd6fe;
+
+  --highlight: #fef9c3;
+
+  /* Body: IBM Plex Sans (calm, document-like, light at reading sizes). Headings only: Sen at 600. */
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Sen', 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --fw-title: 600;
+  --fw-strong: 600;
+  --lh-body: 1.65;
+  --lh-tight: 1.35;
+  --measure: 72ch;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+
+  /* Type scale (px): caption 11.5 · meta 12.5 · body 14 · row title 14.5 · card title 15.5 · section title 17.5 · page title 20 */
+  --fs-caption: 11.5px;
+  --fs-meta: 12.5px;
+  --fs-body: 14px;
+  --fs-row: 14.5px;
+  --fs-card: 15.5px;
+  --fs-section: 17.5px;
+  --fs-page: 20px;
+
+  /* Spacing (px): 4 · 8 · 12 · 16 · 24 · 32 · 48. Inside cards 24; between cards 24; between sections 40. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-12: 48px;
+  --gap-cards: 24px;
+  --gap-sections: 40px;
+  --pad-card: 24px;
+  --row-pad: 20px;
+
+  --content-max: 1180px;
+
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 14px 30px -24px rgba(16, 24, 40, 0.22);
+  --shadow-pop: 0 4px 10px rgba(16, 24, 40, 0.06), 0 26px 60px -30px rgba(16, 24, 40, 0.34);
+  --shadow-drawer: -12px 0 40px rgba(16, 24, 40, 0.14);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body, #root {
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--canvas);
+  color: var(--body);
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Links, base layer. :where() keeps this at zero specificity, so every component class (.btn, .nav-item, .stab,
+   chips, .action-link, row titles) keeps its own colour in every state, including :visited. Plain inline links:
+   heading colour at rest, accent plus a faint underline on hover. */
+:where(a), :where(a:visited) {
+  color: var(--link);
+  text-decoration: none;
+  text-decoration-thickness: 1px;
+  cursor: pointer;
+}
+:where(a:not([class])) { font-weight: 500; }
+:where(a:hover) { color: var(--link-hover); text-decoration: none; }
+:where(a:active) { color: var(--link-active); }
+button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+:where(a:focus-visible) { border-radius: 4px; }
+
+h1, h2, h3, h4 { margin: 0; color: var(--heading); letter-spacing: -0.01em; font-family: var(--font-display); font-weight: var(--fw-title); line-height: var(--lh-tight); }
+strong, b { font-weight: var(--fw-strong); }
+p { margin: 0; }
+code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background: var(--subtle);
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--heading);
+}
+
+.num, .tabular { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.small { font-size: var(--fs-meta); }
+.strong { font-weight: var(--fw-strong); color: var(--heading); }
+.r { text-align: right; }
+.pad { padding: 16px 20px; }
+.spacer { flex: 1; }
+.icon { flex: none; vertical-align: -2px; }
+.struck { text-decoration: line-through; text-decoration-color: rgba(220, 38, 38, 0.55); color: var(--muted); }
+.hint { color: var(--muted); font-size: var(--fs-caption); white-space: nowrap; }
+.rot { transition: transform 140ms ease; }
+[aria-expanded="true"] > .rot, .open > td .rot, .open > .disclosure-btn .rot, tr.open .rot { transform: rotate(90deg); }
+
+.tone-text-ok { color: var(--ok); }
+.tone-text-warn { color: var(--warn); }
+.tone-text-bad { color: var(--bad); }
+.tone-text-info { color: var(--info); }
+.tone-text-amend { color: var(--amend); }
+.tone-text-muted { color: var(--muted); }
+

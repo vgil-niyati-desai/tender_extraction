@@ -176,6 +176,7 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
 def revalidate(out: Path) -> int:
     import copy
 
+    from .rubric.html_clean import clean_rubric_text
     from .rubric.normalise import FATAL_PROBLEMS, normalise, rubric_problem
     from .rubric.pipeline import finalise_rubric
     from .rubric.report import write_rubric_report
@@ -208,6 +209,7 @@ def revalidate(out: Path) -> int:
                              sorted({p["file"] for p in base}, key=[p["file"] for p in base].index))
     if previous.get("extraction"):
         rubric["extraction"] = previous["extraction"]
+    clean_rubric_text(rubric)  # after validation, as in run_pipeline
     write_json_atomic(out / "rubric.json", rubric)
     complete = rubric["validation"]["status"] == "complete"
     write_rubric_report(out / "rubric-report.pdf", rubric, {}, complete)

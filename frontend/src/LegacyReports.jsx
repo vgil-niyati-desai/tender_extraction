@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
+import './legacy.css'
 
 // Legacy requirements/qualification flow (opt-in on the server: TENDER_LEGACY_REPORTS=true).
 const API = '/api/legacy'
