@@ -293,7 +293,8 @@ def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], al
         alt_line = "ALTERNATIVES (any one satisfies): " + " | ".join(alts["options"]) + "\n"
     return ctx.llm.json_call(
         "judge", JUDGE_SYSTEM, f"Requirement: {text}\n{alt_line}\nVerified evidence:\n{listing}",
-        model=ctx.llm.judge_model, max_tokens=3000, section=crit.get("id"))
+        # the answer grows with projects x options: a fixed 3000-token cap cut a 60-item answer off mid-JSON
+        model=ctx.llm.judge_model, max_tokens=min(8000, 2500 + 60 * len(items)), section=crit.get("id"))
 
 
 _PROOF_COMPLETION = re.compile(r"completion|client certificate|testimonial", re.I)
