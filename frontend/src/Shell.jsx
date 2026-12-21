@@ -37,6 +37,16 @@ function RailItem({ item }) {
 export default function Shell({ groups, eyebrow, title, titleTooltip, headerRight, subHeader, children, compactBelow = 0, stackedHeader = false }) {
   const [collapsed, setCollapsed] = useState(() => readCollapsed(compactBelow))
   const [menu, setMenu] = useState(false)
+  // Tender pages show the full title at the top; once scrolled, the sticky header compacts it to one line.
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    if (!stackedHeader) return undefined
+    // hysteresis so the height change of the compact header can't make it flip back and forth
+    const on = () => setScrolled((was) => (was ? window.scrollY > 8 : window.scrollY > 96))
+    on()
+    window.addEventListener('scroll', on, { passive: true })
+    return () => window.removeEventListener('scroll', on)
+  }, [stackedHeader])
   useEffect(() => {
     const close = () => setMenu(false)
     window.addEventListener('hashchange', close)
@@ -77,7 +87,7 @@ export default function Shell({ groups, eyebrow, title, titleTooltip, headerRigh
       </aside>
       {menu && <div className="rail-scrim" onClick={() => setMenu(false)} />}
       <div className="main">
-        <div className="sticky-chrome">
+        <div className={`sticky-chrome ${stackedHeader && scrolled ? 'is-scrolled' : ''}`}>
           <header className={`topbar ${stackedHeader ? 'is-stacked' : ''}`}>
             <button type="button" className="menu-btn" onClick={() => setMenu(!menu)} aria-label="Open menu">
               <Icon name="menu" size={18} />

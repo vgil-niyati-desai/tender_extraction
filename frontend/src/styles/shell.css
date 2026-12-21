@@ -242,7 +242,17 @@
 }
 .topbar.is-stacked .topbar-title { display: contents; }
 .topbar.is-stacked .eyebrow-line { grid-area: eyebrow; }
-.topbar.is-stacked .page-title { grid-area: title; max-width: 1100px; overflow-wrap: break-word; }
+/* Full tender title at the top of the page: no clamp, wraps as needed */
+.topbar.is-stacked .page-title {
+  grid-area: title; max-width: 900px; overflow-wrap: break-word;
+  display: block; -webkit-line-clamp: unset; overflow: visible;
+  font-size: 20px; line-height: 1.3; margin-top: 2px;
+}
+/* Once scrolled, the sticky header compacts the title to one line */
+.sticky-chrome.is-scrolled .topbar { padding-top: 12px; padding-bottom: 6px; }
+.sticky-chrome.is-scrolled .topbar.is-stacked .page-title {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; max-width: none;
+}
 .topbar.is-stacked .topbar-right { grid-area: right; flex-wrap: nowrap; }
 
 /* Tab text lines up with the content column: the 12px tab padding is taken out of the gutter */
