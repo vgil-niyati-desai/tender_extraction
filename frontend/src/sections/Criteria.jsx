@@ -1,10 +1,13 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CRITERION_STATUSES, criterionStatusMeta, formatTimestamp } from '../lib/desk.js'
-import { CATEGORY_GROUPS, humanize, stageLabel, str } from '../lib/format.js'
+import { CATEGORY_GROUPS, humanize, reasonLabel, stageLabel, str } from '../lib/format.js'
 import { parseRef } from '../lib/sources.js'
 import {
-  AmendedChip, CheckFlag, Chip, Disclosure, Empty, Icon, Quote, SourceChips, SourceNote, useAnalysis, Value,
+  AmendedChip, Disclosure, Empty, Icon, Quote, SourceChips, SourceNote, useAnalysis, Value,
 } from '../components/ui.jsx'
+
+/** Status labels shown on the row pill (bidder's own check). */
+const PILL_LABEL = { meets: 'Meets', not_met: "Doesn't meet", need_doc: 'Need a document', not_checked: 'Not marked' }
 
 function DeskEditor({ row }) {
   const { desk, deskActions, evaluator } = useAnalysis()
@@ -28,7 +31,7 @@ function DeskEditor({ row }) {
     const m = criterionStatusMeta(nextStatus)
     if (m.noteRequired && !nextNote.trim()) {
       setStatus(nextStatus)
-      setError(`Add a short note explaining ${nextStatus === 'not_met' ? 'why we do not meet this' : 'which document is needed'}.`)
+      setError(`Add a short note saying ${nextStatus === 'not_met' ? 'why we do not meet this' : 'which document is needed'}.`)
       return
     }
     setSaving(true)
@@ -43,29 +46,24 @@ function DeskEditor({ row }) {
   }
 
   return (
-    <div className="desk-editor" onClick={(e) => e.stopPropagation()}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span className="label" style={{ marginBottom: 0 }}>Can we qualify? (Company check)</span>
-        {saved?.by && (
-          <span className="small muted">Saved by {saved.by}{saved.at ? ` · ${formatTimestamp(saved.at)}` : ''}</span>
-        )}
-      </div>
-      <div className="desk-pills" role="group" aria-label={`Eligibility status for ${row.title}`}>
-        {CRITERION_STATUSES.map((s) => (
+    <div className="desk-editor pq-mark" onClick={(e) => e.stopPropagation()}>
+      <span className="label">Can we qualify?</span>
+      <div className="pq-mark-btns" role="group" aria-label={`Mark ${row.title || 'requirement'}`}>
+        {CRITERION_STATUSES.filter((s) => s.key !== 'not_checked').map((s) => (
           <button
             key={s.key}
             type="button"
             disabled={saving}
-            className={`desk-pill tone-${s.tone} ${status === s.key ? 'active' : ''}`}
+            aria-pressed={status === s.key}
+            className={`pq-mark-btn tone-${s.tone} ${status === s.key ? 'active' : ''}`}
             onClick={() => {
-              setStatus(s.key)
+              const next = status === s.key ? 'not_checked' : s.key
+              setStatus(next)
               setError('')
-              if (!s.noteRequired && note.trim() === (saved?.note || '').trim()) {
-                persist(s.key, note)
-              }
+              if (!criterionStatusMeta(next).noteRequired && note.trim() === (saved?.note || '').trim()) persist(next, note)
             }}
           >
-            <Icon name={s.icon} size={13} />{s.label}
+            <Icon name={s.icon} size={14} />{s.label}
           </button>
         ))}
       </div>
@@ -73,62 +71,48 @@ function DeskEditor({ row }) {
         <textarea
           rows={2}
           value={note}
+          aria-label="Note"
           onChange={(e) => { setNote(e.target.value); if (error) setError('') }}
-          placeholder={meta.noteRequired ? 'Required note: explain gap or missing document…' : 'Optional note (e.g., audited FY24-25 CA certificate ready)…'}
+          placeholder={meta.noteRequired
+            ? (status === 'not_met' ? 'Why we do not meet this (required)' : 'Which document we still need (required)')
+            : 'Note (optional), e.g. audited FY 2024-25 CA certificate ready'}
         />
-        <button
-          type="button"
-          className="btn small primary"
-          disabled={saving || (!dirty && !error)}
-          onClick={() => persist(status, note)}
-        >
+        <button type="button" className="btn small primary" disabled={saving || (!dirty && !error)} onClick={() => persist(status, note)}>
           {saving ? 'Saving…' : 'Save'}
         </button>
       </div>
       {error && <p className="small tone-text-bad">{error}</p>}
-      <span className="small muted">Recorded as <strong>{evaluator}</strong>.</span>
+      <span className="pq-mark-meta">
+        {saved?.by
+          ? <>Last marked by {saved.by}{saved.at ? ` · ${formatTimestamp(saved.at)}` : ''}</>
+          : <>Not marked yet. You are marking as <strong>{evaluator}</strong>.</>}
+      </span>
     </div>
   )
 }
 
+function ToCheck({ confidence }) {
+  if (confidence?.status !== 'review') return null
+  const reasons = (Array.isArray(confidence.reasons) ? confidence.reasons : []).map(reasonLabel)
+  return <p className="pq-tocheck">To check against the tender{reasons.length ? `: ${reasons.join('; ')}` : ''}</p>
+}
+
 function Detail({ row }) {
   const { printAll, view } = useAnalysis()
-  const isAmended = Boolean(row.originalRequirement || row.subject || row.amendedBy)
-  return (
-    <div className="detail-grid">
-      <div className="detail-main">
-        <div className={`req-current-box ${isAmended ? 'is-amended' : ''}`}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-            <span className={`label ${isAmended ? 'current' : ''}`} style={{ marginBottom: 0 }}>
-              {isAmended ? `Current applicable requirement${row.amendedByCode ? ` (per ${row.amendedByCode})` : ''}` : 'Requirement'}
-            </span>
-            {(row.subject || row.amendedBy) && <AmendedChip subject={row.subject} by={row.amendedBy} label="View amendment history" />}
-          </div>
-          <p className="prose">{row.currentRequirement || row.requirement || '—'}</p>
-          {row.amendmentText && row.amendmentText !== row.currentRequirement && row.amendmentText !== row.requirement && (
-            <p className="small muted" style={{ marginTop: 6 }}><strong>Amendment wording:</strong> {row.amendmentText}</p>
-          )}
-        </div>
+  const amended = Boolean(row.originalRequirement || row.subject || row.amendedBy)
+  const current = row.currentRequirement || row.requirement
+  const hasFacts = row.rule || row.derived.length > 0 || row.formula || row.counting || row.updation
+  const hasScope = row.appliesTo.length > 0 || row.lots.length > 0 || row.appliesIf
 
-        {(row.originalRequirement || row.partsSuperseded?.length > 0) && (
-          <div className="req-original-box">
-            <span className="label">Original wording (superseded by amendment)</span>
-            {row.originalRequirement && <p className="struck">{row.originalRequirement}</p>}
-            {row.partsSuperseded?.length > 0 && (
-              <Disclosure summary={`Earlier RFP clauses superseded by this amendment (${row.partsSuperseded.length})`}>
-                <ol className="parts">
-                  {row.partsSuperseded.map((p, i) => (
-                    <li key={i}>
-                      {(p.rfp_sl_no || p.title) && <strong>{[p.rfp_sl_no, p.title].filter(Boolean).join(' · ')}: </strong>}
-                      <span className="struck">{p.requirement || '—'}</span>
-                      {p.rfp_page && <> <SourceChips refs={parseRef(p.rfp_page, view?.docs?.defaultFile).map((r) => ({ ...r, quote: str(p.requirement) }))} /></>}
-                    </li>
-                  ))}
-                </ol>
-              </Disclosure>
-            )}
-          </div>
-        )}
+  return (
+    <div className="pq-detail">
+      <div className="pq-detail-main">
+        <div>
+          <span className="label">
+            {amended ? `Requirement now${row.amendedByCode ? ` (as amended by ${row.amendedByCode})` : ' (as amended)'}` : 'Requirement'}
+          </span>
+          <p className="prose">{current || <span className="muted">Not stated</span>}</p>
+        </div>
 
         {row.partsActive?.length > 0 && (
           <div>
@@ -145,13 +129,13 @@ function Detail({ row }) {
           </div>
         )}
 
-        {(row.rule || row.derived.length > 0 || row.formula || row.counting || row.updation) && (
+        {hasFacts && (
           <dl className="kv-inline">
-            {row.rule && <div><dt>Threshold</dt><dd className="num strong">{row.rule}</dd></div>}
+            {row.rule && <div><dt>Threshold</dt><dd className="strong">{row.rule}</dd></div>}
             {row.derived.map((d, i) => (
               <div key={i}>
-                <dt>Derived value{d.lot ? ` (lot ${d.lot})` : ''}</dt>
-                <dd><span className="num strong">{d.text}</span> <span className="muted">from “{d.rule}”{d.formula ? ` = ${d.formula}` : ''}</span></dd>
+                <dt>Works out to{d.lot ? ` (lot ${d.lot})` : ''}</dt>
+                <dd><span className="strong">{d.text}</span> <span className="muted">from “{d.rule}”{d.formula ? ` = ${d.formula}` : ''}</span></dd>
               </div>
             ))}
             {row.formula && <div><dt>Formula</dt><dd><Value v={row.formula} /></dd></div>}
@@ -164,7 +148,12 @@ function Detail({ row }) {
         {row.equipment.length > 0 && <div><span className="label">Equipment</span><Value v={row.equipment} /></div>}
         {row.certifications.length > 0 && <div><span className="label">Certifications</span><Value v={row.certifications} /></div>}
 
-        {(row.appliesTo.length > 0 || row.lots.length > 0 || row.appliesIf) && (
+        <div>
+          <span className="label">Evidence to submit</span>
+          <p className="prose">{row.evidence || <span className="muted">Not stated</span>}</p>
+        </div>
+
+        {hasScope && (
           <dl className="kv-inline">
             {row.appliesTo.length > 0 && <div><dt>Applies to</dt><dd>{row.appliesTo.map(humanize).join(', ')}</dd></div>}
             {row.lots.length > 0 && <div><dt>Lots</dt><dd>{row.lots.join(', ')}</dd></div>}
@@ -174,115 +163,125 @@ function Detail({ row }) {
         {row.extra.length > 0 && (
           <dl className="kv-inline">{row.extra.map(([k, v]) => <div key={k}><dt>{humanize(k)}</dt><dd><Value v={v} /></dd></div>)}</dl>
         )}
-      </div>
 
-      <div className="detail-side">
-        {!printAll && <DeskEditor row={row} />}
-        <div>
-          <span className="label">Evidence to submit</span>
-          <p>{row.evidence || <span className="muted">Not stated</span>}</p>
-        </div>
-        <div>
-          <span className="label">Source in tender</span>
-          <div style={{ display: 'grid', gap: 6 }}>
-            <SourceChips refs={row.refs} />
-            <Quote text={row.quote} />
-            <SourceNote status={row.evidenceStatus} verification={row.verification} cited={row.pageCitedByModel} />
-            <CheckFlag confidence={row.confidence} />
+        {(amended || row.partsSuperseded?.length > 0) && (
+          <div className="pq-history">
+            <div className="pq-history-head">
+              <span className="label">Amendment history</span>
+              {(row.subject || row.amendedBy) && <AmendedChip subject={row.subject} by={row.amendedBy} label="See in Amendments" />}
+            </div>
+            {row.originalRequirement && (
+              <div className="pq-history-step">
+                <span className="pq-history-tag">Original</span>
+                <p className="struck">{row.originalRequirement}</p>
+              </div>
+            )}
+            {(row.amendmentText || row.amendedBy) && (
+              <div className="pq-history-step">
+                <span className="pq-history-tag is-new">{row.amendedByCode || 'Amended'}</span>
+                <p>
+                  {row.amendmentText && row.amendmentText !== current
+                    ? row.amendmentText
+                    : <span className="muted">The requirement above is the amended wording.</span>}
+                  {row.amendedBy && <span className="muted"> Changed by {row.amendedBy}.</span>}
+                </p>
+              </div>
+            )}
+            {row.partsSuperseded?.length > 0 && (
+              <Disclosure summary={`Earlier tender clauses replaced by this amendment (${row.partsSuperseded.length})`}>
+                <ol className="parts">
+                  {row.partsSuperseded.map((p, i) => (
+                    <li key={i}>
+                      {(p.rfp_sl_no || p.title) && <strong>{[p.rfp_sl_no, p.title].filter(Boolean).join(' · ')}: </strong>}
+                      <span className="struck">{p.requirement || '—'}</span>
+                      {p.rfp_page && <> <SourceChips refs={parseRef(p.rfp_page, view?.docs?.defaultFile).map((r) => ({ ...r, quote: str(p.requirement) }))} /></>}
+                    </li>
+                  ))}
+                </ol>
+              </Disclosure>
+            )}
           </div>
+        )}
+
+        <div className="pq-source">
+          <span className="label">Where it is in the tender</span>
+          <SourceChips refs={row.refs} max={8} />
+          <Quote text={row.quote} />
+          <SourceNote status={row.evidenceStatus} verification={row.verification} cited={row.pageCitedByModel} />
+          <ToCheck confidence={row.confidence} />
         </div>
+
         {row.clauseText && (
           <Disclosure summary="Full clause text from the tender">
             <pre className="clause">{row.clauseText}</pre>
           </Disclosure>
         )}
       </div>
+
+      {!printAll && <div className="pq-detail-side"><DeskEditor row={row} /></div>}
     </div>
   )
 }
 
-function Row({ row, open, onToggle, focused, showStage, showDesk }) {
-  const { desk, deskActions } = useAnalysis()
+function Row({ row, open, onToggle, onOpen, focused, showStage, showDesk }) {
+  const { desk, printAll } = useAnalysis()
   const saved = desk?.criteria?.[row.id]
-  const stMeta = criterionStatusMeta(saved?.status || 'not_checked')
+  const status = saved?.status || 'not_checked'
+  const stMeta = criterionStatusMeta(status)
   const threshold = row.rule || row.derived[0]?.text || (row.figures.length > 0 ? row.figures.join(' · ') : '')
-
-  const quickMeet = async (e) => {
-    e.stopPropagation()
-    if (!deskActions) return
-    const next = saved?.status === 'meets' ? 'not_checked' : 'meets'
-    try { await deskActions.updateCriterion(row.id, next, saved?.note || '') } catch { /* handled in detail */ }
-  }
+  const amended = Boolean(row.subject || row.amendedBy || row.originalRequirement)
+  const showPill = showDesk || (printAll && status !== 'not_checked')
 
   return (
-    <Fragment>
-      <tr
-        id={`item-${row.id}`}
-        data-item={`pq:${row.id}`}
-        className={`crit-row ${open ? 'open' : ''} ${focused ? 'focused' : ''} ${row.inactive ? 'inactive' : ''} ${row.confidence.status === 'review' ? 'is-review' : ''}`}
+    <li
+      id={`item-${row.id}`}
+      data-item={`pq:${row.id}`}
+      className={`pq-item ${open ? 'open' : ''} ${focused ? 'focused' : ''} ${row.inactive ? 'inactive' : ''}`}
+    >
+      <div
+        className="pq-row"
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
         onClick={onToggle}
+        onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onToggle() } }}
       >
-        <td className="c-toggle">
-          <button type="button" className="row-toggle" aria-expanded={open} aria-label={`Details of ${row.title || row.serial || 'requirement'}`}
-            onClick={(e) => { e.stopPropagation(); onToggle() }}>
-            <Icon name="chevron" size={14} className="rot" />
-          </button>
-        </td>
-        <td className="c-sl num">{row.serial || '—'}</td>
-        <td className="c-req">
-          <div className="req-head">
-            <strong>{row.title || 'Requirement'}</strong>
-            {showStage && <Chip tone={row.stage === 'bid' ? 'info' : 'muted'}>{stageLabel(row.stage)}</Chip>}
-            {row.inactive && <Chip tone="muted">{humanize(row.status)}</Chip>}
-            {(row.subject || row.amendedBy) && <AmendedChip subject={row.subject} by={row.amendedBy} />}
-            <CheckFlag confidence={row.confidence} inline />
+        <span className="pq-code">{row.serial || '—'}</span>
+        <div className="pq-main">
+          <div className="pq-title-line">
+            <span className="pq-title">{row.title || 'Requirement'}</span>
+            {amended && <span className="pq-amended">Amended</span>}
+            {showStage && <span className="pq-stage">{stageLabel(row.stage)}</span>}
+            {row.inactive && <span className="pq-stage">{humanize(row.status)}</span>}
           </div>
-          {threshold && <div className="req-threshold num">{threshold}</div>}
-          <p className="req-body-preview">{row.currentRequirement || row.requirement}</p>
-          <div className="req-meta-line">
-            {row.evidence && <span><strong>Evidence:</strong> {row.evidence.length > 110 ? `${row.evidence.slice(0, 108)}…` : row.evidence}</span>}
-            {row.appliesTo.length > 0 && <span>Applies to: {row.appliesTo.map(humanize).join(', ')}</span>}
-          </div>
-        </td>
-        <td className="c-src">
+          {threshold && <div className="pq-threshold">{threshold}</div>}
+          {!open && (row.currentRequirement || row.requirement) && (
+            <p className="pq-preview req-body-preview">{row.currentRequirement || row.requirement}</p>
+          )}
+          {!open && saved?.note && <p className={`pq-note tone-text-${stMeta.tone}`}>Note: {saved.note}</p>}
+        </div>
+        <div className="pq-side">
           <SourceChips refs={row.refs} max={2} />
-        </td>
-        {showDesk && (
-          <td className="c-desk" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-              <div className="desk-pills">
-                <button
-                  type="button"
-                  className={`desk-pill tone-ok ${saved?.status === 'meets' ? 'active' : ''}`}
-                  title="Mark as Meets"
-                  onClick={quickMeet}
-                >
-                  <Icon name="checkCircle" size={12} />Meets
-                </button>
-                <button
-                  type="button"
-                  className={`desk-pill tone-${saved?.status === 'not_met' ? 'bad active' : saved?.status === 'need_doc' ? 'warn active' : 'muted'}`}
-                  title="Record gap or missing document with a note"
-                  onClick={onToggle}
-                >
-                  {saved?.status === 'not_met' ? "Doesn't meet" : saved?.status === 'need_doc' ? 'Need doc' : 'Flag / note'}
-                </button>
-              </div>
-              {saved?.note && (
-                <span className={`small tone-text-${stMeta.tone}`} title={saved.note} style={{ maxWidth: 168, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {saved.note}
-                </span>
-              )}
-            </div>
-          </td>
-        )}
-      </tr>
-      {open && (
-        <tr className="detail-row">
-          <td colSpan={showDesk ? 5 : 4}><Detail row={row} /></td>
-        </tr>
-      )}
-    </Fragment>
+          {showPill && (
+            printAll ? (
+              <span className={`chip tone-${stMeta.tone}`}>{PILL_LABEL[status]}</span>
+            ) : (
+              <button
+                type="button"
+                className={`chip tone-${stMeta.tone} pq-status`}
+                title={status === 'not_checked' ? 'Open to mark this requirement' : `${stMeta.label}${saved?.by ? ` · marked by ${saved.by}` : ''}. Open to change`}
+                onClick={(e) => { e.stopPropagation(); onOpen() }}
+              >
+                {status !== 'not_checked' && <Icon name={stMeta.icon} size={12} />}
+                {PILL_LABEL[status]}
+              </button>
+            )
+          )}
+          <Icon name="chevron" size={16} className="pq-chev" />
+        </div>
+      </div>
+      {open && <Detail row={row} />}
+    </li>
   )
 }
 
@@ -304,61 +303,51 @@ export function CriteriaTable({ rows, grouped = true, showStage = false, emptyTe
   }, [rows, grouped])
 
   const toggle = (id) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
-  const expandAll = () => setOpen(new Set(rows.map((r) => r.id)))
-  const collapseAll = () => setOpen(new Set())
+  const openOne = (id) => setOpen((s) => new Set([...s, id]))
+  const allOpen = rows.every((r) => open.has(r.id))
 
   if (!rows.length) return <Empty>{emptyText}</Empty>
-  const colSpan = showDesk ? 5 : 4
 
   return (
-    <div className="section" style={{ gap: 10 }}>
-      <div className="table-tools">
-        <span className="muted small">
-          {rows.length} {rows.length === 1 ? 'requirement' : 'requirements'} · click any row for full wording, source quote, and eligibility check
-        </span>
-        <span className="spacer" />
-        <button type="button" className="btn small ghost" onClick={expandAll}>Expand all</button>
-        <button type="button" className="btn small ghost" onClick={collapseAll}>Collapse all</button>
-      </div>
-      <div className="table-wrap">
-        <table className="crit-table">
-          <thead>
-            <tr>
-              <th className="c-toggle" />
-              <th className="c-sl">Sl</th>
-              <th>Requirement &amp; threshold</th>
-              <th className="c-src">Source</th>
-              {showDesk && <th className="c-desk">Can we qualify?</th>}
-            </tr>
-          </thead>
-          {groups.map((g) => (
-            <tbody key={g.key}>
-              {g.label && (
-                <tr className="group-row">
-                  <td colSpan={colSpan}>
-                    <span>{g.label}</span>
-                    <span className="count">{g.rows.length}</span>
-                    {g.rows.some((r) => r.confidence.status === 'review') && (
-                      <Chip tone="warn" icon="flag">{g.rows.filter((r) => r.confidence.status === 'review').length} to check</Chip>
-                    )}
-                  </td>
-                </tr>
-              )}
-              {g.rows.map((row) => (
-                <Row
-                  key={row.id}
-                  row={row}
-                  open={open.has(row.id) || printAll}
-                  focused={focus === row.id}
-                  showStage={showStage}
-                  showDesk={showDesk}
-                  onToggle={() => toggle(row.id)}
-                />
-              ))}
-            </tbody>
-          ))}
-        </table>
-      </div>
+    <div className="pq-card">
+      {!printAll && (
+        <div className="pq-card-head table-tools">
+          <span className="pq-card-sub">
+            {rows.length} {rows.length === 1 ? 'requirement' : 'requirements'}. Open one to read it in full{showDesk ? ' and mark it' : ''}.
+          </span>
+          <button
+            type="button"
+            className="btn small ghost"
+            onClick={() => setOpen(allOpen ? new Set() : new Set(rows.map((r) => r.id)))}
+          >
+            {allOpen ? 'Collapse all' : 'Expand all'}
+          </button>
+        </div>
+      )}
+      {groups.map((g) => (
+        <section key={g.key} className="pq-group">
+          {g.label && (
+            <h4 className="pq-group-head">
+              <span>{g.label}</span>
+              <span className="pq-group-count">{g.rows.length}</span>
+            </h4>
+          )}
+          <ul className="pq-list">
+            {g.rows.map((row) => (
+              <Row
+                key={row.id}
+                row={row}
+                open={open.has(row.id) || printAll}
+                focused={focus === row.id}
+                showStage={showStage}
+                showDesk={showDesk}
+                onToggle={() => toggle(row.id)}
+                onOpen={() => openOne(row.id)}
+              />
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
   )
 }

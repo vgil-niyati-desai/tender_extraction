@@ -6,20 +6,21 @@ import { Card, Chip, Disclosure, Icon, Lead, useAnalysis } from '../components/u
 
 const API = '/api'
 
-function ReportCard({ icon, title, detail, children }) {
+function DownloadRow({ icon, title, detail, children }) {
   return (
-    <div className="report-card">
-      <span className="rc-icon"><Icon name={icon} size={20} /></span>
-      <div className="rc-body">
+    <li className="dl-row">
+      <span className="dl-icon"><Icon name={icon} size={18} /></span>
+      <div className="dl-body">
         <strong>{title}</strong>
-        <p className="small muted">{detail}</p>
-        <div className="rc-actions">{children}</div>
+        <span className="dl-detail">{detail}</span>
       </div>
-    </div>
+      <div className="dl-actions">{children}</div>
+    </li>
   )
 }
 
-export default function Reports() {
+/** Downloads and exports. `embedded` = shown at the end of the Documents tab. */
+export default function Reports({ embedded = false }) {
   const { view, jobId, job } = useAnalysis()
   const [preview, setPreview] = useState(false)
   const [metrics, setMetrics] = useState(null)
@@ -36,42 +37,43 @@ export default function Reports() {
 
   return (
     <div className="section">
-      <Lead>Download the formatted PDF report, Excel-ready CSV tables, full structured JSON, or open a print-friendly view.</Lead>
+      {embedded ? (
+        <div className="section-heading">
+          <h2>Reports &amp; downloads</h2>
+          <p>Take this analysis out of the app: the PDF report, spreadsheets for the bid team, or a print view.</p>
+        </div>
+      ) : <Lead>Take this analysis out of the app: the PDF report, spreadsheets for the bid team, or a print view.</Lead>}
 
       {!ready && (
-        <div className="banner warn">
-          <Icon name="alert" size={16} />
-          <span>Downloads are held until the analysis is complete{view.completenessProblem ? `: ${view.completenessProblem}` : ''}.</span>
-        </div>
+        <p className="dl-held">Downloads become available once the analysis has finished.</p>
       )}
 
-      <div className="report-cards">
-        <ReportCard icon="doc" title="Tender analysis report (PDF)" detail="Executive summary, eligibility table, technical score sheet, amendments before and after, and review notes.">
-          <a className={`btn small primary ${ready ? '' : 'disabled'}`} href={ready ? `${API}/jobs/${jobId}/report.pdf` : undefined} aria-disabled={!ready}>
-            <Icon name="download" size={13} />Download PDF
-          </a>
-          <button type="button" className="btn small" disabled={!ready} onClick={() => setPreview(!preview)}>
-            {preview ? 'Hide preview' : 'Preview PDF'}
-          </button>
-        </ReportCard>
-
-        <ReportCard icon="list" title="Spreadsheet exports (CSV)" detail="Eligibility, technical scoring tree, and amendments formatted for Excel.">
-          <button type="button" className="btn small" disabled={!ready} onClick={() => downloadCsv(`${slug}-eligibility.csv`, eligibilityCsv(view))}>Eligibility CSV</button>
-          <button type="button" className="btn small" disabled={!ready || !view.technical.rows} onClick={() => downloadCsv(`${slug}-technical.csv`, technicalCsv(view))}>Technical CSV</button>
-          <button type="button" className="btn small" disabled={!ready || !view.amendments.changes.length} onClick={() => downloadCsv(`${slug}-amendments.csv`, amendmentsCsv(view))}>Amendments CSV</button>
-        </ReportCard>
-
-        <ReportCard icon="printer" title="Full print view" detail="Every section on one clean page with all rows expanded for printing or saving as PDF.">
-          <a className="btn small" href={href(['jobs', jobId, 'print'])} target="_blank" rel="noreferrer">
-            <Icon name="external" size={13} />Open print view
-          </a>
-        </ReportCard>
-
-        <ReportCard icon="file" title="Structured data (rubric.json)" detail="Raw JSON output with per-row citations, verification metadata, and validation notes.">
-          <a className={`btn small ${ready ? '' : 'disabled'}`} href={ready ? `${API}/jobs/${jobId}/rubric.json` : undefined} aria-disabled={!ready}>
-            <Icon name="download" size={13} />Download JSON
-          </a>
-        </ReportCard>
+      <div className="card">
+        <ul className="dl-list">
+          <DownloadRow icon="doc" title="Tender analysis report (PDF)" detail="Summary, eligibility table, technical score sheet, amendments before and after, and points to check.">
+            <button type="button" className="btn small ghost" disabled={!ready} onClick={() => setPreview(!preview)}>
+              {preview ? 'Hide preview' : 'Preview'}
+            </button>
+            <a className={`btn small primary ${ready ? '' : 'disabled'}`} href={ready ? `${API}/jobs/${jobId}/report.pdf` : undefined} aria-disabled={!ready}>
+              <Icon name="download" size={14} />Download PDF
+            </a>
+          </DownloadRow>
+          <DownloadRow icon="list" title="Spreadsheets (CSV)" detail="Eligibility, technical scoring and amendments, ready for Excel.">
+            <button type="button" className="btn small" disabled={!ready} onClick={() => downloadCsv(`${slug}-eligibility.csv`, eligibilityCsv(view))}>Eligibility</button>
+            <button type="button" className="btn small" disabled={!ready || !view.technical.rows} onClick={() => downloadCsv(`${slug}-technical.csv`, technicalCsv(view))}>Technical</button>
+            <button type="button" className="btn small" disabled={!ready || !view.amendments.changes.length} onClick={() => downloadCsv(`${slug}-amendments.csv`, amendmentsCsv(view))}>Amendments</button>
+          </DownloadRow>
+          <DownloadRow icon="printer" title="Print view" detail="Every section on one page with all rows expanded, for printing or saving as PDF.">
+            <a className="btn small" href={href(['jobs', jobId, 'print'])} target="_blank" rel="noreferrer">
+              <Icon name="external" size={14} />Open print view
+            </a>
+          </DownloadRow>
+          <DownloadRow icon="file" title="Structured data (JSON)" detail="The full extraction with page citations, for other tools.">
+            <a className={`btn small ${ready ? '' : 'disabled'}`} href={ready ? `${API}/jobs/${jobId}/rubric.json` : undefined} aria-disabled={!ready}>
+              <Icon name="download" size={14} />Download JSON
+            </a>
+          </DownloadRow>
+        </ul>
       </div>
 
       {preview && ready && <iframe className="pdf-preview" title="Tender analysis report" src={`${API}/jobs/${jobId}/report.pdf#view=FitH`} />}

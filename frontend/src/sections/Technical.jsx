@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { fmtNum, humanize, MODES, num } from '../lib/format.js'
 import { walk } from '../lib/tqTree.js'
 import {
-  AmendedChip, Card, CheckFlag, Chip, Disclosure, Empty, Icon, Lead, Quote, SourceChips, SourceNote, useAnalysis, Value,
+  AmendedChip, Card, Chip, Disclosure, Empty, Icon, Lead, Quote, SourceChips, useAnalysis, Value,
 } from '../components/ui.jsx'
 
 function slabRange(s) {
@@ -49,7 +49,7 @@ function SelfScoreInput({ node }) {
   }
 
   return (
-    <div onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+    <div className="score-cell" onClick={(e) => e.stopPropagation()}>
       <div className="score-input-wrap">
         <input
           type="number"
@@ -65,9 +65,9 @@ function SelfScoreInput({ node }) {
           onBlur={() => commit(val)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur() } }}
         />
-        {max !== null && <span className="small muted num">/ {fmtNum(max)}</span>}
+        {max !== null && <span className="score-max num">/ {fmtNum(max)}</span>}
       </div>
-      {err && <span className="small tone-text-bad">{err}</span>}
+      {err && <span className="score-err">{err}</span>}
     </div>
   )
 }
@@ -81,7 +81,8 @@ function LeafDetail({ node }) {
   useEffect(() => { setNote(saved?.note || '') }, [saved?.note, node.id])
 
   if (!d) return null
-  const isAmended = Boolean(d.requirementBefore || d.subject || d.amendedBy)
+  const modeInfo = d.mode ? MODES[d.mode] : null
+  const canNote = !printAll && deskActions && node.id && !node.qualitative && !node.children.length
 
   const saveNote = async () => {
     if (!deskActions || !node.id || saved?.marks === undefined || saved?.marks === null) return
@@ -90,66 +91,78 @@ function LeafDetail({ node }) {
   }
 
   return (
-    <div className="detail-grid">
-      <div className="detail-main">
-        <div className={`req-current-box ${isAmended ? 'is-amended' : ''}`}>
-          <span className={`label ${isAmended ? 'current' : ''}`}>
-            {isAmended ? 'Current scoring rule' : 'How it is scored'}
-          </span>
-          <p className="prose">{d.description || '—'}</p>
-          {d.amendmentText && d.amendmentText !== d.description && (
-            <p className="small muted" style={{ marginTop: 6 }}><strong>Amendment wording:</strong> {d.amendmentText}</p>
-          )}
-        </div>
+    <div className="tq-detail">
+      <div className="tq-detail-main">
+        {node.children.length > 0 && d.description && (
+          <div><span className="tq-label">How it is scored</span><p className="tq-prose">{d.description}</p></div>
+        )}
+        {d.amendmentText && d.amendmentText !== d.description && (
+          <div><span className="tq-label">Amendment wording</span><p className="tq-prose">{d.amendmentText}</p></div>
+        )}
         {d.requirementBefore && (
-          <div className="req-original-box">
-            <span className="label">Original wording (before amendment)</span>
-            <p className="struck">{d.requirementBefore}</p>
+          <div className="tq-before">
+            <span className="tq-label">Original wording, before the amendment</span>
+            <p className="tq-prose">{d.requirementBefore}</p>
           </div>
         )}
         {d.slabs.length > 0 && (
           <div>
-            <span className="label">Scoring slabs</span>
-            <div className="table-wrap">
-              <table className="mini">
-                <thead><tr><th>Slab</th><th>Range</th><th className="r">Marks</th></tr></thead>
-                <tbody>
-                  {d.slabs.map((s, i) => (
-                    <tr key={i}>
-                      <td>{s.label || '—'}</td>
-                      <td className="num">{slabRange(s) || <span className="muted">—</span>}</td>
-                      <td className="r num strong">{fmtNum(s.marks)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <span className="tq-label">Scoring slabs</span>
+            <table className="tq-slabs">
+              <thead><tr><th>Slab</th><th>Range</th><th className="r">Marks</th></tr></thead>
+              <tbody>
+                {d.slabs.map((s, i) => (
+                  <tr key={i}>
+                    <td>{s.label || '—'}</td>
+                    <td className="num">{slabRange(s) || '—'}</td>
+                    <td className="r num strong">{fmtNum(s.marks)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
         {d.perUnit && (
-          <p className="small">
-            <Icon name="info" size={13} /> {fmtNum(d.perUnit.marks)} marks per {d.perUnit.unit || 'unit'}
+          <p className="tq-prose">
+            {fmtNum(d.perUnit.marks)} marks per {d.perUnit.unit || 'unit'}
             {d.perUnit.cap !== null && `, capped at ${fmtNum(d.perUnit.cap)} marks`}
           </p>
-        )}
-        {node.pipelineWarning && (
-          <p className="banner warn"><Icon name="alert" size={14} /><span>{node.pipelineWarning}</span></p>
         )}
         {d.extra.length > 0 && (
           <dl className="kv-inline">{d.extra.map(([k, v]) => <div key={k}><dt>{humanize(k)}</dt><dd><Value v={v} /></dd></div>)}</dl>
         )}
+        {d.clauseText && (
+          <Disclosure summary="Full clause text from the tender">
+            <pre className="clause">{d.clauseText}</pre>
+          </Disclosure>
+        )}
       </div>
 
-      <div className="detail-side">
-        {!printAll && deskActions && node.id && !node.qualitative && !node.children.length && (
-          <div className="desk-editor" onClick={(e) => e.stopPropagation()}>
-            <span className="label" style={{ marginBottom: 0 }}>Self-score basis (optional note)</span>
-            <div className="desk-note-row">
+      <div className="tq-detail-side">
+        {modeInfo && (
+          <div><span className="tq-label">Assessed by</span><p title={modeInfo.title}>{modeInfo.title}</p></div>
+        )}
+        <div>
+          <span className="tq-label">Evidence to submit</span>
+          <p>{d.evidence || '—'}</p>
+        </div>
+        <div>
+          <span className="tq-label">Source in tender</span>
+          <div className="tq-src">
+            <SourceChips refs={d.refs} />
+            <Quote text={d.quote} />
+          </div>
+        </div>
+        {canNote && (
+          <div className="tq-note" onClick={(e) => e.stopPropagation()}>
+            <label className="tq-label" htmlFor={`note-${node.id}`}>Note on our self-score</label>
+            <div className="tq-note-row">
               <input
+                id={`note-${node.id}`}
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder={saved ? 'Note on why we expect these marks…' : 'Enter a self-score above first to attach a note'}
+                placeholder={saved ? 'Why we expect these marks' : 'Enter a score first'}
                 disabled={!saved || saving}
               />
               <button
@@ -163,24 +176,6 @@ function LeafDetail({ node }) {
             </div>
           </div>
         )}
-        <div>
-          <span className="label">Evidence to submit</span>
-          <p>{d.evidence || <span className="muted">Not stated</span>}</p>
-        </div>
-        <div>
-          <span className="label">Source in tender</span>
-          <div style={{ display: 'grid', gap: 6 }}>
-            <SourceChips refs={d.refs} />
-            <Quote text={d.quote} />
-            <SourceNote status={d.evidenceStatus} verification={d.verification} cited={d.pageCitedByModel} />
-            <CheckFlag confidence={d.confidence} />
-          </div>
-        </div>
-        {d.clauseText && (
-          <Disclosure summary="Full clause text from the tender">
-            <pre className="clause">{d.clauseText}</pre>
-          </Disclosure>
-        )}
       </div>
     </div>
   )
@@ -191,10 +186,9 @@ function NodeRows({ node, depth, open, toggle, focus, showSelf }) {
   const isOpen = open.has(node.key)
   const d = node.detail
   const hasKids = node.children.length > 0
-  const expandable = hasKids || Boolean(d)
-  const modeInfo = d?.mode ? MODES[d.mode] : null
+  const hasDetail = Boolean(d) && (!hasKids || Boolean(node.row))
+  const expandable = hasKids || hasDetail
 
-  // Compute group self-score roll-up if any child is scored
   let groupSelf = null
   if (hasKids && desk?.scores) {
     let sum = 0
@@ -207,56 +201,38 @@ function NodeRows({ node, depth, open, toggle, focus, showSelf }) {
     })
     if (any) groupSelf = Math.round(sum * 100) / 100
   }
+  const cols = showSelf ? 5 : 4
 
   return (
     <Fragment>
       <tr
         id={node.id ? `item-${node.id}` : undefined}
         data-item={node.id && node.row ? `tq:${node.id}` : undefined}
-        className={`tq-row depth-${Math.min(depth, 3)} ${hasKids ? 'is-group' : ''} ${isOpen ? 'open' : ''} ${focus && node.rowIds.includes(focus) && node.id === focus ? 'focused' : ''} ${d?.confidence.status === 'review' ? 'is-review' : ''}`}
+        className={`tq-row depth-${Math.min(depth, 3)} ${hasKids ? 'is-group' : ''} ${isOpen ? 'open' : ''} ${expandable ? 'is-expandable' : ''} ${focus && node.id === focus ? 'focused' : ''}`}
         onClick={() => expandable && toggle(node.key)}
       >
-        <td className="c-sl num" style={{ paddingLeft: `${10 + depth * 18}px`, width: 92 }}>
-          {expandable && <Icon name="chevron" size={14} className="rot" />} {node.serial || '—'}
-        </td>
-        <td>
-          <div className="req-head">
-            <strong>{node.title}</strong>
-            {modeInfo && !hasKids && <Chip tone="muted" title={modeInfo.title}>{modeInfo.label}</Chip>}
-            {!hasKids && d?.slabs?.length > 0 && <Chip tone="info">{d.slabs.length} {d.slabs.length === 1 ? 'slab' : 'slabs'}</Chip>}
-            {!hasKids && d?.perUnit && <Chip tone="info">{fmtNum(d.perUnit.marks)}/{d.perUnit.unit || 'unit'}</Chip>}
-            {node.qualitative && <Chip tone="muted">Unscored</Chip>}
+        <td className="tq-code" style={{ paddingLeft: `${16 + depth * 22}px` }}>{node.serial || '—'}</td>
+        <td className="tq-main" style={{ paddingLeft: `${16 + depth * 10}px` }}>
+          <div className="tq-title">
+            <span>{node.title}</span>
             {d?.subject && <AmendedChip subject={d.subject} by={d.amendedBy} />}
-            {node.mismatch && (
-              <Chip tone="warn" icon="alert" title="The marks of the sub-criteria do not add up to this criterion's stated marks">
-                Sub-criteria total {fmtNum(node.mismatch.childSum)} (stated {fmtNum(node.mismatch.stated)})
-              </Chip>
-            )}
-            {!node.mismatch && node.pipelineWarning && hasKids && <Chip tone="warn" icon="alert">{node.pipelineWarning}</Chip>}
-            {d && <CheckFlag confidence={d.confidence} inline />}
+            {!d?.subject && node.qualitative && <Chip tone="muted">Unscored</Chip>}
           </div>
-          {hasKids && (
-            <p className="small muted" style={{ marginTop: 2 }}>
-              {node.children.length} sub-criteria{node.row?.is_group ? ' · marks carried by sub-criteria' : ''}
-            </p>
-          )}
-          {!hasKids && d?.description && <p className="req-body-preview">{d.description}</p>}
+          {!hasKids && d?.description && <p className="tq-desc">{d.description}</p>}
+          {hasKids && <p className="tq-meta">{node.children.length} sub-criteria</p>}
         </td>
-        <td className="c-marks num">
-          <span className={`marks ${hasKids ? 'marks-group' : ''}`}>{node.qualitative ? '—' : fmtNum(node.effective)}</span>
-          {hasKids && node.stated === null && <span className="small muted" title="Sum of sub-criteria"> Σ</span>}
-        </td>
+        <td className="tq-marks num">{node.qualitative ? '—' : fmtNum(node.effective)}</td>
         {showSelf && (
-          <td className="c-self num">
+          <td className="tq-self num">
             {hasKids
               ? (groupSelf !== null ? <span className="strong">{fmtNum(groupSelf)}</span> : <span className="muted">—</span>)
               : <SelfScoreInput node={node} />}
           </td>
         )}
-        <td className="c-src">{d ? <SourceChips refs={d.refs} max={2} /> : null}</td>
+        <td className="tq-chev">{expandable && <Icon name="chevron" size={16} className="rot" />}</td>
       </tr>
-      {isOpen && d && (!hasKids || node.row) && (
-        <tr className="detail-row"><td colSpan={showSelf ? 5 : 4}><LeafDetail node={node} /></td></tr>
+      {isOpen && hasDetail && (
+        <tr className="tq-detail-row"><td colSpan={cols}><LeafDetail node={node} /></td></tr>
       )}
       {isOpen && node.children.map((c) => (
         <NodeRows key={c.key} node={c} depth={depth + 1} open={open} toggle={toggle} focus={focus} showSelf={showSelf} />
@@ -273,12 +249,10 @@ function MarksBar({ tree, total }) {
       {tree.filter((n) => n.effective > 0).map((n, i) => (
         <span
           key={n.key}
-          className={`seg seg-${i % 6}`}
+          className={`seg seg-${i % 2}`}
           style={{ width: `${(n.effective / scale) * 100}%` }}
           title={`${n.serial} ${n.title}: ${fmtNum(n.effective)} marks`}
-        >
-          <span className="seg-label">{n.serial} · {fmtNum(n.effective)}</span>
-        </span>
+        />
       ))}
     </div>
   )
@@ -303,64 +277,65 @@ export default function Technical() {
 
   const shown = printAll ? new Set(allKeys) : open
   const toggle = (k) => setOpen((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
-  const weights = num(method.technical_weight) !== null && num(method.commercial_weight) !== null
+  const tw = num(method.technical_weight)
+  const cw = num(method.commercial_weight)
+  const weights = tw !== null && cw !== null
+  const minTech = num(method.min_technical_score)
   const techSelf = readiness?.technical
+  const total = totals.stated ?? totals.computed
+  const methodText = [method.type, weights ? `technical ${Math.round(tw * 100)}% : financial ${Math.round(cw * 100)}%` : ''].filter(Boolean).join(' · ')
+
+  const lead = rows
+    ? `The tender gives ${fmtNum(total)} technical marks across ${totals.criteria} ${totals.criteria === 1 ? 'criterion' : 'criteria'}`
+      + (minTech !== null ? `, and a bidder needs at least ${fmtNum(minTech)} to qualify` : '')
+      + (weights ? `. The technical score counts for ${Math.round(tw * 100)}% of the final score` : '')
+      + '. VGIL can optionally enter its own expected marks against each item.'
+    : 'This tender has no technical marks table.'
+
+  const addUp = []
+  if (totals.totalMismatch) addUp.push(`The criteria add up to ${fmtNum(totals.computed)}, while the tender states ${fmtNum(totals.stated)}.`)
+  if (totals.mismatches.length) addUp.push(`Sub-criteria marks differ from the stated criterion marks for ${totals.mismatches.map((m) => `${m.serial} (${fmtNum(m.childSum)} of ${fmtNum(m.stated)})`).join(', ')}.`)
 
   return (
     <div className="section">
-      <Lead>Where can we score? Inspect criteria, numbered sub-criteria, scoring slabs, key personnel marks, and optionally enter VGIL&apos;s self-assessment against the qualifying minimum.</Lead>
+      <Lead>{lead}</Lead>
 
       {!rows ? (
         <Empty>No technical scoring in this tender{method.type ? ` (${method.type})` : ''}. Bids are evaluated on eligibility and price.</Empty>
       ) : (
         <>
-          <div className={`total-card ${totals.totalMismatch || totals.mismatches.length ? 'warn' : 'ok'}`} id="tq-total">
-            <div className="total-main">
-              <span className="label" style={{ marginBottom: 0 }}>Total technical marks</span>
-              <span className="total-num num">
-                {fmtNum(totals.computed)}
-                {totals.stated !== null && <span className="of"> / {fmtNum(totals.stated)} stated</span>}
-              </span>
-              {totals.totalMismatch ? (
-                <span className="status-line warn">
-                  <Icon name="alert" size={14} />Criteria add up to {fmtNum(totals.computed)}, whereas the tender states {fmtNum(totals.stated)} — check the source schedule
-                </span>
-              ) : totals.stated !== null ? (
-                <span className="status-line ok"><Icon name="check" size={14} />Top-level criteria add up to the stated total</span>
-              ) : (
-                <span className="small muted">No grand total stated in the tender</span>
+          <section className="card tq-summary" id="tq-total">
+            <dl className="tq-facts">
+              <div>
+                <dt>Total marks</dt>
+                <dd className="num">{fmtNum(total)}</dd>
+              </div>
+              <div>
+                <dt>Minimum to qualify</dt>
+                <dd className="num">{minTech !== null ? fmtNum(minTech) : '—'}</dd>
+              </div>
+              {methodText && (
+                <div className="tq-fact-wide">
+                  <dt>Method</dt>
+                  <dd className="tq-fact-text">{methodText}</dd>
+                </div>
               )}
-              {totals.mismatches.length > 0 && (
-                <span className="status-line warn">
-                  <Icon name="alert" size={14} />
-                  {totals.mismatches.length} {totals.mismatches.length > 1 ? 'criteria' : 'criterion'} where sub-criteria do not match the parent: {totals.mismatches.map((m) => `${m.serial} (${fmtNum(m.childSum)} vs ${fmtNum(m.stated)})`).join(', ')}
-                </span>
-              )}
-              {showSelf && techSelf && techSelf.scoredCount > 0 && (
-                <span className={`status-line ${techSelf.meetsMin === false ? 'bad' : 'ok'}`}>
-                  <Icon name={techSelf.meetsMin === false ? 'alert' : 'checkCircle'} size={14} />
-                  Our self-score: {fmtNum(techSelf.selfScore)}{techSelf.statedTotal ? ` / ${fmtNum(techSelf.statedTotal)}` : ''} ({techSelf.scoredCount}/{techSelf.leafCount} items scored)
-                  {techSelf.minTech !== null && (
-                    techSelf.meetsMin
-                      ? ` · +${fmtNum(Math.round((techSelf.selfScore - techSelf.minTech) * 100) / 100)} above qualifying minimum (${fmtNum(techSelf.minTech)})`
-                      : ` · ${fmtNum(Math.round((techSelf.minTech - techSelf.selfScore) * 100) / 100)} below qualifying minimum (${fmtNum(techSelf.minTech)})`
-                  )}
-                </span>
-              )}
-            </div>
-            <dl className="total-facts">
-              <div><dt>Min to qualify</dt><dd className="num">{method.min_technical_score ?? '—'}</dd></div>
-              <div><dt>Tech : Fin</dt><dd className="num">{weights ? `${Math.round(num(method.technical_weight) * 100)} : ${Math.round(num(method.commercial_weight) * 100)}` : '—'}</dd></div>
-              <div><dt>Criteria / items</dt><dd className="num">{totals.criteria} / {totals.leaves}</dd></div>
+              <div>
+                <dt>VGIL self-score</dt>
+                <dd className="num">
+                  {techSelf?.scoredCount > 0
+                    ? <span className={techSelf.meetsMin === false ? 'tone-text-bad' : ''}>{fmtNum(techSelf.selfScore)}</span>
+                    : '—'}
+                  <span className="tq-fact-of">{techSelf ? `${techSelf.scoredCount} of ${techSelf.leafCount} items` : ''}</span>
+                </dd>
+              </div>
             </dl>
-          </div>
+            <MarksBar tree={tree} total={totals.stated} />
+            {addUp.length > 0 && <p className="tq-quiet">{addUp.join(' ')}</p>}
+          </section>
 
-          <MarksBar tree={tree} total={totals.stated} />
-
-          <div className="table-tools">
-            <span className="muted small">
-              {totals.leaves} scored items · click any row to inspect scoring slabs and evidence{showSelf ? ' · enter self-scores inline' : ''}
-            </span>
+          <div className="tq-tools">
+            <span className="tq-meta">{totals.leaves} scored items. Open a row for slabs, evidence and source pages.</span>
             <span className="spacer" />
             <button type="button" className="btn small ghost" onClick={() => setOpen(new Set(allKeys))}>Expand all</button>
             <button type="button" className="btn small ghost" onClick={() => setOpen(new Set())}>Collapse all</button>
@@ -368,13 +343,20 @@ export default function Technical() {
 
           <div className="table-wrap">
             <table className="tq-table">
+              <colgroup>
+                <col style={{ width: 92 }} />
+                <col />
+                <col style={{ width: 84 }} />
+                {showSelf && <col style={{ width: 132 }} />}
+                <col style={{ width: 44 }} />
+              </colgroup>
               <thead>
                 <tr>
-                  <th style={{ width: 92 }}>Sl</th>
-                  <th>Criterion &amp; scoring</th>
-                  <th className="c-marks">Marks</th>
-                  {showSelf && <th className="c-self">Our score</th>}
-                  <th className="c-src">Source</th>
+                  <th>Code</th>
+                  <th>Criterion</th>
+                  <th className="r">Marks</th>
+                  {showSelf && <th className="r">Our score</th>}
+                  <th aria-label="Expand" />
                 </tr>
               </thead>
               <tbody>
@@ -385,15 +367,12 @@ export default function Technical() {
               <tfoot>
                 <tr>
                   <td />
-                  <td><strong>Total</strong></td>
-                  <td className="c-marks num">
-                    <strong>{fmtNum(totals.computed)}</strong>
-                    {totals.stated !== null && <span className="small muted"> / {fmtNum(totals.stated)}</span>}
-                  </td>
+                  <td className="tq-title">Total</td>
+                  <td className="tq-marks num">{fmtNum(totals.computed)}</td>
                   {showSelf && (
-                    <td className="c-self num">
+                    <td className="tq-self num">
                       {techSelf?.scoredCount > 0
-                        ? <strong className={techSelf.meetsMin === false ? 'tone-text-bad' : 'tone-text-ok'}>{fmtNum(techSelf.selfScore)}</strong>
+                        ? <strong className={techSelf.meetsMin === false ? 'tone-text-bad' : ''}>{fmtNum(techSelf.selfScore)}</strong>
                         : <span className="muted">—</span>}
                     </td>
                   )}
@@ -402,45 +381,40 @@ export default function Technical() {
               </tfoot>
             </table>
           </div>
-          <p className="small muted">
-            Σ = criterion marks rolled up from its sub-criteria. Sub-criteria printed under one serial are numbered sequentially (e.g. C1–C6) for reference.
-          </p>
         </>
       )}
 
       {(personnel.roles.length > 0 || personnel.unmatched.length > 0) && (
-        <Card title="Key personnel" count={personnel.roles.length || personnel.unmatched.length} sub="Roles, qualifications, experience, CV scoring, and marks">
+        <Card title="Key personnel" count={personnel.roles.length || personnel.unmatched.length} sub="Roles the tender asks for and the marks for their CVs">
           {personnel.roles.length > 0 && (
             <div className="table-wrap">
-              <table className="grid">
+              <table className="grid tq-people">
                 <thead>
-                  <tr><th>Sl</th><th>Role</th><th>Qualification &amp; experience</th><th>CV scoring &amp; evidence</th><th className="r">Marks</th></tr>
+                  <tr><th>Code</th><th>Role</th><th>Qualification &amp; experience</th><th>CV scoring</th><th className="r">Marks</th></tr>
                 </thead>
                 <tbody>
                   {personnel.roles.map((p) => (
                     <tr key={p.key}>
-                      <td className="num strong">{p.serial}</td>
+                      <td className="tq-code">{p.serial}</td>
                       <td>
-                        <strong>{p.role}</strong>
-                        {p.group && <div className="small muted">{p.group}</div>}
+                        <div className="tq-title">{p.role}</div>
+                        {p.group && <div className="tq-meta">{p.group}</div>}
                       </td>
                       <td>
                         {p.required.length > 0 ? p.required.map((q, i) => (
-                          <div key={i} style={{ marginBottom: 3 }}>
+                          <div key={i} className="tq-req">
                             {[q.count ? `${q.count} ×` : '', q.qualification, q.experience_years ? `${q.experience_years}+ yrs` : '', q.max_age ? `max age ${q.max_age}` : ''].filter(Boolean).join(' · ') || '—'}
                           </div>
-                        )) : <span className="muted">See CV scoring details</span>}
+                        )) : '—'}
                       </td>
-                      <td className="small">
+                      <td>
                         <div>{p.description || '—'}</div>
                         {p.slabs.length > 0 && (
-                          <div className="muted" style={{ marginTop: 3 }}>
-                            {p.slabs.map((s) => `${s.label}: ${fmtNum(s.marks)}`).join(' · ')}
-                          </div>
+                          <div className="tq-meta">{p.slabs.map((s) => `${s.label}: ${fmtNum(s.marks)}`).join(' · ')}</div>
                         )}
-                        {p.evidence && <div className="muted" style={{ marginTop: 2 }}><strong>CV / proof:</strong> {p.evidence}</div>}
+                        {p.evidence && <div className="tq-meta">CV / proof: {p.evidence}</div>}
                       </td>
-                      <td className="r num strong">{fmtNum(p.marks)}</td>
+                      <td className="r tq-marks num">{fmtNum(p.marks)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -449,7 +423,7 @@ export default function Technical() {
           )}
           {personnel.unmatched.length > 0 && (
             <>
-              <h4 className="sub-head">Additional personnel specified in eligibility / conditions</h4>
+              <h4 className="sub-head">Other personnel named in eligibility or conditions</h4>
               <div className="table-wrap">
                 <table className="grid">
                   <thead><tr><th>Role</th><th>Count</th><th>Qualification</th><th>Experience</th><th>Max age</th></tr></thead>

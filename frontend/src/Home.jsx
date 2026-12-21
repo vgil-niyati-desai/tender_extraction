@@ -110,77 +110,80 @@ function ImportRubric({ onCreated }) {
   )
 }
 
-function TenderRow({ job, isDiscarded = false }) {
+function Fact({ label, children }) {
+  return (
+    <div className="tc-fact">
+      <span className="tc-fact-label">{label}</span>
+      <span className="tc-fact-value">{children}</span>
+    </div>
+  )
+}
+
+function TenderCard({ job, isDiscarded = false }) {
   const badge = stageBadge(job.desk)
   const cd = job.deadline ? countdown(job.deadline) : null
   const c = job.desk?.criteria || {}
   const checked = (c.meets || 0) + (c.not_met || 0) + (c.need_doc || 0)
   const blockers = (c.not_met || 0) + (c.need_doc || 0)
   const bidTotal = job.bid_stage_total || 0
-  const emdHint = job.emd ? amountHint(job.emd) : ''
   const estHint = job.estimated_value ? amountHint(job.estimated_value) : ''
-  const titleText = job.title ? shortTitle(job.title, 96) : (job.files?.map((f) => f.name).join(', ') || 'Tender')
+  const titleText = job.title ? shortTitle(job.title, 140) : (job.files?.map((f) => f.name).join(', ') || 'Tender')
+  const decision = job.desk?.decision
+  const openHref = href(['jobs', job.job_id, isDiscarded ? 'decision' : 'overview'])
+
+  const facts = [
+    job.estimated_value && `Est. value ${job.estimated_value}${estHint ? ` (${estHint})` : ''}`,
+    bidTotal > 0 && `Eligibility ${checked}/${bidTotal} checked${blockers > 0 ? ` · ${blockers} blocker${blockers === 1 ? '' : 's'}` : ''}`,
+    job.counts?.changes > 0 && `${job.counts.changes} ${job.counts.changes === 1 ? 'amendment' : 'amendments'}`,
+    job.counts?.review > 0 && `${job.counts.review} ${job.counts.review === 1 ? 'point' : 'points'} to check`,
+  ].filter(Boolean)
 
   return (
-    <article className="tender-card" onClick={() => go(['jobs', job.job_id])}>
-      <div className="tc-main">
-        <div className="tc-top">
-          <Chip tone={badge.tone}>{badge.label}</Chip>
-          {job.method && <Chip tone="info">{job.method}</Chip>}
-          {job.status === 'failed' && <Chip tone="bad" icon="alert">Failed</Chip>}
-          {job.status === 'processing' && <Chip tone="info">Processing</Chip>}
-          {job.counts?.changes > 0 && <Chip tone="amend" icon="history">{job.counts.changes} changes</Chip>}
-          {job.counts?.review > 0 && <Chip tone="warn" icon="flag">{job.counts.review} to review</Chip>}
-        </div>
-        <a
-          className="tc-title"
-          href={href(['jobs', job.job_id])}
-          onClick={(e) => e.stopPropagation()}
-          title={job.title || titleText}
-        >
-          {titleText}
-        </a>
-        <div className="tc-sub">
-          {[job.authority, job.reference_no && `Ref. ${job.reference_no}`].filter(Boolean).join(' · ') || 'Authority not extracted'}
-        </div>
-        <div className="tc-facts">
-          {job.deadline && (
-            <span>Deadline: <strong className="num">{job.deadline}</strong></span>
-          )}
-          {job.emd && (
-            <span>EMD: <strong className="num">{job.emd}</strong>{emdHint && <span className="muted"> ({emdHint})</span>}</span>
-          )}
-          {job.estimated_value && (
-            <span>Est. value: <strong className="num">{job.estimated_value}</strong>{estHint && <span className="muted"> ({estHint})</span>}</span>
-          )}
-          {bidTotal > 0 && (
-            <span>
-              Eligibility: <strong className="num">{checked}/{bidTotal}</strong> checked
-              {blockers > 0 && <span className="tone-text-bad"> · {blockers} blocker{blockers === 1 ? '' : 's'}</span>}
+    <article className={`tender-card ${isDiscarded ? 'is-discarded' : ''}`} onClick={() => go(['jobs', job.job_id])}>
+      <div className="tc-head">
+        <div className="tc-authority" title={job.authority || ''}>{job.authority || 'Authority not stated'}</div>
+        {job.method && <Chip tone="muted">{job.method}</Chip>}
+      </div>
+      <a
+        className="tc-title"
+        href={openHref}
+        onClick={(e) => e.stopPropagation()}
+        title={job.title || titleText}
+      >
+        {titleText}
+      </a>
+      {(facts.length > 0 || job.status === 'failed' || job.status === 'processing') && (
+        <p className="tc-summary">
+          {job.status === 'failed' && <span className="tone-text-bad">Processing failed. </span>}
+          {job.status === 'processing' && <span>Still processing. </span>}
+          {facts.join(' · ')}
+        </p>
+      )}
+      {isDiscarded && (
+        <div className="tc-reason">
+          <span className="tc-fact-label">Why we are not bidding</span>
+          <p>{decision?.reason || 'No reason recorded.'}</p>
+          {(decision?.by || decision?.at) && (
+            <span className="tc-reason-by">
+              {[decision.by, decision.at && formatTimestamp(decision.at)].filter(Boolean).join(' · ')}
             </span>
           )}
         </div>
-        {isDiscarded && job.desk?.decision?.reason && (
-          <div className="tc-reason">
-            <strong>No-bid reason:</strong> {job.desk.decision.reason}
-            {job.desk.decision.by && (
-              <span className="small"> — {job.desk.decision.by}{job.desk.decision.at ? `, ${formatTimestamp(job.desk.decision.at)}` : ''}</span>
-            )}
-          </div>
-        )}
+      )}
+      <div className="tc-facts">
+        <Fact label="Deadline">
+          {job.deadline ? <span className="num">{job.deadline}</span> : <span className="muted">Not stated</span>}
+          {cd && <span className={`tc-countdown tone-text-${cd.tone}`}>{cd.text}</span>}
+        </Fact>
+        <Fact label="EMD">
+          {job.emd ? <span className="num tc-clamp">{job.emd}</span> : <span className="muted">Not stated</span>}
+        </Fact>
+        <Fact label="Stage"><Chip tone={badge.tone}>{badge.label}</Chip></Fact>
       </div>
-      <div className="tc-side">
-        {cd ? (
-          <Chip tone={cd.tone} icon="clock">{cd.text}</Chip>
-        ) : (
-          <span className="small muted">{job.deadline ? 'Deadline noted' : 'No deadline'}</span>
-        )}
-        <a
-          className="btn small"
-          href={href(['jobs', job.job_id, isDiscarded ? 'decision' : 'overview'])}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {isDiscarded ? 'Review / Reopen' : 'Open'} <Icon name="arrow" size={13} />
+      <div className="tc-foot">
+        <span className="tc-ref mono" title={job.reference_no || ''}>{job.reference_no || 'No reference'}</span>
+        <a className="tc-open" href={openHref} onClick={(e) => e.stopPropagation()}>
+          {isDiscarded ? 'Review' : 'Open'} <Icon name="arrow" size={14} />
         </a>
       </div>
     </article>
@@ -242,26 +245,31 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', jobs: jobs
   const pageTitle = view === 'discarded'
     ? 'Discarded tenders'
     : view === 'new'
-      ? 'Analyse or import a tender'
+      ? 'Add or import a tender'
       : 'Tender pipeline'
 
   const headerRight = (
     <>
-      {view !== 'new' && (
-        <a className="btn primary small" href="#/new"><Icon name="plus" size={14} />Add tender</a>
-      )}
       {config?.legacy_reports_enabled && (
         <button type="button" className="btn ghost small" onClick={onLegacy}>Legacy reports</button>
+      )}
+      {view !== 'new' && (
+        <a className="btn primary" href="#/new"><Icon name="plus" size={15} />Add tender</a>
       )}
     </>
   )
 
+  const stats = [
+    { key: 'all', label: 'All active', count: activeJobs.length },
+    ...PIPELINE_STAGES.map((s) => ({ key: s.key, label: s.label, count: stageCounts[s.key] || 0 })),
+  ]
+
   return (
-    <Shell groups={groups} eyebrow="VGIL Bid Desk" title={pageTitle} headerRight={headerRight}>
+    <Shell groups={groups} eyebrow={view === 'discarded' ? 'Pipeline · No-bid' : 'VGIL bid desk'} title={pageTitle} headerRight={headerRight}>
       {view === 'new' ? (
         <div className="section">
-          <Lead>Upload a new RFP package to extract eligibility, technical scoring and amendments, or open a saved rubric.</Lead>
-          <div className="two-col">
+          <Lead>Upload a new tender to have its eligibility, technical scoring and amendments read out, or open an analysis saved earlier.</Lead>
+          <div className="two-col intake-grid">
             <NewAnalysis onCreated={onRefreshJobs} />
             <ImportRubric onCreated={onRefreshJobs} />
           </div>
@@ -270,61 +278,53 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', jobs: jobs
         <div className="section">
           <Lead>
             {view === 'discarded'
-              ? 'Tenders marked No-bid, with the recorded reason for discarding each one. Open any tender to review or reopen it to screening.'
-              : 'Track tenders from New through Screening, Bid / No-bid, Preparing, Submitted, and Result, sorted by upcoming submission deadline.'}
+              ? 'Tenders VGIL decided not to bid for, each with the reason recorded at the time. Open one to review it or move it back to screening.'
+              : 'Every tender VGIL is looking at, from first read to result. Soonest submission deadline first.'}
           </Lead>
 
           {view === 'pipeline' && (
-            <div className="pipeline-strip" role="tablist" aria-label="Pipeline stages">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={stageFilter === 'all'}
-                className={`pipe-stage-btn ${stageFilter === 'all' ? 'active' : ''}`}
-                onClick={() => setStageFilter('all')}
-              >
-                All active <span className="count">{activeJobs.length}</span>
-              </button>
-              {PIPELINE_STAGES.map((s) => (
+            <div className="stat-strip" role="tablist" aria-label="Pipeline stages">
+              {stats.map((st) => (
                 <button
-                  key={s.key}
+                  key={st.key}
                   type="button"
                   role="tab"
-                  aria-selected={stageFilter === s.key}
-                  className={`pipe-stage-btn ${stageFilter === s.key ? 'active' : ''}`}
-                  onClick={() => setStageFilter(s.key)}
+                  aria-selected={stageFilter === st.key}
+                  className={`stat-cell ${stageFilter === st.key ? 'active' : ''} ${st.count === 0 ? 'is-zero' : ''}`}
+                  onClick={() => setStageFilter(st.key)}
                 >
-                  {s.label} <span className="count">{stageCounts[s.key] || 0}</span>
+                  <span className="stat-num num">{jobs === null ? '–' : st.count}</span>
+                  <span className="stat-label">{st.label}</span>
                 </button>
               ))}
             </div>
           )}
 
-          <div className="unified-toolbar">
+          <div className="home-toolbar">
             <label className="search-box">
-              <Icon name="search" size={14} />
+              <Icon name="search" size={15} />
               <input
                 type="search"
-                placeholder={view === 'discarded' ? 'Search title, authority, or discard reason…' : 'Search title, authority, or reference…'}
+                placeholder={view === 'discarded' ? 'Search by title, authority or reason' : 'Search by title, authority or reference'}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
             </label>
             {methods.length > 1 && (
-              <select
-                className="select-box"
-                aria-label="Filter by evaluation method"
-                value={methodFilter}
-                onChange={(e) => setMethodFilter(e.target.value)}
-              >
-                <option value="all">All methods</option>
-                {methods.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
+              <div className="pill-row" role="group" aria-label="Filter by evaluation method">
+                <button type="button" className={`pill-toggle ${methodFilter === 'all' ? 'on' : ''}`} onClick={() => setMethodFilter('all')}>All</button>
+                {methods.map((m) => (
+                  <button key={m} type="button" className={`pill-toggle ${methodFilter === m ? 'on' : ''}`} onClick={() => setMethodFilter(m)}>{m}</button>
+                ))}
+              </div>
             )}
-            <span className="spacer" />
-            <span className="small muted num">
-              {jobs === null ? 'Loading…' : `${filtered.length} ${filtered.length === 1 ? 'tender' : 'tenders'}`}
-            </span>
+          </div>
+
+          <div className="result-count num">
+            {jobs === null ? 'Loading…' : `${filtered.length} ${filtered.length === 1 ? 'tender' : 'tenders'}`}
+            {view === 'pipeline' && stageFilter !== 'all' && jobs !== null && (
+              <> in {stats.find((st) => st.key === stageFilter)?.label} · <button type="button" className="link-btn" onClick={() => setStageFilter('all')}>Show all</button></>
+            )}
           </div>
 
           {jobs === null ? (
@@ -332,14 +332,14 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', jobs: jobs
           ) : filtered.length === 0 ? (
             <Empty icon={view === 'discarded' ? 'checkCircle' : 'layers'}>
               {view === 'discarded'
-                ? 'No discarded tenders yet. Tenders marked No-bid appear here with their reason.'
+                ? (query || methodFilter !== 'all' ? 'No discarded tenders match this search.' : 'No discarded tenders. A tender marked No-bid moves here with its reason.')
                 : query || stageFilter !== 'all' || methodFilter !== 'all'
                   ? 'No tenders match these filters.'
-                  : 'No tenders yet. Click “Add tender” to upload an RFP or open a saved analysis.'}
+                  : 'No tenders yet. Use Add tender to upload an RFP or open a saved analysis.'}
             </Empty>
           ) : (
-            <div className="tender-list">
-              {filtered.map((j) => <TenderRow key={j.job_id} job={j} isDiscarded={view === 'discarded'} />)}
+            <div className="tender-grid">
+              {filtered.map((j) => <TenderCard key={j.job_id} job={j} isDiscarded={view === 'discarded'} />)}
             </div>
           )}
         </div>

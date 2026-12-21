@@ -1,5 +1,6 @@
 import { humanize, reasonLabel, str } from '../lib/format.js'
 import { parseRef } from '../lib/sources.js'
+import { useState } from 'react'
 import { Card, Chip, Disclosure, Empty, Icon, Lead, SourceChips, useAnalysis, Value } from '../components/ui.jsx'
 
 const SECTION_LABEL = {
@@ -10,77 +11,97 @@ const SECTION_LABEL = {
   evaluation_method: 'Evaluation method',
 }
 
-export default function Review() {
+function ItemRow({ it, sectionHref }) {
+  const { printAll } = useAnalysis()
+  const [open, setOpen] = useState(false)
+  const shown = open || printAll
+  const values = Object.entries(it.values)
+  return (
+    <li className={`check-row ${shown ? 'open' : ''}`}>
+      <button type="button" className="check-head" aria-expanded={shown} onClick={() => setOpen(!open)}>
+        <span className="check-title">{it.title || it.item}</span>
+        <span className="check-area">{SECTION_LABEL[it.section] || humanize(it.section)}</span>
+        <Icon name="chevron" size={16} className="check-chev" />
+      </button>
+      <div className="check-src">
+        {it.refs?.length > 0 ? <SourceChips refs={it.refs} max={2} /> : it.page ? <span className="muted num">{it.page}</span> : null}
+      </div>
+      {shown && (
+        <div className="check-body">
+          <ul className="reasons">
+            {it.reasons.map((r) => <li key={r}>{reasonLabel(r)}</li>)}
+          </ul>
+          {values.map(([who, v]) => (
+            <div key={who} className="check-val"><span className="muted">{humanize(who)}:</span> {str(v)}</div>
+          ))}
+          {it.target && <a className="btn small" href={sectionHref(it.target.section, it.target.focus)}>Open this item</a>}
+        </div>
+      )}
+    </li>
+  )
+}
+
+function AmbiguityItem({ a, baseFile }) {
+  const { printAll } = useAnalysis()
+  const [open, setOpen] = useState(false)
+  const shown = open || printAll
+  return (
+    <li><div className="amb-head">
+      <button type="button" className="amb-toggle" aria-expanded={shown} onClick={() => setOpen(!open)} disabled={!a.quote}>
+        <span className="amb-issue">{a.issue}</span>
+        {a.quote && <Icon name="chevron" size={16} className={`check-chev ${shown ? 'is-open' : ''}`} />}
+      </button>
+      <div className="amb-meta">
+        <span className="amb-kind">
+          {a.origin === 'validation' ? 'Cross-check finding' : a.confirmed_by_validation ? 'Confirmed ambiguity' : 'Possible ambiguity'}
+        </span>
+        <SourceChips refs={parseRef(a.page, baseFile).map((r) => ({ ...r, quote: str(a.quote) }))} />
+      </div>
+    </div>
+      {shown && a.quote && <blockquote className="amb-quote">{a.quote}</blockquote>}
+    </li>
+  )
+}
+
+/** Points to check in the tender. `embedded` = shown inside the Documents tab (section heading, no lead). */
+export default function Review({ embedded = false }) {
   const { view, sectionHref } = useAnalysis()
   const rv = view.review
   const baseFile = view.documents.base.length === 1 ? view.documents.base[0] : null
+  const intro = 'Clauses that are unclear or conflict with each other, and extracted items worth reading on the source page before VGIL relies on them.'
 
   return (
-    <div className="section">
-      <Lead>Items that could not be confirmed word for word against the tender text, plus ambiguities and possible gaps to verify directly on the source pages.</Lead>
+    <div className="section review-section">
+      {embedded ? (
+        <div className="section-heading">
+          <h2>Points to check in the tender</h2>
+          <p>{intro}</p>
+        </div>
+      ) : <Lead>{intro}</Lead>}
 
-      <Card title="Items to check" count={rv.items.length} sub="Verify these directly against the linked source pages">
-        {rv.items.length === 0 ? (
-          <Empty icon="checkCircle">Nothing flagged for manual check — every extracted item matched the tender text.</Empty>
-        ) : (
-          <div className="table-wrap">
-            <table className="grid">
-              <thead>
-                <tr><th>What to check</th><th>Area</th><th>Why it needs a look</th><th>Source page</th></tr>
-              </thead>
-              <tbody>
-                {rv.items.map((it) => (
-                  <tr key={it.key} className="is-review">
-                    <td>
-                      {it.target
-                        ? <a className="strong" href={sectionHref(it.target.section, it.target.focus)}>{it.title || it.item}</a>
-                        : <strong className="strong">{it.title || it.item}</strong>}
-                    </td>
-                    <td><Chip tone="muted">{SECTION_LABEL[it.section] || humanize(it.section)}</Chip></td>
-                    <td>
-                      <ul className="reasons">
-                        {it.reasons.map((r) => <li key={r}><Icon name="flag" size={12} />{reasonLabel(r)}</li>)}
-                      </ul>
-                      {Object.entries(it.values).map(([who, v]) => (
-                        <div key={who} className="small muted" style={{ marginTop: 2 }}>{humanize(who)}: {str(v)}</div>
-                      ))}
-                    </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      {it.refs?.length > 0 ? <SourceChips refs={it.refs} max={2} /> : <span className="muted num">{it.page || '—'}</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-
-      <Card title="Ambiguities in the tender" count={rv.ambiguities.length} sub="Unclear or conflicting clauses found in the RFP package">
+      <Card title="Unclear or conflicting clauses" count={rv.ambiguities.length} sub="Open one to read the tender text">
         {rv.ambiguities.length === 0 ? (
           <Empty>No unclear or contradictory clauses were flagged.</Empty>
         ) : (
           <ul className="amb-list">
-            {rv.ambiguities.map((a, i) => (
-              <li key={i}><div className="amb-head">
-                <SourceChips refs={parseRef(a.page, baseFile).map((r) => ({ ...r, quote: str(a.quote) }))} />
-                <Chip tone={a.origin === 'validation' ? 'info' : 'muted'}>
-                  {a.origin === 'validation' ? 'Cross-check finding' : a.confirmed_by_validation ? 'Confirmed ambiguity' : 'Potential ambiguity'}
-                </Chip>
-              </div>
-                <p className="strong">{a.issue}</p>
-                {a.quote && <blockquote>{a.quote}</blockquote>}
-              </li>
-            ))}
+            {rv.ambiguities.map((a, i) => <AmbiguityItem key={i} a={a} baseFile={baseFile} />)}
           </ul>
         )}
       </Card>
+
+      {rv.items.length > 0 && (
+        <Card title="Items to read on the source page" count={rv.items.length} sub="Open one to see why, then check the linked page">
+          <ul className="check-list">
+            {rv.items.map((it) => <ItemRow key={it.key} it={it} sectionHref={sectionHref} />)}
+          </ul>
+        </Card>
+      )}
 
       {rv.gaps.length > 0 && (
         <Card title="Possible gaps to confirm" count={rv.gaps.length} sub="Areas where the tender text may contain additional detail">
           <ul className="gap-list">
             {rv.gaps.map((g, i) => (
-              <li key={i}><Chip tone="warn">{humanize(g.section)}</Chip><span>{g.text}</span></li>
+              <li key={i}><Chip tone="muted">{humanize(g.section)}</Chip><span>{g.text}</span></li>
             ))}
           </ul>
         </Card>

@@ -4,32 +4,31 @@ import { buildView } from './lib/adapter.js'
 import {
   computeReadiness, getEvaluator, saveCriterion, saveDecision, saveScore, saveStage, setEvaluator, stageBadge,
 } from './lib/desk.js'
-import { fmtNum } from './lib/format.js'
 import { buildAppNav } from './lib/nav.js'
 import { go, href } from './lib/router.js'
 import { AnalysisContext, Chip, Icon } from './components/ui.jsx'
 import SourceViewer from './components/SourceViewer.jsx'
-import Overview from './sections/Overview.jsx'
-import Dates from './sections/Dates.jsx'
+import OverviewTab from './sections/OverviewTab.jsx'
 import Eligibility from './sections/Eligibility.jsx'
 import Technical from './sections/Technical.jsx'
 import Amendments from './sections/Amendments.jsx'
 import Conditions from './sections/Conditions.jsx'
-import Review from './sections/Review.jsx'
-import Reports from './sections/Reports.jsx'
+import Documents from './sections/Documents.jsx'
 import Decision from './sections/Decision.jsx'
 
 export const SECTIONS = [
-  { key: 'overview', label: 'Overview', icon: 'grid', Component: Overview },
-  { key: 'dates', label: 'Dates & fees', icon: 'calendar', Component: Dates },
-  { key: 'eligibility', label: 'Eligibility', icon: 'shield', Component: Eligibility },
-  { key: 'technical', label: 'Technical', icon: 'scale', Component: Technical },
-  { key: 'amendments', label: 'Amendments', icon: 'history', Component: Amendments },
-  { key: 'conditions', label: 'Conditions', title: 'Other conditions & contract terms', icon: 'list', Component: Conditions },
-  { key: 'review', label: 'Review', title: 'Review items & ambiguities', icon: 'flag', Component: Review },
-  { key: 'reports', label: 'Reports', title: 'Reports & exports', icon: 'download', Component: Reports },
-  { key: 'decision', label: 'Bid decision', title: 'Bid / No-bid decision & audit log', icon: 'gavel', Component: Decision },
+  { key: 'overview', label: 'Overview', title: 'Overview, dates & fees', Component: OverviewTab },
+  { key: 'eligibility', label: 'Eligibility', Component: Eligibility },
+  { key: 'technical', label: 'Technical', Component: Technical },
+  { key: 'amendments', label: 'Amendments', Component: Amendments },
+  { key: 'conditions', label: 'Conditions', title: 'Other conditions & contract terms', Component: Conditions },
+  { key: 'documents', label: 'Documents', title: 'Documents, points to check & reports', Component: Documents },
+  { key: 'decision', label: 'Bid decision', title: 'Bid / No-bid decision & audit log', Component: Decision },
 ]
+
+// Old route keys from the previous 9-tab layout land on the tab that now holds their content.
+const SECTION_ALIASES = { dates: 'overview', review: 'documents', reports: 'documents' }
+const resolveSection = (key) => SECTION_ALIASES[key] || key
 
 function EvaluatorPill({ name, onChange }) {
   const [editing, setEditing] = useState(false)
@@ -95,10 +94,10 @@ export default function Analysis({
     fetch(`/api/jobs/${jobId}/files`).then((r) => (r.ok ? r.json() : { files: [] })).then(setFiles).catch(() => setFiles({ files: [] }))
   }, [jobId, filesProp])
 
-  const current = SECTIONS.find((s) => s.key === section) || SECTIONS[0]
+  const current = SECTIONS.find((s) => s.key === resolveSection(section)) || SECTIONS[0]
   useEffect(() => { if (!focus && !printAll) window.scrollTo?.({ top: 0 }) }, [section, focus, printAll])
 
-  const sectionHref = useCallback((s, f) => href(['jobs', jobId, s], f ? { focus: f } : undefined), [jobId])
+  const sectionHref = useCallback((s, f) => href(['jobs', jobId, resolveSection(s)], f ? { focus: f } : undefined), [jobId])
   const readiness = useMemo(() => computeReadiness(view, desk), [view, desk])
 
   const deskActions = useMemo(() => {
@@ -130,7 +129,7 @@ export default function Analysis({
   const ctx = useMemo(() => ({
     jobId, job, view, desk, readiness, evaluator, setEvaluatorName: (n) => setEvaluatorState(setEvaluator(n)),
     focus, printAll, files, sectionHref, deskActions,
-    navigate: (s, f) => go(['jobs', jobId, s], f ? { focus: f } : undefined),
+    navigate: (s, f) => go(['jobs', jobId, resolveSection(s)], f ? { focus: f } : undefined),
     openSource: (ref) => setSource(ref),
   }), [jobId, job, view, desk, readiness, evaluator, focus, printAll, files, sectionHref, deskActions])
 
@@ -139,6 +138,7 @@ export default function Analysis({
 
   // Print-all view (also used by completeness.test.jsx across all 36 rubrics)
   if (printAll) {
+    // Every section except the decision, each exactly once (Overview+Dates, ..., Review+Reports)
     const printSections = SECTIONS.filter((s) => s.key !== 'decision')
     return (
       <AnalysisContext.Provider value={ctx}>
@@ -159,109 +159,60 @@ export default function Analysis({
     )
   }
 
-  // Horizontal section tabs at the top of the tender content area
-  const el = view.eligibility
-  const t = view.technical
-  const am = view.amendments
-  const bidCount = el.stageCounts.bid || 0
-  const otherCount = el.rows.filter((r) => r.stage !== 'bid').length
-  const tqWarn = t.totals.totalMismatch || t.totals.mismatches.length > 0
+  // Horizontal section tabs: plain text, counts only where they help (Eligibility, Amendments)
+  const bidCount = view.eligibility.stageCounts.bid || 0
+  const changeCount = view.amendments.changes.length
   const badge = stageBadge(desk)
-
-  const decisionBadge = desk?.decision?.value === 'bid'
-    ? { badge: 'Bid', badgeTone: 'ok' }
-    : desk?.decision?.value === 'no_bid'
-      ? { badge: 'No-bid', badgeTone: 'bad' }
-      : readiness.blockers.length > 0
-        ? { badge: readiness.blockers.length, badgeTone: 'warn' }
-        : {}
-
-  const tabs = [
-    { key: 'overview', label: 'Overview', icon: 'grid' },
-    {
-      key: 'dates', label: 'Dates & fees', icon: 'calendar',
-      badge: view.dates.filter((d) => d.value || d.original).length + view.fees.length,
-      dot: view.dates.some((d) => d.warning) ? 'warn' : view.dates.some((d) => d.amended) ? 'amend' : null,
-    },
-    {
-      key: 'eligibility', label: 'Eligibility', icon: 'shield',
-      badge: readiness.eligibility.checked > 0 ? `${readiness.eligibility.checked}/${bidCount}` : bidCount,
-      badgeTone: readiness.eligibility.notMet > 0 ? 'bad' : readiness.eligibility.needDoc > 0 ? 'warn' : readiness.eligibility.meets === bidCount && bidCount > 0 ? 'ok' : 'muted',
-      dot: el.rows.some((r) => r.stage === 'bid' && (r.subject || r.amendedBy)) ? 'amend' : null,
-    },
-    {
-      key: 'technical', label: 'Technical', icon: 'scale',
-      badge: t.rows ? `${fmtNum(t.totals.computed)}m` : null,
-      badgeTone: tqWarn ? 'warn' : 'muted',
-      dim: !t.rows,
-    },
-    {
-      key: 'amendments', label: 'Amendments', icon: 'history',
-      badge: am.changes.length,
-      badgeTone: am.changes.length > 0 ? 'amend' : 'muted',
-      dim: am.changes.length === 0 && am.docs.length === 0,
-    },
-    {
-      key: 'conditions', label: 'Conditions', title: 'Other conditions & contract terms', icon: 'list',
-      badge: otherCount,
-      dim: otherCount === 0 && view.contract.length === 0,
-    },
-    {
-      key: 'review', label: 'Review', title: 'Review items & ambiguities', icon: 'flag',
-      badge: view.review.count,
-      badgeTone: view.review.count > 0 ? 'warn' : 'ok',
-    },
-    { key: 'reports', label: 'Reports', title: 'Reports & exports', icon: 'download' },
-    {
-      key: 'decision', label: 'Bid decision', title: 'Bid / No-bid decision & audit log', icon: 'gavel',
-      ...decisionBadge,
-    },
-  ]
+  const counts = {
+    eligibility: bidCount > 0
+      ? (readiness.eligibility.checked > 0 ? `${readiness.eligibility.checked}/${bidCount}` : bidCount)
+      : null,
+    amendments: changeCount > 0 ? changeCount : null,
+  }
 
   const subHeader = (
     <nav className="section-tabs" aria-label="Tender sections">
-      {tabs.map((tab) => {
+      {SECTIONS.map((tab) => {
         const active = current.key === tab.key
+        const count = counts[tab.key]
         return (
           <a
             key={tab.key}
             href={sectionHref(tab.key)}
-            className={`stab ${active ? 'active' : ''} ${tab.dim ? 'is-dim' : ''}`}
+            className={`stab ${active ? 'active' : ''}`}
             aria-current={active ? 'page' : undefined}
             title={tab.title || tab.label}
           >
             <span>{tab.label}</span>
-            {tab.badge !== undefined && tab.badge !== null && tab.badge !== '' && (
-              <span className={`stab-badge tone-${tab.badgeTone || 'muted'}`}>{tab.badge}</span>
-            )}
-            {tab.dot && <span className={`stab-dot tone-${tab.dot}`} />}
+            {count !== null && count !== undefined && <span className="stab-badge">{count}</span>}
           </a>
         )
       })}
     </nav>
   )
 
-  const eyebrow = (
+  const eyebrowParts = [view.overview.authority, view.overview.methodLine].filter(Boolean)
+  const eyebrow = eyebrowParts.length > 0 ? (
     <>
-      {view.overview.authority && <span>{view.overview.authority}</span>}
-      {view.overview.reference && <><span>·</span><span className="mono">Ref. {view.overview.reference}</span></>}
-      {view.overview.methodLine && <Chip tone="info">{view.overview.methodLine}</Chip>}
+      {view.overview.authority && <span title={view.overview.authority}>{view.overview.authority}</span>}
+      {view.overview.authority && view.overview.methodLine && <span className="eyebrow-sep">·</span>}
+      {view.overview.methodLine && <span className="eyebrow-keep">{view.overview.methodLine}</span>}
     </>
-  )
+  ) : null
 
   const headerRight = (
     <>
-      <EvaluatorPill name={evaluator} onChange={setEvaluatorState} />
-      <a href={sectionHref('decision')} style={{ textDecoration: 'none' }}>
-        <Chip tone={badge.tone} title="Go to Bid decision">{badge.label}</Chip>
+      <a href={sectionHref('decision')} className="stage-link" title="Bid stage: go to Bid decision">
+        <Chip tone={badge.tone}>{badge.label}</Chip>
       </a>
+      <EvaluatorPill name={evaluator} onChange={setEvaluatorState} />
       {job?.report_available && (
         <a className="btn small" href={`/api/jobs/${jobId}/report.pdf`}>
-          <Icon name="download" size={13} />Report PDF
+          <Icon name="download" size={14} />Report PDF
         </a>
       )}
       <a className="btn small ghost" href={href(['jobs', jobId, 'print'])} target="_blank" rel="noreferrer">
-        <Icon name="printer" size={13} />Print
+        <Icon name="printer" size={14} />Print
       </a>
     </>
   )

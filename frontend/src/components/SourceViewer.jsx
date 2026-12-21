@@ -59,25 +59,26 @@ export default function SourceViewer({ jobId, files, source, baseFiles, docs, on
 
   const pages = file?.pages || null
   const displayRef = { ...source, file: source?.file || file?.name, page }
-  const shortCode = refCode(displayRef, docs)
-  const fullTitle = refTitle(displayRef, docs)
+  const docCode = docs?.codeOf?.(displayRef.file) || refCode({ ...displayRef, page: null }, docs) || 'Source'
+  const role = docs?.legend?.find((d) => d.file === displayRef.file)?.role || 'rfp'
+  const fileName = displayRef.file || refTitle({ ...displayRef, page: null }, docs)
 
   return (
     <div className="drawer-backdrop" onClick={onClose}>
       <aside className="drawer" role="dialog" aria-modal="true" aria-label="Source page" onClick={(e) => e.stopPropagation()}>
         <header className="drawer-head">
-          <div>
-            <div className="eyebrow-line">
-              <span className="doc-code role-rfp">{shortCode || 'Source'}</span>
-              <span>Source document</span>
+          <div className="drawer-id">
+            <div className="drawer-eyebrow">
+              <span className={`doc-code role-${role}`}>{docCode}</span>
+              {page && <span className="drawer-page">Page {page}{pages ? ` of ${pages}` : ''}</span>}
             </div>
-            <h3>{fullTitle}</h3>
+            <h3 title={fileName}>{fileName}</h3>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
+          <button type="button" className="icon-btn drawer-close" onClick={onClose} aria-label="Close source"><Icon name="x" /></button>
         </header>
         {quote && (
           <div className="drawer-quote">
-            <span className="label">Quoted text</span>
+            <span className="drawer-label">Text in the tender</span>
             <blockquote>{quote}</blockquote>
           </div>
         )}
@@ -93,12 +94,12 @@ export default function SourceViewer({ jobId, files, source, baseFiles, docs, on
         {file?.page_images && (
           <>
             <div className="drawer-tools">
-              <button type="button" className="btn small" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Prev</button>
-              <span className="num strong small">Page {page}{pages ? ` of ${pages}` : ''}</span>
+              <button type="button" className="btn small" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Previous</button>
+              <span className="drawer-pageno num">Page {page}{pages ? ` of ${pages}` : ''}</span>
               <button type="button" className="btn small" disabled={pages ? page >= pages : false} onClick={() => setPage(page + 1)}>Next ›</button>
               {img.hits !== null && (img.hits > 0
                 ? <Chip tone="ok" icon="check">Quote highlighted</Chip>
-                : <Chip tone="warn" title="The quote could not be matched verbatim on the page image (scanned page or line breaks)">Quote not highlighted on image</Chip>)}
+                : <span className="drawer-hint" title="The quote could not be matched word for word on the page image (scanned page or line breaks)">Quote not highlighted on this image</span>)}
               <span className="spacer" />
               <a className="btn small ghost" href={`${API}/jobs/${jobId}/files/${encodeURIComponent(file.name)}#page=${page}`} target="_blank" rel="noreferrer">
                 <Icon name="external" size={13} />Open PDF

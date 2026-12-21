@@ -16,13 +16,18 @@ function RailItem({ item }) {
       title={item.title || item.label}
     >
       {item.icon && <Icon name={item.icon} size={16} />}
-      <span className="nav-label">{item.label}</span>
+      {item.compact ? (
+        <span className="nav-text">
+          <span className="nav-label">{item.label}</span>
+          {item.sub && <span className="nav-sub">{item.sub}</span>}
+        </span>
+      ) : (
+        <span className="nav-label">{item.label}</span>
+      )}
       <span className="nav-short" aria-hidden="true">{item.short || item.label}</span>
-      {item.done && <Icon name="checkCircle" size={14} className="nav-done" />}
       {item.badge !== undefined && item.badge !== null && item.badge !== '' && (
         <span className={`nav-badge tone-${item.badgeTone || 'muted'}`}>{item.badge}</span>
       )}
-      {item.dot && <span className={`nav-dot tone-${item.dot}`} />}
     </a>
   )
 }

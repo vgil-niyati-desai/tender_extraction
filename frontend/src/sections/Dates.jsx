@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { countdown, humanize } from '../lib/format.js'
-import { AmendedChip, Card, CheckFlag, Chip, Empty, Icon, Lead, SourceChips, useAnalysis, Value } from '../components/ui.jsx'
+import { AmendedChip, Card, Chip, Empty, Lead, SourceChips, useAnalysis, Value } from '../components/ui.jsx'
 
 function Amount({ f }) {
   if (f.display) return <span className="num strong">{f.display}</span>
@@ -8,7 +8,18 @@ function Amount({ f }) {
   return <><span className="num strong">{String(f.value)}</span>{f.hint && <span className="hint"> ≈ {f.hint}</span>}</>
 }
 
-export default function Dates() {
+function detailText(detail) {
+  if (!detail || typeof detail !== 'object') return ''
+  return Object.entries(detail).filter(([k, v]) => k !== 'date' && k !== 'deadline' && v !== null && v !== '')
+    .map(([k, v]) => `${humanize(k)}: ${typeof v === 'boolean' ? (v ? 'yes' : 'no') : str(v)}`).join(' · ')
+}
+
+function str(v) {
+  return typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)
+}
+
+/** Dates & fees. `embedded` = rendered under the Overview in the same tab (section heading instead of a lead). */
+export default function Dates({ embedded = false }) {
   const { view, focus } = useAnalysis()
   useEffect(() => {
     if (!focus) return
@@ -16,119 +27,96 @@ export default function Dates() {
     return () => window.clearTimeout(t)
   }, [focus])
 
-  const { dates, timeline, fees, securities, submission, otherDated } = view
-  const dateWarnings = dates.filter((d) => d.warning)
+  const { dates, fees, securities, submission, otherDated } = view
+  const anyAmended = dates.some((d) => d.amended) || otherDated.some((s) => s.original)
 
   return (
-    <div className="section">
-      <Lead>Current deadlines (incorporating amendments), EMD, tender fees, bid validity, and submission rules.</Lead>
-
-      {dateWarnings.map((d) => (
-        <div key={d.key} className="banner warn">
-          <Icon name="alert" size={16} />
-          <span><strong>Date inconsistency — {d.label}:</strong> {d.warning}</span>
+    <div className="section dates-section" id="dates-fees">
+      {embedded ? (
+        <div className="section-heading">
+          <h2>Dates &amp; fees</h2>
+          <p>Every deadline as it stands now, after amendments, and what VGIL must pay or deposit to bid.</p>
         </div>
-      ))}
+      ) : (
+        <Lead>Every deadline as it stands now, after amendments, and what VGIL must pay or deposit to bid.</Lead>
+      )}
 
-      <div className="two-col wide-left">
-        <Card title="Important dates">
-          {dates.length === 0 && otherDated.length === 0 ? <Empty>No dates were extracted.</Empty> : (
-            <div className="table-wrap">
-              <table className="grid">
-                <thead>
-                  <tr><th>Event</th><th>Current date</th><th>Source</th></tr>
-                </thead>
-                <tbody>
-                  {dates.map((d) => {
-                    const cd = d.key === 'final_submission_date' && d.value ? countdown(d.value) : null
-                    return (
-                      <tr key={d.key} id={`item-${d.key}`} className={`${focus === d.key || focus === d.originalKey ? 'focused' : ''} ${d.warning || d.confidence?.status === 'review' ? 'is-review' : ''}`}>
-                        <td><strong>{d.label}</strong></td>
-                        <td>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                            {d.value ? <span className="num strong">{d.value}</span>
-                              : d.display ? <span className="tone-text-warn strong">{d.display}</span>
+      <Card title="Important dates" count={dates.length + otherDated.length}>
+        {dates.length === 0 && otherDated.length === 0 ? <Empty>No dates were extracted.</Empty> : (
+          <div className="table-wrap">
+            <table className="grid dates-table">
+              <thead>
+                <tr>
+                  <th>Event</th>
+                  <th>Date &amp; time</th>
+                  {anyAmended && <th>Original</th>}
+                  <th>Source</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dates.map((d) => {
+                  const cd = d.key === 'final_submission_date' && d.value ? countdown(d.value) : null
+                  const extra = detailText(d.detail)
+                  return (
+                    <tr key={d.key} id={`item-${d.key}`} className={focus === d.key || focus === d.originalKey ? 'focused' : ''}>
+                      <td className="dt-event">{d.label}</td>
+                      <td>
+                        <div className="dt-when">
+                          {d.value ? <span className="num strong">{d.value}</span>
+                            : d.original ? <span className="num strong">{d.original}</span>
+                              : d.display ? <span>{d.display}</span>
                                 : <span className="muted">Not stated</span>}
-                            {cd && <Chip tone={cd.tone} icon="clock">{cd.text}</Chip>}
-                            {d.subject && <AmendedChip subject={d.subject} />}
-                            {d.confidence?.status === 'review' && <CheckFlag confidence={d.confidence} inline />}
-                          </div>
-                          {d.amended && (
-                            <div className="was-line">Original: <span className="struck">{d.original}</span></div>
-                          )}
-                          {d.warning && (
-                            <div className="small tone-text-warn" style={{ marginTop: 4 }}>{d.warning}</div>
-                          )}
-                          {d.detail && typeof d.detail === 'object' && Object.keys(d.detail).filter((k) => k !== 'date' && k !== 'deadline').some((k) => d.detail[k]) && (
-                            <div className="small muted" style={{ marginTop: 3 }}>
-                              {Object.entries(d.detail).filter(([k, v]) => k !== 'date' && k !== 'deadline' && v !== null && v !== '')
-                                .map(([k, v]) => `${humanize(k)}: ${typeof v === 'boolean' ? (v ? 'yes' : 'no') : v}`).join(' · ')}
-                            </div>
-                          )}
-                        </td>
-                        <td><SourceChips refs={d.sources} /></td>
-                      </tr>
-                    )
-                  })}
-                  {otherDated.map((s) => (
-                    <tr key={s.id}>
-                      <td>
-                        <strong>{s.title}</strong>
-                        {s.clause && s.clause !== s.title && <div className="small muted">{s.clause}</div>}
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                          <span className="num strong">{s.current}</span>
-                          <AmendedChip subject={s.id} />
+                          {cd && <Chip tone={cd.tone}>{cd.text}</Chip>}
+                          {d.subject && <AmendedChip subject={d.subject} />}
                         </div>
-                        {s.original && <div className="was-line">Original: <span className="struck">{s.original}</span></div>}
+                        {extra && <div className="dt-note">{extra}</div>}
                       </td>
-                      <td>—</td>
+                      {anyAmended && (
+                        <td>{d.amended && d.original ? <span className="struck num">{d.original}</span> : <span className="faint">—</span>}</td>
+                      )}
+                      <td><SourceChips refs={d.sources} /></td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
+                  )
+                })}
+                {otherDated.map((s) => (
+                  <tr key={s.id}>
+                    <td className="dt-event">
+                      {s.title}
+                      {s.clause && s.clause !== s.title && <div className="dt-note">{s.clause}</div>}
+                    </td>
+                    <td>
+                      <div className="dt-when">
+                        <span className="num strong">{s.current}</span>
+                        <AmendedChip subject={s.id} />
+                      </div>
+                    </td>
+                    {anyAmended && <td>{s.original ? <span className="struck num">{s.original}</span> : <span className="faint">—</span>}</td>}
+                    <td><span className="faint">—</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
 
-        <Card title="Timeline">
-          {timeline.length === 0 ? <Empty>No dated events to place on a timeline.</Empty> : (
-            <ol className="timeline">
-              {timeline.map((t) => (
-                <li key={t.key} className={t.amended ? 'amended' : ''}>
-                  <span className="tl-dot" />
-                  <span className="tl-date num">{t.value}</span>
-                  <span className="tl-label">
-                    {t.label}
-                    {t.amended && <Chip tone="amend">Amended</Chip>}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
-        </Card>
-      </div>
-
-      <Card title="Fees, securities & bid validity">
+      <Card title="Fees, securities & bid validity" count={fees.length}>
         {fees.length === 0 ? <Empty>No fees or securities were extracted.</Empty> : (
           <div className="table-wrap">
-            <table className="grid">
+            <table className="grid dates-table">
               <thead>
                 <tr><th>Item</th><th>Amount / value</th><th>Source</th></tr>
               </thead>
               <tbody>
                 {fees.map((f) => (
-                  <tr key={f.key} id={`item-${f.key}`} className={`${focus === f.key ? 'focused' : ''} ${f.note || f.confidence?.status === 'review' ? 'is-review' : ''}`}>
-                    <td><strong>{f.label}</strong></td>
+                  <tr key={f.key} id={`item-${f.key}`} className={focus === f.key ? 'focused' : ''}>
+                    <td className="dt-event">{f.label}</td>
                     <td>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                      <div className="dt-when">
                         <Amount f={f} />
                         {f.subject && <AmendedChip subject={f.subject} />}
-                        {f.possibleDuplicate && <Chip tone="warn" icon="alert">Possible duplicate</Chip>}
-                        {f.confidence?.status === 'review' && <CheckFlag confidence={f.confidence} inline />}
                       </div>
-                      {f.note && <div className="small tone-text-warn" style={{ marginTop: 4 }}>{f.note}</div>}
+                      {f.note && <div className="dt-note">{f.note}</div>}
                     </td>
                     <td><SourceChips refs={f.sources} /></td>
                   </tr>
@@ -149,7 +137,7 @@ export default function Dates() {
                     <dt>{f.label}</dt>
                     <dd>
                       <Value v={f.value} />
-                      {f.sources?.length > 0 && <div style={{ marginTop: 4 }}><SourceChips refs={f.sources} /></div>}
+                      {f.sources?.length > 0 && <div className="kv-src"><SourceChips refs={f.sources} /></div>}
                     </dd>
                   </div>
                 ))}
@@ -164,7 +152,7 @@ export default function Dates() {
                     <dt>{f.label}</dt>
                     <dd>
                       <Value v={f.value} />
-                      {f.confidence?.status === 'review' && <div style={{ marginTop: 4 }}><CheckFlag confidence={f.confidence} inline /></div>}
+                      {f.sources?.length > 0 && <div className="kv-src"><SourceChips refs={f.sources} /></div>}
                     </dd>
                   </div>
                 ))}

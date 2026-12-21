@@ -17,7 +17,7 @@ export default function Conditions() {
 
   return (
     <div className="section">
-      <Lead>Submission forms and annexures, price-bid rules, documents requested later, post-award obligations, and extracted contract terms.</Lead>
+      <Lead>What else this tender asks of a bidder after eligibility: forms to submit, price-bid rules, documents asked for later, duties after award, and the contract terms.</Lead>
 
       {present.length === 0 ? (
         <Empty>No submission, price-bid, later-stage or post-award conditions were extracted.</Empty>
@@ -30,6 +30,7 @@ export default function Conditions() {
       ) : (
         <>
           <Segmented
+            small
             label="Condition stage"
             value={stage}
             onChange={setStage}
@@ -43,14 +44,11 @@ export default function Conditions() {
         {view.contract.length === 0 ? (
           <Empty>No contract terms were extracted.</Empty>
         ) : (
-          <div className="term-grid">
+          <dl className="kv contract-kv">
             {view.contract.map(([k, v]) => (
-              <div key={k} className="term">
-                <h4>{humanize(k)}</h4>
-                <Value v={v} />
-              </div>
+              <div key={k}><dt>{humanize(k)}</dt><dd><Value v={v} /></dd></div>
             ))}
-          </div>
+          </dl>
         )}
       </Card>
 

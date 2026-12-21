@@ -1,20 +1,35 @@
 import { useState } from 'react'
-import { criterionStatusMeta, formatTimestamp, stageBadge } from '../lib/desk.js'
+import { criterionStatusMeta, effectiveStage, formatTimestamp, PIPELINE_STAGES, stageBadge } from '../lib/desk.js'
 import { fmtNum } from '../lib/format.js'
 import { Card, Chip, Empty, Icon, Lead, useAnalysis } from '../components/ui.jsx'
 
-function auditLabel(a) {
-  if (a.action === 'criterion') return `Eligibility (${a.target}): ${criterionStatusMeta(a.from).short} → ${criterionStatusMeta(a.to).short}`
-  if (a.action === 'score') return `Technical self-score (${a.target}): ${a.from ?? '—'} → ${a.to ?? 'cleared'}`
+function auditWhat(a) {
+  if (a.action === 'criterion') return `Eligibility ${a.target}: ${criterionStatusMeta(a.from).short} → ${criterionStatusMeta(a.to).short}`
+  if (a.action === 'score') return `Self-score ${a.target}: ${a.from ?? '—'} → ${a.to ?? 'cleared'}`
   if (a.action === 'decision') return `Decision: ${a.to === 'bid' ? 'Bid' : 'No-bid'}`
-  if (a.action === 'stage') return `Pipeline stage: ${a.from} → ${a.to}`
+  if (a.action === 'stage') return `Stage: ${a.from} → ${a.to}`
   return `${a.action}: ${a.from ?? ''} → ${a.to ?? ''}`
+}
+
+function Blocker({ tone, title, detail, href, action }) {
+  return (
+    <li className={`dc-blocker tone-${tone}`}>
+      <span className="dc-dot" aria-hidden="true" />
+      <div className="dc-blocker-text">
+        <span className="dc-blocker-title">{title}</span>
+        {detail && <span className="dc-blocker-detail">{detail}</span>}
+      </div>
+      <a className="dc-blocker-link" href={href}>{action}<Icon name="chevron" size={14} /></a>
+    </li>
+  )
 }
 
 export default function Decision() {
   const { view, desk, readiness, evaluator, deskActions, sectionHref } = useAnalysis()
-  const [choice, setChoice] = useState(() => desk?.decision?.value || 'bid')
-  const [reason, setReason] = useState(() => desk?.decision?.reason || '')
+  const currentDecision = desk?.decision
+  const [editing, setEditing] = useState(false)
+  const [choice, setChoice] = useState(() => currentDecision?.value || null)
+  const [reason, setReason] = useState(() => currentDecision?.reason || '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -27,28 +42,65 @@ export default function Decision() {
   if (!deskActions) return <Empty>Bid-desk workflow is not available in static view.</Empty>
 
   const badge = stageBadge(desk)
+  const eff = effectiveStage(desk)
   const el = readiness.eligibility
   const tech = readiness.technical
-  const blockers = readiness.blockers
-  const currentDecision = desk?.decision
   const currentStage = desk?.stage || 'screening'
   const audit = [...(desk?.audit || [])].reverse()
+  const hasTech = view.technical.rows > 0
+  const showForm = !currentDecision || editing
+
+  // Everything still open before a decision
+  const blockers = []
+  if (el.unchecked > 0) {
+    blockers.push({
+      key: 'unchecked', tone: 'muted', href: sectionHref('eligibility'), action: 'Mark',
+      title: `${el.unchecked} of ${el.total} bid-stage eligibility ${el.total === 1 ? 'criterion' : 'criteria'} not marked yet`,
+    })
+  }
+  for (const b of readiness.blockers) {
+    const isBad = b.status === 'not_met'
+    blockers.push({
+      key: b.row.id, tone: isBad ? 'bad' : 'warn', action: 'Open',
+      href: sectionHref(b.row.stage === 'bid' ? 'eligibility' : 'conditions', b.row.id),
+      title: `${isBad ? "Doesn't meet" : 'Need a document'}: ${b.row.serial ? `${b.row.serial} ` : ''}${b.row.title}`,
+      detail: [b.note, b.by ? `${b.by}${b.at ? `, ${formatTimestamp(b.at)}` : ''}` : ''].filter(Boolean).join(' · '),
+    })
+  }
+  if (hasTech && tech.scoredCount < tech.leafCount) {
+    blockers.push({
+      key: 'score', tone: 'muted', href: sectionHref('technical'), action: 'Score',
+      title: `${tech.leafCount - tech.scoredCount} of ${tech.leafCount} technical items have no self-score`,
+    })
+  }
+  if (hasTech && tech.meetsMin === false) {
+    blockers.push({
+      key: 'min', tone: 'bad', href: sectionHref('technical'), action: 'Review',
+      title: `Self-score ${fmtNum(tech.selfScore)} is below the qualifying minimum of ${fmtNum(tech.minTech)}`,
+    })
+  }
 
   const submitDecision = async (e) => {
     e.preventDefault()
-    if (!reason.trim()) {
-      setError('Enter a reason for the Bid / No-bid decision.')
-      return
-    }
+    if (!choice) { setError('Choose Bid or No-bid.'); return }
+    if (!reason.trim()) { setError(choice === 'no_bid' ? 'Enter the reason for not bidding.' : 'Enter the reason for bidding.'); return }
     setBusy(true)
     setError('')
     try {
       await deskActions.submitDecision(choice, reason.trim())
+      setEditing(false)
     } catch (err) {
       setError(err.message)
     } finally {
       setBusy(false)
     }
+  }
+
+  const startEdit = () => {
+    setChoice(currentDecision?.value || null)
+    setReason(currentDecision?.reason || '')
+    setError('')
+    setEditing(true)
   }
 
   const advanceStage = async (stage, opts = {}) => {
@@ -65,282 +117,212 @@ export default function Decision() {
     }
   }
 
+  const stages = [...PIPELINE_STAGES.filter((s) => s.key !== 'new'), ...(eff === 'discarded' ? [{ key: 'discarded', label: 'Discarded (No-bid)' }] : [])]
+  const stageIdx = stages.findIndex((s) => s.key === eff)
+
   return (
     <div className="section">
-      <Lead>Record VGIL&apos;s Bid / No-bid decision with a required reason, review open eligibility blockers, move the tender across pipeline stages, and inspect the decision log.</Lead>
+      <Lead>
+        Decide whether VGIL bids for this tender. Clear what is still open below, record Bid or No-bid with a reason, then move the bid through its stages.
+      </Lead>
 
-      {/* Readiness overview */}
-      <div className="facts-grid">
-        <div className="fact-tile">
-          <span className="fact-label"><Icon name="gavel" size={13} />Current stage</span>
-          <div className="fact-val"><Chip tone={badge.tone}>{badge.label}</Chip></div>
-          <div className="fact-sub">
-            {currentDecision ? `Decided by ${currentDecision.by}` : 'Awaiting Bid / No-bid decision'}
-          </div>
-        </div>
-
-        <div className="fact-tile">
-          <span className="fact-label"><Icon name="shield" size={13} />Eligibility screening</span>
-          <div className="fact-val num">{el.checked} / {el.total} checked</div>
-          <div className="fact-sub">
-            <span className="tone-text-ok">{el.meets} meets</span>
-            {el.notMet > 0 && <> · <span className="tone-text-bad">{el.notMet} doesn&apos;t meet</span></>}
-            {el.needDoc > 0 && <> · <span className="tone-text-warn">{el.needDoc} need doc</span></>}
-          </div>
-        </div>
-
-        <div className="fact-tile">
-          <span className="fact-label"><Icon name="scale" size={13} />Technical self-score</span>
-          <div className="fact-val num">
-            {view.technical.rows === 0 ? 'No technical scoring'
-              : tech.scoredCount > 0 ? `${fmtNum(tech.selfScore)}${tech.statedTotal ? ` / ${fmtNum(tech.statedTotal)}` : ''}` : 'Not scored'}
-          </div>
-          <div className="fact-sub">
-            {tech.minTech !== null
-              ? `Qualifying min: ${fmtNum(tech.minTech)}${tech.meetsMin === true ? ' (meets)' : tech.meetsMin === false ? ' (below min)' : ''}`
-              : view.technical.rows > 0 ? 'No minimum stated' : 'L1 / eligibility-only tender'}
-          </div>
-        </div>
-
-        <div className="fact-tile">
-          <span className="fact-label"><Icon name="flag" size={13} />Extraction review items</span>
-          <div className="fact-val num">{view.review.count}</div>
-          <div className="fact-sub">
-            {view.review.count > 0
-              ? <a href={sectionHref('review')}>Inspect flagged items</a>
-              : 'All items verified against source'}
-          </div>
-        </div>
-      </div>
-
-      {/* Automatic blockers list */}
-      <Card
-        title="Eligibility blockers & missing documents"
-        count={blockers.length}
-        sub="Automatically gathered from criteria marked “Doesn't meet” or “Need a document”"
-        actions={<a className="btn small ghost" href={sectionHref('eligibility')}>Go to Eligibility</a>}
-      >
-        {blockers.length === 0 ? (
-          <Empty icon="checkCircle">
-            {el.checked === 0
-              ? 'No blockers yet — start checking bid-stage criteria in Eligibility.'
-              : 'No blockers recorded. None of the checked criteria are marked “Doesn\'t meet” or “Need a document”.'}
-          </Empty>
-        ) : (
-          <ul className="blocker-list">
-            {blockers.map((b) => {
-              const isBad = b.status === 'not_met'
-              return (
-                <li key={b.row.id} className={`blocker-item ${isBad ? 'is-bad' : 'is-warn'}`}>
-                  <div style={{ display: 'grid', gap: 3 }}>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                      <Chip tone={isBad ? 'bad' : 'warn'} icon={isBad ? 'xCircle' : 'clock'}>
-                        {isBad ? "Doesn't meet" : 'Need a document'}
-                      </Chip>
-                      <strong>{b.row.serial ? `${b.row.serial} · ` : ''}{b.row.title}</strong>
-                    </div>
-                    {b.note && <p className="small">{b.note}</p>}
-                    {b.by && <span className="small muted">Flagged by {b.by}{b.at ? ` · ${formatTimestamp(b.at)}` : ''}</span>}
-                  </div>
-                  <a
-                    className="btn small"
-                    href={sectionHref(b.row.stage === 'bid' ? 'eligibility' : 'conditions', b.row.id)}
-                  >
-                    Open
-                  </a>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </Card>
-
-      <div className="two-col">
-        {/* Bid / No-bid Decision Form */}
-        <Card title="Bid / No-bid decision" sub={`Recorded under ${evaluator}`}>
-          {currentDecision && (
-            <div className={`banner ${currentDecision.value === 'bid' ? 'ok' : 'bad'}`}>
-              <Icon name={currentDecision.value === 'bid' ? 'checkCircle' : 'xCircle'} size={16} />
+      <div className="dc-grid">
+        <Card title="Bid / No-bid decision" sub={`Recorded as ${evaluator}`}>
+          {!showForm ? (
+            <div className="dc-decided">
+              <div className={`dc-verdict ${currentDecision.value === 'bid' ? 'is-bid' : 'is-nobid'}`}>
+                <Icon name={currentDecision.value === 'bid' ? 'checkCircle' : 'xCircle'} size={22} />
+                <span>{currentDecision.value === 'bid' ? 'Bid' : 'No-bid'}</span>
+              </div>
               <div>
-                <strong>Current decision: {currentDecision.value === 'bid' ? 'Bid (Pursue)' : 'No-bid (Discarded)'}</strong>
-                <div className="small" style={{ marginTop: 2 }}>{currentDecision.reason}</div>
-                <div className="small muted" style={{ marginTop: 2 }}>
-                  By {currentDecision.by}{currentDecision.at ? ` · ${formatTimestamp(currentDecision.at)}` : ''}
-                </div>
+                <span className="dc-label">Reason</span>
+                <p className="dc-reason">{currentDecision.reason}</p>
               </div>
-            </div>
-          )}
-
-          <form style={{ display: 'grid', gap: 12 }} onSubmit={submitDecision}>
-            <div className="decision-choices">
-              <button
-                type="button"
-                className={`decision-option bid ${choice === 'bid' ? 'selected' : ''}`}
-                onClick={() => setChoice('bid')}
-              >
-                <strong><Icon name="checkCircle" size={16} />Bid — pursue tender</strong>
-                <span>Move into bid preparation and submission pipeline.</span>
-              </button>
-              <button
-                type="button"
-                className={`decision-option no-bid ${choice === 'no_bid' ? 'selected' : ''}`}
-                onClick={() => setChoice('no_bid')}
-              >
-                <strong><Icon name="xCircle" size={16} />No-bid — discard tender</strong>
-                <span>Moves to Discarded with your recorded reason.</span>
-              </button>
-            </div>
-
-            {choice === 'bid' && blockers.length > 0 && (
-              <p className="banner warn small">
-                <Icon name="alert" size={14} />
-                <span>Note: {blockers.length} eligibility {blockers.length === 1 ? 'blocker is' : 'blockers are'} still open above. Mention how they will be resolved in your reason.</span>
+              <p className="dc-by">
+                {currentDecision.by}{currentDecision.at ? ` · ${formatTimestamp(currentDecision.at)}` : ''}
               </p>
-            )}
-
-            <div style={{ display: 'grid', gap: 5 }}>
-              <label htmlFor="decision-reason" className="label" style={{ marginBottom: 0 }}>Reason (required)</label>
-              <textarea
-                id="decision-reason"
-                rows={3}
-                value={reason}
-                onChange={(e) => { setReason(e.target.value); if (error) setError('') }}
-                placeholder={choice === 'bid'
-                  ? 'Why VGIL should pursue this tender (qualifications met, strategic fit, consortium plan)…'
-                  : 'Why VGIL should not bid (e.g., turnover below ₹20 Cr, missing ISO certification, insufficient time)…'}
-                style={{ width: '100%', padding: '8px 10px', border: '1px solid var(--line-strong)', borderRadius: 8 }}
-              />
-            </div>
-
-            {error && <p className="banner bad small">{error}</p>}
-
-            <div className="form-foot">
-              <span className="small muted">Evaluator: <strong>{evaluator}</strong></span>
-              <button type="submit" className={`btn ${choice === 'bid' ? 'ok' : 'danger'}`} disabled={busy}>
-                {busy ? 'Saving…' : choice === 'bid' ? 'Record Bid decision' : 'Record No-bid (Discard)'}
-              </button>
-            </div>
-          </form>
-        </Card>
-
-        {/* Pipeline Stage Progression */}
-        <Card title="Pipeline progression" sub="Move approved bids through submission and outcome">
-          {currentDecision?.value === 'bid' ? (
-            <div style={{ display: 'grid', gap: 12 }}>
-              <div className="stage-flow">
-                {[
-                  { key: 'decided', label: 'Decided (Bid)' },
-                  { key: 'preparing', label: 'Preparing' },
-                  { key: 'submitted', label: 'Submitted' },
-                ].map((st) => (
-                  <button
-                    key={st.key}
-                    type="button"
-                    disabled={busy || currentStage === st.key}
-                    className={`stage-btn ${currentStage === st.key ? 'current' : ''}`}
-                    onClick={() => advanceStage(st.key)}
-                  >
-                    {currentStage === st.key && <Icon name="check" size={13} />}
-                    {st.label}
-                  </button>
-                ))}
-              </div>
-
-              <div style={{ padding: 12, background: '#fafbfc', border: '1px solid var(--line)', borderRadius: 8, display: 'grid', gap: 8 }}>
-                <span className="label" style={{ marginBottom: 0 }}>Record final tender outcome</span>
-                {desk?.result && (
-                  <p className="small strong">
-                    Saved outcome: <Chip tone={desk.result.value === 'won' ? 'ok' : desk.result.value === 'lost' ? 'bad' : 'muted'}>{desk.result.value.toUpperCase()}</Chip>
-                    {desk.result.note && ` — ${desk.result.note}`}
-                  </p>
-                )}
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <select className="select-box" value={resultChoice} onChange={(e) => setResultChoice(e.target.value)} aria-label="Tender result">
-                    <option value="won">Won</option>
-                    <option value="lost">Lost</option>
-                    <option value="cancelled">Cancelled</option>
-                  </select>
-                  <input
-                    type="text"
-                    value={resultNote}
-                    onChange={(e) => setResultNote(e.target.value)}
-                    placeholder="Outcome note (e.g., L1 by 3%, H1 QCBS score)…"
-                    style={{ flex: '1 1 160px', height: 32, padding: '0 10px', border: '1px solid var(--line-strong)', borderRadius: 8 }}
-                  />
-                  <button
-                    type="button"
-                    className="btn small primary"
-                    disabled={busy}
-                    onClick={() => advanceStage('result', { result: resultChoice, note: resultNote.trim() })}
-                  >
-                    Save result
-                  </button>
-                </div>
-              </div>
+              <div><button type="button" className="btn small" onClick={startEdit}>Change decision</button></div>
             </div>
           ) : (
-            <p className="small muted">
-              {currentDecision?.value === 'no_bid'
-                ? 'This tender is currently discarded (No-bid). Reopen it to screening below if circumstances or corrigenda change.'
-                : 'Record a “Bid” decision first to move this tender into Preparing, Submitted, and Result.'}
-            </p>
-          )}
+            <form className="dc-form" onSubmit={submitDecision}>
+              <div className="dc-choice" role="radiogroup" aria-label="Decision">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={choice === 'bid'}
+                  className={`dc-option is-bid ${choice === 'bid' ? 'selected' : ''}`}
+                  onClick={() => { setChoice('bid'); setError('') }}
+                >
+                  <Icon name="checkCircle" size={20} />
+                  <span><strong>Bid</strong><small>Prepare and submit a bid</small></span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={choice === 'no_bid'}
+                  className={`dc-option is-nobid ${choice === 'no_bid' ? 'selected' : ''}`}
+                  onClick={() => { setChoice('no_bid'); setError('') }}
+                >
+                  <Icon name="xCircle" size={20} />
+                  <span><strong>No-bid</strong><small>Move the tender to Discarded</small></span>
+                </button>
+              </div>
 
-          {currentStage !== 'screening' && (
-            <div style={{ borderTop: '1px solid var(--line)', paddingTop: 12, display: 'grid', gap: 8 }}>
-              {!reopenMode ? (
-                <div>
-                  <button type="button" className="btn small" onClick={() => setReopenMode(true)}>
-                    Reopen to screening…
-                  </button>
-                </div>
-              ) : (
-                <div style={{ display: 'grid', gap: 8 }}>
-                  <label className="label" htmlFor="reopen-note" style={{ marginBottom: 0 }}>Why are you reopening this tender to screening?</label>
-                  <input
-                    id="reopen-note"
-                    type="text"
-                    value={reopenNote}
-                    onChange={(e) => setReopenNote(e.target.value)}
-                    placeholder="e.g., Corrigendum relaxed turnover threshold to ₹20 Cr"
-                    style={{ height: 34, padding: '0 10px', border: '1px solid var(--line-strong)', borderRadius: 8 }}
-                  />
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button
-                      type="button"
-                      className="btn small primary"
-                      disabled={busy || !reopenNote.trim()}
-                      onClick={() => advanceStage('screening', { note: reopenNote.trim() })}
-                    >
-                      Confirm reopen
-                    </button>
-                    <button type="button" className="btn small ghost" onClick={() => setReopenMode(false)}>Cancel</button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+              <div className="dc-field">
+                <label htmlFor="decision-reason" className="dc-label">Reason</label>
+                <textarea
+                  id="decision-reason"
+                  rows={4}
+                  value={reason}
+                  onChange={(e) => { setReason(e.target.value); if (error) setError('') }}
+                  placeholder={choice === 'no_bid'
+                    ? 'Why VGIL will not bid, e.g. turnover below the requirement, no matching project experience'
+                    : 'Why VGIL should bid, and how any open points above will be closed'}
+                />
+              </div>
 
-          {stageError && <p className="banner bad small">{stageError}</p>}
+              {error && <p className="dc-error" role="alert">{error}</p>}
+
+              <div className="dc-foot">
+                {editing && <button type="button" className="btn ghost" onClick={() => setEditing(false)}>Cancel</button>}
+                <button type="submit" className="btn primary" disabled={busy || !choice}>
+                  {busy ? 'Saving…' : choice === 'no_bid' ? 'Save No-bid' : choice === 'bid' ? 'Save Bid' : 'Save decision'}
+                </button>
+              </div>
+            </form>
+          )}
+        </Card>
+
+        <Card title="Still open" count={blockers.length} sub="Before deciding">
+          {blockers.length === 0 ? (
+            <p className="dc-clear"><Icon name="checkCircle" size={16} />Nothing open. Eligibility is marked{hasTech ? ' and every technical item has a self-score' : ''}.</p>
+          ) : (
+            <ul className="dc-blockers">
+              {blockers.map(({ key, ...b }) => <Blocker key={key} {...b} />)}
+            </ul>
+          )}
         </Card>
       </div>
 
-      {/* Audit log */}
-      <Card title="Decision & activity audit log" count={audit.length} sub="Every saved eligibility check, self-score, decision, and stage change">
+      <Card title="Bid stage" sub={`Now: ${badge.label}`}>
+        <ol className="dc-stages">
+          {stages.map((st, i) => (
+            <li key={st.key} className={`dc-stage ${i < stageIdx ? 'done' : ''} ${i === stageIdx ? 'current' : ''} ${st.key === 'discarded' ? 'is-discarded' : ''}`}>
+              <span className="dc-stage-dot" aria-hidden="true">{i < stageIdx ? <Icon name="check" size={12} /> : null}</span>
+              <span>{st.key === 'result' && desk?.result ? `Result: ${desk.result.value}` : st.label}</span>
+            </li>
+          ))}
+        </ol>
+
+        {eff === 'discarded' && currentDecision?.reason && (
+          <p className="dc-note"><span className="dc-label">Discard reason</span>{currentDecision.reason}</p>
+        )}
+
+        {currentDecision?.value === 'bid' && (
+          <div className="dc-stage-actions">
+            <div className="dc-row">
+              <span className="dc-label">Move to</span>
+              {[
+                { key: 'decided', label: 'Bid decided' },
+                { key: 'preparing', label: 'Preparing' },
+                { key: 'submitted', label: 'Submitted' },
+              ].map((st) => (
+                <button
+                  key={st.key}
+                  type="button"
+                  disabled={busy || currentStage === st.key}
+                  className={`btn small ${currentStage === st.key ? 'dc-current' : ''}`}
+                  onClick={() => advanceStage(st.key)}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+            <div className="dc-row">
+              <span className="dc-label">Result</span>
+              {desk?.result && (
+                <Chip tone={desk.result.value === 'won' ? 'ok' : desk.result.value === 'lost' ? 'bad' : 'muted'}>
+                  {desk.result.value}{desk.result.note ? `: ${desk.result.note}` : ''}
+                </Chip>
+              )}
+              <select className="select-box" value={resultChoice} onChange={(e) => setResultChoice(e.target.value)} aria-label="Tender result">
+                <option value="won">Won</option>
+                <option value="lost">Lost</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+              <input
+                type="text"
+                className="dc-input"
+                value={resultNote}
+                onChange={(e) => setResultNote(e.target.value)}
+                placeholder="Note, e.g. L1 by 3%"
+                aria-label="Result note"
+              />
+              <button
+                type="button"
+                className="btn small"
+                disabled={busy}
+                onClick={() => advanceStage('result', { result: resultChoice, note: resultNote.trim() })}
+              >
+                Save result
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!currentDecision && <p className="dc-muted">Record a Bid decision to move this tender to Preparing, Submitted and Result.</p>}
+
+        {currentStage !== 'screening' && (
+          <div className="dc-reopen">
+            {!reopenMode ? (
+              <button type="button" className="btn small ghost" onClick={() => setReopenMode(true)}>Reopen to screening</button>
+            ) : (
+              <div className="dc-row">
+                <label className="dc-label" htmlFor="reopen-note">Why reopen</label>
+                <input
+                  id="reopen-note"
+                  type="text"
+                  className="dc-input"
+                  value={reopenNote}
+                  onChange={(e) => setReopenNote(e.target.value)}
+                  placeholder="e.g. Corrigendum relaxed the turnover threshold"
+                />
+                <button
+                  type="button"
+                  className="btn small"
+                  disabled={busy || !reopenNote.trim()}
+                  onClick={() => advanceStage('screening', { note: reopenNote.trim() })}
+                >
+                  Reopen
+                </button>
+                <button type="button" className="btn small ghost" onClick={() => setReopenMode(false)}>Cancel</button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {stageError && <p className="dc-error" role="alert">{stageError}</p>}
+      </Card>
+
+      <Card title="Activity log" count={audit.length} sub="Eligibility marks, self-scores, decisions and stage changes, newest first">
         {audit.length === 0 ? (
-          <Empty icon="logbook">No desk activity recorded for this tender yet.</Empty>
+          <p className="dc-muted">Nothing recorded for this tender yet.</p>
         ) : (
-          <ul className="audit-list">
-            {audit.map((a, i) => (
-              <li key={i}>
-                <div className="small muted num">{formatTimestamp(a.at)}</div>
-                <div>
-                  <div><strong>{a.by}</strong> · {auditLabel(a)}</div>
-                  {a.note && <div className="small muted" style={{ marginTop: 2 }}>“{a.note}”</div>}
-                </div>
-              </li>
-            ))}
-          </ul>
+          <div className="table-wrap">
+            <table className="grid dc-audit">
+              <thead><tr><th>When</th><th>Who</th><th>What</th><th>Note</th></tr></thead>
+              <tbody>
+                {audit.map((a, i) => (
+                  <tr key={i}>
+                    <td className="num dc-when">{formatTimestamp(a.at)}</td>
+                    <td>{a.by || '—'}</td>
+                    <td>{auditWhat(a)}</td>
+                    <td className="dc-audit-note">{a.note || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Card>
     </div>

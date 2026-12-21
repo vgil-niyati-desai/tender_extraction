@@ -1,27 +1,145 @@
 import { countdown, fmtNum, humanize, num } from '../lib/format.js'
-import { stageBadge } from '../lib/desk.js'
-import { AmendedChip, Card, CheckFlag, Chip, Icon, Lead, SourceChips, useAnalysis, Value } from '../components/ui.jsx'
+import { effectiveStage, stageBadge } from '../lib/desk.js'
+import { parseRef } from '../lib/sources.js'
+import { AmendedChip, Card, Chip, Icon, Lead, SourceChips, useAnalysis, Value } from '../components/ui.jsx'
 
-function FactTile({ label, icon, value, sub, warning, amendedSubject, confidence, children }) {
+/** Split "… rule text. (RFP p.14, p.15)" into the text and de-duplicated page refs for source chips. */
+function ruleWithRefs(rule, baseFile) {
+  const m = String(rule).match(/\s*\(([^()]*\bp\.?\s*\d[^()]*)\)\s*\.?\s*$/i)
+  if (!m) return { text: rule, refs: [] }
+  const seen = new Set()
+  const refs = parseRef(m[1], baseFile).filter((r) => {
+    const k = `${r.file || ''}#${r.page}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  }).map((r) => ({ ...r, label: `p.${r.page}` }))
+  return { text: rule.slice(0, m.index).trim(), refs }
+}
+
+const PROFILE_IN_KEY_DETAILS = ['reference_no', 'authority', 'location', 'work_location', 'estimated_value', 'contract_duration', 'construction_period']
+
+function factText(f) {
+  if (!f) return null
+  if (f.display) return String(f.display)
+  if (f.value === null || f.value === undefined || f.value === '') return null
+  return typeof f.value === 'object' ? null : String(f.value)
+}
+
+/** One `.kv` row in "Key details". Value may be a fact (with sources / amendment) or plain content. */
+function Detail({ label, fact, children, mono = false }) {
+  const text = children ?? factText(fact)
+  if (!text && !(fact && typeof fact.value === 'object' && fact.value)) return null
   return (
-    <div className="fact-tile">
-      <span className="fact-label">{icon && <Icon name={icon} size={13} />}{label}</span>
-      <div className="fact-val">{children || (value ? <span>{value}</span> : <span className="muted">Not stated</span>)}</div>
-      {sub && <div className="fact-sub">{sub}</div>}
-      {(warning || amendedSubject || confidence?.status === 'review') && (
-        <div className="fact-flags">
-          {amendedSubject && <AmendedChip subject={amendedSubject} />}
-          {warning && <Chip tone="warn" icon="alert" title={warning}>Verify date</Chip>}
-          {confidence?.status === 'review' && <CheckFlag confidence={confidence} inline />}
-        </div>
-      )}
+    <div>
+      <dt>{label}</dt>
+      <dd className="kd-val">
+        <span className={`kd-main ${mono ? 'mono' : ''}`}>
+          {text || <Value v={fact.value} />}
+          {fact?.hint && <span className="kd-hint"> ≈ {fact.hint}</span>}
+        </span>
+        {fact?.subject && <AmendedChip subject={fact.subject} />}
+        {fact?.amended && fact?.original && (
+          <span className="kd-was">was <span className="struck">{fact.original}</span></span>
+        )}
+        {fact?.sources?.length > 0 && <SourceChips refs={fact.sources} max={2} />}
+      </dd>
     </div>
   )
 }
 
+function stepState(done, started) {
+  if (done) return 'done'
+  return started ? 'active' : 'todo'
+}
+
+/** "Where this bid stands": the bid-desk pipeline as a vertical stepper, each step linking to its tab. */
+function BidStepper() {
+  const { view, desk, readiness, sectionHref } = useAnalysis()
+  if (!readiness) return null
+  const badge = stageBadge(desk)
+  const eff = effectiveStage(desk)
+  const el = readiness.eligibility
+  const tech = readiness.technical
+  const decision = desk?.decision?.value || null
+
+  const steps = []
+  steps.push({
+    key: 'screening',
+    title: 'Screening',
+    text: eff === 'new' ? 'Not started. Read the brief, dates and documents.' : 'Started. The tender is on the bid desk.',
+    state: eff === 'new' ? 'active' : 'done',
+    tab: 'overview',
+    hideAction: true,
+  })
+  if (el.total > 0) {
+    const parts = [`${el.checked} of ${el.total} bid-stage criteria marked`]
+    if (el.meets) parts.push(`${el.meets} met`)
+    if (el.notMet) parts.push(`${el.notMet} not met`)
+    if (el.needDoc) parts.push(`${el.needDoc} need a document`)
+    steps.push({
+      key: 'eligibility',
+      title: 'Eligibility check',
+      text: parts.join(' · '),
+      state: stepState(el.checked === el.total, el.checked > 0),
+      tab: 'eligibility',
+      tone: el.notMet ? 'bad' : el.needDoc ? 'warn' : null,
+    })
+  }
+  if (view.technical.rows > 0) {
+    const scored = tech.scoredCount > 0
+    let text = scored
+      ? `Self-score ${fmtNum(tech.selfScore)}${tech.statedTotal ? ` of ${fmtNum(tech.statedTotal)}` : ''} (${tech.scoredCount} of ${tech.leafCount} items scored)`
+      : 'Not scored yet'
+    if (tech.minTech !== null) text += ` · minimum to qualify ${fmtNum(tech.minTech)}`
+    steps.push({
+      key: 'technical',
+      title: 'Technical self-score',
+      text,
+      state: stepState(tech.leafCount > 0 && tech.scoredCount >= tech.leafCount, scored),
+      tab: 'technical',
+      tone: tech.meetsMin === false ? 'warn' : null,
+    })
+  }
+  steps.push({
+    key: 'decision',
+    title: 'Bid decision',
+    text: decision === 'bid' ? 'Decided to bid.' : decision === 'no_bid' ? 'Decided not to bid.' : `Not decided yet${readiness.blockers.length ? ` · ${readiness.blockers.length} open ${readiness.blockers.length === 1 ? 'blocker' : 'blockers'}` : ''}`,
+    state: decision ? 'done' : 'todo',
+    tab: 'decision',
+    tone: decision === 'no_bid' ? 'bad' : null,
+  })
+  // The first step not yet done is the one to continue.
+  const current = steps.find((s) => s.state !== 'done')
+  if (current && current.state === 'todo') current.state = 'active'
+
+  return (
+    <Card title="Where this bid stands" sub="VGIL's bid desk for this tender, step by step" actions={<Chip tone={badge.tone}>{badge.label}</Chip>} className="bid-steps-card">
+      <ol className="bid-steps">
+        {steps.map((s, i) => (
+          <li key={s.key} className={`bid-step is-${s.state}`}>
+            <span className="bs-mark" aria-hidden="true">
+              {s.state === 'done' ? <Icon name="check" size={14} /> : i + 1}
+            </span>
+            <div className="bs-body">
+              <div className="bs-title">{s.title}{s.state === 'done' && <span className="bs-state">Done</span>}</div>
+              <div className={`bs-text ${s.tone ? `tone-text-${s.tone}` : ''}`}>{s.text}</div>
+            </div>
+            {!s.hideAction && (
+              <a className={`btn small ${s === current ? 'primary' : ''}`} href={sectionHref(s.tab)}>
+                {s === current ? 'Continue' : 'View'}
+              </a>
+            )}
+          </li>
+        ))}
+      </ol>
+    </Card>
+  )
+}
+
 export default function Overview() {
-  const { view, desk, readiness, sectionHref, openSource, printAll } = useAnalysis()
-  const { overview: o, method, technical, amendments: am, review } = view
+  const { view, printAll } = useAnalysis()
+  const { overview: o, method } = view
   const byKey = (list, key) => list.find((f) => f.key === key)
   const deadline = byKey(view.dates, 'final_submission_date')
   const opening = byKey(view.dates, 'final_bid_open_date')
@@ -30,163 +148,81 @@ export default function Overview() {
   const estVal = byKey(o.profile, 'estimated_value')
   const duration = byKey(o.profile, 'contract_duration') || byKey(o.profile, 'construction_period')
   const loc = byKey(o.profile, 'work_location') || byKey(o.profile, 'location')
+  const ref = byKey(o.profile, 'reference_no')
+  const auth = byKey(o.profile, 'authority')
   const tw = num(method.technical_weight)
   const fw = num(method.commercial_weight)
   const cd = deadline?.value ? countdown(deadline.value) : null
-  const badge = stageBadge(desk)
+  const extraProfile = o.profile.filter((f) => !PROFILE_IN_KEY_DETAILS.includes(f.key))
+  const locText = loc ? factText(loc) : o.location || null
+  const eyebrow = [o.keywords[0], o.authority].filter(Boolean)
+  const baseFile = view.documents.base.length === 1 ? view.documents.base[0] : null
+  const rule = method.summary_rule ? ruleWithRefs(method.summary_rule, baseFile) : null
+  const openingText = opening?.value || opening?.original || opening?.display || null
+
+  const pills = [
+    deadline?.value && { label: 'Deadline', value: deadline.value, sub: cd?.text },
+    emd && factText(emd) && { label: 'EMD', value: factText(emd) },
+    (o.methodLine || method.type) && { label: 'Method', value: o.methodLine || method.type },
+    estVal && factText(estVal) && { label: 'Est. value', value: factText(estVal) },
+  ].filter(Boolean)
 
   return (
     <div className="section">
-      <Lead>The tender at a glance: scope, current deadlines and fees, how bids are evaluated, and the documents analysed.</Lead>
+      <Lead>What this tender asks for, where VGIL&apos;s bid stands, and the facts that decide whether to bid.</Lead>
 
-      <div className="hero-card">
-        <h2 className="hero-title">{view.title}</h2>
-        <div className="hero-meta">
-          {o.authority && <span>{o.authority}</span>}
-          {o.reference && <span className="mono">Ref. {o.reference}</span>}
-          {o.location && <span>{o.location}</span>}
-        </div>
-        <div className="hero-chips">
-          {o.methodLine && <Chip tone="info">{o.methodLine}</Chip>}
-          {am.docs.length > 0 && (
-            <a href={sectionHref('amendments')} style={{ textDecoration: 'none' }}>
-              <Chip tone="amend" icon="history">{am.changes.length} amendment {am.changes.length === 1 ? 'change' : 'changes'} across {am.docs.length} {am.docs.length === 1 ? 'doc' : 'docs'}</Chip>
-            </a>
-          )}
-          {review.count > 0 && (
-            <a href={sectionHref('review')} style={{ textDecoration: 'none' }}>
-              <Chip tone="warn" icon="flag">{review.count} {review.count === 1 ? 'item' : 'items'} to check</Chip>
-            </a>
-          )}
-          {cd && <Chip tone={cd.tone} icon="clock">{cd.text}</Chip>}
-        </div>
-      </div>
+      <section className="brief-card">
+        {eyebrow.length > 0 && <div className="brief-eyebrow">{eyebrow.join(' · ')}</div>}
+        <h2 className="brief-title">{view.title}</h2>
+        {o.summary && <p className="brief-about">{o.summary}</p>}
+        {pills.length > 0 && (
+          <div className="brief-facts">
+            {pills.map((p) => (
+              <div key={p.label} className="brief-fact">
+                <span className="bf-label">{p.label}</span>
+                <span className="bf-value">{p.value}</span>
+                {p.sub && <span className="bf-sub">{p.sub}</span>}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
-      {!printAll && readiness && (
-        <div className="readiness-bar">
-          <div className="readiness-stats">
-            <Chip tone={badge.tone}>{badge.label}</Chip>
-            <span className="small">
-              <strong>Eligibility:</strong>{' '}
-              <span className="num">{readiness.eligibility.meets}</span> meets
-              {readiness.eligibility.notMet > 0 && <>, <span className="tone-text-bad strong num">{readiness.eligibility.notMet}</span> doesn&apos;t meet</>}
-              {readiness.eligibility.needDoc > 0 && <>, <span className="tone-text-warn strong num">{readiness.eligibility.needDoc}</span> need doc</>}
-              {' '}· <span className="muted num">{readiness.eligibility.unchecked} unchecked</span>
-            </span>
-            {technical.rows > 0 && (
-              <span className="small">
-                <strong>Self-score:</strong>{' '}
-                {readiness.technical.scoredCount > 0
-                  ? <span className="num strong">{fmtNum(readiness.technical.selfScore)}{readiness.technical.statedTotal ? ` / ${fmtNum(readiness.technical.statedTotal)}` : ''}</span>
-                  : <span className="muted">Not scored yet</span>}
-                {readiness.technical.minTech !== null && <span className="muted"> (min {fmtNum(readiness.technical.minTech)})</span>}
-              </span>
+      <div className="overview-grid">
+        {!printAll && <BidStepper />}
+
+        <Card title="Key details" className="key-details">
+          <dl className="kv">
+            <Detail label="Tender reference" fact={ref} mono>{!ref && o.reference ? o.reference : undefined}</Detail>
+            <Detail label="Issued by" fact={auth}>{!auth && o.authority ? o.authority : undefined}</Detail>
+            <Detail label="Location" fact={loc}>{locText || undefined}</Detail>
+            <Detail label="Submission deadline" fact={deadline} />
+            <Detail label="Bid opening" fact={opening}>{openingText || undefined}</Detail>
+            <Detail label="Estimated value" fact={estVal} />
+            <Detail label="EMD (bid security)" fact={emd} />
+            <Detail label="Tender fee" fact={tenderFee} />
+            <Detail label="Evaluation method">{o.methodLine || method.type || undefined}</Detail>
+            <Detail label="Contract duration" fact={duration} />
+            {method.min_technical_score != null && (
+              <Detail label="Minimum technical score">
+                {`${fmtNum(method.min_technical_score)}${method.total_technical_marks ? ` of ${fmtNum(method.total_technical_marks)}` : ''}`}
+              </Detail>
             )}
-          </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <a className="btn small" href={sectionHref('eligibility')}>Check eligibility</a>
-            <a className="btn small primary" href={sectionHref('decision')}>Bid / No-bid decision</a>
-          </div>
-        </div>
-      )}
-
-      <div className="facts-grid">
-        <FactTile
-          label="Submission deadline"
-          icon="clock"
-          amendedSubject={deadline?.subject}
-          confidence={deadline?.confidence}
-          sub={deadline?.amended ? <>Original: <span className="struck">{deadline.original}</span></> : cd?.text}
-        >
-          {deadline?.value ? <span className="num">{deadline.value}</span> : null}
-        </FactTile>
-
-        <FactTile
-          label="Bid opening"
-          icon="calendar"
-          amendedSubject={opening?.subject}
-          warning={opening?.warning}
-          confidence={opening?.confidence}
-          sub={opening?.amended ? <>Original: <span className="struck">{opening.original}</span></> : null}
-        >
-          {opening?.value ? <span className="num">{opening.value}</span>
-            : opening?.display ? <span className="small tone-text-warn">{opening.display}</span>
-              : opening?.original ? <span className="num">{opening.original}</span> : null}
-        </FactTile>
-
-        <FactTile
-          label="Estimated value"
-          icon="wallet"
-          value={estVal ? String(estVal.value) : null}
-          sub={estVal?.hint ? `≈ ${estVal.hint}` : null}
-          amendedSubject={estVal?.subject}
-          confidence={estVal?.confidence}
-        />
-
-        <FactTile
-          label="EMD (bid security)"
-          icon="shield"
-          value={emd ? String(emd.value) : null}
-          sub={emd?.hint ? `≈ ${emd.hint}` : null}
-          amendedSubject={emd?.subject}
-          confidence={emd?.confidence}
-        />
-
-        <FactTile
-          label="Tender fee"
-          icon="wallet"
-          value={tenderFee ? String(tenderFee.value) : null}
-          sub={tenderFee?.hint ? `≈ ${tenderFee.hint}` : null}
-          amendedSubject={tenderFee?.subject}
-          confidence={tenderFee?.confidence}
-        />
-
-        <FactTile
-          label="Evaluation method"
-          icon="scale"
-          value={o.methodLine || method.type || null}
-          sub={method.min_technical_score != null ? `Min technical score: ${fmtNum(method.min_technical_score)}${method.total_technical_marks ? ` / ${fmtNum(method.total_technical_marks)}` : ''}` : null}
-        />
-
-        <FactTile
-          label="Contract duration"
-          icon="clock"
-          value={duration ? String(duration.display || duration.value) : null}
-          amendedSubject={duration?.subject}
-        />
-
-        <FactTile
-          label="Location"
-          icon="home"
-          value={loc ? String(loc.display || loc.value) : null}
-        />
+            {extraProfile.map((f) => <Detail key={f.key} label={f.label} fact={f} />)}
+          </dl>
+        </Card>
       </div>
 
       <div className="two-col">
         <Card title="About this tender">
-          {o.summary ? <p>{o.summary}</p> : <p className="muted">No summary was extracted.</p>}
-          {o.scope && o.scope !== o.summary && (
-            <>
+          {o.scope && o.scope !== o.summary ? (
+            <div>
               <h4 className="sub-head">Scope of work</h4>
-              <p>{o.scope}</p>
-            </>
-          )}
+              <p className="about-text">{o.scope}</p>
+            </div>
+          ) : o.summary ? <p className="about-text">{o.summary}</p> : <p className="muted">No summary was extracted.</p>}
           {o.keywords.length > 0 && (
             <div className="inline-list">{o.keywords.map((k) => <span key={k} className="tag">{k}</span>)}</div>
-          )}
-          {o.profile.filter((f) => !['reference_no', 'authority', 'estimated_value', 'contract_duration', 'construction_period', 'location', 'work_location'].includes(f.key)).length > 0 && (
-            <dl className="kv">
-              {o.profile.filter((f) => !['reference_no', 'authority', 'estimated_value', 'contract_duration', 'construction_period', 'location', 'work_location'].includes(f.key)).map((f) => (
-                <div key={f.key}>
-                  <dt>{f.label}</dt>
-                  <dd>
-                    <span>{f.display || (typeof f.value === 'object' ? <Value v={f.value} /> : String(f.value))}</span>
-                    {f.hint && <span className="hint"> ≈ {f.hint}</span>}
-                    {' '}<SourceChips refs={f.sources} />
-                  </dd>
-                </div>
-              ))}
-            </dl>
           )}
         </Card>
 
@@ -206,8 +242,8 @@ export default function Overview() {
                 <dt>Weights</dt>
                 <dd>
                   <div className="weight-bar">
-                    <span className="w-tech" style={{ width: `${tw * 100}%` }}>Technical {Math.round(tw * 100)}%</span>
-                    <span className="w-fin" style={{ width: `${fw * 100}%` }}>Financial {Math.round(fw * 100)}%</span>
+                    <span className="w-tech" style={{ flexGrow: Math.max(tw, 0.01) }}>Technical {Math.round(tw * 100)}%</span>
+                    <span className="w-fin" style={{ flexGrow: Math.max(fw, 0.01) }}>Financial {Math.round(fw * 100)}%</span>
                   </div>
                 </dd>
               </div>
@@ -229,7 +265,7 @@ export default function Overview() {
             )}
           </dl>
           {Array.isArray(method.envelopes) && method.envelopes.length > 0 && (
-            <>
+            <div>
               <h4 className="sub-head">Envelopes</h4>
               <ol className="stepper">
                 {method.envelopes.map((e, i) => (
@@ -238,63 +274,35 @@ export default function Overview() {
                     <div>
                       <strong>{e?.name || `Envelope ${i + 1}`}</strong>
                       {e?.gate && <> <Chip tone="muted">{e.gate}</Chip></>}
-                      {e?.contents && <p className="small muted">{e.contents}</p>}
+                      {e?.contents && <p className="step-text">{e.contents}</p>}
                     </div>
                   </li>
                 ))}
               </ol>
-            </>
+            </div>
           )}
           {Array.isArray(method.stages) && method.stages.length > 0 && (
-            <>
+            <div>
               <h4 className="sub-head">Evaluation stages</h4>
               <ol className="stepper">
                 {method.stages.map((s, i) => (
                   <li key={i}>
                     <span className="step-n">{i + 1}</span>
-                    <div><strong>{s?.name}</strong>{s?.timing && <span className="small muted"> · {s.timing}</span>}</div>
+                    <div><strong>{s?.name}</strong>{s?.timing && <span className="muted"> · {s.timing}</span>}</div>
                   </li>
                 ))}
               </ol>
-            </>
+            </div>
           )}
           {method.summary_rule && (
-            <>
+            <div>
               <h4 className="sub-head">Evaluation rule</h4>
-              <p className="small">{method.summary_rule}</p>
-            </>
+              <p className="about-text">{rule.text}</p>
+              {rule.refs.length > 0 && <div className="rule-src"><SourceChips refs={rule.refs} max={4} /></div>}
+            </div>
           )}
         </Card>
       </div>
-
-      <Card title="Document legend" count={view.docs.legend.length} sub="Short codes used in source links across every screen">
-        {view.docs.legend.length === 0 ? (
-          <p className="muted small">No source documents listed.</p>
-        ) : (
-          <ul className="doc-legend">
-            {view.docs.legend.map((d) => {
-              const amDoc = am.docs.find((x) => x.file === d.file)
-              return (
-                <li key={d.code + d.file}>
-                  <button
-                    type="button"
-                    className={`doc-code role-${d.role}`}
-                    style={{ cursor: 'pointer' }}
-                    title={`Open ${d.file} page 1`}
-                    onClick={() => openSource({ file: d.file, page: 1, label: d.file })}
-                  >
-                    {d.code}
-                  </button>
-                  <span className="strong" style={{ overflowWrap: 'anywhere' }}>{d.file}</span>
-                  <Chip tone="muted">{d.label}</Chip>
-                  {d.published && <span className="small muted">published {d.published}</span>}
-                  {amDoc && <span className="small muted num">{amDoc.changes.length} {amDoc.changes.length === 1 ? 'change' : 'changes'}</span>}
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </Card>
 
       {o.otherMeta.length > 0 && (
         <Card title="Other tender details">

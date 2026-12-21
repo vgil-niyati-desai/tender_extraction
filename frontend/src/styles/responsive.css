@@ -1,10 +1,18 @@
-/* ==================== RESPONSIVE (KEEP RAIL VISIBLE AT ALL LAPTOP WIDTHS 1000px-1366px) ==================== */
+/* ==================== RESPONSIVE (rail stays visible at laptop widths 1000-1440px) ==================== */
+@media (max-width: 1280px) {
+  .tender-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 1180px) {
-  .shell { grid-template-columns: 200px minmax(0, 1fr); }
-  .topbar { padding: 8px 16px; }
-  .section-tabs { padding: 6px 16px 7px; gap: 3px; }
-  .stab { height: 28px; padding: 0 8px; font-size: 12px; }
-  .content { padding: 16px 16px 48px; }
+  .shell { grid-template-columns: 232px minmax(0, 1fr); }
+  .topbar { padding: 14px 16px 12px; gap: 12px; }
+  .section-tabs { padding: 0 8px; gap: 0; }
+  .stab { padding: 0 9px; }
+  .stab::after { left: 6px; right: 6px; }
+  .content { padding: 8px 16px 48px; }
+  .stat-cell { padding: 14px 12px 12px; }
+  .stat-num { font-size: 20px; }
+  .sticky-chrome:has(.section-tabs) + .content { padding-top: 20px; }
   .facts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .detail-grid { grid-template-columns: 1fr; padding-left: 18px; }
   .two-col, .two-col.wide-left { grid-template-columns: 1fr; }
@@ -18,7 +26,7 @@
     left: 0;
     top: 0;
     bottom: 0;
-    width: 254px;
+    width: 264px;
     transform: translateX(-100%);
     transition: transform 160ms ease;
     box-shadow: var(--shadow-drawer);
@@ -33,8 +41,15 @@
   }
   .menu-btn { display: grid; }
   .rail-toggle { display: none; }
+  .topbar { flex-wrap: wrap; }
+  .section-tabs { overflow-x: auto; scrollbar-width: none; }
   .report-cards, .decision-choices { grid-template-columns: 1fr; }
-  .tender-card { grid-template-columns: 1fr; }
-  .tc-side { align-items: flex-start; flex-direction: row; flex-wrap: wrap; }
+  .tender-grid { grid-template-columns: 1fr; }
+  .stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat-cell:nth-child(odd) { border-left: 0; }
+  .stat-cell:nth-child(n + 3) { border-top: 1px solid var(--line); }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .rail { transition: none; }
+}

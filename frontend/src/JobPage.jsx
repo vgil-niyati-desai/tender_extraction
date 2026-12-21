@@ -3,7 +3,7 @@ import Analysis from './Analysis.jsx'
 import Shell from './Shell.jsx'
 import { fetchDesk } from './lib/desk.js'
 import { buildAppNav } from './lib/nav.js'
-import { Icon } from './components/ui.jsx'
+import { Card, Chip, Icon, Lead } from './components/ui.jsx'
 
 const API = '/api'
 const TERMINAL = ['complete', 'incomplete', 'failed']
@@ -22,38 +22,48 @@ function Progress({ job, jobsList, onResume }) {
   const title = job.files.filter((f) => f.role === 'rfp' || f.label === 'rfp').map((f) => f.name).join(', ') || 'Tender'
   const groups = buildAppNav(jobsList, { activeJobId: job.job_id })
   return (
-    <Shell groups={groups} eyebrow="Processing tender" title={title}>
-      <div className="card progress-card">
-        <div className="card-body">
-          <p className="muted small">
-            Pages read {job.pages_done} / {job.pages_total}
-            {job.pages_image_read > 0 && ` · ${job.pages_image_read} from page images`}
-            {job.pages_failed > 0 && ` · ${job.pages_failed} unreadable`}
+    <Shell groups={groups} eyebrow={failed ? 'Processing failed' : 'Reading the tender'} title={title}>
+      <div className="section progress-wrap">
+        <Lead>
+          {failed
+            ? 'Reading this tender stopped before the analysis was finished. The steps below show where it stopped.'
+            : 'Tender Desk is reading the files below. The analysis opens here on its own when it is ready.'}
+        </Lead>
+        <Card title="Progress" sub={`Step ${Math.max(idx, 0) + 1} of ${STAGES.length}`} className="progress-card">
+          <p className="progress-pages">
+            <strong className="num">{job.pages_done} / {job.pages_total}</strong> pages read
+            {job.pages_image_read > 0 && <span className="muted">· {job.pages_image_read} from page images</span>}
+            {job.pages_failed > 0 && <span className="tone-text-warn">· {job.pages_failed} unreadable</span>}
           </p>
+          {!TERMINAL.includes(job.status) && <div className="progress-track"><span className="progress-indicator" /></div>}
           <ol className="stage-list">
             {STAGES.map(([k, label], i) => (
               <li key={k} className={failed ? (i <= idx ? 'failed' : '') : i < idx ? 'done' : i === idx ? 'current' : ''}>
-                <span className="stage-dot">{i < idx && !failed ? <Icon name="check" size={12} /> : i + 1}</span>{label}
+                <span className="stage-dot">{i < idx && !failed ? <Icon name="check" size={13} /> : i + 1}</span>{label}
               </li>
             ))}
           </ol>
-          {!TERMINAL.includes(job.status) && <div className="progress-track"><span className="progress-indicator" /></div>}
-          <ul className="plain small">
-            {job.files.map((f) => (
-              <li key={f.name}>
-                {f.name}: <strong>{f.role || f.label}</strong>
-                {f.duplicate_of && <span className="muted"> — duplicate of {f.duplicate_of}, not used</span>}
-              </li>
-            ))}
-          </ul>
           {failed && (
             <>
               <p className="banner bad" role="alert">{job.error || job.error_code || 'Processing failed.'}</p>
-              <div><button type="button" className="btn" onClick={onResume}>Run again</button></div>
+              <div><button type="button" className="btn primary" onClick={onResume}>Run again</button></div>
             </>
           )}
           {job.issues?.length > 0 && <ul className="plain small tone-text-warn">{job.issues.map((i) => <li key={i}>{i}</li>)}</ul>}
-        </div>
+        </Card>
+        <Card title="Files" count={job.files.length} sub="How each uploaded file was sorted">
+          <ul className="file-rows">
+            {job.files.map((f) => (
+              <li key={f.name}>
+                <span className="file-name">
+                  {f.name}
+                  {f.duplicate_of && <span className="file-note">Duplicate of {f.duplicate_of}, not used</span>}
+                </span>
+                <Chip tone="muted">{f.role || f.label || 'unsorted'}</Chip>
+              </li>
+            ))}
+          </ul>
+        </Card>
       </div>
     </Shell>
   )
