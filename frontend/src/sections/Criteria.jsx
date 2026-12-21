@@ -47,7 +47,7 @@ function DeskEditor({ row }) {
 
   return (
     <div className="desk-editor pq-mark" onClick={(e) => e.stopPropagation()}>
-      <span className="label">Can we qualify?</span>
+      <h5 className="pq-mark-title">Can we qualify?</h5>
       <div className="pq-mark-btns" role="group" aria-label={`Mark ${row.title || 'requirement'}`}>
         {CRITERION_STATUSES.filter((s) => s.key !== 'not_checked').map((s) => (
           <button
@@ -91,6 +91,17 @@ function DeskEditor({ row }) {
   )
 }
 
+/** Normalised text for comparing a requirement with its one-line threshold. */
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9₹%.]+/g, ' ').trim()
+
+/** True when the requirement text adds nothing to the threshold already shown (e.g. "Not allowed"). */
+function coveredBy(text, threshold) {
+  if (!threshold) return false
+  const a = norm(text)
+  const b = norm(threshold)
+  return Boolean(a) && (a === b || b.includes(a))
+}
+
 function ToCheck({ confidence }) {
   if (confidence?.status !== 'review') return null
   const reasons = (Array.isArray(confidence.reasons) ? confidence.reasons : []).map(reasonLabel)
@@ -108,7 +119,7 @@ function Detail({ row }) {
     <div className="pq-detail">
       <div className="pq-detail-main">
         <div>
-          <span className="label">
+          <span className="field-label pq-label">
             {amended ? `Requirement now${row.amendedByCode ? ` (as amended by ${row.amendedByCode})` : ' (as amended)'}` : 'Requirement'}
           </span>
           <p className="prose">{current || <span className="muted">Not stated</span>}</p>
@@ -116,7 +127,7 @@ function Detail({ row }) {
 
         {row.partsActive?.length > 0 && (
           <div>
-            <span className="label">Parts of this requirement ({row.partsActive.length})</span>
+            <span className="field-label pq-label">Parts of this requirement ({row.partsActive.length})</span>
             <ol className="parts">
               {row.partsActive.map((p, i) => (
                 <li key={i}>
@@ -144,12 +155,12 @@ function Detail({ row }) {
           </dl>
         )}
 
-        {row.personnel.length > 0 && <div><span className="label">Personnel</span><Value v={row.personnel} /></div>}
-        {row.equipment.length > 0 && <div><span className="label">Equipment</span><Value v={row.equipment} /></div>}
-        {row.certifications.length > 0 && <div><span className="label">Certifications</span><Value v={row.certifications} /></div>}
+        {row.personnel.length > 0 && <div><span className="field-label pq-label">Personnel</span><Value v={row.personnel} /></div>}
+        {row.equipment.length > 0 && <div><span className="field-label pq-label">Equipment</span><Value v={row.equipment} /></div>}
+        {row.certifications.length > 0 && <div><span className="field-label pq-label">Certifications</span><Value v={row.certifications} /></div>}
 
         <div>
-          <span className="label">Evidence to submit</span>
+          <span className="field-label pq-label">Evidence to submit</span>
           <p className="prose">{row.evidence || <span className="muted">Not stated</span>}</p>
         </div>
 
@@ -167,7 +178,7 @@ function Detail({ row }) {
         {(amended || row.partsSuperseded?.length > 0) && (
           <div className="pq-history">
             <div className="pq-history-head">
-              <span className="label">Amendment history</span>
+              <span className="field-label pq-label">Amendment history</span>
               {(row.subject || row.amendedBy) && <AmendedChip subject={row.subject} by={row.amendedBy} label="See in Amendments" />}
             </div>
             {row.originalRequirement && (
@@ -204,7 +215,7 @@ function Detail({ row }) {
         )}
 
         <div className="pq-source">
-          <span className="label">Where it is in the tender</span>
+          <span className="field-label pq-label">Where it is in the tender</span>
           <SourceChips refs={row.refs} max={8} />
           <Quote text={row.quote} />
           <SourceNote status={row.evidenceStatus} verification={row.verification} cited={row.pageCitedByModel} />
@@ -229,6 +240,8 @@ function Row({ row, open, onToggle, onOpen, focused, showStage, showDesk }) {
   const status = saved?.status || 'not_checked'
   const stMeta = criterionStatusMeta(status)
   const threshold = row.rule || row.derived[0]?.text || (row.figures.length > 0 ? row.figures.join(' · ') : '')
+  const reqText = row.currentRequirement || row.requirement || ''
+  const showPreview = Boolean(reqText) && !coveredBy(reqText, threshold)
   const amended = Boolean(row.subject || row.amendedBy || row.originalRequirement)
   const showPill = showDesk || (printAll && status !== 'not_checked')
 
@@ -255,13 +268,10 @@ function Row({ row, open, onToggle, onOpen, focused, showStage, showDesk }) {
             {row.inactive && <span className="pq-stage">{humanize(row.status)}</span>}
           </div>
           {threshold && <div className="pq-threshold">{threshold}</div>}
-          {!open && (row.currentRequirement || row.requirement) && (
-            <p className="pq-preview req-body-preview">{row.currentRequirement || row.requirement}</p>
-          )}
+          {!open && showPreview && <p className="pq-preview">{reqText}</p>}
           {!open && saved?.note && <p className={`pq-note tone-text-${stMeta.tone}`}>Note: {saved.note}</p>}
         </div>
         <div className="pq-side">
-          <SourceChips refs={row.refs} max={2} />
           {showPill && (
             printAll ? (
               <span className={`chip tone-${stMeta.tone}`}>{PILL_LABEL[status]}</span>
@@ -277,8 +287,9 @@ function Row({ row, open, onToggle, onOpen, focused, showStage, showDesk }) {
               </button>
             )
           )}
-          <Icon name="chevron" size={16} className="pq-chev" />
+          <SourceChips refs={row.refs} max={2} />
         </div>
+        <Icon name="chevron" size={16} className="pq-chev" />
       </div>
       {open && <Detail row={row} />}
     </li>

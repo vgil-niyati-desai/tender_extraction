@@ -54,7 +54,7 @@ function NewAnalysis({ onCreated }) {
   }
   return (
     <Card title="Analyse a tender" sub="Upload RFP and amendments">
-      <form style={{ display: 'grid', gap: 12 }} onSubmit={submit}>
+      <form className="intake-form" onSubmit={submit}>
         <p className="small muted">Upload the base RFP and any corrigenda, addenda, or pre-bid replies. Every requirement is extracted and checked against the tender pages.</p>
         <FileField id="rfp" label="Base RFP" hint="PDF or Word" accept=".pdf,.docx,.doc,.odt,.rtf" files={rfp} onChange={setRfp} />
         <FileField id="amend" label="Amendments" hint="Corrigenda, addenda, pre-bid replies, extension notices" accept=".pdf,.html,.htm,.txt,.docx,.doc,.odt,.rtf" files={amend} onChange={setAmend} />
@@ -96,7 +96,7 @@ function ImportRubric({ onCreated }) {
   }
   return (
     <Card title="Open an existing analysis" sub="Load a saved rubric.json">
-      <form style={{ display: 'grid', gap: 12 }} onSubmit={submit}>
+      <form className="intake-form" onSubmit={submit}>
         <p className="small muted">Open a previously extracted rubric.json file alongside its source PDFs to review it in Tender Desk without re-running extraction.</p>
         <FileField id="rubric" label="rubric.json" hint="Structured analysis output" accept=".json,application/json" files={rubric} onChange={setRubric} multiple={false} />
         <FileField id="sources" label="Source tender files (optional)" hint="Attach the RFP and amendments to open cited pages" accept=".pdf,.html,.htm,.txt,.docx,.doc,.odt,.rtf" files={sources} onChange={setSources} />
@@ -140,36 +140,38 @@ function TenderCard({ job, isDiscarded = false }) {
 
   return (
     <article className={`tender-card ${isDiscarded ? 'is-discarded' : ''}`} onClick={() => go(['jobs', job.job_id])}>
-      <div className="tc-head">
-        <div className="tc-authority" title={job.authority || ''}>{job.authority || 'Authority not stated'}</div>
-        {job.method && <Chip tone="muted">{job.method}</Chip>}
-      </div>
-      <a
-        className="tc-title"
-        href={openHref}
-        onClick={(e) => e.stopPropagation()}
-        title={job.title || titleText}
-      >
-        {titleText}
-      </a>
-      {(facts.length > 0 || job.status === 'failed' || job.status === 'processing') && (
-        <p className="tc-summary">
-          {job.status === 'failed' && <span className="tone-text-bad">Processing failed. </span>}
-          {job.status === 'processing' && <span>Still processing. </span>}
-          {facts.join(' · ')}
-        </p>
-      )}
-      {isDiscarded && (
-        <div className="tc-reason">
-          <span className="tc-fact-label">Why we are not bidding</span>
-          <p>{decision?.reason || 'No reason recorded.'}</p>
-          {(decision?.by || decision?.at) && (
-            <span className="tc-reason-by">
-              {[decision.by, decision.at && formatTimestamp(decision.at)].filter(Boolean).join(' · ')}
-            </span>
-          )}
+      <div className="tc-main">
+        <div className="tc-head">
+          <div className="tc-authority" title={job.authority || ''}>{job.authority || 'Authority not stated'}</div>
+          {job.method && <Chip tone="muted">{job.method}</Chip>}
         </div>
-      )}
+        <a
+          className="tc-title"
+          href={openHref}
+          onClick={(e) => e.stopPropagation()}
+          title={job.title || titleText}
+        >
+          {titleText}
+        </a>
+        {(facts.length > 0 || job.status === 'failed' || job.status === 'processing') && (
+          <p className="tc-summary" title={facts.join(' · ')}>
+            {job.status === 'failed' && <span className="tone-text-bad">Processing failed. </span>}
+            {job.status === 'processing' && <span>Still processing. </span>}
+            {facts.join(' · ')}
+          </p>
+        )}
+        {isDiscarded && (
+          <div className="tc-reason">
+            <span className="tc-reason-label">Why we are not bidding</span>
+            <p>{decision?.reason || 'No reason recorded.'}</p>
+            {(decision?.by || decision?.at) && (
+              <span className="tc-reason-by">
+                {[decision.by, decision.at && formatTimestamp(decision.at)].filter(Boolean).join(' · ')}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
       <div className="tc-facts">
         <Fact label="Deadline">
           {job.deadline ? <span className="num">{job.deadline}</span> : <span className="muted">Not stated</span>}
@@ -265,9 +267,9 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', jobs: jobs
   ]
 
   return (
-    <Shell groups={groups} eyebrow={view === 'discarded' ? 'Pipeline · No-bid' : 'VGIL bid desk'} title={pageTitle} headerRight={headerRight}>
+    <Shell groups={groups} eyebrow={view === 'discarded' ? 'Pipeline · No-bid' : view === 'new' ? 'Pipeline' : 'VGIL bid desk'} title={pageTitle} headerRight={headerRight}>
       {view === 'new' ? (
-        <div className="section">
+        <div className="section home-page">
           <Lead>Upload a new tender to have its eligibility, technical scoring and amendments read out, or open an analysis saved earlier.</Lead>
           <div className="two-col intake-grid">
             <NewAnalysis onCreated={onRefreshJobs} />
@@ -275,7 +277,7 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', jobs: jobs
           </div>
         </div>
       ) : (
-        <div className="section">
+        <div className="section home-page">
           <Lead>
             {view === 'discarded'
               ? 'Tenders VGIL decided not to bid for, each with the reason recorded at the time. Open one to review it or move it back to screening.'

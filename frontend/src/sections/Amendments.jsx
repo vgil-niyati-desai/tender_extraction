@@ -41,7 +41,7 @@ function ChangeHead({ area, code, file, clause, page, refs, extra }) {
 function OriginalBox({ text, added }) {
   return (
     <div className="chg-box chg-before">
-      <span className="chg-box-label">Original</span>
+      <span className="field-label chg-box-label">Original</span>
       {added
         ? <p className="chg-text">Not in the original tender. Added by this amendment.</p>
         : <p className="chg-text">{text || '—'}</p>}
@@ -60,9 +60,14 @@ function ByDocument({ docs, docsObj, subjectOf, showHistory }) {
               <span className="chg-code chg-code-lg" title={d.file || ''}>{code}</span>
               <div className="chg-doc-title">
                 <h3>{d.file || 'Changes without a named document'}</h3>
-                <p>{[d.roleLabel, d.published ? `published ${d.published}` : ''].filter(Boolean).join(' · ')}</p>
+                <p>
+                  {[
+                    d.roleLabel,
+                    d.published ? `published ${d.published}` : '',
+                    d.changes.length ? `${d.changes.length} ${d.changes.length === 1 ? 'change' : 'changes'}` : '',
+                  ].filter(Boolean).join(' · ')}
+                </p>
               </div>
-              <span className="chg-count">{d.changes.length} {d.changes.length === 1 ? 'change' : 'changes'}</span>
             </header>
             {d.changes.length === 0 ? (
               <p className="chg-none">
@@ -93,7 +98,7 @@ function ByDocument({ docs, docsObj, subjectOf, showHistory }) {
                         <OriginalBox text={c.before} added={c.before === null || c.before === undefined} />
                         <span className="chg-arrow" aria-hidden="true"><Icon name="chevron" size={16} /></span>
                         <div className="chg-box chg-after">
-                          <span className="chg-box-label">Changed to</span>
+                          <span className="field-label chg-box-label">Changed to</span>
                           <p className="chg-text">{c.after}</p>
                         </div>
                       </div>
@@ -135,12 +140,14 @@ function SubjectCard({ s, docs, docsObj, focused, rowHref }) {
             return (
               <li key={st.key} className={`chg-box ${current ? 'chg-after' : 'chg-step'}`} data-step={`chg:${st.idx}`}>
                 <div className="chg-step-head">
-                  <span className="chg-box-label">
+                  <span className="field-label chg-box-label">
                     {current ? 'Applies now' : i === 0 ? 'Changed to' : 'Then'}
                   </span>
-                  <span className="chg-code" title={st.file || ''}>{code}</span>
-                  <span className="chg-where">{[d?.roleLabel, st.clause, pageText(st.page)].filter(Boolean).join(' · ')}</span>
-                  <SourceChips refs={stepRefs(st)} />
+                  <span className="chg-step-meta">
+                    <span className="chg-code" title={st.file || ''}>{code}</span>
+                    <span className="chg-where">{[d?.roleLabel, st.clause, pageText(st.page)].filter(Boolean).join(' · ')}</span>
+                    <SourceChips refs={stepRefs(st)} />
+                  </span>
                 </div>
                 {st.confirms
                   ? <p className="chg-text">Restates the earlier change: {st.after}</p>

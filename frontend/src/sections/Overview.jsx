@@ -180,7 +180,7 @@ export default function Overview() {
           <div className="brief-facts">
             {pills.map((p) => (
               <div key={p.label} className="brief-fact">
-                <span className="bf-label">{p.label}</span>
+                <span className="field-label">{p.label}</span>
                 <span className="bf-value">{p.value}</span>
                 {p.sub && <span className="bf-sub">{p.sub}</span>}
               </div>
@@ -217,17 +217,19 @@ export default function Overview() {
       <div className="two-col">
         <Card title="About this tender">
           {o.scope && o.scope !== o.summary ? (
-            <div>
-              <h4 className="sub-head">Scope of work</h4>
+            <div className="about-block">
+              <h4 className="field-label">Scope of work</h4>
               <p className="about-text">{o.scope}</p>
             </div>
           ) : o.summary ? <p className="about-text">{o.summary}</p> : <p className="muted">No summary was extracted.</p>}
           {o.keywords.length > 0 && (
-            <div className="inline-list">{o.keywords.map((k) => <span key={k} className="tag">{k}</span>)}</div>
+            <p className="about-tags">
+              {o.keywords.map((k, i) => <span key={k}>{i > 0 && <span className="sep" aria-hidden="true">·</span>}{k}</span>)}
+            </p>
           )}
         </Card>
 
-        <Card title="How bids are evaluated">
+        <Card title="How bids are evaluated" className="eval-card">
           <dl className="kv">
             <div>
               <dt>Method</dt>
@@ -242,9 +244,15 @@ export default function Overview() {
               <div>
                 <dt>Weights</dt>
                 <dd>
-                  <div className="weight-bar">
-                    <span className="w-tech" style={{ flexGrow: Math.max(tw, 0.01) }}>Technical {Math.round(tw * 100)}%</span>
-                    <span className="w-fin" style={{ flexGrow: Math.max(fw, 0.01) }}>Financial {Math.round(fw * 100)}%</span>
+                  <div className="weight-split">
+                    <div className="ws-labels">
+                      <span>Technical <span className="num">{Math.round(tw * 100)}%</span></span>
+                      <span>Financial <span className="num">{Math.round(fw * 100)}%</span></span>
+                    </div>
+                    <div className="ws-bar" aria-hidden="true">
+                      <span className="w-tech" style={{ flexGrow: Math.max(tw, 0.01) }} />
+                      <span className="w-fin" style={{ flexGrow: Math.max(fw, 0.01) }} />
+                    </div>
                   </div>
                 </dd>
               </div>
@@ -266,8 +274,8 @@ export default function Overview() {
             )}
           </dl>
           {Array.isArray(method.envelopes) && method.envelopes.length > 0 && (
-            <div>
-              <h4 className="sub-head">Envelopes</h4>
+            <div className="about-block">
+              <h4 className="field-label">Envelopes</h4>
               <ol className="stepper">
                 {method.envelopes.map((e, i) => (
                   <li key={i}>
@@ -283,8 +291,8 @@ export default function Overview() {
             </div>
           )}
           {Array.isArray(method.stages) && method.stages.length > 0 && (
-            <div>
-              <h4 className="sub-head">Evaluation stages</h4>
+            <div className="about-block">
+              <h4 className="field-label">Evaluation stages</h4>
               <ol className="stepper">
                 {method.stages.map((s, i) => (
                   <li key={i}>
@@ -296,8 +304,8 @@ export default function Overview() {
             </div>
           )}
           {method.summary_rule && (
-            <div>
-              <h4 className="sub-head">Evaluation rule</h4>
+            <div className="about-block">
+              <h4 className="field-label">Evaluation rule</h4>
               <p className="about-text">{rule.text}</p>
               {rule.refs.length > 0 && <div className="rule-src"><SourceChips refs={rule.refs} max={4} /></div>}
             </div>

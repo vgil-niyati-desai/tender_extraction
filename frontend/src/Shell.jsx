@@ -51,7 +51,7 @@ export default function Shell({ groups, eyebrow, title, headerRight, subHeader, 
         <div className="brand-block">
           <a className="brand-mark" href="#/" aria-label="Tender pipeline">TD</a>
           <div className="brand-text">
-            <div className="brand-org">VGIL · Bids &amp; tenders</div>
+            <div className="brand-org">VGIL bids</div>
             <div className="brand-title">Tender Desk</div>
           </div>
           <button

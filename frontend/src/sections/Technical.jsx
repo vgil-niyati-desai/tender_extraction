@@ -211,7 +211,7 @@ function NodeRows({ node, depth, open, toggle, focus, showSelf }) {
         className={`tq-row depth-${Math.min(depth, 3)} ${hasKids ? 'is-group' : ''} ${isOpen ? 'open' : ''} ${expandable ? 'is-expandable' : ''} ${focus && node.id === focus ? 'focused' : ''}`}
         onClick={() => expandable && toggle(node.key)}
       >
-        <td className="tq-code" style={{ paddingLeft: `${16 + depth * 22}px` }}>{node.serial || '—'}</td>
+        <td className="tq-code" title={node.serial || undefined} style={{ paddingLeft: `${16 + depth * 16}px` }}>{node.serial || '—'}</td>
         <td className="tq-main" style={{ paddingLeft: `${16 + depth * 10}px` }}>
           <div className="tq-title">
             <span>{node.title}</span>
@@ -344,11 +344,11 @@ export default function Technical() {
           <div className="table-wrap">
             <table className="tq-table">
               <colgroup>
-                <col style={{ width: 92 }} />
+                <col className="tq-col-code" />
                 <col />
-                <col style={{ width: 84 }} />
-                {showSelf && <col style={{ width: 132 }} />}
-                <col style={{ width: 44 }} />
+                <col className="tq-col-marks" />
+                {showSelf && <col className="tq-col-self" />}
+                <col className="tq-col-chev" />
               </colgroup>
               <thead>
                 <tr>
@@ -389,15 +389,20 @@ export default function Technical() {
           {personnel.roles.length > 0 && (
             <div className="table-wrap">
               <table className="grid tq-people">
+                <colgroup>
+                  <col className="tq-pcol-role" />
+                  <col />
+                  <col className="tq-pcol-cv" />
+                  <col className="tq-pcol-marks" />
+                </colgroup>
                 <thead>
-                  <tr><th>Code</th><th>Role</th><th>Qualification &amp; experience</th><th>CV scoring</th><th className="r">Marks</th></tr>
+                  <tr><th>Role</th><th>Qualification &amp; experience</th><th>CV scoring</th><th className="r">Marks</th></tr>
                 </thead>
                 <tbody>
                   {personnel.roles.map((p) => (
                     <tr key={p.key}>
-                      <td className="tq-code">{p.serial}</td>
                       <td>
-                        <div className="tq-title">{p.role}</div>
+                        <div className="tq-title">{p.serial && <span className="tq-code tq-code-inline">{p.serial}</span>}{p.role}</div>
                         {p.group && <div className="tq-meta">{p.group}</div>}
                       </td>
                       <td>
@@ -407,7 +412,7 @@ export default function Technical() {
                           </div>
                         )) : '—'}
                       </td>
-                      <td>
+                      <td className="tq-cv">
                         <div>{p.description || '—'}</div>
                         {p.slabs.length > 0 && (
                           <div className="tq-meta">{p.slabs.map((s) => `${s.label}: ${fmtNum(s.marks)}`).join(' · ')}</div>
