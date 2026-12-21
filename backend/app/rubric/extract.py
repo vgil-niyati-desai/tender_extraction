@@ -370,9 +370,15 @@ def build_section_contexts(base_pages: list[dict], amendments: list[tuple[str, l
     import time
 
     ctxs = {}
+    import dataclasses as _dc
     for s in SECTIONS:
         t0 = time.perf_counter()
-        ctxs[s] = build_section_context(base_pages, amendments, cfg, s)
+        s_cfg = (
+            _dc.replace(cfg, rubric_context_tokens=min(cfg.rubric_context_tokens, 58000))
+            if s in ("pq", "tq") and "qwen" in RUBRIC_STRONG_MODEL.lower()
+            else cfg
+        )
+        ctxs[s] = build_section_context(base_pages, amendments, s_cfg, s)
         ctxs[s].build_seconds = round(time.perf_counter() - t0, 3)
     if cfg.rubric_tq_images:
         t0 = time.perf_counter()
@@ -436,9 +442,18 @@ class Session:
             for label, url in images:
                 content += [{"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": url}}]
         model_name = model_override or (RUBRIC_STRONG_MODEL if section in ("pq", "tq", "amendments") else RUBRIC_MODEL)
-        res = self.gw.chat(purpose=purpose, section=section, model=model_name, max_tokens=max_tokens,
-                           temperature=0.0, think=think, json_mode=True,
-                           messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}])
+        try:
+            res = self.gw.chat(purpose=purpose, section=section, model=model_name, max_tokens=max_tokens,
+                               temperature=0.0, think=think, json_mode=True,
+                               messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}])
+        except GatewayError as exc:
+            if "maximum context length" in str(exc).lower() and model_name != RUBRIC_MODEL:
+                model_name = RUBRIC_MODEL
+                res = self.gw.chat(purpose=purpose, section=section, model=model_name, max_tokens=max_tokens,
+                                   temperature=0.0, think=think, json_mode=True,
+                                   messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}])
+            else:
+                raise
         parsed, outcome = _judge(res.content, res.reasoning, res.finish_reason)
         res.telemetry["outcome"] = outcome
         res.telemetry["images"] = len(images or [])
