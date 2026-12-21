@@ -114,7 +114,9 @@ def test_every_model_called_is_an_llmthing_model_and_every_url_is_llmthing():
         text = path.read_text(encoding="utf-8")
         for url in re.findall(r"https?://[^\s\"'<>)]+", text):
             host = re.sub(r"^https?://", "", url).split("/")[0].split(":")[0]
-            assert "llmthing" in host or host in {"127.0.0.1", "localhost"} or host.endswith(("reportlab.com", "vite.dev")), \
+            # tenderdetail.com / tenderfiles.com: the tender aggregator the chat searches (data, not an AI provider)
+            assert "llmthing" in host or host in {"127.0.0.1", "localhost"} or host.endswith(
+                ("reportlab.com", "vite.dev", "tenderdetail.com", "tenderfiles.com")), \
                 f"{path.relative_to(ROOT)} references {url}"
     models = {settings_module.RUBRIC_MODEL, settings_module.OCR_MAIN_MODEL, settings_module.OCR_CHECK_MODEL,
               settings_module.PRIMARY_MODEL, settings_module.REVIEWER_MODEL, settings_module.SECOND_MODEL}

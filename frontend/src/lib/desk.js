@@ -1,11 +1,15 @@
 // Company-side bid-desk workflow API client and readiness helpers.
+import { currentUsername } from './auth.js'
 import { num } from './format.js'
 import { walk } from './tqTree.js'
 
 const API = '/api'
 const EVALUATOR_KEY = 'tender-desk-evaluator'
 
+/** The name recorded on checks and decisions: the signed-in user (the server records the same). */
 export function getEvaluator() {
+  const signedIn = currentUsername()
+  if (signedIn) return signedIn
   try {
     return window.localStorage.getItem(EVALUATOR_KEY)?.trim() || 'Bid Team'
   } catch {

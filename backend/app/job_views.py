@@ -20,6 +20,7 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import bid_desk, job_import
+from .tenderdetail.importer import source_info
 from .rubric import jobs
 from .rubric.doc_extract import WORD_SUFFIXES
 from .settings import settings
@@ -49,7 +50,10 @@ def _summary(job: jobs.RubricJob) -> dict:
         "authority": None, "reference_no": None, "method": None, "counts": None,
         "deadline": None, "original_deadline": None, "estimated_value": None, "emd": None, "bid_stage_total": 0,
         "desk": bid_desk.summary(job.job_id),
+        "source": source_info(job.job_id),  # {kind: tenderdetail, tdr, ...} for imported tenders, else None
     }
+    if out["source"]:  # until the rubric says otherwise, show the notice's title and authority
+        out["title"], out["authority"] = out["source"].get("title"), out["source"].get("authority")
     info = job_import.import_info(job.job_id)
     if info is not None:
         out["imported"], out["label"] = True, info.get("label") or ""
@@ -60,7 +64,8 @@ def _summary(job: jobs.RubricJob) -> dict:
     meta = rubric.get("tender_meta") if isinstance(rubric.get("tender_meta"), dict) else {}
     method = rubric.get("evaluation_method") if isinstance(rubric.get("evaluation_method"), dict) else {}
     conf = rubric.get("confidence_summary") if isinstance(rubric.get("confidence_summary"), dict) else {}
-    out.update(title=meta.get("title"), authority=meta.get("authority"), reference_no=meta.get("reference_no"),
+    out.update(title=meta.get("title") or out["title"], authority=meta.get("authority") or out["authority"],
+               reference_no=meta.get("reference_no"),
                method=method.get("type"))
     pq = [r for r in rubric.get("pq_criteria") or [] if isinstance(r, dict)]
     out.update(deadline=meta.get("final_submission_date"), original_deadline=meta.get("original_submission_date"),

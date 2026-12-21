@@ -37,48 +37,14 @@ const SECTION_ALIASES = { review: 'documents', reports: 'documents' }
 const resolveSection = (key) => SECTION_ALIASES[key] || key
 
 /** "Recorded as: Bid team": the name saved on every check, score and decision. Click to change it. */
-function EvaluatorPill({ name, onChange }) {
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(name)
-  const commit = () => {
-    const clean = setEvaluator(draft)
-    onChange(clean)
-    setDraft(clean)
-    setEditing(false)
-  }
-  const shown = name.trim().toLowerCase() === 'bid team' ? 'Bid team' : name
-  if (editing) {
-    return (
-      <form className="eval-input-inline recorded-as-edit" onSubmit={(e) => { e.preventDefault(); commit() }}>
-        <span className="recorded-as-label">Recorded as</span>
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => { if (e.key === 'Escape') { setDraft(name); setEditing(false) } }}
-          autoFocus
-          maxLength={60}
-          aria-label="Name recorded on checks and decisions"
-          placeholder="Your name"
-        />
-        <button type="submit" className="icon-btn" style={{ width: 22, height: 22 }} aria-label="Save name">
-          <Icon name="check" size={13} />
-        </button>
-      </form>
-    )
-  }
+function EvaluatorPill({ name }) {
+  // Checks, scores and decisions are recorded under the signed-in user (set by the server, not editable here).
   return (
-    <button
-      type="button"
-      className="recorded-as"
-      onClick={() => { setDraft(name); setEditing(true) }}
-      title="This name is saved on every check, score and decision. Click to change it."
-    >
+    <span className="recorded-as" title="Every check, score and decision is recorded under your sign-in.">
       <Icon name="user" size={14} />
       <span className="recorded-as-label">Recorded as:</span>
-      <span className="recorded-as-name">{shown}</span>
-    </button>
+      <span className="recorded-as-name">{name}</span>
+    </span>
   )
 }
 
@@ -259,7 +225,7 @@ export default function Analysis({
       <a href={sectionHref('decision')} className="stage-link" title="Bid stage: go to Bid decision">
         <Chip tone={badge.tone}>{badge.label}</Chip>
       </a>
-      <EvaluatorPill name={evaluator} onChange={setEvaluatorState} />
+      <EvaluatorPill name={evaluator} />
       {job?.report_available && (
         <a className="btn small" href={`/api/jobs/${jobId}/report.pdf`}>
           <Icon name="download" size={14} />Report PDF

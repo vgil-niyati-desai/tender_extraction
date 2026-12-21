@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import Shell from './Shell.jsx'
+import TenderChat from './TenderChat.jsx'
 import { buildView, shortTitle } from './lib/adapter.js'
 import { deadlineState, placePoints } from './lib/bid.js'
 import { effectiveStage, formatTimestamp, PIPELINE_STAGES, stageBadge } from './lib/desk.js'
@@ -341,11 +342,16 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', jobs: jobs
     <Shell groups={groups} eyebrow={view === 'discarded' ? 'Pipeline · No-bid' : view === 'new' ? 'Pipeline' : 'VGIL bid desk'} title={pageTitle} headerRight={headerRight}>
       {view === 'new' ? (
         <div className="section home-page">
-          <Lead>Upload a new tender to have its eligibility, technical scoring and amendments read out, or open an analysis saved earlier.</Lead>
-          <div className="two-col intake-grid">
-            <NewAnalysis onCreated={onRefreshJobs} />
-            <ImportRubric onCreated={onRefreshJobs} />
-          </div>
+          <Lead>Find a tender on TenderDetail and import it: its files are downloaded and the analysis starts on its own. You can also upload the files yourself.</Lead>
+          <TenderChat onImported={onRefreshJobs} />
+          <details className="intake-secondary">
+            <summary><Icon name="chevron" size={14} />Upload files instead</summary>
+            <p className="intake-secondary-note">For a tender that isn't on TenderDetail, or files you already have.</p>
+            <div className="two-col intake-grid">
+              <NewAnalysis onCreated={onRefreshJobs} />
+              <ImportRubric onCreated={onRefreshJobs} />
+            </div>
+          </details>
         </div>
       ) : (
         <div className="section home-page">

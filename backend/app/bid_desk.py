@@ -10,7 +10,8 @@ reason, the result, and an audit log of every change (who, what, when). Stored n
 - ``POST /api/jobs/{id}/desk/decision``    {decision: bid | no_bid, reason, evaluator}
 - ``POST /api/jobs/{id}/desk/stage``       {stage, result?, note, evaluator}
 
-There is no sign-in yet: every change names its evaluator. No automatic check against company data is made here;
+Every change is recorded under the signed-in username (an ``evaluator`` sent by the client is ignored when
+there is a session). No automatic check against company data is made here;
 ``company_check`` on each criterion is reserved for that (always null for now).
 """
 from __future__ import annotations
@@ -19,7 +20,7 @@ import json
 import threading
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from .rubric import jobs
@@ -84,7 +85,7 @@ def _rubric(job_id: str) -> dict:
 
 
 class _Change(BaseModel):
-    evaluator: str = Field(min_length=1, max_length=80)
+    evaluator: str = Field(default="", max_length=80)  # replaced by the signed-in username
     note: str = Field(default="", max_length=2000)
 
     @field_validator("evaluator", "note")
@@ -128,6 +129,15 @@ class StageChange(_Change):
     result: Literal["won", "lost", "cancelled"] | None = None
 
 
+def _signed(change: _Change, request: Request) -> None:
+    """Record the change under the signed-in user."""
+    user = getattr(request.state, "user", None)
+    if user is not None:
+        change.evaluator = user.username
+    if not change.evaluator:
+        raise HTTPException(422, "Sign in to record changes.")
+
+
 def _mutate(job_id: str, fn) -> dict[str, Any]:
     path = _path(job_id)
     with _LOCK:
@@ -147,7 +157,8 @@ async def get_desk(job_id: str) -> dict[str, Any]:
 
 
 @router.put("/jobs/{job_id}/desk/criteria")
-async def set_criterion(job_id: str, change: CriterionChange) -> dict[str, Any]:
+async def set_criterion(job_id: str, change: CriterionChange, request: Request) -> dict[str, Any]:
+    _signed(change, request)
     rows = {str(r.get("id")) for r in _rubric(job_id).get("pq_criteria") or [] if isinstance(r, dict)}
     if change.criterion_id not in rows:
         raise HTTPException(422, f"{change.criterion_id} is not an eligibility criterion of this tender.")
@@ -179,7 +190,8 @@ def _max_marks(row: dict) -> float | None:
 
 
 @router.put("/jobs/{job_id}/desk/scores")
-async def set_score(job_id: str, change: ScoreChange) -> dict[str, Any]:
+async def set_score(job_id: str, change: ScoreChange, request: Request) -> dict[str, Any]:
+    _signed(change, request)
     rows = {str(r.get("id")): r for r in _rubric(job_id).get("tq_criteria") or [] if isinstance(r, dict)}
     if change.criterion_id not in rows:
         raise HTTPException(422, f"{change.criterion_id} is not a technical criterion of this tender.")
@@ -201,7 +213,8 @@ async def set_score(job_id: str, change: ScoreChange) -> dict[str, Any]:
 
 
 @router.post("/jobs/{job_id}/desk/decision")
-async def decide(job_id: str, change: DecisionChange) -> dict[str, Any]:
+async def decide(job_id: str, change: DecisionChange, request: Request) -> dict[str, Any]:
+    _signed(change, request)
     _rubric(job_id)
 
     def fn(state):
@@ -216,7 +229,8 @@ async def decide(job_id: str, change: DecisionChange) -> dict[str, Any]:
 
 
 @router.post("/jobs/{job_id}/desk/stage")
-async def move_stage(job_id: str, change: StageChange) -> dict[str, Any]:
+async def move_stage(job_id: str, change: StageChange, request: Request) -> dict[str, Any]:
+    _signed(change, request)
     state_now = read_state(job_id)
     decision = (state_now["decision"] or {}).get("value")
     if change.stage in ("preparing", "submitted", "result") and decision != "bid":
