@@ -1,5 +1,8 @@
+import { useState } from 'react'
 import { countdown, fmtNum, humanize, num } from '../lib/format.js'
-import { attentionItems, keyThresholds } from '../lib/bid.js'
+import { attentionItems } from '../lib/bid.js'
+import { factShort, tenderShort } from '../lib/display.js'
+import { attentionLine, plainValue, thresholdLines } from '../lib/glance.js'
 import BidStage from '../components/BidStage.jsx'
 import { parseRef } from '../lib/sources.js'
 import { AmendedChip, Card, Chip, Icon, Lead, SourceChips, useAnalysis, Value } from '../components/ui.jsx'
@@ -27,16 +30,39 @@ function factText(f) {
   return typeof f.value === 'object' ? null : String(f.value)
 }
 
+/**
+ * A value in a label → value list: the short form when there is one (display.json, else the value itself), with the
+ * full text one click away ("Full text"). A long value without a short form shows 2 lines and "Show more". Print: full.
+ */
+function ShortText({ full, short }) {
+  const { printAll } = useAnalysis()
+  const [open, setOpen] = useState(false)
+  const s = short && short !== full ? short : ''
+  const long = !s && full.length > 90
+  if (printAll || (!s && !long)) return full
+  return (
+    <span className="kd-short">
+      {s ? (open ? full : s) : <span className={open ? '' : 'clamp-2'}>{full}</span>}
+      <button type="button" className="action-link kd-more" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {open ? 'Show less' : 'Show more'}
+      </button>
+    </span>
+  )
+}
+
 /** One `.kv` row in "Key details". Value may be a fact (with sources / amendment) or plain content. */
-function Detail({ label, fact, children, mono = false }) {
-  const text = children ?? factText(fact)
-  if (!text && !(fact && typeof fact.value === 'object' && fact.value)) return null
+function Detail({ label, fact, children, mono = false, short = '' }) {
+  const { display } = useAnalysis()
+  const raw = children ?? factText(fact)
+  if (!raw && !(fact && typeof fact.value === 'object' && fact.value)) return null
+  const text = raw ? plainValue(raw) : raw
+  const shortText = short || (fact?.key && text ? factShort(display, fact.key, text) : '')
   return (
     <div>
       <dt>{label}</dt>
       <dd className="kd-val">
         <span className={`kd-main ${mono ? 'mono' : ''}`}>
-          {text || <Value v={fact.value} />}
+          {text ? <ShortText full={text} short={shortText} /> : <Value v={fact.value} />}
           {fact?.hint && <span className="kd-hint"> ≈ {fact.hint}</span>}
         </span>
         {fact?.subject && <AmendedChip subject={fact.subject} />}
@@ -52,18 +78,16 @@ function Detail({ label, fact, children, mono = false }) {
 
 /** "Bid at a glance": the bid-stage thresholds as amended, what needs attention, and the money and scope. */
 function BidGlance({ deadline, cd, emd, tenderFee, procFee, estVal, duration, methodText, minTech }) {
-  const { view, desk, sectionHref, printAll } = useAnalysis()
-  const thresholds = keyThresholds(view)
+  const { view, desk, display, sectionHref, printAll } = useAnalysis()
+  const thresholds = thresholdLines(view, display)
   const attention = attentionItems(view, desk)
-  const kindCount = {}
-  for (const t of thresholds) kindCount[t.kind] = (kindCount[t.kind] || 0) + 1
   const money = [
-    deadline && factText(deadline) && { key: 'deadline', label: 'Submission deadline', value: factText(deadline), sub: cd?.text, amended: Boolean(deadline.subject || deadline.amended) },
-    { key: 'estimated_value', label: 'Estimated value', value: estVal && factText(estVal) ? factText(estVal) : null, empty: 'Not stated in the tender' },
-    emd && factText(emd) && { key: 'emd', label: 'EMD (bid security)', value: factText(emd), amended: Boolean(emd.subject) },
-    tenderFee && factText(tenderFee) && { key: 'tender_fee', label: 'Tender fee', value: factText(tenderFee), amended: Boolean(tenderFee.subject) },
-    procFee && factText(procFee) && { key: 'processing_fee', label: procFee.label || 'Processing fee', value: factText(procFee), amended: Boolean(procFee.subject), sub: procFee.possibleDuplicate ? 'Same amount as the tender fee; may not be separate' : null },
-    duration && factText(duration) && { key: 'duration', label: duration.label || 'Contract duration', value: factText(duration) },
+    deadline && factText(deadline) && { key: 'deadline', factKey: deadline.key, label: 'Submission deadline', value: factText(deadline), sub: cd?.text, amended: Boolean(deadline.subject || deadline.amended) },
+    { key: 'estimated_value', factKey: estVal?.key, label: 'Estimated value', value: estVal && factText(estVal) ? factText(estVal) : null, empty: 'Not stated in the tender' },
+    emd && factText(emd) && { key: 'emd', factKey: emd.key, label: 'EMD (bid security)', value: factText(emd), amended: Boolean(emd.subject) },
+    tenderFee && factText(tenderFee) && { key: 'tender_fee', factKey: tenderFee.key, label: 'Tender fee', value: factText(tenderFee), amended: Boolean(tenderFee.subject) },
+    procFee && factText(procFee) && { key: 'processing_fee', factKey: procFee.key, label: procFee.label || 'Processing fee', value: factText(procFee), amended: Boolean(procFee.subject), sub: procFee.possibleDuplicate ? 'Same amount as the tender fee; may not be separate' : null },
+    duration && factText(duration) && { key: 'duration', factKey: duration.key, label: duration.label || 'Contract duration', value: factText(duration) },
     methodText && { key: 'method', label: 'Evaluation method', value: methodText },
     minTech && { key: 'min_tech', label: 'Minimum technical score', value: minTech },
   ].filter(Boolean)
@@ -75,14 +99,16 @@ function BidGlance({ deadline, cd, emd, tenderFee, procFee, estVal, duration, me
         {thresholds.length === 0 ? (
           <p className="glance-empty">No numeric bid-stage thresholds. <a href={sectionHref('eligibility')}>See eligibility</a></p>
         ) : (
-          <ul className="glance-list">
+          <ul className="glance-list gl-thresholds">
             {thresholds.map((t) => (
-              <li key={t.id} className="gl-threshold">
-                <span className="gl-label">
-                  {kindCount[t.kind] > 1 && t.title !== t.value ? t.title : t.kindLabel}
-                  {t.amended && <span className="gl-amended">Amended</span>}
-                </span>
-                <a className="gl-value" href={sectionHref('eligibility', t.id)} title={t.title}>{t.value}</a>
+              <li key={t.id} className={`gl-threshold ${t.repeatLabel ? 'is-repeat' : ''}`}>
+                <a className="gl-line" href={sectionHref('eligibility', t.id)} title={t.full}>
+                  <span className="gl-label">{t.repeatLabel ? <span className="sr-only">{t.label}</span> : t.label}</span>
+                  <span className="gl-value">
+                    {t.value}
+                    {t.amended && <span className="gl-amended">Amended</span>}
+                  </span>
+                </a>
               </li>
             ))}
           </ul>
@@ -98,7 +124,7 @@ function BidGlance({ deadline, cd, emd, tenderFee, procFee, estVal, duration, me
             {attention.map((a) => (
               <li key={a.key} className={`gl-att tone-${a.tone}`}>
                 <span className="gl-dot" aria-hidden="true" />
-                <a href={sectionHref(a.section, a.focus)}>{a.text}</a>
+                <a href={sectionHref(a.section, a.focus)} title={a.text}>{attentionLine(a, view)}</a>
               </li>
             ))}
           </ul>
@@ -111,16 +137,21 @@ function BidGlance({ deadline, cd, emd, tenderFee, procFee, estVal, duration, me
           {!printAll && <a className="action-link brief-more" href={sectionHref('dates')}>All dates &amp; fees<Icon name="arrow" size={14} /></a>}
         </h3>
         <dl className="gl-facts">
-          {money.map((m) => (
+          {money.map((m) => {
+            const short = m.value && m.factKey ? factShort(display, m.factKey, m.value) || m.value : m.value || ''
+            return (
             <div key={m.key}>
               <dt>{m.label}</dt>
               <dd>
-                {m.value ? <span className="gl-fact">{m.value}</span> : <span className="gl-none">{m.empty}</span>}
+                {m.value
+                  ? <span className={`gl-fact ${printAll ? '' : 'clamp-2'}`} title={short !== m.value || m.value.length > 60 ? m.value : undefined}>{printAll ? m.value : short}</span>
+                  : <span className="gl-none">{m.empty}</span>}
                 {m.amended && <span className="gl-amended">Amended</span>}
                 {m.sub && <span className="gl-sub">{m.sub}</span>}
               </dd>
             </div>
-          ))}
+            )
+          })}
         </dl>
       </div>
     </div>
@@ -128,8 +159,11 @@ function BidGlance({ deadline, cd, emd, tenderFee, procFee, estVal, duration, me
 }
 
 export default function Overview() {
-  const { view, printAll } = useAnalysis()
+  const { view, display, printAll } = useAnalysis()
   const { overview: o, method } = view
+  const short = tenderShort(display, view.title, o.authority)
+  // display.json's short title, as a subtitle only (the header keeps the full title)
+  const titleShort = short.title && short.title !== view.title ? short.title : null
   const byKey = (list, key) => list.find((f) => f.key === key)
   const deadline = byKey(view.dates, 'final_submission_date')
   const opening = byKey(view.dates, 'final_bid_open_date')
@@ -146,7 +180,7 @@ export default function Overview() {
   const cd = deadline?.value ? countdown(deadline.value) : null
   const extraProfile = o.profile.filter((f) => !PROFILE_IN_KEY_DETAILS.includes(f.key) || (f.key === 'construction_period' && duration?.key !== 'construction_period'))
   const locText = loc ? factText(loc) : o.location || null
-  const eyebrow = [o.keywords[0], o.authority].filter(Boolean)
+  const eyebrow = [o.keywords[0], short.authority].filter(Boolean)
   const baseFile = view.documents.base.length === 1 ? view.documents.base[0] : null
   const rule = method.summary_rule ? ruleWithRefs(method.summary_rule, baseFile) : null
   const openingText = opening?.display || opening?.value || opening?.original || null
@@ -163,6 +197,7 @@ export default function Overview() {
       <section className="brief-card">
         {eyebrow.length > 0 && <div className="brief-eyebrow">{eyebrow.join(' · ')}</div>}
         <h2 className="brief-title">{view.title}</h2>
+        {titleShort && !printAll && <p className="brief-sub">{titleShort}</p>}
         {o.summary && <p className="brief-about">{o.summary}</p>}
         <BidGlance
           deadline={deadline} cd={cd} emd={emd} tenderFee={tenderFee} procFee={procFee} estVal={estVal}
@@ -183,7 +218,7 @@ export default function Overview() {
           {!o.summary && !scope && <p className="muted kd-scope">No summary was extracted.</p>}
           <dl className="kv">
             <Detail label="Tender reference" fact={ref} mono>{!ref && o.reference ? o.reference : undefined}</Detail>
-            <Detail label="Issued by" fact={auth}>{!auth && o.authority ? o.authority : undefined}</Detail>
+            <Detail label="Issued by" fact={auth} short={short.authority !== (factText(auth) || o.authority) ? short.authority : ''}>{!auth && o.authority ? o.authority : undefined}</Detail>
             <Detail label="Location" fact={loc}>{locText || undefined}</Detail>
             <Detail label="Bid opening" fact={opening}>{openingText || undefined}</Detail>
             <Detail label={duration?.label || 'Contract duration'} fact={duration} />

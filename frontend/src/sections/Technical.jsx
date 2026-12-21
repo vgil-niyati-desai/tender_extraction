@@ -4,12 +4,61 @@ import { walk } from '../lib/tqTree.js'
 import { parseRef } from '../lib/sources.js'
 import { refCode } from '../lib/docs.js'
 import { estimatedScore, groupName, placePoints, referencedSection, sectionRefs } from '../lib/bid.js'
+import { tqText } from '../lib/display.js'
 import {
   AmendedChip, Card, Chip, Disclosure, Empty, Icon, Lead, Quote, SourceChips, useAnalysis, Value,
 } from '../components/ui.jsx'
 
-/** Slab tables longer than this stay in the expanded row; shorter ones sit in the row itself. */
-const SLABS_IN_ROW = 8
+const squash = (t) => str(t).replace(/\s+/g, ' ').trim()
+const bare = (t) => squash(t).toLowerCase().replace(/[^a-z0-9]+/g, '')
+const escRe = (t) => t.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')
+
+/** First sentence of a clause ("Rs. 5", "No. 3", "7.5 Cr" don't end one). */
+function firstSentence(t) {
+  const re = /[.;]\s+(?=[A-Z([]|[a-z]\))/g
+  let m
+  while ((m = re.exec(t))) {
+    const before = t.slice(0, m.index)
+    if (/(?:\b(?:rs|no|nos|viz|i\.e|e\.g|etc|sl|approx|min|max|yrs?)|\d)$/i.test(before) || before.length < 24) continue
+    return t.slice(0, m.index + (t[m.index] === '.' ? 1 : 0))
+  }
+  return t
+}
+
+/**
+ * The one muted line under a collapsed row: the LLM value line when there is one, else the first sentence of the
+ * description with what the row already says taken out (the title, "N Marks", the slab list that opens on expand,
+ * and the "as per Section x" phrase the Read-the-requirement link covers). Empty when nothing is left.
+ */
+/** The marks column already shows "15": drop a trailing " – 15 marks" from the headline and a bare "15 marks" line. */
+const MARKS_ONLY = /^\s*(?:max(?:imum)?\s*)?[\d.]+\s*marks?\s*$/i
+export function stripMarks(headline) {
+  return String(headline || '').replace(/\s*[–—-]\s*(?:max(?:imum)?\s*)?[\d.]+\s*marks?\s*$/i, '').trim() || String(headline || '')
+}
+
+function previewLine(node, text, hasReadLink) {
+  if (text.valueShort && !MARKS_ONLY.test(text.valueShort)) return text.valueShort
+  if (text.valueShort && text.summary) return ''
+  let rest = squash(node.detail?.description)
+  if (!rest) return ''
+  for (const t of [text.headline, node.title, node.fullTitle].map(squash).filter(Boolean)) {
+    // only strip a title used as a heading ("Team Leader: 5 Marks", "Turnover. Slabs: …"), not one that runs on
+    const re = new RegExp(`^${escRe(t)}\\s*[.:\\-–]\\s*`, 'i')
+    if (re.test(rest)) { rest = rest.replace(re, ''); break }
+  }
+  rest = rest.replace(/^\(?\d+(?:\.\d+)?\s*marks?\)?\s*[.:,;]?\s*/i, '')
+  if (node.detail?.slabs?.length) rest = rest.replace(/\s*\bslabs?\s*:.*$/i, '')
+  if (hasReadLink) rest = rest.replace(/[[(][^[\]()]*\bas per section\b[^\])]*[\])]\.?/i, '')
+  rest = rest.trim()
+  let first = firstSentence(rest)
+  // a first sentence that only restates the title ("The Bidder's experience of X."): the next one says more
+  const h = bare(text.headline)
+  const restates = (t) => bare(t).includes(h) || h.includes(bare(t))
+  if (restates(first) && rest.length > first.length + 12) first = firstSentence(rest.slice(first.length).trim())
+  rest = first
+  if (bare(rest).length < 4 || h.includes(bare(rest))) return ''
+  return rest
+}
 
 function pointsLabel(n) {
   return `${n} ${n === 1 ? 'point' : 'points'} to check`
@@ -92,12 +141,17 @@ function SlabTable({ slabs }) {
 }
 
 /** "as per Section 2.3": a link that opens the referenced section's page (else the row's own source page). */
+function readTarget(view, node) {
+  const section = referencedSection(node.detail?.description)
+  const ref = section ? sectionRefs(view, section)[0] || node.detail?.refs?.[0] : null
+  return ref ? { section, ref } : null
+}
+
 function ReadRequirement({ node }) {
   const { view, openSource } = useAnalysis()
-  const section = referencedSection(node.detail?.description)
-  if (!section) return null
-  const ref = sectionRefs(view, section)[0] || node.detail?.refs?.[0]
-  if (!ref) return null
+  const target = readTarget(view, node)
+  if (!target) return null
+  const { section, ref } = target
   return (
     <button type="button" className="tq-readlink" title={`Open Section ${section} in the source`}
       onClick={(e) => { e.stopPropagation(); openSource(ref) }}>
@@ -175,7 +229,7 @@ function SelfScoreInput({ node }) {
   )
 }
 
-function LeafDetail({ node, points }) {
+function LeafDetail({ node, points, text }) {
   const d = node.detail
   const { desk, deskActions, printAll } = useAnalysis()
   const saved = node.id ? desk?.scores?.[node.id] : null
@@ -196,8 +250,19 @@ function LeafDetail({ node, points }) {
   return (
     <div className="tq-detail">
       <div className="tq-detail-main">
-        {node.children.length > 0 && d.description && (
-          <div><span className="tq-label">How it is scored</span><p className="tq-prose">{d.description}</p></div>
+        {text?.summary && <p className="tq-summary-line">{text.summary}</p>}
+        {d.description && (
+          <div>
+            <span className="tq-label">{node.children.length > 0 ? 'How it is scored' : 'What the tender asks'}</span>
+            <p className="tq-prose">{d.description}</p>
+          </div>
+        )}
+        {!node.children.length && d.perUnit && <PerUnit p={d.perUnit} />}
+        {d.slabs.length > 0 && (
+          <div>
+            <span className="tq-label">Scoring slabs</span>
+            <SlabTable slabs={d.slabs} />
+          </div>
         )}
         {d.amendmentText && d.amendmentText !== d.description && (
           <div><span className="tq-label">Amendment wording</span><p className="tq-prose">{d.amendmentText}</p></div>
@@ -206,12 +271,6 @@ function LeafDetail({ node, points }) {
           <div className="tq-before">
             <span className="tq-label">Original wording, before the amendment</span>
             <p className="tq-prose">{d.requirementBefore}</p>
-          </div>
-        )}
-        {(d.slabs.length > SLABS_IN_ROW || (node.children.length > 0 && d.slabs.length > 0)) && (
-          <div>
-            <span className="tq-label">Scoring slabs</span>
-            <SlabTable slabs={d.slabs} />
           </div>
         )}
         {node.children.length > 0 && d.perUnit && <PerUnit p={d.perUnit} />}
@@ -279,14 +338,16 @@ function PerUnit({ p }) {
 }
 
 function NodeRows({ node, depth, open, toggle, focus, showSelf, byRow }) {
-  const { desk, printAll } = useAnalysis()
+  const { desk, display, view } = useAnalysis()
   const points = node.id ? byRow[node.id] : null
   const isOpen = open.has(node.key)
   const d = node.detail
   const hasKids = node.children.length > 0
   const hasDetail = Boolean(d) && (!hasKids || Boolean(node.row))
   const expandable = hasKids || hasDetail
-  const slabsInRow = !hasKids && d?.slabs?.length > 0 && d.slabs.length <= SLABS_IN_ROW
+  const text = tqText(display, node)
+  const hasReadLink = !hasKids && Boolean(d) && Boolean(readTarget(view, node))
+  const preview = !hasKids && d && !isOpen ? previewLine(node, text, hasReadLink) : ''
 
   let groupSelf = null
   if (hasKids && desk?.scores) {
@@ -313,16 +374,14 @@ function NodeRows({ node, depth, open, toggle, focus, showSelf, byRow }) {
         <td className="tq-code" title={node.serial || undefined} style={{ paddingLeft: `${16 + depth * 16}px` }}>{node.serial || '—'}</td>
         <td className="tq-main" style={{ paddingLeft: `${16 + depth * 10}px` }}>
           <div className="tq-title">
-            <span>{hasKids ? groupName(node) : node.title}</span>
+            <span title={!hasKids && text.generated && text.headline !== node.title ? node.title : undefined}>
+              {hasKids ? groupName(node) : stripMarks(text.headline)}
+            </span>
             {d?.subject && <AmendedChip subject={d.subject} by={d.amendedBy} />}
             {!d?.subject && node.qualitative && <Chip tone="muted">Unscored</Chip>}
           </div>
-          {!hasKids && d?.description && (
-            <p className={`tq-desc ${slabsInRow && !isOpen && !printAll ? 'is-clamped' : ''}`}>{d.description}</p>
-          )}
-          {slabsInRow && <SlabTable slabs={d.slabs} />}
-          {!hasKids && d?.perUnit && <PerUnit p={d.perUnit} />}
-          {!hasKids && <ReadRequirement node={node} />}
+          {preview && <p className="tq-desc" title={squash(d.description)}>{preview}</p>}
+          {hasReadLink && <ReadRequirement node={node} />}
           {hasKids && <p className="tq-meta">{node.children.length} sub-criteria</p>}
           {!isOpen && points?.length > 0 && <p className="tq-points"><PointsMarker n={points.length} /></p>}
         </td>
@@ -337,7 +396,7 @@ function NodeRows({ node, depth, open, toggle, focus, showSelf, byRow }) {
         <td className="tq-chev">{expandable && <Icon name="chevron" size={16} className="rot" />}</td>
       </tr>
       {isOpen && hasDetail && (
-        <tr className="tq-detail-row"><td colSpan={cols}><LeafDetail node={node} points={points} /></td></tr>
+        <tr className="tq-detail-row"><td colSpan={cols}><LeafDetail node={node} points={points} text={text} /></td></tr>
       )}
       {isOpen && node.children.map((c) => (
         <NodeRows key={c.key} node={c} depth={depth + 1} open={open} toggle={toggle} focus={focus} showSelf={showSelf} byRow={byRow} />

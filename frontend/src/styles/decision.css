@@ -168,3 +168,11 @@ a.dc-blocker-title:hover { color: var(--link-hover); }
   .dc-decision .dc-form > *, .dc-decision .dc-decided > * { grid-column: 1 !important; grid-row: auto !important; }
   .dc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* v6: thresholds as one label → value line each (same lines as the Overview glance) */
+.dc-th-main { grid-template-columns: minmax(0, min(40%, 15rem)) minmax(0, 1fr); gap: 20px; align-items: baseline; }
+.dc-th-main:hover .dc-th-value { color: var(--heading); }
+.dc-th-main:hover .dc-th-label { color: var(--body); }
+.dc-th-label { font-size: var(--fs-meta); line-height: 1.5; overflow-wrap: anywhere; }
+.dc-th-value { font-weight: 500; }
+.dc-th-value .gl-amended { margin-left: 8px; }

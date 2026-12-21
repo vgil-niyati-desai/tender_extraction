@@ -16,7 +16,19 @@ export function isClosed(deadline, desk) {
 /** Deadline state from the job summary's (final) deadline; Home refines it with the rubric's tender_meta. */
 export const jobDeadline = (job) => deadlineState({ final_submission_date: job?.deadline })
 
-export function buildAppNav(jobs, { activeView = null, activeJobId = null } = {}) {
+// Short tender titles from LLMThing display text (tender.title_short), remembered by job id once Home has
+// fetched them, so the tender list in the left rail can use them on every page. Absent → the full title.
+const shortTitles = new Map()
+
+/** Remember (or forget, with an empty title) a job's short title for the rail. */
+export function rememberShortTitle(jobId, title) {
+  if (!jobId) return
+  const t = typeof title === 'string' ? title.trim() : ''
+  if (t) shortTitles.set(jobId, t)
+  else shortTitles.delete(jobId)
+}
+
+export function buildAppNav(jobs, { activeView = null, activeJobId = null, shortTitles: titles = shortTitles } = {}) {
   const list = Array.isArray(jobs) ? jobs : []
   const active = []
   const discarded = []
@@ -74,7 +86,7 @@ export function buildAppNav(jobs, { activeView = null, activeJobId = null } = {}
         const deadlineLine = j.deadline ? `Deadline: ${j.deadline}${cd ? ` (${cd.text})` : ''}` : 'Deadline not stated'
         return {
           key: `job:${j.job_id}`,
-          label: shortTitle(rawTitle, 60),
+          label: titles.get(j.job_id) || shortTitle(rawTitle, 60),
           hint,
           hintTone,
           title: [rawTitle, j.authority, isDiscarded ? 'No-bid' : deadlineLine].filter(Boolean).join('\n'),

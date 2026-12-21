@@ -29,10 +29,12 @@
 }
 .amb-toggle:disabled { cursor: default; }
 .amb-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
-.amb-issue { font-size: var(--fs-body); font-weight: 400; color: var(--heading); line-height: 1.6; max-width: var(--measure); }
+.amb-issue { font-size: var(--fs-body); font-weight: 500; color: var(--heading); line-height: 1.6; max-width: var(--measure); }
 .amb-meta { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .amb-kind { font-size: var(--fs-meta); color: var(--muted); }
-.amb-list blockquote.amb-quote { margin: -4px var(--pad-card) var(--row-pad); max-width: var(--measure); font-size: var(--fs-body); line-height: 1.6; }
+.amb-body { display: grid; gap: 12px; padding: 0 var(--pad-card) var(--row-pad); margin-top: -4px; max-width: calc(var(--measure) + 2 * var(--pad-card)); }
+.amb-full { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--body); overflow-wrap: anywhere; }
+.amb-list blockquote.amb-quote { margin: 0; max-width: var(--measure); font-size: var(--fs-body); line-height: 1.6; }
 .check-chev { flex-shrink: 0; color: var(--faint); transform: rotate(90deg); transition: transform 150ms; margin-top: 3px; }
 .check-chev.is-open, .check-row.open .check-chev { transform: rotate(-90deg); }
 

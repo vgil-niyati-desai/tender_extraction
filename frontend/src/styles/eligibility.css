@@ -123,17 +123,19 @@
 .pq-item.open + .pq-item, .pq-item + .pq-item.open { border-top-color: var(--line); }
 .pq-item.focused > .pq-row { background: var(--highlight); }
 
-/* code | text | meta (status above source) | chevron */
+/* One line per requirement (iTES): code | headline – value · Amended | status + source | chevron */
 .pq-row {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 176px 16px;
+  grid-template-columns: 56px minmax(0, 1fr) 236px 16px;
   column-gap: 20px;
-  align-items: start;
-  padding: var(--row-pad) var(--pad-card);
+  align-items: center;
+  padding: 14px var(--pad-card);
+  min-height: 52px;
   cursor: pointer;
   outline-offset: -2px;
 }
 .pq-item:not(.open) > .pq-row:hover { background: #f8fafc; }
+.pq-item.open > .pq-row { align-items: start; padding-top: 18px; }
 .pq-code {
   font-family: var(--font-sans);
   font-size: var(--fs-meta);
@@ -141,46 +143,52 @@
   color: var(--muted);
   line-height: 24px;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
-.pq-main { min-width: 0; display: grid; gap: 6px; }
-.pq-title-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
-.pq-title {
-  font-family: var(--font-display);
-  font-size: var(--fs-row);
-  font-weight: var(--fw-title);
-  color: var(--heading);
-  line-height: 24px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.print-all .pq-title { -webkit-line-clamp: unset; display: block; }
-.pq-amended { font-size: var(--fs-meta); font-weight: 500; color: var(--amend); }
-.pq-stage { font-size: var(--fs-meta); font-weight: 400; color: var(--muted); }
-.pq-item.inactive .pq-title, .pq-item.inactive .pq-preview, .pq-item.inactive .pq-threshold { color: var(--muted); }
-.pq-threshold { font-size: var(--fs-body); font-weight: 400; color: var(--heading); line-height: 1.5; overflow-wrap: anywhere; max-width: var(--measure); }
-.pq-preview {
+.pq-main { min-width: 0; }
+.pq-line {
   margin: 0;
-  color: var(--muted);
+  display: flex;
+  align-items: baseline;
+  gap: 2px 12px;
+  min-width: 0;
+  line-height: 24px;
+}
+.pq-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-family: var(--font-sans);
   font-size: var(--fs-body);
-  line-height: 1.5;
-  max-width: var(--measure);
+  font-weight: 600;
+  color: var(--heading);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.pq-note { margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; max-width: var(--measure); }
-/* Collapsed row: a quiet "2 points to check" line, never a badge */
-.pq-points { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-meta); color: var(--muted); line-height: 1.5; }
+.pq-value { font-weight: 600; color: var(--heading); }
+/* Expanded or printed: the whole line wraps instead of truncating */
+.pq-item.open .pq-line, .print-all .pq-line { flex-wrap: wrap; }
+.pq-item.open .pq-title, .print-all .pq-title { white-space: normal; overflow-wrap: anywhere; }
+.pq-amended { flex: none; font-size: var(--fs-meta); font-weight: 500; color: var(--amend); }
+.pq-stage { flex: none; font-size: var(--fs-meta); font-weight: 400; color: var(--muted); white-space: nowrap; }
+.pq-item.inactive .pq-title, .pq-item.inactive .pq-value { color: var(--muted); }
+/* Collapsed row: a quiet "2 points to check" after the headline, never a badge */
+.pq-points { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
 .pq-points-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn-dot); flex: none; }
 
-.pq-side { display: grid; justify-items: end; align-content: start; gap: 8px; min-width: 0; }
-.pq-side .src-chips { flex-wrap: wrap; justify-content: flex-end; }
+/* Expanded: plain-language summary first, then the full requirement */
+.pq-summary { font-size: var(--fs-body); line-height: var(--lh-body); color: var(--body); max-width: var(--measure); }
+.pq-print-note { font-size: var(--fs-body); color: var(--body); }
+.pq-print-note .field-label { display: inline; margin-right: 6px; }
+.pq-note { margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; max-width: var(--measure); }
+
+.pq-side { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
+.pq-side .src-chips { flex-wrap: nowrap; justify-content: flex-end; }
 .pq-status { cursor: pointer; font-family: inherit; white-space: nowrap; }
 .pq-status:hover { filter: brightness(0.96); }
 .pq-status.tone-muted { background: var(--surface); border-style: dashed; border-color: var(--line-strong); color: var(--muted); }
-.pq-chev { color: var(--faint); transition: transform 0.15s ease; margin-top: 4px; }
+.pq-chev { color: var(--faint); transition: transform 0.15s ease; }
+.pq-item.open .pq-chev { margin-top: 4px; }
 .pq-item.open .pq-chev { transform: rotate(90deg); color: var(--muted); }
 
 /* Expanded requirement: indented under the title, generous spacing, marking panel on the right */
@@ -188,7 +196,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 24px 40px;
-  padding: 4px var(--pad-card) 32px calc(var(--pad-card) + 64px + 20px);
+  padding: 4px var(--pad-card) 32px calc(var(--pad-card) + 56px + 20px);
 }
 .pq-detail-main { flex: 1 1 420px; min-width: 0; display: grid; gap: 20px; align-content: start; line-height: var(--lh-body); }
 .pq-detail-side { flex: 0 1 320px; min-width: 260px; }
@@ -261,12 +269,14 @@
 .contract-kv dd .kv-inline > div { grid-template-columns: minmax(120px, 170px) 1fr; gap: 16px; }
 
 @media (max-width: 1100px) {
-  .pq-row { grid-template-columns: 60px minmax(0, 1fr) 150px 16px; column-gap: 16px; }
-  .pq-detail { padding-left: calc(var(--pad-card) + 60px + 16px); }
+  .pq-row { grid-template-columns: 48px minmax(0, 1fr) 216px 16px; column-gap: 16px; }
+  .pq-detail { padding-left: calc(var(--pad-card) + 48px + 16px); }
 }
 @media (max-width: 720px) {
   .pq-row { grid-template-columns: 56px minmax(0, 1fr) 16px; column-gap: 12px; padding: var(--row-pad) 16px; }
-  .pq-side { grid-column: 2; grid-row: 2; justify-items: start; display: flex; flex-wrap: wrap; margin-top: 10px; }
+  .pq-side { grid-column: 2; grid-row: 2; justify-content: flex-start; flex-wrap: wrap; margin-top: 8px; }
+  .pq-line { flex-wrap: wrap; }
+  .pq-title { white-space: normal; }
   .pq-chev { grid-column: 3; grid-row: 1; }
   .pq-detail { padding-left: 16px; padding-right: 16px; }
   .qualify-card { grid-template-columns: 1fr; grid-template-areas: "title" "bar" "stats"; }

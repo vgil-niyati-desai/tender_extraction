@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Shell from './Shell.jsx'
 import { buildView } from './lib/adapter.js'
+import { fetchDisplay } from './lib/display.js'
 import {
   computeReadiness, getEvaluator, saveCriterion, saveDecision, saveScore, saveStage, setEvaluator, stageBadge,
 } from './lib/desk.js'
@@ -90,10 +91,18 @@ function MoreMenu({ items }) {
 
 export default function Analysis({
   jobId, job, jobsList = null, rubric, desk: deskProp = null, onDeskChange, onResume: _onResume,
-  section = 'overview', focus = null, printAll = false, files: filesProp,
+  section = 'overview', focus = null, printAll = false, files: filesProp, display: displayProp,
 }) {
   const view = useMemo(() => buildView(rubric, job), [rubric, job])
   const [files, setFiles] = useState(filesProp ?? null)
+  // LLMThing-written display text (display.json); null until loaded or when absent — accessors fall back
+  const [display, setDisplay] = useState(displayProp ?? null)
+  useEffect(() => {
+    if (displayProp !== undefined || !jobId || printAll) return undefined
+    let live = true
+    fetchDisplay(jobId).then((d) => { if (live) setDisplay(d) })
+    return () => { live = false }
+  }, [jobId, displayProp, printAll])
   const [source, setSource] = useState(null)
   const [localDesk, setLocalDesk] = useState(deskProp)
   const [evaluator, setEvaluatorState] = useState(getEvaluator)
@@ -144,10 +153,10 @@ export default function Analysis({
 
   const ctx = useMemo(() => ({
     jobId, job, view, desk, readiness, evaluator, setEvaluatorName: (n) => setEvaluatorState(setEvaluator(n)),
-    focus, printAll, files, sectionHref, deskActions,
+    focus, printAll, files, sectionHref, deskActions, display,
     navigate: (s, f) => go(['jobs', jobId, resolveSection(s)], f ? { focus: f } : undefined),
     openSource: (ref) => setSource(ref),
-  }), [jobId, job, view, desk, readiness, evaluator, focus, printAll, files, sectionHref, deskActions])
+  }), [jobId, job, view, desk, readiness, evaluator, focus, printAll, files, sectionHref, deskActions, display])
 
   // Sidebar stays strictly for overall pipeline & tender-list navigation (no per-tender section links)
   const groups = useMemo(() => buildAppNav(jobsList, { activeJobId: jobId }), [jobsList, jobId])

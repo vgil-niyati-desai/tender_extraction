@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { countdown, humanize } from '../lib/format.js'
 import { jvVerdict } from '../lib/bid.js'
+import { factShort } from '../lib/display.js'
 import { AmendedChip, Card, Chip, Empty, Lead, SourceChips, useAnalysis, Value } from '../components/ui.jsx'
 
 function Amount({ f }) {
-  if (f.display) return <span className="num strong">{f.display}</span>
-  if (typeof f.value === 'object' && f.value !== null) return <Value v={f.value} />
-  return <><span className="num strong">{String(f.value)}</span>{f.hint && <span className="hint"> ≈ {f.hint}</span>}</>
+  const { display } = useAnalysis()
+  if (typeof f.value === 'object' && f.value !== null && !f.display) return <Value v={f.value} />
+  const full = String(f.display || f.value)
+  const short = factShort(display, f.key, full)
+  if (full.length > 60) return <span className="strong"><LongText text={full} short={short} /></span>
+  // short printed amount: keep it as printed, with the plain reading (display.json short form, else the lakh/crore hint)
+  const hint = short && short !== full ? short : !f.display ? f.hint : ''
+  return <><span className="num strong">{full}</span>{hint && <span className="hint"> ≈ {hint}</span>}</>
 }
 
 function detailText(detail) {
@@ -21,21 +27,26 @@ function str(v) {
 
 const JV_KEYS = ['consortium_jv_allowed', 'consortium_allowed']
 
-/** A long paragraph shows 3 lines with "Show more"; the full text is always one click away (and in print). */
-function LongText({ text }) {
+/**
+ * A long value shows its short form (display.json) or 3 lines, with "Show more"; the full text is always one click
+ * away (and in print).
+ */
+function LongText({ text, short = '' }) {
   const { printAll } = useAnalysis()
   const [open, setOpen] = useState(false)
-  if (printAll || text.length <= 220) return <span className="value-text">{text}</span>
+  const s = short && short !== text ? short : ''
+  if (printAll || (!s && text.length <= 220)) return <span className="value-text">{text}</span>
   return (
     <span className="long-text">
-      <span className={`value-text ${open ? '' : 'clamp-3'}`}>{text}</span>
+      {s && !open ? <span className="value-text">{s}</span> : <span className={`value-text ${open || s ? '' : 'clamp-3'}`}>{text}</span>}
       <button type="button" className="action-link" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Show less' : 'Show more'}</button>
     </span>
   )
 }
 
 function FactValue({ f }) {
-  if (typeof f.value === 'string') return <LongText text={f.value} />
+  const { display } = useAnalysis()
+  if (typeof f.value === 'string') return <LongText text={f.value} short={f.value.length > 60 ? factShort(display, f.key, f.value) : ''} />
   return <Value v={f.value} />
 }
 
