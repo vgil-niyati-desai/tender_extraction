@@ -29,6 +29,7 @@ from .second import second_opinion
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
 from .repair import find_gaps, marks_conflict, recheck_marks, validation_gaps
 from .gateway import Gateway
+from .html_clean import clean_rubric_text
 from .validate import Sources, validate
 
 
@@ -412,6 +413,8 @@ def run_pipeline(
              "notes": p.get("notes", [])}
             for p in base_pages + [pg for _, pgs in amendments for pg in pgs] if p.get("method") != "digital"],
     }
+    # Last step, after validation / confidence / second opinion: OCR table markup out of the quotes reviewers read
+    clean_rubric_text(rubric)
     validation = rubric["validation"]
     return PipelineResult(rubric, raw_used, base, ordered, base_pages, amendments, issues,
                           duplicates, ctx, validation["status"] == "complete",
