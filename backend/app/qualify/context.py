@@ -110,6 +110,8 @@ class EvidenceBag:
         if page is not None and page != check["page"]:
             item["verification"]["claimed_page"] = page
         item["composite"] = check["method"] == "snap" and " … " in check["text"]  # fragments joined with …
+        if check.get("pages") and check["pages"] != [check["page"]]:
+            item["verification"]["pages"] = check["pages"]  # a quote that runs over a page break
         self.items.append(item)
         return item["id"]
 

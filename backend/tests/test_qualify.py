@@ -545,13 +545,13 @@ def test_check_items_rewrites_or_replaces_unsupported_facts():
              {"id": "E3", "extracted_by": "llm", "quote": quote, "fact": "Banking and ERP services to TPDC SACCOS"},
              {"id": "E4", "extracted_by": "pattern", "quote": "2022-2023 INR 58,48,39,949", "fact": "turnover"}]
     llm = _FakeLLM({"items": [{"id": "E1", "supported": False, "rewrite": "provides Banking, ERP and IT services"},
-                              {"id": "E2", "supported": False, "rewrite": "maintained the ERP"}]})
+                              {"id": "E2", "supported": True, "rewrite": "maintained the ERP"}]})
     counts = check_items(items, llm)
     assert llm.calls == 1  # one batched call
     assert items[0]["fact"] == "provides Banking, ERP and IT services" and items[0]["fact_check"]["status"] == "rewritten"
     assert items[1]["fact_check"]["status"] == "replaced" and items[1]["fact"].startswith("Document states:")
     assert items[2]["fact_check"]["status"] == "supported" and "fact_check" not in items[3]
-    assert counts == {"supported": 1, "rewritten": 1, "replaced": 1, "llm_confirmed": 0}
+    assert counts == {"supported": 1, "rewritten": 1, "replaced": 1}  # the model's "supported" alone never passes
     offline = [{"id": "E1", "extracted_by": "llm", "quote": quote, "fact": "maintaining software"}]
     check_items(offline, None)
     assert offline[0]["fact_check"]["status"] == "replaced"
@@ -610,3 +610,12 @@ def test_fact_check_tolerates_ocr_and_composite_gaps():
     assert check_fact("integrate the payment gateway of IndusInd Bank", "To integrate the payment … gateway of "
                       "indusind Bank … with the Software system")["status"] == "supported"
     assert check_fact("maintained the portal", "Operated the E-Commerce ponal")["status"] == "unsupported"
+
+
+
+def test_composite_quote_fragments_are_checked_one_by_one():
+    from backend.app.qualify.quotes import fragments_on_page
+
+    page = "To\nintegrate\nthe payment and\ngateway of indusind Bank with the Software system for ease of transactions"
+    assert fragments_on_page("To\nintegrate\nthe payment … gateway of indusind Bank … with the Software system", page)
+    assert not fragments_on_page("To integrate … the SSO module", page)

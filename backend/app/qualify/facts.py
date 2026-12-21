@@ -6,8 +6,9 @@ An LLM-written fact is checked against its verified quote:
    integrate, CMS, WCAG, payment gateway, college, company ...) must be in the quote. A missing claim term or number
    -> ``unsupported`` (sure). Otherwise, if most other content words are in the quote (or the document's own
    metadata: client, project, type) -> ``supported``; else ``uncertain``.
-2. LLMThing, only for ``uncertain`` / ``unsupported`` facts, in one batched call per criterion: entailed or not,
-   plus a rewrite using only the quote. A rewrite is accepted only if it passes the deterministic check.
+2. LLMThing, only for ``uncertain`` / ``unsupported`` facts, in one batched call per criterion: a rewrite using only
+   the quote. A rewrite is accepted only if it passes the deterministic check; the model's own "supported" verdict
+   is recorded but never accepted on its own.
 3. A fact that still is not supported is replaced by a neutral restatement of the quote.
 
 Pattern-generated facts are produced from the parsed quote itself and are not re-checked here.
@@ -97,7 +98,7 @@ ENTAIL_SYSTEM = (
 
 def check_items(items: list[dict[str, Any]], llm=None, section: str | None = None) -> dict[str, int]:
     """Check every LLM-extracted evidence item in place: sets ``fact_check`` and fixes ``fact``. Returns counts."""
-    counts = {"supported": 0, "rewritten": 0, "replaced": 0, "llm_confirmed": 0}
+    counts = {"supported": 0, "rewritten": 0, "replaced": 0}
     pending = []
     for e in items:
         if e.get("extracted_by") != "llm":
@@ -120,10 +121,8 @@ def check_items(items: list[dict[str, Any]], llm=None, section: str | None = Non
     for e, meta in pending:
         a = answers.get(e["id"])
         original = e.get("fact")
-        if a and a.get("supported") is True and e["fact_check"]["status"] == "uncertain":
-            e["fact_check"].update(status="supported", method="terms+llm")
-            counts["llm_confirmed"] += 1
-            continue
+        # the LLM saying "supported" is not enough (it has confirmed facts that add claims): an uncertain or
+        # unsupported fact is kept only as a rewrite that passes the deterministic check
         rewrite = str((a or {}).get("rewrite") or "").strip()
         if rewrite and check_fact(rewrite, e["quote"], meta)["status"] == "supported":
             e["fact"] = rewrite

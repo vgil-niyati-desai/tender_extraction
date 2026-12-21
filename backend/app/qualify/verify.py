@@ -17,7 +17,7 @@ from typing import Any
 from .facts import check_fact
 from .pms_client import ReadOnlyPMS, pages_of
 from .policy import MEETS, NEGATIVE
-from .quotes import verify_quote
+from .quotes import fragments_on_page, verify_quote
 
 
 def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
@@ -36,9 +36,11 @@ def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
             if e.get("extracted_by") == "pms_record":
                 counts["structured_records"] += 1
                 continue
-            key = (e["pms_doc_id"], e["page"])
+            span = (e.get("verification") or {}).get("pages") or [e["page"]]
+            key = (e["pms_doc_id"], tuple(span))
             if key not in pages_cache:
-                data = pms.get("doc", id=e["pms_doc_id"], pages=str(e["page"]), max_chars=20000)
+                spec = str(span[0]) if len(span) == 1 else f"{min(span)}-{max(span)}"
+                data = pms.get("doc", id=e["pms_doc_id"], pages=spec, max_chars=40000)
                 pages_cache[key] = (data.get("document") or {}, pages_of(data))
             meta, pages = pages_cache[key]
             counts["quotes_checked"] += 1
@@ -47,8 +49,9 @@ def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
             else:
                 problems.append(f"{e['id']}: file/type {meta.get('file_name')}/{meta.get('document_type')} != "
                                 f"{e.get('file_name')}/{e.get('document_type')}")
-            page_text = {e["page"]: pages.get(e["page"], "")}
-            if verify_quote(e["quote"], page_text, claimed_page=e["page"])["verified"]:
+            page_text = {n: pages.get(n, "") for n in span}
+            if (e.get("composite") and fragments_on_page(e["quote"], "\n".join(page_text.values()))) or \
+                    verify_quote(e["quote"], page_text, claimed_page=e["page"])["verified"]:
                 counts["quote_on_page"] += 1
             else:
                 problems.append(f"{e['id']}: quote not found on {e.get('file_name')} p.{e['page']}")

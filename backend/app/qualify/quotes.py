@@ -37,7 +37,7 @@ def verify_quote(quote: str, pages: dict[int, str], file_name: str = "", claimed
     if snapped:
         spans = snapped["spans"]
         return {"verified": True, "page": spans[0]["page"], "text": " … ".join(s["text"] for s in spans),
-                "coverage": snapped["coverage"], "method": "snap"}
+                "coverage": snapped["coverage"], "method": "snap", "pages": sorted({s["page"] for s in spans})}
     return {"verified": False, "page": claimed_page, "text": quote, "coverage": 0.0, "method": "not_found"}
 
 
@@ -48,3 +48,10 @@ def _exact_span(quote: str, text: str) -> str | None:
         return None
     m = re.search(r"\s*".join(words), text, re.I)
     return text[m.start():m.end()] if m else None
+
+
+def fragments_on_page(quote: str, page_text: str) -> bool:
+    """A composite quote (fragments joined with ' … '): every fragment must be on the page (normalised)."""
+    page = _loose(page_text)
+    frags = [f for f in (_loose(x) for x in quote.split("…")) if f]
+    return bool(frags) and all(f in page for f in frags)
