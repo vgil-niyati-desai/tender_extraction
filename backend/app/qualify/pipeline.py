@@ -1,0 +1,150 @@
+"""Evidence-matching run: rubric -> classify -> retrieve (PMS) -> extract (patterns, LLM) -> judge (rules, LLM)
+-> policy -> verdicts.json / report.md / metrics.json.
+
+One pipeline for both modes. ``use_llm=False`` (``--no-llm``) is a diagnostic switch: the same retrieval, rules,
+policy, schema and report, with every LLMThing call returning nothing.
+"""
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from . import checks
+from .context import Ctx, EvidenceBag, part
+from .experience import check_experience
+from .llm import QualifyLLM
+from .patterns import parse_bid_date
+from .pms_client import ReadOnlyPMS
+from .policy import UTV, finalize
+from .report import write_outputs
+
+SCHEMA_VERSION = "qualify/1"
+
+
+def load_criteria(rubric: dict[str, Any], only: list[str] | None = None) -> list[dict[str, Any]]:
+    """Bid-stage eligibility criteria (``pq_criteria`` with stage 'bid', active)."""
+    rows = [c for c in rubric.get("pq_criteria") or []
+            if (c.get("stage") or "bid") == "bid" and (c.get("status") or "active") == "active"]
+    if only:
+        wanted = [x.strip() for x in only if x.strip()]
+        rows = [c for c in rows if c["id"] in wanted]
+    return rows
+
+
+def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
+    started = time.monotonic()
+    bag = EvidenceBag(crit["id"])
+    with ctx.stage("classify"):
+        types, how = checks.classify(crit, ctx)
+    crit = {**crit, "check_types": types}
+    parts: list[dict[str, Any]] = []
+    basis, actions, notes = None, [], []
+    retrieval: dict[str, Any] = {}
+    for t in types:
+        if t in ("similar_experience", "compliance_experience"):
+            got, retrieval = check_experience(ctx, crit, bag, t)
+            parts += got
+            continue
+        with ctx.stage("retrieve+rules"):
+            if t == "legal_entity":
+                parts.append(checks.check_legal_entity(ctx, crit, bag))
+            elif t == "years_in_business":
+                parts.append(checks.check_years_in_business(ctx, crit, bag))
+            elif t == "turnover":
+                parts += checks.check_turnover(ctx, crit, bag)
+            elif t == "certification":
+                parts += checks.check_certification(ctx, crit, bag)
+            elif t == "tax_registration":
+                parts += checks.check_tax_registration(ctx, crit, bag)
+            elif t == "local_presence":
+                parts.append(checks.check_local_presence(ctx, crit, bag))
+            elif t == "personnel":
+                parts += checks.check_personnel(ctx, crit, bag)
+            elif t == "declaration":
+                got, notes = checks.check_declaration(ctx, crit, bag)
+                parts += got
+                basis = "declaration"
+            else:
+                parts.append(part(crit.get("title") or "Requirement", "other", UTV, "no automatic check for this "
+                                  "criterion type; review by hand", decided_by="none",
+                                  gaps=["not checked automatically"]))
+    flags = []
+    if set(types) & {"legal_entity", "tax_registration", "local_presence"}:
+        flags = ctx.id_flags  # filled by the identity cross-check before the criteria run
+    verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags)
+    verdict["classified_by"] = how
+    verdict["pms_findings"] = notes
+    verdict["retrieval"] = retrieval
+    verdict["rejected_quotes"] = bag.rejected
+    verdict["seconds"] = round(time.monotonic() - started, 2)
+    if flags and verdict["verdict"] != UTV:
+        verdict["explanation"] += " ID mismatches on company documents are flagged below; the issuing authority's " \
+                                  "certificate is used."
+    return verdict
+
+
+def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[str] | None = None,
+        replay_dirs: list[Path] | None = None, offline: bool = False, pms: ReadOnlyPMS | None = None,
+        llm: QualifyLLM | None = None) -> dict[str, Any]:
+    t0 = time.monotonic()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rubric = json.loads(Path(rubric_path).read_text(encoding="utf-8"))
+    meta = rubric.get("tender_meta") or {}
+    bid_text = meta.get("final_submission_date") or meta.get("original_submission_date") or ""
+    bid_date = parse_bid_date(bid_text)
+    pms = pms or ReadOnlyPMS(out_dir / "pms_cache", offline=offline, replay_dirs=replay_dirs)
+    llm = llm or QualifyLLM(enabled=use_llm)
+    ctx = Ctx(pms, llm, bid_date, meta)
+    criteria = load_criteria(rubric, only)
+    with ctx.stage("identity"):
+        try:
+            checks.id_crosscheck(ctx)
+        except Exception as error:  # noqa: BLE001 - a cross-check failure must not stop the run
+            ctx.id_flags = [f"ID cross-check failed: {error}"]
+    results = []
+    for crit in criteria:
+        try:
+            results.append(evaluate(ctx, crit))
+        except Exception as error:  # noqa: BLE001 - one criterion failing is reported, never turned into a verdict
+            results.append(finalize(crit, [part(crit.get("title") or "Requirement", "other", UTV,
+                                                f"evaluation failed: {type(error).__name__}: {error}",
+                                                decided_by="none", gaps=["evaluation error"])], []))
+            results[-1]["error"] = f"{type(error).__name__}: {error}"
+    with ctx.stage("identity"):  # rerun over every company document read during the run
+        flags = checks.id_crosscheck(ctx)
+    for r in results:
+        if set(r.get("check_types") or []) & {"legal_entity", "tax_registration", "local_presence"}:
+            r["flags"] = flags
+    summary: dict[str, int] = {}
+    for r in results:
+        summary[r["verdict"]] = summary.get(r["verdict"], 0) + 1
+    identity = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in ctx.identity.items()}
+    verdicts = {
+        "schema_version": SCHEMA_VERSION,
+        "mode": "hybrid" if llm.enabled else "rules_only",
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "tender": {"title": meta.get("title"), "authority": meta.get("authority"),
+                   "reference_no": meta.get("reference_no"), "rubric": str(rubric_path),
+                   "bid_date": bid_date.isoformat() if bid_date else None, "bid_date_source": bid_text},
+        "company": identity,
+        "id_crosscheck": flags,
+        "summary": summary,
+        "criteria": results,
+    }
+    pms.close()
+    llm.close()
+    metrics = {
+        "mode": verdicts["mode"],
+        "total_seconds": round(time.monotonic() - t0, 2),
+        "stages_seconds": {k: round(v, 2) for k, v in ctx.stage_seconds.items()},
+        "per_criterion_seconds": {r["id"]: r.get("seconds") for r in results},
+        "llm": llm.metrics(),
+        "pms": {**pms.stats, "seconds": round(pms.stats["seconds"], 2)},
+        "evidence_items": sum(len(r.get("evidence") or []) for r in results),
+        "rejected_quotes": sum(len(r.get("rejected_quotes") or []) for r in results),
+    }
+    write_outputs(out_dir, verdicts, metrics)
+    return {"verdicts": verdicts, "metrics": metrics, "out_dir": str(out_dir)}

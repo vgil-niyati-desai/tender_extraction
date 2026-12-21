@@ -1,0 +1,133 @@
+"""Run context (PMS, LLM, bid date, timers) and the per-criterion evidence bag."""
+from __future__ import annotations
+
+import threading
+import time
+from contextlib import contextmanager
+from datetime import date
+from typing import Any
+
+from .llm import QualifyLLM
+from .pms_client import ReadOnlyPMS, pages_of
+from .quotes import verify_quote
+
+PROOF_RANK = {  # VGIL's own proof of work, strongest first
+    "Completion Certificate": 0, "Client Testimonial": 1, "Go-live Certificate": 1, "Work Order": 2, "Contract": 3,
+    "Agreement": 3, "LOI": 4, "Purchase Order": 4, "Acceptance of Tender-cum-Order": 4,
+    "Acceptance of Quotation-cum-Order": 4, "Addendum": 6, "CA Certificate": 2,
+}
+EXCLUDED_TYPES = {"Tender Document", "Technical Proposal", "Submitted Bid", "Resume", "CV", "Resume CV",
+                  "Financial Proposal", "Corrigendum", "Pre-bid Reply"}
+
+
+class Ctx:
+    def __init__(self, pms: ReadOnlyPMS, llm: QualifyLLM, bid_date: date | None, tender: dict[str, Any]):
+        self.pms = pms
+        self.llm = llm
+        self.bid_date = bid_date
+        self.tender = tender
+        self.stage_seconds: dict[str, float] = {}
+        self._docs: dict[tuple, tuple[dict, dict[int, str]]] = {}
+        self._lock = threading.Lock()
+        self.id_flags: list[str] = []
+        self.identity: dict[str, Any] = {}
+
+    @contextmanager
+    def stage(self, name: str):
+        started = time.monotonic()
+        try:
+            yield
+        finally:
+            with self._lock:
+                self.stage_seconds[name] = self.stage_seconds.get(name, 0.0) + time.monotonic() - started
+
+    # ---------------------------------------------------------------- PMS reads (cached per run)
+
+    def company_docs(self) -> list[dict[str, Any]]:
+        return self.pms.get("company", full=1).get("company_documents") or []
+
+    def company_docs_of(self, *types: str) -> list[dict[str, Any]]:
+        wanted = [t.lower() for t in types]
+        return [d for d in self.company_docs() if any(w in str(d.get("document_type") or "").lower() for w in wanted)]
+
+    def doc(self, doc_id: str, pages: str | None = None, max_chars: int = 12000) -> tuple[dict, dict[int, str]]:
+        key = (doc_id, pages, max_chars)
+        if key not in self._docs:
+            data = self.pms.get("doc", id=doc_id, pages=pages, max_chars=max_chars)
+            meta = dict(data.get("document") or {})
+            meta.setdefault("_id", doc_id)
+            self._docs[key] = (meta, pages_of(data))
+        return self._docs[key]
+
+    def projects(self) -> list[dict[str, Any]]:
+        return self.pms.get("projects", limit=500).get("projects") or []
+
+
+def doc_ref(meta: dict[str, Any], doc_id: str | None = None) -> dict[str, Any]:
+    return {
+        "pms_doc_id": doc_id or meta.get("_id") or meta.get("id"),
+        "file_name": meta.get("file_name"),
+        "document_type": meta.get("document_type"),
+        "document_date": meta.get("document_date") or meta.get("issue_date"),
+        "project_title": meta.get("project_title"),
+        "client": meta.get("client_name") or meta.get("client"),
+    }
+
+
+class EvidenceBag:
+    """Evidence items for one criterion; ids are '<criterion>/E<n>'."""
+
+    def __init__(self, criterion_id: str):
+        self.cid = criterion_id
+        self.items: list[dict[str, Any]] = []
+        self.rejected: list[dict[str, Any]] = []
+        self._lock = threading.RLock()
+
+    def _next_id(self) -> str:
+        return f"{self.cid}/E{len(self.items) + 1}"
+
+    def add_quote(self, meta: dict[str, Any], pages: dict[int, str], quote: str, *, fact: str, supports: str,
+                  extracted_by: str, page: int | None = None, values: dict | None = None) -> str | None:
+        """Verify ``quote`` against the document's page text; keep it only when it is on the page."""
+        check = verify_quote(quote, pages, meta.get("file_name") or "", page)
+        ref = doc_ref(meta)
+        with self._lock:
+            return self._keep(ref, check, quote, page, fact, supports, extracted_by, values)
+
+    def _keep(self, ref, check, quote, page, fact, supports, extracted_by, values) -> str | None:
+        if not check["verified"]:
+            self.rejected.append({**ref, "claimed_page": page, "quote": quote[:300], "fact": fact,
+                                  "extracted_by": extracted_by, "reason": "quote not found on the page text"})
+            return None
+        for item in self.items:  # same doc, page, quote and fact: one item
+            if item["pms_doc_id"] == ref["pms_doc_id"] and item["page"] == check["page"] and \
+                    item["quote"] == check["text"] and item["fact"] == fact:
+                return item["id"]
+        item = {"id": self._next_id(), **ref, "page": check["page"], "quote": check["text"], "quote_verified": True,
+                "verification": {"method": check["method"], "coverage": check["coverage"]},
+                "fact": fact, "supports_part": supports, "extracted_by": extracted_by, "values": values or {}}
+        if page is not None and page != check["page"]:
+            item["verification"]["claimed_page"] = page
+        self.items.append(item)
+        return item["id"]
+
+    def add_record(self, source: str, record: str, *, fact: str, supports: str, meta: dict[str, Any] | None = None,
+                   values: dict | None = None) -> str:
+        """A structured PMS record (staff register, document metadata): no page text, so no quote to verify; the
+        record itself is quoted as it came from PMS."""
+        ref = doc_ref(meta or {})
+        with self._lock:
+            item = {"id": self._next_id(), **ref, "source": source, "page": None, "quote": record,
+                    "quote_verified": True, "verification": {"method": "structured_record", "coverage": 1.0},
+                    "fact": fact, "supports_part": supports, "extracted_by": "pms_record", "values": values or {}}
+            self.items.append(item)
+        return item["id"]
+
+
+def part(name: str, check_type: str, verdict: str, explanation: str, evidence_ids: list[str] | None = None, *,
+         decided_by: str = "rule", gaps: list[str] | None = None, fixable: list[str] | None = None,
+         noncompliance: list[str] | None = None, notes: list[str] | None = None) -> dict[str, Any]:
+    return {"part": name, "check_type": check_type, "verdict": verdict, "explanation": explanation,
+            "evidence_ids": [i for i in (evidence_ids or []) if i], "decided_by": decided_by,
+            "gaps": gaps or [], "fixable": fixable or [], "noncompliance_evidence_ids": noncompliance or [],
+            "notes": notes or []}

@@ -1,0 +1,182 @@
+"""Deterministic judgement rules (pure functions: no PMS, no LLM). Unit-tested in test_qualify_rules.py."""
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from .policy import DNM, MEETS, PARTIAL, UTV
+
+# (family, old version) -> {newer version: (transition end date, note)}. A required old version counts as met by the
+# newer one only once the transition has ended by the bid date (an old-version certificate can no longer be valid).
+SUPERSEDES: dict[tuple[str, str], dict[str, tuple[date, str]]] = {
+    ("27001", "2013"): {"2022": (date(2025, 10, 31), "ISO/IEC 27001:2022 replaced 27001:2013; the transition ended "
+                                                     "31 Oct 2025, so no 27001:2013 certificate can be valid after it")},
+    ("9001", "2008"): {"2015": (date(2018, 9, 15), "ISO 9001:2015 replaced 9001:2008; the transition ended "
+                                                   "15 Sep 2018")},
+    ("14001", "2004"): {"2015": (date(2018, 9, 15), "ISO 14001:2015 replaced 14001:2004; the transition ended "
+                                                    "15 Sep 2018")},
+    ("20000-1", "2011"): {"2018": (date(2021, 9, 29), "ISO/IEC 20000-1:2018 replaced 20000-1:2011; the transition "
+                                                      "ended 29 Sep 2021")},
+    ("22301", "2012"): {"2019": (date(2022, 10, 31), "ISO 22301:2019 replaced 22301:2012; the transition ended "
+                                                     "31 Oct 2022")},
+}
+
+
+def years_between(start: date, end: date) -> float:
+    years = end.year - start.year - ((end.month, end.day) < (start.month, start.day))
+    anniversary = start.replace(year=start.year + years) if not (start.month == 2 and start.day == 29) else \
+        date(start.year + years, 3, 1)
+    return years + max(0, (end - anniversary).days) / 365.25
+
+
+def years_in_business(incorporated: date, bid_date: date, min_years: float) -> tuple[str, str]:
+    years = years_between(incorporated, bid_date)
+    if years >= min_years:
+        return MEETS, f"incorporated {incorporated.isoformat()}: {years:.1f} years on the bid date {bid_date.isoformat()} (>= {min_years:g})"
+    return DNM, f"incorporated {incorporated.isoformat()}: only {years:.1f} years on the bid date (< {min_years:g})"
+
+
+def certificate_verdict(required_family: str, required_version: str | None, held: list[dict[str, Any]],
+                        bid_date: date) -> dict[str, Any]:
+    """``held``: [{family, version, valid_until (date|None), issued (date|None), surveillance (date|None), ...}].
+
+    Returns {verdict, explanation, chosen (held item or None), notes, noncompliance (held items)}.
+    """
+    same = [h for h in held if h.get("family") == required_family]
+    if not same:
+        return {"verdict": UTV, "explanation": f"no {required_family} certificate found", "chosen": None, "notes": [],
+                "noncompliance": []}
+
+    def acceptable(h: dict[str, Any]) -> tuple[bool, str | None]:
+        if not required_version or h.get("version") == required_version:
+            return True, None
+        sup = SUPERSEDES.get((required_family, required_version), {}).get(h.get("version") or "")
+        if sup and sup[0] <= bid_date:
+            return True, f"holds :{h['version']}, which supersedes the required :{required_version} ({sup[1]})"
+        if (h.get("version") or "") > required_version:
+            return False, f"holds the newer :{h['version']} (required :{required_version}); buyer must accept the newer version"
+        return False, f"holds the older :{h.get('version')} (required :{required_version})"
+
+    def valid(h: dict[str, Any]) -> bool | None:
+        end = h.get("valid_until")
+        return None if end is None else end >= bid_date
+
+    ranked = sorted(same, key=lambda h: (valid(h) is not True, not acceptable(h)[0],
+                                         -(h.get("issued") or date.min).toordinal()))
+    best = ranked[0]
+    ok_version, version_note = acceptable(best)
+    is_valid = valid(best)
+    notes = [version_note] if version_note else []
+    surv = best.get("surveillance")
+    if is_valid and surv and surv < bid_date and surv != best.get("valid_until"):
+        later = [h for h in same if h is not best and h.get("certificate_number") == best.get("certificate_number")
+                 and (h.get("issued") or date.min) > surv]
+        if not later:
+            notes.append(f"surveillance audit was due {surv.isoformat()}, before the bid date: confirm it was passed")
+    if is_valid is False:
+        if all(valid(h) is False for h in same):
+            return {"verdict": DNM, "explanation": f"every {required_family} certificate found expired before the bid "
+                    f"date (latest valid until {max(h['valid_until'] for h in same).isoformat()})", "chosen": best,
+                    "notes": notes, "noncompliance": same}
+    if is_valid is None:
+        return {"verdict": PARTIAL, "explanation": f"{required_family}:{best.get('version')} certificate held but its "
+                "validity on the bid date is not shown on the certificate", "chosen": best, "notes": notes,
+                "noncompliance": []}
+    if ok_version:
+        return {"verdict": MEETS, "explanation": f"{required_family}:{best.get('version')} valid until "
+                f"{best['valid_until'].isoformat()} (bid date {bid_date.isoformat()})", "chosen": best,
+                "notes": notes, "noncompliance": []}
+    return {"verdict": PARTIAL, "explanation": f"{required_family} certificate valid on the bid date but version "
+            f"differs", "chosen": best, "notes": notes, "noncompliance": []}
+
+
+def turnover_verdict(window: list[str], threshold: float, average: bool, certs: list[dict[str, Any]]) -> dict[str, Any]:
+    """``certs``: [{name, issued (date|None), values: {fy: amount}, ev: {fy: evidence id}}].
+
+    Picks one certificate that covers the exact window when there is one; otherwise combines FYs across
+    certificates (newest certificate wins per FY) and says so. Returns {verdict, explanation, evidence_ids,
+    noncompliance, notes, gaps, fixable, values}.
+    """
+    out: dict[str, Any] = {"notes": [], "gaps": [], "fixable": [], "evidence_ids": [], "noncompliance": []}
+    if not window:
+        out.update(verdict=UTV, explanation="the FY window could not be determined from the requirement")
+        return out
+    exact = [c for c in certs if set(window) <= set(c["values"])]
+    exact.sort(key=lambda c: (set(c["values"]) != set(window), -(c.get("issued") or date.min).toordinal()))
+    values: dict[str, float] = {}
+    ev: dict[str, str] = {}
+    if exact:
+        chosen = exact[0]
+        values = {fy: chosen["values"][fy] for fy in window}
+        ev = {fy: chosen["ev"][fy] for fy in window}
+        source = f"one CA certificate covers the exact window ({chosen['name']})"
+    else:
+        for c in sorted(certs, key=lambda c: (c.get("issued") or date.min)):
+            for fy in window:
+                if fy in c["values"]:
+                    values[fy], ev[fy] = c["values"][fy], c["ev"][fy]
+        source = "no single certificate covers the window; years combined across certificates"
+        if values:
+            out["fixable"].append(f"ask the CA for one certificate covering FY {window[0]} to {window[-1]}")
+    for c in certs:  # the same FY with different amounts in two certificates
+        for fy, amount in c["values"].items():
+            if fy in values and abs(amount - values[fy]) > 1:
+                out["notes"].append(f"FY {fy}: {c['name']} shows {amount:,.0f}, the figure used is {values[fy]:,.0f}")
+    out["values"] = values
+    out["evidence_ids"] = [ev[fy] for fy in window if fy in ev]
+    missing = [fy for fy in window if fy not in values]
+    lakh = lambda v: f"₹{v / 1e5:,.2f} lakh"  # noqa: E731
+    if missing and not values:
+        out.update(verdict=UTV, explanation=f"no turnover figures found for FY {', '.join(window)}")
+        out["gaps"].append(f"turnover for FY {', '.join(window)} not found in PMS")
+        out["fixable"].append(f"CA certificate for FY {window[0]} to {window[-1]}")
+        return out
+    if missing:
+        shown = ", ".join(f"{fy}: {lakh(v)}" for fy, v in values.items())
+        all_above = all(v >= threshold for v in values.values())
+        out.update(verdict=PARTIAL if all_above else UTV,
+                   explanation=f"turnover shown only for FY {', '.join(values)} ({shown}); FY {', '.join(missing)} "
+                               f"not evidenced")
+        out["gaps"].append(f"FY {', '.join(missing)} turnover not in any CA certificate in PMS")
+        out["fixable"].append(f"CA certificate covering FY {', '.join(missing)}")
+        return out
+    shown = ", ".join(f"{fy}: {lakh(values[fy])}" for fy in window)
+    if average:
+        avg = sum(values[fy] for fy in window) / len(window)
+        if avg >= threshold:
+            out.update(verdict=MEETS, explanation=f"average {lakh(avg)} >= {lakh(threshold)} ({shown}); {source}")
+        else:
+            out.update(verdict=DNM, explanation=f"average {lakh(avg)} < {lakh(threshold)} ({shown})",
+                       noncompliance=list(out["evidence_ids"]))
+        out["values"]["average"] = avg
+    else:
+        low = [fy for fy in window if values[fy] < threshold]
+        if not low:
+            out.update(verdict=MEETS, explanation=f"every year >= {lakh(threshold)} ({shown}); {source}")
+        else:
+            out.update(verdict=DNM, explanation=f"FY {', '.join(low)} below {lakh(threshold)} ({shown})",
+                       noncompliance=[ev[fy] for fy in low])
+    if not exact:
+        out["notes"].append(source)
+    return out
+
+
+def gstin_pan_consistent(gstin: str, pan: str) -> bool:
+    return len(gstin) == 15 and gstin[2:12] == pan
+
+
+def id_variants(canonical: str, mentions: list[dict[str, Any]], kind: str) -> list[str]:
+    """Flags for every place an ID is printed differently from the issuing authority's certificate."""
+    flags = []
+    seen = set()
+    for m in mentions:
+        value = m["value"]
+        if value == canonical or (kind == "CIN" and value[1:] == canonical[1:]):
+            continue
+        key = (value, m.get("file_name"))
+        if key in seen:
+            continue
+        seen.add(key)
+        flags.append(f"{kind} printed as {value} in {m.get('file_name')} p.{m.get('page')} ({m.get('where', 'letterhead')}) "
+                     f"differs from {canonical} on the issuing authority's certificate")
+    return flags
