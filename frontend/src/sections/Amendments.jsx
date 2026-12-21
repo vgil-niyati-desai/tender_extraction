@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { humanize } from '../lib/format.js'
+import { humanize, str } from '../lib/format.js'
 import { placePoints } from '../lib/bid.js'
+import { changeLine } from '../lib/display.js'
 import {
   Disclosure, Empty, Icon, Lead, Segmented, SourceChips, useAnalysis, Value,
 } from '../components/ui.jsx'
@@ -54,25 +55,44 @@ function pageText(p) {
   return /^\d+$/.test(s) ? `p.${s}` : s
 }
 
-/** Header line of one change: area pill, document code, clause and page, source chip. */
-function ChangeHead({ area, code, file, clause, page, refs, extra }) {
+/**
+ * The one line for a change: LLMThing's "what changed" when present; otherwise the deterministic before → after,
+ * prefixed with what it is about (the requirement or date it changes, else a short clause name) so the line stands alone.
+ */
+function lineFor(display, change, subject) {
+  const line = changeLine(display, change)
+  if (str(display?.changes?.[String(change?.idx)]?.what_changed)) return line
+  let clause = str(change?.clause).replace(/\s+/g, ' ').trim()
+  if (clause.length < 4 || !/[a-z]{3}/i.test(clause)) clause = ''
+  else if (clause === clause.toUpperCase()) clause = clause.toLowerCase().replace(/[a-z]/, (ch) => ch.toUpperCase())
+  const about = subject && subject.kind !== 'text' ? str(subject.title) : clause.length <= 48 ? clause : ''
+  if (!about || line.toLowerCase().startsWith(about.toLowerCase())) return line
+  return `${about}: ${line}`
+}
+
+/** Area pill for a change; "Other" adds nothing to the line, so it is left out. */
+const areaOf = (s, c) => {
+  const a = s ? KIND_LABEL[s.kind] : humanize(c.impact)
+  return a && a !== 'Other' ? a : null
+}
+
+/** Clause / page / history line shown at the top of an opened change. */
+function ChangeWhere({ code, file, clause, page, extra }) {
   return (
     <div className="chg-head">
-      {area && <span className="chg-area">{area}</span>}
-      <span className="chg-code" title={file || ''}>{code}</span>
+      {code && <span className="chg-code" title={file || ''}>{code}</span>}
       <span className="chg-where">
         {[clause, pageText(page)].filter(Boolean).join(' · ') || 'Clause not named'}
       </span>
-      <SourceChips refs={refs} />
       {extra}
     </div>
   )
 }
 
-function OriginalBox({ text, added }) {
+function OriginalBox({ text, added, label = 'Original' }) {
   return (
     <div className="chg-box chg-before">
-      <span className="field-label chg-box-label">Original</span>
+      <span className="field-label chg-box-label">{label}</span>
       {added
         ? <p className="chg-text">Not in the original tender. Added by this amendment.</p>
         : <p className="chg-text">{text || '—'}</p>}
@@ -80,20 +100,59 @@ function OriginalBox({ text, added }) {
   )
 }
 
-function ChangePoints({ points }) {
-  const { printAll } = useAnalysis()
-  const [open, setOpen] = useState(false)
-  if (!points?.length) return null
-  const shown = open || printAll
+function AfterBox({ text, label = 'Changed to', quiet = false }) {
   return (
-    <div className="chg-points">
-      {!printAll && <PointsMarker n={points.length} onClick={() => setOpen(!open)} />}
-      {shown && <PointsList points={points} label={printAll ? 'Points to check' : null} />}
+    <div className={`chg-box ${quiet ? 'chg-step' : 'chg-after'}`}>
+      <span className="field-label chg-box-label">{label}</span>
+      <p className="chg-text">{text || '—'}</p>
     </div>
   )
 }
 
-function ByDocument({ docs, docsObj, subjectOf, showHistory, changePoints }) {
+function Pair({ before, after }) {
+  return (
+    <div className="chg-pair">
+      {before}
+      <span className="chg-arrow" aria-hidden="true"><Icon name="chevron" size={16} /></span>
+      {after}
+    </div>
+  )
+}
+
+/**
+ * One change as one line ("what changed"), the boxes and detail on expand. `as` is the list element so the
+ * completeness markers (data-item / data-step) sit on the <li>. Print view renders every line opened.
+ */
+function ChangeLine({ line, area, tag, refs, points, defaultOpen = false, className = '', liProps, children }) {
+  const { printAll } = useAnalysis()
+  const [open, setOpen] = useState(defaultOpen)
+  const shown = open || printAll
+  const toggle = () => setOpen(!open)
+  return (
+    <li className={`chg-line-item ${shown ? 'open' : ''} ${className}`} {...liProps}>
+      <div
+        className="chg-row"
+        role="button"
+        tabIndex={0}
+        aria-expanded={shown}
+        onClick={toggle}
+        onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle() } }}
+      >
+        <span className="chg-row-main">
+          {area && <span className="chg-area">{area}</span>}
+          <span className="chg-row-text" title={shown ? undefined : line}>{line || 'Change'}</span>
+          {tag}
+          {!shown && points?.length > 0 && <PointsMarker n={points.length} />}
+        </span>
+        <span className="chg-row-side"><SourceChips refs={refs} max={1} /></span>
+        <Icon name="chevron" size={16} className="chg-chev" />
+      </div>
+      {shown && <div className="chg-body">{children}</div>}
+    </li>
+  )
+}
+
+function ByDocument({ docs, docsObj, subjectOf, showHistory, changePoints, display, openAll }) {
   return (
     <div className="chg-docs">
       {docs.map((d) => {
@@ -121,33 +180,37 @@ function ByDocument({ docs, docsObj, subjectOf, showHistory, changePoints }) {
               <ol className="chg-list">
                 {d.changes.map((c) => {
                   const s = subjectOf(c.subject)
-                  const area = s ? KIND_LABEL[s.kind] : humanize(c.impact)
+                  const area = areaOf(s, c)
                   const many = s && s.steps.length > 1
+                  const points = changePoints?.[c.idx]
                   return (
-                    <li key={c.key} className="chg" data-item={`chg:${c.idx}`}>
-                      <ChangeHead
-                        area={area}
+                    <ChangeLine
+                      key={`${c.key}-${openAll}`}
+                      defaultOpen={openAll}
+                      className="chg"
+                      liProps={{ 'data-item': `chg:${c.idx}` }}
+                      line={lineFor(display, c, s)}
+                      area={area}
+                      refs={stepRefs(c)}
+                      points={points}
+                    >
+                      <ChangeWhere
                         code={code}
                         file={c.file}
                         clause={c.clause}
                         page={c.page}
-                        refs={stepRefs(c)}
                         extra={many && showHistory ? (
                           <button type="button" className="action-link chg-link" onClick={() => showHistory(s.id)}>
                             Changed {s.steps.length} times · history
                           </button>
                         ) : null}
                       />
-                      <div className="chg-pair">
-                        <OriginalBox text={c.before} added={c.before === null || c.before === undefined} />
-                        <span className="chg-arrow" aria-hidden="true"><Icon name="chevron" size={16} /></span>
-                        <div className="chg-box chg-after">
-                          <span className="field-label chg-box-label">Changed to</span>
-                          <p className="chg-text">{c.after}</p>
-                        </div>
-                      </div>
-                      <ChangePoints points={changePoints?.[c.idx]} />
-                    </li>
+                      <Pair
+                        before={<OriginalBox text={c.before} added={c.before === null || c.before === undefined} />}
+                        after={<AfterBox text={c.after} />}
+                      />
+                      {points?.length > 0 && <PointsList points={points} />}
+                    </ChangeLine>
                   )
                 })}
               </ol>
@@ -159,7 +222,7 @@ function ByDocument({ docs, docsObj, subjectOf, showHistory, changePoints }) {
   )
 }
 
-function SubjectCard({ s, docs, docsObj, focused, rowHref, points }) {
+function SubjectCard({ s, docs, docsObj, focused, rowHref, points, display, openAll }) {
   const live = s.steps.map((_, i) => !s.steps.slice(i + 1).some((x) => !x.confirms))
   return (
     <article id={`subject-${s.id}`} className={`card chg-subject ${focused ? 'focused' : ''}`}>
@@ -175,34 +238,39 @@ function SubjectCard({ s, docs, docsObj, focused, rowHref, points }) {
         </p>
         {points?.length > 0 && <p className="chg-subject-points"><PointsMarker n={points.length} /></p>}
       </header>
-      <div className="chg-pair chg-pair-history">
-        <OriginalBox text={s.original} added={s.added} />
-        <span className="chg-arrow" aria-hidden="true"><Icon name="chevron" size={16} /></span>
-        <ol className="chg-steps">
-          {s.steps.map((st, i) => {
-            const d = docs.find((x) => x.n === st.doc)
-            const code = docCodeOf(d, docsObj)
-            const current = live[i] && i === s.steps.length - 1
-            return (
-              <li key={st.key} className={`chg-box ${current ? 'chg-after' : 'chg-step'}`} data-step={`chg:${st.idx}`}>
-                <div className="chg-step-head">
-                  <span className="field-label chg-box-label">
-                    {current ? 'Applies now' : i === 0 ? 'Changed to' : 'Then'}
-                  </span>
-                  <span className="chg-step-meta">
-                    <span className="chg-code" title={st.file || ''}>{code}</span>
-                    <span className="chg-where">{[d?.roleLabel, st.clause, pageText(st.page)].filter(Boolean).join(' · ')}</span>
-                    <SourceChips refs={stepRefs(st)} />
-                  </span>
-                </div>
-                {st.confirms
-                  ? <p className="chg-text">Restates the earlier change: {st.after}</p>
-                  : <p className="chg-text">{st.after}</p>}
-              </li>
-            )
-          })}
-        </ol>
-      </div>
+      <ol className="chg-list chg-steps-list">
+        {s.steps.map((st, i) => {
+          const d = docs.find((x) => x.n === st.doc)
+          const code = docCodeOf(d, docsObj)
+          const current = live[i] && i === s.steps.length - 1
+          const before = i === 0 ? st.before : s.steps[i - 1].after
+          const added = i === 0 && (s.added || st.before === null || st.before === undefined)
+          return (
+            <ChangeLine
+              key={`${st.key}-${openAll}`}
+              defaultOpen={openAll}
+              className={`chg-step-item ${current ? 'is-current' : ''}`}
+              liProps={{ 'data-step': `chg:${st.idx}` }}
+              line={st.confirms ? `Restates the earlier change: ${changeLine(display, st)}` : changeLine(display, st)}
+              area={st.file ? null : <span className="chg-code" title="">{code}</span>}
+              tag={current ? <span className="chg-now">Applies now</span> : null}
+              refs={stepRefs(st)}
+            >
+              <ChangeWhere code={code} clause={[d?.roleLabel, st.clause].filter(Boolean).join(' · ')} page={st.page} file={st.file} />
+              <Pair
+                before={<OriginalBox text={before} added={added} label={i === 0 ? 'Original' : 'Before this change'} />}
+                after={(
+                  <AfterBox
+                    label={current ? 'Applies now' : i === 0 ? 'Changed to' : 'Then'}
+                    quiet={!current}
+                    text={st.confirms ? `Restates the earlier change: ${st.after}` : st.after}
+                  />
+                )}
+              />
+            </ChangeLine>
+          )
+        })}
+      </ol>
       {s.metaDiffers && (
         <p className="chg-quiet">The tender details list {s.metaCurrent}; the latest amendment entry reads {s.current}.</p>
       )}
@@ -212,7 +280,7 @@ function SubjectCard({ s, docs, docsObj, focused, rowHref, points }) {
 }
 
 /** Replies in the pre-bid document that changed the tender, each with what happened to it afterwards. */
-function PrebidReplies({ docs, allDocs, docsObj, subjectOf, showHistory }) {
+function PrebidReplies({ docs, allDocs, docsObj, subjectOf, showHistory, display, openAll }) {
   const { openSource } = useAnalysis()
   return (
     <div className="chg-docs">
@@ -235,25 +303,25 @@ function PrebidReplies({ docs, allDocs, docsObj, subjectOf, showHistory }) {
                 </button>
               )}
             </header>
-            <ol className="pb-list">
+            <ol className="chg-list pb-list">
               {d.changes.map((c) => {
                 const s = subjectOf(c.subject)
                 const others = s ? s.steps.filter((st) => st.doc !== c.doc) : []
-                const area = s ? KIND_LABEL[s.kind] : humanize(c.impact)
+                const area = areaOf(s, c)
                 return (
-                  <li key={c.key} className="pb-item">
-                    <ChangeHead area={area} code={code} file={c.file} clause={c.clause} page={c.page} refs={stepRefs(c)} />
-                    <div className="pb-pair">
-                      <div className="pb-side">
-                        <span className="field-label">Before the reply</span>
-                        <p className="chg-text pb-before">{c.before === null || c.before === undefined ? 'Not in the original tender.' : (c.before || '—')}</p>
-                      </div>
-                      <span className="chg-arrow" aria-hidden="true"><Icon name="chevron" size={16} /></span>
-                      <div className="pb-side">
-                        <span className="field-label pb-after-label">Reply changed it to</span>
-                        <p className="chg-text pb-after">{c.after}</p>
-                      </div>
-                    </div>
+                  <ChangeLine
+                    key={`${c.key}-${openAll}`}
+                    defaultOpen={openAll}
+                    className="pb-item"
+                    line={lineFor(display, c, s)}
+                    area={area}
+                    refs={stepRefs(c)}
+                  >
+                    <ChangeWhere code={code} file={c.file} clause={c.clause} page={c.page} />
+                    <Pair
+                      before={<OriginalBox text={c.before} added={c.before === null || c.before === undefined} label="Before the reply" />}
+                      after={<AfterBox text={c.after} label="Reply changed it to" />}
+                    />
                     {others.length > 0 && (
                       <p className="pb-follow">
                         <Icon name="history" size={13} />
@@ -273,7 +341,7 @@ function PrebidReplies({ docs, allDocs, docsObj, subjectOf, showHistory }) {
                         {showHistory && <button type="button" className="action-link chg-link" onClick={() => showHistory(s.id)}>See the history</button>}
                       </p>
                     )}
-                  </li>
+                  </ChangeLine>
                 )
               })}
             </ol>
@@ -285,9 +353,10 @@ function PrebidReplies({ docs, allDocs, docsObj, subjectOf, showHistory }) {
 }
 
 export default function Amendments() {
-  const { view, focus, printAll, sectionHref } = useAnalysis()
+  const { view, focus, printAll, sectionHref, display } = useAnalysis()
   const am = view.amendments
   const [tab, setTab] = useState('documents')
+  const [openAll, setOpenAll] = useState(false)
 
   useEffect(() => {
     if (!focus) return
@@ -331,6 +400,10 @@ export default function Amendments() {
               {am.subjects.length > 0 && <span className="chg-summary-sub"> · {am.subjects.length} {am.subjects.length === 1 ? 'requirement' : 'requirements'} affected</span>}
             </p>
             {!printAll && (
+              <div className="chg-tools">
+                <button type="button" className="btn small ghost" onClick={() => setOpenAll(!openAll)}>
+                  {openAll ? 'Collapse all' : 'Expand all'}
+                </button>
               <Segmented
                 label="Group changes"
                 value={tab}
@@ -342,6 +415,7 @@ export default function Amendments() {
                   ...(nReplies ? [{ key: 'prebid', label: 'Pre-bid replies', count: nReplies }] : []),
                 ]}
               />
+              </div>
             )}
           </div>
 
@@ -352,17 +426,19 @@ export default function Amendments() {
               subjectOf={(id) => subjectById.get(id)}
               showHistory={printAll ? null : showHistory}
               changePoints={changePoints}
+              display={display}
+              openAll={openAll}
             />
           )}
 
           {!printAll && tab === 'prebid' && nReplies > 0 && (
-            <PrebidReplies docs={replyDocs} allDocs={am.docs} docsObj={view.docs} subjectOf={(id) => subjectById.get(id)} showHistory={showHistory} />
+            <PrebidReplies docs={replyDocs} allDocs={am.docs} docsObj={view.docs} subjectOf={(id) => subjectById.get(id)} showHistory={showHistory} display={display} openAll={openAll} />
           )}
 
           {(printAll || tab === 'requirement') && (
             <div className="chg-subjects">
               {am.subjects.map((s) => (
-                <SubjectCard key={s.id} s={s} docs={am.docs} docsObj={view.docs} focused={focus === s.id} rowHref={rowHref} points={bySubject[s.id]} />
+                <SubjectCard key={s.id} s={s} docs={am.docs} docsObj={view.docs} focused={focus === s.id} rowHref={rowHref} points={bySubject[s.id]} display={display} openAll={openAll} />
               ))}
               {!am.subjects.length && <Empty>No requirement-level changes recorded.</Empty>}
             </div>

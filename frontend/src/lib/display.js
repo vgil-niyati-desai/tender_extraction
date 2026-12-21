@@ -53,7 +53,10 @@ export function shortRule(rule) {
     if (isEmpty(v)) return ''
     if (unit && UNIT_WORDS[unit]) return `₹${fmtNum(v)} ${UNIT_WORDS[unit]}`
     if (unit === 'INR' || unit === 'Rs' || unit === '₹') return lakhCrore(v) || `₹${fmtNum(v)}`
-    if (unit && /percent|%/i.test(unit)) return `${fmtNum(v)}%`
+    if (unit && /percent|%/i.test(unit)) {
+      const of = String(unit).replace(/_/g, ' ').replace(/^.*?(percent|%)\s*/i, '').trim()
+      return `${fmtNum(v)}%${of ? ` ${of}` : ''}`
+    }
     return `${fmtNum(v)}${unit ? ` ${String(unit).replace(/_/g, ' ').replace(/\bcount\b/, '').trim()}` : ''}`.trim()
   }
   if (!isEmpty(r.min_value)) return `≥ ${amount(r.min_value, r.unit)}`

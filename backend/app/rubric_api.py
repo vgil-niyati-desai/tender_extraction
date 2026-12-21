@@ -8,12 +8,19 @@ from .pdf_input import PDFInputError, inspect_pdf
 from .rubric.doc_extract import WORD_SUFFIXES
 
 _WORD_MAGIC = {".docx": b"PK\x03\x04", ".odt": b"PK\x03\x04", ".doc": b"\xd0\xcf\x11\xe0", ".rtf": b"{\\rtf"}
+from .present import service as present
 from .rubric import jobs
 from .settings import OCR_CHECK_MODEL, OCR_MAIN_MODEL, RUBRIC_MODEL, settings
 
 router = APIRouter(prefix="/api")
 CHUNK = 1024 * 1024
 process_job = jobs.process
+
+
+def process_and_present(job_id: str) -> None:
+    """Run the extraction, then write LLMThing display text (display.json) for its rubric; that step never fails the job."""
+    process_job(job_id)
+    present.after_extraction(job_id)
 
 
 async def _read_limited(upload: UploadFile, budget: list[int]) -> bytes:
@@ -85,7 +92,7 @@ async def create_job(
         raise HTTPException(422, f"The files have {sum(counts)} pages; at most {settings.max_pages} are accepted.")
     jobs.cleanup_expired()
     job = jobs.create(uploads, counts)
-    background_tasks.add_task(process_job, job.job_id)
+    background_tasks.add_task(process_and_present, job.job_id)
     return job
 
 
@@ -117,6 +124,16 @@ def _require_complete(job: jobs.RubricJob) -> None:
         raise HTTPException(409, "Downloads are blocked until the rubric is complete (no unresolved completeness failure).")
 
 
+@router.get("/jobs/{job_id}/display")
+async def view_display(job_id: str) -> JSONResponse:
+    """LLMThing-written display text (display.json); ``stale: true`` when rubric.json changed since it was written."""
+    _job(job_id)
+    try:
+        return JSONResponse(present.read_display(job_id))
+    except (FileNotFoundError, ValueError) as error:
+        raise HTTPException(404, "No display text for this job.") from error
+
+
 @router.get("/jobs/{job_id}/rubric.json")
 async def download_rubric(job_id: str) -> FileResponse:
     job = _job(job_id)
@@ -143,5 +160,5 @@ async def resume(job_id: str, background_tasks: BackgroundTasks) -> jobs.RubricJ
         raise HTTPException(409, "Only failed or incomplete jobs can be resumed.")
     job.status, job.stage = "queued", "queued"
     jobs.save(job)
-    background_tasks.add_task(process_job, job_id)
+    background_tasks.add_task(process_and_present, job_id)
     return job

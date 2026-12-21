@@ -13,7 +13,8 @@ describe('display text with deterministic fallbacks', () => {
     expect(pqText(null, row)).toMatchObject({ headline: 'Annual Turnover', valueShort: '≥ ₹20 crore', summary: '', generated: false })
     expect(shortRule({ min_value: 8, unit: 'years' })).toBe('≥ 8 years')
     expect(shortRule({ value_abs: 100000, unit: 'INR' })).toBe('₹1 lakh')
-    expect(shortRule({ min_value: 40, unit: 'percent of contract value' })).toBe('≥ 40%')
+    expect(shortRule({ min_value: 40, unit: 'percent of contract value' })).toBe('≥ 40% of contract value')
+    expect(shortRule({ min_value: 25, unit: 'percent' })).toBe('≥ 25%')
   })
 
   it('ignores a stale or missing display, and a field the guard nulled', () => {

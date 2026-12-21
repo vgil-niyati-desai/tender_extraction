@@ -3,6 +3,7 @@ import { CRITERION_STATUSES, criterionStatusMeta, formatTimestamp } from '../lib
 import { CATEGORY_GROUPS, humanize, reasonLabel, stageLabel, str } from '../lib/format.js'
 import { parseRef } from '../lib/sources.js'
 import { placePoints } from '../lib/bid.js'
+import { pqText } from '../lib/display.js'
 import {
   AmendedChip, Disclosure, Empty, Icon, Quote, SourceChips, SourceNote, useAnalysis, Value,
 } from '../components/ui.jsx'
@@ -92,15 +93,24 @@ function DeskEditor({ row }) {
   )
 }
 
-/** Normalised text for comparing a requirement with its one-line threshold. */
+/** Normalised text for checking whether the headline already carries the value. */
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9₹%.]+/g, ' ').trim()
 
-/** True when the requirement text adds nothing to the threshold already shown (e.g. "Not allowed"). */
-function coveredBy(text, threshold) {
-  if (!threshold) return false
-  const a = norm(text)
-  const b = norm(threshold)
-  return Boolean(a) && (a === b || b.includes(a))
+/**
+ * One-line text for a collapsed row (iTES style): LLM headline (fallback: title), plus " – value" when the headline
+ * does not already say it. Exported for search, so the filter matches what the row shows.
+ */
+export function rowLine(display, row) {
+  const t = pqText(display, row)
+  const headline = t.headline || 'Requirement'
+  const v = norm(t.valueShort)
+  // "≥ ₹0" / "≥ 0" (a positive-value rule) says nothing a reader can use in the line; the full rule stays on expand.
+  const zero = /^[≥≤]\s*₹?\s*0(\s|$)/.test(t.valueShort.trim())
+  // Skip the value when the headline already carries its key figure ("Cash investment – 25%" + "25% of contract value").
+  const figure = (t.valueShort.match(/[\d][\d,.]*\s*%?/) || [''])[0].replace(/[,\s]/g, '')
+  const hasFigure = figure && norm(headline).replace(/[,\s]/g, '').includes(figure)
+  const value = v && !zero && !norm(headline).includes(v) && !hasFigure ? t.valueShort : ''
+  return { headline, value, summary: t.summary }
 }
 
 function ToCheck({ confidence, covered = [] }) {
@@ -164,8 +174,9 @@ function PointsToCheck({ points }) {
   )
 }
 
-function Detail({ row, points }) {
-  const { printAll, view } = useAnalysis()
+function Detail({ row, points, summary }) {
+  const { printAll, view, desk } = useAnalysis()
+  const saved = desk?.criteria?.[row.id]
   const amended = Boolean(row.originalRequirement || row.subject || row.amendedBy)
   const current = row.currentRequirement || row.requirement
   const hasFacts = row.rule || row.derived.length > 0 || row.formula || row.counting || row.updation
@@ -174,6 +185,8 @@ function Detail({ row, points }) {
   return (
     <div className="pq-detail">
       <div className="pq-detail-main">
+        {summary && <p className="pq-summary">{summary}</p>}
+        {printAll && saved?.note && <p className="pq-print-note"><span className="field-label">Our note</span> {saved.note}</p>}
         <div>
           <span className="field-label pq-label">
             {amended ? `Requirement now${row.amendedByCode ? ` (as amended by ${row.amendedByCode})` : ' (as amended)'}` : 'Requirement'}
@@ -293,15 +306,14 @@ function Detail({ row, points }) {
 }
 
 function Row({ row, points, open, onToggle, onOpen, focused, showStage, showDesk }) {
-  const { desk, printAll } = useAnalysis()
+  const { desk, printAll, display } = useAnalysis()
   const saved = desk?.criteria?.[row.id]
   const status = saved?.status || 'not_checked'
   const stMeta = criterionStatusMeta(status)
-  const threshold = row.rule || row.derived[0]?.text || (row.figures.length > 0 ? row.figures.join(' · ') : '')
-  const reqText = row.currentRequirement || row.requirement || ''
-  const showPreview = Boolean(reqText) && !coveredBy(reqText, threshold)
+  const line = rowLine(display, row)
   const amended = Boolean(row.subject || row.amendedBy || row.originalRequirement)
   const showPill = showDesk || (printAll && status !== 'not_checked')
+  const fullLine = `${line.headline}${line.value ? ` – ${line.value}` : ''}`
 
   return (
     <li
@@ -319,18 +331,20 @@ function Row({ row, points, open, onToggle, onOpen, focused, showStage, showDesk
       >
         <span className="pq-code">{row.serial || '—'}</span>
         <div className="pq-main">
-          <div className="pq-title-line">
-            <span className="pq-title">{row.title || 'Requirement'}</span>
+          <p className="pq-line" title={open || printAll ? undefined : fullLine}>
+            <span className="pq-title">
+              {line.headline}
+              {line.value && <span className="pq-value"> – {line.value}</span>}
+            </span>
             {amended && <span className="pq-amended">Amended</span>}
             {showStage && <span className="pq-stage">{stageLabel(row.stage)}</span>}
             {row.inactive && <span className="pq-stage">{humanize(row.status)}</span>}
-          </div>
-          {threshold && <div className="pq-threshold">{threshold}</div>}
-          {!open && showPreview && <p className="pq-preview">{reqText}</p>}
-          {!open && saved?.note && <p className={`pq-note tone-text-${stMeta.tone}`}>Note: {saved.note}</p>}
-          {!open && points?.length > 0 && (
-            <p className="pq-points"><span className="pq-points-dot" aria-hidden="true" />{pointsLabel(points.length)}</p>
-          )}
+            {!open && points?.length > 0 && (
+              <span className="pq-points" title="Unclear clauses or items to read on the source page. Open the requirement to see them.">
+                <span className="pq-points-dot" aria-hidden="true" />{pointsLabel(points.length)}
+              </span>
+            )}
+          </p>
         </div>
         <div className="pq-side">
           {showPill && (
@@ -340,7 +354,9 @@ function Row({ row, points, open, onToggle, onOpen, focused, showStage, showDesk
               <button
                 type="button"
                 className={`chip tone-${stMeta.tone} pq-status`}
-                title={status === 'not_checked' ? 'Open to mark this requirement' : `${stMeta.label}${saved?.by ? ` · marked by ${saved.by}` : ''}. Open to change`}
+                title={status === 'not_checked'
+                  ? 'Open to mark this requirement'
+                  : `${stMeta.label}${saved?.by ? ` · marked by ${saved.by}` : ''}${saved?.note ? `. Note: ${saved.note}` : ''}. Open to change`}
                 onClick={(e) => { e.stopPropagation(); onOpen() }}
               >
                 {status !== 'not_checked' && <Icon name={stMeta.icon} size={12} />}
@@ -348,11 +364,11 @@ function Row({ row, points, open, onToggle, onOpen, focused, showStage, showDesk
               </button>
             )
           )}
-          <SourceChips refs={row.refs} max={2} />
+          <SourceChips refs={row.refs} max={1} />
         </div>
         <Icon name="chevron" size={16} className="pq-chev" />
       </div>
-      {open && <Detail row={row} points={points} />}
+      {open && <Detail row={row} points={points} summary={line.summary} />}
     </li>
   )
 }
