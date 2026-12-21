@@ -15,6 +15,9 @@ citations, gaps and fixes.
 
 # side-by-side table of two runs (verdicts, decided_by, evidence, time, calls)
 .venv/bin/python -m backend.app.qualify_cli compare RUN_A RUN_B
+
+# self-check: re-fetch every cited page (GET only), confirm file/type/page/quote, facts within quotes, verdict text
+.venv/bin/python -m backend.app.qualify_cli verify RUN
 ```
 
 Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestamp>-<mode>/` with
@@ -50,13 +53,31 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
    alignment at >= 90% token coverage); unverified quotes are dropped and listed under `rejected_quotes`.
 4. **Judge**: rules for presence (state / GSTIN state code), entity type, years in business, turnover (exact FY
    window, average or each year, one certificate covering the window preferred), certificates (standard, version with
-   an explicit supersession table, validity on the bid date, surveillance audit), GST/PAN, staff counts. The LLM judge
-   is used only for similarity/experience criteria; it returns per-part `covered / partial / not_shown` with evidence
-   ids, and code turns that into verdicts, then applies proof-type (award vs completion) and look-back rules.
+   an explicit supersession table, validity on the bid date, surveillance audit), GST/PAN, staff counts. For
+   experience criteria the LLM judge (`experience.py`) only *reads*: per project, the kind of work (same/different),
+   which requirement attributes its quotes show, and which alternative it shows. Code computes the rest:
+   * project status: every attribute shown -> match; every core attribute shown -> close; else related (does not
+     count). Award-only proof where the tender asks for completion/client certificates -> close.
+   * **alternatives** (`alternatives.py`): "A, B, or C" lists are split deterministically (LLMThing only when an
+     "or" is ambiguous; the split and its source are in the output). Any one alternative satisfies the attribute.
+   * **dates** (`patterns.date_facts`): look-back window and years of experience use only dates printed on a page
+     with a role label (contract period from/to, order/reference "Dated", "letter dated", the page's own "Date:" for
+     award/completion documents; a testimonial's issue date is not an activity date). Years of experience = span of
+     those dates across matching work. A date that exists only in a PMS record field is shown as "unverified" with a
+     needs-review flag and never lifts the verdict; the code first tries to read the project's other documents
+     (those named in the record's notes first) to find a quoted date.
+   * verdict: any match -> Meets; any close -> Partially Meets; else Unable to Verify; duration not proven -> at
+     most Partially Meets. The explanation, gaps and fixes are then generated from that verdict; the judge's own
+     prose is kept only in `trace`.
+   * **facts** (`facts.py`): every LLM-written fact must stay within its quote (claim terms and numbers must be in
+     the quote; uncertain ones get one batched LLMThing entailment/rewrite call). Unsupported facts are rewritten or
+     replaced by a neutral restatement of the quote; composite quotes (fragments joined with "…") are marked.
 5. **Policy** (`policy.py`, enforced in code): Does Not Meet only with verified evidence that shows non-compliance;
    no evidence -> Unable to Verify; declaration items -> Unable to Verify, `basis: declaration`, action "bidder
    self-declaration/affidavit required". Parts combine as: any DNM -> DNM; all Meets -> Meets; any Meets/Partial ->
-   Partially Meets; else Unable to Verify.
+   Partially Meets; else Unable to Verify. Guards: a Meets whose own text says "not proven / lacks / missing / no
+   evidence" is forced to Partially Meets (`consistency: forced`, needs review); a Meets may not rest on unverified
+   inputs or only on PMS record fields (the staff register for personnel is the one exception).
 6. **ID cross-check**: GSTIN and CIN as printed on every company document read are compared with the issuing
    authority's certificate (GST REG-06, MCA certificate), and the GSTIN must embed the PAN. Mismatches (e.g. OCR'd
    letterheads) are flagged, never silently picked.
@@ -83,21 +104,27 @@ The bid date (`tender_meta.final_submission_date`, DD/MM/YYYY) is the reference 
     decided_by: "rule" | "llm" | "rule+llm" | "none",
     confidence: "high" | "medium" | "low",
     explanation,
-    parts: [{part, check_type, verdict, explanation, evidence_ids, decided_by, gaps, fixable,
-             noncompliance_evidence_ids, notes, policy_notes?}],
+    needs_review: bool, review_reasons: [str],
+    parts: [{part, check_type, verdict, explanation, evidence_ids (= evidence USED), decided_by, gaps, fixable,
+             noncompliance_evidence_ids, notes, policy_notes?, needs_review: [str], consistency: ok|forced,
+             # experience parts also: attributes [{n, text, core, options}], alternatives {phrase, options, source},
+             # duration {required_years, proven_years, from, to, evidence_ids}, assessments [{project, status,
+             # kind, shows, missing, alternatives_shown, caveats, dates, evidence_ids, judge_reason}]
+            }],
     evidence: [{id, pms_doc_id, file_name, document_type, document_date, project_title, client, page, quote,
-                quote_verified, verification: {method: substring|snap|structured_record, coverage, claimed_page?},
-                fact, supports_part, extracted_by: "pattern" | "llm" | "pms_record", values, source?}],
+                quote_verified, composite, verification: {method: substring|snap|structured_record, coverage,
+                claimed_page?}, fact, fact_check?: {status: supported|rewritten|replaced, method, original_fact?},
+                supports_part, extracted_by: "pattern" | "llm" | "pms_record", values, source?}],   # used only
+    considered_not_used: [{...evidence fields or document fields, reason}],
     gaps: [str], fixable: [str], actions: [str], flags: [str], pms_findings: [str],
-    retrieval: {queries, candidates: [{project_id, project, client, pms_doc_id, file_name, document_type,
-                                       document_date, why}]},
-    rejected_quotes: [{pms_doc_id, file_name, claimed_page, quote, fact, extracted_by, reason}],
+    trace: {retrieval: {queries, alternatives, candidates, fact_check, date_documents_fetched},
+            rejected_quotes: [...], parts: [{part, judge_summary, judge_raw}]},
     seconds, error?
   }]
 }
 ```
 
-`metrics.json`: `mode`, `total_seconds`, `stages_seconds` (identity, classify, retrieve, retrieve+rules, extract,
+`metrics.json`: `mode`, `total_seconds`, `needs_review`, `consistency_forced`, `fact_check`, `considered_not_used`, `stages_seconds` (identity, classify, retrieve, retrieve+rules, extract,
 judge), `per_criterion_seconds`, `llm` (calls, by_purpose, by_model, tokens, seconds, errors), `pms` (network_calls,
 cache_hits, replayed, errors, seconds, by_command), `evidence_items`, `rejected_quotes`.
 

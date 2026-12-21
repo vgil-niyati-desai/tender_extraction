@@ -9,9 +9,21 @@
 * **Unable to Verify**: no or insufficient verified evidence. Missing evidence is never converted into Does Not Meet.
 * **Declaration items** (non-blacklisting, bid validity, undertakings): Unable to Verify with ``basis: declaration``
   and the action "bidder self-declaration/affidavit required".
+
+Two guards keep a Meets honest:
+
+* **Consistency**: a part's explanation, gaps and notes are generated from its verdict. If any of that text still
+  says something is not proven / lacking / missing while the verdict is Meets, the part is forced to Partially Meets
+  and flagged for review (``consistency: forced``).
+* **Quote-backed inputs**: a Meets may not rest on unverified inputs (``unverified_inputs``) or only on PMS record
+  fields. The one exception is the staff register for personnel counts, which is the system of record for staff.
+
+Only the evidence a verdict used is listed under ``evidence``; everything else read is in ``considered_not_used``
+with a reason.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 MEETS = "Meets"
@@ -20,34 +32,68 @@ DNM = "Does Not Meet"
 UTV = "Unable to Verify"
 VERDICTS = (MEETS, PARTIAL, DNM, UTV)
 DECLARATION_ACTION = "bidder self-declaration/affidavit required"
+NEGATIVE = re.compile(r"\b(?:not proven|not shown|not demonstrated|not established|lacks?|lacking|no evidence|"
+                      r"does not (?:show|prove|establish|demonstrate|cover)|insufficient|unverified|"
+                      r"cannot be verified|missing|not (?:found|provided|available))\b", re.I)
+RECORD_OK_TYPES = {"personnel"}
 
 
 def _verified_ids(evidence: list[dict[str, Any]]) -> set[str]:
     return {e["id"] for e in evidence if e.get("quote_verified")}
 
 
+def _note(part: dict[str, Any], text: str) -> None:
+    part.setdefault("policy_notes", []).append(text)
+
+
+def _review(part: dict[str, Any], text: str) -> None:
+    part.setdefault("needs_review", [])
+    if text not in part["needs_review"]:
+        part["needs_review"].append(text)
+
+
 def enforce_part(part: dict[str, Any], evidence: list[dict[str, Any]]) -> dict[str, Any]:
     """Apply the policy to one part of a requirement. Returns the (possibly corrected) part."""
+    by_id = {e["id"]: e for e in evidence}
     verified = _verified_ids(evidence)
     cited = [i for i in part.get("evidence_ids", []) if i in verified]
     dropped = [i for i in part.get("evidence_ids", []) if i not in verified]
     part["evidence_ids"] = cited
+    part.setdefault("needs_review", [])
     if dropped:
-        part.setdefault("policy_notes", []).append(f"unverified evidence ignored: {', '.join(dropped)}")
+        _note(part, f"unverified evidence ignored: {', '.join(dropped)}")
     verdict = part.get("verdict")
     if verdict not in VERDICTS:
-        part.setdefault("policy_notes", []).append(f"unknown verdict {verdict!r} -> {UTV}")
+        _note(part, f"unknown verdict {verdict!r} -> {UTV}")
         verdict = UTV
     if verdict == DNM:
         proof = [i for i in part.get("noncompliance_evidence_ids", []) if i in verified]
         if not proof:
-            part.setdefault("policy_notes", []).append(
-                "Does Not Meet needs verified evidence that shows non-compliance; none cited -> Unable to Verify")
+            _note(part, "Does Not Meet needs verified evidence that shows non-compliance; none cited -> Unable to Verify")
             verdict = UTV
         part["noncompliance_evidence_ids"] = proof
     if verdict in (MEETS, PARTIAL) and not cited:
-        part.setdefault("policy_notes", []).append(f"{verdict} without verified evidence -> {UTV}")
+        _note(part, f"{verdict} without verified evidence -> {UTV}")
         verdict = UTV
+    if verdict == MEETS:
+        if part.get("unverified_inputs"):
+            verdict = PARTIAL
+            _review(part, "Meets would rest on unverified inputs: " + "; ".join(part["unverified_inputs"]))
+        elif part.get("check_type") not in RECORD_OK_TYPES and cited and \
+                all(by_id[i].get("extracted_by") == "pms_record" for i in cited):
+            verdict = PARTIAL
+            _review(part, "Meets would rest only on PMS record fields, not on a quoted document")
+    if verdict == MEETS:
+        text = " ".join([str(part.get("explanation") or "")] + [str(x) for x in part.get("gaps") or []]
+                        + [str(x) for x in part.get("notes") or []])
+        m = NEGATIVE.search(text)
+        if m:
+            verdict = PARTIAL
+            part["consistency"] = "forced"
+            part["explanation"] = f"Forced to {PARTIAL}: the text says '{m.group(0)}' about this part. " + \
+                str(part.get("explanation") or "")
+            _review(part, f"verdict text contradicted Meets ('{m.group(0)}')")
+    part.setdefault("consistency", "ok")
     part["verdict"] = verdict
     return part
 
@@ -77,20 +123,21 @@ def decided_by(parts: list[dict[str, Any]]) -> str:
 
 
 def confidence(verdict: str, parts: list[dict[str, Any]], evidence: list[dict[str, Any]], flags: list[str]) -> str:
-    """high: decided by rules on pattern-read or structured evidence, no ID flags; low: evidence exists but could not
-    be judged; medium: everything else (any LLM judgement, flags, or nothing found)."""
+    """high: decided by rules on pattern-read or structured evidence, no ID flags or review items; low: evidence
+    exists but could not be judged; medium: everything else (any LLM judgement, flags, or nothing found)."""
     if verdict == UTV:
         return "low" if any(p.get("evidence_ids") for p in parts) else "medium"
     cited = {i for p in parts for i in p.get("evidence_ids", [])}
     kinds = {e.get("extracted_by") for e in evidence if e["id"] in cited}
-    if decided_by(parts) == "rule" and kinds <= {"pattern", "pms_record"} and not flags:
+    if decided_by(parts) == "rule" and kinds <= {"pattern", "pms_record"} and not flags and \
+            not any(p.get("needs_review") for p in parts):
         return "high"
     return "medium"
 
 
 def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: list[dict[str, Any]], *,
              basis: str | None = None, actions: list[str] | None = None, flags: list[str] | None = None,
-             explanation: str = "") -> dict[str, Any]:
+             explanation: str = "", not_used: dict[str, str] | None = None) -> dict[str, Any]:
     flags = list(flags or [])
     actions = list(actions or [])
     parts = [enforce_part(dict(p), evidence) for p in parts]
@@ -108,7 +155,13 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
     fixable = [f for p in parts for f in p.get("fixable", [])]
     if not explanation:
         explanation = " ".join(f"[{p['part']}] {p['verdict']}: {p.get('explanation', '')}".strip() for p in parts)
-    cited = {i for p in parts for i in p.get("evidence_ids", [])}
+    cited = {i for p in parts for i in p.get("evidence_ids", [])} | \
+        {i for p in parts for i in p.get("noncompliance_evidence_ids", [])}
+    reasons = not_used or {}
+    used = [e for e in evidence if e["id"] in cited]
+    considered = [{**e, "reason": reasons.get(e["id"]) or "verified, but not needed for the verdict"}
+                  for e in evidence if e["id"] not in cited]
+    review = [r for p in parts for r in p.get("needs_review") or []]
     return {
         "id": criterion["id"],
         "title": criterion.get("title"),
@@ -121,9 +174,12 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
         "basis": basis,
         "decided_by": "rule" if basis == "declaration" else decided_by(parts),
         "confidence": "high" if basis == "declaration" else confidence(verdict, parts, evidence, flags),
+        "needs_review": bool(review),
+        "review_reasons": review,
         "explanation": explanation,
         "parts": parts,
-        "evidence": [e for e in evidence if e["id"] in cited or e.get("quote_verified")],
+        "evidence": used,
+        "considered_not_used": considered,
         "gaps": gaps,
         "fixable": fixable,
         "actions": actions,

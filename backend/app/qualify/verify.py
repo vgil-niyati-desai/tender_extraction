@@ -1,0 +1,80 @@
+"""Self-check of a finished run, the way an independent reviewer would do it.
+
+For every evidence item a verdict USED:
+* re-fetch its page through the GET-only PMS client (fresh cache, so a real re-read) and confirm the file name,
+  document type, page and that the quote is on that page;
+* confirm the fact stays within its quote (``facts.check_fact``; pattern facts are generated from the quote and
+  are counted separately; neutral restatements pass by construction);
+For every part: confirm the verdict agrees with its own text (no 'not proven / lacks / missing' on a Meets) and
+that a Meets rests on no unverified inputs.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from .facts import check_fact
+from .pms_client import ReadOnlyPMS, pages_of
+from .policy import MEETS, NEGATIVE
+from .quotes import verify_quote
+
+
+def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
+    run_dir = Path(run_dir)
+    v = json.loads((run_dir / "verdicts.json").read_text(encoding="utf-8"))
+    pms = pms or ReadOnlyPMS(run_dir / "verify_cache")
+    counts = {"evidence_used": 0, "quotes_checked": 0, "quote_on_page": 0, "file_type_match": 0,
+              "structured_records": 0, "llm_facts": 0, "llm_facts_within_quote": 0, "pattern_facts": 0,
+              "composite_quotes": 0, "parts": 0, "parts_consistent": 0, "meets_parts": 0}
+    problems: list[str] = []
+    pages_cache: dict[tuple, tuple[dict, dict[int, str]]] = {}
+    for c in v["criteria"]:
+        for e in c.get("evidence") or []:
+            counts["evidence_used"] += 1
+            counts["composite_quotes"] += 1 if e.get("composite") else 0
+            if e.get("extracted_by") == "pms_record":
+                counts["structured_records"] += 1
+                continue
+            key = (e["pms_doc_id"], e["page"])
+            if key not in pages_cache:
+                data = pms.get("doc", id=e["pms_doc_id"], pages=str(e["page"]), max_chars=20000)
+                pages_cache[key] = (data.get("document") or {}, pages_of(data))
+            meta, pages = pages_cache[key]
+            counts["quotes_checked"] += 1
+            if meta.get("file_name") == e.get("file_name") and meta.get("document_type") == e.get("document_type"):
+                counts["file_type_match"] += 1
+            else:
+                problems.append(f"{e['id']}: file/type {meta.get('file_name')}/{meta.get('document_type')} != "
+                                f"{e.get('file_name')}/{e.get('document_type')}")
+            page_text = {e["page"]: pages.get(e["page"], "")}
+            if verify_quote(e["quote"], page_text, claimed_page=e["page"])["verified"]:
+                counts["quote_on_page"] += 1
+            else:
+                problems.append(f"{e['id']}: quote not found on {e.get('file_name')} p.{e['page']}")
+            if e.get("extracted_by") == "llm":
+                counts["llm_facts"] += 1
+                fact = e.get("fact") or ""
+                meta_text = " ".join(str(e.get(k) or "") for k in ("client", "project_title", "document_type"))
+                if fact.startswith("Document states:") or check_fact(fact, e["quote"], meta_text)["status"] == "supported":
+                    counts["llm_facts_within_quote"] += 1
+                else:
+                    problems.append(f"{e['id']}: fact goes beyond its quote: {fact[:120]}")
+            else:
+                counts["pattern_facts"] += 1
+        for p in c.get("parts") or []:
+            counts["parts"] += 1
+            ok = True
+            if p["verdict"] == MEETS:
+                counts["meets_parts"] += 1
+                text = " ".join([str(p.get("explanation") or "")] + [str(x) for x in p.get("gaps") or []]
+                                + [str(x) for x in p.get("notes") or []])
+                m = NEGATIVE.search(text)
+                if m or p.get("unverified_inputs"):
+                    ok = False
+                    problems.append(f"{c['id']} '{p['part'][:50]}': Meets but text says '{m.group(0) if m else 'unverified'}'")
+            counts["parts_consistent"] += 1 if ok else 0
+    pms.close()
+    result = {"run": str(run_dir), "counts": counts, "problems": problems, "pms": pms.stats}
+    (run_dir / "verify.json").write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
+    return result

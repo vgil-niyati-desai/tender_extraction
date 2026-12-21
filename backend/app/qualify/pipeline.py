@@ -84,16 +84,34 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     flags = []
     if set(types) & {"legal_entity", "tax_registration", "local_presence"}:
         flags = ctx.id_flags  # filled by the identity cross-check before the criteria run
-    verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags)
+    verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
     verdict["classified_by"] = how
     verdict["pms_findings"] = notes
-    verdict["retrieval"] = retrieval
-    verdict["rejected_quotes"] = bag.rejected
+    # documents read for this criterion that gave no verified evidence at all
+    with_evidence = {e.get("pms_doc_id") for e in bag.items}
+    for c in retrieval.get("candidates") or []:
+        if c.get("pms_doc_id") not in with_evidence:
+            verdict["considered_not_used"].append({
+                "pms_doc_id": c.get("pms_doc_id"), "file_name": c.get("file_name"),
+                "document_type": c.get("document_type"), "project_title": c.get("project"),
+                "reason": "candidate read; no verified fact relevant to the requirement"})
+    verdict["trace"] = {"retrieval": retrieval, "rejected_quotes": bag.rejected,
+                        "parts": [{"part": p["part"], **p.pop("trace", {})} for p in verdict["parts"]]}
     verdict["seconds"] = round(time.monotonic() - started, 2)
     if flags and verdict["verdict"] != UTV:
         verdict["explanation"] += " ID mismatches on company documents are flagged below; the issuing authority's " \
                                   "certificate is used."
     return verdict
+
+
+def _fact_counts(results: list[dict[str, Any]]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for r in results:
+        for e in (r.get("evidence") or []) + (r.get("considered_not_used") or []):
+            st = (e.get("fact_check") or {}).get("status")
+            if st:
+                out[st] = out.get(st, 0) + 1
+    return out
 
 
 def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[str] | None = None,
@@ -154,7 +172,11 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
         "llm": llm.metrics(),
         "pms": {**pms.stats, "seconds": round(pms.stats["seconds"], 2)},
         "evidence_items": sum(len(r.get("evidence") or []) for r in results),
-        "rejected_quotes": sum(len(r.get("rejected_quotes") or []) for r in results),
+        "rejected_quotes": sum(len((r.get("trace") or {}).get("rejected_quotes") or []) for r in results),
+        "considered_not_used": sum(len(r.get("considered_not_used") or []) for r in results),
+        "needs_review": [r["id"] for r in results if r.get("needs_review")],
+        "consistency_forced": sum(1 for r in results for p in r.get("parts") or [] if p.get("consistency") == "forced"),
+        "fact_check": _fact_counts(results),
     }
     write_outputs(out_dir, verdicts, metrics)
     return {"verdicts": verdicts, "metrics": metrics, "out_dir": str(out_dir)}

@@ -15,7 +15,10 @@ import pytest
 from backend.app.qualify import patterns as P
 from backend.app.qualify.checks import classify
 from backend.app.qualify.context import Ctx, EvidenceBag
-from backend.app.qualify.experience import assess, check_experience, lookback_start
+from backend.app.qualify.experience import assess, check_experience, lookback_start, parse_attributes, required_years
+from backend.app.qualify.alternatives import split_rule
+from backend.app.qualify.facts import check_fact, check_items
+from backend.app.qualify.policy import NEGATIVE
 from backend.app.qualify.llm import QualifyLLM
 from backend.app.qualify.pms_client import PMSError, PMSWriteRefused, ReadOnlyPMS, check_read, pages_of
 from backend.app.qualify.policy import DNM, MEETS, PARTIAL, UTV, enforce_part, finalize
@@ -324,68 +327,13 @@ def test_experience_without_llm_is_unable_to_verify_and_makes_no_llm_call(tmp_pa
     assert lookback_start(crit["requirement"], BID) == date(2021, 12, 2)
 
 
-def _bag_with(*docs):
-    bag = EvidenceBag("PQ-X")
-    for doc_id, doc_type, dated in docs:
-        meta = {"_id": doc_id, "file_name": f"{doc_id}.pdf", "document_type": doc_type, "document_date": dated}
-        bag.add_quote(meta, {1: f"design and development of the web portal for client {doc_id} completed"},
-                      f"design and development of the web portal for client {doc_id}", fact="web portal",
-                      supports="website", extracted_by="llm", page=1)
-    return bag
-
-
-def _j(*projects, n=2, core=(1,)):
-    return {"attributes": [{"n": i, "text": f"a{i}", "core": i in core} for i in range(1, n + 1)],
-            "projects": [{"project": f"p{k}", "kind": kind, "evidence_ids": ids, "shows": shows,
-                          "missing": [i for i in range(1, n + 1) if i not in shows], "reason": "r"}
-                         for k, (kind, ids, shows) in enumerate(projects)]}
-
-
-def test_judge_readings_become_verdicts_in_code_with_proof_and_window_rules():
-    crit = {"id": "PQ-X"}
-    bag = _bag_with(("loi", "LOI", "2022-05-09"), ("cc", "Completion Certificate", "2018-12-14"))
-    assert assess(crit, "websites", _j(("same", ["PQ-X/E2"], [1, 2])), bag, None, BID, None)["verdict"] == MEETS
-    # every core attribute shown -> close; a core attribute missing -> related (does not count)
-    assert assess(crit, "websites", _j(("same", ["PQ-X/E2"], [1])), bag, None, BID, None)["verdict"] == PARTIAL
-    assert assess(crit, "websites", _j(("same", ["PQ-X/E2"], [1]), n=3, core=(1, 2)), bag, None, BID,
-                  None)["verdict"] == UTV
-    # filler attributes invented by the judge are ignored
-    filler = _j(("same", ["PQ-X/E2"], [1]), n=1)
-    filler["attributes"].append({"n": 2, "text": "Client type: Not specified (any)", "core": False})
-    filler["projects"][0]["missing"] = [2]
-    assert assess(crit, "websites", filler, bag, None, BID, None)["verdict"] == MEETS
-    # ... and so are years-of-experience / proof attributes (code checks those from dates and document types)
-    years = _j(("same", ["PQ-X/E2"], [1]), n=1)
-    years["attributes"].append({"n": 2, "text": "Minimum scale: 5 years of experience", "core": True})
-    years["projects"][0]["missing"] = [2]
-    assert assess(crit, "websites", years, bag, None, BID, None)["verdict"] == MEETS
-    # another kind of work never counts, whatever it shows; unverified citations never count
-    assert assess(crit, "websites", _j(("different", ["PQ-X/E2"], [1, 2])), bag, None, BID, None)["verdict"] == UTV
-    assert assess(crit, "websites", _j(("same", ["PQ-X/E99"], [1, 2])), bag, None, BID, None)["verdict"] == UTV
-    assert assess(crit, "websites", {"projects": [{"status": "does_not_meet"}]}, bag, None, BID, None)["verdict"] == UTV
-    # a full match backed only by an LoI is close when the tender asks for completion certificates
-    res = assess(crit, "websites", _j(("same", ["PQ-X/E1"], [1, 2])), bag, None, BID, "with the completion certificates")
-    assert res["verdict"] == PARTIAL and res["decided_by"] == "rule+llm"
-    # every document before the look-back start -> close
-    res = assess(crit, "websites during last five years", _j(("same", ["PQ-X/E2"], [1, 2])), bag, date(2021, 12, 2),
-                 BID, None)
-    assert res["verdict"] == PARTIAL
-
-
-def test_years_of_experience_rule_uses_the_dates_of_matching_work():
-    bag = _bag_with(("new", "Completion Certificate", "2024-01-10"), ("old", "Completion Certificate", "2018-12-14"))
-    text = "minimum 5 years of experience in Website Design"
-    short = assess({"id": "PQ-X"}, text, _j(("same", ["PQ-X/E1"], [1, 2])), bag, None, BID, None)
-    assert short["verdict"] == PARTIAL  # matching work only from 2024: < 5 years before the bid date
-    both = _j(("same", ["PQ-X/E1"], [1, 2]), ("same", ["PQ-X/E2"], [1, 2]))
-    assert assess({"id": "PQ-X"}, text, both, bag, None, BID, None)["verdict"] == MEETS
-
-
 def test_a_pms_failure_in_one_check_type_leaves_the_other_parts_standing(tmp_path, monkeypatch):
     from backend.app.qualify import pipeline
 
     def entity(ctx, crit, bag):
-        ev = bag.add_record("company", "record", fact="Public Limited Company", supports="entity")
+        ev = bag.add_quote({"_id": "inc"}, {1: "Constitution of Business Public Limited Company"},
+                           "Constitution of Business Public Limited Company", fact="Public Limited Company",
+                           supports="entity", extracted_by="pattern", page=1)
         return {"part": "entity", "check_type": "legal_entity", "verdict": MEETS, "explanation": "", "evidence_ids": [ev],
                 "decided_by": "rule"}
 
@@ -423,3 +371,242 @@ def test_compare_two_runs_side_by_side(tmp_path):
     assert "LLMThing changed 1 of 1 verdicts" in data["summary"] and "PQ-2 Unable to Verify -> Meets" in data["summary"]
     assert data["rows"][0]["llm_only_evidence"] == ["cc.pdf p.1: web portal completed"]
     assert "| PQ-2 |" in md and (a / "report.md").is_file()
+
+
+
+# ---------------------------------------------------------------- experience: judge reading -> verdict in code
+# (fix 1 one consistent verdict, fix 2 quote-backed dates, fix 3 alternatives, fix 5 used vs considered)
+
+
+def _project_bag(*projects):
+    """projects: (pid, doc_type, [(date iso, role)]). Returns the bag and {pid: llm evidence id}."""
+    bag, ids = EvidenceBag("PQ-X"), {}
+    for pid, doc_type, dates in projects:
+        meta = {"_id": f"d-{pid}", "file_name": f"{pid}.pdf", "document_type": doc_type}
+        lines = [f"design and development of the web portal for client {pid} completed"] + \
+                [f"Ref No.: 1 Dated- {d[8:10]}.{d[5:7]}.{d[0:4]}" for d, _ in dates]
+        pages = {1: "\n".join(lines)}
+        ids[pid] = bag.add_quote(meta, pages, f"design and development of the web portal for client {pid}",
+                                 fact="web portal design and development", supports="website", extracted_by="llm",
+                                 page=1, values={"project_id": pid})
+        for d, role in dates:
+            bag.add_quote(meta, pages, f"Ref No.: 1 Dated- {d[8:10]}.{d[5:7]}.{d[0:4]}", fact=f"{role} date {d}",
+                          supports="dates", extracted_by="pattern", page=1,
+                          values={"project_id": pid, "date": d, "role": role, "document_type": doc_type})
+    return bag, ids
+
+
+def _reading(*projects, attrs=None):
+    """projects: (name, evidence id, kind, shows, options_shown)."""
+    attrs = attrs or [{"n": 1, "text": "Type of work: website design and development", "core": True}]
+    return {"attributes": attrs, "summary": "free text from the judge: lacks proof of 5 years",
+            "projects": [{"project": name, "evidence_ids": [eid], "kind": kind, "shows": shows,
+                          "options_shown": opts or {}, "reason": "r"} for name, eid, kind, shows, opts in projects]}
+
+
+def test_pq2_shape_duration_not_proven_gives_partially_meets_with_consistent_text():
+    # the old failure: a 'match' project, a judge summary saying the duration is not proven, and a Meets verdict
+    bag, ids = _project_bag(("mcdc", "Completion Certificate", [("2020-04-19", "referenced"), ("2020-10-12", "end")]),
+                            ("magnet", "LOI", [("2022-05-09", "award")]))
+    res = assess("With minimum 5 years of experience in Website Design", _reading(
+        ("MCDC portal", ids["mcdc"], "same", [1], None), ("MAGNET portal", ids["magnet"], "same", [1], None)),
+        bag, window=None, bid_date=BID, years_n=5, proof=None, alts=None,
+        pms_dates={"mcdc": "2020-04-19", "magnet": "2018-01-01"})
+    assert res["verdict"] == PARTIAL and res["duration"]["proven_years"] == 2.1
+    assert any("5 years of experience not proven" in g for g in res["gaps"])
+    assert "judge" not in res["explanation"] and "lacks proof" not in res["explanation"]  # judge text kept out
+    assert any("unverified" in r for r in res["needs_review"])  # the PMS record date is shown, never used
+    # the judge's free text never reaches the part; a Meets part whose text contradicts it is forced down
+    p = enforce_part({"part": "x", "verdict": MEETS, "evidence_ids": [ids["mcdc"]],
+                      "explanation": "Match: MCDC.", "gaps": ["lacks proof of the required 5-year duration"]}, bag.items)
+    assert p["verdict"] == PARTIAL and p["consistency"] == "forced" and p["needs_review"]
+
+
+def test_years_become_meets_only_with_a_quote_backed_start_date():
+    upb = _pages("upbeej_reference_letter.json")[1]
+    facts = P.date_facts(upb)
+    assert ("2018-12-24", "start") in [(f["date"].isoformat(), f["role"]) for f in facts]
+    assert ("2019-12-23", "end") in [(f["date"].isoformat(), f["role"]) for f in facts]
+    mcdc = P.date_facts(_pages("mcdc_work_execution.json")[1])
+    assert {(f["date"].isoformat(), f["role"]) for f in mcdc} == {("2020-10-12", "document"), ("2020-04-19", "referenced")}
+    bag, ids = _project_bag(("upb", "Client Testimonial", [("2018-12-24", "start")]),
+                            ("dom", "Contract", [("2026-02-10", "award")]))
+    res = assess("minimum 5 years of experience in Website Design", _reading(
+        ("UP Beej portal", ids["upb"], "same", [1], None), ("DoM web solutions", ids["dom"], "same", [1], None)),
+        bag, window=None, bid_date=BID, years_n=5, proof=None, alts=None)
+    assert res["verdict"] == MEETS and res["duration"]["from"] == "2018-12-24" and not res["gaps"]
+    assert set(res["duration"]["evidence_ids"]) <= set(res["evidence_ids"])  # the dates that decided it are cited
+    # a testimonial's own issue date is not an activity date
+    bag2, ids2 = _project_bag(("upb", "Client Testimonial", [("2026-07-18", "document")]))
+    res2 = assess("minimum 5 years of experience in Website Design",
+                  _reading(("UP Beej", ids2["upb"], "same", [1], None)), bag2, window=None, bid_date=BID, years_n=5,
+                  proof=None, alts=None, pms_dates={"upb": "2018-12-24"})
+    assert res2["verdict"] == PARTIAL and res2["needs_review"]
+
+
+def test_look_back_window_uses_quote_backed_dates_only():
+    bag, ids = _project_bag(("old", "Completion Certificate", [("2019-12-23", "end")]), ("nodate", "Completion Certificate", []))
+    text = "websites during last five years"
+    old = assess(text, _reading(("old", ids["old"], "same", [1], None)), bag, window=date(2021, 12, 2), bid_date=BID,
+                 years_n=None, proof=None, alts=None)
+    assert old["verdict"] == PARTIAL and "before the look-back start" in old["explanation"]
+    nodate = assess(text, _reading(("nd", ids["nodate"], "same", [1], None)), bag, window=date(2021, 12, 2),
+                    bid_date=BID, years_n=None, proof=None, alts=None, pms_dates={"nodate": "2024-01-01"})
+    assert nodate["verdict"] == PARTIAL and nodate["needs_review"]  # the PMS date would put it in the window
+
+
+def test_alternatives_split_and_any_one_alternative_satisfies():
+    pq4 = split_rule("Experience in developing/redeveloping websites for private or autonomous educational institutes,"
+                     " colleges, or companies during last five years")
+    assert pq4["options"] == ["private or autonomous educational institutes", "colleges", "companies"]
+    assert pq4["tail"] == "during last five years" and pq4["source"] == "rule"
+    pq9 = split_rule("Experience in integrating institutional websites with ERP, Admission, Examination, Recruitment, "
+                     "Payment Gateway, SSO or other enterprise applications")
+    assert pq9["options"][0] == "ERP" and pq9["options"][-1] == "other enterprise applications"
+    assert split_rule("Experience in implementation of WCAG 2.1 AA, GIGW compliance, SEO optimization and Security "
+                      "Hardening") is None  # an 'and' list is conjunctive
+    bag, ids = _project_bag(("upb", "Completion Certificate", [("2023-09-18", "end")]))
+    attrs = [{"n": 1, "text": "Type of work: websites", "core": True},
+             {"n": 2, "text": "Client type", "core": True, "options": pq4["options"]}]
+    res = assess("websites for ... during last five years", _reading(
+        ("UP Beej Vikas Nigam Ltd portal", ids["upb"], "same", [1], {"2": ["companies"]}), attrs=attrs),
+        bag, window=date(2021, 12, 2), bid_date=BID, years_n=None, proof=None, alts=pq4)
+    assert res["verdict"] == MEETS and res["assessments"][0]["alternatives_shown"] == ["companies"]
+    assert "shown: companies" in res["explanation"]
+    none = assess("websites", _reading(("Govt portal", ids["upb"], "same", [1], {"2": []}), attrs=attrs), bag,
+                  window=None, bid_date=BID, years_n=None, proof=None, alts=pq4)
+    assert none["verdict"] == UTV and "none shown" in none["explanation"]
+
+
+def test_project_status_rules_and_used_vs_not_used_evidence():
+    bag, ids = _project_bag(("loi", "LOI", [("2022-05-09", "award")]), ("cc", "Completion Certificate", []),
+                            ("erp", "Work Order", []))
+    two = [{"n": 1, "text": "work", "core": True}, {"n": 2, "text": "CMS implementation", "core": False}]
+    r = assess("websites", _reading(("loi", ids["loi"], "same", [1, 2], None)), bag, window=None, bid_date=BID,
+               years_n=None, proof="with the completion certificates", alts=None)
+    assert r["verdict"] == PARTIAL and r["decided_by"] == "rule+llm"  # award documents only
+    assert assess("websites", _reading(("cc", ids["cc"], "same", [1], None)), bag, window=None, bid_date=BID,
+                  years_n=None, proof="completion certificates", alts=None)["verdict"] == MEETS
+    close = assess("websites", _reading(("cc", ids["cc"], "same", [1], None), attrs=two), bag, window=None,
+                   bid_date=BID, years_n=None, proof=None, alts=None)
+    assert close["verdict"] == PARTIAL and any("CMS implementation" in g for g in close["gaps"])
+    mixed = assess("websites", _reading(("cc", ids["cc"], "same", [1], None), ("erp", ids["erp"], "different", [1], None)),
+                   bag, window=None, bid_date=BID, years_n=None, proof=None, alts=None)
+    assert mixed["verdict"] == MEETS and ids["erp"] not in mixed["evidence_ids"] and ids["erp"] in mixed["not_used"]
+    assert assess("websites", _reading(("x", "PQ-X/E99", "same", [1], None)), bag, window=None, bid_date=BID,
+                  years_n=None, proof=None, alts=None)["verdict"] == UTV
+    # finalize lists only the evidence the verdict used; the rest is considered_not_used with a reason
+    out = finalize({"id": "PQ-X"}, [{"part": "w", "check_type": "similar_experience", "verdict": mixed["verdict"],
+                                     "evidence_ids": mixed["evidence_ids"], "explanation": mixed["explanation"],
+                                     "decided_by": "llm"}], bag.items, not_used=mixed["not_used"])
+    assert {e["id"] for e in out["evidence"]} == set(mixed["evidence_ids"])
+    reasons = {e["id"]: e["reason"] for e in out["considered_not_used"]}
+    assert ids["erp"] in reasons and "does not count" in reasons[ids["erp"]]
+
+
+def test_judge_attributes_drop_filler_and_code_checked_items():
+    got = parse_attributes([{"n": 1, "text": "Type of work: websites", "core": True},
+                            {"n": 2, "text": "Client type: Not specified (any)"},
+                            {"n": 3, "text": "Minimum 5 years of experience", "core": True},
+                            {"n": 4, "text": "Look-back period: last five years", "core": True},
+                            {"n": 5, "text": "Proof: completion certificates"}])
+    assert [a["n"] for a in got] == [1]
+    assert required_years("With minimum 5 years of experience in Website Design") == 5
+
+
+# ---------------------------------------------------------------- fix 4: facts stay within their quote
+
+
+def test_fact_check_flags_added_claims_and_numbers():
+    quote = "The bidder has been providing Banking, ERP and related IT services to TPDC SACCOS Ltd since 2018"
+    assert check_fact("The bidder provided ERP and IT services to TPDC SACCOS", quote)["status"] == "supported"
+    bad = check_fact("The bidder is developing and maintaining software for TPDC SACCOS", quote)
+    assert bad["status"] == "unsupported" and "maintain" in bad["missing_terms"]
+    assert check_fact("ERP services since 2016", quote)["missing_numbers"] == ["2016"]
+    assert check_fact("4,597 housing societies benefitted", "In all around 4,597 no. of Co-operative Housing "
+                      "Societies have been benefitted")["status"] == "supported"
+
+
+class _FakeLLM:
+    enabled = True
+
+    def __init__(self, answer):
+        self.answer, self.calls = answer, 0
+
+    def json_call(self, *a, **k):
+        self.calls += 1
+        return self.answer
+
+
+def test_check_items_rewrites_or_replaces_unsupported_facts():
+    quote = "The bidder has been providing Banking, ERP and related IT services to TPDC SACCOS Ltd"
+    items = [{"id": "E1", "extracted_by": "llm", "quote": quote, "fact": "developing and maintaining software"},
+             {"id": "E2", "extracted_by": "llm", "quote": quote, "fact": "maintained the ERP for TPDC"},
+             {"id": "E3", "extracted_by": "llm", "quote": quote, "fact": "Banking and ERP services to TPDC SACCOS"},
+             {"id": "E4", "extracted_by": "pattern", "quote": "2022-2023 INR 58,48,39,949", "fact": "turnover"}]
+    llm = _FakeLLM({"items": [{"id": "E1", "supported": False, "rewrite": "provides Banking, ERP and IT services"},
+                              {"id": "E2", "supported": False, "rewrite": "maintained the ERP"}]})
+    counts = check_items(items, llm)
+    assert llm.calls == 1  # one batched call
+    assert items[0]["fact"] == "provides Banking, ERP and IT services" and items[0]["fact_check"]["status"] == "rewritten"
+    assert items[1]["fact_check"]["status"] == "replaced" and items[1]["fact"].startswith("Document states:")
+    assert items[2]["fact_check"]["status"] == "supported" and "fact_check" not in items[3]
+    assert counts == {"supported": 1, "rewritten": 1, "replaced": 1, "llm_confirmed": 0}
+    offline = [{"id": "E1", "extracted_by": "llm", "quote": quote, "fact": "maintaining software"}]
+    check_items(offline, None)
+    assert offline[0]["fact_check"]["status"] == "replaced"
+
+
+def test_composite_quotes_are_marked():
+    bag = EvidenceBag("PQ-X")
+    page = {1: "Design and Development of web Portal for the client.\nMore unrelated words here today.\n"
+               "Then implementation / Customization of web pages for the users"}
+    eid = bag.add_quote({"_id": "d"}, page, "Design and Development of web Portal implementation / Customization of web",
+                        fact="web portal design", supports="w", extracted_by="llm", page=1)
+    item = bag.items[0]
+    assert eid and item["composite"] is (" … " in item["quote"])
+    assert NEGATIVE.search("lacks proof of the required duration") and not NEGATIVE.search("Match: UP Beej portal.")
+
+
+def test_verify_run_rechecks_quotes_facts_and_verdict_text(tmp_path):
+    from backend.app.qualify.report import write_outputs
+    from backend.app.qualify.verify import verify_run
+
+    page = _pages("ca_turnover_rows.json")[1]
+    ev = [{"id": "PQ-3/E1", "pms_doc_id": "d1", "file_name": "ca.pdf", "document_type": "CA Certificate", "page": 1,
+           "quote": "2024-2025\nINR\n-\n1,20,14,35,081", "extracted_by": "pattern", "fact": "turnover FY 2024-25"},
+          {"id": "PQ-3/E2", "pms_doc_id": "d1", "file_name": "ca.pdf", "document_type": "CA Certificate", "page": 1,
+           "quote": "certificate is issued at the request of the management", "extracted_by": "llm",
+           "fact": "the CA maintained the company's software"}]
+    parts = [{"part": "turnover", "verdict": MEETS, "evidence_ids": ["PQ-3/E1"], "explanation": "average ok"},
+             {"part": "segment", "verdict": MEETS, "evidence_ids": ["PQ-3/E2"], "explanation": "x", "gaps": ["no evidence of IT"]}]
+    v = {"mode": "hybrid", "generated_at": "t", "tender": {}, "summary": {}, "criteria": [
+        {"id": "PQ-3", "title": "t", "verdict": MEETS, "decided_by": "rule", "confidence": "high", "explanation": "",
+         "parts": parts, "evidence": ev}]}
+    run = tmp_path / "run"
+    run.mkdir()
+    write_outputs(run, v, {"total_seconds": 0, "llm": {"calls": 0}, "pms": {"network_calls": 0, "cache_hits": 0, "replayed": 0}})
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"document": {"file_name": "ca.pdf", "document_type": "CA Certificate"},
+                                         "pages_available": [1], "pages": {"1": page}})
+
+    pms = ReadOnlyPMS(tmp_path / "vc", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
+    res = verify_run(run, pms)
+    c = res["counts"]
+    assert c["quotes_checked"] == 2 and c["quote_on_page"] == 2 and c["file_type_match"] == 2
+    assert c["llm_facts"] == 1 and c["llm_facts_within_quote"] == 0  # 'maintained' is not in the quote
+    assert c["parts"] == 2 and c["parts_consistent"] == 1  # 'no evidence' on a Meets part
+    assert len(res["problems"]) == 2 and all(r.method == "GET" for r in seen) and len(seen) == 1
+
+
+def test_fact_check_tolerates_ocr_and_composite_gaps():
+    assert check_fact("operated the e-commerce portal", "designed, developed, implemented and Operated the "
+                      "E-Commerce ponal and is providing")["status"] == "supported"
+    assert check_fact("API for payment gateway integration", "Design, Development & Implementation of Application "
+                      "Program Interface (API) for Paytuent Gateway Integration")["status"] == "supported"
+    assert check_fact("integrate the payment gateway of IndusInd Bank", "To integrate the payment … gateway of "
+                      "indusind Bank … with the Software system")["status"] == "supported"
+    assert check_fact("maintained the portal", "Operated the E-Commerce ponal")["status"] == "unsupported"

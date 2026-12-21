@@ -339,3 +339,49 @@ def required_fy_window(requirement: str, bid_date: date | None) -> tuple[list[st
             return [fy_label(y) for y in range(last_closed - n, last_closed)], \
                 f"last {n} completed FYs before the bid date"
     return [], "not stated"
+
+
+# ---------------------------------------------------------------- dates that can drive a verdict (quote-backed)
+
+_MONTH_NAMES = (r"January|February|March|April|May|June|July|August|September|October|November|December|"
+                r"Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec")
+DATE_TOKEN = re.compile(
+    r"(?P<d>\d{1,2})\s*(?:st|nd|rd|th|[°º%*])?\s+(?P<mon>" + _MONTH_NAMES + r")\.?,?\s+(?P<y>(?:19|20)\d{2})\b"
+    r"|(?<![\d/.-])(?P<d2>\d{1,2})[./-](?P<m2>\d{1,2})[./-](?P<y2>(?:19|20)\d{2})(?![\d/.-])", re.I)
+_ROLE_BEFORE = [  # label immediately before the date -> role
+    ("start", re.compile(r"(?:Contract|Agreement|Project|Engagement)\s+Period\s*:?\s*From\s*[_\s:]*$", re.I)),
+    ("start", re.compile(r"\b(?:commenc\w*|start(?:ed|ing)?|since|w\.e\.f\.?)\s*(?:on|from|date)?\s*[:\-]?\s*$", re.I)),
+    ("end", re.compile(r"\bFrom\s*[_\s]*\S+[_\s]*To\s*[_\s:]*$", re.I)),
+    ("end", re.compile(r"\b(?:completed|completion|till|until|up\s*to|ended)\s*(?:on|date)?\s*[:\-]?\s*$", re.I)),
+    ("award", re.compile(r"(?:Ref(?:erence)?\.?\s*No\.?|Order\s*No\.?|Work\s*Order|LO[Il]|Letter of Intent|Agreement)"
+                         r"[^\n]{0,40}?\bDated?\s*[-:]?\s*$", re.I)),
+    ("referenced", re.compile(r"\bletter\s+dated\s*[:\-]?\s*$", re.I)),
+    ("document", re.compile(r"(?:^|\n)\s*Dated?\s*[:\-]?\s*$", re.I)),
+]
+
+
+def _token_date(m: re.Match) -> date | None:
+    if m.group("mon"):
+        return _mk(int(m.group("y")), MONTHS[m.group("mon").lower()[:4] if m.group("mon").lower()[:4] == "sept"
+                                              else m.group("mon").lower()[:3]], int(m.group("d")))
+    return _mk(int(m.group("y2")), int(m.group("m2")), int(m.group("d2")))
+
+
+def date_facts(text: str) -> list[dict[str, Any]]:
+    """Dates printed on a page with the label that gives them a role: start / end (contract period), award (order
+    or reference 'Dated'), referenced (a letter dated ...), document (the page's own 'Date:'). Each comes with the
+    exact page substring (label + date) to quote. Unlabelled dates are not returned."""
+    out = []
+    for m in DATE_TOKEN.finditer(text):
+        value = _token_date(m)
+        if not value:
+            continue
+        before = text[max(0, m.start() - 80):m.start()]
+        for role, rx in _ROLE_BEFORE:
+            lm = rx.search(before)
+            if lm:
+                start = m.start() - (len(before) - lm.start())
+                quote = text[start:m.end()].strip()
+                out.append({"date": value, "role": role, "quote": quote})
+                break
+    return out

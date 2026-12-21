@@ -79,11 +79,15 @@ class QualifyLLM:
         by_purpose: dict[str, int] = {}
         by_model: dict[str, int] = {}
         tokens = {"prompt_tokens": 0, "completion_tokens": 0}
+        seconds_by_purpose: dict[str, float] = {}
         for c in calls:
             by_purpose[c["purpose"]] = by_purpose.get(c["purpose"], 0) + 1
+            seconds_by_purpose[c["purpose"]] = round(seconds_by_purpose.get(c["purpose"], 0.0)
+                                                     + float(c.get("duration_seconds") or 0), 1)
             by_model[c["model"]] = by_model.get(c["model"], 0) + 1
             for k in tokens:
                 tokens[k] += int(c.get("usage", {}).get(k) or 0)
-        return {"enabled": self.enabled, "calls": len(calls), "by_purpose": by_purpose, "by_model": by_model,
+        return {"enabled": self.enabled, "calls": len(calls), "by_purpose": by_purpose,
+                "seconds_by_purpose": seconds_by_purpose, "by_model": by_model,
                 "tokens": tokens, "seconds": round(sum(c.get("duration_seconds") or 0 for c in calls), 2),
                 "errors": self.errors}

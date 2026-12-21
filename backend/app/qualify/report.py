@@ -16,6 +16,17 @@ def _cite(e: dict[str, Any]) -> str:
     return f"{e.get('file_name') or e.get('source')} ({e.get('document_type') or 'PMS record'}, {where}, PMS doc {e.get('pms_doc_id') or '-'})"
 
 
+def _ev_line(i: str, e: dict[str, Any]) -> str:
+    extra = []
+    if e.get("composite"):
+        extra.append("composite quote")
+    fc = (e.get("fact_check") or {}).get("status")
+    if fc and fc != "supported":
+        extra.append(f"fact {fc}")
+    tag = f"[{e.get('extracted_by')}{', ' + ', '.join(extra) if extra else ''}]"
+    return f"  - [{i}] {_cell(e.get('fact'), 220)} — “{_cell(e.get('quote'), 300)}” — {_cite(e)} {tag}"
+
+
 def render_report(v: dict[str, Any], m: dict[str, Any]) -> str:
     t = v["tender"]
     out = [f"# Evidence matching: {t.get('title')}", "",
@@ -25,13 +36,17 @@ def render_report(v: dict[str, Any], m: dict[str, Any]) -> str:
            f"generated {v['generated_at']}",
            f"- Run time {m['total_seconds']} s · LLMThing calls {m['llm']['calls']} · PMS network calls "
            f"{m['pms']['network_calls']} (cached/replayed {m['pms']['cache_hits'] + m['pms']['replayed']})",
-           f"- Summary: " + ", ".join(f"{k}: {n}" for k, n in sorted(v["summary"].items())), "",
+           "- Summary: " + ", ".join(f"{k}: {n}" for k, n in sorted(v["summary"].items()))
+           + (f" · needs review: {', '.join(m.get('needs_review') or [])}" if m.get("needs_review") else ""), "",
            "Policy: Does Not Meet only when verified evidence shows non-compliance; missing evidence is Unable to "
-           "Verify. Declarations are Unable to Verify with basis 'declaration'.", "",
-           "| ID | Criterion | Verdict | Confidence | Decided by | Evidence | Explanation |",
+           "Verify. Declarations are Unable to Verify with basis 'declaration'. Dates, amounts and counts that decide "
+           "a verdict come from quoted pages; PMS record fields never lift a verdict (staff register excepted). "
+           "Evidence lists show only what the verdict used.", "",
+           "| ID | Criterion | Verdict | Confidence | Decided by | Evidence used | Explanation |",
            "|---|---|---|---|---|---|---|"]
     for c in v["criteria"]:
-        out.append(f"| {c['id']} | {_cell(c.get('title'), 50)} | **{c['verdict']}** | {c['confidence']} | "
+        mark = " ⚑" if c.get("needs_review") else ""
+        out.append(f"| {c['id']} | {_cell(c.get('title'), 50)} | **{c['verdict']}**{mark} | {c['confidence']} | "
                    f"{c['decided_by']} | {len(_cited(c))} | {_cell(c.get('explanation'), 220)} |")
     if v.get("id_crosscheck"):
         out += ["", "## ID cross-check", ""] + [f"- {f}" for f in v["id_crosscheck"]]
@@ -40,22 +55,17 @@ def render_report(v: dict[str, Any], m: dict[str, Any]) -> str:
                 f"> {_cell(c.get('requirement'), 1000)}", "",
                 f"- Evidence required by the tender: {c.get('evidence_required') or '-'} ({c.get('rfp_page') or ''})",
                 f"- Check types: {', '.join(c.get('check_types') or [])} (classified by {c.get('classified_by')}) · "
-                f"basis: {c.get('basis')} · decided by: {c['decided_by']} · confidence: {c['confidence']}", ""]
+                f"basis: {c.get('basis')} · decided by: {c['decided_by']} · confidence: {c['confidence']}"]
+        if c.get("needs_review"):
+            out.append("- ⚑ Needs review: " + "; ".join(_cell(x, 300) for x in c.get("review_reasons") or []))
+        out.append("")
         evidence = {e["id"]: e for e in c.get("evidence") or []}
         for p in c.get("parts") or []:
             out.append(f"**{_cell(p['part'], 300)}** — {p['verdict']} ({p.get('decided_by')})  ")
-            out.append(f"{_cell(p.get('explanation'), 900)}")
+            out.append(f"{_cell(p.get('explanation'), 1200)}")
             for i in p.get("evidence_ids") or []:
-                e = evidence.get(i)
-                if e:
-                    out.append(f"  - [{i}] {_cell(e.get('fact'), 200)} — “{_cell(e.get('quote'), 300)}” — {_cite(e)} "
-                               f"[{e.get('extracted_by')}]")
-            if p.get("attributes"):
-                out.append("  - attributes (judge; * = core): " + "; ".join(
-                    f"{a['n']}{'*' if a.get('core') else ''} {_cell(a['text'], 80)}" for a in p["attributes"]))
-            for a in p.get("assessments") or []:
-                out.append(f"  - project [{a['status']}] {_cell(a['project'], 90)}: {_cell(a['reason'], 300)} "
-                           f"({', '.join(a['evidence_ids']) or 'no evidence'})")
+                if i in evidence:
+                    out.append(_ev_line(i, evidence[i]))
             for n in (p.get("notes") or []) + (p.get("policy_notes") or []):
                 out.append(f"  - note: {_cell(n, 400)}")
             out.append("")
@@ -63,13 +73,16 @@ def render_report(v: dict[str, Any], m: dict[str, Any]) -> str:
                            ("Flags", "flags")):
             if c.get(key):
                 out.append(f"- {label}: " + "; ".join(_cell(x, 300) for x in c[key]))
-        cands = (c.get("retrieval") or {}).get("candidates") or []
-        if cands:
-            out.append(f"- Candidates read ({len(cands)}): " + "; ".join(
-                f"{_cell(x.get('project') or x.get('file_name'), 70)} [{x.get('document_type')}, {x.get('document_date')}]"
-                for x in cands))
-        if c.get("rejected_quotes"):
-            out.append(f"- Quotes dropped (not on the page): {len(c['rejected_quotes'])}")
+        considered = c.get("considered_not_used") or []
+        rejected = (c.get("trace") or {}).get("rejected_quotes") or []
+        if considered or rejected:
+            out += ["", f"<details><summary>Considered, not used ({len(considered)}); model quotes dropped as not on "
+                        f"the page: {len(rejected)}</summary>", ""]
+            for e in considered:
+                where = f" p.{e['page']}" if e.get("page") else ""
+                fact = f": {_cell(e.get('fact'), 140)}" if e.get("fact") else ""
+                out.append(f"- {_cell(e.get('file_name') or e.get('source'), 80)}{where}{fact} — {_cell(e.get('reason'), 200)}")
+            out += ["", "</details>"]
     out += ["", "## Metrics", "", "```json", json.dumps(m, indent=1, default=str)[:4000], "```", ""]
     return "\n".join(out)
 

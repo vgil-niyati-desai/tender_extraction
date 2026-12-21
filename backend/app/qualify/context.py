@@ -81,6 +81,7 @@ class EvidenceBag:
         self.cid = criterion_id
         self.items: list[dict[str, Any]] = []
         self.rejected: list[dict[str, Any]] = []
+        self.not_used: dict[str, str] = {}  # evidence id -> why it did not decide the verdict
         self._lock = threading.RLock()
 
     def _next_id(self) -> str:
@@ -108,6 +109,7 @@ class EvidenceBag:
                 "fact": fact, "supports_part": supports, "extracted_by": extracted_by, "values": values or {}}
         if page is not None and page != check["page"]:
             item["verification"]["claimed_page"] = page
+        item["composite"] = check["method"] == "snap" and " … " in check["text"]  # fragments joined with …
         self.items.append(item)
         return item["id"]
 
@@ -119,7 +121,8 @@ class EvidenceBag:
         with self._lock:
             item = {"id": self._next_id(), **ref, "source": source, "page": None, "quote": record,
                     "quote_verified": True, "verification": {"method": "structured_record", "coverage": 1.0},
-                    "fact": fact, "supports_part": supports, "extracted_by": "pms_record", "values": values or {}}
+                    "fact": fact, "supports_part": supports, "extracted_by": "pms_record", "values": values or {},
+                    "composite": False}
             self.items.append(item)
         return item["id"]
 

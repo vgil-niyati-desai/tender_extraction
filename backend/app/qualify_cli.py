@@ -3,6 +3,7 @@
   python -m backend.app.qualify_cli run --rubric RUBRIC.json [--criteria PQ-3,PQ-6] [--out DIR]
          [--replay-pms DIR ...] [--offline] [--no-llm]
   python -m backend.app.qualify_cli compare RUN_A RUN_B [--out DIR]
+  python -m backend.app.qualify_cli verify RUN        (re-fetch every cited page; check quotes, facts, verdict text)
 
 ``run`` is also the default command (``qualify_cli --rubric ...``). PMS is read only (GET of read commands);
 LLMThing is the only model backend. ``--no-llm`` is a DIAGNOSTIC mode for comparison only: the same pipeline
@@ -54,9 +55,20 @@ def _compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _verify(args: argparse.Namespace) -> int:
+    from .qualify.verify import verify_run
+
+    res = verify_run(Path(args.run).expanduser())
+    print(json.dumps(res["counts"], indent=1))
+    for p in res["problems"]:
+        print("PROBLEM:", p)
+    print(f"problems={len(res['problems'])} pms_network={res['pms']['network_calls']} written: {args.run}/verify.json")
+    return 1 if res["problems"] else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] not in ("run", "compare", "-h", "--help"):
+    if argv and argv[0] not in ("run", "compare", "verify", "-h", "--help"):
         argv = ["run"] + argv
     parser = argparse.ArgumentParser(prog="qualify_cli", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -75,6 +87,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("run_b")
     c.add_argument("--out", help="where to write compare.md/json (default: RUN_A)")
     c.set_defaults(func=_compare)
+    vf = sub.add_parser("verify", help="re-fetch every cited page (GET only) and check quotes, facts, verdict text")
+    vf.add_argument("run")
+    vf.set_defaults(func=_verify)
     args = parser.parse_args(argv)
     return args.func(args)
 
