@@ -50,6 +50,9 @@ def render_report(v: dict[str, Any], m: dict[str, Any]) -> str:
                 if e:
                     out.append(f"  - [{i}] {_cell(e.get('fact'), 200)} — “{_cell(e.get('quote'), 300)}” — {_cite(e)} "
                                f"[{e.get('extracted_by')}]")
+            if p.get("attributes"):
+                out.append("  - attributes (judge; * = core): " + "; ".join(
+                    f"{a['n']}{'*' if a.get('core') else ''} {_cell(a['text'], 80)}" for a in p["attributes"]))
             for a in p.get("assessments") or []:
                 out.append(f"  - project [{a['status']}] {_cell(a['project'], 90)}: {_cell(a['reason'], 300)} "
                            f"({', '.join(a['evidence_ids']) or 'no evidence'})")

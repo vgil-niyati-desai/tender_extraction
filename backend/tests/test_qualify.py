@@ -334,8 +334,8 @@ def _bag_with(*docs):
     return bag
 
 
-def _j(*projects, n=2):
-    return {"attributes": [f"{i}. a{i}" for i in range(1, n + 1)],
+def _j(*projects, n=2, core=(1,)):
+    return {"attributes": [{"n": i, "text": f"a{i}", "core": i in core} for i in range(1, n + 1)],
             "projects": [{"project": f"p{k}", "kind": kind, "evidence_ids": ids, "shows": shows,
                           "missing": [i for i in range(1, n + 1) if i not in shows], "reason": "r"}
                          for k, (kind, ids, shows) in enumerate(projects)]}
@@ -345,9 +345,15 @@ def test_judge_readings_become_verdicts_in_code_with_proof_and_window_rules():
     crit = {"id": "PQ-X"}
     bag = _bag_with(("loi", "LOI", "2022-05-09"), ("cc", "Completion Certificate", "2018-12-14"))
     assert assess(crit, "websites", _j(("same", ["PQ-X/E2"], [1, 2])), bag, None, BID, None)["verdict"] == MEETS
-    # half the attributes -> close; fewer -> related (does not count)
+    # every core attribute shown -> close; a core attribute missing -> related (does not count)
     assert assess(crit, "websites", _j(("same", ["PQ-X/E2"], [1])), bag, None, BID, None)["verdict"] == PARTIAL
-    assert assess(crit, "websites", _j(("same", ["PQ-X/E2"], [1]), n=4), bag, None, BID, None)["verdict"] == UTV
+    assert assess(crit, "websites", _j(("same", ["PQ-X/E2"], [1]), n=3, core=(1, 2)), bag, None, BID,
+                  None)["verdict"] == UTV
+    # filler attributes invented by the judge are ignored
+    filler = _j(("same", ["PQ-X/E2"], [1]), n=1)
+    filler["attributes"].append({"n": 2, "text": "Client type: Not specified (any)", "core": False})
+    filler["projects"][0]["missing"] = [2]
+    assert assess(crit, "websites", filler, bag, None, BID, None)["verdict"] == MEETS
     # another kind of work never counts, whatever it shows; unverified citations never count
     assert assess(crit, "websites", _j(("different", ["PQ-X/E2"], [1, 2])), bag, None, BID, None)["verdict"] == UTV
     assert assess(crit, "websites", _j(("same", ["PQ-X/E99"], [1, 2])), bag, None, BID, None)["verdict"] == UTV
