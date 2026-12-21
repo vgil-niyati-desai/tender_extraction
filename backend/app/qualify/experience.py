@@ -249,6 +249,9 @@ def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], wi
 
 
 _FILLER = re.compile(r"not (?:specified|stated|mentioned)|\(any\)|^\W*(?:n/?a|none|any)\W*$", re.I)
+# years of experience and the proof format are checked in code (dates, document types), never per project
+_CODE_CHECKED = re.compile(r"\byears?\b[^.]{0,30}\bexperience\b|\bexperience\b[^.]{0,30}\byears?\b|"
+                           r"^\W*(?:\d+\W+)?(?:required\s+)?proof\b|completion certificates?\b|work orders?\b", re.I)
 
 
 def parse_attributes(raw: Any) -> list[dict[str, Any]]:
@@ -265,7 +268,7 @@ def parse_attributes(raw: Any) -> list[dict[str, Any]]:
             n = int(n)
         except (TypeError, ValueError):
             n = i
-        if text.strip() and not _FILLER.search(text):
+        if text.strip() and not _FILLER.search(text) and not _CODE_CHECKED.search(text):
             out.append({"n": n, "text": text.strip(), "core": core})
     return out
 
