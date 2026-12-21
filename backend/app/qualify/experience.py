@@ -356,9 +356,10 @@ def _why_not(a: dict, attr_list) -> str:
         bits.append("a different kind of work")
     elif a.get("work_type") == "close":
         bits.append("a related but different kind of system")
-    if a["missing"]:
-        bits.append("does not show " + attr_list(a["missing"]))
     bits += [c for c in a.get("caveats") or [] if "excluded by" in c]
+    missing = [n for n in a["missing"] if n != a.get("excluded_attr")]
+    if missing:
+        bits.append("does not show " + attr_list(missing))
     if a["alternatives_shown"]:
         bits.append("shows alternative " + ", ".join(a["alternatives_shown"]))
     if not a["evidence_ids"]:
@@ -489,6 +490,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         work_type = work_type if work_type in ("same", "close", "different") else "different"
         client_type = str(jp.get("client_type") or "unknown").lower()
         why = []
+        excluded_attr = None
         chosen: list[dict[str, str]] = []
         if alt_attr is not None:
             shown = jp.get("options_shown") or {}
@@ -498,6 +500,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 rule_applied = True
                 why.append(f"client is {client_type.replace('_', ' ')}: excluded by '{exclusion}'")
                 chosen = []
+                excluded_attr = alt_attr["n"]
             else:
                 chosen = validate_options(raw, options, quotes, client_attr)
             if any(c.get("relabelled_from") for c in chosen):
@@ -545,7 +548,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                          "evidence_ids": ids, "date_evidence_ids": date_ids,
                          "dates": [(d.isoformat(), r) for d, _, r in dates], "shows": sorted(shows), "missing": missing,
                          "alternatives_shown": [c["option"] for c in chosen],
-                         "alternatives_quoted": chosen, "caveats": why, "judge_reason": str(jp.get("reason") or "")})
+                         "alternatives_quoted": chosen, "caveats": why, "excluded_attr": excluded_attr,
+                         "judge_reason": str(jp.get("reason") or "")})
     matches = [a for a in assessed if a["status"] == "match"]
     closes = [a for a in assessed if a["status"] == "close"]
     used_projects = matches + closes
@@ -557,7 +561,10 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             return min(ds) if ds else None
         anchor_meets = first_start(matches)
         anchor_any = first_start(used_projects)
-        all_dates = sorted(d for a in used_projects for d, _, _ in _activity_dates(bag, a["project_id"]))
+        deciding = matches if (anchor_meets and _years(anchor_meets[0], bid_date or anchor_meets[0]) >= years_n) \
+            else used_projects
+        all_dates = sorted(d for a in deciding for d, _, _ in _activity_dates(bag, a["project_id"])
+                           if not bid_date or d <= bid_date)
         duration = {"required_years": years_n, "rule": "earliest quote-backed start of matching work to the bid date",
                     "years_since_first": None, "first_date": None, "first_project": None, "anchored_on": None,
                     "dated_work_from": all_dates[0].isoformat() if all_dates else None,
@@ -609,7 +616,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     for a in matches:
         lines.append(f"Match: {a['project']} shows {attr_list(a['shows'])}"
                      + (f" (alternative: {alt_txt(a)})" if a["alternatives_quoted"] else "") + ".")
-    for a in closes:
+    shown_closes = closes if verdict_value != MEETS else []
+    for a in shown_closes:
         missing_txt = attr_list(a["missing"])
         lines.append(f"Close: {a['project']} shows {attr_list(a['shows'])}"
                      + (f" (alternative: {alt_txt(a)})" if a["alternatives_quoted"] else "")
@@ -649,10 +657,16 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         fixable.append("if such work exists: its work order and completion/client certificate in PMS")
     if verdict_value == PARTIAL and any("award documents" in c for a in closes for c in a["caveats"]):
         fixable.append("completion or client certificates for the projects above")
+    deciding_projects = matches if verdict_value == MEETS else used_projects
     used_ids = list(dict.fromkeys(
-        [i for a in used_projects for i in a["evidence_ids"] + a["date_evidence_ids"]]
+        [i for a in deciding_projects for i in a["evidence_ids"] + a["date_evidence_ids"]]
         + ((duration or {}).get("evidence_ids") or [])))
     not_used = {}
+    if verdict_value == MEETS:
+        for a in closes:
+            for i in a["evidence_ids"]:
+                if i not in used_ids:
+                    not_used[i] = f"not needed: matching projects decide; {a['project']} is only close ({'; '.join(a['caveats'])})"
     for a in assessed:
         if a["status"] == "related":
             for i in a["evidence_ids"]:

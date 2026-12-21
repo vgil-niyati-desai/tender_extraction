@@ -723,3 +723,15 @@ def test_client_name_ocr_and_client_option_detection():
     out = assess("websites", r4, bag, window=None, bid_date=BID, years_n=None, proof=None, alts=pq4,
                  exclusion="other than Govt. sector")
     assert out["verdict"] == UTV and "excluded by 'other than Govt. sector'" in out["explanation"]
+
+
+
+def test_meets_text_lists_only_deciding_projects_and_no_future_dates():
+    bag, ids = _project_bag(("upb", "Client Testimonial", [("2018-12-24", "start")]),
+                            ("saccos", "Contract", [("2023-10-03", "start"), ("2028-10-02", "end")]))
+    res = assess("With minimum 5 years of experience in Website Design",
+                 _reading(("UP Beej", ids["upb"], "same", [1], None), ("SACCOS member portal", ids["saccos"], "close", [1], None)),
+                 bag, window=None, bid_date=BID, years_n=5, proof=None, alts=None)
+    assert res["verdict"] == MEETS and not res["gaps"] and "SACCOS" not in res["explanation"]
+    assert res["duration"]["dated_work_to"] == "2018-12-24"  # the 2028 contract end is neither deciding nor past
+    assert ids["saccos"] in res["not_used"] and ids["saccos"] not in res["evidence_ids"]
