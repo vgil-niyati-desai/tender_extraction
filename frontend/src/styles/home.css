@@ -38,13 +38,13 @@
 .stat-cell.is-closed.active .stat-label { color: var(--heading); }
 .stat-cell.is-closed.active::after { background: var(--heading); }
 .stat-cell:hover { background: var(--canvas); }
-.stat-cell:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.stat-cell:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .stat-num { font-family: var(--font-display); font-size: var(--fs-page); font-weight: 600; line-height: 1; }
 .stat-label { font-size: 12.5px; font-weight: 400; color: var(--muted); line-height: 1.35; }
 .stat-cell.is-zero .stat-num { color: var(--faint); }
-.stat-cell.active { background: var(--brand-soft); }
+.stat-cell.active { background: var(--subtle); }
 .stat-cell.active .stat-num,
-.stat-cell.active .stat-label { color: var(--brand); }
+.stat-cell.active .stat-label { color: var(--heading); }
 .stat-cell.active .stat-label { font-weight: 500; }
 .stat-cell.active::after {
   content: '';
@@ -53,7 +53,7 @@
   right: 0;
   bottom: 0;
   height: 2px;
-  background: var(--brand);
+  background: var(--heading);
 }
 
 /* Search + filter pills (no box, like iTES) */
@@ -103,7 +103,7 @@
   cursor: pointer;
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
-.tender-card:hover { border-color: var(--brand-border); box-shadow: var(--shadow-pop); }
+.tender-card:hover { border-color: var(--line); box-shadow: var(--shadow-pop); }
 .tc-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
 .tc-authority {
   min-width: 0;
@@ -234,7 +234,7 @@
 }
 .stage-list li:last-child { border-bottom: 0; }
 .stage-list li.done { color: var(--body); }
-.stage-list li.current { color: var(--brand); font-weight: 500; }
+.stage-list li.current { color: var(--heading); font-weight: 500; }
 .stage-list li.failed { color: var(--bad); }
 .stage-dot {
   display: grid;
@@ -248,7 +248,7 @@
   flex-shrink: 0;
 }
 .stage-list li.done .stage-dot { background: var(--ok-bg); color: var(--ok); }
-.stage-list li.current .stage-dot { background: var(--brand-soft); color: var(--brand); }
+.stage-list li.current .stage-dot { background: var(--subtle); color: var(--heading); }
 .stage-list li.failed .stage-dot { background: var(--bad-bg); color: var(--bad); }
 .progress-track { height: 4px; border-radius: 2px; background: var(--subtle); overflow: hidden; }
 .progress-indicator { display: block; width: 30%; height: 100%; background: var(--brand); animation: indeterminate 1.4s ease-in-out infinite; }

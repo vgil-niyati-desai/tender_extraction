@@ -64,8 +64,8 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: var(--subtle);
+  color: var(--heading);
   font-weight: 800;
   font-size: 10px;
   display: grid;
@@ -154,7 +154,7 @@
 .action-link:hover { color: var(--link-hover); text-decoration: none; }
 .action-link:hover .icon { color: currentColor; transform: translateX(2px); }
 .action-link:active { color: var(--link-active); }
-.action-link:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.action-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .action-link, .action-link .icon { transition: none; } }
 
 /* Short source chips ("RFP p.12", "A1 p.1") */
@@ -168,8 +168,8 @@
   padding: 0 7px;
   border: 1px solid transparent;
   border-radius: 6px;
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: var(--subtle);
+  color: var(--body);
   font-family: var(--font-sans);
   font-size: var(--fs-caption);
   font-weight: 700;
@@ -177,7 +177,7 @@
   white-space: nowrap;
   transition: background 100ms ease, border-color 100ms ease;
 }
-.src-chip:hover { background: var(--info-bg); border-color: var(--brand-border); }
+.src-chip:hover { background: var(--well); border-color: var(--line); color: var(--heading); }
 
 .tag {
   display: inline-block;
@@ -463,3 +463,11 @@ tr.focused td { background: var(--highlight) !important; }
 .field-label { font-size: var(--fs-meta); font-weight: 400; color: var(--muted); }
 /* Running text: comfortable measure and leading */
 .prose-block { max-width: var(--measure); line-height: var(--lh-body); }
+
+/* ==================== CLICKABLE TEXT IS NEVER BLUE OR UNDERLINED ====================
+   Neutral text in every state; hover = darker neutral or a faint grey tint; focus = dark neutral ring. */
+:where(a:not([class])):hover { background-color: rgba(11, 18, 32, 0.05); border-radius: 4px; }
+.gl-value:hover, .dc-th-main:hover .dc-th-value, .dc-crit-name:hover, a.dc-blocker-title:hover { background-color: rgba(11, 18, 32, 0.05); border-radius: 4px; }
+.stage-link .chip.tone-info, a .chip.tone-info, button.chip.tone-info { background: var(--subtle); color: var(--body); border-color: var(--line); }
+.stage-link:hover .chip { filter: none; background: var(--well); }
+button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, [role="button"]:focus-visible, summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

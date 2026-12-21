@@ -28,7 +28,7 @@
 }
 .dc-option + .dc-option { border-left: 1px solid var(--line-strong); }
 .dc-option:hover { background: var(--subtle); }
-.dc-option:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.dc-option:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .dc-option span { display: grid; gap: 2px; }
 .dc-option strong { font-family: var(--font-display); font-size: 15px; font-weight: var(--fw-title); color: var(--heading); }
 .dc-option small { font-size: var(--fs-meta); color: var(--muted); }
@@ -77,7 +77,7 @@ a.dc-blocker-title:hover { color: var(--link-hover); }
 .dc-clear .icon { margin-top: 2px; flex: none; }
 
 .dc-note { margin: 0; max-width: var(--measure); font-size: var(--fs-body); line-height: var(--lh-body); color: var(--heading); overflow-wrap: anywhere; }
-.btn.dc-current, .btn.dc-current:disabled { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); opacity: 1; }
+.btn.dc-current, .btn.dc-current:disabled { background: var(--subtle); border-color: var(--brand); color: var(--heading); opacity: 1; }
 .dc-input {
   flex: 1 1 180px;
   height: 34px;

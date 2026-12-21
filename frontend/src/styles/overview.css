@@ -13,7 +13,7 @@
   display: grid;
   gap: 12px;
 }
-.brief-eyebrow { font-size: var(--fs-meta); font-weight: 500; color: var(--brand); line-height: 1.5; max-width: 100ch; }
+.brief-eyebrow { font-size: var(--fs-meta); font-weight: 500; color: var(--heading); line-height: 1.5; max-width: 100ch; }
 .brief-title {
   font-family: var(--font-display);
   font-size: 18px;
@@ -41,7 +41,7 @@
 .gl-threshold { display: grid; gap: 2px; min-width: 0; }
 .gl-label { font-size: var(--fs-meta); color: var(--muted); display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .gl-value { font-size: var(--fs-body); font-weight: 500; color: var(--heading); line-height: 1.5; overflow-wrap: anywhere; text-decoration: none; }
-.gl-value:hover { color: var(--link-hover); text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 3px; }
+.gl-value:hover { color: var(--link-hover); text-decoration: none; }
 .gl-amended { font-size: 12px; font-weight: 500; color: var(--amend); white-space: nowrap; }
 .gl-att { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 10px; align-items: start; }
 .gl-att a { font-size: var(--fs-body); font-weight: 400; line-height: 1.5; color: var(--heading); overflow-wrap: anywhere; }
@@ -102,13 +102,13 @@
   z-index: 1;
 }
 .bstage.is-done .bstage-mark { background: var(--brand); border-color: var(--brand); color: #fff; }
-.bstage.is-current .bstage-mark { border-color: var(--brand); color: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft); }
+.bstage.is-current .bstage-mark { border-color: var(--brand); color: var(--heading); box-shadow: 0 0 0 4px var(--brand-soft); }
 .bstage.is-current.tone-bad .bstage-mark { border-color: var(--bad); color: var(--bad); box-shadow: 0 0 0 4px var(--bad-bg); }
 .bstage.is-current.tone-ok .bstage-mark { border-color: var(--ok); color: var(--ok); box-shadow: 0 0 0 4px var(--ok-bg); }
 .bstage-body { display: grid; gap: 3px; padding-top: 2px; min-width: 0; }
 .bstage-title { font-size: var(--fs-body); font-weight: 600; color: var(--heading); display: flex; gap: 8px; align-items: baseline; }
 .bstage.is-todo .bstage-title { color: var(--muted); font-weight: 500; }
-.bstage-now { font-size: 12px; font-weight: 500; color: var(--brand); }
+.bstage-now { font-size: 12px; font-weight: 500; color: var(--heading); }
 .bstage.tone-bad .bstage-now { color: var(--bad); }
 .bstage-text { margin: 0; font-size: var(--fs-meta); color: var(--body); line-height: 1.55; overflow-wrap: anywhere; max-width: var(--measure); }
 .bstage.is-todo .bstage-text { color: var(--faint); }
@@ -171,8 +171,8 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: var(--subtle);
+  color: var(--heading);
   font-size: var(--fs-caption);
   font-weight: 600;
   flex-shrink: 0;
@@ -193,7 +193,7 @@
   flex-shrink: 0;
 }
 button.doc-code { cursor: pointer; }
-.doc-code.role-rfp { background: var(--info-bg); color: var(--info); border: 1px solid var(--info-line); }
+.doc-code.role-rfp { background: var(--subtle); color: var(--body); border: 1px solid var(--line); }
 .doc-code.role-amendment { background: var(--amend-bg); color: var(--amend); border: 1px solid var(--amend-line); }
 .doc-code.role-prebid_replies { background: #fdf2f8; color: #9d174d; border: 1px solid #fbcfe8; }
 .doc-code.role-notice { background: var(--subtle); color: var(--muted); border: 1px solid var(--line); }

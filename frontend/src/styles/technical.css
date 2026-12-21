@@ -103,7 +103,7 @@
   font-size: 12.5px;
   font-weight: 500;
   line-height: 23px;
-  color: var(--brand);
+  color: var(--heading);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -146,7 +146,7 @@
 .tq-self .score-cell { margin-top: -5px; }
 .tq-chev { text-align: center; color: var(--faint); padding-left: 0; padding-right: 12px; }
 .tq-chev .rot { transition: transform 140ms ease; margin-top: 4px; }
-.tq-row.open .tq-chev .rot { transform: rotate(90deg); color: var(--brand); }
+.tq-row.open .tq-chev .rot { transform: rotate(90deg); color: var(--heading); }
 .tq-table tfoot td { background: #f8fafc; border-top: 1px solid var(--line); border-bottom: 0; padding-top: 18px; padding-bottom: 18px; }
 .tq-table tfoot .tq-title { font-size: var(--fs-row); }
 
@@ -176,14 +176,14 @@
   transition: color 120ms ease;
 }
 .tq-readlink:hover span:first-of-type { color: var(--link-hover); }
-.tq-readlink:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 4px; }
+.tq-readlink:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; border-radius: 4px; }
 .tq-readlink-where { font-weight: 400; color: var(--muted); }
 
 /* Points to check: marker on the row, list in the expanded detail (shared with Amendments) */
 .pt-marker { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-meta); color: var(--muted); line-height: 1.5; }
 .pt-marker.is-button { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-meta); color: var(--muted); cursor: pointer; }
 .pt-marker.is-button:hover { color: var(--heading); }
-.pt-marker.is-button:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 4px; }
+.pt-marker.is-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; border-radius: 4px; }
 .pt-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn-dot); flex: none; }
 .pt-block { display: grid; gap: 12px; max-width: var(--measure); }
 .pt-label { font-size: var(--fs-meta); font-weight: 500; color: var(--muted); }

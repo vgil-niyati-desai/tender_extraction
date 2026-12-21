@@ -26,8 +26,8 @@
   height: 22px;
   padding: 0 7px;
   border-radius: 6px;
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: var(--subtle);
+  color: var(--heading);
   font-family: var(--font-mono);
   font-size: var(--fs-caption);
   font-weight: 500;

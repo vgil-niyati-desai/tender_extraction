@@ -22,9 +22,11 @@
   /* Links use the text colours at rest and the accent only on hover; never browser blue/purple, never an
      underline at rest, and visited = unvisited. See DESIGN.md "Links & clickable text". */
   --link: var(--heading);
-  --link-hover: var(--brand);
-  --link-active: var(--brand-hover);
-  --link-line: rgba(37, 99, 235, 0.32);
+  --link-hover: var(--heading);
+  --link-active: var(--heading);
+  --link-line: transparent;
+  /* keyboard focus ring: dark neutral, never blue */
+  --focus-ring: rgba(11, 18, 32, 0.45);
 
   --ok: #047857;
   --ok-dot: #10b981;
@@ -117,15 +119,14 @@ html, body, #root {
   color: var(--link);
   text-decoration: none;
   text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
   cursor: pointer;
 }
 :where(a:not([class])) { font-weight: 500; }
-:where(a:hover) { color: var(--link-hover); text-decoration-line: underline; text-decoration-color: var(--link-line); }
+:where(a:hover) { color: var(--link-hover); text-decoration: none; }
 :where(a:active) { color: var(--link-active); }
 button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 :where(a:focus-visible) { border-radius: 4px; }
