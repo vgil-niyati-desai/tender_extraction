@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# tactl: start / stop / restart / status / watchdog / backup for the Tender Analysis app on the New Pi.
+#
+# Two ways to run, chosen automatically:
+#   unit      systemd user unit tender-analysis.service. Used only when user lingering is ON for this
+#             user; without lingering the user manager (and every user unit) stops when the last SSH
+#             session closes, which would kill a running extraction job.
+#   detached  setsid + nohup from cron (`@reboot` + a 1-minute watchdog). Used while lingering is OFF.
+#             `tactl deploy-restart` (used by scripts/deploy_newpi.sh) stops the app and lets the cron
+#             watchdog start it, so the process lives in cron's cgroup and not in an SSH session.
+# After `sudo loginctl enable-linger vgipl`, `tactl restart` moves the app onto the unit.
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+UNIT=tender-analysis.service
+# shellcheck disable=SC1091
+PORT="$(set -a; . "$ROOT/tender-analysis.env"; echo "${TENDER_PORT:-18280}")"
+RUN="$ROOT/run"; LOGS="$ROOT/logs"; PIDFILE="$RUN/app.pid"; STOPPED="$RUN/stopped"
+BACKUPS="$ROOT/backups"; KEEP_BACKUPS=7
+mkdir -p "$RUN" "$LOGS" "$BACKUPS"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+log() { echo "$(date '+%F %T') $*"; }
+listening() { [ -n "$(ss -ltnH "sport = :$PORT" 2>/dev/null)" ]; }
+linger_on() { [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ]; }
+user_bus() { systemctl --user show-environment >/dev/null 2>&1; }
+detached_pid() { [ -s "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null && cat "$PIDFILE"; }
+healthy() {
+  "$ROOT/venv/bin/python" - "$PORT" <<'PY' >/dev/null 2>&1
+import sys, urllib.request
+urllib.request.urlopen(f"http://127.0.0.1:{sys.argv[1]}/api/config", timeout=10).read()
+PY
+}
+wait_healthy() { for _ in $(seq 1 60); do healthy && return 0; sleep 1; done; return 1; }
+
+start() {
+  rm -f "$STOPPED"
+  if listening; then log "already listening on 127.0.0.1:$PORT"; return 0; fi
+  if linger_on && user_bus; then
+    systemctl --user start "$UNIT" && log "started $UNIT"
+  else
+    [ -s "$LOGS/app.log" ] && [ "$(stat -c %s "$LOGS/app.log")" -gt 20000000 ] && mv -f "$LOGS/app.log" "$LOGS/app.log.1"
+    setsid nohup "$ROOT/bin/run.sh" >>"$LOGS/app.log" 2>&1 </dev/null &
+    echo $! >"$PIDFILE"
+    log "started detached pid $(cat "$PIDFILE") (lingering is off)"
+  fi
+  if wait_healthy; then log "healthy on 127.0.0.1:$PORT"; else log "NOT healthy after 60s; see $LOGS/app.log or journalctl --user -u $UNIT"; return 1; fi
+}
+
+stop() {
+  touch "$STOPPED"
+  if user_bus && systemctl --user is-active --quiet "$UNIT"; then systemctl --user stop "$UNIT" && log "stopped $UNIT"; fi
+  local pid; pid="$(detached_pid)"
+  if [ -n "$pid" ]; then
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
+    for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    kill -0 "$pid" 2>/dev/null && kill -KILL -- "-$pid" 2>/dev/null
+    log "stopped detached pid $pid"
+  fi
+  rm -f "$PIDFILE"
+  if listening; then log "WARNING: something still listens on :$PORT"; return 1; fi
+}
+
+status() {
+  local mode=none pid
+  if user_bus && systemctl --user is-active --quiet "$UNIT"; then mode=unit; fi
+  pid="$(detached_pid)"; [ -n "$pid" ] && mode="detached (pid $pid)"
+  echo "mode:      $mode"
+  echo "linger:    $(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)"
+  echo "port:      127.0.0.1:$PORT $(listening && echo listening || echo 'not listening')"
+  echo "health:    $(healthy && echo ok || echo FAIL)"
+  echo "revision:  $(cat "$ROOT/app/DEPLOYED_REVISION" 2>/dev/null || echo unknown)"
+  [ -f "$STOPPED" ] && echo "note:      stopped on purpose (watchdog idle until 'tactl start')"
+  healthy
+}
+
+watchdog() {
+  [ -f "$STOPPED" ] && return 0
+  listening && return 0
+  log "watchdog: not listening on :$PORT, starting" >>"$LOGS/watchdog.log"
+  start >>"$LOGS/watchdog.log" 2>&1
+}
+
+# ExecCondition for the unit: run under systemd only when lingering is on and the port is free
+# (otherwise the cron/detached copy owns the app and the unit is skipped, not failed).
+# Restart for deploys: via the unit when lingering is on; otherwise hand the start to the cron watchdog.
+deploy_restart() {
+  if linger_on && user_bus; then stop; start; return; fi
+  stop; rm -f "$STOPPED"
+  log "waiting for the cron watchdog to start the app (up to ~70s)"
+  for _ in $(seq 1 90); do healthy && { log "healthy on 127.0.0.1:$PORT (started by cron)"; return 0; }; sleep 1; done
+  log "watchdog did not start it; starting from this shell instead"; start
+}
+
+unit_precheck() { linger_on && ! listening; }
+
+backup() {
+  local out="$BACKUPS/data-$(date +%Y%m%d-%H%M%S).tar.zst"
+  nice -n 19 ionice -c3 tar -C "$ROOT" -cf - data | nice -n 19 zstd -q -T2 -10 -o "$out.part" && mv "$out.part" "$out" || { rm -f "$out.part"; log "backup FAILED"; return 1; }
+  ls -1t "$BACKUPS"/data-*.tar.zst 2>/dev/null | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f
+  log "backup $out ($(du -h "$out" | cut -f1)); kept $(ls -1 "$BACKUPS"/data-*.tar.zst | wc -l)"
+}
+
+install_cron() {
+  local begin="# >>> tender-analysis (managed by tactl install-cron)" end="# <<< tender-analysis"
+  { crontab -l 2>/dev/null | sed "/^$begin\$/,/^$end\$/d"
+    echo "$begin"
+    echo "@reboot sleep 60 && $ROOT/bin/tactl start >>$LOGS/watchdog.log 2>&1"
+    echo "* * * * * $ROOT/bin/tactl watchdog"
+    echo "30 2 * * * $ROOT/bin/tactl backup >>$LOGS/backup.log 2>&1"
+    echo "$end"
+  } | crontab -
+  log "crontab updated"; crontab -l | sed -n "/^$begin\$/,/^$end\$/p"
+}
+
+case "${1:-status}" in
+  start) start ;;
+  stop) stop ;;
+  restart) stop; start ;;
+  deploy-restart) deploy_restart ;;
+  status) status ;;
+  watchdog) watchdog ;;
+  unit-precheck) unit_precheck ;;
+  backup) backup ;;
+  install-cron) install_cron ;;
+  *) echo "usage: tactl start|stop|restart|deploy-restart|status|watchdog|backup|install-cron" >&2; exit 2 ;;
+esac
