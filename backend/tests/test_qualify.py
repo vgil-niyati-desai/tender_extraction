@@ -398,3 +398,28 @@ def test_a_pms_failure_in_one_check_type_leaves_the_other_parts_standing(tmp_pat
     out = pipeline.evaluate(ctx, {"id": "PQ-2", "category": "legal_entity", "requirement": "Private Limited ... "
                                   "With minimum 5 years of experience in Website Design"})
     assert [p["verdict"] for p in out["parts"]] == [MEETS, UTV] and out["verdict"] == PARTIAL
+
+
+def test_compare_two_runs_side_by_side(tmp_path):
+    from backend.app.qualify.report import compare, write_outputs
+
+    def run(name, mode, verdict, by, extracted):
+        ev = [{"id": "PQ-2/E1", "quote_verified": True, "extracted_by": extracted, "file_name": "cc.pdf", "page": 1,
+               "fact": "web portal completed"}]
+        crit = {"id": "PQ-2", "title": "Experience", "verdict": verdict, "decided_by": by, "confidence": "medium",
+                "explanation": "", "parts": [{"part": "x", "verdict": verdict, "evidence_ids": ["PQ-2/E1"]}],
+                "evidence": ev}
+        v = {"mode": mode, "generated_at": "t", "tender": {}, "summary": {verdict: 1}, "criteria": [crit]}
+        m = {"total_seconds": 1.0, "llm": {"calls": 3 if mode == "hybrid" else 0}, "pms": {"network_calls": 1,
+             "cache_hits": 0, "replayed": 0}}
+        d = tmp_path / name
+        d.mkdir()
+        write_outputs(d, v, m)
+        return d
+
+    a = run("a", "hybrid", MEETS, "rule+llm", "llm")
+    b = run("b", "rules_only", UTV, "none", "pattern")
+    md, data = compare(a, b)
+    assert "LLMThing changed 1 of 1 verdicts" in data["summary"] and "PQ-2 Unable to Verify -> Meets" in data["summary"]
+    assert data["rows"][0]["llm_only_evidence"] == ["cc.pdf p.1: web portal completed"]
+    assert "| PQ-2 |" in md and (a / "report.md").is_file()

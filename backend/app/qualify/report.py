@@ -32,7 +32,7 @@ def render_report(v: dict[str, Any], m: dict[str, Any]) -> str:
            "|---|---|---|---|---|---|---|"]
     for c in v["criteria"]:
         out.append(f"| {c['id']} | {_cell(c.get('title'), 50)} | **{c['verdict']}** | {c['confidence']} | "
-                   f"{c['decided_by']} | {len(c.get('evidence') or [])} | {_cell(c.get('explanation'), 220)} |")
+                   f"{c['decided_by']} | {len(_cited(c))} | {_cell(c.get('explanation'), 220)} |")
     if v.get("id_crosscheck"):
         out += ["", "## ID cross-check", ""] + [f"- {f}" for f in v["id_crosscheck"]]
     for c in v["criteria"]:
@@ -80,6 +80,11 @@ def write_outputs(out_dir: Path, verdicts: dict[str, Any], metrics: dict[str, An
     (out_dir / "report.md").write_text(render_report(verdicts, metrics), encoding="utf-8")
 
 
+def _cited(c: dict[str, Any]) -> list[dict[str, Any]]:
+    ids = {i for p in c.get("parts") or [] for i in p.get("evidence_ids") or []}
+    return [e for e in c.get("evidence") or [] if e["id"] in ids]
+
+
 def compare(run_a: Path, run_b: Path) -> tuple[str, dict[str, Any]]:
     va = json.loads((run_a / "verdicts.json").read_text(encoding="utf-8"))
     vb = json.loads((run_b / "verdicts.json").read_text(encoding="utf-8"))
@@ -89,21 +94,27 @@ def compare(run_a: Path, run_b: Path) -> tuple[str, dict[str, Any]]:
     rows, changed = [], []
     for a in va["criteria"]:
         b = by_b.get(a["id"]) or {}
-        ea, eb = a.get("evidence") or [], b.get("evidence") or []
-        llm_only = [e for e in ea if e.get("extracted_by") == "llm"] if va["mode"] == "hybrid" else \
-            [e for e in eb if e.get("extracted_by") == "llm"]
+        ea, eb = _cited(a), _cited(b)
+        hybrid_side = ea if va["mode"] == "hybrid" else eb
+        llm_only = [e for e in hybrid_side if e.get("extracted_by") == "llm"]
         row = {"id": a["id"], "title": a.get("title"), "verdict_a": a["verdict"], "verdict_b": b.get("verdict"),
                "decided_by_a": a["decided_by"], "decided_by_b": b.get("decided_by"), "evidence_a": len(ea),
-               "evidence_b": len(eb), "llm_only_evidence": [f"{e.get('file_name')} p.{e.get('page')}: {e.get('fact')}"
-                                                            for e in llm_only][:5]}
+               "evidence_b": len(eb), "verified_total_a": len(a.get("evidence") or []),
+               "verified_total_b": len(b.get("evidence") or []),
+               "llm_only_evidence": [f"{e.get('file_name')} p.{e.get('page')}: {e.get('fact')}" for e in llm_only][:5]}
         rows.append(row)
         if row["verdict_a"] != row["verdict_b"]:
-            changed.append(f"{a['id']} {row['verdict_b']} -> {row['verdict_a']}" if va["mode"] == "hybrid"
+            changed.append(f"{a['id']} {row['verdict_b']} -> {row['verdict_a']}"
+                           if va["mode"] == "hybrid" and vb["mode"] != "hybrid"
                            else f"{a['id']} {row['verdict_a']} -> {row['verdict_b']}")
-    hybrid_label = "A" if va["mode"] == "hybrid" else "B"
-    summary = (f"LLMThing changed {len(changed)} of {len(rows)} verdicts"
-               + (f" (rules_only -> hybrid: {', '.join(changed)})" if changed else "")
-               + f"; hybrid is run {hybrid_label}.")
+    if va["mode"] == vb["mode"]:
+        summary = f"Verdicts differ in {len(changed)} of {len(rows)} criteria between two {va['mode']} runs" + \
+            (f" (A -> B: {', '.join(changed)})" if changed else "") + "."
+    else:
+        hybrid_label = "A" if va["mode"] == "hybrid" else "B"
+        summary = (f"LLMThing changed {len(changed)} of {len(rows)} verdicts"
+                   + (f" (rules_only -> hybrid: {', '.join(changed)})" if changed else "")
+                   + f"; hybrid is run {hybrid_label}.")
     md = [f"# Compare: A = {va['mode']} ({run_a}) vs B = {vb['mode']} ({run_b})", "", f"**{summary}**", "",
           "| | A | B |", "|---|---|---|",
           f"| mode | {va['mode']} | {vb['mode']} |",
@@ -113,11 +124,12 @@ def compare(run_a: Path, run_b: Path) -> tuple[str, dict[str, Any]]:
           f"| PMS cached/replayed | {ma['pms']['cache_hits'] + ma['pms']['replayed']} | "
           f"{mb['pms']['cache_hits'] + mb['pms']['replayed']} |",
           f"| summary | {va['summary']} | {vb['summary']} |", "",
-          "| ID | Criterion | Verdict A | Verdict B | Decided by A | Decided by B | Evidence A | Evidence B | Evidence only the LLM found |",
+          "Evidence = items cited by the verdict (all verified items read, cited or not, in brackets).", "",
+          "| ID | Criterion | Verdict A | Verdict B | Decided by A | Decided by B | Evidence A | Evidence B | Cited evidence only the LLM found |",
           "|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         md.append(f"| {r['id']} | {_cell(r['title'], 40)} | {r['verdict_a']} | {r['verdict_b']} | {r['decided_by_a']} | "
-                  f"{r['decided_by_b']} | {r['evidence_a']} | {r['evidence_b']} | "
+                  f"{r['decided_by_b']} | {r['evidence_a']} ({r['verified_total_a']}) | {r['evidence_b']} ({r['verified_total_b']}) | "
                   f"{_cell('; '.join(r['llm_only_evidence']), 260) or '-'} |")
     data = {"a": str(run_a), "b": str(run_b), "summary": summary, "rows": rows,
             "time": {"a": ma["total_seconds"], "b": mb["total_seconds"]},
