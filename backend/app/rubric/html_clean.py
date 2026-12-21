@@ -20,8 +20,11 @@ TAG = re.compile(rf"</?(?:{_NAMES})(?:\s[^<>]*)?/?>", re.IGNORECASE)
 # Tags that separate blocks of text: a line break between them; table cells get a space.
 _BLOCK_TAG = (r"</?(?:br|p|div|li|ul|ol|tr|table|thead|tbody|tfoot|caption|h[1-6]|hr|blockquote|pre|dd|dt|dl)"
               r"(?:\s[^<>]*)?/?>")
-_BLOCK = re.compile(rf"(?:\s*{_BLOCK_TAG})+\s*", re.IGNORECASE)  # a run of block tags -> one line break
-_CELL = re.compile(r"</?(?:td|th)(?:\s[^<>]*)?/?>", re.IGNORECASE)
+_BLOCK = re.compile(_BLOCK_TAG, re.IGNORECASE)
+_CELL_TAG = r"</?(?:td|th)(?:\s[^<>]*)?/?>"
+# A run of separating tags plus the layout whitespace around them (OCR tables are pretty-printed):
+# one line break if the run has a block tag (row / paragraph end), else one space (cell to cell).
+_SEP_RUN = re.compile(rf"(?:\s*(?:{_BLOCK_TAG}|{_CELL_TAG}))+\s*", re.IGNORECASE)
 ENTITY = re.compile(r"&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});")
 
 # Keys whose string values reviewers read as quoted / extracted text.
@@ -44,8 +47,7 @@ def strip_html(s: str) -> str:
         return s
     t = s
     if has_tag:
-        t = _BLOCK.sub("\n", t)
-        t = _CELL.sub(" ", t)
+        t = _SEP_RUN.sub(lambda m: "\n" if _BLOCK.search(m.group(0)) else " ", t)
         t = TAG.sub("", t)
     if has_ent:
         t = html.unescape(t)

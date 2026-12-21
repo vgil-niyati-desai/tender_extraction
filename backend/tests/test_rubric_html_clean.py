@@ -13,6 +13,9 @@ def test_block_tags_become_separators():
     assert strip_html(s) == "1 Website\n2 Fee"
     assert strip_html("line one<br>line two<br/>three</p><p>four</li><li>five") == "line one\nline two\nthree\nfour\nfive"
     assert strip_html("a  <td>  b </td>   c") == "a b c"
+    pretty = "dates:\n\n<table>\n  <tr>\n    <td>Start date</td>\n    <td>07-10-2026</td>\n  </tr>\n  <tr>\n    <td>End</td>\n    <td>09-10-2026</td>\n  </tr>\n</table>\n\nNext para"
+    assert strip_html(pretty) == "dates:\nStart date 07-10-2026\nEnd 09-10-2026\nNext para"
+    assert strip_html("Name <Employer> and <b>bold</b>") == "Name <Employer> and bold"  # placeholders are not tags
 
 
 def test_comparison_operators_kept():
