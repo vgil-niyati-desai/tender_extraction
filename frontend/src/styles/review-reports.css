@@ -1,0 +1,34 @@
+/* ==================== REVIEW & REPORTS ==================== */
+.amb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.amb-list li { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--subtle); }
+.amb-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+.amb-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.gap-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; }
+.gap-list li { display: flex; gap: 8px; align-items: baseline; }
+.reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.reasons li { display: flex; gap: 5px; align-items: baseline; font-size: 12.6px; color: var(--warn); }
+
+.report-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.report-card {
+  display: flex;
+  gap: 14px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-card);
+}
+.rc-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  flex-shrink: 0;
+}
+.rc-body { display: grid; gap: 5px; min-width: 0; }
+.rc-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.pdf-preview { width: 100%; height: 76vh; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+

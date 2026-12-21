@@ -1,0 +1,63 @@
+/* ==================== DECISION & AUDIT LOG ==================== */
+.decision-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.decision-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border: 2px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 110ms ease, background 110ms ease;
+}
+.decision-option:hover { border-color: var(--line-strong); }
+.decision-option.selected.bid { border-color: var(--ok); background: var(--ok-bg); }
+.decision-option.selected.no-bid { border-color: var(--bad); background: var(--bad-bg); }
+.decision-option strong { font-size: 14.5px; color: var(--heading); display: flex; align-items: center; gap: 6px; }
+.decision-option span { font-size: 12.4px; color: var(--muted); }
+
+.stage-flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.stage-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  font-size: 12.8px;
+  font-weight: 650;
+  color: var(--body);
+  cursor: pointer;
+}
+.stage-btn:hover:not(:disabled) { background: var(--subtle); color: var(--heading); }
+.stage-btn.current { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+.stage-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.blocker-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.blocker-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #fafbfc;
+}
+.blocker-item.is-bad { border-color: var(--bad-line); background: var(--bad-bg); }
+.blocker-item.is-warn { border-color: var(--warn-line); background: var(--warn-bg); }
+
+.audit-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.audit-list li {
+  display: grid;
+  grid-template-columns: 145px 1fr;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--subtle);
+  font-size: 12.8px;
+}
+.audit-list li:last-child { border-bottom: 0; }
+

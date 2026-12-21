@@ -1,0 +1,15 @@
+/* ==================== DATES & TIMELINE ==================== */
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.timeline li { display: grid; grid-template-columns: 16px auto 1fr; gap: 10px; align-items: baseline; padding: 7px 0; position: relative; }
+.timeline li::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: var(--line); }
+.timeline li:first-child::before { top: 15px; }
+.timeline li:last-child::before { bottom: calc(100% - 15px); }
+.tl-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--surface); border: 3px solid var(--brand); position: relative; z-index: 1; align-self: center; }
+.timeline li.amended .tl-dot { border-color: var(--amend); }
+.tl-date { font-weight: 700; white-space: nowrap; font-size: 12.8px; color: var(--heading); }
+.tl-label { color: var(--body); font-size: 12.8px; display: inline-flex; gap: 5px; align-items: center; }
+.was-line { margin-top: 3px; font-size: 12px; color: var(--muted); }
+.term-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.term { padding: 11px 13px; border: 1px solid var(--line); border-radius: 8px; background: #fafbfc; display: grid; gap: 6px; align-content: start; min-width: 0; }
+.term h4 { font-size: 13px; font-weight: 700; }
+
