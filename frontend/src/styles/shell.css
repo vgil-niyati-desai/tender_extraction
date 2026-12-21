@@ -6,7 +6,7 @@
   background: var(--canvas);
 }
 .shell.is-collapsed {
-  grid-template-columns: 68px minmax(0, 1fr);
+  grid-template-columns: 80px minmax(0, 1fr);
 }
 
 .rail {
@@ -102,34 +102,32 @@
 .nav-item.active .icon { color: var(--brand); }
 .nav-label { flex: 1; min-width: 0; }
 
-/* Tender list: two-line titles + muted meta line */
-.nav-item.is-compact { align-items: flex-start; padding: 10px; }
+/* Tender list: quick navigation only, one line per tender (full title, authority, deadline in the tooltip)
+   with a small right-hand hint: days left, Closed, No-bid */
+.nav-item.is-compact { padding: 7px 10px; gap: 12px; }
 .nav-item.is-compact.active { font-weight: 500; }
-.nav-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .nav-item.is-compact .nav-label {
   font-size: var(--fs-meta);
-  font-weight: 500;
-  color: var(--heading);
-  line-height: 1.4;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.nav-item.is-compact.active .nav-label { color: var(--brand); }
-.nav-item.is-compact.is-dim .nav-label { color: var(--muted); }
-.nav-sub {
-  font-size: 12px;
   font-weight: 400;
-  color: var(--muted);
-  line-height: 1.35;
+  color: var(--body);
+  line-height: 1.45;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.nav-item.active .nav-sub { color: var(--brand); opacity: 0.8; }
+.nav-item.is-compact.active .nav-label { color: var(--brand); font-weight: 500; }
+.nav-item.is-compact.is-dim .nav-label { color: var(--faint); }
+.nav-hint {
+  flex-shrink: 0;
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.nav-item.is-compact.is-dim .nav-hint { color: var(--faint); font-weight: 400; }
 
-.nav-short { display: none; font-size: 11px; font-weight: 500; color: var(--muted); line-height: 1.1; text-align: center; }
+.nav-short { display: none; font-size: var(--fs-caption); font-weight: 500; color: var(--muted); line-height: 1.2; text-align: center; white-space: nowrap; }
 .nav-badge {
   margin-left: auto;
   font-size: var(--fs-caption);
@@ -146,7 +144,7 @@
 .nav-item.active .nav-badge { background: rgba(37, 99, 235, 0.14); color: var(--brand); }
 
 /* Collapsed rail: icons + short labels for pipeline links, tender list hidden */
-.shell.is-collapsed .rail { padding: 20px 8px 32px; }
+.shell.is-collapsed .rail { padding: 20px 6px 32px; }
 .shell.is-collapsed .brand-text,
 .shell.is-collapsed .rail-group-label,
 .shell.is-collapsed .rail-group.hide-collapsed,
@@ -156,11 +154,12 @@
 .shell.is-collapsed .nav-item {
   flex-direction: column;
   gap: 4px;
-  padding: 8px 4px;
+  padding: 8px 2px;
   justify-content: center;
   align-items: center;
 }
-.shell.is-collapsed .nav-short { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Folded rail: icon + one short word that fits the 80px rail ("Pipeline", "Discarded", "Add"), never cut */
+.shell.is-collapsed .nav-short { display: block; }
 .shell.is-collapsed .nav-item.active .nav-short { color: var(--brand); }
 
 /* One centred column shared by header, tab bar and content: --content-max wide, --page-pad gutters */
@@ -231,6 +230,20 @@
 .topbar-right .btn { font-weight: 500; }
 .topbar-right .btn.small:not(.primary) { box-shadow: none; }
 .topbar-right .chip, .topbar-right .eval-chip { font-weight: 500; }
+
+/* Stacked header (tender pages): eyebrow + actions on the first line, the full title (2 lines max) below */
+.topbar.is-stacked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'eyebrow right' 'title title';
+  column-gap: 24px;
+  row-gap: 4px;
+  align-items: center;
+}
+.topbar.is-stacked .topbar-title { display: contents; }
+.topbar.is-stacked .eyebrow-line { grid-area: eyebrow; }
+.topbar.is-stacked .page-title { grid-area: title; max-width: 1100px; overflow-wrap: break-word; }
+.topbar.is-stacked .topbar-right { grid-area: right; flex-wrap: nowrap; }
 
 /* Tab text lines up with the content column: the 12px tab padding is taken out of the gutter */
 .section-tabs {
@@ -312,14 +325,107 @@
 }
 .sticky-chrome:has(.section-tabs) + .content { padding-top: 32px; }
 
-/* Tabs stay on one row: the bar is a size container; when it gets narrow, the two long labels shorten
-   ("Dates", "Decision") and count badges drop, keeping ~22px between labels. Never scrolls or clips. */
+/* Tabs stay on one row: the bar is a size container. Two tiers as it narrows:
+   ≤1010px: "Submission & other conditions" → "Conditions";
+   ≤850px: also "Dates", "Decision", and count badges drop. Keeps ≥24px between labels; never scrolls or clips. */
 .section-tabs { container-type: inline-size; container-name: tabs; }
 .stab-short { display: none; }
-@container tabs (max-width: 900px) {
+@container tabs (max-width: 1010px) {
+  .stab-full:has(+ .stab-short.is-early) { display: none; }
+  .stab-short.is-early { display: inline; }
+}
+@container tabs (max-width: 850px) {
   .stab-full:has(+ .stab-short) { display: none; }
   .stab-short { display: inline; }
   .stab-badge { display: none; }
-  .stab { padding: 0 11px; }
-  .stab::after { left: 11px; right: 11px; }
+  .stab { padding: 0 12px; }
+  .stab::after { left: 12px; right: 12px; }
 }
+
+/* Header controls: "Recorded as: <name>" (click to rename), stage pill, Report PDF, More menu */
+.recorded-as {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px 0 10px;
+  border-radius: var(--r-md);
+  border: 1px dashed var(--line-strong);
+  background: var(--surface);
+  font: inherit;
+  font-size: var(--fs-meta);
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.recorded-as:hover { border-style: solid; background: var(--subtle); color: var(--body); }
+.recorded-as:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.recorded-as .icon { color: var(--faint); }
+.recorded-as-name { color: var(--heading); font-weight: 500; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.recorded-as-edit { height: 32px; border-radius: var(--r-md); gap: 6px; padding: 0 6px 0 10px; }
+.recorded-as-edit .recorded-as-label { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
+.recorded-as-edit input { font-size: var(--fs-meta); width: 120px; }
+
+.more-menu { position: relative; }
+.more-btn { gap: 4px; padding-right: 10px; }
+.more-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  min-width: 260px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-pop);
+  display: grid;
+  gap: 2px;
+}
+.more-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: var(--heading);
+  font-size: var(--fs-body);
+  line-height: 1.4;
+}
+.more-item:hover, .more-item:focus-visible { background: var(--subtle); text-decoration: none; outline: 0; }
+.more-item .icon { color: var(--muted); margin-top: 2px; flex-shrink: 0; }
+.more-item-text { display: grid; gap: 1px; }
+.more-item-sub { font-size: 12.5px; color: var(--muted); }
+
+/* "Next: …" at the bottom of each tab (not on Bid decision, not in print) */
+.next-step {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 40px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.next-step-hint { font-size: var(--fs-meta); color: var(--muted); }
+.next-step-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px 0 18px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--brand-border, var(--line));
+  background: var(--surface);
+  color: var(--brand);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  transition: background 110ms ease, border-color 110ms ease;
+}
+.next-step-link:hover { background: var(--brand-soft); text-decoration: none; }
+.next-step-link:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.next-step-link .icon { transition: transform 120ms ease; }
+.next-step-link:hover .icon { transform: translateX(2px); }
+@media (prefers-reduced-motion: reduce) { .next-step-link .icon { transition: none; } }
+@media print { .next-step, .more-menu { display: none; } }

@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { humanize, STAGES } from '../lib/format.js'
 import { Card, Empty, Lead, Segmented, useAnalysis, Value } from '../components/ui.jsx'
 import { CriteriaTable } from './Criteria.jsx'
+import { placePoints } from '../lib/bid.js'
 
 export default function Conditions() {
   const { view, focus, printAll } = useAnalysis()
@@ -13,18 +14,19 @@ export default function Conditions() {
   const present = stages.filter((k) => stageCounts[k])
   const focusRow = rows.find((r) => r.id === focus && r.stage !== 'bid')
   const [stage, setStage] = useState(focusRow ? focusRow.stage : present[0] || 'submission')
+  const points = useMemo(() => placePoints(view), [view])
   const label = (k) => STAGES.find((s) => s.key === k)?.label || humanize(k)
 
   return (
     <div className="section">
-      <Lead>What else this tender asks of a bidder after eligibility: forms to submit, price-bid rules, documents asked for later, duties after award, and the contract terms.</Lead>
+      <Lead>What the bidder must submit with the bid (forms, documents, price-bid rules) and the other conditions: documents asked for later, duties after award, and the contract terms.</Lead>
 
       {present.length === 0 ? (
         <Empty>No submission, price-bid, later-stage or post-award conditions were extracted.</Empty>
       ) : printAll ? (
         present.map((k) => (
           <Card key={k} title={label(k)} count={stageCounts[k]}>
-            <CriteriaTable rows={rows.filter((r) => r.stage === k)} grouped={false} showStage={false} />
+            <CriteriaTable rows={rows.filter((r) => r.stage === k)} grouped={false} showStage={false} points={points} />
           </Card>
         ))
       ) : (
@@ -36,7 +38,7 @@ export default function Conditions() {
             onChange={setStage}
             options={stages.map((k) => ({ key: k, label: label(k), count: stageCounts[k] || 0, disabled: !stageCounts[k] }))}
           />
-          <CriteriaTable rows={rows.filter((r) => r.stage === stage)} grouped={stage === 'submission'} showStage={false} />
+          <CriteriaTable rows={rows.filter((r) => r.stage === stage)} grouped={stage === 'submission'} showStage={false} points={points} />
         </>
       )}
 

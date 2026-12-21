@@ -25,49 +25,71 @@
   overflow-wrap: anywhere;
 }
 .brief-about { font-size: var(--fs-body); line-height: var(--lh-body); color: var(--body); margin: 4px 0 0; max-width: var(--measure); }
-/* Headline facts: plain label / value pairs, separated by whitespace (no boxes) */
-.brief-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px 48px;
+/* "Bid at a glance": three quiet columns under the summary, divided by whitespace and one hairline */
+.glance {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 28px 48px;
   margin: 12px 0 0;
-  padding-top: 20px;
+  padding-top: 24px;
   border-top: 1px solid var(--subtle);
 }
-.brief-fact { display: grid; gap: 4px; align-content: start; min-width: 0; }
-.bf-value { font-size: var(--fs-body); font-weight: 500; color: var(--heading); overflow-wrap: anywhere; }
-.bf-sub { font-size: var(--fs-meta); color: var(--muted); }
+.glance-col { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.glance-head { font-family: var(--font-display); font-size: var(--fs-body); font-weight: var(--fw-title); color: var(--heading); margin: 0; }
+.glance-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.glance-empty { margin: 0; font-size: var(--fs-meta); color: var(--muted); }
+.gl-threshold { display: grid; gap: 2px; min-width: 0; }
+.gl-label { font-size: var(--fs-meta); color: var(--muted); display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.gl-value { font-size: var(--fs-body); font-weight: 500; color: var(--heading); line-height: 1.5; overflow-wrap: anywhere; text-decoration: none; }
+.gl-value:hover { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
+.gl-amended { font-size: 12px; font-weight: 500; color: var(--amend); white-space: nowrap; }
+.gl-att { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 10px; align-items: start; }
+.gl-att a { font-size: var(--fs-body); line-height: 1.5; color: var(--heading); overflow-wrap: anywhere; }
+.gl-att a:hover { color: var(--brand); }
+.gl-dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 8px; background: var(--faint); }
+.gl-att.tone-bad .gl-dot { background: var(--bad-dot); }
+.gl-att.tone-warn .gl-dot { background: var(--warn-dot); }
+.gl-att.tone-info .gl-dot { background: var(--brand); opacity: .55; }
+.glance-money { grid-column: 1 / -1; padding-top: 24px; border-top: 1px solid var(--subtle); }
+.gl-facts { margin: 0; display: flex; flex-wrap: wrap; gap: 16px 44px; }
+.gl-facts > div { display: grid; gap: 3px; align-content: start; min-width: 0; max-width: 260px; }
+.gl-facts dt { font-size: var(--fs-meta); color: var(--muted); }
+.gl-facts dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.gl-fact { font-size: var(--fs-body); font-weight: 500; color: var(--heading); overflow-wrap: anywhere; }
+.gl-none { font-size: var(--fs-meta); color: var(--muted); }
+.gl-sub { flex-basis: 100%; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.glance-money .brief-more { justify-self: start; margin: 0; }
+.glance-money .glance-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
 
-/* Stepper + key details side by side */
-.overview-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--gap-cards); align-items: start; }
+/* Where this bid stands + key details side by side, same height */
+.overview-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--gap-cards); align-items: stretch; }
 .overview-grid > :only-child { grid-column: 1 / -1; }
 
-/* "Where this bid stands" */
-.bid-steps-card .card-body { padding-top: 24px; }
-.bid-steps { list-style: none; margin: 0; padding: 0; display: grid; }
-.bid-step {
+/* "Where this bid stands" (components/BidStage.jsx), used on Overview and Bid decision */
+.bstage-card .card-body { padding-top: 20px; }
+.bstage-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.bstage {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  gap: 16px;
-  align-items: start;
-  padding: 0 0 26px;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 14px;
+  padding: 0 0 20px;
   position: relative;
 }
-.bid-step:last-child { padding-bottom: 0; }
-.bid-step::before {
+.bstage:last-child { padding-bottom: 0; }
+.bstage::before {
   content: "";
   position: absolute;
-  left: 13.5px;
-  top: 32px;
+  left: 12.5px;
+  top: 30px;
   bottom: 4px;
   width: 1px;
   background: var(--line);
 }
-.bid-step:last-child::before { display: none; }
-.bid-step.is-done::before { background: var(--brand-border); }
-.bs-mark {
-  width: 28px;
-  height: 28px;
+.bstage:last-child::before { display: none; }
+.bstage.is-done::before { background: var(--brand-border); }
+.bstage-mark {
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -75,21 +97,43 @@
   font-weight: 600;
   background: var(--surface);
   border: 1.5px solid var(--line-strong);
-  color: var(--muted);
+  color: var(--faint);
   position: relative;
   z-index: 1;
 }
-.bid-step.is-done .bs-mark { background: var(--brand); border-color: var(--brand); color: #fff; }
-.bid-step.is-active .bs-mark { border-color: var(--brand); color: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft); }
-.bs-body { display: grid; gap: 4px; padding-top: 2px; min-width: 0; }
-.bs-title { font-size: var(--fs-body); font-weight: 600; color: var(--heading); display: flex; gap: 8px; align-items: baseline; }
-.bid-step.is-todo .bs-title { color: var(--body); font-weight: 500; }
-.bs-state { font-size: var(--fs-meta); font-weight: 500; color: var(--brand); }
-.bs-text { font-size: var(--fs-meta); color: var(--muted); line-height: 1.55; }
-.bid-step .btn { margin-top: -2px; }
+.bstage.is-done .bstage-mark { background: var(--brand); border-color: var(--brand); color: #fff; }
+.bstage.is-current .bstage-mark { border-color: var(--brand); color: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft); }
+.bstage.is-current.tone-bad .bstage-mark { border-color: var(--bad); color: var(--bad); box-shadow: 0 0 0 4px var(--bad-bg); }
+.bstage.is-current.tone-ok .bstage-mark { border-color: var(--ok); color: var(--ok); box-shadow: 0 0 0 4px var(--ok-bg); }
+.bstage-body { display: grid; gap: 3px; padding-top: 2px; min-width: 0; }
+.bstage-title { font-size: var(--fs-body); font-weight: 600; color: var(--heading); display: flex; gap: 8px; align-items: baseline; }
+.bstage.is-todo .bstage-title { color: var(--muted); font-weight: 500; }
+.bstage-now { font-size: 12px; font-weight: 500; color: var(--brand); }
+.bstage.tone-bad .bstage-now { color: var(--bad); }
+.bstage-text { margin: 0; font-size: var(--fs-meta); color: var(--body); line-height: 1.55; overflow-wrap: anywhere; max-width: var(--measure); }
+.bstage.is-todo .bstage-text { color: var(--faint); }
+.bstage-text.is-quote { color: var(--heading); white-space: pre-line; padding-left: 10px; border-left: 2px solid var(--line); margin: 2px 0; }
+.bstage-text.is-meta { color: var(--muted); font-size: 12.5px; }
+.bstage-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 2px; }
+.bstage-links a { display: inline-flex; align-items: center; gap: 1px; font-size: var(--fs-meta); font-weight: 500; }
+/* interactive (Bid decision): the stages as a horizontal track, stage controls underneath */
+.bstage-split { display: grid; gap: 28px; }
+.bstage-card.is-interactive .bstage-list { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 20px 16px; }
+.bstage-card.is-interactive .bstage { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0; align-content: start; }
+.bstage-card.is-interactive .bstage::before { left: 34px; right: 8px; top: 13px; bottom: auto; width: auto; height: 1px; }
+.bstage-card.is-interactive .bstage:last-child::before { display: none; }
+.bstage-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px 40px; align-content: start; padding-top: 24px; border-top: 1px solid var(--subtle); }
+.bstage-actions > .dc-error, .bstage-actions > .bstage-reopen { grid-column: 1 / -1; }
+.bstage-field { display: grid; gap: 8px; }
+.bstage-field .field-label { margin: 0; }
+.bstage-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.bstage-hint { margin: 0; font-size: var(--fs-body); color: var(--muted); line-height: var(--lh-body); max-width: 52ch; }
+.bstage-reopen { border-top: 1px solid var(--subtle); padding-top: 20px; }
 
 /* Key details */
-.key-details .card-body { padding-top: 8px; padding-bottom: 12px; }
+.key-details .card-body { padding-top: 8px; display: grid; gap: 8px; align-content: start; }
+.kd-scope { padding: 8px 0 8px; }
+.key-details .about-tags { margin-top: 8px; }
 .key-details .kv > div { grid-template-columns: 140px minmax(0, 1fr); gap: 20px; padding: 15px 0; }
 .kd-val { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .kd-main { font-size: var(--fs-body); font-weight: 500; color: var(--heading); }
@@ -159,8 +203,14 @@ button.doc-code { cursor: pointer; }
 .section-heading h2 { font-family: var(--font-display); font-size: var(--fs-section); font-weight: var(--fw-title); color: var(--heading); margin: 0; }
 .section-heading p { font-size: var(--fs-body); line-height: var(--lh-body); color: var(--muted); margin: 0; max-width: var(--measure); }
 
+/* How bids are evaluated: facts left, envelopes / stages / rule right */
+.eval-split { display: grid; gap: 24px 48px; }
+.eval-wrap.has-flow .eval-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.eval-flow { display: grid; gap: 24px; align-content: start; padding-top: 12px; }
+
 @media (max-width: 1180px) {
-  .overview-grid { grid-template-columns: 1fr; }
+  .bstage-card.is-interactive .bstage-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bstage-card.is-interactive .bstage:nth-child(3n)::before { display: none; }
   .brief-card { padding: 24px 24px 26px; }
 }
 
@@ -179,3 +229,12 @@ button.doc-code { cursor: pointer; }
 }
 .about-block h4.field-label { font-family: var(--font-sans); letter-spacing: 0; margin: 0; }
 .brief-more { align-self: end; margin-left: auto; font-size: var(--fs-meta); font-weight: 500; white-space: nowrap; }
+
+@media (max-width: 820px) {
+  .glance { grid-template-columns: minmax(0, 1fr); }
+}
+.glance-head .brief-more { font-family: var(--font-sans); }
+.bstage-actions > .bstage-reopen:first-child { border-top: 0; padding-top: 0; }
+
+/* The header already shows the full title on tender pages; the brief card keeps it only in print. */
+.analysis-main .brief-title { display: none; }

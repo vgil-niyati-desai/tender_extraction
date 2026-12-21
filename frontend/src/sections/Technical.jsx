@@ -1,9 +1,112 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { fmtNum, humanize, MODES, num } from '../lib/format.js'
+import { fmtNum, humanize, MODES, num, reasonLabel, str } from '../lib/format.js'
 import { walk } from '../lib/tqTree.js'
+import { parseRef } from '../lib/sources.js'
+import { refCode } from '../lib/docs.js'
+import { estimatedScore, groupName, placePoints, referencedSection, sectionRefs } from '../lib/bid.js'
 import {
   AmendedChip, Card, Chip, Disclosure, Empty, Icon, Lead, Quote, SourceChips, useAnalysis, Value,
 } from '../components/ui.jsx'
+
+/** Slab tables longer than this stay in the expanded row; shorter ones sit in the row itself. */
+const SLABS_IN_ROW = 8
+
+function pointsLabel(n) {
+  return `${n} ${n === 1 ? 'point' : 'points'} to check`
+}
+
+/** Small calm marker for a row that has points to check. */
+export function PointsMarker({ n, onClick }) {
+  if (!n) return null
+  const body = <><span className="pt-dot" aria-hidden="true" />{pointsLabel(n)}</>
+  return onClick
+    ? <button type="button" className="pt-marker is-button" onClick={(e) => { e.stopPropagation(); onClick() }}>{body}</button>
+    : <span className="pt-marker">{body}</span>
+}
+
+/** Unclear / conflicting clauses and items to read on the source page, as placed by placePoints. */
+export function PointsList({ points, label = 'Points to check' }) {
+  const { view } = useAnalysis()
+  if (!points?.length) return null
+  const items = view?.review?.items || []
+  return (
+    <div className="pt-block">
+      {label && <span className="pt-label">{label} ({points.length})</span>}
+      <ul className="pt-list">
+        {points.map((p) => {
+          if (p.kind === 'unclear') {
+            const refs = parseRef(p.page, view?.docs?.defaultFile).map((r) => ({ ...r, quote: p.quote }))
+            return (
+              <li key={p.key} className="pt-item">
+                <div className="pt-head">
+                  <span className="pt-kind">{p.origin === 'validation' ? 'Found when cross-checking' : 'Unclear or conflicting clause'}</span>
+                  <SourceChips refs={refs} />
+                </div>
+                <p className="pt-text">{p.text}</p>
+                {p.quote && <Quote text={p.quote} />}
+              </li>
+            )
+          }
+          const values = Object.entries(items.find((it) => it.key === p.key)?.values || {})
+          const reasons = (p.reasons || []).map(reasonLabel)
+          return (
+            <li key={p.key} className="pt-item">
+              <div className="pt-head">
+                <span className="pt-kind">Read on the source page</span>
+                <SourceChips refs={p.refs} />
+              </div>
+              <p className="pt-text">
+                {reasons.length ? `${reasons.join('. ')}.` : 'Check this against the printed page before relying on it.'}
+              </p>
+              {values.length > 0 && (
+                <dl className="pt-values">
+                  {values.map(([who, v]) => <div key={who}><dt>{humanize(who)}</dt><dd>{str(v)}</dd></div>)}
+                </dl>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+function SlabTable({ slabs }) {
+  const withRange = slabs.some((s) => slabRange(s))
+  return (
+    <table className="tq-slabs">
+      <thead>
+        <tr><th>Slab</th>{withRange && <th>Range</th>}<th className="r">Marks</th></tr>
+      </thead>
+      <tbody>
+        {slabs.map((s, i) => (
+          <tr key={i}>
+            <td>{s.label || '—'}</td>
+            {withRange && <td className="num">{slabRange(s) || '—'}</td>}
+            <td className="r num strong">{fmtNum(s.marks)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+/** "as per Section 2.3": a link that opens the referenced section's page (else the row's own source page). */
+function ReadRequirement({ node }) {
+  const { view, openSource } = useAnalysis()
+  const section = referencedSection(node.detail?.description)
+  if (!section) return null
+  const ref = sectionRefs(view, section)[0] || node.detail?.refs?.[0]
+  if (!ref) return null
+  return (
+    <button type="button" className="tq-readlink" title={`Open Section ${section} in the source`}
+      onClick={(e) => { e.stopPropagation(); openSource(ref) }}>
+      <Icon name="file" size={13} />
+      <span>Read the requirement</span>
+      <span className="tq-readlink-where">Section {section} · {refCode(ref, view?.docs)}</span>
+    </button>
+  )
+}
 
 function slabRange(s) {
   const lo = num(s.min)
@@ -72,7 +175,7 @@ function SelfScoreInput({ node }) {
   )
 }
 
-function LeafDetail({ node }) {
+function LeafDetail({ node, points }) {
   const d = node.detail
   const { desk, deskActions, printAll } = useAnalysis()
   const saved = node.id ? desk?.scores?.[node.id] : null
@@ -105,29 +208,14 @@ function LeafDetail({ node }) {
             <p className="tq-prose">{d.requirementBefore}</p>
           </div>
         )}
-        {d.slabs.length > 0 && (
+        {(d.slabs.length > SLABS_IN_ROW || (node.children.length > 0 && d.slabs.length > 0)) && (
           <div>
             <span className="tq-label">Scoring slabs</span>
-            <table className="tq-slabs">
-              <thead><tr><th>Slab</th><th>Range</th><th className="r">Marks</th></tr></thead>
-              <tbody>
-                {d.slabs.map((s, i) => (
-                  <tr key={i}>
-                    <td>{s.label || '—'}</td>
-                    <td className="num">{slabRange(s) || '—'}</td>
-                    <td className="r num strong">{fmtNum(s.marks)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <SlabTable slabs={d.slabs} />
           </div>
         )}
-        {d.perUnit && (
-          <p className="tq-prose">
-            {fmtNum(d.perUnit.marks)} marks per {d.perUnit.unit || 'unit'}
-            {d.perUnit.cap !== null && `, capped at ${fmtNum(d.perUnit.cap)} marks`}
-          </p>
-        )}
+        {node.children.length > 0 && d.perUnit && <PerUnit p={d.perUnit} />}
+        <PointsList points={points} />
         {d.extra.length > 0 && (
           <dl className="kv-inline">{d.extra.map(([k, v]) => <div key={k}><dt>{humanize(k)}</dt><dd><Value v={v} /></dd></div>)}</dl>
         )}
@@ -181,13 +269,24 @@ function LeafDetail({ node }) {
   )
 }
 
-function NodeRows({ node, depth, open, toggle, focus, showSelf }) {
-  const { desk } = useAnalysis()
+function PerUnit({ p }) {
+  return (
+    <p className="tq-perunit">
+      {fmtNum(p.marks)} marks per {p.unit || 'unit'}
+      {p.cap !== null && `, capped at ${fmtNum(p.cap)} marks`}
+    </p>
+  )
+}
+
+function NodeRows({ node, depth, open, toggle, focus, showSelf, byRow }) {
+  const { desk, printAll } = useAnalysis()
+  const points = node.id ? byRow[node.id] : null
   const isOpen = open.has(node.key)
   const d = node.detail
   const hasKids = node.children.length > 0
   const hasDetail = Boolean(d) && (!hasKids || Boolean(node.row))
   const expandable = hasKids || hasDetail
+  const slabsInRow = !hasKids && d?.slabs?.length > 0 && d.slabs.length <= SLABS_IN_ROW
 
   let groupSelf = null
   if (hasKids && desk?.scores) {
@@ -214,12 +313,18 @@ function NodeRows({ node, depth, open, toggle, focus, showSelf }) {
         <td className="tq-code" title={node.serial || undefined} style={{ paddingLeft: `${16 + depth * 16}px` }}>{node.serial || '—'}</td>
         <td className="tq-main" style={{ paddingLeft: `${16 + depth * 10}px` }}>
           <div className="tq-title">
-            <span>{node.title}</span>
+            <span>{hasKids ? groupName(node) : node.title}</span>
             {d?.subject && <AmendedChip subject={d.subject} by={d.amendedBy} />}
             {!d?.subject && node.qualitative && <Chip tone="muted">Unscored</Chip>}
           </div>
-          {!hasKids && d?.description && <p className="tq-desc">{d.description}</p>}
+          {!hasKids && d?.description && (
+            <p className={`tq-desc ${slabsInRow && !isOpen && !printAll ? 'is-clamped' : ''}`}>{d.description}</p>
+          )}
+          {slabsInRow && <SlabTable slabs={d.slabs} />}
+          {!hasKids && d?.perUnit && <PerUnit p={d.perUnit} />}
+          {!hasKids && <ReadRequirement node={node} />}
           {hasKids && <p className="tq-meta">{node.children.length} sub-criteria</p>}
+          {!isOpen && points?.length > 0 && <p className="tq-points"><PointsMarker n={points.length} /></p>}
         </td>
         <td className="tq-marks num">{node.qualitative ? '—' : fmtNum(node.effective)}</td>
         {showSelf && (
@@ -232,34 +337,82 @@ function NodeRows({ node, depth, open, toggle, focus, showSelf }) {
         <td className="tq-chev">{expandable && <Icon name="chevron" size={16} className="rot" />}</td>
       </tr>
       {isOpen && hasDetail && (
-        <tr className="tq-detail-row"><td colSpan={cols}><LeafDetail node={node} /></td></tr>
+        <tr className="tq-detail-row"><td colSpan={cols}><LeafDetail node={node} points={points} /></td></tr>
       )}
       {isOpen && node.children.map((c) => (
-        <NodeRows key={c.key} node={c} depth={depth + 1} open={open} toggle={toggle} focus={focus} showSelf={showSelf} />
+        <NodeRows key={c.key} node={c} depth={depth + 1} open={open} toggle={toggle} focus={focus} showSelf={showSelf} byRow={byRow} />
       ))}
     </Fragment>
   )
 }
 
-function MarksBar({ tree, total }) {
-  const sum = tree.reduce((s, n) => s + (n.effective || 0), 0) || 1
-  const scale = Math.max(sum, total || 0)
+/** Marks still open: the scoreable items VGIL has not given a self-score yet. */
+function openMarks(tree, desk) {
+  let sum = 0
+  walk(tree, (n) => {
+    if (n.children.length || !n.id || n.qualitative) return
+    const m = desk?.scores?.[n.id]?.marks
+    if (m === undefined || m === null || num(m) === null) sum += n.effective || 0
+  })
+  return Math.round(sum * 100) / 100
+}
+
+const VERDICT_TONE = { qualifies: 'ok', on_track: 'ok', short_so_far: 'warn', below: 'bad' }
+
+/** "Estimated technical score: X / 100 vs minimum 60", with a labelled meter and a plain verdict. */
+function ScoreEstimate({ tree }) {
+  const { view, desk, deskActions, printAll } = useAnalysis()
+  const est = estimatedScore(view, desk)
+  const canEnter = Boolean(deskActions) && !printAll
+  const max = est.max ?? null
+  const min = est.min
+  const scored = est.scored > 0
+  const open = openMarks(tree, desk)
+  const tone = VERDICT_TONE[est.verdict] || null
+  const gap = min !== null ? Math.round((min - est.score) * 100) / 100 : null
+  const left = `${est.unscored} of ${est.items} ${est.items === 1 ? 'item' : 'items'} not scored yet`
+
+  let head = ''
+  let line
+  if (!scored && !canEnter) line = 'VGIL has not entered self-scores yet.'
+  else if (!scored) line = `Enter VGIL's expected marks in the "Our score" column below. The estimate adds them up${min !== null ? ` against the minimum of ${fmtNum(min)}` : ''}.`
+  else if (min === null) line = `The tender states no minimum technical score. ${est.unscored ? left : `All ${est.items} items scored`}.`
+  else if (est.verdict === 'qualifies') { head = 'Qualifies'; line = `${fmtNum(-gap)} above the minimum of ${fmtNum(min)}. All ${est.items} items scored.` }
+  else if (est.verdict === 'on_track') { head = 'On track'; line = `Already at the minimum of ${fmtNum(min)}. ${left}.` }
+  else if (est.verdict === 'short_so_far') {
+    head = `Short by ${fmtNum(gap)} so far`
+    line = `${left}${open ? `, worth up to ${fmtNum(open)} marks${open < gap ? `: not enough to reach ${fmtNum(min)}` : ''}` : ''}.`
+  } else { head = `Short by ${fmtNum(gap)}`; line = `All ${est.items} items scored. The tender's minimum is ${fmtNum(min)}.` }
+
+  const scale = max || Math.max(min || 0, est.score) || 1
+  const pct = (x) => `${Math.min(100, Math.max(0, (x / scale) * 100))}%`
+
   return (
-    <div className="marks-bar" aria-label="Share of technical marks by criterion">
-      {tree.filter((n) => n.effective > 0).map((n, i) => (
-        <span
-          key={n.key}
-          className={`seg seg-${i % 2}`}
-          style={{ width: `${(n.effective / scale) * 100}%` }}
-          title={`${n.serial} ${n.title}: ${fmtNum(n.effective)} marks`}
-        />
-      ))}
+    <div className={`tq-est ${tone ? `tone-${tone}` : ''}`}>
+      <span className="tq-est-label">Estimated technical score</span>
+      <div className="tq-est-figure">
+        <span className="tq-est-score num">{scored ? fmtNum(est.score) : '—'}</span>
+        {max !== null && <span className="tq-est-max num">/ {fmtNum(max)}</span>}
+        {min !== null && <span className="tq-est-min">vs minimum {fmtNum(min)}</span>}
+        {head && <span className={`tq-est-verdict tone-${tone}`}>{head}</span>}
+      </div>
+      <div className="tq-meter" role="meter" aria-label="Estimated technical score" aria-valuemin={0}
+        aria-valuemax={scale} aria-valuenow={est.score}>
+        <div className="tq-meter-track">
+          {scored && <span className="tq-meter-fill" style={{ width: pct(est.score) }} />}
+          {min !== null && <span className="tq-meter-min" style={{ left: pct(min) }} />}
+        </div>
+        {min !== null && (
+          <span className="tq-meter-min-label" style={{ left: pct(min) }}>Minimum {fmtNum(min)}</span>
+        )}
+      </div>
+      <p className="tq-est-line">{line}</p>
     </div>
   )
 }
 
 export default function Technical() {
-  const { view, readiness, deskActions, focus, printAll } = useAnalysis()
+  const { view, deskActions, focus, printAll, desk } = useAnalysis()
   const { tree, totals, personnel, rows, categoryMinimums, qualitative } = view.technical
   const method = view.method
   const showSelf = Boolean(deskActions) && !printAll
@@ -281,7 +434,13 @@ export default function Technical() {
   const cw = num(method.commercial_weight)
   const weights = tw !== null && cw !== null
   const minTech = num(method.min_technical_score)
-  const techSelf = readiness?.technical
+  const est = estimatedScore(view, desk)
+  const byRow = useMemo(() => placePoints(view).byRow, [view])
+  const groupOf = useMemo(() => {
+    const m = {}
+    walk(tree, (n, depth, parent) => { if (parent && parent.children.length) m[n.key] = groupName(parent) })
+    return m
+  }, [tree])
   const total = totals.stated ?? totals.computed
   const methodText = [method.type, weights ? `technical ${Math.round(tw * 100)}% : financial ${Math.round(cw * 100)}%` : ''].filter(Boolean).join(' · ')
 
@@ -305,6 +464,7 @@ export default function Technical() {
       ) : (
         <>
           <section className="card tq-summary" id="tq-total">
+            <ScoreEstimate tree={tree} />
             <dl className="tq-facts">
               <div>
                 <dt>Total marks</dt>
@@ -312,30 +472,20 @@ export default function Technical() {
               </div>
               <div>
                 <dt>Minimum to qualify</dt>
-                <dd className="num">{minTech !== null ? fmtNum(minTech) : '—'}</dd>
+                <dd className="num">{minTech !== null ? fmtNum(minTech) : 'Not stated'}</dd>
               </div>
               {methodText && (
-                <div className="tq-fact-wide">
+                <div>
                   <dt>Method</dt>
                   <dd className="tq-fact-text">{methodText}</dd>
                 </div>
               )}
-              <div>
-                <dt>VGIL self-score</dt>
-                <dd className="num">
-                  {techSelf?.scoredCount > 0
-                    ? <span className={techSelf.meetsMin === false ? 'tone-text-bad' : ''}>{fmtNum(techSelf.selfScore)}</span>
-                    : '—'}
-                  <span className="tq-fact-of">{techSelf ? `${techSelf.scoredCount} of ${techSelf.leafCount} items` : ''}</span>
-                </dd>
-              </div>
             </dl>
-            <MarksBar tree={tree} total={totals.stated} />
             {addUp.length > 0 && <p className="tq-quiet">{addUp.join(' ')}</p>}
           </section>
 
           <div className="tq-tools">
-            <span className="tq-meta">{totals.leaves} scored items. Open a row for slabs, evidence and source pages.</span>
+            <span className="tq-meta">{totals.leaves} scored items. Open a row for the evidence to submit, source pages and the full clause.</span>
             <span className="spacer" />
             <button type="button" className="btn small ghost" onClick={() => setOpen(new Set(allKeys))}>Expand all</button>
             <button type="button" className="btn small ghost" onClick={() => setOpen(new Set())}>Collapse all</button>
@@ -361,7 +511,7 @@ export default function Technical() {
               </thead>
               <tbody>
                 {tree.map((n) => (
-                  <NodeRows key={n.key} node={n} depth={0} open={shown} toggle={toggle} focus={focus} showSelf={showSelf} />
+                  <NodeRows key={n.key} node={n} depth={0} open={shown} toggle={toggle} focus={focus} showSelf={showSelf} byRow={byRow} />
                 ))}
               </tbody>
               <tfoot>
@@ -371,8 +521,8 @@ export default function Technical() {
                   <td className="tq-marks num">{fmtNum(totals.computed)}</td>
                   {showSelf && (
                     <td className="tq-self num">
-                      {techSelf?.scoredCount > 0
-                        ? <strong className={techSelf.meetsMin === false ? 'tone-text-bad' : ''}>{fmtNum(techSelf.selfScore)}</strong>
+                      {est.scored > 0
+                        ? <strong className={est.verdict === 'below' || est.verdict === 'short_so_far' ? 'tone-text-bad' : ''}>{fmtNum(est.score)}</strong>
                         : <span className="muted">—</span>}
                     </td>
                   )}
@@ -403,7 +553,7 @@ export default function Technical() {
                     <tr key={p.key}>
                       <td>
                         <div className="tq-title">{p.serial && <span className="tq-code tq-code-inline">{p.serial}</span>}{p.role}</div>
-                        {p.group && <div className="tq-meta">{p.group}</div>}
+                        {(groupOf[p.key] || p.group) && <div className="tq-meta">{groupOf[p.key] || p.group}</div>}
                       </td>
                       <td>
                         {p.required.length > 0 ? p.required.map((q, i) => (

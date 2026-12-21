@@ -135,13 +135,12 @@
 }
 .pq-item:not(.open) > .pq-row:hover { background: #f8fafc; }
 .pq-code {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-family: var(--font-sans);
+  font-size: var(--fs-meta);
   font-weight: 500;
-  color: var(--brand);
+  color: var(--muted);
   line-height: 24px;
   overflow-wrap: anywhere;
-  opacity: 0.85;
 }
 .pq-main { min-width: 0; display: grid; gap: 6px; }
 .pq-title-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
@@ -172,6 +171,9 @@
   text-overflow: ellipsis;
 }
 .pq-note { margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; max-width: var(--measure); }
+/* Collapsed row: a quiet "2 points to check" line, never a badge */
+.pq-points { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-meta); color: var(--muted); line-height: 1.5; }
+.pq-points-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn-dot); flex: none; }
 
 .pq-side { display: grid; justify-items: end; align-content: start; gap: 8px; min-width: 0; }
 .pq-side .src-chips { flex-wrap: wrap; justify-content: flex-end; }
@@ -199,6 +201,21 @@
 .pq-source .pq-label { margin-bottom: 0; }
 .pq-source .quote { justify-self: stretch; }
 .pq-tocheck { font-size: var(--fs-meta); color: var(--muted); font-style: italic; }
+
+/* Expanded row: points to check, secondary to the requirement (thin warm rule on the left, no box) */
+.pq-points-block { display: grid; gap: 12px; max-width: var(--measure); }
+.pq-points-block .pq-label { margin-bottom: 0; }
+.pq-points-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
+.pq-point { display: grid; gap: 8px; padding-left: 14px; border-left: 2px solid var(--warn-line); }
+.pq-point-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.pq-point-kind { font-size: var(--fs-meta); font-weight: 500; color: var(--muted); }
+.pq-point-text { font-size: var(--fs-body); line-height: var(--lh-body); color: var(--body); overflow-wrap: anywhere; }
+.pq-point .quote figcaption { font-weight: 500; }
+.pq-point .quote blockquote { padding: 0; border: 0; background: none; border-radius: 0; color: var(--muted); font-size: var(--fs-body); line-height: var(--lh-body); }
+.pq-point-values { margin: 0; display: grid; gap: 4px; font-size: var(--fs-meta); }
+.pq-point-values > div { display: grid; grid-template-columns: minmax(90px, 130px) 1fr; gap: 12px; }
+.pq-point-values dt { color: var(--muted); }
+.pq-point-values dd { margin: 0; color: var(--body); overflow-wrap: anywhere; }
 
 .pq-history { display: grid; gap: 14px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); max-width: var(--measure); }
 .pq-history-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -258,5 +275,6 @@
 @media print {
   .pq-card { box-shadow: none; }
   .pq-item { break-inside: avoid; }
+  .pq-point { break-inside: avoid; }
   .pq-chev { display: none; }
 }

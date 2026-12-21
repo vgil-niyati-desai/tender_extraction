@@ -99,4 +99,4 @@ Feedback: "cramped, looks like content was dumped". The fix is air, lighter type
 ## Tabs (v3)
 8 tabs on one row, never scrolled or clipped. Sidebar collapses by default below 1200px on tender pages (a saved
 choice wins). If the tab bar itself is narrower than 900px (container query), "Dates & fees" → "Dates",
-"Bid decision" → "Decision" and count badges hide. Min ~24px between labels.
+"Bid decision" → "Decision" and count badges hide (≤850px); "Submission & other conditions" → "Conditions" ≤1010px. Min ~24px between labels.

@@ -1,6 +1,9 @@
 import { useState } from 'react'
-import { criterionStatusMeta, effectiveStage, formatTimestamp, PIPELINE_STAGES, stageBadge } from '../lib/desk.js'
-import { fmtNum } from '../lib/format.js'
+import { criterionStatusMeta, formatTimestamp } from '../lib/desk.js'
+import { estimatedScore, groupName, keyThresholds, stillOpen } from '../lib/bid.js'
+import { walk } from '../lib/tqTree.js'
+import BidStage from '../components/BidStage.jsx'
+import { fmtNum, num } from '../lib/format.js'
 import { Card, Chip, Empty, Icon, Lead, useAnalysis } from '../components/ui.jsx'
 
 function auditWhat(a) {
@@ -11,21 +14,168 @@ function auditWhat(a) {
   return `${a.action}: ${a.from ?? ''} → ${a.to ?? ''}`
 }
 
-function Blocker({ tone, title, detail, href, action }) {
+const VERDICT = {
+  qualifies: { tone: 'ok', label: 'Qualifies' },
+  on_track: { tone: 'ok', label: 'Above the minimum so far' },
+  short_so_far: { tone: 'warn', label: 'Short of the minimum so far' },
+  below: { tone: 'bad', label: 'Below the minimum' },
+  none: { tone: 'muted', label: 'Not scored yet' },
+}
+
+function OpenItem({ tone, text, href }) {
   return (
     <li className={`dc-blocker tone-${tone}`}>
       <span className="dc-dot" aria-hidden="true" />
-      <div className="dc-blocker-text">
-        <span className="dc-blocker-title">{title}</span>
-        {detail && <span className="dc-blocker-detail">{detail}</span>}
-      </div>
-      <a className="dc-blocker-link" href={href}>{action}<Icon name="chevron" size={14} /></a>
+      <a className="dc-blocker-title" href={href}>{text}</a>
+      <a className="dc-blocker-link" href={href} tabIndex={-1} aria-hidden="true"><Icon name="chevron" size={14} /></a>
     </li>
   )
 }
 
+/** Bid-stage eligibility at a glance: met / not met / need a document / not marked, the key thresholds, and blockers. */
+function EligibilitySummary() {
+  const { view, desk, readiness, sectionHref } = useAnalysis()
+  const el = readiness.eligibility
+  const thresholds = keyThresholds(view)
+  const shown = new Set(thresholds.map((t) => t.id))
+  const otherBlockers = readiness.blockers.filter((b) => !shown.has(b.row.id))
+  const stats = [
+    { key: 'meets', label: 'Met', n: el.meets, tone: 'ok' },
+    { key: 'not_met', label: 'Not met', n: el.notMet, tone: 'bad' },
+    { key: 'need_doc', label: 'Need a document', n: el.needDoc, tone: 'warn' },
+    { key: 'unchecked', label: 'Not marked', n: el.unchecked, tone: 'muted' },
+  ]
+  return (
+    <div className="dc-q dc-q-elig">
+      <div className="dc-q-head">
+        <h4>Bid-stage eligibility</h4>
+        <a href={sectionHref('eligibility')}>Mark in Eligibility<Icon name="chevron" size={13} /></a>
+      </div>
+      {el.total === 0 ? (
+        <p className="dc-muted">No bid-stage eligibility criteria were extracted.</p>
+      ) : (
+        <>
+          <dl className="dc-stats" aria-label={`${el.checked} of ${el.total} marked`}>
+            {stats.map((s) => (
+              <div key={s.key} className={`dc-stat tone-${s.tone} ${s.n ? '' : 'is-zero'}`}>
+                <dt>{s.label}</dt>
+                <dd className="num">{s.n}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="dc-q-note">{el.checked} of {el.total} bid-stage criteria marked.</p>
+        </>
+      )}
+      {thresholds.length > 0 && (
+        <ul className="dc-thresholds">
+          {thresholds.map((t) => {
+            const entry = desk?.criteria?.[t.id]
+            const st = criterionStatusMeta(entry?.status || 'not_checked')
+            return (
+              <li key={t.id}>
+                <a className="dc-th-main" href={sectionHref('eligibility', t.id)}>
+                  <span className="dc-th-label">{t.kindLabel}{t.amended && <span className="gl-amended">Amended</span>}</span>
+                  <span className="dc-th-value">{t.value}</span>
+                </a>
+                <span className={`dc-th-status tone-text-${st.tone}`}>{st.short}</span>
+                {entry?.note && <span className="dc-th-note">{entry.note}{entry.by ? ` · ${entry.by}` : ''}</span>}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {otherBlockers.length > 0 && (
+        <ul className="dc-thresholds">
+          {otherBlockers.map((b) => {
+            const st = criterionStatusMeta(b.status)
+            return (
+              <li key={b.row.id}>
+                <a className="dc-th-main" href={sectionHref(b.row.stage === 'bid' ? 'eligibility' : 'conditions', b.row.id)}>
+                  <span className="dc-th-label">{b.row.serial || b.row.id}{b.row.stage !== 'bid' ? ' · later stage' : ''}</span>
+                  <span className="dc-th-value">{b.row.title}</span>
+                </a>
+                <span className={`dc-th-status tone-text-${st.tone}`}>{st.short}</span>
+                {(b.note || b.by) && (
+                  <span className="dc-th-note">{[b.note, b.by ? `${b.by}${b.at ? `, ${formatTimestamp(b.at)}` : ''}` : ''].filter(Boolean).join(' · ')}</span>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+/** Self-score per top-level technical criterion: { name, score, max, scored, leaves }. */
+function criteriaScores(view, desk) {
+  const scores = desk?.scores || {}
+  return (view.technical?.tree || []).map((top) => {
+    let score = 0
+    let scored = 0
+    let leaves = 0
+    walk([top], (n) => {
+      if (n.children.length || n.qualitative) return
+      leaves += 1
+      const m = n.id ? num(scores[n.id]?.marks) : null
+      if (m !== null) { score += m; scored += 1 }
+    })
+    const name = top.kind === 'group' ? groupName(top) : `${top.serial ? `${top.serial} ` : ''}${top.title}`
+    return { key: top.key, name, focus: top.id, score: Math.round(score * 100) / 100, max: top.effective || 0, scored, leaves }
+  }).filter((c) => c.leaves > 0)
+}
+
+/** Estimated technical score from VGIL's self-scores against the tender's minimum. */
+function ScoreSummary() {
+  const { view, desk, sectionHref } = useAnalysis()
+  const est = estimatedScore(view, desk)
+  const verdict = VERDICT[est.verdict] || VERDICT.none
+  const max = est.max || null
+  const pct = (v) => `${Math.max(0, Math.min(100, (v / max) * 100))}%`
+  return (
+    <div className="dc-q dc-q-score">
+      <div className="dc-q-head">
+        <h4>Technical score</h4>
+        {est.hasTechnical && <a href={sectionHref('technical')}>Self-score in Technical<Icon name="chevron" size={13} /></a>}
+      </div>
+      {!est.hasTechnical ? (
+        <p className="dc-muted">This tender has no technical marks to self-score.</p>
+      ) : (
+        <>
+          <p className="dc-score-line">
+            Estimated technical score: <strong className="num">{fmtNum(est.score)}{max ? ` / ${fmtNum(max)}` : ''}</strong>
+            {est.min != null && <> vs minimum <strong className="num">{fmtNum(est.min)}</strong></>}
+            {est.unscored > 0 && <span className="dc-muted-inline"> · {est.unscored} {est.unscored === 1 ? 'item' : 'items'} not scored</span>}
+          </p>
+          {max && (
+            <div className="dc-scorebar" aria-hidden="true">
+              <span className={`dc-scorefill tone-${verdict.tone}`} style={{ width: pct(est.score) }} />
+              {est.min != null && <span className="dc-scoremin" style={{ left: pct(est.min) }} />}
+            </div>
+          )}
+          <div className="dc-verdict-line">
+            <Chip tone={verdict.tone}>{verdict.label}</Chip>
+            {est.min == null && <span className="dc-muted-inline">The tender states no minimum technical score.</span>}
+          </div>
+          <ul className="dc-crit">
+            {criteriaScores(view, desk).map((c) => (
+              <li key={c.key}>
+                <a href={sectionHref('technical', c.focus || undefined)} className="dc-crit-name">{c.name}</a>
+                <span className="dc-crit-val num">
+                  {c.scored ? fmtNum(c.score) : '—'}<span className="dc-crit-max"> / {fmtNum(c.max)}</span>
+                </span>
+                {c.leaves > 1 && <span className="dc-crit-sub">{c.scored} of {c.leaves} scored</span>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
 export default function Decision() {
-  const { view, desk, readiness, evaluator, deskActions, sectionHref } = useAnalysis()
+  const { view, desk, evaluator, deskActions, sectionHref } = useAnalysis()
   const currentDecision = desk?.decision
   const [editing, setEditing] = useState(false)
   const [choice, setChoice] = useState(() => currentDecision?.value || null)
@@ -33,52 +183,11 @@ export default function Decision() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const [reopenMode, setReopenMode] = useState(false)
-  const [reopenNote, setReopenNote] = useState('')
-  const [resultChoice, setResultChoice] = useState('won')
-  const [resultNote, setResultNote] = useState('')
-  const [stageError, setStageError] = useState('')
-
   if (!deskActions) return <Empty>Bid-desk workflow is not available in static view.</Empty>
 
-  const badge = stageBadge(desk)
-  const eff = effectiveStage(desk)
-  const el = readiness.eligibility
-  const tech = readiness.technical
-  const currentStage = desk?.stage || 'screening'
   const audit = [...(desk?.audit || [])].reverse()
-  const hasTech = view.technical.rows > 0
   const showForm = !currentDecision || editing
-
-  // Everything still open before a decision
-  const blockers = []
-  if (el.unchecked > 0) {
-    blockers.push({
-      key: 'unchecked', tone: 'muted', href: sectionHref('eligibility'), action: 'Mark',
-      title: `${el.unchecked} of ${el.total} bid-stage eligibility ${el.total === 1 ? 'criterion' : 'criteria'} not marked yet`,
-    })
-  }
-  for (const b of readiness.blockers) {
-    const isBad = b.status === 'not_met'
-    blockers.push({
-      key: b.row.id, tone: isBad ? 'bad' : 'warn', action: 'Open',
-      href: sectionHref(b.row.stage === 'bid' ? 'eligibility' : 'conditions', b.row.id),
-      title: `${isBad ? "Doesn't meet" : 'Need a document'}: ${b.row.serial ? `${b.row.serial} ` : ''}${b.row.title}`,
-      detail: [b.note, b.by ? `${b.by}${b.at ? `, ${formatTimestamp(b.at)}` : ''}` : ''].filter(Boolean).join(' · '),
-    })
-  }
-  if (hasTech && tech.scoredCount < tech.leafCount) {
-    blockers.push({
-      key: 'score', tone: 'muted', href: sectionHref('technical'), action: 'Score',
-      title: `${tech.leafCount - tech.scoredCount} of ${tech.leafCount} technical items have no self-score`,
-    })
-  }
-  if (hasTech && tech.meetsMin === false) {
-    blockers.push({
-      key: 'min', tone: 'bad', href: sectionHref('technical'), action: 'Review',
-      title: `Self-score ${fmtNum(tech.selfScore)} is below the qualifying minimum of ${fmtNum(tech.minTech)}`,
-    })
-  }
+  const open = stillOpen(view, desk)
 
   const submitDecision = async (e) => {
     e.preventDefault()
@@ -103,206 +212,96 @@ export default function Decision() {
     setEditing(true)
   }
 
-  const advanceStage = async (stage, opts = {}) => {
-    setBusy(true)
-    setStageError('')
-    try {
-      await deskActions.updateStage(stage, opts)
-      setReopenMode(false)
-      setReopenNote('')
-    } catch (err) {
-      setStageError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const stages = [...PIPELINE_STAGES.filter((s) => s.key !== 'new'), ...(eff === 'discarded' ? [{ key: 'discarded', label: 'Discarded (No-bid)' }] : [])]
-  const stageIdx = stages.findIndex((s) => s.key === eff)
-
   return (
     <div className="section">
       <Lead>
-        Decide whether VGIL bids for this tender. Clear what is still open below, record Bid or No-bid with a reason, then move the bid through its stages.
+        Decide whether VGIL bids for this tender: check the thresholds and the estimated score, clear what is still open, record Bid or No-bid with a reason, then move the bid through its stages.
       </Lead>
 
-      <div className="dc-grid">
-        <Card title="Bid / No-bid decision" sub={`Recorded as ${evaluator}`}>
-          {!showForm ? (
-            <div className="dc-decided">
-              <div className={`dc-verdict ${currentDecision.value === 'bid' ? 'is-bid' : 'is-nobid'}`}>
-                <Icon name={currentDecision.value === 'bid' ? 'checkCircle' : 'xCircle'} size={22} />
-                <span>{currentDecision.value === 'bid' ? 'Bid' : 'No-bid'}</span>
-              </div>
-              <div>
-                <span className="dc-label">Reason</span>
-                <p className="dc-reason">{currentDecision.reason}</p>
-              </div>
-              <p className="dc-by">
-                {currentDecision.by}{currentDecision.at ? ` · ${formatTimestamp(currentDecision.at)}` : ''}
-              </p>
-              <div><button type="button" className="btn small" onClick={startEdit}>Change decision</button></div>
-            </div>
-          ) : (
-            <form className="dc-form" onSubmit={submitDecision}>
-              <div className="dc-choice" role="radiogroup" aria-label="Decision">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={choice === 'bid'}
-                  className={`dc-option is-bid ${choice === 'bid' ? 'selected' : ''}`}
-                  onClick={() => { setChoice('bid'); setError('') }}
-                >
-                  <Icon name="checkCircle" size={20} />
-                  <span><strong>Bid</strong><small>Prepare and submit a bid</small></span>
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={choice === 'no_bid'}
-                  className={`dc-option is-nobid ${choice === 'no_bid' ? 'selected' : ''}`}
-                  onClick={() => { setChoice('no_bid'); setError('') }}
-                >
-                  <Icon name="xCircle" size={20} />
-                  <span><strong>No-bid</strong><small>Move the tender to Discarded</small></span>
-                </button>
-              </div>
+      <Card title="Can VGIL qualify?" sub="From the eligibility marks and technical self-scores on this desk" className="dc-qualify">
+        <div className={`dc-qgrid ${view.technical.rows > 0 ? '' : 'no-tech'}`}>
+          <EligibilitySummary />
+          <ScoreSummary />
+        </div>
+      </Card>
 
-              <div className="dc-field">
-                <label htmlFor="decision-reason" className="dc-label">Reason</label>
-                <textarea
-                  id="decision-reason"
-                  rows={4}
-                  value={reason}
-                  onChange={(e) => { setReason(e.target.value); if (error) setError('') }}
-                  placeholder={choice === 'no_bid'
-                    ? 'Why VGIL will not bid, e.g. turnover below the requirement, no matching project experience'
-                    : 'Why VGIL should bid, and how any open points above will be closed'}
-                />
-              </div>
-
-              {error && <p className="dc-error" role="alert">{error}</p>}
-
-              <div className="dc-foot">
-                {editing && <button type="button" className="btn ghost" onClick={() => setEditing(false)}>Cancel</button>}
-                <button type="submit" className="btn primary" disabled={busy || !choice}>
-                  {busy ? 'Saving…' : choice === 'no_bid' ? 'Save No-bid' : choice === 'bid' ? 'Save Bid' : 'Save decision'}
-                </button>
-              </div>
-            </form>
-          )}
-        </Card>
-
-        <Card title="Still open" count={blockers.length} sub="Before deciding">
-          {blockers.length === 0 ? (
-            <p className="dc-clear"><Icon name="checkCircle" size={16} />Nothing open. Eligibility is marked{hasTech ? ' and every technical item has a self-score' : ''}.</p>
-          ) : (
-            <ul className="dc-blockers">
-              {blockers.map(({ key, ...b }) => <Blocker key={key} {...b} />)}
-            </ul>
-          )}
-        </Card>
-      </div>
-
-      <Card title="Bid stage" sub={`Now: ${badge.label}`}>
-        <ol className="dc-stages">
-          {stages.map((st, i) => (
-            <li key={st.key} className={`dc-stage ${i < stageIdx ? 'done' : ''} ${i === stageIdx ? 'current' : ''} ${st.key === 'discarded' ? 'is-discarded' : ''}`}>
-              <span className="dc-stage-dot" aria-hidden="true">{i < stageIdx ? <Icon name="check" size={12} /> : null}</span>
-              <span>{st.key === 'result' && desk?.result ? `Result: ${desk.result.value}` : st.label}</span>
-            </li>
-          ))}
-        </ol>
-
-        {eff === 'discarded' && currentDecision?.reason && (
-          <p className="dc-note"><span className="dc-label">Discard reason</span>{currentDecision.reason}</p>
+      <Card title="Still open" count={open.length} sub="Before deciding">
+        {open.length === 0 ? (
+          <p className="dc-clear"><Icon name="checkCircle" size={16} />Nothing open. Eligibility is marked{view.technical.rows > 0 ? ' and every technical item has a self-score' : ''}.</p>
+        ) : (
+          <ul className="dc-blockers">
+            {open.map((o) => <OpenItem key={o.key} tone={o.tone} text={o.text} href={sectionHref(o.section, o.focus)} />)}
+          </ul>
         )}
+      </Card>
 
-        {currentDecision?.value === 'bid' && (
-          <div className="dc-stage-actions">
-            <div className="dc-row">
-              <span className="dc-label">Move to</span>
-              {[
-                { key: 'decided', label: 'Bid decided' },
-                { key: 'preparing', label: 'Preparing' },
-                { key: 'submitted', label: 'Submitted' },
-              ].map((st) => (
-                <button
-                  key={st.key}
-                  type="button"
-                  disabled={busy || currentStage === st.key}
-                  className={`btn small ${currentStage === st.key ? 'dc-current' : ''}`}
-                  onClick={() => advanceStage(st.key)}
-                >
-                  {st.label}
-                </button>
-              ))}
+      <Card title="Bid / No-bid decision" sub={`Recorded as ${evaluator}`} className="dc-decision">
+        {!showForm ? (
+          <div className="dc-decided">
+            <div className={`dc-verdict ${currentDecision.value === 'bid' ? 'is-bid' : 'is-nobid'}`}>
+              <Icon name={currentDecision.value === 'bid' ? 'checkCircle' : 'xCircle'} size={22} />
+              <span>{currentDecision.value === 'bid' ? 'Bid' : 'No-bid'}</span>
             </div>
-            <div className="dc-row">
-              <span className="dc-label">Result</span>
-              {desk?.result && (
-                <Chip tone={desk.result.value === 'won' ? 'ok' : desk.result.value === 'lost' ? 'bad' : 'muted'}>
-                  {desk.result.value}{desk.result.note ? `: ${desk.result.note}` : ''}
-                </Chip>
-              )}
-              <select className="select-box" value={resultChoice} onChange={(e) => setResultChoice(e.target.value)} aria-label="Tender result">
-                <option value="won">Won</option>
-                <option value="lost">Lost</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-              <input
-                type="text"
-                className="dc-input"
-                value={resultNote}
-                onChange={(e) => setResultNote(e.target.value)}
-                placeholder="Note, e.g. L1 by 3%"
-                aria-label="Result note"
-              />
+            <div>
+              <span className="dc-label">Reason</span>
+              <p className="dc-reason">{currentDecision.reason}</p>
+            </div>
+            <p className="dc-by">
+              {currentDecision.by}{currentDecision.at ? ` · ${formatTimestamp(currentDecision.at)}` : ''}
+            </p>
+            <div><button type="button" className="btn small" onClick={startEdit}>Change decision</button></div>
+          </div>
+        ) : (
+          <form className="dc-form" onSubmit={submitDecision}>
+            <div className="dc-choice" role="radiogroup" aria-label="Decision">
               <button
                 type="button"
-                className="btn small"
-                disabled={busy}
-                onClick={() => advanceStage('result', { result: resultChoice, note: resultNote.trim() })}
+                role="radio"
+                aria-checked={choice === 'bid'}
+                className={`dc-option is-bid ${choice === 'bid' ? 'selected' : ''}`}
+                onClick={() => { setChoice('bid'); setError('') }}
               >
-                Save result
+                <Icon name="checkCircle" size={20} />
+                <span><strong>Bid</strong><small>Prepare and submit a bid</small></span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={choice === 'no_bid'}
+                className={`dc-option is-nobid ${choice === 'no_bid' ? 'selected' : ''}`}
+                onClick={() => { setChoice('no_bid'); setError('') }}
+              >
+                <Icon name="xCircle" size={20} />
+                <span><strong>No-bid</strong><small>Move the tender to Discarded</small></span>
               </button>
             </div>
-          </div>
+
+            <div className="dc-field">
+              <label htmlFor="decision-reason" className="dc-label">Reason</label>
+              <textarea
+                id="decision-reason"
+                rows={4}
+                value={reason}
+                onChange={(e) => { setReason(e.target.value); if (error) setError('') }}
+                placeholder={choice === 'no_bid'
+                  ? 'Why VGIL will not bid, e.g. turnover below the requirement, no matching project experience'
+                  : 'Why VGIL should bid, and how any open points above will be closed'}
+              />
+            </div>
+
+            {error && <p className="dc-error" role="alert">{error}</p>}
+
+            <div className="dc-foot">
+              {editing && <button type="button" className="btn ghost" onClick={() => setEditing(false)}>Cancel</button>}
+              <button type="submit" className="btn primary" disabled={busy || !choice}>
+                {busy ? 'Saving…' : choice === 'no_bid' ? 'Save No-bid' : choice === 'bid' ? 'Save Bid' : 'Save decision'}
+              </button>
+            </div>
+          </form>
         )}
-
-        {!currentDecision && <p className="dc-muted">Record a Bid decision to move this tender to Preparing, Submitted and Result.</p>}
-
-        {currentStage !== 'screening' && (
-          <div className="dc-reopen">
-            {!reopenMode ? (
-              <button type="button" className="btn small ghost" onClick={() => setReopenMode(true)}>Reopen to screening</button>
-            ) : (
-              <div className="dc-row">
-                <label className="dc-label" htmlFor="reopen-note">Why reopen</label>
-                <input
-                  id="reopen-note"
-                  type="text"
-                  className="dc-input"
-                  value={reopenNote}
-                  onChange={(e) => setReopenNote(e.target.value)}
-                  placeholder="e.g. Corrigendum relaxed the turnover threshold"
-                />
-                <button
-                  type="button"
-                  className="btn small"
-                  disabled={busy || !reopenNote.trim()}
-                  onClick={() => advanceStage('screening', { note: reopenNote.trim() })}
-                >
-                  Reopen
-                </button>
-                <button type="button" className="btn small ghost" onClick={() => setReopenMode(false)}>Cancel</button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {stageError && <p className="dc-error" role="alert">{stageError}</p>}
       </Card>
+
+      <BidStage interactive />
 
       <Card title="Activity log" count={audit.length} sub="Eligibility marks, self-scores, decisions and stage changes, newest first">
         {audit.length === 0 ? (

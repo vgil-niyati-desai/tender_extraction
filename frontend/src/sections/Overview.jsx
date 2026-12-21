@@ -1,7 +1,8 @@
 import { countdown, fmtNum, humanize, num } from '../lib/format.js'
-import { effectiveStage, stageBadge } from '../lib/desk.js'
+import { attentionItems, keyThresholds } from '../lib/bid.js'
+import BidStage from '../components/BidStage.jsx'
 import { parseRef } from '../lib/sources.js'
-import { AmendedChip, Card, Chip, Icon, Lead, SourceChips, useAnalysis, Value } from '../components/ui.jsx'
+import { AmendedChip, Card, Chip, Lead, SourceChips, useAnalysis, Value } from '../components/ui.jsx'
 
 /** Split "… rule text. (RFP p.14, p.15)" into the text and de-duplicated page refs for source chips. */
 function ruleWithRefs(rule, baseFile) {
@@ -49,104 +50,93 @@ function Detail({ label, fact, children, mono = false }) {
   )
 }
 
-function stepState(done, started) {
-  if (done) return 'done'
-  return started ? 'active' : 'todo'
-}
-
-/** "Where this bid stands": the bid-desk pipeline as a vertical stepper, each step linking to its tab. */
-function BidStepper() {
-  const { view, desk, readiness, sectionHref } = useAnalysis()
-  if (!readiness) return null
-  const badge = stageBadge(desk)
-  const eff = effectiveStage(desk)
-  const el = readiness.eligibility
-  const tech = readiness.technical
-  const decision = desk?.decision?.value || null
-
-  const steps = []
-  steps.push({
-    key: 'screening',
-    title: 'Screening',
-    text: eff === 'new' ? 'Not started. Read the brief, dates and documents.' : 'Started. The tender is on the bid desk.',
-    state: eff === 'new' ? 'active' : 'done',
-    tab: 'overview',
-    hideAction: true,
-  })
-  if (el.total > 0) {
-    const parts = [`${el.checked} of ${el.total} bid-stage criteria marked`]
-    if (el.meets) parts.push(`${el.meets} met`)
-    if (el.notMet) parts.push(`${el.notMet} not met`)
-    if (el.needDoc) parts.push(`${el.needDoc} need a document`)
-    steps.push({
-      key: 'eligibility',
-      title: 'Eligibility check',
-      text: parts.join(' · '),
-      state: stepState(el.checked === el.total, el.checked > 0),
-      tab: 'eligibility',
-      tone: el.notMet ? 'bad' : el.needDoc ? 'warn' : null,
-    })
-  }
-  if (view.technical.rows > 0) {
-    const scored = tech.scoredCount > 0
-    let text = scored
-      ? `Self-score ${fmtNum(tech.selfScore)}${tech.statedTotal ? ` of ${fmtNum(tech.statedTotal)}` : ''} (${tech.scoredCount} of ${tech.leafCount} items scored)`
-      : 'Not scored yet'
-    if (tech.minTech !== null) text += ` · minimum to qualify ${fmtNum(tech.minTech)}`
-    steps.push({
-      key: 'technical',
-      title: 'Technical self-score',
-      text,
-      state: stepState(tech.leafCount > 0 && tech.scoredCount >= tech.leafCount, scored),
-      tab: 'technical',
-      tone: tech.meetsMin === false ? 'warn' : null,
-    })
-  }
-  steps.push({
-    key: 'decision',
-    title: 'Bid decision',
-    text: decision === 'bid' ? 'Decided to bid.' : decision === 'no_bid' ? 'Decided not to bid.' : `Not decided yet${readiness.blockers.length ? ` · ${readiness.blockers.length} open ${readiness.blockers.length === 1 ? 'blocker' : 'blockers'}` : ''}`,
-    state: decision ? 'done' : 'todo',
-    tab: 'decision',
-    tone: decision === 'no_bid' ? 'bad' : null,
-  })
-  // The first step not yet done is the one to continue.
-  const current = steps.find((s) => s.state !== 'done')
-  if (current && current.state === 'todo') current.state = 'active'
+/** "Bid at a glance": the bid-stage thresholds as amended, what needs attention, and the money and scope. */
+function BidGlance({ deadline, cd, emd, tenderFee, procFee, estVal, duration, methodText, minTech }) {
+  const { view, desk, sectionHref, printAll } = useAnalysis()
+  const thresholds = keyThresholds(view)
+  const attention = attentionItems(view, desk)
+  const kindCount = {}
+  for (const t of thresholds) kindCount[t.kind] = (kindCount[t.kind] || 0) + 1
+  const money = [
+    deadline && factText(deadline) && { key: 'deadline', label: 'Submission deadline', value: factText(deadline), sub: cd?.text, amended: Boolean(deadline.subject || deadline.amended) },
+    { key: 'estimated_value', label: 'Estimated value', value: estVal && factText(estVal) ? factText(estVal) : null, empty: 'Not stated in the tender' },
+    emd && factText(emd) && { key: 'emd', label: 'EMD (bid security)', value: factText(emd), amended: Boolean(emd.subject) },
+    tenderFee && factText(tenderFee) && { key: 'tender_fee', label: 'Tender fee', value: factText(tenderFee), amended: Boolean(tenderFee.subject) },
+    procFee && factText(procFee) && { key: 'processing_fee', label: procFee.label || 'Processing fee', value: factText(procFee), amended: Boolean(procFee.subject), sub: procFee.possibleDuplicate ? 'Same amount as the tender fee; may not be separate' : null },
+    duration && factText(duration) && { key: 'duration', label: duration.label || 'Contract duration', value: factText(duration) },
+    methodText && { key: 'method', label: 'Evaluation method', value: methodText },
+    minTech && { key: 'min_tech', label: 'Minimum technical score', value: minTech },
+  ].filter(Boolean)
 
   return (
-    <Card title="Where this bid stands" sub="VGIL's bid desk for this tender, step by step" actions={<Chip tone={badge.tone}>{badge.label}</Chip>} className="bid-steps-card">
-      <ol className="bid-steps">
-        {steps.map((s, i) => (
-          <li key={s.key} className={`bid-step is-${s.state}`}>
-            <span className="bs-mark" aria-hidden="true">
-              {s.state === 'done' ? <Icon name="check" size={14} /> : i + 1}
-            </span>
-            <div className="bs-body">
-              <div className="bs-title">{s.title}{s.state === 'done' && <span className="bs-state">Done</span>}</div>
-              <div className={`bs-text ${s.tone ? `tone-text-${s.tone}` : ''}`}>{s.text}</div>
+    <div className="glance" aria-label="Bid at a glance">
+      <div className="glance-col">
+        <h3 className="glance-head">Qualification thresholds</h3>
+        {thresholds.length === 0 ? (
+          <p className="glance-empty">No numeric bid-stage thresholds. <a href={sectionHref('eligibility')}>See eligibility</a></p>
+        ) : (
+          <ul className="glance-list">
+            {thresholds.map((t) => (
+              <li key={t.id} className="gl-threshold">
+                <span className="gl-label">
+                  {kindCount[t.kind] > 1 && t.title !== t.value ? t.title : t.kindLabel}
+                  {t.amended && <span className="gl-amended">Amended</span>}
+                </span>
+                <a className="gl-value" href={sectionHref('eligibility', t.id)} title={t.title}>{t.value}</a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="glance-col">
+        <h3 className="glance-head">Needs attention</h3>
+        {attention.length === 0 ? (
+          <p className="glance-empty">Nothing flagged in the tender.</p>
+        ) : (
+          <ul className="glance-list gl-attention">
+            {attention.map((a) => (
+              <li key={a.key} className={`gl-att tone-${a.tone}`}>
+                <span className="gl-dot" aria-hidden="true" />
+                <a href={sectionHref(a.section, a.focus)}>{a.text}</a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="glance-col glance-money">
+        <h3 className="glance-head">
+          Deadline, money and scope
+          {!printAll && <a className="brief-more" href={sectionHref('dates')}>All dates &amp; fees →</a>}
+        </h3>
+        <dl className="gl-facts">
+          {money.map((m) => (
+            <div key={m.key}>
+              <dt>{m.label}</dt>
+              <dd>
+                {m.value ? <span className="gl-fact">{m.value}</span> : <span className="gl-none">{m.empty}</span>}
+                {m.amended && <span className="gl-amended">Amended</span>}
+                {m.sub && <span className="gl-sub">{m.sub}</span>}
+              </dd>
             </div>
-            {!s.hideAction && (
-              <a className={`btn small ${s === current ? 'primary' : ''}`} href={sectionHref(s.tab)}>
-                {s === current ? 'Continue' : 'View'}
-              </a>
-            )}
-          </li>
-        ))}
-      </ol>
-    </Card>
+          ))}
+        </dl>
+      </div>
+    </div>
   )
 }
 
 export default function Overview() {
-  const { view, printAll, sectionHref } = useAnalysis()
+  const { view, printAll } = useAnalysis()
   const { overview: o, method } = view
   const byKey = (list, key) => list.find((f) => f.key === key)
   const deadline = byKey(view.dates, 'final_submission_date')
   const opening = byKey(view.dates, 'final_bid_open_date')
   const emd = byKey(view.fees, 'emd_amount')
   const tenderFee = byKey(view.fees, 'tender_fee')
-  const estVal = byKey(o.profile, 'estimated_value')
+  const procFee = view.fees.find((f) => f.key === 'tender_processing_fee' || f.key === 'processing_fee')
+  const estVal = byKey(o.profile, 'estimated_value') || byKey(view.fees, 'estimated_value')
   const duration = byKey(o.profile, 'contract_duration') || byKey(o.profile, 'construction_period')
   const loc = byKey(o.profile, 'work_location') || byKey(o.profile, 'location')
   const ref = byKey(o.profile, 'reference_no')
@@ -154,19 +144,17 @@ export default function Overview() {
   const tw = num(method.technical_weight)
   const fw = num(method.commercial_weight)
   const cd = deadline?.value ? countdown(deadline.value) : null
-  const extraProfile = o.profile.filter((f) => !PROFILE_IN_KEY_DETAILS.includes(f.key))
+  const extraProfile = o.profile.filter((f) => !PROFILE_IN_KEY_DETAILS.includes(f.key) || (f.key === 'construction_period' && duration?.key !== 'construction_period'))
   const locText = loc ? factText(loc) : o.location || null
   const eyebrow = [o.keywords[0], o.authority].filter(Boolean)
   const baseFile = view.documents.base.length === 1 ? view.documents.base[0] : null
   const rule = method.summary_rule ? ruleWithRefs(method.summary_rule, baseFile) : null
   const openingText = opening?.display || opening?.value || opening?.original || null
-
-  const pills = [
-    deadline?.value && { label: 'Deadline', value: deadline.value, sub: cd?.text },
-    emd && factText(emd) && { label: 'EMD', value: factText(emd) },
-    (o.methodLine || method.type) && { label: 'Method', value: o.methodLine || method.type },
-    estVal && factText(estVal) && { label: 'Est. value', value: factText(estVal) },
-  ].filter(Boolean)
+  const minTech = method.min_technical_score != null
+    ? `${fmtNum(method.min_technical_score)}${method.total_technical_marks ? ` of ${fmtNum(method.total_technical_marks)}` : ''}`
+    : null
+  const scope = o.scope && o.scope !== o.summary ? o.scope : null
+  const hasFlow = (Array.isArray(method.envelopes) && method.envelopes.length > 0) || (Array.isArray(method.stages) && method.stages.length > 0) || Boolean(method.summary_rule)
 
   return (
     <div className="section">
@@ -176,61 +164,42 @@ export default function Overview() {
         {eyebrow.length > 0 && <div className="brief-eyebrow">{eyebrow.join(' · ')}</div>}
         <h2 className="brief-title">{view.title}</h2>
         {o.summary && <p className="brief-about">{o.summary}</p>}
-        {pills.length > 0 && (
-          <div className="brief-facts">
-            {pills.map((p) => (
-              <div key={p.label} className="brief-fact">
-                <span className="field-label">{p.label}</span>
-                <span className="bf-value">{p.value}</span>
-                {p.sub && <span className="bf-sub">{p.sub}</span>}
-              </div>
-            ))}
-            {!printAll && <a className="brief-more" href={sectionHref('dates')}>All dates &amp; fees →</a>}
-          </div>
-        )}
+        <BidGlance
+          deadline={deadline} cd={cd} emd={emd} tenderFee={tenderFee} procFee={procFee} estVal={estVal}
+          duration={duration} methodText={o.methodLine || method.type || null} minTech={minTech}
+        />
       </section>
 
       <div className="overview-grid">
-        {!printAll && <BidStepper />}
+        {!printAll && <BidStage />}
 
         <Card title="Key details" className="key-details">
+          {scope && (
+            <div className="about-block kd-scope">
+              <h4 className="field-label">Scope of work</h4>
+              <p className="about-text">{scope}</p>
+            </div>
+          )}
+          {!o.summary && !scope && <p className="muted kd-scope">No summary was extracted.</p>}
           <dl className="kv">
             <Detail label="Tender reference" fact={ref} mono>{!ref && o.reference ? o.reference : undefined}</Detail>
             <Detail label="Issued by" fact={auth}>{!auth && o.authority ? o.authority : undefined}</Detail>
             <Detail label="Location" fact={loc}>{locText || undefined}</Detail>
-            <Detail label="Submission deadline" fact={deadline} />
             <Detail label="Bid opening" fact={opening}>{openingText || undefined}</Detail>
-            <Detail label="Estimated value" fact={estVal} />
-            <Detail label="EMD (bid security)" fact={emd} />
-            <Detail label="Tender fee" fact={tenderFee} />
-            <Detail label="Evaluation method">{o.methodLine || method.type || undefined}</Detail>
-            <Detail label="Contract duration" fact={duration} />
-            {method.min_technical_score != null && (
-              <Detail label="Minimum technical score">
-                {`${fmtNum(method.min_technical_score)}${method.total_technical_marks ? ` of ${fmtNum(method.total_technical_marks)}` : ''}`}
-              </Detail>
-            )}
+            <Detail label={duration?.label || 'Contract duration'} fact={duration} />
             {extraProfile.map((f) => <Detail key={f.key} label={f.label} fact={f} />)}
           </dl>
-        </Card>
-      </div>
-
-      <div className="two-col">
-        <Card title="About this tender">
-          {o.scope && o.scope !== o.summary ? (
-            <div className="about-block">
-              <h4 className="field-label">Scope of work</h4>
-              <p className="about-text">{o.scope}</p>
-            </div>
-          ) : o.summary ? <p className="about-text">{o.summary}</p> : <p className="muted">No summary was extracted.</p>}
           {o.keywords.length > 0 && (
             <p className="about-tags">
               {o.keywords.map((k, i) => <span key={k}>{i > 0 && <span className="sep" aria-hidden="true">·</span>}{k}</span>)}
             </p>
           )}
         </Card>
+      </div>
 
+      <div className={`eval-wrap ${hasFlow ? 'has-flow' : ''}`}>
         <Card title="How bids are evaluated" className="eval-card">
+          <div className="eval-split">
           <dl className="kv">
             <div>
               <dt>Method</dt>
@@ -274,6 +243,8 @@ export default function Overview() {
               <div><dt>Score rounding</dt><dd>{method.score_decimals} decimals</dd></div>
             )}
           </dl>
+          {hasFlow && (
+          <div className="eval-flow">
           {Array.isArray(method.envelopes) && method.envelopes.length > 0 && (
             <div className="about-block">
               <h4 className="field-label">Envelopes</h4>
@@ -311,6 +282,9 @@ export default function Overview() {
               {rule.refs.length > 0 && <div className="rule-src"><SourceChips refs={rule.refs} max={4} /></div>}
             </div>
           )}
+          </div>
+          )}
+          </div>
         </Card>
       </div>
 

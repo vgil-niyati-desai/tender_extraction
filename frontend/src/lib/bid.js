@@ -1,7 +1,7 @@
 // Bid / no-bid helpers built only from the view model (adapter.js) and the bid-desk state (desk.js).
 // No tender-specific logic and nothing invented: every value shown comes from the rubric as extracted (and amended).
 import { computeReadiness } from './desk.js'
-import { countdown, num, str } from './format.js'
+import { countdown, figuresIn, num, str } from './format.js'
 import { openingDateCheck } from './adapter.js'
 import { walk } from './tqTree.js'
 
@@ -23,6 +23,12 @@ const THRESHOLD_KINDS = [
 /** One short line for a threshold value, as amended: the rule, derived figure or printed figures; else the wording. */
 export function thresholdValue(row) {
   const v = row.rule || row.derived?.[0]?.text || (row.figures?.length ? row.figures.join(' · ') : '')
+  // A rule with no comparator or amount ("over 5 years") says little on its own: lead with the figures printed
+  // in the requirement itself, then the rule.
+  if (row.rule && !/[≥≤₹%]|\d+\s*(crore|lakh|cr)/i.test(row.rule)) {
+    const printed = figuresIn(row.currentRequirement || row.requirement).filter((f) => !row.rule.includes(f))
+    if (printed.length) return `${printed.join(' · ')} · ${row.rule}`
+  }
   if (v) return v
   const t = str(row.currentRequirement || row.requirement).trim()
   return t.length <= 90 ? t : ''
@@ -176,9 +182,16 @@ export function sectionRefs(view, sectionNo) {
   const esc = s.replace(/\./g, '\\.')
   const head = new RegExp(`(^|\\n)\\s*(section\\s+)?${esc}\\b`, 'i')
   const rows = [...(view?.eligibility?.rows || [])]
-  if (view?.technical?.tree) walk(view.technical.tree, (n) => { if (n.detail) rows.push({ clauseText: n.detail.clauseText, refs: n.detail.refs }) })
+  if (view?.technical?.tree) walk(view.technical.tree, (n) => { if (n.detail) rows.push({ clauseText: n.detail.clauseText, refs: n.detail.refs, pageCitedByModel: n.detail.pageCitedByModel }) })
   const hit = rows.find((r) => head.test(str(r.clauseText)) && r.refs?.length)
-  return hit ? hit.refs.slice(0, 1) : []
+  if (!hit) return []
+  // The matched clause may have been moved to an amendment; the section itself starts in the base RFP. Prefer the
+  // base RFP page the extraction cited for it, then the amendment page.
+  const base = view?.documents?.base || []
+  const inBase = hit.refs.filter((r) => base.includes(r.file))
+  if (inBase.length) return inBase.slice(0, 1)
+  const cited = Number(String(hit.pageCitedByModel || '').match(/\d+/)?.[0]) || null
+  return base.length === 1 && cited ? [{ file: base[0], page: cited, label: `${base[0]} p.${cited}` }, hit.refs[0]] : hit.refs.slice(0, 1)
 }
 
 /** "as per Section 2.3" → "2.3" (first reference in the text), else null. */
@@ -223,6 +236,7 @@ export function stillOpen(view, desk, now = new Date()) {
   if (r.eligibility.needDoc) out.push({ key: 'need_doc', tone: 'warn', text: `${r.eligibility.needDoc} ${r.eligibility.needDoc === 1 ? 'requirement needs' : 'requirements need'} a document`, section: 'eligibility' })
   if (r.eligibility.unchecked) out.push({ key: 'unchecked', tone: 'info', text: `${r.eligibility.unchecked} of ${r.eligibility.total} bid-stage requirements not marked yet`, section: 'eligibility' })
   if (est.hasTechnical && est.unscored) out.push({ key: 'unscored', tone: 'info', text: `${est.unscored} of ${est.items} technical items without a self-score`, section: 'technical' })
-  if (est.verdict === 'below' || est.verdict === 'short_so_far') out.push({ key: 'below_min', tone: 'bad', text: `Estimated technical score ${num(est.score)} is below the minimum ${est.min}`, section: 'technical' })
+  if (est.verdict === 'below') out.push({ key: 'below_min', tone: 'bad', text: `Estimated technical score ${num(est.score)} is below the minimum ${est.min}`, section: 'technical' })
+  else if (est.verdict === 'short_so_far') out.push({ key: 'below_min', tone: 'warn', text: `Estimated technical score ${num(est.score)} is short of the minimum ${est.min} so far`, section: 'technical' })
   return [...out, ...attentionItems(view, desk, now)]
 }

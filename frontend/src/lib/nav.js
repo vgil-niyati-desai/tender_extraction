@@ -1,8 +1,20 @@
 // Shared left-rail navigation: strictly overall pipeline & tender list (never per-tender sections).
 import { shortTitle } from './adapter.js'
+import { deadlineState } from './bid.js'
 import { effectiveStage } from './desk.js'
 import { countdown, dateKey } from './format.js'
 import { href } from './router.js'
+
+/** Desk stages after which a passed deadline is expected (the bid went in), so the tender stays active. */
+const AFTER_SUBMISSION = ['submitted', 'result']
+
+/** Closed = the submission deadline has passed before VGIL submitted. Never changes the stored desk stage. */
+export function isClosed(deadline, desk) {
+  return Boolean(deadline?.closed) && !AFTER_SUBMISSION.includes(effectiveStage(desk))
+}
+
+/** Deadline state from the job summary's (final) deadline; Home refines it with the rubric's tender_meta. */
+export const jobDeadline = (job) => deadlineState({ final_submission_date: job?.deadline })
 
 export function buildAppNav(jobs, { activeView = null, activeJobId = null } = {}) {
   const list = Array.isArray(jobs) ? jobs : []
@@ -27,7 +39,7 @@ export function buildAppNav(jobs, { activeView = null, activeJobId = null } = {}
       items: [
         {
           key: 'pipeline', label: 'Active pipeline', short: 'Pipeline', icon: 'layers', href: '#/',
-          active: activeView === 'pipeline', badge: jobs === null ? null : active.length,
+          active: activeView === 'pipeline', badge: jobs === null ? null : active.filter((j) => !isClosed(jobDeadline(j), j.desk)).length,
         },
         {
           key: 'discarded', label: 'Discarded', short: 'Discarded', icon: 'xCircle', href: '#/discarded',
@@ -50,20 +62,25 @@ export function buildAppNav(jobs, { activeView = null, activeJobId = null } = {}
       items: ordered.map((j) => {
         const isDiscarded = effectiveStage(j.desk) === 'discarded'
         const rawTitle = j.title || j.files?.map((f) => f.name).join(', ') || 'Tender'
-        const authority = j.authority ? shortTitle(j.authority, 44) : ''
-        const sub = isDiscarded
-          ? ['No-bid', authority].filter(Boolean).join(' · ')
-          : j.status === 'failed'
-            ? 'Processing failed'
-            : j.deadline ? `Due ${String(j.deadline).replace(/,.*$/, '')}` : authority
+        const cd = j.deadline ? countdown(j.deadline) : null
+        // One small hint per tender: no-bid, failed, closed, or days to the deadline
+        let hint = ''
+        let hintTone = 'muted'
+        if (isDiscarded) hint = 'No-bid'
+        else if (j.status === 'failed') { hint = 'Failed'; hintTone = 'bad' }
+        else if (cd && cd.days < 0) hint = 'Closed'
+        else if (cd && cd.days === 0) { hint = 'Today'; hintTone = 'bad' }
+        else if (cd) { hint = `${cd.days}d`; hintTone = cd.days <= 7 ? 'bad' : cd.days <= 14 ? 'warn' : 'muted' }
+        const deadlineLine = j.deadline ? `Deadline: ${j.deadline}${cd ? ` (${cd.text})` : ''}` : 'Deadline not stated'
         return {
           key: `job:${j.job_id}`,
-          label: shortTitle(rawTitle, 70),
-          sub,
-          title: `${rawTitle}${j.authority ? ` — ${j.authority}` : ''}`,
+          label: shortTitle(rawTitle, 60),
+          hint,
+          hintTone,
+          title: [rawTitle, j.authority, isDiscarded ? 'No-bid' : deadlineLine].filter(Boolean).join('\n'),
           href: href(['jobs', j.job_id]),
           active: activeJobId === j.job_id,
-          dim: isDiscarded && activeJobId !== j.job_id,
+          dim: (isDiscarded || (cd && cd.days < 0)) && activeJobId !== j.job_id,
           compact: true,
         }
       }),

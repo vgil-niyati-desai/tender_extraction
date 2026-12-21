@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CRITERION_STATUSES, criterionStatusMeta, formatTimestamp } from '../lib/desk.js'
 import { CATEGORY_GROUPS, humanize, reasonLabel, stageLabel, str } from '../lib/format.js'
 import { parseRef } from '../lib/sources.js'
+import { placePoints } from '../lib/bid.js'
 import {
   AmendedChip, Disclosure, Empty, Icon, Quote, SourceChips, SourceNote, useAnalysis, Value,
 } from '../components/ui.jsx'
@@ -102,13 +103,68 @@ function coveredBy(text, threshold) {
   return Boolean(a) && (a === b || b.includes(a))
 }
 
-function ToCheck({ confidence }) {
+function ToCheck({ confidence, covered = [] }) {
   if (confidence?.status !== 'review') return null
-  const reasons = (Array.isArray(confidence.reasons) ? confidence.reasons : []).map(reasonLabel)
+  const raw = Array.isArray(confidence.reasons) ? confidence.reasons : []
+  // Already listed under "Points to check" with the same reasons: say it once.
+  if (raw.length && raw.every((r) => covered.includes(r))) return null
+  const reasons = raw.map(reasonLabel)
   return <p className="pq-tocheck">To check against the tender{reasons.length ? `: ${reasons.join('; ')}` : ''}</p>
 }
 
-function Detail({ row }) {
+/** "2 points to check" for the collapsed row. */
+function pointsLabel(n) {
+  return `${n} ${n === 1 ? 'point' : 'points'} to check`
+}
+
+/** Unclear / conflicting clauses and items to read on the source page that concern this row. */
+function PointsToCheck({ points }) {
+  const { view } = useAnalysis()
+  if (!points?.length) return null
+  const items = view?.review?.items || []
+  return (
+    <div className="pq-points-block">
+      <span className="field-label pq-label">Points to check ({points.length})</span>
+      <ul className="pq-points-list">
+        {points.map((p) => {
+          if (p.kind === 'unclear') {
+            const refs = parseRef(p.page, view?.docs?.defaultFile).map((r) => ({ ...r, quote: p.quote }))
+            return (
+              <li key={p.key} className="pq-point">
+                <div className="pq-point-head">
+                  <span className="pq-point-kind">{p.origin === 'validation' ? 'Found when cross-checking' : 'Unclear or conflicting clause'}</span>
+                  <SourceChips refs={refs} />
+                </div>
+                <p className="pq-point-text">{p.text}</p>
+                {p.quote && <Quote text={p.quote} label="The clause" />}
+              </li>
+            )
+          }
+          const values = Object.entries(items.find((it) => it.key === p.key)?.values || {})
+          const reasons = (p.reasons || []).map(reasonLabel)
+          return (
+            <li key={p.key} className="pq-point">
+              <div className="pq-point-head">
+                <span className="pq-point-kind">Read on the source page</span>
+                <SourceChips refs={p.refs} />
+              </div>
+              <p className="pq-point-text">
+                {reasons.length ? `${reasons.join('. ')}.` : 'Check this against the printed page before relying on it.'}
+              </p>
+              {values.length > 0 && (
+                <dl className="pq-point-values">
+                  {values.map(([who, v]) => <div key={who}><dt>{humanize(who)}</dt><dd>{str(v)}</dd></div>)}
+                </dl>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+function Detail({ row, points }) {
   const { printAll, view } = useAnalysis()
   const amended = Boolean(row.originalRequirement || row.subject || row.amendedBy)
   const current = row.currentRequirement || row.requirement
@@ -219,8 +275,10 @@ function Detail({ row }) {
           <SourceChips refs={row.refs} max={8} />
           <Quote text={row.quote} />
           <SourceNote status={row.evidenceStatus} verification={row.verification} cited={row.pageCitedByModel} />
-          <ToCheck confidence={row.confidence} />
+          <ToCheck confidence={row.confidence} covered={(points || []).filter((p) => p.kind === 'read').flatMap((p) => p.reasons || [])} />
         </div>
+
+        <PointsToCheck points={points} />
 
         {row.clauseText && (
           <Disclosure summary="Full clause text from the tender">
@@ -234,7 +292,7 @@ function Detail({ row }) {
   )
 }
 
-function Row({ row, open, onToggle, onOpen, focused, showStage, showDesk }) {
+function Row({ row, points, open, onToggle, onOpen, focused, showStage, showDesk }) {
   const { desk, printAll } = useAnalysis()
   const saved = desk?.criteria?.[row.id]
   const status = saved?.status || 'not_checked'
@@ -270,6 +328,9 @@ function Row({ row, open, onToggle, onOpen, focused, showStage, showDesk }) {
           {threshold && <div className="pq-threshold">{threshold}</div>}
           {!open && showPreview && <p className="pq-preview">{reqText}</p>}
           {!open && saved?.note && <p className={`pq-note tone-text-${stMeta.tone}`}>Note: {saved.note}</p>}
+          {!open && points?.length > 0 && (
+            <p className="pq-points"><span className="pq-points-dot" aria-hidden="true" />{pointsLabel(points.length)}</p>
+          )}
         </div>
         <div className="pq-side">
           {showPill && (
@@ -291,13 +352,16 @@ function Row({ row, open, onToggle, onOpen, focused, showStage, showDesk }) {
         </div>
         <Icon name="chevron" size={16} className="pq-chev" />
       </div>
-      {open && <Detail row={row} />}
+      {open && <Detail row={row} points={points} />}
     </li>
   )
 }
 
-export function CriteriaTable({ rows, grouped = true, showStage = false, emptyText = 'No requirements in this view.' }) {
-  const { focus, printAll, deskActions } = useAnalysis()
+export function CriteriaTable({ rows, grouped = true, showStage = false, emptyText = 'No requirements in this view.', points }) {
+  const { focus, printAll, deskActions, view } = useAnalysis()
+  // Callers that already placed the points pass them in; otherwise place them here (once per view).
+  const ownPoints = useMemo(() => (points ? null : placePoints(view)), [points, view])
+  const byRow = (points || ownPoints)?.byRow || {}
   const showDesk = Boolean(deskActions) && !printAll
   const [open, setOpen] = useState(() => new Set(focus ? [focus] : []))
 
@@ -348,6 +412,7 @@ export function CriteriaTable({ rows, grouped = true, showStage = false, emptyTe
               <Row
                 key={row.id}
                 row={row}
+                points={byRow[row.id]}
                 open={open.has(row.id) || printAll}
                 focused={focus === row.id}
                 showStage={showStage}

@@ -99,5 +99,37 @@
 
 @media (max-width: 1100px) {
   .chg-pair { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .chg-arrow { transform: rotate(90deg); height: 16px; }
+  /* fixed 16px box: a full-width row rotated 90deg would cover (and swallow clicks on) the content below */
+  .chg-arrow { transform: rotate(90deg); height: 16px; width: 16px; justify-self: center; }
+}
+
+/* Points to check on a change / requirement (marker + list; list styles live in technical.css .pt-*) */
+.chg-points { display: grid; gap: 12px; }
+.chg-subject-points { margin: 8px 0 0; }
+
+/* Pre-bid replies: one calm list, before -> after per reply, then what happened to it */
+.pb-doc .chg-doc-head { align-items: flex-start; }
+.pb-doc .chg-doc-head .btn { flex: none; }
+.pb-list { list-style: none; margin: 0; padding: 24px var(--pad-card) var(--pad-card); display: grid; gap: 0; }
+.pb-item { display: grid; gap: 12px; padding: 20px 0; border-top: 1px solid var(--subtle); min-width: 0; }
+.pb-item:first-child { border-top: 0; padding-top: 0; }
+.pb-item:last-child { padding-bottom: 0; }
+.pb-pair { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr); gap: 16px; align-items: start; }
+.pb-pair .chg-arrow { padding-top: 26px; }
+.pb-side { display: grid; gap: 6px; min-width: 0; }
+.pb-side .field-label { font-size: var(--fs-meta); font-weight: 500; color: var(--muted); }
+.pb-before { color: var(--muted); }
+.pb-after { color: var(--heading); }
+.pb-after-label { color: var(--ok) !important; }
+.pb-follow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0; font-size: var(--fs-meta); color: var(--muted); }
+.pb-follow > span { display: inline; line-height: 26px; }
+.pb-follow .chg-code { margin: 0 2px; vertical-align: middle; }
+.pb-now { color: var(--body); }
+
+@media (max-width: 1100px) {
+  .pb-pair { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .pb-pair .chg-arrow { padding-top: 0; justify-self: start; margin-left: 8px; }
+}
+@media print {
+  .pb-item, .chg-points { break-inside: avoid; }
 }

@@ -20,14 +20,8 @@ function RailItem({ item }) {
       title={item.title || item.label}
     >
       {item.icon && <Icon name={item.icon} size={16} />}
-      {item.compact ? (
-        <span className="nav-text">
-          <span className="nav-label">{item.label}</span>
-          {item.sub && <span className="nav-sub">{item.sub}</span>}
-        </span>
-      ) : (
-        <span className="nav-label">{item.label}</span>
-      )}
+      <span className="nav-label">{item.label}</span>
+      {item.compact && item.hint && <span className={`nav-hint tone-text-${item.hintTone || 'muted'}`}>{item.hint}</span>}
       <span className="nav-short" aria-hidden="true">{item.short || item.label}</span>
       {item.badge !== undefined && item.badge !== null && item.badge !== '' && (
         <span className={`nav-badge tone-${item.badgeTone || 'muted'}`}>{item.badge}</span>
@@ -36,7 +30,11 @@ function RailItem({ item }) {
   )
 }
 
-export default function Shell({ groups, eyebrow, title, headerRight, subHeader, children, compactBelow = 0 }) {
+/**
+ * `stackedHeader`: header actions share the eyebrow line and the title gets the full width below (tender pages,
+ * where the full title runs to two lines).
+ */
+export default function Shell({ groups, eyebrow, title, titleTooltip, headerRight, subHeader, children, compactBelow = 0, stackedHeader = false }) {
   const [collapsed, setCollapsed] = useState(() => readCollapsed(compactBelow))
   const [menu, setMenu] = useState(false)
   useEffect(() => {
@@ -80,13 +78,13 @@ export default function Shell({ groups, eyebrow, title, headerRight, subHeader, 
       {menu && <div className="rail-scrim" onClick={() => setMenu(false)} />}
       <div className="main">
         <div className="sticky-chrome">
-          <header className="topbar">
+          <header className={`topbar ${stackedHeader ? 'is-stacked' : ''}`}>
             <button type="button" className="menu-btn" onClick={() => setMenu(!menu)} aria-label="Open menu">
               <Icon name="menu" size={18} />
             </button>
             <div className="topbar-title">
               {eyebrow && <div className="eyebrow-line">{eyebrow}</div>}
-              <h1 className="page-title">{title}</h1>
+              <h1 className="page-title" title={titleTooltip || undefined}>{title}</h1>
             </div>
             <div className="topbar-right">
               {headerRight}

@@ -1,9 +1,5 @@
 /* ==================== RESPONSIVE (rail stays visible at laptop widths 1000-1440px) ==================== */
-/* Home cards: two columns; three only on wide screens */
-@media (min-width: 1440px) {
-  .tender-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
+/* Home cards: two columns at every laptop width (one below 820px) */
 @media (max-width: 1180px) {
   .shell { grid-template-columns: 232px minmax(0, 1fr); }
   .main { --page-pad: 24px; }
@@ -11,7 +7,7 @@
   .section-tabs { gap: 0; padding: 0 calc(var(--page-pad) - 12px); }
   .stab { padding: 0 12px; }
   .stab::after { left: 12px; right: 12px; }
-  .stat-cell { padding: 20px 16px 18px; }
+  .stat-cell { padding: 20px 12px 18px; }
   .stat-num { font-size: 18px; }
   .facts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .detail-grid { grid-template-columns: 1fr; padding-left: 18px; }
@@ -43,6 +39,8 @@
   .rail-toggle { display: none; }
   .main { --page-pad: 16px; }
   .topbar { flex-wrap: wrap; padding-top: 16px; }
+  .topbar.is-stacked { display: flex; }
+  .topbar.is-stacked .topbar-title { display: grid; }
   .section-tabs { overflow-x: auto; scrollbar-width: none; }
   .report-cards, .decision-choices { grid-template-columns: 1fr; }
   .tender-grid { grid-template-columns: 1fr; }

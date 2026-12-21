@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { CATEGORY_GROUPS, humanize, STAGES } from '../lib/format.js'
+import { placePoints } from '../lib/bid.js'
 import { Empty, Icon, Lead, Segmented, useAnalysis } from '../components/ui.jsx'
 import { CriteriaTable } from './Criteria.jsx'
 
@@ -10,7 +11,8 @@ export default function Eligibility() {
   const [stage, setStage] = useState(() => (focusRow ? focusRow.stage : stageCounts.bid ? 'bid' : 'all'))
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
-  const [flags, setFlags] = useState({ review: false, amended: false, blockers: false, unchecked: false, showInactive: true })
+  const [flags, setFlags] = useState({ review: false, amended: false, blockers: false, unchecked: false, points: false, showInactive: true })
+  const points = useMemo(() => placePoints(view), [view])
 
   const staged = printAll
     ? rows.filter((r) => r.stage === 'bid')
@@ -30,13 +32,14 @@ export default function Eligibility() {
       if (category !== 'all' && r.group !== category) return false
       if (flags.review && r.confidence.status !== 'review') return false
       if (flags.amended && !r.subject && !r.amendedBy) return false
+      if (flags.points && !points.byRow[r.id]?.length) return false
       const st = criteria[r.id]?.status || 'not_checked'
       if (flags.blockers && st !== 'not_met' && st !== 'need_doc') return false
       if (flags.unchecked && st !== 'not_checked') return false
       if (!flags.showInactive && r.inactive) return false
       return true
     })
-  }, [staged, query, category, flags, desk])
+  }, [staged, query, category, flags, desk, points])
 
   const stageOptions = [
     ...STAGES.map((s) => ({ key: s.key, label: s.short, count: stageCounts[s.key] || 0 })).filter((o) => o.count || o.key === 'bid'),
@@ -46,6 +49,7 @@ export default function Eligibility() {
 
   const reviewCount = staged.filter((r) => r.confidence.status === 'review').length
   const amendedCount = staged.filter((r) => r.subject || r.amendedBy).length
+  const pointsCount = staged.filter((r) => points.byRow[r.id]?.length).length
   const uncheckedCount = staged.filter((r) => !desk?.criteria?.[r.id]?.status || desk.criteria[r.id].status === 'not_checked').length
   const el = readiness?.eligibility
   const bidTotal = rows.filter((r) => r.stage === 'bid' && !r.inactive).length
@@ -117,6 +121,17 @@ export default function Eligibility() {
                     Amended <span className="seg-count">{amendedCount}</span>
                   </button>
                 )}
+                {pointsCount > 0 && (
+                  <button
+                    type="button"
+                    aria-pressed={flags.points}
+                    className={`pill-toggle ${flags.points ? 'on' : ''}`}
+                    title="Requirements with an unclear clause or an item to read on the source page"
+                    onClick={() => setFlags((f) => ({ ...f, points: !f.points }))}
+                  >
+                    Points to check <span className="seg-count">{pointsCount}</span>
+                  </button>
+                )}
                 {deskActions ? (
                   <button
                     type="button"
@@ -143,6 +158,7 @@ export default function Eligibility() {
           <CriteriaTable
             rows={filtered}
             showStage={stage === 'all'}
+            points={points}
             emptyText="No requirements match these filters. Clear the search or pick All to see every requirement."
           />
         </>

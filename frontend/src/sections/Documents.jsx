@@ -1,6 +1,6 @@
-import { Card, Chip, Lead, useAnalysis } from '../components/ui.jsx'
-import Review from './Review.jsx'
-import Reports from './Reports.jsx'
+import { Card, Chip, Disclosure, Lead, useAnalysis } from '../components/ui.jsx'
+import Review, { ReviewCheckNotes } from './Review.jsx'
+import Reports, { ExtractionNotes } from './Reports.jsx'
 
 /** Short codes (RFP, A1, N1 …) used in every source chip, mapped to the files they stand for. */
 export function DocumentLegend() {
@@ -56,6 +56,14 @@ export default function Documents() {
       <DocumentLegend />
       <Review embedded />
       <Reports embedded />
+      <Card title="Technical notes" sub="How the analysis was produced and what the automatic checks noted. Not needed for the bid decision." className="tech-notes">
+        <Disclosure summary="Show technical notes">
+          <div className="tn-stack">
+            <ReviewCheckNotes />
+            <ExtractionNotes />
+          </div>
+        </Disclosure>
+      </Card>
     </div>
   )
 }

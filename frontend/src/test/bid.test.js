@@ -49,7 +49,9 @@ describe('bid helpers on the DIPRL tender', () => {
 
   it('finds the page of a referenced section when an extracted clause starts there', () => {
     expect(referencedSection('Data Analyst: 4 Marks. [Detailed qualification and experience as per Section 2.3]')).toBe('2.3')
-    expect(sectionRefs(view, '2.3')[0]).toMatchObject({ page: 1 })
+    const refs = sectionRefs(view, '2.3')
+    expect(refs[0]).toMatchObject({ file: 'RFP_v2_revised_July2026_TechnicalDocument.pdf', page: 8 })
+    expect(refs[1]).toMatchObject({ file: 'Corrigendum_postprebid_PMUDateExtend.pdf', page: 1 })
     expect(sectionRefs(view, '9.9')).toEqual([])
   })
 })

@@ -7,7 +7,7 @@
 /* Stage stat strip: one white card, a cell per desk stage, click to filter */
 .stat-strip {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 0.9fr);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -30,6 +30,13 @@
   transition: background 110ms ease;
 }
 .stat-cell:first-child { border-left: 0; }
+/* "Closed" sits apart from the desk stages: it is a deadline state, not a stage */
+.stat-cell.is-closed { border-left: 1px solid var(--line); background: var(--canvas); }
+.stat-cell.is-closed:hover { background: var(--subtle); }
+.stat-cell.is-closed.active { background: var(--subtle); }
+.stat-cell.is-closed.active .stat-num,
+.stat-cell.is-closed.active .stat-label { color: var(--heading); }
+.stat-cell.is-closed.active::after { background: var(--heading); }
 .stat-cell:hover { background: var(--canvas); }
 .stat-cell:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .stat-num { font-family: var(--font-display); font-size: var(--fs-page); font-weight: 600; line-height: 1; }
@@ -132,7 +139,7 @@
   overflow: hidden;
 }
 .tc-title:hover { color: var(--brand); text-decoration: none; }
-.tc-summary {
+.tc-meta {
   margin: 8px 0 0;
   font-size: var(--fs-meta);
   color: var(--muted);
@@ -141,6 +148,39 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* The 1–2 hardest bid-stage thresholds: the first thing to know when deciding whether to bid */
+.tc-thresholds { display: grid; gap: 8px; margin-top: 20px; }
+.tc-th-label { font-size: 12.5px; color: var(--muted); line-height: 1.3; }
+.tc-thresholds ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.tc-thresholds li {
+  position: relative;
+  padding-left: 14px;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+}
+.tc-thresholds li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.62em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+.tc-th-value {
+  color: var(--heading);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tc-th-kind { color: var(--muted); font-weight: 400; }
+.tc-th-empty { font-size: var(--fs-meta); color: var(--faint); line-height: 1.5; }
+
 .tc-reason {
   display: grid;
   gap: 6px;
@@ -156,7 +196,7 @@
 .tc-main { flex: 1; display: flex; flex-direction: column; min-width: 0; padding-bottom: 24px; }
 .tc-facts {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   padding-top: 20px;
   border-top: 1px solid var(--subtle);
@@ -170,6 +210,14 @@
 .tc-countdown { font-size: 12.5px; font-weight: 500; }
 
 .tc-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; margin-top: 20px; }
+.tc-foot-left { display: flex; align-items: baseline; gap: 16px; min-width: 0; font-size: var(--fs-meta); }
+.tc-foot-left > span { flex-shrink: 0; }
+.tc-foot-left > .tc-ref { flex-shrink: 1; }
+.tc-points { color: var(--body); font-weight: 500; }
+
+/* Closed (deadline passed, no bid in): kept readable but stepped back */
+.tender-card.is-closed { background: #fbfcfd; box-shadow: none; }
+.tender-card.is-closed .tc-title { color: var(--body); }
 .tc-ref {
   font-family: var(--font-mono);
   font-size: 12px;

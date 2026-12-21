@@ -1,10 +1,41 @@
 import { useEffect, useMemo, useState } from 'react'
 import { humanize } from '../lib/format.js'
+import { placePoints } from '../lib/bid.js'
 import {
   Disclosure, Empty, Icon, Lead, Segmented, SourceChips, useAnalysis, Value,
 } from '../components/ui.jsx'
+import { PointsList, PointsMarker } from './Technical.jsx'
 
 const KIND_LABEL = { date: 'Date', eligibility: 'Eligibility', technical: 'Technical', text: 'Other' }
+
+const pageNo = (p) => {
+  const m = String(p ?? '').match(/\d+/)
+  return m ? Number(m[0]) : null
+}
+
+/** Points placed on a requirement (subject), each pinned to the change whose document and page it cites, else the latest one. */
+function pointsByChange(bySubject, subjectOf) {
+  const out = {}
+  for (const [id, points] of Object.entries(bySubject || {})) {
+    const s = subjectOf(id)
+    if (!s?.steps?.length) continue
+    for (const p of points) {
+      const ref = p.refs?.[0]
+      const sameFile = s.steps.filter((st) => ref?.file && st.file === ref.file)
+      const st = sameFile.find((x) => ref.page && pageNo(x.page) === Number(ref.page)) || sameFile.at(-1) || s.steps.at(-1)
+      ;(out[st.idx] ||= []).push(p)
+    }
+  }
+  return out
+}
+
+/** Pre-bid reply documents: by the role the pipeline gave the file, else a reply-table file named like one. */
+function prebidDocs(am) {
+  const byRole = am.docs.filter((d) => d.role === 'prebid_replies' && d.changes.length)
+  if (byRole.length) return byRole
+  return am.docs.filter((d) => d.changes.length && d.changes.every((c) => c.extractedBy === 'qa_rows')
+    && /pre[-_\s]?bid|quer(y|ies)|clarification/i.test(d.file || ''))
+}
 
 function stepRefs(step) {
   if (!step.file) return []
@@ -49,7 +80,20 @@ function OriginalBox({ text, added }) {
   )
 }
 
-function ByDocument({ docs, docsObj, subjectOf, showHistory }) {
+function ChangePoints({ points }) {
+  const { printAll } = useAnalysis()
+  const [open, setOpen] = useState(false)
+  if (!points?.length) return null
+  const shown = open || printAll
+  return (
+    <div className="chg-points">
+      {!printAll && <PointsMarker n={points.length} onClick={() => setOpen(!open)} />}
+      {shown && <PointsList points={points} label={printAll ? 'Points to check' : null} />}
+    </div>
+  )
+}
+
+function ByDocument({ docs, docsObj, subjectOf, showHistory, changePoints }) {
   return (
     <div className="chg-docs">
       {docs.map((d) => {
@@ -102,6 +146,7 @@ function ByDocument({ docs, docsObj, subjectOf, showHistory }) {
                           <p className="chg-text">{c.after}</p>
                         </div>
                       </div>
+                      <ChangePoints points={changePoints?.[c.idx]} />
                     </li>
                   )
                 })}
@@ -114,7 +159,7 @@ function ByDocument({ docs, docsObj, subjectOf, showHistory }) {
   )
 }
 
-function SubjectCard({ s, docs, docsObj, focused, rowHref }) {
+function SubjectCard({ s, docs, docsObj, focused, rowHref, points }) {
   const live = s.steps.map((_, i) => !s.steps.slice(i + 1).some((x) => !x.confirms))
   return (
     <article id={`subject-${s.id}`} className={`card chg-subject ${focused ? 'focused' : ''}`}>
@@ -128,6 +173,7 @@ function SubjectCard({ s, docs, docsObj, focused, rowHref }) {
           {s.steps.length} {s.steps.length === 1 ? 'change' : 'changes'} in {s.docs.length} {s.docs.length === 1 ? 'document' : 'documents'}
           {s.rowId && <> · <a href={rowHref(s)}>Open the requirement</a></>}
         </p>
+        {points?.length > 0 && <p className="chg-subject-points"><PointsMarker n={points.length} /></p>}
       </header>
       <div className="chg-pair chg-pair-history">
         <OriginalBox text={s.original} added={s.added} />
@@ -160,7 +206,81 @@ function SubjectCard({ s, docs, docsObj, focused, rowHref }) {
       {s.metaDiffers && (
         <p className="chg-quiet">The tender details list {s.metaCurrent}; the latest amendment entry reads {s.current}.</p>
       )}
+      <PointsList points={points} />
     </article>
+  )
+}
+
+/** Replies in the pre-bid document that changed the tender, each with what happened to it afterwards. */
+function PrebidReplies({ docs, allDocs, docsObj, subjectOf, showHistory }) {
+  const { openSource } = useAnalysis()
+  return (
+    <div className="chg-docs">
+      {docs.map((d) => {
+        const code = docCodeOf(d, docsObj)
+        return (
+          <section key={d.n} className="card chg-doc pb-doc">
+            <header className="chg-doc-head">
+              <span className="chg-code chg-code-lg" title={d.file || ''}>{code}</span>
+              <div className="chg-doc-title">
+                <h3>Pre-bid replies that changed the tender</h3>
+                <p>
+                  {d.changes.length} {d.changes.length === 1 ? 'reply' : 'replies'} in {d.file}
+                  {d.published ? `, published ${d.published}` : ''}. The bidders' questions are in that document.
+                </p>
+              </div>
+              {d.file && (
+                <button type="button" className="btn small ghost" onClick={() => openSource({ file: d.file, page: 1, label: d.file })}>
+                  <Icon name="file" size={14} />Open the replies
+                </button>
+              )}
+            </header>
+            <ol className="pb-list">
+              {d.changes.map((c) => {
+                const s = subjectOf(c.subject)
+                const others = s ? s.steps.filter((st) => st.doc !== c.doc) : []
+                const area = s ? KIND_LABEL[s.kind] : humanize(c.impact)
+                return (
+                  <li key={c.key} className="pb-item">
+                    <ChangeHead area={area} code={code} file={c.file} clause={c.clause} page={c.page} refs={stepRefs(c)} />
+                    <div className="pb-pair">
+                      <div className="pb-side">
+                        <span className="field-label">Before the reply</span>
+                        <p className="chg-text pb-before">{c.before === null || c.before === undefined ? 'Not in the original tender.' : (c.before || '—')}</p>
+                      </div>
+                      <span className="chg-arrow" aria-hidden="true"><Icon name="chevron" size={16} /></span>
+                      <div className="pb-side">
+                        <span className="field-label pb-after-label">Reply changed it to</span>
+                        <p className="chg-text pb-after">{c.after}</p>
+                      </div>
+                    </div>
+                    {others.length > 0 && (
+                      <p className="pb-follow">
+                        <Icon name="history" size={13} />
+                        <span>
+                          {'Also changed in '}
+                          {others.map((st, k) => {
+                            const od = allDocs.find((x) => x.n === st.doc)
+                            return (
+                              <span key={st.key}>
+                                {k > 0 && ', '}
+                                <span className="chg-code" title={st.file || ''}>{docCodeOf(od, docsObj)}</span>
+                                {' '}{[od?.roleLabel, st.clause].filter(Boolean).join(', ')}
+                              </span>
+                            )
+                          })}
+                        </span>
+                        {showHistory && <button type="button" className="chg-link" onClick={() => showHistory(s.id)}>See the history</button>}
+                      </p>
+                    )}
+                  </li>
+                )
+              })}
+            </ol>
+          </section>
+        )
+      })}
+    </div>
   )
 }
 
@@ -177,6 +297,10 @@ export default function Amendments() {
   }, [focus])
 
   const subjectById = useMemo(() => new Map(am.subjects.map((s) => [s.id, s])), [am.subjects])
+  const bySubject = useMemo(() => placePoints(view).bySubject, [view])
+  const changePoints = useMemo(() => pointsByChange(bySubject, (id) => subjectById.get(id)), [bySubject, subjectById])
+  const replyDocs = useMemo(() => prebidDocs(am), [am])
+  const nReplies = replyDocs.reduce((n, d) => n + d.changes.length, 0)
   const changedDocs = am.docs.filter((d) => d.changes.length > 0)
 
   const rowHref = (s) => sectionHref(
@@ -215,6 +339,7 @@ export default function Amendments() {
                 options={[
                   { key: 'documents', label: 'By document' },
                   { key: 'requirement', label: 'By requirement' },
+                  ...(nReplies ? [{ key: 'prebid', label: 'Pre-bid replies', count: nReplies }] : []),
                 ]}
               />
             )}
@@ -226,13 +351,18 @@ export default function Amendments() {
               docsObj={view.docs}
               subjectOf={(id) => subjectById.get(id)}
               showHistory={printAll ? null : showHistory}
+              changePoints={changePoints}
             />
+          )}
+
+          {!printAll && tab === 'prebid' && nReplies > 0 && (
+            <PrebidReplies docs={replyDocs} allDocs={am.docs} docsObj={view.docs} subjectOf={(id) => subjectById.get(id)} showHistory={showHistory} />
           )}
 
           {(printAll || tab === 'requirement') && (
             <div className="chg-subjects">
               {am.subjects.map((s) => (
-                <SubjectCard key={s.id} s={s} docs={am.docs} docsObj={view.docs} focused={focus === s.id} rowHref={rowHref} />
+                <SubjectCard key={s.id} s={s} docs={am.docs} docsObj={view.docs} focused={focus === s.id} rowHref={rowHref} points={bySubject[s.id]} />
               ))}
               {!am.subjects.length && <Empty>No requirement-level changes recorded.</Empty>}
             </div>
