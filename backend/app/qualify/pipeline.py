@@ -17,7 +17,7 @@ from .context import Ctx, EvidenceBag, part
 from .experience import check_experience
 from .llm import QualifyLLM
 from .patterns import parse_bid_date
-from .pms_client import ReadOnlyPMS
+from .pms_client import PMSError, ReadOnlyPMS
 from .policy import UTV, finalize
 from .report import write_outputs
 
@@ -34,6 +34,33 @@ def load_criteria(rubric: dict[str, Any], only: list[str] | None = None) -> list
     return rows
 
 
+def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
+    """(parts, basis, pms findings, retrieval info) for one check type."""
+    if t in ("similar_experience", "compliance_experience"):
+        got, retrieval = check_experience(ctx, crit, bag, t)
+        return got, None, [], retrieval
+    with ctx.stage("retrieve+rules"):
+        if t == "legal_entity":
+            return [checks.check_legal_entity(ctx, crit, bag)], None, [], {}
+        if t == "years_in_business":
+            return [checks.check_years_in_business(ctx, crit, bag)], None, [], {}
+        if t == "turnover":
+            return checks.check_turnover(ctx, crit, bag), None, [], {}
+        if t == "certification":
+            return checks.check_certification(ctx, crit, bag), None, [], {}
+        if t == "tax_registration":
+            return checks.check_tax_registration(ctx, crit, bag), None, [], {}
+        if t == "local_presence":
+            return [checks.check_local_presence(ctx, crit, bag)], None, [], {}
+        if t == "personnel":
+            return checks.check_personnel(ctx, crit, bag), None, [], {}
+        if t == "declaration":
+            got, notes = checks.check_declaration(ctx, crit, bag)
+            return got, "declaration", notes, {}
+    return [part(crit.get("title") or "Requirement", "other", UTV, "no automatic check for this criterion type; "
+                 "review by hand", decided_by="none", gaps=["not checked automatically"])], None, [], {}
+
+
 def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     started = time.monotonic()
     bag = EvidenceBag(crit["id"])
@@ -44,33 +71,16 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     basis, actions, notes = None, [], []
     retrieval: dict[str, Any] = {}
     for t in types:
-        if t in ("similar_experience", "compliance_experience"):
-            got, retrieval = check_experience(ctx, crit, bag, t)
-            parts += got
-            continue
-        with ctx.stage("retrieve+rules"):
-            if t == "legal_entity":
-                parts.append(checks.check_legal_entity(ctx, crit, bag))
-            elif t == "years_in_business":
-                parts.append(checks.check_years_in_business(ctx, crit, bag))
-            elif t == "turnover":
-                parts += checks.check_turnover(ctx, crit, bag)
-            elif t == "certification":
-                parts += checks.check_certification(ctx, crit, bag)
-            elif t == "tax_registration":
-                parts += checks.check_tax_registration(ctx, crit, bag)
-            elif t == "local_presence":
-                parts.append(checks.check_local_presence(ctx, crit, bag))
-            elif t == "personnel":
-                parts += checks.check_personnel(ctx, crit, bag)
-            elif t == "declaration":
-                got, notes = checks.check_declaration(ctx, crit, bag)
-                parts += got
-                basis = "declaration"
-            else:
-                parts.append(part(crit.get("title") or "Requirement", "other", UTV, "no automatic check for this "
-                                  "criterion type; review by hand", decided_by="none",
-                                  gaps=["not checked automatically"]))
+        try:
+            got, basis_t, notes_t, retrieval_t = _run_check(ctx, crit, bag, t)
+        except PMSError as error:  # PMS unavailable for this check: that part only is Unable to Verify
+            got, basis_t, notes_t, retrieval_t = [part(crit.get("title") or "Requirement", t, UTV,
+                                                       f"PMS data not available: {error}", decided_by="none",
+                                                       gaps=["PMS read failed"])], None, [], {}
+        parts += got
+        basis = basis_t or basis
+        notes += notes_t
+        retrieval = retrieval_t or retrieval
     flags = []
     if set(types) & {"legal_entity", "tax_registration", "local_presence"}:
         flags = ctx.id_flags  # filled by the identity cross-check before the criteria run

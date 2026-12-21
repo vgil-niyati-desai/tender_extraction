@@ -379,3 +379,22 @@ def test_years_of_experience_rule_uses_the_dates_of_matching_work():
     assert short["verdict"] == PARTIAL  # matching work only from 2024: < 5 years before the bid date
     both = _j(("same", ["PQ-X/E1"], [1, 2]), ("same", ["PQ-X/E2"], [1, 2]))
     assert assess({"id": "PQ-X"}, text, both, bag, None, BID, None)["verdict"] == MEETS
+
+
+def test_a_pms_failure_in_one_check_type_leaves_the_other_parts_standing(tmp_path, monkeypatch):
+    from backend.app.qualify import pipeline
+
+    def entity(ctx, crit, bag):
+        ev = bag.add_record("company", "record", fact="Public Limited Company", supports="entity")
+        return {"part": "entity", "check_type": "legal_entity", "verdict": MEETS, "explanation": "", "evidence_ids": [ev],
+                "decided_by": "rule"}
+
+    def experience(ctx, crit, bag, t):
+        raise PMSError("offline: no cached PMS response for project")
+
+    monkeypatch.setattr(pipeline.checks, "check_legal_entity", entity)
+    monkeypatch.setattr(pipeline, "check_experience", experience)
+    ctx = Ctx(None, QualifyLLM(enabled=False), BID, {})
+    out = pipeline.evaluate(ctx, {"id": "PQ-2", "category": "legal_entity", "requirement": "Private Limited ... "
+                                  "With minimum 5 years of experience in Website Design"})
+    assert [p["verdict"] for p in out["parts"]] == [MEETS, UTV] and out["verdict"] == PARTIAL
