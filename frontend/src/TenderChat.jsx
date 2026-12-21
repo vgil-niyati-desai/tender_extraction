@@ -240,8 +240,9 @@ export default function TenderChat({ onImported }) {
     call(`${API}/status`).then(setStatus).catch(() => setStatus(null))
     call(`${API}/conversations`).then((items) => {
       setList(items)
+      // the conversation open last in this browser; on a new browser, the latest one (unless New search was pressed)
       const saved = remembered()
-      const pick = items.find((c) => c.id === saved) || null
+      const pick = saved === 'new' ? null : items.find((c) => c.id === saved) || items.find((c) => c.messages > 0) || null
       if (pick) open(pick.id)
     }).catch(() => {})
   }, [open])
@@ -344,7 +345,7 @@ export default function TenderChat({ onImported }) {
 
   const fresh = () => {
     setConv(null)
-    remember(null)
+    remember('new')
     setText('')
     setError('')
     input.current?.focus()
