@@ -76,3 +76,21 @@ small count pill after the label only where the count helps (Eligibility, Amendm
 5. Don't change data logic (`src/lib/adapter.js`, `tqTree.js`, `amendments.js`, `desk.js`, `sources.js`) or
    `src/components/ui.jsx`. Restyle through markup in your own files and CSS in your own style files.
 6. Body text ≥14px, captions ≥12px. Generous whitespace beats more chips.
+
+## v3 spacing & readability pass (supersedes the numbers above where they differ)
+
+Feedback: "cramped, looks like content was dumped". The fix is air, lighter type and fewer boxes.
+
+- **Type:** body face is **IBM Plex Sans** (`--font-sans`), 15px, line height 1.65 (`--lh-body`). **Sen** is for
+  headings only (`--font-display`, weight 600 `--fw-title`). No 700/800 weights anywhere except numbers in stat
+  strips. Running text is capped at `--measure` (72ch). Titles clamp to 2 lines max.
+- **Caps:** exactly ONE uppercase label type: `.caps-label` / table `th` (11.5px, 600, .06em, `--faint`). All
+  other eyebrows, group headers, field labels ("Deadline", "Original", "Changed to", "Scope of work",
+  authority lines) are **sentence case**, 13.5px, `--muted`, weight 400–600 (`.field-label`).
+- **Spacing scale:** 4 · 8 · 12 · 16 · 24 · 32 · 48. Inside cards `--pad-card` 24px. Between cards `--gap-cards`
+  24px. Between sections `--gap-sections` 40px. List rows `--row-pad` 20px top/bottom.
+- **Width:** content max `--content-max` 1180px, centred, 32px side padding (24 at ≤1180px, 16 at ≤820px).
+- **Boxes:** fewer. Card heads have no bottom border (title sits above content). Tables inside cards have no
+  outer border. Dividers are `--subtle` hairlines. Don't put a bordered box inside a bordered box inside a card.
+- **Rows (lists):** one line of preview text at most (none if the threshold already says it), full text on
+  expand; right-hand meta (source chip, status) in a fixed-width column so they align down the list.

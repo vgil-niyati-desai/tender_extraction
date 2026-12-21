@@ -44,7 +44,14 @@
 
   --highlight: #fef9c3;
 
-  --font-sans: 'Sen', Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* Body: IBM Plex Sans (calm, document-like, light at reading sizes). Headings only: Sen at 600. */
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Sen', 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --fw-title: 600;
+  --fw-strong: 600;
+  --lh-body: 1.65;
+  --lh-tight: 1.35;
+  --measure: 72ch;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --r-sm: 6px;
@@ -52,25 +59,30 @@
   --r-lg: 14px;
   --r-pill: 999px;
 
-  /* Type scale (px): caption 12 · meta 13 · body 14 · row title 15 · card title 16 · section title 18 · page title 22 */
+  /* Type scale (px): caption 12 · meta 13.5 · body 15 · row title 15.5 · card title 17 · section title 19 · page title 22 */
   --fs-caption: 12px;
-  --fs-meta: 13px;
-  --fs-body: 14px;
-  --fs-row: 15px;
-  --fs-card: 16px;
-  --fs-section: 18px;
+  --fs-meta: 13.5px;
+  --fs-body: 15px;
+  --fs-row: 15.5px;
+  --fs-card: 17px;
+  --fs-section: 19px;
   --fs-page: 22px;
 
-  /* Spacing (px): 4 · 8 · 12 · 16 · 20 · 24 · 32 */
+  /* Spacing (px): 4 · 8 · 12 · 16 · 24 · 32 · 48. Inside cards 24; between cards 24; between sections 40. */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
-  --sp-5: 20px;
+  --sp-5: 24px;
   --sp-6: 24px;
   --sp-8: 32px;
+  --sp-12: 48px;
+  --gap-cards: 24px;
+  --gap-sections: 40px;
+  --pad-card: 24px;
+  --row-pad: 20px;
 
-  --content-max: 1240px;
+  --content-max: 1180px;
 
   --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 14px 30px -24px rgba(16, 24, 40, 0.22);
   --shadow-pop: 0 4px 10px rgba(16, 24, 40, 0.06), 0 26px 60px -30px rgba(16, 24, 40, 0.34);
@@ -87,7 +99,7 @@ html, body, #root {
   color: var(--body);
   font-family: var(--font-sans);
   font-size: var(--fs-body);
-  line-height: 1.55;
+  line-height: var(--lh-body);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -99,7 +111,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   outline-offset: 2px;
 }
 
-h1, h2, h3, h4 { margin: 0; color: var(--heading); letter-spacing: -0.015em; }
+h1, h2, h3, h4 { margin: 0; color: var(--heading); letter-spacing: -0.01em; font-family: var(--font-display); font-weight: var(--fw-title); line-height: var(--lh-tight); }
+strong, b { font-weight: var(--fw-strong); }
 p { margin: 0; }
 code {
   font-family: var(--font-mono);
@@ -114,7 +127,7 @@ code {
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .muted { color: var(--muted); }
 .small { font-size: var(--fs-meta); }
-.strong { font-weight: 650; color: var(--heading); }
+.strong { font-weight: var(--fw-strong); color: var(--heading); }
 .r { text-align: right; }
 .pad { padding: 16px 20px; }
 .spacer { flex: 1; }

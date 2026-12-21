@@ -8,7 +8,7 @@
   padding: 0 14px;
   border-radius: 10px;
   font-size: var(--fs-meta);
-  font-weight: 700;
+  font-weight: 600;
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--heading);
@@ -94,7 +94,7 @@
   padding: 0 10px;
   border-radius: var(--r-pill);
   font-size: var(--fs-caption);
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
   border: 1px solid transparent;
   vertical-align: middle;
@@ -155,7 +155,7 @@
 }
 .inline-list { display: flex; flex-wrap: wrap; align-items: center; }
 
-.screen-lead { color: var(--muted); font-size: var(--fs-body); max-width: 82ch; margin: 0; }
+.screen-lead { color: var(--muted); font-size: var(--fs-body); line-height: var(--lh-body); max-width: var(--measure); margin: 0; }
 
 .card {
   background: var(--surface);
@@ -165,17 +165,17 @@
   min-width: 0;
 }
 .card-head {
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--line);
+  padding: 20px var(--pad-card) 0;
+  border-bottom: 0;
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
-.card-head h3 { font-size: var(--fs-card); font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.card-head h3 { font-size: var(--fs-card); font-weight: var(--fw-title); display: flex; align-items: center; gap: 6px; }
 .card-sub { font-size: var(--fs-meta); color: var(--muted); }
 .card-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.card-body { padding: 20px; display: grid; gap: 16px; }
+.card-body { padding: 16px var(--pad-card) var(--pad-card); display: grid; gap: 16px; }
 .count {
   display: inline-grid;
   place-items: center;
@@ -190,8 +190,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.section { display: grid; gap: 20px; }
-.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.section { display: grid; gap: var(--gap-cards); }
+.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-cards); align-items: start; }
 .two-col.wide-left { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 
 .empty {
@@ -220,10 +220,8 @@
 .banner .icon { margin-top: 2px; }
 
 .sub-head {
-  font-size: var(--fs-caption);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: var(--fs-meta);
+  font-weight: 600;
   color: var(--muted);
   margin-top: 4px;
 }
@@ -319,7 +317,7 @@
   background: var(--surface);
   color: var(--heading);
   font-size: var(--fs-meta);
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
 }
 .pill-toggle:hover { background: var(--subtle); }
@@ -328,19 +326,19 @@
 
 /* Definition lists & value display */
 .kv { display: grid; gap: 0; margin: 0; }
-.kv > div { display: grid; grid-template-columns: minmax(150px, 30%) 1fr; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.kv > div { display: grid; grid-template-columns: minmax(130px, 26%) 1fr; gap: 24px; padding: 14px 0; border-bottom: 1px solid var(--subtle); align-items: baseline; }
 .kv > div:last-child { border-bottom: 0; }
-.kv dt { color: var(--muted); font-weight: 700; font-size: var(--fs-meta); }
+.kv dt { color: var(--muted); font-weight: 400; font-size: var(--fs-meta); }
 .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--heading); }
 .kv-inline { display: grid; gap: 6px; margin: 0; }
 .kv-inline > div { display: grid; grid-template-columns: minmax(110px, 150px) 1fr; gap: 10px; }
-.kv-inline dt { color: var(--muted); font-size: var(--fs-meta); font-weight: 700; }
+.kv-inline dt { color: var(--muted); font-size: var(--fs-meta); font-weight: 400; }
 .kv-inline dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-body); }
 .plain { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 
 /* Quotes & disclosures */
 .quote { margin: 0; display: grid; gap: 4px; }
-.quote figcaption { font-size: var(--fs-caption); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.quote figcaption { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
 .quote blockquote, .amb-list blockquote, .drawer-quote blockquote {
   margin: 0;
   padding: 10px 14px;
@@ -388,14 +386,14 @@
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-card);
 }
-.card .table-wrap { box-shadow: none; }
+.card .table-wrap { box-shadow: none; border: 0; border-radius: 0; }
 .card .table-wrap { border-radius: 8px; }
 table { width: 100%; border-collapse: collapse; }
 th {
   text-align: left;
-  font-size: var(--fs-caption);
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--faint);
   background: var(--surface);
@@ -404,13 +402,13 @@ th {
   white-space: nowrap;
 }
 td {
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--line);
+  padding: 16px;
+  border-bottom: 1px solid var(--subtle);
   vertical-align: top;
-  line-height: 1.55;
+  line-height: 1.6;
 }
 tbody tr:last-child td { border-bottom: 0; }
-table.grid td { font-size: var(--fs-body); }
+table.grid td { font-size: 14.5px; }
 table.mini { font-size: var(--fs-meta); }
 table.mini th { font-size: var(--fs-caption); padding: 8px 12px; }
 table.mini td { padding: 10px 12px; }
@@ -419,3 +417,10 @@ tr.clickable:hover td { background: #f8fafc; }
 tr.is-review td:first-child { box-shadow: inset 3px 0 0 var(--warn-dot); }
 tr.focused td { background: var(--highlight) !important; }
 
+
+/* The one uppercase label type in the app: small column/field captions. Everything else is sentence case. */
+.caps-label { font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+/* Sentence-case field label (replaces uppercase eyebrows inside cards) */
+.field-label { font-size: var(--fs-meta); font-weight: 400; color: var(--muted); }
+/* Running text: comfortable measure and leading */
+.prose-block { max-width: var(--measure); line-height: var(--lh-body); }
