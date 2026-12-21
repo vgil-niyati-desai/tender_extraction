@@ -2,11 +2,12 @@
 // unexpected type, and a rubric without technical rows, amendments or tender details must still produce a full view.
 // Fields the screens do not lay out explicitly are kept in `extra` lists, so nothing extracted is hidden.
 import { buildAmendments } from './amendments.js'
+import { buildDocCodes } from './docs.js'
 import {
   amountHint, asArray, asObject, categoryGroup, CATEGORY_GROUPS, dateKey, figuresIn, formatRule, humanize, isEmpty,
-  lakhCrore, num, sameDate, STAGES, str,
+  lakhCrore, normText, num, sameDate, STAGES, str,
 } from './format.js'
-import { rowRefs } from './sources.js'
+import { parseRef, rowRefs } from './sources.js'
 import { buildTree, summarise, walk } from './tqTree.js'
 
 const PQ_SHOWN = new Set(['id', 'rfp_sl_no', 'title', 'requirement', 'requirement_before', 'evidence_required', 'rfp_page',
@@ -42,6 +43,30 @@ function defaultFile(meta) {
   return base.length === 1 ? base[0] : null
 }
 
+function splitAmendedRequirement(requirement, originalSnippet, currentSnippet) {
+  const req = str(requirement).trim()
+  const origNorm = normText(originalSnippet)
+  const currNorm = normText(currentSnippet)
+  if (!req || origNorm.length < 12 || currNorm.length < 12 || origNorm === currNorm) {
+    return { current: req, removedOriginal: '' }
+  }
+  const reqNorm = normText(req)
+  if (!reqNorm.includes(origNorm) || !reqNorm.includes(currNorm)) {
+    return { current: req, removedOriginal: '' }
+  }
+  // Split into sentences and drop any sentence that only restates the superseded original phrase.
+  const sentences = req.match(/[^.!?\n]+(?:[.!?]+|\n+|$)/g) || [req]
+  const kept = []
+  const dropped = []
+  for (const s of sentences) {
+    const sn = normText(s)
+    if (sn.includes(origNorm) && !sn.includes(currNorm)) dropped.push(s.trim())
+    else kept.push(s.trim())
+  }
+  if (!kept.length || !dropped.length) return { current: req, removedOriginal: '' }
+  return { current: kept.join(' ').trim(), removedOriginal: dropped.join(' ').trim() }
+}
+
 function pqRow(row, index, ctx) {
   const rule = formatRule(row.numeric_rule)
   const derived = asArray(row.derived_values).filter((d) => d && typeof d === 'object').map((d) => ({
@@ -51,9 +76,33 @@ function pqRow(row, index, ctx) {
   const status = str(row.status || 'active')
   const id = str(row.id || `PQ row ${index + 1}`)
   const stage = STAGES.some((s) => s.key === row.stage) ? row.stage : (row.stage ? str(row.stage) : 'bid')
+  const subjectId = ctx.am.byRow[row.id] || null
+  const subjectObj = subjectId ? ctx.am.subjects.find((s) => s.id === subjectId) || null : null
+  const origPhrase = str(row.requirement_before) || (subjectObj && !subjectObj.added ? str(subjectObj.original) : '')
+  const currPhrase = str(row.amendment_text) || (subjectObj ? str(subjectObj.current) : '')
+  const split = splitAmendedRequirement(row.requirement, origPhrase, currPhrase)
+  const partsAll = asArray(row.parts).filter((p) => p && typeof p === 'object')
+  const origNorm = normText(origPhrase)
+  const currNorm = normText(currPhrase)
+  const partsActive = []
+  const partsSuperseded = []
+  for (const p of partsAll) {
+    const pn = normText(p.requirement)
+    if (origNorm.length >= 12 && currNorm.length >= 12 && origNorm !== currNorm && pn.includes(origNorm) && !pn.includes(currNorm)) {
+      partsSuperseded.push(p)
+    } else {
+      partsActive.push(p)
+    }
+  }
+  const originalRequirement = str(row.requirement_before) || split.removedOriginal || (subjectObj && !subjectObj.added ? str(subjectObj.original) : '')
+  const amendedByFile = str(row.amended_by) || (subjectObj?.steps?.length ? str(subjectObj.steps[subjectObj.steps.length - 1].file) : '')
+  const amendedByCode = amendedByFile ? (ctx.docs?.codeOf(amendedByFile) || amendedByFile) : ''
   return {
     kind: 'pq', id, index, serial: str(row.rfp_sl_no), title: str(row.title), requirement: str(row.requirement),
+    currentRequirement: split.current || str(row.requirement),
+    originalRequirement: originalRequirement && normText(originalRequirement) !== normText(split.current || row.requirement) ? originalRequirement : '',
     requirementBefore: str(row.requirement_before), amendmentText: str(row.amendment_text), amendedBy: str(row.amended_by),
+    amendedByCode,
     evidence: str(row.evidence_required), stage, category: str(row.category || 'other'),
     group: categoryGroup(row.category).key, status, inactive: status !== 'active',
     appliesTo: asArray(row.applies_to_bidder_type).map(str).filter((x) => x && x !== 'all'),
@@ -62,14 +111,14 @@ function pqRow(row, index, ctx) {
     personnel: asArray(row.personnel).filter((p) => p && typeof p === 'object'),
     equipment: asArray(row.equipment).filter((p) => p && typeof p === 'object'),
     certifications: asArray(row.certifications).filter((p) => p && typeof p === 'object'),
-    parts: asArray(row.parts).filter((p) => p && typeof p === 'object'),
+    parts: partsAll, partsActive, partsSuperseded,
     updation: str(row.updation_rule), counting: str(row.counting_rules),
-    figures: rule || derived.length ? [] : figuresIn(row.requirement),
+    figures: rule || derived.length ? [] : figuresIn(split.current || row.requirement),
     quote: str(row.source_quote), quoteByModel: str(row.quote_by_model), clauseText: str(row.clause_text),
     refs: rowRefs(row, ctx.defaultFile), evidenceStatus: str(row.evidence_status),
     verification: str(row.verification_status), pageCitedByModel: str(row.page_cited_by_model),
     confidence: confidenceOf(row), harvested: Boolean(row.harvested), keywords: asArray(row.search_keywords).map(str),
-    subject: ctx.am.byRow[row.id] || null, extra: extra(row, PQ_SHOWN),
+    subject: subjectId, extra: extra(row, PQ_SHOWN),
     search: [row.id, row.rfp_sl_no, row.title, row.requirement, row.evidence_required, row.category, row.source_quote]
       .map(str).join(' ').toLowerCase(),
   }
@@ -154,7 +203,8 @@ export function buildView(rubric, job = null) {
   const extraction = asObject(r.extraction)
   const conf = asObject(r.confidence_summary)
   const am = buildAmendments(r)
-  const ctx = { am, defaultFile: defaultFile(meta) }
+  const docs = buildDocCodes(r, am.docs)
+  const ctx = { am, docs, defaultFile: defaultFile(meta) }
 
   // eligibility and other conditions
   const pq = asArray(r.pq_criteria).filter((x) => x && typeof x === 'object').map((row, i) => pqRow(row, i, ctx))
@@ -180,6 +230,20 @@ export function buildView(rubric, job = null) {
     dates.push({ ...(f || { key, label, value: null, confidence: null, sources: [], subject: am.byMeta[key] || null }),
       original: isEmpty(original) ? null : original, originalKey, amended,
       subject: (f && f.subject) || am.byMeta[key] || (originalKey && am.byMeta[originalKey]) || null })
+  }
+  const sub = dates.find((d) => d.key === 'final_submission_date')
+  const open = dates.find((d) => d.key === 'final_bid_open_date')
+  if (open && sub?.value) {
+    const shown = open.value || open.original
+    const before = dateKey(str(shown)) !== null && dateKey(str(sub.value)) !== null && dateKey(str(shown)) < dateKey(str(sub.value))
+    if (!open.value && open.original) {
+      open.warning = before
+        ? `The amendments do not update the bid opening date. The original date (${open.original}) falls before the amended submission deadline (${sub.value}), so verify the opening date.`
+        : `No bid opening date is stated after the amendments; the original date was ${open.original}.`
+      open.display = `Not updated by the amendments (original ${open.original})`
+    } else if (open.value && before) {
+      open.warning = `The bid opening date (${open.value}) falls before the submission deadline (${sub.value}); verify it.`
+    }
   }
   const prebid = asObject(meta.pre_bid_meeting)
   if (!isEmpty(meta.pre_bid_meeting)) {
@@ -209,6 +273,16 @@ export function buildView(rubric, job = null) {
     fees.push({ key: `other:${f.name}`, label: str(f.name) || 'Other fee', value: f.amount, hint: amountHint(str(f.amount)),
       confidence: null, sources: f.page ? [{ file: ctx.defaultFile, page: Number(String(f.page).replace(/\D+/g, '')) || null, quote: '', label: str(f.page) }] : [], subject: null })
   }
+  const tfee = fees.find((f) => f.key === 'tender_fee')
+  const pfee = fees.find((f) => f.key === 'tender_processing_fee' || f.key === 'processing_fee')
+  if (tfee && pfee && str(tfee.value).trim() === str(pfee.value).trim()) {
+    const sameSource = !pfee.sources.length || (tfee.sources.length > 0
+      && pfee.sources.every((ps) => tfee.sources.some((ts) => ts.file === ps.file && ts.page === ps.page)))
+    if (sameSource) {
+      pfee.possibleDuplicate = true
+      pfee.note = 'Same amount as the tender fee, with no separate source for a processing fee. Confirm whether a separate processing fee applies.'
+    }
+  }
   const securities = ['bid_security', 'mse_startup_relaxations'].map((k) => fact(r, meta, k, null, am)).filter(Boolean)
   const submission = ['submission_mode', 'submission_channel', 'hard_copy_submission', 'site_visit', 'consortium_jv_allowed',
     'consortium_allowed', 'competition_scope'].map((k) => fact(r, meta, k, null, am)).filter(Boolean)
@@ -233,21 +307,54 @@ export function buildView(rubric, job = null) {
   const contract = Object.entries(asObject(r.contract_terms)).filter(([, v]) => !isEmpty(v))
 
   // review
+  const tqById = {}
+  walk(tree, (n) => { if (n.id && n.row) tqById[n.id] = n })
   const items = asArray(conf.review_items).filter((x) => x && typeof x === 'object').map((it, i) => {
     const item = str(it.item)
     const section = str(it.section).trim().toLowerCase().replace(/[\s-]+/g, '_')
     let target = null
-    if (section === 'eligibility' && pq.some((p) => p.id === item)) target = { section: 'eligibility', focus: item }
-    else if (section === 'technical') target = { section: 'technical', focus: item === 'section total' ? 'total' : item }
-    else if (section === 'amendments') {
+    let displayTitle = item
+    let refs = parseRef(it.page, ctx.defaultFile)
+    if (section === 'eligibility') {
+      const row = pq.find((p) => p.id === item)
+      if (row) {
+        target = { section: 'eligibility', focus: item }
+        displayTitle = row.title || row.currentRequirement.slice(0, 80) || item
+        if (row.refs.length) refs = row.refs
+      }
+    } else if (section === 'technical') {
+      target = { section: 'technical', focus: item === 'section total' ? 'total' : item }
+      const node = tqById[item]
+      if (node) {
+        displayTitle = `${node.serial ? `${node.serial} · ` : ''}${node.title}`
+        if (node.detail?.refs?.length) refs = node.detail.refs
+      } else if (item === 'section total') {
+        displayTitle = 'Technical marks total'
+      }
+    } else if (section === 'amendments') {
       const [file, ...rest] = item.split(': ')
       const clause = rest.join(': ')
       const ch = am.changes.find((c) => c.file === file && c.clause === clause) || am.changes.find((c) => item.includes(c.clause) && c.clause)
       target = ch ? { section: 'amendments', focus: ch.subject } : { section: 'amendments' }
-    } else if (section === 'tender_details') target = { section: ['final_submission_date', 'original_submission_date', 'final_bid_open_date', 'original_bid_open_date', 'tender_fee', 'emd_amount', 'tender_processing_fee', 'processing_fee', 'bid_validity_days', 'performance_security', 'site_visit', 'hard_copy_submission', 'pre_bid_meeting', 'clarification_deadline', 'submission_mode', 'submission_channel', 'bid_security', 'mse_startup_relaxations'].includes(item) ? 'dates' : 'overview', focus: item }
-    else if (section === 'evaluation_method') target = { section: 'overview', focus: item }
-    return { key: `rv-${i}`, section, item, reasons: asArray(it.reasons).map(str), page: str(it.page),
-      values: asObject(it.values), target }
+      const subj = ch ? am.subjects.find((s) => s.id === ch.subject) : null
+      const code = file ? (docs.codeOf(file) || file) : ''
+      displayTitle = subj ? `${subj.title}${code ? ` (${code})` : ''}` : (clause ? `${clause}${code ? ` (${code})` : ''}` : item)
+      if (ch?.file) {
+        const pageNum = ch.page ? Number(String(ch.page).replace(/\D+/g, '')) || null : null
+        refs = [{ file: ch.file, page: pageNum, label: `${ch.file}${ch.page ? ` ${ch.page}` : ''}`, quote: ch.after }]
+      }
+    } else if (section === 'tender_details') {
+      const isDateOrFee = ['final_submission_date', 'original_submission_date', 'final_bid_open_date', 'original_bid_open_date', 'tender_fee', 'emd_amount', 'tender_processing_fee', 'processing_fee', 'bid_validity_days', 'performance_security', 'site_visit', 'hard_copy_submission', 'pre_bid_meeting', 'clarification_deadline', 'submission_mode', 'submission_channel', 'bid_security', 'mse_startup_relaxations'].includes(item)
+      target = { section: isDateOrFee ? 'dates' : 'overview', focus: item }
+      displayTitle = humanize(item)
+      const fs = fieldSource(meta, item)
+      if (fs.length) refs = fs
+    } else if (section === 'evaluation_method') {
+      target = { section: 'overview', focus: item }
+      displayTitle = humanize(item)
+    }
+    return { key: `rv-${i}`, section, item, title: displayTitle, reasons: asArray(it.reasons).map(str), page: str(it.page),
+      refs, values: asObject(it.values), target }
   })
   const sectionConf = Object.fromEntries(['eligibility', 'technical', 'amendments', 'tender_details', 'evaluation_method']
     .map((k) => [k, { verified: num(asObject(conf[k]).verified) ?? 0, review: num(asObject(conf[k]).review) ?? 0 }]))
@@ -261,7 +368,9 @@ export function buildView(rubric, job = null) {
   const complete = job ? job.status === 'complete' : !validation.completeness_problem
   const brief = asObject(meta.brief)
 
+  const title = str(meta.title) || str(job?.files?.find((f) => f.role === 'rfp')?.name) || 'Untitled tender'
   return {
+    shortTitle: shortTitle(title), docs,
     title: str(meta.title) || str(job?.files?.find((f) => f.role === 'rfp')?.name) || 'Untitled tender',
     meta, method, complete, completenessProblem: str(validation.completeness_problem || job?.completeness_problem),
     extractionWarning: str(meta.extraction_warning),
@@ -303,4 +412,22 @@ export function expectedItems(rubric) {
     ambiguities: asArray(r.ambiguities).length,
     reviewItems: asArray(asObject(r.confidence_summary).review_items).length,
   }
+}
+
+const LEAD = /^\s*(?:request\s+for\s+proposals?|request\s+for\s+qualification|rfp|rfq|e-?tender|tender|notice\s+inviting\s+(?:e-?)?tenders?|nit|bid\s+document|expression\s+of\s+interest|eoi|selection\s+of|appointment\s+of|empanelment\s+of|engagement\s+of|hiring\s+of)\s*(?:\((?:rfp|rfq|eoi|nit)\))?\s*(?:for|of|:|-|–)?\s*/i
+
+/** A readable short name for headers and lists (the full title stays in the hero and in tooltips). */
+export function shortTitle(title, max = 72) {
+  let t = str(title).replace(/\s+/g, ' ').trim()
+  for (let i = 0; i < 3; i += 1) {
+    const next = t.replace(LEAD, '')
+    if (next === t || next.length < 12) break
+    t = next
+  }
+  t = t.charAt(0).toUpperCase() + t.slice(1)
+  if (t.length <= max) return t
+  const acronym = (t.match(/\(([A-Z][A-Za-z0-9&.-]{1,14})\)\s*$/) || [])[1]
+  const room = acronym ? max - acronym.length - 4 : max - 1
+  const cut = t.slice(0, room).replace(/\s+\S*$/, '')
+  return acronym ? `${cut}… (${acronym})` : `${cut}…`
 }

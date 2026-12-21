@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import diprl from './fixtures/diprl-pmu-rubric.json'
 import { buildView, expectedItems } from '../lib/adapter.js'
 import { buildAmendments } from '../lib/amendments.js'
+import { computeReadiness, effectiveStage, stageBadge } from '../lib/desk.js'
+import { refCode, refTitle } from '../lib/docs.js'
 import { amountHint, dateKey, figuresIn, formatRule, sameDate } from '../lib/format.js'
 import { parseRef, rowRefs } from '../lib/sources.js'
 import { buildTree, segments, summarise, walk } from '../lib/tqTree.js'
@@ -210,5 +212,70 @@ describe('formatting', () => {
     expect(parseRef('p.2 vs p.3').map((r) => r.page)).toEqual([2, 3])
     expect(parseRef('')).toEqual([])
     expect(rowRefs({ rfp_page: 'p.4', source_quote: 'q' }, 'RFP.pdf')).toEqual([{ file: 'RFP.pdf', page: 4, pageEnd: null, label: 'p.4', quote: 'q' }])
+  })
+})
+
+describe('redesign & bid-desk helpers', () => {
+  const view = buildView(diprl, { status: 'complete' })
+
+  it('builds short document codes and legend for DIPRL', () => {
+    expect(view.docs.codeOf('RFP_v2_revised_July2026_TechnicalDocument.pdf')).toBe('RFP')
+    expect(view.docs.codeOf('Corrigendum_postprebid_PMUDateExtend.pdf')).toBe('A1')
+    expect(view.docs.codeOf('PreBid_Query_Responses.pdf')).toBe('A2')
+    expect(view.docs.codeOf('eProc_Tendernotice_1.pdf')).toBe('N1')
+    expect(refCode({ file: 'RFP_v2_revised_July2026_TechnicalDocument.pdf', page: 12 }, view.docs)).toBe('RFP p.12')
+    expect(refCode({ file: 'Corrigendum_postprebid_PMUDateExtend.pdf', page: 1 }, view.docs)).toBe('A1 p.1')
+    expect(refTitle({ file: 'Corrigendum_postprebid_PMUDateExtend.pdf', page: 1 }, view.docs)).toBe('Corrigendum_postprebid_PMUDateExtend.pdf, page 1')
+  })
+
+  it('separates current applicable turnover (20 Cr) from superseded original wording (50 Cr)', () => {
+    const turnover = view.eligibility.rows.find((r) => r.id === 'PQ-3')
+    expect(turnover.currentRequirement).toContain('INR 20 crore')
+    expect(turnover.currentRequirement).not.toContain('INR 50 crore')
+    expect(turnover.originalRequirement).toContain('INR 50 crore')
+    expect(turnover.partsSuperseded.length).toBeGreaterThan(0)
+  })
+
+  it('flags bid opening date earlier than amended submission deadline and duplicate processing fee', () => {
+    const open = view.dates.find((d) => d.key === 'final_bid_open_date')
+    expect(open.warning).toContain('before the amended submission deadline')
+    expect(open.display).toContain('Not updated by the amendments')
+    const pfee = view.fees.find((f) => f.key === 'tender_processing_fee')
+    expect(pfee.possibleDuplicate).toBe(true)
+    expect(pfee.note).toContain('Same amount as the tender fee')
+  })
+
+  it('numbers repeated technical sub-criteria C1..C6 and enriches review items with readable titles', () => {
+    const cvs = view.technical.tree.find((n) => n.serial === 'C')
+    expect(cvs.children.map((c) => c.serial)).toEqual(['C1', 'C2', 'C3', 'C4', 'C5', 'C6'])
+    const rv0 = view.review.items[0]
+    expect(rv0.title).toBe('Annual Turnover')
+    expect(rv0.refs.length).toBeGreaterThan(0)
+  })
+
+  it('computes pipeline stages, blockers and technical self-score readiness', () => {
+    expect(effectiveStage({ stage: 'screening', criteria: {}, scores: {}, audit_entries: 0 })).toBe('new')
+    expect(effectiveStage({ stage: 'screening', criteria: { meets: 1, not_met: 0, need_doc: 0 }, scored: 0, audit_entries: 1 })).toBe('screening')
+    expect(effectiveStage({ stage: 'decided', decision: { value: 'no_bid', reason: 'Turnover too high' } })).toBe('discarded')
+    expect(stageBadge({ stage: 'decided', decision: { value: 'no_bid' } })).toEqual({ label: 'No-bid', tone: 'bad' })
+    expect(stageBadge({ stage: 'result', result: { value: 'won' } })).toEqual({ label: 'Won', tone: 'ok' })
+
+    const desk = {
+      stage: 'screening',
+      criteria: {
+        'PQ-1': { status: 'meets', note: 'Registered', by: 'Asha' },
+        'PQ-3': { status: 'need_doc', note: 'Need CA certificate', by: 'Asha' },
+      },
+      scores: {
+        'TQ-1': { marks: 8 },
+        'TQ-2': { marks: 30 },
+        'TQ-11': { marks: 25 },
+      },
+    }
+    const r = computeReadiness(view, desk)
+    expect(r.eligibility).toMatchObject({ total: 7, checked: 2, meets: 1, needDoc: 1, notMet: 0, unchecked: 5 })
+    expect(r.blockers).toHaveLength(1)
+    expect(r.blockers[0].row.id).toBe('PQ-3')
+    expect(r.technical).toMatchObject({ selfScore: 63, scoredCount: 3, minTech: 60, meetsMin: true })
   })
 })

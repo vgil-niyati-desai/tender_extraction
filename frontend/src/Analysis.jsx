@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import Shell from './Shell.jsx'
 import { buildView } from './lib/adapter.js'
-import { fmtNum } from './lib/format.js'
+import {
+  computeReadiness, getEvaluator, saveCriterion, saveDecision, saveScore, saveStage, setEvaluator, stageBadge,
+} from './lib/desk.js'
+import { countdown, fmtNum } from './lib/format.js'
 import { go, href } from './lib/router.js'
 import { AnalysisContext, Chip, Icon } from './components/ui.jsx'
 import SourceViewer from './components/SourceViewer.jsx'
@@ -12,134 +16,290 @@ import Amendments from './sections/Amendments.jsx'
 import Conditions from './sections/Conditions.jsx'
 import Review from './sections/Review.jsx'
 import Reports from './sections/Reports.jsx'
+import Decision from './sections/Decision.jsx'
 
 export const SECTIONS = [
-  { key: 'overview', label: 'Overview', icon: 'grid', Component: Overview },
-  { key: 'dates', label: 'Key dates & fees', icon: 'calendar', Component: Dates },
-  { key: 'eligibility', label: 'Eligibility', icon: 'shield', Component: Eligibility },
-  { key: 'technical', label: 'Technical evaluation', icon: 'scale', Component: Technical },
-  { key: 'amendments', label: 'Amendments', icon: 'history', Component: Amendments },
-  { key: 'conditions', label: 'Other conditions', icon: 'list', Component: Conditions },
-  { key: 'review', label: 'Review items', icon: 'flag', Component: Review },
-  { key: 'reports', label: 'Reports & downloads', icon: 'download', Component: Reports },
+  { key: 'overview', label: 'Overview', short: 'Overview', icon: 'grid', Component: Overview },
+  { key: 'dates', label: 'Dates & fees', short: 'Dates', icon: 'calendar', Component: Dates },
+  { key: 'eligibility', label: 'Eligibility', short: 'Eligibility', icon: 'shield', Component: Eligibility },
+  { key: 'technical', label: 'Technical scoring', short: 'Technical', icon: 'scale', Component: Technical },
+  { key: 'amendments', label: 'Amendments', short: 'Changes', icon: 'history', Component: Amendments },
+  { key: 'conditions', label: 'Other conditions', short: 'Conditions', icon: 'list', Component: Conditions },
+  { key: 'review', label: 'Review items', short: 'Review', icon: 'flag', Component: Review },
+  { key: 'reports', label: 'Reports & exports', short: 'Reports', icon: 'download', Component: Reports },
+  { key: 'decision', label: 'Bid decision', short: 'Decision', icon: 'gavel', Component: Decision },
 ]
 
-function navMeta(view) {
-  const t = view.technical
-  const am = view.amendments
-  const el = view.eligibility
-  const reviewIn = (section) => view.review.items.filter((i) => i.section === section).length
-  return {
-    overview: {},
-    dates: { count: view.dates.filter((d) => d.value || d.original).length + view.fees.length, amended: view.dates.some((d) => d.amended || d.subject) || view.fees.some((f) => f.subject),
-      review: reviewIn('tender_details') },
-    eligibility: { count: el.stageCounts.bid || 0, amended: el.rows.some((r) => r.stage === 'bid' && (r.subject || r.amendedBy)),
-      review: el.rows.filter((r) => r.stage === 'bid' && r.confidence.status === 'review').length },
-    technical: { count: t.rows ? `${fmtNum(t.totals.computed)}` : '—', amended: Object.keys(am.byRow).some((id) => am.subjects.find((s) => s.rowId === id)?.rowKind === 'tq'),
-      review: reviewIn('technical'), warn: t.totals.totalMismatch || t.totals.mismatches.length > 0 },
-    amendments: { count: am.changes.length, review: reviewIn('amendments') },
-    conditions: { count: el.rows.filter((r) => r.stage !== 'bid').length,
-      review: el.rows.filter((r) => r.stage !== 'bid' && r.confidence.status === 'review').length },
-    review: { count: view.review.count, warnPlain: view.review.count > 0 },
-    reports: {},
+function EvaluatorPill({ name, onChange }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(name)
+  const initials = name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'BT'
+  const commit = () => {
+    const clean = setEvaluator(draft)
+    onChange(clean)
+    setDraft(clean)
+    setEditing(false)
   }
-}
-
-function Sidebar({ jobId, section, meta }) {
+  if (editing) {
+    return (
+      <form className="eval-input-inline" onSubmit={(e) => { e.preventDefault(); commit() }}>
+        <input
+          type="text"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          autoFocus
+          maxLength={60}
+          aria-label="Your name for saved checks"
+          placeholder="Your name"
+        />
+        <button type="submit" className="icon-btn" style={{ width: 22, height: 22 }} aria-label="Save name">
+          <Icon name="check" size={13} />
+        </button>
+      </form>
+    )
+  }
   return (
-    <nav className="sidebar" aria-label="Analysis sections">
-      <ul>
-        {SECTIONS.map((s) => {
-          const m = meta[s.key] || {}
-          return (
-            <li key={s.key}>
-              <a href={href(['jobs', jobId, s.key])} className={section === s.key ? 'active' : ''} aria-current={section === s.key ? 'page' : undefined}>
-                <Icon name={s.icon} size={16} />
-                <span className="nav-label">{s.label}</span>
-                <span className="nav-badges">
-                  {m.amended && <span className="dot dot-amend" title="Contains amended values" />}
-                  {m.review > 0 && <span className="dot dot-review" title={`${m.review} to review`} />}
-                  {m.warn && <Icon name="alert" size={13} className="warn-text" title="Marks do not add up" />}
-                  {m.count !== undefined && <span className={`nav-count ${m.warnPlain ? 'warn' : ''}`}>{m.count}</span>}
-                </span>
-              </a>
-            </li>
-          )
-        })}
-      </ul>
-      <div className="nav-legend small muted">
-        <span><span className="dot dot-amend" /> amended</span>
-        <span><span className="dot dot-review" /> to review</span>
-      </div>
-    </nav>
+    <button
+      type="button"
+      className="eval-chip"
+      onClick={() => { setDraft(name); setEditing(true) }}
+      title="Evaluator name recorded on checks and decisions (click to change)"
+    >
+      <span className="eval-avatar">{initials}</span>
+      <span>{name}</span>
+    </button>
   )
 }
 
-function Header({ view, job, jobId, printAll }) {
-  const am = view.amendments
-  return (
-    <header className="tender-head">
-      <div className="th-main">
-        {!printAll && <a className="crumb" href="#/"><Icon name="home" size={13} />All tenders</a>}
-        <h1 title={view.title}>{view.title}</h1>
-        <p className="th-sub">
-          {[view.overview.authority, view.overview.reference && `Ref. ${view.overview.reference}`, view.overview.location].filter(Boolean).join(' · ')}
-        </p>
-        <div className="th-chips">
-          {view.overview.methodLine && <Chip tone="accent">{view.overview.methodLine}</Chip>}
-          {job?.status === 'complete' ? <Chip tone="ok" icon="check">Complete</Chip> : <Chip tone="danger" icon="alert" title={view.completenessProblem}>Incomplete</Chip>}
-          {am.docs.length > 0 && <Chip tone="amend" icon="history">{am.docs.length} amendment {am.docs.length === 1 ? 'document' : 'documents'}</Chip>}
-          {view.review.count > 0 && <Chip tone="warn" icon="flag">{view.review.count} to review</Chip>}
-          {job?.imported && <Chip tone="muted" title={job.label}>Imported rubric</Chip>}
-        </div>
-      </div>
-      {!printAll && (
-        <div className="th-actions">
-          {job?.report_available && <a className="btn" href={`/api/jobs/${jobId}/report.pdf`}><Icon name="download" size={14} />Report PDF</a>}
-          <a className="btn ghost" href={href(['jobs', jobId, 'print'])} target="_blank" rel="noreferrer"><Icon name="printer" size={14} />Print</a>
-        </div>
-      )}
-      {!view.complete && view.completenessProblem && (
-        <p className="incomplete-banner"><Icon name="alert" size={14} />INCOMPLETE: {view.completenessProblem}. Check the analysis against the tender before relying on it; downloads are blocked.</p>
-      )}
-    </header>
-  )
-}
-
-export default function Analysis({ jobId, job, rubric, section = 'overview', focus = null, printAll = false, files: filesProp }) {
+export default function Analysis({
+  jobId, job, rubric, desk: deskProp = null, onDeskChange, onResume,
+  section = 'overview', focus = null, printAll = false, files: filesProp,
+}) {
   const view = useMemo(() => buildView(rubric, job), [rubric, job])
   const [files, setFiles] = useState(filesProp ?? null)
   const [source, setSource] = useState(null)
+  const [localDesk, setLocalDesk] = useState(deskProp)
+  const [evaluator, setEvaluatorState] = useState(getEvaluator)
+
+  useEffect(() => { setLocalDesk(deskProp) }, [deskProp])
+  const desk = onDeskChange ? deskProp : localDesk
+  const updateDeskState = useCallback((next) => {
+    if (onDeskChange) onDeskChange(next)
+    else setLocalDesk(next)
+  }, [onDeskChange])
+
   useEffect(() => {
     if (filesProp !== undefined || !jobId) return
     fetch(`/api/jobs/${jobId}/files`).then((r) => (r.ok ? r.json() : { files: [] })).then(setFiles).catch(() => setFiles({ files: [] }))
   }, [jobId, filesProp])
+
   const current = SECTIONS.find((s) => s.key === section) || SECTIONS[0]
   useEffect(() => { if (!focus && !printAll) window.scrollTo?.({ top: 0 }) }, [section, focus, printAll])
+
   const sectionHref = useCallback((s, f) => href(['jobs', jobId, s], f ? { focus: f } : undefined), [jobId])
+  const readiness = useMemo(() => computeReadiness(view, desk), [view, desk])
+
+  const deskActions = useMemo(() => {
+    if (!jobId) return null
+    return {
+      async updateCriterion(criterionId, status, note = '') {
+        const next = await saveCriterion(jobId, { criterion_id: criterionId, status, note, evaluator })
+        updateDeskState(next)
+        return next
+      },
+      async updateScore(criterionId, marks, note = '') {
+        const next = await saveScore(jobId, { criterion_id: criterionId, marks, note, evaluator })
+        updateDeskState(next)
+        return next
+      },
+      async submitDecision(decision, reason) {
+        const next = await saveDecision(jobId, { decision, reason, evaluator })
+        updateDeskState(next)
+        return next
+      },
+      async updateStage(stage, { result = null, note = '' } = {}) {
+        const next = await saveStage(jobId, { stage, result, note, evaluator })
+        updateDeskState(next)
+        return next
+      },
+    }
+  }, [jobId, evaluator, updateDeskState])
+
   const ctx = useMemo(() => ({
-    jobId, job, view, focus, printAll, files, sectionHref,
+    jobId, job, view, desk, readiness, evaluator, setEvaluatorName: (n) => setEvaluatorState(setEvaluator(n)),
+    focus, printAll, files, sectionHref, deskActions,
     navigate: (s, f) => go(['jobs', jobId, s], f ? { focus: f } : undefined),
     openSource: (ref) => setSource(ref),
-  }), [jobId, job, view, focus, printAll, files, sectionHref])
-  const meta = useMemo(() => navMeta(view), [view])
+  }), [jobId, job, view, desk, readiness, evaluator, focus, printAll, files, sectionHref, deskActions])
+
+  // Print-all view (also used by completeness.test.jsx across all 36 rubrics)
+  if (printAll) {
+    const printSections = SECTIONS.filter((s) => s.key !== 'decision')
+    return (
+      <AnalysisContext.Provider value={ctx}>
+        <div className="print-root analysis print-all">
+          <div className="hero-card" style={{ marginBottom: 18 }}>
+            <h1 className="hero-title">{view.title}</h1>
+            <p className="hero-meta">
+              {[view.overview.authority, view.overview.reference && `Ref. ${view.overview.reference}`, view.overview.location].filter(Boolean).join(' · ')}
+            </p>
+          </div>
+          <div className="print-sections">
+            {printSections.map(({ key, Component }) => (
+              <div key={key} className="print-section" data-section={key}><Component /></div>
+            ))}
+          </div>
+        </div>
+      </AnalysisContext.Provider>
+    )
+  }
+
+  // Build left-rail navigation groups (all sections stay visible vertically at every laptop width)
+  const el = view.eligibility
+  const t = view.technical
+  const am = view.amendments
+  const bidCount = el.stageCounts.bid || 0
+  const otherCount = el.rows.filter((r) => r.stage !== 'bid').length
+  const tqWarn = t.totals.totalMismatch || t.totals.mismatches.length > 0
+  const badge = stageBadge(desk)
+  const deadline = view.dates.find((d) => d.key === 'final_submission_date')
+  const cd = deadline?.value ? countdown(deadline.value) : null
+  const emd = view.fees.find((f) => f.key === 'emd_amount')
+
+  const openTender = [
+    ['Stage', badge.label, badge.tone],
+    ['Deadline', cd ? cd.text : (deadline?.value || 'Not stated'), cd?.tone || ''],
+    ['EMD', emd?.hint || emd?.value || 'Not stated', ''],
+    ['Method', view.overview.methodLine || view.method.type || 'Not stated', ''],
+  ]
+
+  const decisionBadge = desk?.decision?.value === 'bid'
+    ? { badge: 'Bid', badgeTone: 'ok' }
+    : desk?.decision?.value === 'no_bid'
+      ? { badge: 'No-bid', badgeTone: 'bad' }
+      : readiness.blockers.length > 0
+        ? { badge: `${readiness.blockers.length} blocker${readiness.blockers.length === 1 ? '' : 's'}`, badgeTone: 'warn' }
+        : {}
+
+  const groups = [
+    {
+      label: 'Pipeline',
+      items: [{ key: 'home', label: 'All tenders', short: 'Pipeline', icon: 'left', href: '#/' }],
+    },
+    {
+      label: 'Tender analysis',
+      items: [
+        { key: 'overview', label: 'Overview', short: 'Overview', icon: 'grid', href: sectionHref('overview'), active: current.key === 'overview' },
+        {
+          key: 'dates', label: 'Dates & fees', short: 'Dates', icon: 'calendar', href: sectionHref('dates'),
+          active: current.key === 'dates',
+          badge: view.dates.filter((d) => d.value || d.original).length + view.fees.length,
+          dot: view.dates.some((d) => d.warning) ? 'warn' : view.dates.some((d) => d.amended) ? 'amend' : null,
+        },
+        {
+          key: 'eligibility', label: 'Eligibility', short: 'Eligibility', icon: 'shield', href: sectionHref('eligibility'),
+          active: current.key === 'eligibility',
+          badge: readiness.eligibility.checked > 0 ? `${readiness.eligibility.checked}/${bidCount}` : bidCount,
+          badgeTone: readiness.eligibility.notMet > 0 ? 'bad' : readiness.eligibility.needDoc > 0 ? 'warn' : readiness.eligibility.meets === bidCount && bidCount > 0 ? 'ok' : 'muted',
+          dot: el.rows.some((r) => r.stage === 'bid' && (r.subject || r.amendedBy)) ? 'amend' : null,
+        },
+        {
+          key: 'technical', label: 'Technical', short: 'Technical', icon: 'scale', href: sectionHref('technical'),
+          active: current.key === 'technical',
+          badge: t.rows ? `${fmtNum(t.totals.computed)}m` : 'None',
+          badgeTone: tqWarn ? 'warn' : 'muted',
+          dim: !t.rows,
+        },
+        {
+          key: 'amendments', label: 'Amendments', short: 'Changes', icon: 'history', href: sectionHref('amendments'),
+          active: current.key === 'amendments',
+          badge: am.changes.length,
+          badgeTone: am.changes.length > 0 ? 'amend' : 'muted',
+          dim: am.changes.length === 0 && am.docs.length === 0,
+        },
+        {
+          key: 'conditions', label: 'Other conditions', short: 'Conditions', icon: 'list', href: sectionHref('conditions'),
+          active: current.key === 'conditions',
+          badge: otherCount,
+          dim: otherCount === 0 && view.contract.length === 0,
+        },
+        {
+          key: 'review', label: 'Review items', short: 'Review', icon: 'flag', href: sectionHref('review'),
+          active: current.key === 'review',
+          badge: view.review.count,
+          badgeTone: view.review.count > 0 ? 'warn' : 'ok',
+        },
+        {
+          key: 'reports', label: 'Reports & exports', short: 'Reports', icon: 'download', href: sectionHref('reports'),
+          active: current.key === 'reports',
+        },
+      ],
+    },
+    {
+      label: 'Bid desk',
+      items: [
+        {
+          key: 'decision', label: 'Bid decision', short: 'Decision', icon: 'gavel', href: sectionHref('decision'),
+          active: current.key === 'decision',
+          ...decisionBadge,
+        },
+      ],
+    },
+  ]
+
+  const eyebrow = (
+    <>
+      <span>{current.label}</span>
+      {view.overview.authority && <><span>·</span><span>{view.overview.authority}</span></>}
+      {view.overview.reference && <><span>·</span><span className="mono">Ref. {view.overview.reference}</span></>}
+      {!view.complete && <Chip tone="bad" icon="alert">Incomplete</Chip>}
+    </>
+  )
+
+  const headerRight = (
+    <>
+      <EvaluatorPill name={evaluator} onChange={setEvaluatorState} />
+      <a href={sectionHref('decision')} style={{ textDecoration: 'none' }}>
+        <Chip tone={badge.tone} title="Go to Bid / No-bid decision">{badge.label}</Chip>
+      </a>
+      {job?.report_available && (
+        <a className="btn small" href={`/api/jobs/${jobId}/report.pdf`}>
+          <Icon name="download" size={13} />Report PDF
+        </a>
+      )}
+      <a className="btn small ghost" href={href(['jobs', jobId, 'print'])} target="_blank" rel="noreferrer">
+        <Icon name="printer" size={13} />Print
+      </a>
+    </>
+  )
 
   return (
     <AnalysisContext.Provider value={ctx}>
-      <div className={`analysis ${printAll ? 'print-all' : ''}`}>
-        <Header view={view} job={job} jobId={jobId} printAll={printAll} />
-        {printAll ? (
-          <div className="print-sections">
-            {SECTIONS.map(({ key, Component }) => <div key={key} className="print-section" data-section={key}><Component /></div>)}
-          </div>
-        ) : (
-          <div className="analysis-body">
-            <Sidebar jobId={jobId} section={current.key} meta={meta} />
-            <main className="analysis-main" key={current.key}><current.Component /></main>
+      <Shell groups={groups} openTender={openTender} eyebrow={eyebrow} title={view.shortTitle} headerRight={headerRight}>
+        {!view.complete && view.completenessProblem && (
+          <div className="banner bad">
+            <Icon name="alert" size={16} />
+            <span style={{ flex: 1 }}>
+              <strong>Incomplete extraction:</strong> {view.completenessProblem}. Check the extracted items against the source tender before relying on them; report downloads are held until complete.
+            </span>
+            {onResume && <button type="button" className="btn small" onClick={onResume}>Run again</button>}
           </div>
         )}
-        {source && <SourceViewer jobId={jobId} files={files} source={source} baseFiles={view.documents.base} onClose={() => setSource(null)} />}
-      </div>
+        <main className="analysis-main" key={current.key}>
+          <current.Component />
+        </main>
+        {source && (
+          <SourceViewer
+            jobId={jobId}
+            files={files}
+            source={source}
+            baseFiles={view.documents.base}
+            docs={view.docs}
+            onClose={() => setSource(null)}
+          />
+        )}
+      </Shell>
     </AnalysisContext.Provider>
   )
 }

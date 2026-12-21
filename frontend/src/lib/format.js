@@ -282,3 +282,19 @@ export function similarity(a, b) {
   for (const t of x) if (y.has(t)) inter += 1
   return inter / (x.size + y.size - inter)
 }
+
+function todayKey(now = new Date()) {
+  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 864e5
+}
+
+/** Time left until a printed deadline: "12 days left", "closes today", "closed 3 days ago"; null when unreadable. */
+export function countdown(printed, now = new Date()) {
+  const k = dateKey(String(printed || ''))
+  if (k === null) return null
+  const d = k - todayKey(now)
+  if (d < 0) return { text: `closed ${-d} ${-d === 1 ? 'day' : 'days'} ago`, tone: 'muted', days: d }
+  if (d === 0) return { text: 'closes today', tone: 'bad', days: d }
+  if (d <= 7) return { text: `${d} ${d === 1 ? 'day' : 'days'} left`, tone: 'bad', days: d }
+  if (d <= 14) return { text: `${d} days left`, tone: 'warn', days: d }
+  return { text: `${d} days left`, tone: 'info', days: d }
+}

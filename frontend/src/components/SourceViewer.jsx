@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { refLabel } from '../lib/sources.js'
-import { Icon } from './ui.jsx'
+import { refCode, refTitle } from '../lib/docs.js'
+import { Chip, Icon } from './ui.jsx'
 
 const API = '/api'
 
@@ -18,7 +18,7 @@ export function resolveFile(files, ref, baseFiles = []) {
     || list.find((f) => f.name.toLowerCase() === lower.replace(/\.(docx?|odt|rtf)$/, '_converted.pdf')) || null
 }
 
-export default function SourceViewer({ jobId, files, source, baseFiles, onClose }) {
+export default function SourceViewer({ jobId, files, source, baseFiles, docs, onClose }) {
   const file = useMemo(() => resolveFile(files, source, baseFiles), [files, source, baseFiles])
   const [page, setPage] = useState(source?.page || 1)
   const [img, setImg] = useState({ url: null, hits: null, error: '', loading: false })
@@ -58,45 +58,55 @@ export default function SourceViewer({ jobId, files, source, baseFiles, onClose 
   }, [jobId, file])
 
   const pages = file?.pages || null
+  const displayRef = { ...source, file: source?.file || file?.name, page }
+  const shortCode = refCode(displayRef, docs)
+  const fullTitle = refTitle(displayRef, docs)
+
   return (
     <div className="drawer-backdrop" onClick={onClose}>
-      <aside className="drawer" role="dialog" aria-label="Source page" onClick={(e) => e.stopPropagation()}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label="Source page" onClick={(e) => e.stopPropagation()}>
         <header className="drawer-head">
           <div>
-            <p className="eyebrow">Source</p>
-            <h3>{refLabel({ ...source, file: source?.file || file?.name })}</h3>
+            <div className="eyebrow-line">
+              <span className="doc-code role-rfp">{shortCode || 'Source'}</span>
+              <span>Source document</span>
+            </div>
+            <h3>{fullTitle}</h3>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
         </header>
         {quote && (
           <div className="drawer-quote">
-            <p className="eyebrow">Text cited by the rubric</p>
+            <span className="label">Quoted text</span>
             <blockquote>{quote}</blockquote>
           </div>
         )}
-        {!files && <p className="muted pad">Loading the job's files…</p>}
+        {!files && <p className="muted pad">Loading document files…</p>}
         {files && !file && (
-          <p className="notice pad">
-            <Icon name="info" size={14} /> {source?.file ? `“${source.file}” is not attached to this job` : 'No single source file is named for this reference'},
-            so the page cannot be shown here. The reference and quote above are what the rubric records.
-          </p>
+          <div className="pad">
+            <p className="banner warn">
+              <Icon name="info" size={15} />
+              <span>{source?.file ? `“${source.file}” is not attached to this job` : 'No single source file is named for this reference'}, so the page preview cannot be shown. The citation and quote above are what was extracted.</span>
+            </p>
+          </div>
         )}
         {file?.page_images && (
           <>
             <div className="drawer-tools">
               <button type="button" className="btn small" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Prev</button>
-              <span className="num">Page {page}{pages ? ` of ${pages}` : ''}</span>
+              <span className="num strong small">Page {page}{pages ? ` of ${pages}` : ''}</span>
               <button type="button" className="btn small" disabled={pages ? page >= pages : false} onClick={() => setPage(page + 1)}>Next ›</button>
               {img.hits !== null && (img.hits > 0
-                ? <span className="chip chip-ok"><Icon name="check" size={12} />Quote highlighted</span>
-                : <span className="chip chip-warn" title="The quote could not be located on the image (scanned page or different line breaks)">Quote not located on image</span>)}
+                ? <Chip tone="ok" icon="check">Quote highlighted</Chip>
+                : <Chip tone="warn" title="The quote could not be matched verbatim on the page image (scanned page or line breaks)">Quote not highlighted on image</Chip>)}
+              <span className="spacer" />
               <a className="btn small ghost" href={`${API}/jobs/${jobId}/files/${encodeURIComponent(file.name)}#page=${page}`} target="_blank" rel="noreferrer">
                 <Icon name="external" size={13} />Open PDF
               </a>
             </div>
             <div className="page-frame">
               {img.loading && <div className="page-loading">Rendering page…</div>}
-              {img.error && <p className="notice pad">{img.error}</p>}
+              {img.error && <p className="banner warn">{img.error}</p>}
               {img.url && <img src={img.url} alt={`${file.name} page ${page}`} />}
             </div>
           </>

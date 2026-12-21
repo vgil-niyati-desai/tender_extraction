@@ -16,25 +16,21 @@ function App() {
   if (legacy) return <div className="legacy-root"><LegacyReports onBack={() => setLegacy(false)} /></div>
 
   const [first, jobId, section] = route.parts
-  const printAll = first === 'jobs' && section === 'print'
-  return (
-    <div className={`app ${printAll ? 'is-print' : ''}`}>
-      {!printAll && (
-        <header className="topbar">
-          <a className="brand" href="#/" aria-label="Tender analysis home">
-            <span className="brand-mark">TA</span>
-            <span>Tender Analysis</span>
-          </a>
-          {config?.extraction_model && <span className="topbar-meta small">Extraction: {config.extraction_model} on LLMThing</span>}
-        </header>
-      )}
-      <div className="page">
-        {first === 'jobs' && jobId
-          ? <JobPage key={jobId} jobId={jobId} section={printAll ? 'overview' : section || 'overview'} focus={route.query.focus || null} printAll={printAll} />
-          : <Home config={config} onLegacy={() => setLegacy(true)} />}
-      </div>
-    </div>
-  )
+  if (first === 'jobs' && jobId) {
+    const printAll = section === 'print'
+    return (
+      <JobPage
+        key={jobId}
+        jobId={jobId}
+        section={printAll ? 'overview' : section || 'overview'}
+        focus={route.query.focus || null}
+        printAll={printAll}
+      />
+    )
+  }
+
+  const homeView = first === 'discarded' ? 'discarded' : first === 'new' ? 'new' : 'pipeline'
+  return <Home view={homeView} stageQuery={route.query.stage || 'all'} config={config} onLegacy={() => setLegacy(true)} />
 }
 
 export default App

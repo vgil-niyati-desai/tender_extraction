@@ -74,6 +74,15 @@ export function buildTree(rows) {
     const children = [...parts.map((e) => leaf(e, prefix || commonPrefix([header?.row.title, e.row.title].filter(Boolean)))),
       ...kids].sort((a, b) => a.index - b.index)
     if (prefix) for (const c of children) c.title = stripPrefix(c.fullTitle, prefix) || c.title
+    // parts the tender prints under one serial ("C" six times) are numbered here (C1, C2 …) so they can be told apart
+    const sameSerial = children.filter((c) => c.kind === 'leaf' && segments(c.serial).join('.') === path.join('.'))
+    if (sameSerial.length > 1) {
+      sameSerial.forEach((c, i) => {
+        c.printedSerial = c.serial
+        c.serial = /\d$/.test(c.serial) ? `${c.serial}.${i + 1}` : `${c.serial}${i + 1}`
+        c.serialNumberedHere = true
+      })
+    }
     if (!children.length && !header) return null
     if (!header && children.length === 1) return children[0]
     if (header && !children.length) return leaf(header)
