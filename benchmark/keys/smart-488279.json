@@ -1,0 +1,802 @@
+{
+  "tender_id": "smart-488279",
+  "built_by": "hand (agent reading documents); no model output used",
+  "files": [
+    {
+      "name": "RFPDocumentDoM.pdf",
+      "role": "base_rfp",
+      "pages": 178,
+      "scanned_pages": "none",
+      "notes": "Word-generated, text layer on all content pages. PDF pages 46 and 62 are blank (no text, rendered and checked); p3 is a section divider. Printed page labels equal PDF page indexes. Data Sheet = pp.23-35; Part-A mandatory criteria pp.30-31; Part-B technical scoring pp.31-32; QCBS weights p.34. Key-expert minimum qualifications table pp.93-94 (ToR, informational, no marks)."
+    },
+    {
+      "name": "Tendernotice_1.pdf",
+      "role": "notice",
+      "pages": 2,
+      "scanned_pages": "none",
+      "notes": "Not a separate eProc notice: it is the RFP's Section 1 Letter of Invitation (same text as RFP pp.4-5, printed labels 4 and 5), digitally signed 2025.09.04. No fee/EMD/date table."
+    },
+    {
+      "name": "CorregedumToDateExtension.pdf",
+      "role": "amendment",
+      "pages": 2,
+      "scanned_pages": "all",
+      "notes": "Scanned corrigendum dated 24/09/2025. Changes only dates: proposal submission 03/10/2025 05:00PM -> 09/10/2025 05.00 PM (ITC 17.4) and technical opening 06/10/2025 12:30PM -> 10/10/2025 03.00 PM (ITC 19.1). No criteria changes."
+    },
+    {
+      "name": "ITSystemCorrigendum.pdf",
+      "role": "duplicate",
+      "pages": 2,
+      "scanned_pages": "all",
+      "notes": "Despite the file name, NOT an IT-system/scope corrigendum: it is another scan of the same 24/09/2025 date corrigendum (same title, date, two rows, same revised dates). Only difference: its 'Clause as per RFP' column for row 2 shows the old opening date as 10/10/2025 (Time 12:30PM) instead of the RFP's 06/10/2025 - a typo in that copy. Revised values identical: 09/10/2025 05.00 PM and 10/10/2025 03.00 PM."
+    },
+    {
+      "name": "BOQ_2100107.xls",
+      "role": "boq",
+      "pages": null,
+      "scanned_pages": "none",
+      "notes": "Financial BOQ spreadsheet (FIN-2 in BOQ per Data Sheet 10.1). Not used for rubric."
+    }
+  ],
+  "meta": {
+    "title": {
+      "value": "Selection of a System Integrator for the applications development, cloud hosting, operation and maintenance of comprehensive web solutions for Project Implementation Unit, Directorate of Marketing SMART Project, Maharashtra",
+      "file": "RFPDocumentDoM.pdf",
+      "page": 23,
+      "quote": "The name of the assignment is: Selection of a System Integrator for the applications development, cloud hosting, operation and maintenance of comprehensive web solutions for Project Implementation Unit, Directorate of Marketing SMART Project, Maharashtra",
+      "scanned": false
+    },
+    "authority": {
+      "value": "Director of Marketing and Head, Project Implementation Unit - Directorate of Marketing (PIU-DoM), Hon. Balasaheb Thackeray Agribusiness and Rural Transformation (SMART) Project, Pune, Maharashtra",
+      "alt": [
+        "Directorate of Marketing, SMART Project",
+        "PIU-DoM",
+        "Director of Marketing, Government of Maharashtra"
+      ],
+      "file": "RFPDocumentDoM.pdf",
+      "page": 23,
+      "quote": "Name of the Client: Director of Marketing and Head Project Implementation Unit- Directorate of Marketing Hon. Balasaheb Thackeray Agribusiness and Rural Transformation (SMART) Project",
+      "scanned": false,
+      "note": "World Bank (IBRD) financed, Loan No. P168310 (RFP p.4). Letter of Invitation p.4 para 2 wrongly says 'Project Implementation Unit -Animal Husbandry'; see ambiguities."
+    },
+    "reference_no": {
+      "value": "IN-PCMU-SMART-488279-CS-QCBS",
+      "alt": [
+        "2025_DOAWB_1215551_1"
+      ],
+      "file": "RFPDocumentDoM.pdf",
+      "page": 1,
+      "quote": "RFP No.: IN-PCMU-SMART-488279-CS-QCBS",
+      "scanned": false,
+      "note": "Mahatenders Tender ID 2025_DOAWB_1215551_1 appears only in the corrigendum (CorregedumToDateExtension.pdf p.1, scanned)."
+    },
+    "emd_amount": {
+      "value": null,
+      "not_stated": true,
+      "note": "No EMD / bid security / proposal security in RFP (searched EMD, earnest, bid security, proposal security), Data Sheet pp.23-35 or Letter of Invitation; World Bank consultant QCBS RFP. Only a Statement of Undertaking is required (Data Sheet 10.2, p.24)."
+    },
+    "tender_fee": {
+      "value": null,
+      "not_stated": true,
+      "note": "No tender/document fee stated in any supplied document (RFP, Tendernotice_1.pdf, corrigenda). Any Mahatenders portal fee is not in these files."
+    },
+    "processing_fee": {
+      "value": null,
+      "not_stated": true,
+      "note": "Not stated in any supplied document."
+    },
+    "other_fees": [],
+    "estimated_cost": {
+      "value": "INR 403.00 Lakhs (Including GST)",
+      "alt": [
+        "403 lakh",
+        "4.03 Cr",
+        "40300000"
+      ],
+      "file": "RFPDocumentDoM.pdf",
+      "page": 26,
+      "quote": "Estimated total cost of the assignment: INR 403.00 Lakhs (Including GST)",
+      "scanned": false
+    },
+    "bid_validity_days": {
+      "value": 150,
+      "alt": [
+        "150 days"
+      ],
+      "file": "RFPDocumentDoM.pdf",
+      "page": 25,
+      "quote": "Proposal shall remain valid for 150 days from the last date of submission of proposal.",
+      "scanned": false
+    },
+    "prebid_meeting_date": {
+      "value": "12/09/2025",
+      "alt": [
+        "12-09-2025",
+        "2025-09-12",
+        "12.09.2025"
+      ],
+      "file": "RFPDocumentDoM.pdf",
+      "page": 23,
+      "quote": "Date of pre-proposal conference: 12/09/2025",
+      "scanned": false,
+      "note": "Time 12:30 PM."
+    },
+    "original_submission_date": {
+      "value": "03/10/2025",
+      "alt": [
+        "03-10-2025",
+        "2025-10-03",
+        "03.10.2025",
+        "3/10/2025"
+      ],
+      "file": "RFPDocumentDoM.pdf",
+      "page": 29,
+      "quote": "Date: 03/10/2025 Time: 05:00PM",
+      "scanned": false,
+      "note": "Time 05:00 PM (ITC 17.4)."
+    },
+    "final_submission_date": {
+      "value": "09/10/2025",
+      "alt": [
+        "09-10-2025",
+        "2025-10-09",
+        "09.10.2025",
+        "9/10/2025"
+      ],
+      "file": "CorregedumToDateExtension.pdf",
+      "page": 1,
+      "quote": "Date: 09/10/2025 Time: 05.00 PM",
+      "scanned": true,
+      "note": "Time 05.00 PM / 17:00. Corrigendum dated 24/09/2025, row 1 (ITC 17.4, page no. 29). Same revised value in ITSystemCorrigendum.pdf p.1."
+    },
+    "original_bid_open_date": {
+      "value": "06/10/2025",
+      "alt": [
+        "06-10-2025",
+        "2025-10-06",
+        "06.10.2025",
+        "6/10/2025"
+      ],
+      "file": "RFPDocumentDoM.pdf",
+      "page": 29,
+      "quote": "Date: 06/10/2025 Time: 12:30PM",
+      "scanned": false,
+      "note": "Technical proposal online opening, 12:30 PM (ITC 19.1). ITSystemCorrigendum.pdf misquotes the RFP's original as 10/10/2025 12:30PM."
+    },
+    "final_bid_open_date": {
+      "value": "10/10/2025",
+      "alt": [
+        "10-10-2025",
+        "2025-10-10",
+        "10.10.2025"
+      ],
+      "file": "CorregedumToDateExtension.pdf",
+      "page": 1,
+      "quote": "Date: 10/10/2025 Time: 03.00 PM",
+      "scanned": true,
+      "note": "Technical proposal opening, 03.00 PM / 15:00. Corrigendum dated 24/09/2025 row 2 (ITC 19.1). Financial opening date not fixed in RFP (notified later, ITC 23.5)."
+    },
+    "expected_negotiation_date": {
+      "value": "20/11/2025",
+      "file": "RFPDocumentDoM.pdf",
+      "page": 34,
+      "quote": "Expected date and address for contract negotiations: Date: 20/11/2025",
+      "scanned": false
+    }
+  },
+  "evaluation_method": {
+    "type": "QCBS",
+    "technical_weight": 0.8,
+    "commercial_weight": 0.2,
+    "min_technical_score": 70,
+    "total_technical_marks": 100,
+    "category_minimums": [],
+    "commercial_formula": "Sf = 100 x Fm / F (Fm = lowest price, F = price of proposal under consideration); S = St x T% + Sf x P% with T = 80%, P = 20%",
+    "evidence": [
+      {
+        "file": "RFPDocumentDoM.pdf",
+        "page": 23,
+        "quote": "Method of selection: Quality and Cost Based Selection (QCBS)"
+      },
+      {
+        "file": "RFPDocumentDoM.pdf",
+        "page": 32,
+        "quote": "The minimum technical score (St) required to pass is: 70 Points"
+      },
+      {
+        "file": "RFPDocumentDoM.pdf",
+        "page": 32,
+        "quote": "Grand Total ( i + ii + iii + iv) 100"
+      },
+      {
+        "file": "RFPDocumentDoM.pdf",
+        "page": 34,
+        "quote": "Sf = 100 x Fm/ F, in which “Sf” is the financial score, “Fm” is the lowest price, and “F” the price of the proposal under consideration."
+      },
+      {
+        "file": "RFPDocumentDoM.pdf",
+        "page": 34,
+        "quote": "T = 80% P = 20%"
+      },
+      {
+        "file": "RFPDocumentDoM.pdf",
+        "page": 29,
+        "quote": "Part A (as mentioned below) shall be the mandatory criteria that the consultants must meet."
+      }
+    ],
+    "notes": "World Bank QCBS, Full Technical Proposal (FTP). Two-part technical evaluation (ITC 21.1): Part-A mandatory (pass/fail, 8 numbered criteria) then Part-B scored out of 100; pass mark 70. No per-criterion minimums. Financial evaluation excludes GST (Data Sheet 25.1, p.34). Financial proposal submitted together with technical (Data Sheet 2.1)."
+  },
+  "amendments": [
+    {
+      "source_file": "CorregedumToDateExtension.pdf",
+      "page": 1,
+      "field": "Proposal submission deadline (ITC 17.4, Data Sheet p.29)",
+      "before": "03/10/2025 05:00PM",
+      "after": "09/10/2025 05.00 PM",
+      "quote_after": "Date: 09/10/2025 Time: 05.00 PM",
+      "applies_to": "meta.final_submission_date",
+      "scanned": true
+    },
+    {
+      "source_file": "CorregedumToDateExtension.pdf",
+      "page": 1,
+      "field": "Technical proposal opening date/time (ITC 19.1, Data Sheet p.29)",
+      "before": "06/10/2025 12:30PM",
+      "after": "10/10/2025 03.00 PM",
+      "quote_after": "Date: 10/10/2025 Time: 03.00 PM",
+      "applies_to": "meta.final_bid_open_date",
+      "scanned": true
+    },
+    {
+      "source_file": "ITSystemCorrigendum.pdf",
+      "page": 1,
+      "field": "Proposal submission deadline (ITC 17.4) - duplicate copy of the same corrigendum",
+      "before": "03/10/2025 05:00PM",
+      "after": "09/10/2025 05.00 PM",
+      "quote_after": "Date: 09/10/2025 Time: 05.00 PM",
+      "applies_to": "meta.final_submission_date",
+      "scanned": true
+    },
+    {
+      "source_file": "ITSystemCorrigendum.pdf",
+      "page": 1,
+      "field": "Technical proposal opening date/time (ITC 19.1) - duplicate copy; its 'before' column misprints the RFP date",
+      "before": "10/10/2025 12:30PM (as printed in this copy; RFP p.29 actually says 06/10/2025 12:30PM)",
+      "after": "10/10/2025 03.00 PM",
+      "quote_after": "Date: 10/10/2025 Time: 03.00 PM",
+      "applies_to": "meta.final_bid_open_date",
+      "scanned": true
+    }
+  ],
+  "amendment_notes": "Only one amendment exists in substance: the Corrigendum dated 24/09/2025 (issued after pre-bid meeting of 12/09/2025 and pre-bid responses of 24/09/2025), signed by Rajendra Darade, Nodal Officer PIU-DOM. It changes ONLY dates: submission deadline 03/10/2025 17:00 -> 09/10/2025 17:00, and technical opening 06/10/2025 12:30 -> 10/10/2025 15:00 (opening location unchanged). It is supplied twice: CorregedumToDateExtension.pdf (correct 'before' values) and ITSystemCorrigendum.pdf (misleading file name; identical revised values; 'before' column for opening wrongly shows 10/10/2025). No PQ or TQ criteria, marks, weights, fees or validity were amended. Pre-bid query responses (24/09/2025) are referenced but not among the supplied files.",
+  "ambiguities": [
+    {
+      "file": "ITSystemCorrigendum.pdf",
+      "page": 1,
+      "scanned": true,
+      "quote": "Date: 10/10/2025 Time: 12:30PM",
+      "issue": "In ITSystemCorrigendum.pdf the 'Clause as per RFP' column for the technical opening shows 10/10/2025 12:30PM, but the RFP (p.29) and the other corrigendum copy say 06/10/2025 12:30PM. Original opening date = 06/10/2025 per RFP."
+    },
+    {
+      "file": "CorregedumToDateExtension.pdf",
+      "page": 1,
+      "scanned": true,
+      "quote": "considering the subsequent pre-bid queries received till the date of pre-bid meeting i.e. 12/09/2024",
+      "issue": "Corrigendum says pre-bid meeting 12/09/2024; RFP Data Sheet 2.3 (p.23) says 12/09/2025. Year typo in corrigendum (both copies)."
+    },
+    {
+      "file": "RFPDocumentDoM.pdf",
+      "page": 32,
+      "quote": "Position K-3: Technical Architect (01 Nos.)",
+      "issue": "Positions (c)-(f) (Technical Architect, Business Analyst, Database Specialist, Quality Manager) are all labelled 'K-3' in the scoring table; ToR table pp.93-94 numbers them 3-6. Treat as four separate 5-mark positions."
+    },
+    {
+      "file": "RFPDocumentDoM.pdf",
+      "page": 4,
+      "quote": "The Project Implementation Unit –Animal Husbandry, SMART Project (hereinafter called client)",
+      "issue": "Letter of Invitation names the client as PIU - Animal Husbandry, whereas the cover page and Data Sheet 2.1 name the Directorate of Marketing; Data Sheet 23.5 (p.33) also says 'Nodal Officer, PIU-AHD'. Copy-paste remnant; client is PIU-DoM."
+    },
+    {
+      "file": "RFPDocumentDoM.pdf",
+      "page": 31,
+      "quote": "years as on 31.03.2025, For each additional project of the minimum value is ₹ 2.5 Cr: 1 point. Subject to maximum 5 points",
+      "issue": "TQ (i)(a) awards a flat 5 points to every bidder that meets PQ-7 (all Part-A qualifiers meet it), so effectively 5 free points; (i)(b) gives 1 point per additional project of minimum value ₹ 2.5 Cr, max 5, within 'last 5 years as on 31.03.2025' (PQ-7 says 'last 5 financial years ending as on 31.03.2025')."
+    },
+    {
+      "file": "RFPDocumentDoM.pdf",
+      "page": 30,
+      "quote": "The Bidder should have a valid GST Registration & PAN",
+      "issue": "The GST/PAN requirement is an unnumbered second row sitting under S.No. 1 in Part-A; RFP numbering is 1-8 but there are 9 requirement rows."
+    },
+    {
+      "file": "RFPDocumentDoM.pdf",
+      "page": 23,
+      "quote": "Procurement Regulations for IPF Borrowers dated July 2016 revised August 2018, and November 2020",
+      "issue": "Data Sheet cites regulations 'July 2016 revised August 2018, November 2020'; Letter of Invitation p.4 says 'Revised in November 2017, July 2018, and November 2020'. Not rubric-relevant."
+    },
+    {
+      "file": "RFPDocumentDoM.pdf",
+      "page": 5,
+      "quote": "Details on the proposal’s submission date, time and address are provided in ITC 17.7 and ITC 17.9.",
+      "issue": "Letter of Invitation para 6 (same text in Tendernotice_1.pdf p.2) points to ITC 17.7 and 17.9 for the submission date/time/address, but the Data Sheet gives the deadline under ITC 17.4 (p.29) and the opening under 19.1; there is no 17.7/17.9 entry in the Data Sheet. Use the Data Sheet (as amended by the 24/09/2025 corrigendum)."
+    }
+  ],
+  "pq_criteria": [
+    {
+      "sl": "1",
+      "title": "Legal entity registered in India (Companies Act / LLP)",
+      "file": "RFPDocumentDoM.pdf",
+      "pages": [
+        30
+      ],
+      "quote": "The Service provider must be an entity registered in India under the Companies Act 2013/ Companies Act 1956 or Limited Liability Partnerships (LLP) registered under LLP Act 2008",
+      "key_facts": [
+        "registered in India",
+        "Companies Act 2013|Companies Act, 2013",
+        "Companies Act 1956",
+        "LLP Act 2008|Limited Liability Partnership",
+        "Certificate of Incorporation / Partnership deed"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "1 (second, unnumbered row)",
+      "title": "Valid GST registration and PAN",
+      "file": "RFPDocumentDoM.pdf",
+      "pages": [
+        30
+      ],
+      "quote": "The Bidder should have a valid GST Registration & PAN",
+      "key_facts": [
+        "GST Registration|GST",
+        "PAN",
+        "GST Registration Certificate & PAN"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "2",
+      "title": "In operation in software development for at least 5 years",
+      "file": "RFPDocumentDoM.pdf",
+      "pages": [
+        30
+      ],
+      "quote": "Bidder should be in operation in the field of software development for a period of at least 5 (Five) years as on 31.03.2025",
+      "key_facts": [
+        "5 years|five years",
+        "software development",
+        "as on 31.03.2025|31-03-2025|31 March 2025",
+        "work order / completion certificate as proof"
+      ],
+      "numeric": [
+        {
+          "metric": "years in operation (software development)",
+          "value": 5,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "3",
+      "title": "Average annual turnover from software development and implementation",
+      "file": "RFPDocumentDoM.pdf",
+      "pages": [
+        30
+      ],
+      "quote": "The bidder must have average Annual Turnover of Rs. 20 Crores generated only from software development and implementation during the financial years (FY 2021-22, 2022-23 and 2023-24)",
+      "key_facts": [
+        "average annual turnover",
+        "Rs. 20 Crores|20 Cr|INR 20 crore",
+        "only from software development and implementation",
+        "FY 2021-22, 2022-23 and 2023-24",
+        "hardware sales and call center revenue not considered",
+        "Statutory Auditor certificate with UDIN"
+      ],
+      "numeric": [
+        {
+          "metric": "average annual turnover (software dev & implementation)",
+          "value": 20,
+          "unit": "INR_Cr"
+        },
+        {
+          "metric": "financial years considered",
+          "value": 3,
+          "unit": "count"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "4",
+      "title": "Profit making and positive net worth",
+      "file": "RFPDocumentDoM.pdf",
+      "pages": [
+        30
+      ],
+      "quote": "The Bidder must be profit making & having positive net worth of financial years (FY 2021-22, 2022-23 and",
+      "key_facts": [
+        "profit making|profitable",
+        "positive net worth",
+        "FY 2021-22, 2022-23 and 2023-24",
+        "audited balance sheet and P&L",
+        "Statutory Auditor certificate"
+      ],
+      "numeric": [
+        {
+          "metric": "financial years considered",
+          "value": 3,
+          "unit": "count"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "5",
+      "title": "CMMi Level 3 or above and ISO 27001, ISO 9001, ISO 20000",
+      "file": "RFPDocumentDoM.pdf",
+      "pages": [
+        30
+      ],
+      "quote": "The bidder must have valid CMMi Level 3 or above & ISO Certificates (ISO 27001, ISO 9001, ISO 20000) as on date of submission of this RFP.",
+      "key_facts": [
+        "CMMi Level 3 or above|CMMI L3",
+        "ISO 27001",
+        "ISO 9001",
+        "ISO 20000",
+        "valid as on date of submission"
+      ],
+      "numeric": [
+        {
+          "metric": "CMMi level (minimum)",
+          "value": 3,
+          "unit": "level"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "6",
+      "title": "At least 50 technically qualified professionals on payroll",
+      "file": "RFPDocumentDoM.pdf",
+      "pages": [
+        31
+      ],
+      "quote": "The Bidder should have at least 50 technically qualified professionals having minimum qualification of B.E/MCA or equivalent or higher on its payroll.",
+      "key_facts": [
+        "50 professionals|fifty",
+        "B.E/MCA or equivalent or higher",
+        "on its payroll",
+        "Director/HR head certificate + PF copy for previous three to six months"
+      ],
+      "numeric": [
+        {
+          "metric": "technically qualified professionals on payroll",
+          "value": 50,
+          "unit": "count"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "7",
+      "title": "e-Governance G2B/G2C project experience in Government (1 x 5 Cr / 2 x 3 Cr / 3 x 2.5 Cr)",
+      "file": "RFPDocumentDoM.pdf",
+      "pages": [
+        31
+      ],
+      "quote": "The bidder must have developed and implemented at least one e-Governance G2B or G2C project with minimum order value of ₹ 5 Cr or two projects with minimum order value of ₹ 3 Crore each or three projects with minimum order value of ₹ 2.5 Crores each in State / Central Government/ Govt. PSU/ Govt. Autonomous body in last 5 financial years ending as on 31.03.2025",
+      "key_facts": [
+        "e-Governance G2B or G2C",
+        "one project of ₹ 5 Cr|5 crore",
+        "two projects of ₹ 3 Crore each|3 Cr",
+        "three projects of ₹ 2.5 Crores each|2.5 Cr",
+        "State / Central Government / Govt. PSU / Govt. Autonomous body",
+        "last 5 financial years ending 31.03.2025",
+        "Work Order + Completion Certificate or Go-Live certificate"
+      ],
+      "numeric": [
+        {
+          "metric": "single project minimum order value",
+          "value": 5,
+          "unit": "INR_Cr"
+        },
+        {
+          "metric": "two projects minimum order value each",
+          "value": 3,
+          "unit": "INR_Cr"
+        },
+        {
+          "metric": "three projects minimum order value each",
+          "value": 2.5,
+          "unit": "INR_Cr"
+        },
+        {
+          "metric": "lookback period",
+          "value": 5,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "8",
+      "title": "Not declared ineligible for corrupt and fraudulent practices",
+      "file": "RFPDocumentDoM.pdf",
+      "pages": [
+        31
+      ],
+      "quote": "The bidder should not be under a declaration of ineligibility for corrupt and fraudulent practices issued by any Government or PSU in India.",
+      "key_facts": [
+        "not under declaration of ineligibility|not blacklisted",
+        "corrupt and fraudulent practices",
+        "any Government or PSU in India",
+        "Self-Declaration annexure"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    }
+  ],
+  "tq_criteria": [
+    {
+      "sl": "(i)",
+      "title": "Specific experience of the Consultant (as a firm) relevant to the Assignment",
+      "max_marks": 10,
+      "file": "RFPDocumentDoM.pdf",
+      "pages": [
+        31
+      ],
+      "quote": "Specific experience of the Consultant (as a firm) (i) relevant to the Assignment (as mentioned in FORM 10 TECH-2 B):",
+      "slabs": [],
+      "parts": [
+        {
+          "label": "(a) Each eligible bidder who meets the Part-A (Clause 7) Mandatory Criteria",
+          "marks": 5
+        },
+        {
+          "label": "(b) Each additional similar e-Governance project for State/Central Govt/Govt PSU/Govt Autonomous body in last 5 years as on 31.03.2025, minimum value ₹ 2.5 Cr: 1 point each, maximum 5",
+          "marks": 5
+        }
+      ],
+      "cv_roles": [],
+      "amended_by": null,
+      "notes": "(b) is a per-project scale: 1 point per additional project of ≥ ₹ 2.5 Cr, capped at 5 points (0-5).",
+      "quote_note": "Quote as in plain (non-layout) pdftotext of p.31; the '(i)' and the stray '10' (the row's Points cell) are interleaved by the table extraction. Printed text: 'Specific experience of the Consultant (as a firm) relevant to the Assignment (as mentioned in FORM TECH-2 B)'."
+    },
+    {
+      "sl": "(ii)",
+      "title": "Adequacy and quality of the proposed methodology and work plan in responding to the ToR",
+      "max_marks": 30,
+      "file": "RFPDocumentDoM.pdf",
+      "pages": [
+        31,
+        32
+      ],
+      "quote": "methodology, and work plan in responding to the Terms of Reference (ToR)",
+      "slabs": [],
+      "parts": [
+        {
+          "label": "(a)1 Technical approach & Methodology - Specific Approach",
+          "marks": 10
+        },
+        {
+          "label": "(a)2 Technical approach & Methodology - Activity Schedule",
+          "marks": 5
+        },
+        {
+          "label": "(b)1 Work Plan - Adequacy of Plan",
+          "marks": 5
+        },
+        {
+          "label": "(b)2 Work Plan - Duration and Input of staff months",
+          "marks": 5
+        },
+        {
+          "label": "(c) Organization & Staffing",
+          "marks": 5
+        }
+      ],
+      "cv_roles": [],
+      "amended_by": null,
+      "notes": "Row spans pages 31-32: (a) and (b) heading on p.31, (b)1/(b)2/(c) and Total 30 on p.32."
+    },
+    {
+      "sl": "(iii)",
+      "title": "Key Experts' qualifications and competence for the Assignment",
+      "max_marks": 55,
+      "file": "RFPDocumentDoM.pdf",
+      "pages": [
+        32
+      ],
+      "quote": "Key Experts’ qualifications and competence for the Assignment:",
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [
+        {
+          "role": "K-1 Project Manager (01 Nos.)",
+          "marks": 15,
+          "sub": [
+            {
+              "label": "General qualifications (20%)",
+              "marks": 3
+            },
+            {
+              "label": "Adequacy for the Assignment (70%)",
+              "marks": 10.5
+            },
+            {
+              "label": "Relevant experience in the region (10%)",
+              "marks": 1.5
+            }
+          ]
+        },
+        {
+          "role": "K-2 Project Lead (02 Nos. x 10 points for each)",
+          "marks": 20,
+          "count": 2,
+          "marks_each": 10,
+          "sub": [
+            {
+              "label": "General qualifications (20%) - per Project Lead",
+              "marks": 2
+            },
+            {
+              "label": "Adequacy for the Assignment (70%) - per Project Lead",
+              "marks": 7
+            },
+            {
+              "label": "Relevant experience in the region (10%) - per Project Lead",
+              "marks": 1
+            }
+          ]
+        },
+        {
+          "role": "K-3 Technical Architect (01 Nos.)",
+          "marks": 5,
+          "sub": [
+            {
+              "label": "General qualifications (20%)",
+              "marks": 1
+            },
+            {
+              "label": "Adequacy for the Assignment (70%)",
+              "marks": 3.5
+            },
+            {
+              "label": "Relevant experience in the region (10%)",
+              "marks": 0.5
+            }
+          ]
+        },
+        {
+          "role": "K-3 Business Analyst (01 Nos.)",
+          "marks": 5,
+          "sub": [
+            {
+              "label": "General qualifications (20%)",
+              "marks": 1
+            },
+            {
+              "label": "Adequacy for the Assignment (70%)",
+              "marks": 3.5
+            },
+            {
+              "label": "Relevant experience in the region (10%)",
+              "marks": 0.5
+            }
+          ]
+        },
+        {
+          "role": "K-3 Database Specialist (01 Nos.)",
+          "marks": 5,
+          "sub": [
+            {
+              "label": "General qualifications (20%)",
+              "marks": 1
+            },
+            {
+              "label": "Adequacy for the Assignment (70%)",
+              "marks": 3.5
+            },
+            {
+              "label": "Relevant experience in the region (10%)",
+              "marks": 0.5
+            }
+          ]
+        },
+        {
+          "role": "K-3 Quality Manager (01 Nos.)",
+          "marks": 5,
+          "sub": [
+            {
+              "label": "General qualifications (20%)",
+              "marks": 1
+            },
+            {
+              "label": "Adequacy for the Assignment (70%)",
+              "marks": 3.5
+            },
+            {
+              "label": "Relevant experience in the region (10%)",
+              "marks": 0.5
+            }
+          ]
+        }
+      ],
+      "sub_criteria_weights": [
+        {
+          "label": "General qualifications (general education, training, and experience)",
+          "percent": 20
+        },
+        {
+          "label": "Adequacy for the Assignment (relevant education, training, experience in the sector/similar assignments)",
+          "percent": 70
+        },
+        {
+          "label": "Relevant experience in the region (local language/culture/administrative system)",
+          "percent": 10
+        }
+      ],
+      "amended_by": null,
+      "notes": "The RFP states only the 20/70/10 percentage weights; the sub-mark values in cv_roles[].sub are derived (role marks x percent), not printed. Accept either percentages or the derived marks. Role marks print as '05' for the four 5-mark roles."
+    },
+    {
+      "sl": "(iv)",
+      "title": "Transfer of knowledge (training) program",
+      "max_marks": 5,
+      "file": "RFPDocumentDoM.pdf",
+      "pages": [
+        32
+      ],
+      "quote": "Relevance of approach and methodology including capacity building and training approaches for client / stakeholders",
+      "slabs": [],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    }
+  ],
+  "traps": [
+    "ITSystemCorrigendum.pdf is named like a scope/IT-system change but is just a second scan of the 24/09/2025 date corrigendum; it changes no criteria (pages 1-2, scanned).",
+    "ITSystemCorrigendum.pdf p.1 shows the RFP's original opening as 10/10/2025 12:30PM; the true original is 06/10/2025 12:30PM (RFP p.29). Final opening is 10/10/2025 03.00 PM - same day as the misprinted 'before', only the time changes in that copy.",
+    "Both corrigenda are scanned with no text layer - a text-only extractor will miss the date changes and report 03/10/2025 / 06/10/2025 as final.",
+    "Final submission is 09/10/2025 05.00 PM (not 03/10/2025); final technical opening 10/10/2025 03.00 PM (not 06/10/2025 12:30PM).",
+    "Dates are DD/MM/YYYY: 03/10/2025 = 3 October 2025, not 10 March.",
+    "No EMD, tender fee or processing fee anywhere (World Bank consultant RFP); an extractor inventing an EMD is wrong. 'Rs.5/- Lakh' Bank Guarantee figures from p.78 onward belong to the ToR description of market licences, not this tender.",
+    "Part-A has 9 requirement rows but only 8 serial numbers (GST/PAN row unnumbered under S.No.1, p.30).",
+    "Key Experts K-3 label is reused for four different positions (p.32); K-2 is 20 marks for two Project Leads at 10 each, not 10.",
+    "Technical (ii) is split across pages 31-32; (ii)(a) Specific Approach is 10 and Activity Schedule 5 - the 10/5 are on separate lines from the headings.",
+    "TQ (i)(a) 5 points is tied to meeting Part-A Clause 7 - not a separate project-count slab.",
+    "Weights are T = 80%, P = 20% (p.34) - not the common 70/30.",
+    "Minimum technical score 70 out of 100 (p.32); no per-criterion minimums.",
+    "Bid validity is 150 days (p.25), estimated cost INR 403.00 Lakhs incl. GST (p.26).",
+    "Tendernotice_1.pdf is only the Letter of Invitation (2 pages), not a NIT with fees/dates.",
+    "ToR key-expert qualification table (pp.93-94: PM 10 yrs, PL 7 yrs, TA 10 yrs, BA 7 yrs, DB 8 yrs, QM 10 yrs) is minimum qualification guidance, not scored rows or PQ.",
+    "Letter of Invitation p.4 para 4: 'Joint venture or consortium is not allowed to submit the proposal for this assignment.' This is an eligibility condition stated outside the Part-A table; it is NOT a numbered Part-A row, so it must not be counted as a PQ row (Part-A stays 8 serials / 9 rows), but an extractor may legitimately mention it.",
+    "Letter of Invitation p.5 cites 'ITC 17.7 and ITC 17.9' for submission details; the actual Data Sheet clauses are 17.4 (deadline) and 19.1 (opening), both on p.29.",
+    "Running page header on the ToR pages (e.g. pp.80, 93-94) reads 'Section 8. Conditions of Contract and Contract Forms (Lump-Sum)'; the key-expert qualification table (10.1, pp.93-94) is ToR content and carries no marks."
+  ],
+  "scoring_notes": "Part-A (pp.30-31) is pass/fail eligibility: 8 serials, 9 rows (GST/PAN unnumbered under 1). Part-B (pp.31-32) totals 100 = (i) 10 + (ii) 30 + (iii) 55 + (iv) 5; internal sums check: (i) 5+5; (ii) 10+5+5+5+5; (iii) 15+20+5+5+5+5. CV sub-criteria are percentages (20/70/10) applied to each position's marks; derived sub-marks are not printed. QCBS 80:20, Sf = 100 x Fm/F, pass mark 70. The only amendment (corrigendum 24/09/2025, two copies) changes dates only. Official evaluation report (context) confirms Part-A then Part-B two-stage evaluation per ITC 21.1. Quotes for Part-A/Part-B table cells are contiguous in plain (non -layout) pdftotext output; layout mode interleaves table columns. Verification: official Form IIB technical summary (_official_results/techsummary_2100107.pdf p.3) lists the same Points column: (i) 10; (ii) 10/5/5/5/5 = 30; (iii) K-1 15, K-2 Project Lead I 10 and II 10, K-3 TA/BA/DB/QM 5 each = 55; (iv) 5; total 100. JV/consortium bar (LoI p.4) is not a Part-A row.",
+  "verified_by": "independent agent",
+  "verification_log": [
+    "Quote check: 33 typed quotes re-run against pdftotext (plain and -layout, whitespace/quote-normalised) on the cited pages: 33 found, 0 failed. 8 scanned-page quotes (both corrigenda, p.1) confirmed by rendering both pages of CorregedumToDateExtension.pdf and ITSystemCorrigendum.pdf and reading the images.",
+    "Completeness: located Part-A (pp.30-31) and Part-B (pp.31-32) independently by keyword scan of all 178 pages; Part-A has serials 1-8 with an unnumbered GST/PAN row under 1 (9 rows) - matches key. Part-B rows (i)-(iv), parts, K-1..K-3 positions and totals 10+30+55+5=100 match the page; internal sums check. No other scored table elsewhere in the RFP (TECH-6 form K-1/K-2/K-3 is a blank template).",
+    "Amendments: both corrigendum scans read; each has exactly 2 rows (ITC 17.4 submission 03/10/2025 05:00PM -> 09/10/2025 05.00 PM; ITC 19.1 opening 06/10/2025 12:30PM -> 10/10/2025 03.00 PM, ITSystemCorrigendum copy misprints the old opening as 10/10/2025). Page 2 of each holds only the holiday sentence (unchanged) and signature. Key's 4 amendment entries (2 unique) are correct; nothing extra recorded.",
+    "Evaluation: QCBS (p.23), Part-A pass/fail then Part-B (p.29-30), pass mark 70 Points (p.32), Sf = 100 x Fm/F and T=80%/P=20% (p.34), validity 150 days (p.25), estimated cost INR 403.00 Lakhs incl. GST (p.26) all confirmed. Full-text search for EMD/earnest/bid security/proposal security/tender fee/document fee/processing fee found nothing: not_stated is correct.",
+    "Added ambiguity: LoI para 6 (p.5) refers to ITC 17.7/17.9 for submission details, Data Sheet uses 17.4/19.1.",
+    "Added traps: JV/consortium not allowed (LoI p.4) is an eligibility condition outside the Part-A table (not a PQ row); LoI ITC 17.7/17.9 mis-reference; 'Section 8' running header on ToR pages.",
+    "Extended TQ (i) quote from 7 words to the full row heading (plain-text form) and added a quote_note.",
+    "Appended official-summary cross-check of max marks to scoring_notes (context only; key values unchanged).",
+    "No values changed: all PQ/TQ facts, marks, dates, weights and fee statuses in the builder's key were confirmed correct."
+  ]
+}

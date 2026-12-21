@@ -1,0 +1,1032 @@
+{
+  "tender_id": "small-wb-wbpdcl-internal-audit-qcbs",
+  "built_by": "hand (agent reading documents); no model output used",
+  "files": [
+    {
+      "name": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "role": "base_rfp",
+      "pages": 38,
+      "scanned_pages": "none",
+      "notes": "NIT No. WBPDCL/CORP/NIT/E2338/26-27 dated 25.11.2026, Word 2016 PDF with text layer on all pages, digitally signed by Shiladitya Chakraborty 2026.11.25 16:51:10 IST (p38). Printed page labels equal PDF page indexes (pp.20-38 print 'Page N of 38'). Bid Information Sheet p4; Section I ITB pp.5-12: fee/EMD clause 6 p6, PQR clause 7 (7.1 mandatory QR a-e + other conditions a-f, 7.2 financial 1-3) pp.6-7, technical scoring table (clause 12) pp.9-10 (Part A rows 1, 2, 3(a), 3(b) = 40 on p9; Part B rows 4-7 + unnumbered ESG row = 60 on p10), Qp formula p10, Fp formula + QCBS 80:20 (clause 14) p11; Section II validity p13; GCC pp.14-17 (duration p15); SCC pp.17-21 (minimum fee clause 9 p21); scope pp.22-34; Annexures I-III pp.35-38. p19 holds only two lines. The p9 scoring table has its text layer DOUBLED (every string drawn twice): pdftotext without -layout prints each line twice; -layout prints once. Scoring tables pp.9-10 were also viewed as 110 dpi renders to confirm slab/mark alignment."
+    },
+    {
+      "name": "eproc_notice_page.html",
+      "role": "notice",
+      "pages": 1,
+      "scanned_pages": "none",
+      "notes": "wbtenders.gov.in eProc tender-details snapshot. Tender ID 2026_WBPDC_1050171_1, ref WBPDCL/CORP/NIT/E2338/26-27, Open Tender, Item Rate, Services, 2 covers (Fee/PreQual/Technical = NIT .pdf; Finance = BOQ .xls), Payment Mode Not Applicable, Tender Fee 0.00, EMD 0.00, Bid Validity 180 days, Period of Work 730 days, pre-bid 10-Dec-2026 11:00 AM at WBPDCL BUB, Published 26-Nov-2026 10:00 AM, doc download 26-Nov-2026 11:00 AM to 21-Dec-2026 03:00 PM, bid submission 11-Dec-2026 10:00 AM to 21-Dec-2026 03:00 PM, bid opening 23-Dec-2026 03:00 PM. 'Latest Corrigendum List' is empty. Tender Inviting Authority 'GM MNC'. page field null = whole HTML file; quotes are checked against the tag-stripped, whitespace-normalised text."
+    },
+    {
+      "name": "02_BOQ_price_schedule.xls",
+      "role": "boq",
+      "pages": null,
+      "scanned_pages": "none",
+      "notes": "NIC item-rate BoQ_Ver3.0 price schedule (Finance cover), read via LibreOffice CSV conversion. Name of Work 'NIT for engagement of Internal Auditors for five(05) plants and Corporate Office of WBPDCL on QCBS basis'. 6 lump-sum items, quantity 2 each: 1.01 Kolaghat TPS, 1.02 Bandel TPS, 1.03 Bakreswar TPP, 1.04 Sagardighi TPP, 1.05 Santaldih TPS, 2 Corporate Office; each 'Charges per year for engagement of Internal Auditors for 02(one) years for FY 2027-28 and 2028-29 ... on lump sum basis'. Commercial only; not used for rubric facts except the duration ambiguity."
+    }
+  ],
+  "meta": {
+    "title": {
+      "value": "NIT for Engagement of Internal Auditors for 05(five) plants and Corporate Office of WBPDCL",
+      "alt": [
+        "Appointment of Internal Auditors for 05(five) plants and Corporate Office of WBPDCL",
+        "Engagement of Internal Auditors for Five (05) Plants and Corporate Office of WBPDCL",
+        "NIT for Engagement of Internal Auditor for 05(five) plants and Corporate Office of WBPDCL",
+        "engagement of Internal Auditors for five(05) plants and Corporate Office of WBPDCL on QCBS basis"
+      ],
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 4,
+      "quote": "Title of the NIT : NIT for Engagement of Internal Auditors for 05(five) plants and Corporate Office of WBPDCL",
+      "scanned": false,
+      "note": "Cover p1 says 'Appointment of Internal Auditors for 05(five) plants and Corporate Office of WBPDCL'. The ITB opening paragraph p5 wrongly calls the job 'Development of Internal Audit Manual' (see ambiguities); that is NOT the title."
+    },
+    "authority": {
+      "value": "The West Bengal Power Development Corporation Limited (WBPDCL)",
+      "alt": [
+        "WBPDCL",
+        "West Bengal Power Development Corporation Ltd",
+        "The West Bengal Power Development Corporation Ltd.",
+        "General Manager (M & C), WBPDCL",
+        "GM MNC, WBPDCL"
+      ],
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 1,
+      "quote": "THE WEST BENGAL POWER DEVELOPMENT CORPORATION LIMITED (A Government of West Bengal Enterprise)",
+      "scanned": false,
+      "note": "Tender inviting officer: General Manager (M & C), WBPDCL (p5; eProc 'GM MNC'). Address Bidyut Unnayan Bhaban, Plot No. 3/C LA-Block, Sector-III, Bidhannagar, Kolkata-700 106."
+    },
+    "reference_no": {
+      "value": "WBPDCL/CORP/NIT/E2338/26-27",
+      "alt": [
+        "NIT No: WBPDCL/CORP/NIT/E2338/26-27",
+        "2026_WBPDC_1050171_1"
+      ],
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 4,
+      "quote": "NIT NO. & Date : WBPDCL/CORP/NIT/E2338/26-27 Dtd:-25/11/2026",
+      "scanned": false,
+      "note": "NIT dated 25.11.2026 (p1 'Dtd:- 25.11.2026'). eProc Tender ID 2026_WBPDC_1050171_1 (HTML)."
+    },
+    "emd_amount": {
+      "value": "Not Applicable",
+      "alt": [
+        "Nil",
+        "0",
+        "0.00",
+        "NA",
+        "Not applicable / nil"
+      ],
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 4,
+      "quote": "Cost of the Bid and Earnest : Not Applicable",
+      "scanned": false,
+      "note": "Also p6 clause 6 'Tender Fee and Earnest Money Not Applicable.' eProc HTML: 'EMD Amount in ₹ 0.00'. No EMD."
+    },
+    "tender_fee": {
+      "value": "Not Applicable",
+      "alt": [
+        "Nil",
+        "0",
+        "0.00",
+        "NA"
+      ],
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 6,
+      "quote": "Tender Fee and Earnest Money Not Applicable.",
+      "scanned": false,
+      "note": "p4 'Cost of the Bid and Earnest Money : Not Applicable'; eProc HTML 'Tender Fee in ₹ 0.00', 'Payment Mode Not Applicable'."
+    },
+    "processing_fee": {
+      "value": null,
+      "not_stated": true,
+      "note": "No processing fee in the RFP (pp.4, 6) or the eProc HTML (only Tender Fee 0.00 and EMD 0.00; 'Total Fee in ₹ * - 0.00')."
+    },
+    "other_fees": [],
+    "bid_validity_days": {
+      "value": "180",
+      "alt": [
+        "six (06) months",
+        "6 months",
+        "180 days"
+      ],
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 13,
+      "quote": "The tender shall remain open for acceptance by WBPDCL for a period of six (06) months from the date of opening of Technical Bid",
+      "scanned": false,
+      "note": "RFP states six (06) months from technical bid opening; eProc HTML states 'Bid Validity(Days) 180'. Annexure I p35 item 2.0 asks bidder to state validity. Accept 6 months or 180 days."
+    },
+    "original_submission_date": {
+      "value": "21.12.2026 15:00",
+      "alt": [
+        "21-12-2026 15:00",
+        "21/12/2026 3:00 PM",
+        "21-Dec-2026 03:00 PM",
+        "2026-12-21T15:00"
+      ],
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 4,
+      "quote": "Bid submission end date : 21.12.2026 ( Up to 15:00 HRS)",
+      "scanned": false,
+      "note": "Same in eProc HTML 'Bid Submission End Date 21-Dec-2026 03:00 PM'. Bid submission start 11.12.2026 10:00."
+    },
+    "final_submission_date": {
+      "value": "21.12.2026 15:00",
+      "alt": [
+        "21-12-2026 15:00",
+        "21/12/2026 3:00 PM",
+        "21-Dec-2026 03:00 PM",
+        "2026-12-21T15:00"
+      ],
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 4,
+      "quote": "Bid submission end date : 21.12.2026 ( Up to 15:00 HRS)",
+      "scanned": false,
+      "note": "No corrigendum/extension; final = original."
+    },
+    "original_bid_open_date": {
+      "value": "23.12.2026 15:00",
+      "alt": [
+        "23-12-2026 15:00",
+        "23/12/2026 3:00 PM",
+        "23-Dec-2026 03:00 PM",
+        "2026-12-23T15:00"
+      ],
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 4,
+      "quote": "Technical Bid opening date : 23.12.2026 ( Up to 15:00 HRS)",
+      "scanned": false,
+      "note": "RFP oddly says 'Up to 15:00 HRS' for the opening; eProc HTML 'Bid Opening Date 23-Dec-2026 03:00 PM'. Financial bid opening 'To be notified through system generated message'."
+    },
+    "final_bid_open_date": {
+      "value": "23.12.2026 15:00",
+      "alt": [
+        "23-12-2026 15:00",
+        "23/12/2026 3:00 PM",
+        "23-Dec-2026 03:00 PM",
+        "2026-12-23T15:00"
+      ],
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 4,
+      "quote": "Technical Bid opening date : 23.12.2026 ( Up to 15:00 HRS)",
+      "scanned": false,
+      "note": "No change."
+    },
+    "other_dates": [
+      {
+        "value": "26.11.2026 10:00 (publication; RFP prints 26.03.2026)",
+        "alt": [],
+        "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+        "page": 4,
+        "quote": "Publication date : 26.03.2026 ( At 10:00 HRS)",
+        "scanned": false,
+        "note": "RFP prints 26.03.2026, which is before the NIT date 25.11.2026; eProc 'Published Date 26-Nov-2026 10:00 AM'. See ambiguities."
+      },
+      {
+        "value": "26.11.2026 11:00 (document download start)",
+        "alt": [],
+        "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+        "page": 4,
+        "quote": "Document Download start date : 26.11.2026 ( At 11:00 HRS)",
+        "scanned": false
+      },
+      {
+        "value": "09.12.2026 15:00 (pre-bid queries deadline)",
+        "alt": [],
+        "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+        "page": 4,
+        "quote": "Pre Bid queries submission 09.12.2026 ( Within 15:00 HRS)",
+        "scanned": false
+      },
+      {
+        "value": "10.12.2026 11:00 (pre-bid meeting, Bidyut Unnayan Bhaban)",
+        "alt": [],
+        "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+        "page": 4,
+        "quote": "Pre Bid Meeting date : 10.12.2026 ( At 11:00 HRS)",
+        "scanned": false
+      },
+      {
+        "value": "11.12.2026 10:00 (bid submission start)",
+        "alt": [],
+        "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+        "page": 4,
+        "quote": "Bid submission start date : 11.12.2026 ( From 10:00 HRS)",
+        "scanned": false
+      },
+      {
+        "value": "21.12.2026 15:00 (document download end, eProc only)",
+        "alt": [],
+        "file": "eproc_notice_page.html",
+        "page": null,
+        "quote": "Document Download / Sale End Date 21-Dec-2026 03:00 PM",
+        "scanned": false
+      }
+    ]
+  },
+  "evaluation_method": {
+    "type": "QCBS",
+    "technical_weight": 0.8,
+    "commercial_weight": 0.2,
+    "min_technical_score": null,
+    "total_technical_marks": 100,
+    "category_minimums": [],
+    "commercial_formula": "Final score = 0.8 X Qp + 0.2 X Fp; Qp = 100 X Q/Qm (Q = bidder's marks, Qm = Maximum Total marks = 100); Fp = 100 X Fm/F (Fm = price of L1 bidder, F = price of concerned bidder). Highest combined score ranked H-1. Tie on H1 score -> higher total technical score; if still tied -> greater Power sector experience.",
+    "evidence": [
+      {
+        "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+        "page": 9,
+        "quote": "the selection of bidder would be based on “Combined Quality Cum Cost Based Selection (CQCBS)” to be followed through."
+      },
+      {
+        "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+        "page": 10,
+        "quote": "Qp = 100 X Q/ Qm (Q = Marks of respective bidder, Qm = Maximum Total marks, i.e. 100)"
+      },
+      {
+        "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+        "page": 10,
+        "quote": "The proposal obtaining the highest total combined score in evaluation of quality and cost will be ranked as H-1 followed by the proposals securing lesser marks as H-2, H-3 etc."
+      },
+      {
+        "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+        "page": 11,
+        "quote": "Fp = 100 X Fm /F (Fm = Price of L1 bidder, F= Price of concerned bidder"
+      },
+      {
+        "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+        "page": 11,
+        "quote": "the weights given to the Price (Fp) is 20% and to the Quality (Qp, Technical criteria) is 80%."
+      },
+      {
+        "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+        "page": 11,
+        "quote": "Hence, the Final score will be: 0.8 X Qp + 0.2 X Fp"
+      },
+      {
+        "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+        "page": 11,
+        "quote": "For more than one bidders having same H1 scores, shall be evaluated based on their individual collected total technical score."
+      }
+    ],
+    "notes": "Called 'Combined Quality Cum Cost Based Selection (CQCBS)' in clause 12 (p9) and QCBS in clause 14 (p11); same thing. Weights 80% quality / 20% price (p11 table 'QUALITY 80%' 'PRICE 20%'). NO minimum qualifying technical score is stated anywhere; clause 13/15 only say financial bids of 'technically eligible bidder(s)' are opened. Qm is fixed at 100 (maximum total marks), not the highest bidder's marks. p10 also says 'Highest nos. for each criterion so will get highest marks and subsequent lower values will get lower marks, the maximum total being 100' (slab marking). Technical marks: Part A 40 + Part B 60 = 100."
+  },
+  "amendments": [],
+  "amendment_notes": "No amendments. eProc 'Latest Corrigendum List' is empty and the folder holds only the NIT, BOQ and notice page. (TenderDetail labelled it 'Corrigendum' but no corrigendum document exists.) No pre-bid minutes in the folder although p6 says they would be uploaded before bid submission.",
+  "ambiguities": [
+    {
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 4,
+      "quote": "Publication date : 26.03.2026 ( At 10:00 HRS)",
+      "issue": "RFP publication date 26.03.2026 precedes the NIT date 25.11.2026 and the download start 26.11.2026; eProc HTML says 'Published Date 26-Nov-2026 10:00 AM'. Almost certainly a typo for 26.11.2026."
+    },
+    {
+      "file": "eproc_notice_page.html",
+      "page": null,
+      "quote": "Published Date 26-Nov-2026 10:00 AM",
+      "issue": "Conflicts with RFP p4 publication date 26.03.2026 (see above). All other dates agree between RFP p4 and eProc: submission end 21-Dec-2026 15:00, opening 23-Dec-2026 15:00, pre-bid 10-Dec-2026 11:00, submission start 11-Dec-2026 10:00, download start 26-Nov-2026 11:00."
+    },
+    {
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 5,
+      "quote": "Hence WBPDCL invites e-tender for the job of “Development of Internal Audit Manual of WBPDCL",
+      "issue": "Copy-paste from another tender: ITB p5 (and the technical methodology text p9 'Development of Internal Audit Manual of WBPDCL being a highly technical subject') describe the job as development of an Internal Audit Manual, while the title, cover, scope (pp.22-34), BOQ and eProc are for engagement of Internal Auditors for 5 plants + Corporate Office."
+    },
+    {
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 15,
+      "quote": "Initially for a period of two years (i.e. F.Y. 2027-28 & 2028-29) with a provision for one-year extension",
+      "issue": "Contract duration conflicts: GCC 4 p15 = two years (FY 2027-28 & 2028-29) + one-year extension (FY 2029-30); scope p34 = 'The duration of contract for the total job is 12 (Twelve) Months' with extension 'for another 24 (Twenty four) months'; eProc 'Period Of Work(Days) 730'; BOQ items say '02(one) years for FY 2027-28 and 2028-29' (digits vs words disagree)."
+    },
+    {
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 34,
+      "quote": "The duration of contract for the total job is 12 (Twelve) Months.",
+      "issue": "See duration conflict above (p15 says two years)."
+    },
+    {
+      "file": "02_BOQ_price_schedule.xls",
+      "page": null,
+      "quote": "Charges per year for engagement of Internal Auditors for 02(one) years for FY 2027-28 and 2028-29 for Kolaghat Thermal Power Station on lump sum basis",
+      "issue": "BOQ '02(one) years': digits (2) and words (one) disagree; quantity column is 2."
+    },
+    {
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 9,
+      "quote": "More than Rs 5 Cr >Rs 2.5 Cr up to Rs 5 Cr 15",
+      "issue": "TQ row 1 (turnover): in the rendered page and the -layout text the marks column is shifted one row down against the ranges ('More than Rs 5 Cr' is squeezed onto the top border, 15 sits beside '>Rs 2.5 Cr up to Rs 5 Cr', 12 beside '>Rs 1 Cr up to Rs 2.5 Cr', 10 beside '>Rs 50 Lakh up to Rs 1 Cr', 5 beside an empty fifth range box). -layout also prints '12' on the same line as the criterion name. Intended reading (4 ranges, 4 descending marks, and the only reading under which Part A sums to 40): >5 Cr = 15, >2.5-5 Cr = 12, >1-2.5 Cr = 10, >50 Lakh-1 Cr = 5. Max 15, not 12."
+    },
+    {
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 9,
+      "quote": "Number of Staff – Qualified (CA / Cost More than 12 5",
+      "issue": "TQ row 3(a) marks column shows four boxes 5, 3, 1, 1 against three ranges (More than 12 / 8-12 staff / Less than 8 staff). The extra '1' box has no range; read as 5/3/1 (max 5)."
+    },
+    {
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 10,
+      "quote": "More than 2 clients 1-2 PSU clients 10 5",
+      "issue": "TQ row 6 'Clients being listed entity': the lower slab is worded '1-2 PSU clients' (apparently copied from row 7) instead of '1-2 listed clients'."
+    },
+    {
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 11,
+      "quote": "Summation of marks against points 1,2,3,4,5,6,7 & 8 for each criterion",
+      "issue": "Refers to points 1-8, but the table numbers rows only 1, 2, 3(a), 3(b), 4, 5, 6, 7; the ESG row (10 marks, p10) has no serial number. The ESG row is presumably point 8."
+    },
+    {
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 12,
+      "quote": "Financial proposals of the Technically Eligible Bidders declared by the Tender Evaluation authority",
+      "issue": "No minimum technical qualifying score or definition of 'technically eligible' is given; only PQR compliance appears to determine eligibility."
+    }
+  ],
+  "pq_criteria": [
+    {
+      "sl": "7.1 (a)",
+      "title": "Only Indian Chartered / Cost Accountant firms",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "a) Only Indian Chartered / Cost Accountants firms are eligible for participating in the tender.",
+      "key_facts": [
+        "Indian|India",
+        "Chartered Accountant|CA firm",
+        "Cost Accountant|CMA|Cost Accountants firm"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "7.1 (b)",
+      "title": "Firm in existence at least 10 years",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "b) The firm should be in existence for at least 10 years as on the financial year ending 31.03.2026.",
+      "key_facts": [
+        "at least 10 years|10 years|ten years",
+        "in existence",
+        "31.03.2026|31 March 2026|FY 2025-26"
+      ],
+      "numeric": [
+        {
+          "metric": "minimum years in existence",
+          "value": 10,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "7.1 (c)",
+      "title": "Internal audit experience in SAP-ERP environment, min 5 years in last 10",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "c) Firms not having internal audit experience in SAP-ERP environment for a minimum period of 5 years during the last ten years ending 31.03.2026 need not apply. Documentary evidence must be furnished.",
+      "key_facts": [
+        "internal audit",
+        "SAP-ERP|SAP/ERP|SAP",
+        "minimum period of 5 years|5 years",
+        "last ten years|10 years",
+        "31.03.2026",
+        "Documentary evidence"
+      ],
+      "numeric": [
+        {
+          "metric": "minimum years of SAP-ERP internal audit experience",
+          "value": 5,
+          "unit": "years"
+        },
+        {
+          "metric": "look-back window",
+          "value": 10,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Other condition (b) p6: work completion certificates stating the internal audit was carried out in SAP/ERP environment must be submitted."
+    },
+    {
+      "sl": "7.1 (d)",
+      "title": "At least one Internal Audit assignment in Central/State Govt PSU",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "d) The firm should have experience of at least one Internal Audit assignment in Central/ State Govt. PSUs during any of the previous ten financial years as on 31.03.2026.",
+      "key_facts": [
+        "at least one|1",
+        "Internal Audit assignment",
+        "Central/ State Govt. PSUs|Central/State Government PSU|PSU",
+        "previous ten financial years|10 financial years",
+        "31.03.2026"
+      ],
+      "numeric": [
+        {
+          "metric": "minimum PSU internal audit assignments",
+          "value": 1,
+          "unit": "count"
+        },
+        {
+          "metric": "look-back window",
+          "value": 10,
+          "unit": "financial years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "7.1 (e)",
+      "title": "No quote below minimum fee; peer review certificate mandatory",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "e) Tender of any firm quoting fee which is less than minimum fee will be rejected. Further a firm not having peer review certificate need not apply.",
+      "key_facts": [
+        "minimum fee",
+        "rejected",
+        "peer review certificate|peer review"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "extra_quotes": [
+        {
+          "page": 21,
+          "quote": "a) BTPS: ₹ 50,000 per year (excluding GST)"
+        },
+        {
+          "page": 21,
+          "quote": "f) Corporate: ₹ 60,000 per year (excluding GST)"
+        }
+      ],
+      "note": "Two requirements in one clause. Minimum fees are in SCC clause 9 p21 (inclusive of travel, DA and OPE, excluding GST, per year): BTPS ₹50,000; STPS ₹75,000; KTPS ₹75,000; BkTPP ₹1,50,000; SgTPP ₹1,75,000; Corporate ₹60,000."
+    },
+    {
+      "sl": "7.1 Other (a)",
+      "title": "Only specific Internal Audit appointment/work orders count",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "a) The Appointment Orders/ Work Orders specifically issued for Internal Audit assignment will be taken in to the consideration.",
+      "key_facts": [
+        "Appointment Orders|Work Orders",
+        "specifically issued for Internal Audit",
+        "Statutory Audit|Concurrent Audit|Revenue Audit|Tax Consultancy|Physical Verification not considered"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Supporting condition (definition of what counts as internal audit experience).",
+      "optional": true
+    },
+    {
+      "sl": "7.1 Other (b)",
+      "title": "Work completion certificates incl. SAP/ERP environment",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "b) Copy of work completion certificate of internal audit assignments and copy of work completion certificate which states internal audit assignment is carried out in SAP/ERP environment should be submitted along with the application.",
+      "key_facts": [
+        "work completion certificate",
+        "SAP/ERP environment"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Supporting documentary condition.",
+      "optional": true
+    },
+    {
+      "sl": "7.1 Other (c)",
+      "title": "Definition of Power Sector",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "c) Power Sector would mean an entity engaged in Generation(Thermal)/ Transmission/ Distribution of electricity.",
+      "key_facts": [
+        "Generation(Thermal)|Thermal generation",
+        "Transmission",
+        "Distribution"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Definition used by TQ row 5 and the tie-breaker.",
+      "optional": true
+    },
+    {
+      "sl": "7.1 Other (d)",
+      "title": "Exclusions from Power Sector experience",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "d) Experience of Internal Audit of Regulatory Body, Electricity Development Agencies and Companies whose main business is not Power Generation/Transmission/ Distribution of electricity will not be considered under Power Sector experience.",
+      "key_facts": [
+        "Regulatory Body",
+        "Electricity Development Agencies",
+        "not considered under Power Sector experience"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Definition.",
+      "optional": true
+    },
+    {
+      "sl": "7.1 Other (e)",
+      "title": "Bid for all audit locations",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "e) Bidder has to bid for all audit locations.",
+      "key_facts": [
+        "all audit locations|all locations"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Short clause (6 words); repeated p11 'The bidder has to quote for all audit locations.'",
+      "optional": true
+    },
+    {
+      "sl": "7.1 Other (f)",
+      "title": "Comprehensive list of completed work",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "f) The Bidder shall furnish a comprehensive list of completed work with scope of work, details of the auditee, dates when contract/s have been awarded and completed.",
+      "key_facts": [
+        "comprehensive list of completed work",
+        "details of the auditee",
+        "dates"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Supporting documentary condition.",
+      "optional": true
+    },
+    {
+      "sl": "7.2 (1)",
+      "title": "Average annual turnover not less than Rs 50 lakh (FY 2022-23 to 2024-25)",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "The average annual turnover of the bidder in last three financial years [F.Y. 2022-23,2023-24 and 2024- 25] shall not be less than 50,00,000/- (Rupees Fifty Lakh only).",
+      "key_facts": [
+        "average annual turnover",
+        "last three financial years|3 years",
+        "2022-23|2023-24|2024-25",
+        "50,00,000|Rs 50 lakh|Fifty Lakh|0.5 Cr"
+      ],
+      "numeric": [
+        {
+          "metric": "minimum average annual turnover",
+          "value": 0.5,
+          "unit": "INR_Cr"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "7.2 (2)",
+      "title": "Positive net worth in each of last three FYs",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "The net worth of the bidder in the each of three preceding financial years [F.Y. 2022-23,2023-24 and 2024-25] shall be positive.",
+      "key_facts": [
+        "net worth",
+        "positive",
+        "each of three preceding financial years|each of last 3 years",
+        "2022-23|2023-24|2024-25",
+        "Other income not considered for turnover"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "The same clause adds 'Other income shall not be considered for arriving at annual turnover.' (belongs logically to 7.2(1))."
+    },
+    {
+      "sl": "7.2 (3)",
+      "title": "Audited P&L and Balance Sheet for 3 FYs with UDIN",
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "Bidder has to submit Self-attested legible copies of Annual financial report including audited Profit & Loss Account and audited Balance Sheet for each of the last three financial years",
+      "key_facts": [
+        "audited Profit & Loss Account",
+        "audited Balance Sheet",
+        "last three financial years",
+        "UDIN"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "extra_quotes": [
+        {
+          "page": 6,
+          "quote": "N.B: Audited financial documents must have the UDIN of CA."
+        }
+      ],
+      "note": "N.B.: documents without CA UDIN treated as unaudited/invalid and bidder disqualified (pp.6-7)."
+    }
+  ],
+  "tq_criteria": [
+    {
+      "sl": "1",
+      "title": "Average Turnover of the Firm in last three financial years (F.Y. 2022-23, 2023-24, 2024-25)",
+      "max_marks": 15,
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        9
+      ],
+      "quote": "Average Turnover of the Firm in last three financial years (F.Y. 2022-23, 2023-24, 2024",
+      "slabs": [
+        {
+          "label": "More than Rs 5 Cr",
+          "marks": 15
+        },
+        {
+          "label": ">Rs 2.5 Cr up to Rs 5 Cr",
+          "marks": 12
+        },
+        {
+          "label": ">Rs 1 Cr up to Rs 2.5 Cr",
+          "marks": 10
+        },
+        {
+          "label": ">Rs 50 Lakh up to Rs 1 Cr",
+          "marks": 5
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "part": "A",
+      "extra_quotes": [
+        {
+          "page": 9,
+          "quote": "More than Rs 5 Cr >Rs 2.5 Cr up to Rs 5 Cr 15"
+        },
+        {
+          "page": 9,
+          "quote": ">Rs 1 Cr up to Rs 2.5 Cr"
+        },
+        {
+          "page": 9,
+          "quote": ">Rs 50 Lakh up to Rs 1 Cr 10"
+        }
+      ],
+      "note": "Max 15 (NOT 12). Marks column visually offset one row; see ambiguities."
+    },
+    {
+      "sl": "2",
+      "title": "Number of Active Partners holding whole time COP",
+      "max_marks": 15,
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        9
+      ],
+      "quote": "Number of Active Partners holding whole More than 6 partners 15",
+      "slabs": [
+        {
+          "label": "More than 6 partners",
+          "marks": 15
+        },
+        {
+          "label": "4-6 partners",
+          "marks": 10
+        },
+        {
+          "label": "Less than 4 partners",
+          "marks": 5
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "part": "A",
+      "extra_quotes": [
+        {
+          "page": 9,
+          "quote": "time COP (Documentary evidence to be"
+        },
+        {
+          "page": 9,
+          "quote": "4-6 partners 10"
+        },
+        {
+          "page": 9,
+          "quote": "Less than 4 partners 5"
+        }
+      ],
+      "note": "Documentary evidence to be provided for clients/Assignments handled by each partner."
+    },
+    {
+      "sl": "3(a)",
+      "title": "Number of Staff – Qualified (CA / Cost accountant)",
+      "max_marks": 5,
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        9
+      ],
+      "quote": "Number of Staff – Qualified (CA / Cost More than 12 5",
+      "slabs": [
+        {
+          "label": "More than 12",
+          "marks": 5
+        },
+        {
+          "label": "8-12 staff",
+          "marks": 3
+        },
+        {
+          "label": "Less than 8 staff",
+          "marks": 1
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "part": "A",
+      "extra_quotes": [
+        {
+          "page": 9,
+          "quote": "8-12 staff 3"
+        },
+        {
+          "page": 9,
+          "quote": "Less than 8 staff 1"
+        }
+      ],
+      "note": "Extra stray '1' box in marks column; see ambiguities."
+    },
+    {
+      "sl": "3(b)",
+      "title": "Number of Staff – Semi Qualified (Inter CA / Cost Inter)",
+      "max_marks": 5,
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        9
+      ],
+      "quote": "Number of Staff – Semi Qualified (Inter CA / More than 12 5",
+      "slabs": [
+        {
+          "label": "More than 12",
+          "marks": 5
+        },
+        {
+          "label": "8-12 staff",
+          "marks": 3
+        },
+        {
+          "label": "Less than 8 staff",
+          "marks": 1
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "part": "A",
+      "extra_quotes": [
+        {
+          "page": 9,
+          "quote": "Cost Inter)"
+        }
+      ]
+    },
+    {
+      "sl": "4",
+      "title": "Internal Audit Clients (by client turnover)",
+      "max_marks": 20,
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        10
+      ],
+      "quote": "Internal Audit Clients (Documentary evidence to be provided in each case) Assignment relating to physical verification of stock, fixed assets etc, which are mere counting of physical items against book quantity and not an independent check and / or audit on the functional & system control, shall not be considered as Internal audit experience",
+      "slabs": [
+        {
+          "label": "At least 2 clients with T/O above ₹ 500 crores",
+          "marks": 20
+        },
+        {
+          "label": "At least 2 clients with T/O above ₹ 300 crores",
+          "marks": 15
+        },
+        {
+          "label": "At least 2 clients with T/O above ₹ 200 crores",
+          "marks": 10
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "part": "B",
+      "extra_quotes": [
+        {
+          "page": 10,
+          "quote": "At least 2 clients with T/O above ₹ 500 crores At least 2 clients with T/O above ₹ 300 crores At least 2 clients with T/O above ₹ 200 crores 20"
+        }
+      ]
+    },
+    {
+      "sl": "5",
+      "title": "Power Sector Clients",
+      "max_marks": 10,
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        10
+      ],
+      "quote": "Power Sector Clients",
+      "slabs": [
+        {
+          "label": "More than 2 clients",
+          "marks": 10
+        },
+        {
+          "label": "1-2 clients",
+          "marks": 5
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "part": "B",
+      "extra_quotes": [
+        {
+          "page": 10,
+          "quote": "More than 2 clients 1-2 clients 10 5"
+        }
+      ],
+      "note": "Power Sector defined in PQ 7.1 Other (c)/(d): Generation(Thermal)/Transmission/Distribution; regulators etc. excluded."
+    },
+    {
+      "sl": "6",
+      "title": "Clients being listed entity",
+      "max_marks": 10,
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        10
+      ],
+      "quote": "Clients being listed entity",
+      "slabs": [
+        {
+          "label": "More than 2 clients",
+          "marks": 10
+        },
+        {
+          "label": "1-2 PSU clients",
+          "marks": 5
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "part": "B",
+      "extra_quotes": [
+        {
+          "page": 10,
+          "quote": "More than 2 clients 1-2 PSU clients 10 5"
+        }
+      ],
+      "note": "Lower slab printed as '1-2 PSU clients' (likely means 1-2 listed clients); accept either label."
+    },
+    {
+      "sl": "7",
+      "title": "PSU Clients",
+      "max_marks": 10,
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        10
+      ],
+      "quote": "PSU Clients More than 5 3-5 PSU clients Less than 3 PSU clients",
+      "slabs": [
+        {
+          "label": "More than 5",
+          "marks": 10
+        },
+        {
+          "label": "3-5 PSU clients",
+          "marks": 8
+        },
+        {
+          "label": "Less than 3 PSU clients",
+          "marks": 5
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "part": "B",
+      "extra_quotes": [
+        {
+          "page": 10,
+          "quote": "10 8 5 10 60"
+        }
+      ]
+    },
+    {
+      "sl": "8",
+      "title": "ESG experience (3 conditions)",
+      "max_marks": 10,
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "pages": [
+        10
+      ],
+      "quote": "i)Firm should have hands on knowledge of ESG related compliances, ii) Firm should have carried out at least 5 ESG related work during the last 3 years ending with FY 2025-26, iii) Firm should have experience of at least 1 ESG related work for CPSU/SPSU/Pvt Listed Power/Utility/EPC company (turnover more than Rs 500 crore) All the 3 conditions are to be met 10",
+      "slabs": [
+        {
+          "label": "All the 3 conditions are to be met",
+          "marks": 10
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "part": "B",
+      "extra_quotes": [],
+      "note": "Row has NO serial number in the table; p11 'points 1,2,3,4,5,6,7 & 8' implies it is point 8. All-or-nothing: 10 marks only if all three conditions met (no partial slab).",
+      "sl_alt": [
+        "unnumbered",
+        "ESG"
+      ]
+    }
+  ],
+  "tq_totals": {
+    "part_A": {
+      "label": "MAXIMUM MARKS (A)",
+      "marks": 40,
+      "rows": [
+        "1",
+        "2",
+        "3(a)",
+        "3(b)"
+      ],
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 9,
+      "quote": "MAXIMUM MARKS (A) 40"
+    },
+    "part_B": {
+      "label": "MAXIMUM MARKS",
+      "marks": 60,
+      "rows": [
+        "4",
+        "5",
+        "6",
+        "7",
+        "8"
+      ],
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 10,
+      "quote": "MAXIMUM MARKS 60"
+    },
+    "total": {
+      "marks": 100,
+      "file": "01_NIT_RFP_WBPDCL-CORP-NIT-E2338.pdf",
+      "page": 10,
+      "quote": "MAXIMUM TOTAL MARKS 100"
+    },
+    "check": "15+15+5+5 = 40; 20+10+10+10+10 = 60; 40+60 = 100. The RFP's own numbers add up (using the max of each slab table)."
+  },
+  "traps": [
+    "TQ row 1 turnover max is 15, not 12: the marks column on p9 is visually shifted one row down and pdftotext -layout puts '12' on the criterion-name line. Only 15/12/10/5 makes Part A = 40.",
+    "p9 text layer is doubled: pdftotext without -layout prints every table string twice (e.g. 'More than Rs 5 Cr' twice). Don't double-count slabs.",
+    "Row 3 is two scored rows, 3(a) qualified staff and 3(b) semi-qualified staff, 5 marks each (same slabs 5/3/1). Row 3(a) has a stray fourth '1' box.",
+    "The ESG row (10 marks, p10) has no serial number; it is easy to drop it or merge it into row 7. Without it Part B = 50, not 60.",
+    "Row 6 'Clients being listed entity' lower slab is printed '1-2 PSU clients'; it is not part of row 7 (PSU Clients).",
+    "Row 7 PSU Clients slabs are 10/8/5 (3 slabs), row 4 Internal Audit Clients slabs are 20/15/10 (no 'below' slab).",
+    "p5/p9 wrongly say 'Development of Internal Audit Manual'; the tender is for engagement of internal auditors for 5 plants + Corporate Office.",
+    "QCBS weights are 80% quality / 20% price (p11), not 70:30; Qm is fixed at 100 (maximum total marks), not the top bidder's score.",
+    "No minimum technical qualifying score is stated; do not invent 60/70.",
+    "No EMD, no tender fee ('Not Applicable'; eProc 0.00).",
+    "Publication date in the RFP (26.03.2026) is a typo; eProc says 26-Nov-2026.",
+    "Contract duration conflicts (2 years + 1 ext on p15 vs 12 months + 24 ext on p34 vs 730 days eProc).",
+    "The minimum-fee rule in PQ 7.1(e) links to SCC clause 9 on p21 (₹50,000 to ₹1,75,000 per year per location).",
+    "p34 audit-team composition (at least one CA/CMA + minimum three semi-qualified assistants) is a deployment requirement, not a PQ or scored row.",
+    "The 'Other conditions' a-f under 7.1 (p6) are supporting definitions/documentary conditions, not separate mandatory eligibility thresholds."
+  ],
+  "scoring_notes": "PQ: 8 core eligibility rows = 7.1 mandatory QR (a)-(e) + 7.2 financial (1)-(3) (p6). The 6 rows '7.1 Other (a)-(f)' are supporting conditions/definitions printed under 7.1; an extractor that lists them should not be penalised, nor one that omits them or folds them into the core rows. 7.1(e) contains two requirements (minimum fee; peer review certificate). TQ: 9 scored rows, sl 1, 2, 3(a), 3(b) in Part A (40, p9) and 4, 5, 6, 7 and the unnumbered ESG row (treated as '8') in Part B (60, p10); total 100. Every row is a slab table (choose one slab); max_marks = top slab. Accept an extractor that treats row 3 as one row with parts 3(a)=5 and 3(b)=5 (total 10). No CV/key-personnel marks. No amendments. Notice (HTML) dates agree with the RFP except the publication date.",
+  "verification_log": [
+    "parent thread: marked the six 7.1 Other (a)-(f) rows optional:true per the builder scoring note (scorer neither requires nor penalises them)"
+  ]
+}

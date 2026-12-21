@@ -1,3 +1,4 @@
+import pytest
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -8,6 +9,17 @@ from backend.app import storage
 from backend.app.main import app
 from backend.app.pipeline import _publish_partial_reports
 
+
+
+@pytest.fixture(autouse=True)
+def _legacy_flow_enabled():
+    """These tests cover the legacy requirements/qualification flow, which is opt-in (TENDER_LEGACY_REPORTS)."""
+    from backend.app import api as legacy_api
+    from backend.app.main import app as legacy_app
+
+    legacy_app.dependency_overrides[legacy_api._legacy_enabled] = lambda: None
+    yield
+    legacy_app.dependency_overrides.pop(legacy_api._legacy_enabled, None)
 
 def test_partial_download_preserves_analysis_and_marks_gaps(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "settings", replace(storage.settings, job_root=tmp_path))
@@ -34,10 +46,10 @@ def test_partial_download_preserves_analysis_and_marks_gaps(tmp_path, monkeypatc
     _publish_partial_reports(directory, status, prepared, [record], [], [])
     assert status.partial_reports == ["requirements"]
     with TestClient(app) as client:
-        response = client.get(f"/api/jobs/{status.job_id}/reports/requirements")
+        response = client.get(f"/api/legacy/jobs/{status.job_id}/reports/requirements")
         assert response.status_code == 200
         assert "partial-" in response.headers["content-disposition"]
-        assert client.get(f"/api/jobs/{status.job_id}/reports/qualification").status_code == 409
+        assert client.get(f"/api/legacy/jobs/{status.job_id}/reports/qualification").status_code == 409
     with pymupdf.open(stream=response.content, filetype="pdf") as pdf:
         text = "\n".join(page.get_text() for page in pdf)
     assert "PARTIAL" in text

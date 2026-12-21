@@ -17,3 +17,8 @@ test-results/
 # Environment and generated files
 .env.*
 !.env.example
+
+# Benchmark: tender source files and run outputs stay local
+benchmark/sources/
+benchmark/bench/
+benchmark/__pycache__/

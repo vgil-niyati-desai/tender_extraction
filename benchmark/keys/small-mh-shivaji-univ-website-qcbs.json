@@ -1,0 +1,687 @@
+{
+  "tender_id": "small-mh-shivaji-univ-website-qcbs",
+  "built_by": "hand (agent reading documents); no model output used",
+  "files": [
+    {
+      "name": "01_tender_document_214-2026-27.pdf",
+      "role": "base_rfp",
+      "pages": 12,
+      "scanned_pages": "none",
+      "notes": "Full tender document, typed text layer. p1 fees/EMD and documents list; p2 RFP preamble and other terms (Maharashtra/300 km preference); p3 Pre-Qualification Criteria table (11 rows); p4 bid validity 120 days; p4-7 scope; p8 section 3.4 Technical Bid Evaluation Matrix (11 rows, 100 marks); p9 commercial/composite evaluation (min technical 60, 70:30, CSn = 100 x L1/Ln); p10-12 contract terms (performance security 5%, security deposit 3%, penalties). No dates are stated anywhere in the RFP. Digitally signed 2026.11.23."
+    },
+    {
+      "name": "00_tender_notice.pdf",
+      "role": "notice",
+      "pages": 1,
+      "scanned_pages": "none",
+      "notes": "E-Tender Notice No. 214/2026-27 dated 23/11/2026, signed by Registrar Dr. V. N. Shinde. Only date given: last date of tender submission 02/12/2026 up to 5-00 p.m. No opening date."
+    },
+    {
+      "name": "eproc_notice_page.html",
+      "role": "notice",
+      "pages": null,
+      "scanned_pages": "none",
+      "notes": "mahatenders tender-details snapshot. Tender Reference Number 2026_2027_214; Tender ID 2026_SUK_1358467_1; 2 covers; Tender Fee 7,080 + Processing Fee 500 (total 7,580); EMD 1,00,000 fixed, no exemption; Bid Validity 180 days (RFP says 120); published 23-Nov-2026 05:30 PM; bid submission end 02-Dec-2026 05:00 PM; bid opening 04-Dec-2026 04:00 PM; pre-bid meeting NA. 'Latest Corrigendum List' is empty. Only source for the processing fee and the opening date. HTML has no pages: page = null, quotes are from the tag-stripped, whitespace-normalised text."
+    },
+    {
+      "name": "02_BOQ_price_schedule.xls",
+      "role": "boq",
+      "pages": null,
+      "scanned_pages": "none",
+      "notes": "mahatenders Item Rate BoQ (BoQ_Ver4.0), one item: 'Creation of WCMS based website of SUK as per detailed in “Scope of Work”, within 90 days / Content migration/collection, training and documentation within the next 90 days / Technical support for maintenance, content updates and minor modifications, during warranty period', qty 1 Nos. Commercial only; no rubric facts. Read via LibreOffice CSV conversion."
+    }
+  ],
+  "meta": {
+    "title": {
+      "value": "Design, Development & Maintenance Of University Website",
+      "alt": [
+        "Design, Development and Maintenance of University Website",
+        "Design,Development and Maintenance Of University Website",
+        "Design development & maintenance of university website"
+      ],
+      "file": "01_tender_document_214-2026-27.pdf",
+      "page": 1,
+      "quote": "Nature of Job : Design, Development & Maintenance Of University",
+      "scanned": false,
+      "note": "Line wraps: the word 'Website' is on the next line in the PDF. For: Computer Center, Shivaji University, Kolhapur."
+    },
+    "authority": {
+      "value": "Shivaji University, Kolhapur",
+      "alt": [
+        "Shivaji University Kolhapur",
+        "SUK",
+        "Registrar, Shivaji University, Kolhapur",
+        "Computer Center, Shivaji University, Kolhapur"
+      ],
+      "file": "01_tender_document_214-2026-27.pdf",
+      "page": 1,
+      "quote": "SHIVAJI UNIVERSITY, KOLHAPUR (STORE SECTION) TENDER DOCUMENT",
+      "scanned": false,
+      "note": "Indenting department: Computer Center (p1 'For the : Computer Center, Shivaji University, Kolhapur'); issued by the Store Section / Registrar."
+    },
+    "reference_no": {
+      "value": "E-Tender Notice No. 214/2026-27",
+      "alt": [
+        "214/2026-27",
+        "214 /2026-27",
+        "2026_2027_214",
+        "2026_SUK_1358467_1"
+      ],
+      "file": "00_tender_notice.pdf",
+      "page": 1,
+      "quote": "E-Tender Notice No. 214 /2026-27",
+      "scanned": false,
+      "note": "eProc page: 'Tender Reference Number 2026_2027_214', 'Tender ID 2026_SUK_1358467_1'. The RFP itself carries no reference number (file name only)."
+    },
+    "emd_amount": {
+      "value": "Rs. 1,00,000/-",
+      "alt": [
+        "100000",
+        "1,00,000",
+        "Rs 1 lakh",
+        "1 lakh",
+        "INR 1,00,000"
+      ],
+      "file": "01_tender_document_214-2026-27.pdf",
+      "page": 1,
+      "quote": "Amount of E.M.D. (Refundable) : Rs. 1,00,000/- (No exemption)",
+      "scanned": false,
+      "note": "Online only via mahatenders. eProc agrees: 'EMD Amount in ₹ 1,00,000', EMD Exemption Allowed No, fixed."
+    },
+    "tender_fee": {
+      "value": "Rs. 7,080/- (Including 18 %GST) (Non-refundable)",
+      "alt": [
+        "7080",
+        "7,080",
+        "Rs. 7,080",
+        "Rs 6,000 + 18% GST"
+      ],
+      "file": "01_tender_document_214-2026-27.pdf",
+      "page": 1,
+      "quote": "Cost of Blank Tender Form : Rs. 7,080/- (Including 18 %GST) (Non-refundable)",
+      "scanned": false
+    },
+    "processing_fee": {
+      "value": "500",
+      "alt": [
+        "Rs. 500",
+        "₹500",
+        "INR 500"
+      ],
+      "file": "eproc_notice_page.html",
+      "page": null,
+      "quote": "Processing Fee in ₹ 500",
+      "scanned": false,
+      "note": "Only on the eProc page ('Tender Fee Details, [Total Fee in ₹ * - 7,580]'); the RFP and notice PDF do not mention a processing fee."
+    },
+    "other_fees": [
+      {
+        "value": "Performance Security @5% of the project value (DD or Performance Bank Guarantee), refunded after completion of work",
+        "alt": [
+          "5%",
+          "Performance Security 5%"
+        ],
+        "file": "01_tender_document_214-2026-27.pdf",
+        "page": 10,
+        "quote": "Security @5% of the project value via a DD or in the form of Performance Bank guarantee",
+        "scanned": false
+      },
+      {
+        "value": "Security Deposit equivalent to 3% of the estimated project value, valid one year from successful implementation and acceptance",
+        "alt": [
+          "3%",
+          "Security Deposit 3%"
+        ],
+        "file": "01_tender_document_214-2026-27.pdf",
+        "page": 10,
+        "quote": "The successful bidder must submit a Security Deposit equivalent to 3% of the estimated project value",
+        "scanned": false,
+        "note": "Separate from the 5% performance security in the same clause; EMD refunded upon submission of the Security Deposit (p11)."
+      }
+    ],
+    "bid_validity_days": {
+      "value": "120",
+      "alt": [
+        "120 days"
+      ],
+      "file": "01_tender_document_214-2026-27.pdf",
+      "page": 4,
+      "quote": "Bids shall remain valid for a period of 120 days from the date of submission.",
+      "scanned": false,
+      "note": "The eProc page says 'Bid Validity(Days) 180'. Conflict recorded in ambiguities; the RFP clause (120) is used as the value. A scorer may accept 180 only if the output flags the conflict."
+    },
+    "original_submission_date": {
+      "value": "02/12/2026 up to 5-00 p.m.",
+      "alt": [
+        "02-12-2026 17:00",
+        "02-Dec-2026 05:00 PM",
+        "2026-12-02 17:00",
+        "02.12.2026 5:00 PM"
+      ],
+      "file": "00_tender_notice.pdf",
+      "page": 1,
+      "quote": "Last date of Tender submission dt.02/12/2026 upto 5-00 p.m.",
+      "scanned": false,
+      "note": "The RFP states no dates. The eProc page agrees: 'Bid Submission End Date 02-Dec-2026 05:00 PM'."
+    },
+    "final_submission_date": {
+      "value": "02/12/2026 up to 5-00 p.m.",
+      "alt": [
+        "02-12-2026 17:00",
+        "02-Dec-2026 05:00 PM",
+        "2026-12-02 17:00"
+      ],
+      "file": "eproc_notice_page.html",
+      "page": null,
+      "quote": "Bid Submission End Date 02-Dec-2026 05:00 PM",
+      "scanned": false,
+      "note": "No amendment document exists and the saved eProc page (latest-dated source available, with an empty corrigendum list) shows the same date as the notice PDF, so the final date is unchanged. SOURCE.md says TenderDetail lists a 'Corrigendum' moving the due date to 17-12-2026, but no corrigendum document or portal entry is in the folder; that is NOT a source document and is not applied. Recorded as an ambiguity. A scorer may treat 17-12-2026 as acceptable only if the output cites a source for it, which it cannot from these files."
+    },
+    "original_bid_open_date": {
+      "value": "04-Dec-2026 04:00 PM",
+      "alt": [
+        "04-12-2026 16:00",
+        "04/12/2026 4:00 PM",
+        "2026-12-04 16:00"
+      ],
+      "file": "eproc_notice_page.html",
+      "page": null,
+      "quote": "Bid Opening Date 04-Dec-2026 04:00 PM",
+      "scanned": false,
+      "note": "Only the eProc page gives an opening date; the RFP (p8 'on the specified date, time and address') and the notice PDF do not."
+    },
+    "final_bid_open_date": {
+      "value": "04-Dec-2026 04:00 PM",
+      "alt": [
+        "04-12-2026 16:00",
+        "04/12/2026 4:00 PM",
+        "2026-12-04 16:00"
+      ],
+      "file": "eproc_notice_page.html",
+      "page": null,
+      "quote": "Bid Opening Date 04-Dec-2026 04:00 PM",
+      "scanned": false,
+      "note": "Unchanged: no amendment in the folder. See final_submission_date note about the undocumented TenderDetail corrigendum."
+    }
+  },
+  "evaluation_method": {
+    "type": "QCBS",
+    "technical_weight": 0.7,
+    "commercial_weight": 0.3,
+    "min_technical_score": 60,
+    "total_technical_marks": 100,
+    "category_minimums": [],
+    "commercial_formula": "CSn = 100 x L1/Ln (lowest bid L1 gets 100); FSn = (TSn x 0.70) + (CSn x 0.30); highest FSn wins",
+    "evidence": [
+      {
+        "file": "01_tender_document_214-2026-27.pdf",
+        "page": 9,
+        "quote": "The bidders, whose Technical Score is 60 (Sixty) and above only shall qualify for commercial evaluation"
+      },
+      {
+        "file": "01_tender_document_214-2026-27.pdf",
+        "page": 9,
+        "quote": "Technical = 70% (weightage for Technical Proposal Evaluation) Commercial = 30% (weightage for commercial Proposal)"
+      },
+      {
+        "file": "01_tender_document_214-2026-27.pdf",
+        "page": 9,
+        "quote": "CSn = 100 x L1/Ln, in which CSn is the commercial score for bidder n"
+      },
+      {
+        "file": "01_tender_document_214-2026-27.pdf",
+        "page": 9,
+        "quote": "FSn = (TSn x 0.70) + (CSn x 0.30)"
+      },
+      {
+        "file": "01_tender_document_214-2026-27.pdf",
+        "page": 3,
+        "quote": "Only those meeting all the pre-qualification conditions will proceed to the technical evaluation stage."
+      }
+    ],
+    "notes": "Three stages: PQ (all 11 conditions mandatory, pass/fail, p3) -> technical matrix out of 100 (p8), cut-off 60 -> commercial bids opened only for TS >= 60 -> composite 70:30. The p9 text twice misprints Final Score as 'Fan' ('Final Score (Fan)=(Technical score x 0.70) + (Commercial score x 0.30)'; 'highest Fan'). No per-criterion minimums. 'Total' row on p8 = 100."
+  },
+  "amendments": [],
+  "amendment_notes": "No amendment, corrigendum, pre-bid minutes or extension document in the folder. The eProc page's 'Latest Corrigendum List' is empty and its dates (submission 02-Dec-2026 05:00 PM) match the notice PDF, so nothing changes relative to the RFP/notice. SOURCE.md mentions a TenderDetail 'Corrigendum' with due date 17-12-2026 (original 02-12-2026), but no document backs it; not recorded as an amendment (see ambiguities).",
+  "ambiguities": [
+    {
+      "file": "01_tender_document_214-2026-27.pdf",
+      "page": 8,
+      "quote": "ISO 9001 & ISO 27001 – 3 Marks ISO 9001, ISO 27001 & CMMI",
+      "issue": "TQ row 3 second slab 'ISO 9001, ISO 27001 & CMMI' has no marks printed, and Max. Marks is printed (in bold) as 3, the same as the first slab. The intended mark for the CMMI slab (probably 5) is not stated. The printed maxima still add to 100 (5+5+3+10+10+12+10+10+5+5+25); if row 3 were 5 the total would be 102. Key uses max_marks 3 and marks null for the CMMI slab."
+    },
+    {
+      "file": "01_tender_document_214-2026-27.pdf",
+      "page": 8,
+      "quote": "Average Annual Turnover during last five financial years",
+      "issue": "TQ row 2 measures turnover over the last FIVE financial years, while PQ row 3 (p3) requires average turnover of ₹ 50 lacs over the last THREE financial years (2022–23 to 2024–25), and p1 asks for 3 years of balance sheets. The TQ slabs '₹50 lacs – 3 Marks / Above ₹50 lacs – 5 Marks' also leave 'exactly ₹50 lacs' vs ranges undefined."
+    },
+    {
+      "file": "eproc_notice_page.html",
+      "page": null,
+      "quote": "Bid Validity(Days) 180",
+      "issue": "eProc page says bid validity 180 days; RFP p4 says 'Bids shall remain valid for a period of 120 days from the date of submission.' Key uses 120 (the tender document's own clause)."
+    },
+    {
+      "file": "eproc_notice_page.html",
+      "page": null,
+      "quote": "Bid Submission End Date 02-Dec-2026 05:00 PM",
+      "issue": "Dates are only in the notice PDF (dated 23/11/2026) and the eProc page; the RFP has none. Both agree on 02-12-2026 5:00 PM submission; opening 04-Dec-2026 04:00 PM is only on the eProc page. SOURCE.md reports a TenderDetail-listed corrigendum moving the due date to 17-12-2026, but the saved eProc corrigendum list is empty and no corrigendum document exists, so the final dates are kept at 02-Dec / 04-Dec. The eProc page is used as the latest source since it reflects the portal state when saved."
+    },
+    {
+      "file": "01_tender_document_214-2026-27.pdf",
+      "page": 8,
+      "quote": "2 Projects – 5 Marks 3 or more Projects – 7 Marks 2 Govt. Institutions -12 Marks",
+      "issue": "TQ row 6 slabs mix two dimensions: count of projects (2 -> 5, 3+ -> 7) and a separate '2 Govt. Institutions -12 Marks' (bold) slab; it is not stated whether 2 Govt. projects alone give 12 or whether 3+ non-Govt projects can exceed 7. Max 12."
+    },
+    {
+      "file": "01_tender_document_214-2026-27.pdf",
+      "page": 9,
+      "quote": "Price quoted by the bidder in the commercial proposal for the scope of services contained inthe RFP. Applicable taxes extra.",
+      "issue": "Commercial evaluation says 'Applicable taxes extra', but p1 instruction 4 says 'The rates quoted should be inclusive of all taxes, GST' and p10 says prices 'shall include ... applicable taxes'."
+    },
+    {
+      "file": "01_tender_document_214-2026-27.pdf",
+      "page": 2,
+      "quote": "within a 300 km radius of Kolhapur city, will be preferred",
+      "issue": "p2 says a Maharashtra/300 km office is 'preferred', but PQ row 1 (p3) makes an operational office/service centre within Maharashtra or 300 km of Kolhapur mandatory."
+    },
+    {
+      "file": "01_tender_document_214-2026-27.pdf",
+      "page": 8,
+      "quote": "5 Years – 3 Marks Above 5 Years – 5 Marks",
+      "issue": "TQ row 1 gives 3 marks for 5 years; PQ row 2 already requires minimum 5 years, so every qualified bidder gets at least 3. Similarly TQ row 3 gives 3 marks for ISO 9001 & 27001, which PQ row 6 already requires. Not an error, but the effective range of these rows is narrow."
+    }
+  ],
+  "pq_criteria": [
+    {
+      "sl": "1",
+      "title": "Operational office/service centre in Maharashtra or within 300 km of Kolhapur",
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [3],
+      "quote": "Maharashtra or within a radius of 300 km",
+      "key_facts": [
+        "operational office/service centre",
+        "within the State of Maharashtra|Maharashtra",
+        "300 km|300 kms",
+        "Kolhapur",
+        "Documentary proof of such office/service center"
+      ],
+      "numeric": [
+        {"metric": "radius from Kolhapur", "value": 300, "unit": "km"}
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Full text: 'the bidder shall have an operational office/service centre within the State of Maharashtra or within a radius of 300 km from Kolhapur.' Quote shortened because the Criteria and Documents columns interleave in pdftotext."
+    },
+    {
+      "sl": "2",
+      "title": "Legal entity registered in India with minimum 5 years of website design, development and maintenance experience",
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [3],
+      "quote": "Limited Liability Partnership (LLP), duly constituted and registered under the applicable laws of India. With minimum 5 years of experience in Website Design, Development and Maintenance",
+      "key_facts": [
+        "Private Limited Company, Public Limited Company, Sole Proprietorship Firm, Partnership Firm, or LLP",
+        "registered under the applicable laws of India",
+        "minimum 5 years|5 years",
+        "Website Design, Development and Maintenance",
+        "Certified copy of Company incorporation or registration certificate"
+      ],
+      "numeric": [
+        {"metric": "minimum experience in website design/development/maintenance", "value": 5, "unit": "years"}
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "3",
+      "title": "Average annual turnover of at least ₹50 lacs (FY 2022-23 to 2024-25) from IT/software services",
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [3],
+      "quote": "turnover of at least ₹ 50 lacs during the last",
+      "key_facts": [
+        "average annual turnover",
+        "₹ 50 lacs|50 lakh|0.5 crore|5000000",
+        "last Three financial years|3 years",
+        "2022–23 to 2024–25|2022-23 to 2024-25",
+        "IT/Software services",
+        "Audited balance sheets or Chartered Accountant's certificate; Copy of MoA specifying software services"
+      ],
+      "numeric": [
+        {"metric": "average annual turnover", "value": 0.5, "unit": "INR_Cr"},
+        {"metric": "turnover period", "value": 3, "unit": "years"}
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Full text: 'The bidder should have an average annual turnover of at least ₹ 50 lacs during the last Three financial years (2022–23 to 2024–25) from IT/Software services.'"
+    },
+    {
+      "sl": "4",
+      "title": "Experience developing/redeveloping websites for private or autonomous educational institutes, colleges or companies in last five years",
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [3],
+      "quote": "educational institutes, colleges, or companies",
+      "key_facts": [
+        "developing/redeveloping websites",
+        "private or autonomous educational institutes, colleges, or companies",
+        "during last five years|5 years",
+        "Separate lists for Govt. and Non Govt. institutes with the completion certificates"
+      ],
+      "numeric": [
+        {"metric": "lookback period", "value": 5, "unit": "years"}
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Full text: 'Experience in developing/redeveloping websites for private or autonomous educational institutes, colleges, or companies during last five years'. Quote is under 8 words because every longer run of this cell interleaves with the Documents column in pdftotext (with and without -layout). No minimum number of projects stated in the PQ (counts are scored in TQ row 4)."
+    },
+    {
+      "sl": "5",
+      "title": "Experience developing/redesigning large institutional websites (minimum 1,000 webpages) with content migration, CMS and responsive design",
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [3],
+      "quote": "webpages with content migration, CMS implementation and responsive design",
+      "key_facts": [
+        "large institutional websites",
+        "minimum 1,000 webpages|1000 webpages",
+        "content migration",
+        "CMS implementation",
+        "responsive design",
+        "Copies of work orders/ LOIs/ completion certificates"
+      ],
+      "numeric": [
+        {"metric": "minimum webpages per website", "value": 1000, "unit": "count"}
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Full text: 'Experience in developing /redesigning large institutional websites having minimum 1,000 webpages with content migration, CMS implementation and responsive design'. No minimum project count in the PQ."
+    },
+    {
+      "sl": "6",
+      "title": "Valid ISO 9001:2015 and ISO 27001:2013 certifications",
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [3],
+      "quote": "such as ISO 9001:2015 (Quality) and ISO 27001:2013 (Information Security).",
+      "key_facts": [
+        "ISO 9001:2015",
+        "ISO 27001:2013",
+        "valid certifications",
+        "Copies of valid certifications"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "7",
+      "title": "List of technical staff on payroll",
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [3],
+      "quote": "software developers, QA engineers, and support personnel.",
+      "key_facts": [
+        "List of technical staff on payroll",
+        "software developers, QA engineers, and support personnel",
+        "Employee details"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Full text: 'List of technical staff on payroll, including software developers, QA engineers, and support personnel.' No minimum headcount in the PQ (TQ row 9 scores 20–30 / above 30)."
+    },
+    {
+      "sl": "8",
+      "title": "Experience in accessibility (WCAG 2.1 AA), GIGW compliance, SEO optimisation and security hardening",
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [3],
+      "quote": "(WCAG 2.1 AA), GIGW compliance, SEO optimization and Security Hardening",
+      "key_facts": [
+        "WCAG 2.1 AA",
+        "GIGW",
+        "SEO optimization",
+        "Security Hardening",
+        "Client certificates/testimonials"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "9",
+      "title": "Experience integrating institutional websites with ERP, Admission, Examination, Recruitment, Payment Gateway, SSO or other enterprise applications",
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [3],
+      "quote": "websites with ERP, Admission, Examination, Recruitment, Payment Gateway, SSO or other enterprise applications",
+      "key_facts": [
+        "ERP",
+        "Admission",
+        "Examination",
+        "Recruitment",
+        "Payment Gateway",
+        "SSO",
+        "Client certificates/testimonials"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "10",
+      "title": "Not blacklisted by any government agency or educational institution in India",
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [3],
+      "quote": "The bidder must not be blacklisted by any government agency or educational institution",
+      "key_facts": [
+        "not be blacklisted|non-blacklisting",
+        "government agency or educational institution",
+        "Self-declaration on letterhead"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    },
+    {
+      "sl": "11",
+      "title": "GST registration",
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [3],
+      "quote": "The bidder should be registered for GST GST certificate",
+      "key_facts": [
+        "registered for GST",
+        "GST certificate"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "Printed serial is '11.' (with a full stop). Quote runs into the Documents column ('GST certificate')."
+    }
+  ],
+  "tq_criteria": [
+    {
+      "sl": "1",
+      "title": "Company registered in India with experience in Website Design, Development and Maintenance",
+      "max_marks": 5,
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [8],
+      "quote": "Company registered in India with experience in Website Design, Development and Maintenance",
+      "slabs": [
+        {"label": "5 Years", "marks": 3},
+        {"label": "Above 5 Years", "marks": 5}
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    },
+    {
+      "sl": "2",
+      "title": "Average Annual Turnover during last five financial years",
+      "max_marks": 5,
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [8],
+      "quote": "Average Annual Turnover during last five financial years",
+      "slabs": [
+        {"label": "₹50 lacs", "marks": 3},
+        {"label": "Above ₹50 lacs", "marks": 5}
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    },
+    {
+      "sl": "3",
+      "title": "Quality Certifications",
+      "max_marks": 3,
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [8],
+      "quote": "ISO 9001 & ISO 27001 – 3 Marks ISO 9001, ISO 27001 & CMMI",
+      "slabs": [
+        {"label": "ISO 9001 & ISO 27001", "marks": 3},
+        {"label": "ISO 9001, ISO 27001 & CMMI", "marks": null}
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "Marks for the CMMI slab are not printed; Max. Marks printed as 3 (bold). See ambiguities."
+    },
+    {
+      "sl": "4",
+      "title": "Experience in developing/redeveloping websites for private or autonomous educational institutes, colleges, or companies during last five years (other than Govt. sector)",
+      "max_marks": 10,
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [8],
+      "quote": "Experience in developing/redeveloping websites for private or autonomous educational institutes, colleges, or companies during last five years (other than Govt. sector)",
+      "slabs": [
+        {"label": "3 Projects", "marks": 4},
+        {"label": "5 Projects", "marks": 7},
+        {"label": "7 or more Projects", "marks": 10}
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    },
+    {
+      "sl": "5",
+      "title": "Experience in developing websites for Central/State Government Institutions, Universities or Higher Educational Institutions",
+      "max_marks": 10,
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [8],
+      "quote": "Experience in developing websites for Central/State Government Institutions, Universities or Higher Educational Institutions",
+      "slabs": [
+        {"label": "1 project", "marks": 5},
+        {"label": "2 project", "marks": 10}
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    },
+    {
+      "sl": "6",
+      "title": "Experience in developing/redesigning large institutional websites having minimum 1,000 webpages with content migration, CMS implementation and responsive design",
+      "max_marks": 12,
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [8],
+      "quote": "Experience in developing /redesigning large institutional websites having minimum 1,000 webpages with content migration, CMS implementation and responsive design",
+      "slabs": [
+        {"label": "2 Projects", "marks": 5},
+        {"label": "3 or more Projects", "marks": 7},
+        {"label": "2 Govt. Institutions", "marks": 12}
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "'2 Govt. Institutions -12 Marks' is printed in bold. Max 12 is reachable only via that slab."
+    },
+    {
+      "sl": "7",
+      "title": "Experience in implementation of Accessibility (WCAG 2.1 AA), GIGW compliance, SEO optimization & Security Hardening",
+      "max_marks": 10,
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [8],
+      "quote": "Experience in implementation of Accessibility (WCAG 2.1 AA), GIGW compliance, SEO optimization & Security Hardening",
+      "slabs": [
+        {"label": "Any two compliances", "marks": 5},
+        {"label": "All four compliances", "marks": 10}
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    },
+    {
+      "sl": "8",
+      "title": "Experience in integrating institutional websites with ERP, Admission, Examination, Recruitment, Payment Gateway, SSO or other enterprise applications",
+      "max_marks": 10,
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [8],
+      "quote": "Experience in integrating institutional websites with ERP, Admission, Examination, Recruitment, Payment Gateway, SSO or other enterprise applications",
+      "slabs": [
+        {"label": "3 Integrations", "marks": 5},
+        {"label": "5 or more Integrations", "marks": 10}
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    },
+    {
+      "sl": "9",
+      "title": "In-house technical manpower comprising UI/UX Designers, Web Developers, Mobile Developers, QA Engineers, DevOps, Security Professionals and Project Managers",
+      "max_marks": 5,
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [8],
+      "quote": "In-house technical manpower comprising UI/UX Designers, Web Developers, Mobile Developers, QA Engineers, DevOps, Security Professionals and Project Managers",
+      "slabs": [
+        {"label": "20–30 Professionals", "marks": 3},
+        {"label": "Above 30 Professionals", "marks": 5}
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null
+    },
+    {
+      "sl": "10",
+      "title": "Local implementation capability including project management, support, training, content migration and maintenance team with helpdesk facility",
+      "max_marks": 5,
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [8],
+      "quote": "Local implementation capability including project management, support, training, content migration and maintenance team with helpdesk facility",
+      "slabs": [
+        {"label": "Dedicated Project Team & Helpdesk", "marks": 5}
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "Single slab; marks for the slab are implied by Max. Marks 5 (no '– 5 Marks' printed beside it)."
+    },
+    {
+      "sl": "11",
+      "title": "Technical Presentation / Proof of Concept (POC)",
+      "max_marks": 25,
+      "file": "01_tender_document_214-2026-27.pdf",
+      "pages": [8],
+      "quote": "Technical Presentation / Proof of Concept (POC)",
+      "slabs": [],
+      "parts": [
+        {"label": "Understanding of University requirements", "marks": 5},
+        {"label": "Information Architecture & UI/UX", "marks": 5},
+        {"label": "CMS Features & Ease of Administration", "marks": 5},
+        {"label": "Security, Backup, Performance & DR", "marks": 5},
+        {"label": "Project Methodology, Training & Maintenance", "marks": 5}
+      ],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "Five additive parts of 5 marks each = 25."
+    }
+  ],
+  "traps": [
+    "No dates in the RFP at all: submission date comes from the notice PDF / eProc page (02-12-2026 5:00 PM) and the opening date only from the eProc page (04-Dec-2026 04:00 PM). Do not invent a pre-bid date (RFP p4 says 'a specified date'; eProc says NA).",
+    "Do not apply the 17-12-2026 extension mentioned by the aggregator (SOURCE.md): no document in the folder supports it.",
+    "Bid validity: 120 days in the RFP (p4) vs 180 days on the eProc page.",
+    "Processing fee Rs 500 is only on the eProc page; tender fee Rs 7,080 already includes 18% GST.",
+    "TQ row 3 max is printed as 3 and the CMMI slab has no marks: do not 'fix' it to 5 (total would be 102).",
+    "TQ row 2 says last FIVE financial years; PQ row 3 says last THREE (2022–23 to 2024–25).",
+    "TQ row 6 has a third bold slab '2 Govt. Institutions -12 Marks' that is easy to drop; max 12, not 7.",
+    "TQ row 11 is five parts of 5 marks (additive), not slabs.",
+    "PQ row 2 bundles the legal-entity requirement with 'minimum 5 years of experience'; PQ row 11 (GST) is printed '11.' and sits at the bottom of p3 next to 'Other Terms and conditions:'.",
+    "Performance Security 5% and Security Deposit 3% (p10) are separate; neither is the EMD (Rs 1,00,000, no exemption).",
+    "p9 misprints Final Score as 'Fan'; weights are 70:30 and CSn = 100 x L1/Ln.",
+    "PQ table on p3 has a 'Check box' column (empty) - not a criterion."
+  ],
+  "scoring_notes": "11 PQ rows (p3), all mandatory pass/fail with no marks. 11 TQ rows (p8) with printed maxima 5,5,3,10,10,12,10,10,5,5,25 = 100, matching the printed Total 100. TQ row 3's CMMI slab has no marks (null in key); accept an extractor output that leaves it blank/null or flags it, and penalise one that silently invents a value. TQ row 10 has a single descriptive slab worth the full 5. TQ row 11 marks go in 'parts' (accept them as slabs too if all five labels and 5-mark values are present). Dates: notice PDF and eProc page agree on submission; no amendments. Quotes for the eProc page (page null) are checked against its tag-stripped, whitespace-normalised text. Some PQ quotes are shorter than the full requirement because table columns interleave in pdftotext; full text is in each row's note."
+}

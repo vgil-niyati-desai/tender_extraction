@@ -1,89 +1,277 @@
-# Standalone Tender Analysis POC
+# Tender Rubric Extraction
 
-A private, local-first web application for reading a tender with LLMThing and generating:
+A private, local-first application that reads a tender (base RFP plus its corrigenda, addenda, pre-bid replies and
+date-extension notices) and produces its **evaluation rubric**: tender details, evaluation method, every eligibility
+(pre-qualification) row, every technical-scoring row with its slabs and CV sub-marks, the before/after of every
+amendment, and the tender's ambiguous wording. Every row the model returns is then checked **in code** against the
+tender's own page text; nothing is accepted because a model said so.
 
-- a Requirements Report containing bidder obligations and assessable requirements;
-- a Qualification Report containing tender eligibility and qualification criteria only.
+**LLMThing is the only AI backend.** There is no code path, SDK, URL or fallback for any other provider; a test
+(`backend/tests/test_rubric_secrets_and_providers.py`) fails if one appears. PyMuPDF, Tesseract and ReportLab do the
+non-AI work.
 
-The application does not evaluate VGIL or another bidder, connect to PMS, or use Python rules to interpret tender meaning. LLMThing reads and analyses page-addressed tender content; Python validates source links, tracks page coverage, manages jobs and renders the PDFs.
+The approach and much of the code are ported from the Bihar iTES engine (`ites-cli/lib/rubric.py`, `doc_extract.py`,
+`page_reader.py`, `llm.py`); each ported function names its source.
 
-## Run locally
+## Setup (Linux)
 
-1. Create and activate a Python virtual environment, then install the backend dependencies:
+```bash
+sudo apt-get install -y tesseract-ocr          # tie-break reader for disputed OCR values (5.x tested)
+python3 -m venv .venv
+.venv/bin/pip install -r backend/requirements-dev.txt
+(cd frontend && npm ci)
+```
 
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   python -m pip install -r backend\requirements.txt
-   ```
+### Credential
 
-2. The backend can reuse the existing local LLMThing CLI profile (`LLMTHING_PROFILE`, default `prod`) by reading its URL and token from `~\.config\llmthing\config.toml` at runtime. The token is not copied into the POC, environment files, job data or logs. It is held in memory only for calls to the inference API. This uses the profile's agent token and therefore requires its `gateway:use` scope; keep the application bound to localhost. A separate `LLMTHING_API_KEY` remains an optional override and is preferable for a dedicated application in a longer-lived deployment. `LLMTHING_CONFIG` can point to a different CLI configuration file, and `LLMTHING_BASE_URL` can override its server URL.
+Use a dedicated LLMThing **app key** scoped to the models below. Put it in
+`~/.config/tender-extraction/llmthing.json` with mode `0600`:
 
-   The installed CLI's `llmthing chat` command accepts text only and has no vision or JSON Schema options. The POC therefore uses the LLMThing inference API with the local profile's gateway credential. The inference pair is fixed: `gemma-4-26b-a4b` is the primary reader and `lightonocr-3-4b` is the independent reviewer. The UI does not fetch a model catalogue or allow model selection. Both models receive original page images; the primary prepares both reports, and the reviewer inspects the original pages, findings and prepared report content. Report content uses the API's JSON Schema response format and typed Pydantic validation.
+```json
+{"base_url": "https://llmthing.vanshraja.me/v1", "api_key": "llm_sk_...", "app_id": "app-..."}
+```
 
-   The selected models' analytical accuracy has not been benchmarked. Automated tests use mocked responses and make no live model inference calls or tender uploads. Model availability and supported request parameters must be confirmed during separately authorized controlled testing.
+- `LLMTHING_API_KEY` overrides the file; `LLMTHING_CONFIG_FILE` points at another file; `LLMTHING_BASE_URL`
+  overrides the URL. The base URL must be an LLMThing host (or loopback); anything else is refused.
+- The LLMThing CLI profile (`~/.config/llmthing/config.toml`) is **never read**: on these servers it holds an admin
+  token. Setting the old `LLMTHING_PROFILE` / `LLMTHING_CONFIG` variables stops startup with an explanation.
+- A key file readable by group/others is refused.
+- The key is held in memory only. It is not written to job files, telemetry, cache keys or logs, and never appears in
+  an error message (tests check all of these).
+- Every request sends a `User-Agent` header (the gateway sits behind Cloudflare, which rejects Python's default).
 
-   Processing controls are environment-configurable:
+Models used (fixed in `backend/app/settings.py`): `gemma-4-26b-a4b` (rubric extraction), `lightonocr-3-4b` (main page
+reader), `xiaomi-ocr-0` (check page reader).
 
-   | Variable | Default | Purpose |
-   | --- | --- | --- |
-   | `LLMTHING_PROFILE` | `prod` | Existing local CLI profile used when no app API key is configured |
-   | `LLMTHING_CONFIG` | `~\.config\llmthing\config.toml` | CLI profile configuration path |
-   | `LLMTHING_PRIMARY_MODEL` / `LLMTHING_MODEL` | `gemma-4-26b-a4b` | Fixed primary reader; conflicting overrides stop startup |
-   | `LLMTHING_REVIEWER_MODEL` | `lightonocr-3-4b` | Fixed independent reviewer; conflicting overrides stop startup |
-   | `LLMTHING_API_KEY` | unset | Optional app-scoped key override |
-   | `LLMTHING_BASE_URL` | profile URL + `/v1` | Optional API base URL override |
-   | `LLMTHING_TIMEOUT_SECONDS` | `600` | Per-request timeout |
-   | `LLMTHING_MAX_WAIT_SECONDS` | `900` | Total retry window for a request |
-   | `LLMTHING_MAX_RETRIES` | `3` | Bounded retries for retryable service errors |
-   | `LLMTHING_MAX_CONCURRENT_REQUESTS` | `2` | Maximum concurrent model requests (1–8); also bounds page reads and reviews |
-   | `LLMTHING_THINK` | `true` | Sends the documented `think` request option; does not imply improved accuracy |
-   | `LLMTHING_ANALYSIS_INPUT_FRACTION` | `0.55` | Maximum fraction of model context used for an analysis input |
-   | `LLMTHING_ANALYSIS_MIN_INPUT_TOKENS` | `1200` | Minimum configured analysis input budget |
-   | `LLMTHING_ANALYSIS_OVERLAP_PAGES` | `1` | Adjacent pages repeated between analysis chunks |
-   | `LLMTHING_REPORT_CONTEXT_FRACTION` | `0.45` | Context fraction reserved for report preparation and reviewer batching |
-   | `LLMTHING_MAX_OUTPUT_TOKENS` | `6000` | Upper limit for structured model responses |
-   | `TENDER_PAGE_IMAGE_MAX_SIDE` | `1800` | Initial rendered page image size |
-   | `TENDER_PAGE_TILE_MAX_SIDE` | `1400` | Render size for detailed page regions |
-   | `TENDER_PAGE_TILE_FALLBACK_MAX_SIDE` | `900` | Smaller region render after an image-size rejection |
+## Run
 
-   Successful tokenization and completion responses are cached in each job's private directory, keyed by the model, endpoint and complete request. Per-request retry/latency/token telemetry and per-stage durations are also saved with that job; prompts, page images and credentials are not included in the telemetry files.
+```bash
+# web app (binds to localhost only; the upload interface has no authentication)
+.venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+(cd frontend && npm run dev)        # or: npm run build, then FastAPI serves frontend/dist
 
-   If a full-page OCR response is truncated, the page is retried as overlapping full-width bands, with further subdivision for truncated bands. Original PDF page numbers are retained. Any unresolved band or unreadable source content keeps the page and job incomplete; partial OCR output is never accepted as complete.
+# command line, no web app
+.venv/bin/python -m backend.app.rubric_cli --rfp RFP.pdf [--rfp PART2.pdf] \
+    --amendment Corrigendum-1.pdf --amendment notice.html [--file unsorted.pdf] --out out/
+```
 
-3. Start the API bound to localhost:
+The CLI writes `rubric_raw.json` (the model's answer before normalisation and validation), `rubric.json` (after),
+`pages.json` (every page's text and how it was read), `telemetry.json` (every LLMThing call: purpose, model, thinking,
+max_tokens, finish_reason, token usage, seconds) and `rubric-report.pdf`. Exit code 0 = complete, 2 = incomplete,
+1 = failed. Its page cache (`out/page-cache`) means a rerun does not repeat image reading.
 
-   ```powershell
-   .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
-   ```
+- `--revalidate OUT_DIR` re-runs normalisation and validation on `rubric_raw.json` + `pages.json` with **no**
+  LLMThing call (after a validator change).
+- `--pages-only` only reads the pages (image reading where needed) and writes `pages.json` + `telemetry.json`.
 
-4. In another terminal, install frontend dependencies and start Vite:
+### Extraction options
 
-   ```powershell
-   Set-Location frontend
-   npm install
-   npm run dev
-   ```
+Defaults since benchmark round 1 (8 small real tenders + Bihar, hand-built keys): **sectioned, first call thinking
+off, repair off, tq page images on** (sectioned 86.7% vs single 84.4% validated; repair gave no gain). The
+"How the pipeline works" section below describes the single-mode call policy, which sectioned mode applies per
+section.
 
-   Open the localhost URL printed by Vite. Its `/api` requests proxy to the local FastAPI service.
+| CLI flag | Setting | Default | What it does |
+| --- | --- | --- | --- |
+| `--first-think on\|off` | `RUBRIC_FIRST_THINK` | `off` | thinking on the first extraction call; the retry policy is unchanged |
+| `--mode single\|sectioned` | `RUBRIC_MODE` | `sectioned` | `single`: one iTES call, max 3 calls. `sectioned`: three focused calls on the same input asking for parts of the same schema with the same rules: (a) tender_meta + evaluation_method + corrigenda_changes + ambiguities (amendments in full, the RFP's dates / fees / selection-method / evaluation pages), (b) pq_criteria (eligibility pages), (c) tq_criteria incl. key-personnel / CV sub-tables (technical-evaluation pages). Pages are chosen with the same key-page scoring (table header + continuation pages); the whole RFP is sent when it fits. The answers are merged and go through the same normalisation and validation. Per section one thinking-off retry (cut off / not JSON) and one targeted retry (completeness gap); max 6 calls |
+| `--repair on\|off` | `RUBRIC_REPAIR` | `off` | after validation, ONE focused follow-up call per section whose gap the source shows (an amendment date change not recorded; a key-personnel table with many marked sub-criteria but none in the rubric; fewer rows than the table numbers), naming the gap; then validation again. Counts within the ceiling; a repaired section is kept only if completeness does not get worse; code never fills values |
 
-For a single-process build, run `npm run build` in `frontend`; FastAPI serves `frontend\dist` when present. Do not bind the unauthenticated upload interface to a public network.
+| - | `RUBRIC_TQ_IMAGES` | `on` | the tq section also gets up to 4 page images (the gateway limit per prompt) (~1600 px, same tq page scoring) of the technical tables; the image is authoritative for which mark belongs to which row / slab (text layers sometimes put a marks column one line off) |
 
-## Processing and evidence
+Always on, within the ceiling: after validation, ONE targeted retry of a section whose problem the source shows -
+details when the original submission date is not on a deadline line (e.g. the publication date was taken); pq when
+rows' text is found neither in the RFP nor in any amendment (truncated clause, amendment applied to the wrong clause),
+or when numbered clauses on the table pages (1, 2 ... / 3.1, 3.2 ... / (1), (2) ...) are missing from the rubric (same
+for tq). Validation also: drops corrigenda entries that restate the tender's own details (no 'before', before ==
+after, or a 'before' not in the RFP with an 'after' the RFP already says) into warnings; nulls a tender_meta date /
+amount / number that appears in no uploaded page; finds an amended row's text in the amendment and cites that page;
+`original_bid_open_date` is asked for, and otherwise derived from the model's own opening-date change chain (or equals
+the final date when no amendment changes it).
 
-Each uploaded PDF gets an isolated temporary directory and JSON status record. Both fixed models independently read every original page and analyze page-addressed chunks. Gemma then prepares substantive content for both reports, including summaries and organized sections linked to finding IDs. LightOnOCR reviews each original page, the primary findings and the actual content of both reports; it can add source-supported findings or propose complete corrections. The backend validates source references, preserves findings from both models, applies valid corrections, flags unresolved differences, tracks page/report coverage, and renders the reconciled model-prepared content with ReportLab. PDFs use a report-specific cover, source-linked finding tables, repeated table headings, page headers/footers, and a contents page for longer reports. It does not assess any bidder. Reports remain marked incomplete if required pages, analysis, report preparation, review or reconciliation is incomplete. Download endpoints are enabled only when the entire workflow and both PDF generations complete successfully.
+Round 3 additions (deterministic unless stated):
+- **Snap to source**: every row's quote (or requirement text when the quote is empty) is aligned to the page text
+  (default and reading-order text layers; base RFP, then amendments) by order-free token alignment; at >= 90% of its
+  words it becomes `source_spans` (at most 4 exact page substrings with file + page), the row's pages come from them,
+  and the model's quote is kept as `quote_by_model`. Below that the row stays `not_found_in_source`.
+- **Clause expansion**: `clause_text` is the verbatim text from the row's clause number to the next number of the
+  same level (across page breaks, tables included). A printed "Max Marks: N" there sets `max_marks`; a slab above it
+  becomes an ambiguity; per-unit rules become `marks_per_unit` / `unit` / `cap`; exact-duplicate slabs are dropped.
+- **Amendments section** (sectioned mode, model): up to 2 amendment files that are over 2 pages or table-like
+  (query / reply / amended clause) get their own call first, on that file's text alone; their changes go into
+  `corrigenda_changes` and are given to the details / pq / tq calls to apply. Ceiling 8 calls.
+- **Details**: `tender_fee` (document cost), `processing_fee` (e-procurement / portal fee), `other_fees`, and the
+  bid/no-bid fields `estimated_value`, `contract_duration`, `work_location`, `pre_bid_meeting`, `submission_mode`,
+  `consortium_jv_allowed`, `mse_startup_relaxations`, `performance_security`, `scope_summary`, `domain_keywords`
+  (null when not stated). `field_sources` lists every document stating a field; code takes the base RFP's value, else
+  the latest amendment's, else a notice's, and records disagreements as ambiguities. Values with numbers must appear
+  on some page; text fields need their evidence quote on some page; otherwise null. Pages about EMD / fees / validity
+  are always in the details call. With no extension in any amendment or change, the original deadline is the final
+  one; an opening date before the submission deadline is nulled.
+- **Round 4 policy**: validation corrects with exact source evidence, flags, or nulls only an invented date or money
+  amount (no form of it - any date format incl. two-digit years, digits without separators, lakh / crore - on any
+  uploaded page). Text and structured fields are never nulled: they keep an evidence status in
+  `validation.meta_evidence`. A corrigendum / pre-bid reply entry is never dropped for an empty or unfound 'before';
+  only before == after, replies without new text ("as per RFP", "no change", "refer Corrigendum-N" ...) and notice
+  entries that restate the RFP are dropped, each with its reason. Unnumbered rows whose text is in no document are
+  dropped and logged. Amended rows cite "<amendment file> p.N". Every long or table-like amendment file is read by the
+  amendments section, in 15-page chunks, up to 6 calls (sectioned ceiling 12).
+- **Round 5**: a change is a change only if before and after differ in meaning (dates ignoring time / format, amounts
+  ignoring separators / currency / GST wording, text ignoring added qualifiers); a 'before' of "not stated" with a value
+  the RFP or a notice already states is a fill (the value goes into tender_meta when that field is empty). Files that
+  repeat the base RFP (>= 80% of their 5-word shingles) are ignored. A notice (no amendment wording: corrigendum,
+  addendum, amendment, extension, revised, modified, pre-bid, clarification ...) is a source of tender details only:
+  it creates no changes and no criteria, and gets no amendments call. A technical parent row whose sub-rows add up to
+  its marks becomes a header (`is_group`, `group_max`, `max_marks: 0`); sub-rows that do not add up are flagged.
+- **Confidence gating**: every PQ / TQ row and change has `confidence: {status: verified|review, reasons}`; tender_meta
+  and evaluation_method fields are in `field_confidence`; `confidence_summary` has counts per section, the top reasons
+  and the review list (also in the PDF, the UI and metrics.json). Decided by code from evidence only: exact spans,
+  the row's numbers in its clause (tolerant of format: dates, digits, lakh / crore, number words), the printed max and
+  total, no unconfirmed OCR value, the change's new text in its amendment and applied to the row, meta values matching
+  the documents' printed schedule or found by meaning next to their label, no conflicting document. Reason codes:
+  no_exact_span, unconfirmed_ocr, no_clause_number, clause_not_located, number_not_in_clause, printed_max_mismatch,
+  total_mismatch, group_mismatch, amendment_file_unknown, amendment_text_not_found, change_not_applied, conflict,
+  schedule_mismatch, inferred_no_evidence, method_not_in_text.
+- **metrics.json** (CLI out dir and job dir): seconds per stage, per file, per OCR page (each reader, Tesseract,
+  pictures), per model call (section, purpose, tokens in/out, images, outcome), per validation step, normalise and
+  report build; counts of pages, OCR pages, rows and every correction by type, plus retries fired.
 
-The configured page limit is an application safety limit, not an LLMThing limit. The current defaults are 50 MiB, 300 pages and 24-hour temporary retention. Requests are processed sequentially with bounded retries to avoid exceeding the app’s unknown concurrency allowance. LLMThing may log prompts and responses for 30 days according to the installed skill documentation; confirm that is acceptable for the tenders being processed.
+Telemetry records each call's `purpose` and `section` (`all`, `details`, `pq`, `tq`); `rubric.json` →
+`extraction` records the mode, the ceiling, each section's context, the gaps found and each repair's outcome.
 
-Source quotations are mechanically checked against the PDF text layer when available. For image-only evidence, the record and report explicitly say that visual/source verification is required; that evidence is not labelled mechanically verified. Unsupported quotations, thresholds, dates, page references, unreadable content, incomplete audits and unresolved processing errors are surfaced. An oversized page is not sent as an oversized analysis request; it remains unanalysed and the job is marked **INCOMPLETE**. A report produced from incomplete coverage is marked **INCOMPLETE** and is not downloadable. PDF rendering failures leave the job failed and both download endpoints disabled.
+## How the pipeline works
+
+1. **Upload.** Base RFP PDFs and amendments (PDF, HTML or TXT) arrive in separate fields; files that arrive
+   unlabelled are sorted with iTES's name and first-page heuristics. HTML becomes text by stripping tags. Amendments
+   with the same text (whitespace ignored) are dropped as duplicates (iTES). Amendments are ordered by the
+   publication date printed in their text or file name, else by upload order; the basis is recorded.
+2. **Page reading, text first** (iTES `doc_extract`). Each PDF page's typed text comes from PyMuPDF. Only a page
+   whose typed text is thin, or whose embedded picture carries content the text does not, is read from the image:
+   - by **two readers** with thinking off: `lightonocr-3-4b` (main) and `xiaomi-ocr-0` (check);
+   - every amount, date or ID (any token with 4+ digits) that only one reader saw is marked `⟨?⟩` (UNCONF);
+     Tesseract then breaks ties on disputed values;
+   - a page where the readers agree on almost nothing gets an "unclear page" note; pictures inside typed pages
+     are read separately;
+   - a repetition loop or refusal is read once more; output that is cut off (`finish_reason: length`) is read again
+     as two overlapping bands, then four (from the POC); a page that stays cut off is a failed read, never partial
+     text.
+   Pages are cached per job; failed pages are never cached, so they are retried on resume. Unread amendment pages
+   are reported as warnings.
+3. **Rubric extraction** on `gemma-4-26b-a4b`: iTES's system prompt and schema verbatim, plus five additions, each
+   justified by a bake-off error (see `backend/app/rubric/prompt.py`): `tender_processing_fee` / `other_fees`; a
+   top-level `ambiguities` list with page and exact quote; a per-row `source_quote`; null weights / formula /
+   normalisation for L1 and RFQ tenders; every changed submission **and** opening date as its own before/after
+   entry per amendment. The whole RFP text is sent when it fits (the POC's input budget: `min(context x 0.55,
+   context - output - 256)` tokens at a conservative 3 characters per token); otherwise iTES's key-page selection
+   (anchor pages for eligibility / technical / evaluation tables plus up to four continuation pages each).
+   - Call 1: thinking ON, temperature 0, `max_tokens` 14000, JSON output.
+   - If that answer is cut off, empty, not JSON, or its reasoning is a repetition loop: **one** retry with thinking
+     OFF (`max_tokens` 12000).
+   - Then the completeness check (iTES `_rubric_problem`); if it fails, **one** targeted retry naming the gap.
+   - Hard ceiling: **3 extraction calls per tender**. Then `RubricError` (no tender details, no eligibility rows,
+     no technical rows for a QCBS tender, or no usable answer) or the result kept with `extraction_warning`.
+4. **Deterministic validation** (`backend/app/rubric/validate.py`; no model checks itself):
+   - *Evidence*: each row's `source_quote` (or requirement/description) must be found word for word in the page
+     texts (whitespace, bullets incl. private-use glyphs, PDF line-break hyphens normalised; a row may run over a
+     page break). The row's page is set from where the text was found; a different model citation is kept as
+     `page_cited_by_model` with a warning. For a paraphrased row, the page is located from phrases of it that are
+     printed word for word, and the row stays flagged. Text not found: `evidence_status: not_found_in_source`,
+     `needs_review: true`. Statuses `mechanically_verified` (typed text), `visual_source_verification_required`
+     (OCR page) and `source_mismatch` come from the POC.
+   - *Numbers*: thresholds, `numeric_rule` values and years, `max_marks`, slab marks and bounds must appear in the
+     row's source text or the table it sits in; otherwise a warning.
+   - *Completeness*: tender details present, eligibility rows present, technical rows add up to the stated total
+     (rows grouped by `rfp_sl_no`, so a criterion split into parts is fine), QCBS has technical rows.
+   - *Method*: L1 / RFQ get null weights, formula and normalisation (what the model gave is kept under
+     `cleared_by_validation`); the stated method must match the tender's own wording.
+   - *Amendments*: each change's "before" must be in the base text (or an earlier amendment) and its "after" in the
+     cited amendment; the submission / opening dates each amendment prints are read from its text and every step
+     must have an entry with the right "before"; the final dates must equal the latest amendment's; a non-date
+     change the amendment does not contain is flagged.
+   - *Contradictions*: a number in words that disagrees with its digits ("seventy (75)", or an amount in figures vs
+     "Rupees ... only") is added to `ambiguities` even if the model missed it; model text that rewrites such
+     wording ("seventy-five (75)") is a warning.
+   - *Key dates*: the original submission date must sit on a last-date / deadline / due-date line of the RFP.
+   Dates and values are never rewritten by code (only page references are corrected); every finding is a warning.
+5. **Output**: `rubric.json` (tender_meta, evaluation_method, corrigenda_changes, ambiguities, pq_criteria,
+   tq_criteria, `validation` with per-row evidence status and every warning, `extraction` with every call's tokens
+   and finish_reason) and a ReportLab PDF (cover, tender details, eligibility table, technical score sheet with
+   slabs and CV sub-marks, amendments before/after with the date chain, ambiguities, validation warnings, page
+   references). An unresolved completeness failure marks the job **INCOMPLETE** and blocks both downloads.
+
+### The previous flow (opt-in)
+
+The POC's requirements report + qualification report flow (gemma primary reader with a lightonocr "reviewer") is no
+longer the default. Its code and tests are kept and still pass, behind `TENDER_LEGACY_REPORTS=true` (routes under
+`/api/legacy`, a "Legacy reports" link in the UI). In the default flow `lightonocr-3-4b` only reads page images; it
+never reviews clauses.
+
+## Bake-off (model choice)
+
+One identical prompt (the exact iTES rubric prompt on real Bihar iTES RFP text, pp. 7, 8, 10-13, plus the two real
+eProc date-extension notices), scored by an independent script against an answer key built by hand from the tender
+**before** any call (74 checks; the models never grade themselves).
+
+| Run | Model | Thinking | Score | Time | Output tokens | Main errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | gemma-4-26b-a4b | on | **68/74** | 65 s | 8,923 (3,314 thinking) | opening chain skips the 13.11 step; TQ-1/2 cited p.12 (p.11); invented QCBS weights/formula; saw "seventy (75)" in thinking but did not flag it; processing fee missing |
+| 1 | gemma-4-26b-a4b | off | 62/74 | 35 s | 4,769 | original deadline 07.10.2026 (start date; correct 28.10.2026); opening-date changes missing; PQ-6..10 cited p.10 (p.11); no CV sub-marks; invented QCBS weights 1.0/0.0 + formula for an L1 tender; rewrote "seventy (75)" as "seventy-five (75)"; processing fee missing |
+| 3 | gemma-4-26b-a4b | on (repeat of 2, temp 0) | **0/74** | 154 s | 20,000 (all thinking) | thinking loop ("Final check on TQ-6..." ~90 times); empty answer |
+| - | webworld-8b | - | 48/74 | - | - | copied the schema's example values (pass mark 60, weights 0.7/0.3, pages p.16/p.21) |
+
+Configuration chosen from this: extraction on gemma-4-26b-a4b with thinking on, temperature 0, 14000 tokens, JSON;
+one thinking-off retry when the answer is cut off / empty / looping; the deterministic checks above aimed at exactly
+the errors seen. webworld-8b is not used anywhere.
+
+## Limits and risks
+
+- **One extraction model.** Accuracy has been measured on one tender (Bihar iTES); see the PR for the live
+  end-to-end scores. Do not read them as a general accuracy figure.
+- **Thinking-mode loops.** gemma's thinking-on call failed in 4 of 6 attempts so far (bake-off run 3; the live
+  full-RFP call; the details and pq calls of the sectioned smoke run on pp. 7-13), each time spending ~14,000 tokens
+  thinking with no answer; it answered in 2 (bake-off run 2; the sectioned smoke run's tq call). The thinking-off
+  retry handles it, at ~2-3 minutes and ~22-42k tokens per wasted call. `--first-think off` exists to measure the
+  alternative.
+- **Page numbers.** Page references are PDF page indexes (1 = first page of the file). Models often cite the page
+  number printed in the header instead; where the two differ the validator corrects the reference and warns.
+- **webworld-8b** scored 48/74 and is not used.
+- Paraphrased rows (most technical rows) cannot be verified word for word and are flagged for review; their page is
+  corrected only when phrases of the row are printed on another page.
+- Slab bounds the model invents to encode "more than" (7.01, 99, 999) are reported as "not in source" warnings.
+- The date parser reads labelled schedule dates (last date / due date / deadline / opening); unusual wording may be
+  missed, in which case no date warning is raised.
+- OCR quality depends on the scan; values only one reader saw stay marked `⟨?⟩` and pages that cannot be read are
+  listed, never guessed. The two-reader check covers amounts, dates and IDs (tokens with 4+ digits) only: a misread
+  word is not caught (the live check read the Hindi "दृढ़ संकल्प" as "दूध संकल्प").
+- The OCR models load on demand: the first page after a cold start can take minutes, and one live call returned
+  HTTP 200 without a completion after ~300 s. Such responses are retried within the normal budget and failed pages
+  are never cached, so a resume reads them again.
+- LLMThing may log prompts and responses (30 days per its documentation); confirm that is acceptable for the tenders.
+- Do not bind the unauthenticated web app to a public interface.
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `LLMTHING_API_KEY` | unset | App key override (else the key file) |
+| `LLMTHING_CONFIG_FILE` | `~/.config/tender-extraction/llmthing.json` | App key file |
+| `LLMTHING_BASE_URL` | from the key file | LLMThing URL override |
+| `TENDER_RUBRIC_CONTEXT_TOKENS` | `131072` | gemma context used for the input budget |
+| `TENDER_RUBRIC_MAX_TOKENS` / `TENDER_RUBRIC_RETRY_MAX_TOKENS` | `14000` / `12000` | output limits of call 1 / retries |
+| `LLMTHING_ANALYSIS_INPUT_FRACTION` | `0.55` | share of the context the input may use |
+| `LLMTHING_MAX_CONCURRENT_REQUESTS` | `2` | OCR page workers (two readers per page) |
+| `RUBRIC_MAX_INFLIGHT` | `3` | cap on this process's in-flight LLMThing requests (all gateways share it). A refusal because the app is at its LLMThing concurrency limit is waited out with jitter (Retry-After honoured) within `LLMTHING_MAX_WAIT_SECONDS`; it never counts as an attempt or toward the call ceiling, and telemetry records `concurrency_waits` / `concurrency_wait_seconds` |
+| `LLMTHING_TIMEOUT_SECONDS` / `LLMTHING_MAX_WAIT_SECONDS` / `LLMTHING_MAX_RETRIES` | `600` / `900` / `3` | per request; 429/502/503/504 honour Retry-After |
+| `TENDER_LEGACY_REPORTS` | `false` | enable the previous requirements/qualification flow |
+| `TENDER_JOB_ROOT`, `TENDER_MAX_UPLOAD_BYTES`, `TENDER_MAX_PAGES`, `TENDER_JOB_TTL_HOURS` | temp dir, 50 MiB, 300, 24 | jobs |
 
 ## Verification
 
-```powershell
-.\.venv\Scripts\python.exe -m pytest backend\tests
-Set-Location frontend
-npm run lint
-npm run build
+```bash
+.venv/bin/python -m pytest backend/tests
+(cd frontend && npm run lint && npm run build)
 ```
 
-Automated tests replace the HTTP transport in-process and use mocked model responses. They do not prove model accuracy or compatibility with live inference. No live model inference or tender upload is performed by the test suite. A controlled live test requires separate explicit authorization.
+The tests make no live calls: LLMThing is replaced by an in-process mock transport. The replay tests serve the real
+saved bake-off answers (`backend/tests/fixtures/bihar_bakeoff`, a public tender; no bid data) and check that the
+validators correct what the bake-off found wrong.

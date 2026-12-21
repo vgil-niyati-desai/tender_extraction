@@ -1,125 +1,294 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
+import LegacyReports from './LegacyReports.jsx'
 
 const API = '/api'
+const TERMINAL = ['complete', 'incomplete', 'failed']
 
-function formatStage(stage) {
+const STAGES = {
+  queued: 'Queued',
+  classifying: 'Sorting RFP and amendment files',
+  reading_pages: 'Reading pages (typed text first, image pages with two readers)',
+  extracting_rubric: 'Extracting the evaluation rubric',
+  validating: 'Checking every row against the tender pages',
+  writing_report: 'Writing the report',
+  complete: 'Complete',
+  incomplete: 'Incomplete',
+  failed: 'Failed',
+}
+
+function text(value) {
+  if (value === null || value === undefined || value === '') return '—'
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+function FileField({ id, label, hint, accept, files, onChange }) {
+  return (
+    <div className="file-field">
+      <label htmlFor={id}><strong>{label}</strong><small>{hint}</small></label>
+      <input id={id} type="file" multiple accept={accept} onChange={(e) => onChange([...(e.target.files || [])])} />
+      {files.length > 0 && <ul className="file-list">{files.map((f) => <li key={f.name}>{f.name}</li>)}</ul>}
+    </div>
+  )
+}
+
+function ConfidenceBadge({ conf }) {
+  if (!conf) return null
+  return conf.status === 'verified'
+    ? <span className="badge ok">verified</span>
+    : <span className="badge review" title={(conf.reasons || []).join(', ')}>review</span>
+}
+
+function evidenceLabel(row) {
   const labels = {
-    queued: 'Queued for analysis',
-    checking_llmthing_configuration: 'Checking analysis configuration',
-    primary_reader_reading_pages: 'Reading tender pages',
-    primary_reader_analyzing: 'Analyzing tender content',
-    primary_reader_preparing_reports: 'Preparing report content',
-    independent_reviewer_reading_pages: 'Independently reading tender pages',
-    independent_reviewer_analyzing: 'Checking tender findings',
-    independent_reviewer_reviewing_primary_findings: 'Independently reviewing findings and reports',
-    reconciling_model_findings: 'Reconciling findings and review notes',
-    reconciling_cross_tender_relationships: 'Validating source references and cross-references',
-    generating_reports: 'Validating and generating reports',
-    complete: 'Analysis complete',
-    incomplete: 'Analysis incomplete',
-    failed: 'Processing failed',
+    found_on_cited_page: 'Found word for word',
+    found: 'Found word for word',
+    found_on_other_page: 'Found; page corrected',
+    not_found_in_source: 'Not found: review',
   }
-  const value = stage || 'queued'
-  if (labels[value]) return labels[value]
-  return value
-    .replace(/^(primary_reader|independent_reviewer)_/, '')
-    .replaceAll('_', ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
+  let label = labels[row.evidence_status] || row.evidence_status || ''
+  if (row.verification_status === 'visual_source_verification_required') label += ' (image page)'
+  return label
 }
 
-function statusLabel(status) {
-  if (status === 'complete') return 'Analysis complete'
-  if (status === 'incomplete') return 'Analysis incomplete'
-  if (status === 'failed') return 'Processing failed'
-  return 'Analysis in progress'
+function PageRef({ row }) {
+  return (
+    <span>
+      {text(row.rfp_page)}
+      {row.page_cited_by_model && <small className="muted"> (model said {row.page_cited_by_model})</small>}
+    </span>
+  )
 }
 
-function neutralizeUserText(text) {
-  return String(text || '')
-    .replace(/gemma-4-26b-a4b|gemma/gi, 'analysis process')
-    .replace(/lightonocr-3-4b|lightonocr/gi, 'review process')
-    .replace(/primary reader|primary model/gi, 'analysis process')
-    .replace(/independent reviewer|reviewer model/gi, 'review process')
+function Slabs({ slabs }) {
+  if (!slabs?.length) return '—'
+  return (
+    <ul className="plain-list">
+      {slabs.map((s, i) => <li key={i}>{text(s.label)}: <strong>{text(s.marks)}</strong></li>)}
+    </ul>
+  )
 }
 
-function reportWorkflowLabel(job, prepared, reviewed) {
-  if (job.partial_reports?.length) return 'Partial PDFs available where generated'
-  if (job.status === 'failed') return 'Processing failed'
-  if (job.status === 'incomplete') return 'Analysis or review incomplete'
-  if (job.reports_available && job.status === 'complete') return 'PDF generated and ready'
-  if (job.stage === 'generating_reports') return 'Generating PDF'
-  if (prepared && reviewed) return 'Review complete · preparing PDF'
-  if (job.stage.includes('preparing_reports')) return 'Preparing report content'
-  if (job.stage.includes('reviewing')) return 'Independent review in progress'
-  if (job.stage.includes('reconcil')) return 'Reconciling findings and review notes'
-  return 'Waiting for complete analysis and independent review'
+function RubricView({ rubric }) {
+  const meta = rubric.tender_meta || {}
+  const method = rubric.evaluation_method || {}
+  const validation = rubric.validation || {}
+  const warnings = validation.warnings || []
+  const keyDates = validation.key_dates || {}
+  const tqTotal = (rubric.tq_criteria || []).reduce((sum, row) => sum + Number(row.max_marks || 0), 0)
+  return (
+    <div className="rubric-view">
+      <section>
+        <h3>Tender details</h3>
+        <table className="kv"><tbody>
+          {[
+            ['Title', meta.title], ['Authority', meta.authority], ['Reference', meta.reference_no],
+            ['Original submission date', meta.original_submission_date], ['Final submission date', meta.final_submission_date],
+            ['Final bid opening', meta.final_bid_open_date], ['Tender fee', meta.tender_fee],
+            ['Processing fee', meta.tender_processing_fee], ['EMD', meta.emd_amount], ['Bid validity (days)', meta.bid_validity_days],
+            ['Method', method.type], ['Minimum technical score', method.min_technical_score],
+            ['Total technical marks', method.total_technical_marks],
+            ['Weights (tech / commercial)', method.technical_weight === null || method.technical_weight === undefined
+              ? 'Not applicable' : `${method.technical_weight} / ${method.commercial_weight}`],
+            ['Commercial formula', method.commercial_formula || 'Not applicable'],
+          ].map(([k, v]) => <tr key={k}><th>{k}</th><td>{text(v)}</td></tr>)}
+        </tbody></table>
+        {method.cleared_by_validation && (
+          <p className="note">Cleared by validation (not used by a {method.type} tender): {text(method.cleared_by_validation)}</p>
+        )}
+      </section>
+
+      <section>
+        <h3>Eligibility criteria ({(rubric.pq_criteria || []).length})</h3>
+        <div className="table-wrap"><table className="grid">
+          <thead><tr><th>ID</th><th>Sl</th><th>Stage / category</th><th>Requirement</th><th>Evidence required</th><th>Page</th><th>Source check</th></tr></thead>
+          <tbody>
+            {(rubric.pq_criteria || []).map((row) => (
+              <tr key={row.id} className={row.needs_review ? 'needs-review' : ''}>
+                <td>{row.id}</td><td>{text(row.rfp_sl_no)}</td>
+                <td>{text(row.stage)}{row.category ? ` / ${row.category}` : ''}
+                  {row.applies_to_bidder_type?.length && row.applies_to_bidder_type[0] !== 'all' && <small className="muted"><br />{row.applies_to_bidder_type.join(', ')}</small>}</td>
+                <td>{text(row.requirement)}</td>
+                <td>{text(row.evidence_required)}</td><td><PageRef row={row} /></td><td>{evidenceLabel(row)} <ConfidenceBadge conf={row.confidence} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+      </section>
+
+      <section>
+        <h3>Technical score sheet ({tqTotal} of {text(method.total_technical_marks)} marks)</h3>
+        <div className="table-wrap"><table className="grid">
+          <thead><tr><th>ID</th><th>Sl</th><th>Criterion, marking and CV sub-marks</th><th>Max</th><th>Slabs</th><th>Mode</th><th>Page</th><th>Source check</th></tr></thead>
+          <tbody>
+            {(rubric.tq_criteria || []).map((row) => (
+              <tr key={row.id} className={row.needs_review ? 'needs-review' : ''}>
+                <td>{row.id}</td><td>{text(row.rfp_sl_no)}</td>
+                <td><strong>{text(row.title)}</strong><br />{text(row.description)}</td>
+                <td>{text(row.max_marks)}</td><td><Slabs slabs={row.slabs} /></td><td>{text(row.evaluation_mode)}</td>
+                <td><PageRef row={row} /></td><td>{evidenceLabel(row)} <ConfidenceBadge conf={row.confidence} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+      </section>
+
+      {(() => {
+        const em = rubric.evaluation_method || {}
+        const tm = rubric.tender_meta || {}
+        const items = [['Lots', tm.lots], ['Envelopes', em.envelopes], ['L1 basis', em.l1_basis],
+          ['Price preferences', em.price_preferences], ['JV rules', em.jv_rules], ['Bid security', tm.bid_security],
+          ['Contract terms', rubric.contract_terms]].filter(([, v]) => v && (typeof v !== 'object' || Object.keys(v).length))
+        return items.length > 0 && (
+          <section>
+            <h3>Lots, envelopes, preferences and contract terms</h3>
+            <table className="kv"><tbody>{items.map(([k, v]) => <tr key={k}><th>{k}</th><td>{text(v)}</td></tr>)}</tbody></table>
+          </section>
+        )
+      })()}
+
+      <section>
+        <h3>Amendments</h3>
+        {(rubric.corrigenda_changes || []).length === 0 ? <p className="muted">No changes recorded.</p> : (
+          <div className="table-wrap"><table className="grid">
+            <thead><tr><th>Amendment</th><th>Clause</th><th>Before</th><th>After</th><th>Impact</th></tr></thead>
+            <tbody>
+              {rubric.corrigenda_changes.map((c, i) => (
+                <tr key={i}><td>{text(c.source_file)}</td><td>{text(c.clause_ref)}</td><td>{text(c.before)}</td><td>{text(c.after)}</td><td>{text(c.impact)}</td></tr>
+              ))}
+            </tbody>
+          </table></div>
+        )}
+        {['submission', 'opening'].map((kind) => (keyDates[kind] || []).length > 0 && (
+          <p className="note" key={kind}>
+            {kind === 'submission' ? 'Submission deadline' : 'Bid opening'} as printed in each document:{' '}
+            {keyDates[kind].map((d) => `${d.date} (${d.source})`).join(' → ')}
+          </p>
+        ))}
+      </section>
+
+      <section>
+        <h3>Ambiguities ({(rubric.ambiguities || []).length})</h3>
+        {(rubric.ambiguities || []).length === 0 ? <p className="muted">None recorded.</p> : (
+          <ul className="plain-list">
+            {rubric.ambiguities.map((a, i) => (
+              <li key={i}>
+                <strong>{text(a.page)}</strong>: “{text(a.quote)}” — {text(a.issue)}
+                <small className="muted"> ({a.origin === 'validation' ? 'found by validation' : a.confirmed_by_validation ? 'model, confirmed by validation' : 'model'})</small>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section>
+        <h3>Needs review ({(rubric.confidence_summary?.review_items || []).length})</h3>
+        <p className="note">
+          {rubric.confidence_summary?.total?.verified ?? 0} items verified from the tender's own text;
+          {' '}{rubric.confidence_summary?.total?.review ?? 0} need a person to check.
+        </p>
+        {(rubric.confidence_summary?.review_items || []).length === 0 ? <p className="muted">Nothing needs review.</p> : (
+          <div className="table-wrap"><table className="grid">
+            <thead><tr><th>Section</th><th>Item</th><th>Why</th><th>Page</th></tr></thead>
+            <tbody>
+              {rubric.confidence_summary.review_items.map((i, k) => (
+                <tr key={k} className="needs-review"><td>{i.section}</td><td>{text(i.item)}</td>
+                  <td>{(i.reasons || []).join(', ')}
+                    {Object.entries(i.values || {}).map(([who, v]) => <div key={who} className="muted">{who}: {text(v)}</div>)}
+                  </td><td>{text(i.page)}</td></tr>
+              ))}
+            </tbody>
+          </table></div>
+        )}
+      </section>
+
+      <section>
+        <h3>Validation warnings ({warnings.length})</h3>
+        {warnings.length === 0 ? <p className="muted">No warnings.</p> : (
+          <ul className="plain-list warnings">
+            {warnings.map((w, i) => (
+              <li key={i} className={w.severity === 'blocking' ? 'blocking' : ''}>
+                <code>{w.check}</code> {w.message}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  )
 }
 
 function App() {
-  const [file, setFile] = useState(null)
+  const [config, setConfig] = useState(null)
+  const [legacy, setLegacy] = useState(false)
+  const [rfpFiles, setRfpFiles] = useState([])
+  const [amendmentFiles, setAmendmentFiles] = useState([])
+  const [otherFiles, setOtherFiles] = useState([])
   const [job, setJob] = useState(null)
+  const [rubric, setRubric] = useState(null)
   const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
-  const inputRef = useRef(null)
+  const [pollKey, setPollKey] = useState(0)
 
   useEffect(() => {
-    if (!job?.job_id || ['complete', 'incomplete', 'failed'].includes(job.status)) return undefined
+    fetch(`${API}/config`).then((r) => r.json()).then(setConfig).catch(() => setConfig(null))
+  }, [])
 
+  useEffect(() => {
+    if (!job?.job_id) return undefined
     let active = true
     let timer
     const poll = async () => {
       try {
         const response = await fetch(`${API}/jobs/${job.job_id}`)
         const body = await response.json()
-        if (!response.ok) throw new Error(body.detail || 'Could not read job status.')
+        if (!response.ok) throw new Error(body.detail || 'Could not read the job.')
         if (!active) return
         setJob(body)
-        if (!['complete', 'incomplete', 'failed'].includes(body.status)) {
-          timer = window.setTimeout(poll, 2000)
+        if (TERMINAL.includes(body.status)) {
+          const view = await fetch(`${API}/jobs/${job.job_id}/rubric`)
+          if (view.ok && active) setRubric((await view.json()).rubric)
+          return
         }
+        timer = window.setTimeout(poll, 2000)
       } catch (pollError) {
         if (active) {
-          setError(neutralizeUserText(pollError.message || 'Lost contact with the local analysis service.'))
+          setError(pollError.message || 'Lost contact with the local service.')
           timer = window.setTimeout(poll, 4000)
         }
       }
     }
-
-    timer = window.setTimeout(poll, 1200)
+    timer = window.setTimeout(poll, 800)
     return () => {
       active = false
       window.clearTimeout(timer)
     }
-  }, [job?.job_id, job?.status])
-
-  const chooseFile = (event) => {
-    const selected = event.target.files?.[0] || null
-    setFile(selected)
-    setError('')
-  }
+  }, [job?.job_id, pollKey])
 
   const submit = async (event) => {
     event.preventDefault()
-    if (!file) {
-      setError('Choose a tender PDF to begin.')
+    if (!rfpFiles.length && !otherFiles.length) {
+      setError('Choose the base RFP PDF.')
       return
     }
     setError('')
-    setJob(null)
+    setRubric(null)
     setUploading(true)
     const form = new FormData()
-    form.append('file', file)
+    rfpFiles.forEach((f) => form.append('rfp_files', f))
+    amendmentFiles.forEach((f) => form.append('amendment_files', f))
+    otherFiles.forEach((f) => form.append('files', f))
     try {
       const response = await fetch(`${API}/jobs`, { method: 'POST', body: form })
       const body = await response.json()
       if (!response.ok) {
         const detail = typeof body.detail === 'string' ? body.detail : body.detail?.message
-        throw new Error(detail || 'The PDF could not be uploaded.')
+        throw new Error(detail || 'The upload failed.')
       }
       setJob(body)
     } catch (uploadError) {
-      setError(neutralizeUserText(uploadError.message || 'The upload failed.'))
+      setError(uploadError.message || 'The upload failed.')
     } finally {
       setUploading(false)
     }
@@ -127,75 +296,49 @@ function App() {
 
   const reset = () => {
     setJob(null)
+    setRubric(null)
     setError('')
-    setFile(null)
-    if (inputRef.current) inputRef.current.value = ''
+    setRfpFiles([])
+    setAmendmentFiles([])
+    setOtherFiles([])
   }
 
-  const coverage = job?.pages || []
-  const counts = coverage.reduce((result, page) => {
-    result[page.state] = (result[page.state] || 0) + 1
-    return result
-  }, {})
-  const readCount = coverage.filter((page) => page.state !== 'pending').length
-  const analyzedCount = coverage.filter((page) => page.analyzed).length
-  const reviewedCount = coverage.filter((page) => page.independently_reviewed).length
-  const terminal = job && ['complete', 'incomplete', 'failed'].includes(job.status)
+  if (legacy) return <LegacyReports onBack={() => setLegacy(false)} />
+
+  const terminal = job && TERMINAL.includes(job.status)
   return (
     <main className="app-shell">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="Tender Analysis home">
-          <span className="brand-mark">TA</span>
-          <span>Tender Analysis</span>
+        <a className="brand" href="/" aria-label="Tender rubric home">
+          <span className="brand-mark">TR</span>
+          <span>Tender Rubric Extraction</span>
         </a>
-        <span className="privacy-label"><span className="status-dot" /> Private workspace</span>
+        {config?.legacy_reports_enabled && (
+          <button type="button" className="text-button" onClick={() => setLegacy(true)}>Legacy reports</button>
+        )}
       </header>
 
-      <section className="intro">
-        <p className="eyebrow">Tender review · POC</p>
-        <h1>Understand every requirement.<br /><span>Keep every source in reach.</span></h1>
+      <section className="intro compact">
+        <h1>Evaluation rubric from a tender</h1>
         <p className="intro-copy">
-          Upload a tender PDF for page-by-page reading, requirements analysis and
-          qualification review. Download two cited reports when processing finishes.
+          Upload the RFP and its amendments. The eligibility and technical criteria are extracted and every row is checked
+          word for word against the tender pages. Rows that cannot be found are flagged for review.
         </p>
       </section>
 
-      <section className="workspace" aria-label="Tender analysis">
+      <section className="workspace">
         {!job && (
           <form className="upload-card" onSubmit={submit}>
-            <div className="card-heading">
-              <div>
-                <p className="eyebrow">New analysis</p>
-                <h2>Upload tender document</h2>
-              </div>
-              <span className="step-count">01 / PDF</span>
-            </div>
-            <label className={`drop-zone ${file ? 'has-file' : ''}`} htmlFor="tender-file">
-              <input
-                ref={inputRef}
-                id="tender-file"
-                type="file"
-                accept="application/pdf,.pdf"
-                onChange={chooseFile}
-              />
-              <span className="upload-icon" aria-hidden="true">↑</span>
-              <span className="drop-title">{file ? file.name : 'Choose a PDF to analyse'}</span>
-              <span className="drop-hint">
-                {file
-                  ? `${(file.size / (1024 * 1024)).toFixed(1)} MB · Ready to upload`
-                  : 'Select a file from your device · PDF only · Up to 50 MB'}
-              </span>
-              <span className="browse-button">Browse files</span>
-            </label>
+            <FileField id="rfp" label="Base RFP (PDF or Word)" hint="One or more PDF / Word files" accept="application/pdf,.pdf,.docx,.doc,.odt,.rtf"
+              files={rfpFiles} onChange={setRfpFiles} />
+            <FileField id="amendments" label="Amendments" hint="Corrigenda, addenda, pre-bid replies, extension notices · PDF, HTML or TXT"
+              accept=".pdf,.html,.htm,.txt,.docx,.doc,.odt,.rtf" files={amendmentFiles} onChange={setAmendmentFiles} />
+            <FileField id="other" label="Unsorted files (optional)" hint="Sorted automatically by file name and first page"
+              accept=".pdf,.html,.htm,.txt,.docx,.doc,.odt,.rtf" files={otherFiles} onChange={setOtherFiles} />
             <div className="upload-footer">
-              <p>Documents are processed for this job and stored temporarily on this machine.</p>
-              <button
-                className="primary-button"
-                type="submit"
-                disabled={!file || uploading}
-              >
-                {uploading ? 'Uploading…' : 'Start tender analysis'}
-                {!uploading && <span aria-hidden="true">→</span>}
+              <p>Files are processed on this machine and on the private LLMThing server only.</p>
+              <button className="primary-button" type="submit" disabled={uploading}>
+                {uploading ? 'Uploading…' : 'Extract rubric'}
               </button>
             </div>
             {error && <p className="error-banner" role="alert">{error}</p>}
@@ -206,166 +349,64 @@ function App() {
           <section className="job-card" aria-live="polite">
             <div className="card-heading">
               <div>
-                <p className="eyebrow">Analysis job</p>
-                <h2>{job.original_filename}</h2>
+                <p className="eyebrow">Job {job.job_id.slice(0, 8)}</p>
+                <h2>{job.files.filter((f) => f.role === 'rfp' || f.label === 'rfp').map((f) => f.name).join(', ') || 'Tender'}</h2>
               </div>
-              <span className={`status-pill status-${job.status}`}>{statusLabel(job.status)}</span>
+              <span className={`status-pill status-${job.status}`}>{STAGES[job.stage] || job.stage}</span>
             </div>
 
-            {!terminal && (
-              <div className="progress-block">
-                <div className="progress-label">
-                  <span>{formatStage(job.stage)}</span>
-                  <span>{readCount} / {job.page_count} read · {analyzedCount} analyzed · {reviewedCount} independently reviewed</span>
-                </div>
-                <div className="progress-track"><span className="progress-indicator" /></div>
-                {job.stage === 'primary_reader_analyzing' && (
-                  <p className="muted-copy">
-                    {job.primary_analysis_chunks_completed || 0} validated analysis chunks completed.
-                    A page is counted after all its required content segments complete.
-                  </p>
-                )}
-                <p className="muted-copy">
-                  Tender pages are being read, reviewed, and reconciled. This can take several minutes.
-                </p>
-              </div>
+            <p className="muted">
+              Pages read {job.pages_done} / {job.pages_total} · from the image {job.pages_image_read}
+              {job.pages_failed > 0 && ` · unreadable ${job.pages_failed}`} · extraction calls {job.extraction_calls}
+              {job.context_mode && ` · RFP sent as ${job.context_mode === 'full_text' ? 'full text' : 'key pages'}`}
+            </p>
+            {!terminal && <div className="progress-track"><span className="progress-indicator" /></div>}
+
+            <ul className="plain-list file-roles">
+              {job.files.map((f) => (
+                <li key={f.name}>
+                  {f.name}: <strong>{f.role || f.label}</strong>
+                  {f.classified_by && <small className="muted"> ({f.classified_by})</small>}
+                  {f.duplicate_of && <small className="muted"> — duplicate of {f.duplicate_of}, not used</small>}
+                </li>
+              ))}
+            </ul>
+
+            {job.status === 'failed' && <p className="error-banner" role="alert">{job.error || job.error_code}</p>}
+            {job.status === 'incomplete' && (
+              <p className="error-banner" role="alert">
+                INCOMPLETE: {job.completeness_problem}. Downloads are blocked until this is resolved.
+              </p>
             )}
-
-            {terminal && (
-              <div className={`terminal-message ${job.status === 'complete' ? 'success-message' : 'warning-message'}`}>
-                <strong>{job.status === 'complete' ? 'Every page was read, analyzed and independently reviewed.' : 'Review the issues before relying on these reports.'}</strong>
-                <span>
-                  {job.status === 'failed'
-                    ? 'Processing stopped. Available partial reports may be downloaded below.'
-                    : `${counts.readable || 0} readable · ${counts.partially_readable || 0} partially readable · ${counts.unreadable || 0} unreadable · ${analyzedCount}/${job.page_count} analyzed · ${reviewedCount}/${job.page_count} independently reviewed`}
-                </span>
-              </div>
-            )}
-
-            <div className="coverage-section">
-              <div className="section-title-row">
-                <h3>Page coverage</h3>
-                <span>{job.page_count} total</span>
-              </div>
-
-              <div className="coverage-section report-workflow">
-                <div className="section-title-row">
-                  <h3>PDF report generation</h3>
-                  <span>{job.unresolved_disagreements || 0} unresolved</span>
-                </div>
-                <div className="model-run-list">
-                  <div className="model-run-row">
-                    <span>Requirements Report</span>
-                    <strong>
-                      {job.requirements_report_prepared ? 'Content prepared' : 'Content not ready'}
-                    </strong>
-                    <small>
-                      {job.requirements_report_reviewed ? 'Independent review complete' : 'Independent review pending'}
-                      {' · '}
-                      {reportWorkflowLabel(
-                        job,
-                        job.requirements_report_prepared,
-                        job.requirements_report_reviewed,
-                      )}
-                    </small>
-                  </div>
-                  <div className="model-run-row">
-                    <span>Qualification Report</span>
-                    <strong>
-                      {job.qualification_report_prepared ? 'Content prepared' : 'Content not ready'}
-                    </strong>
-                    <small>
-                      {job.qualification_report_reviewed ? 'Independent review complete' : 'Independent review pending'}
-                      {' · '}
-                      {reportWorkflowLabel(
-                        job,
-                        job.qualification_report_prepared,
-                        job.qualification_report_reviewed,
-                      )}
-                    </small>
-                  </div>
-                </div>
-                {terminal && job.status !== 'complete' && !job.reports_available && (
-                  <p className="error-banner" role="status">
-                    No validated report content is available. Review the processing notes below.
-                  </p>
-                )}
-              </div>
-              <div className="page-grid">
-                {coverage.map((page) => (
-                  <div
-                    className={`page-chip page-${page.state}`}
-                    key={page.page_number}
-                    title={[
-                      `Page reading: ${page.state}`,
-                      `Analysis: ${page.primary_analyzed ? 'complete' : page.analyzed ? 'complete' : 'not confirmed'}`,
-                      `Review: ${page.reviewer_analyzed ? 'complete' : 'not confirmed'}`,
-                      `Findings check: ${page.reviewer_reviewed || page.independently_reviewed ? 'complete' : 'not confirmed'}`,
-                      ...(page.issue_messages || []).map(neutralizeUserText),
-                    ].join(' · ')}
-                  >
-                    {page.page_number}
-                    {page.issue_count > 0 && <span aria-label={`${page.issue_count} issues`}>!</span>}
-                  </div>
-                ))}
-              </div>
-            </div>
-
             {job.issues?.length > 0 && (
-              <div className="issues-section">
-                <h3>Review notes</h3>
-                <ul>
-                  {job.issues.map((issue, index) => (
-                    <li key={`${index}-${issue}`}>{neutralizeUserText(issue)}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {coverage.some((page) => page.issue_messages?.length) && (
-              <div className="issues-section page-issues">
-                <h3>Page-specific issues</h3>
-                <ul>
-                  {coverage.flatMap((page) =>
-                    (page.issue_messages || []).map((message, index) => (
-                      <li key={`${page.page_number}-${index}`}>
-                        <strong>Page {page.page_number}:</strong>                         {neutralizeUserText(message)}
-                      </li>
-                    )),
-                  )}
-                </ul>
-              </div>
+              <ul className="plain-list warnings">{job.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
             )}
 
-            {job.reports_available && (
+            {job.report_available && (
               <div className="download-section">
-                {(job.status === 'complete' || job.partial_reports?.includes('requirements')) &&
-                <a className="download-card" href={`${API}/jobs/${job.job_id}/reports/requirements`}>
-                  <span className="report-icon">R</span>
-                  <span><strong>{job.status !== 'complete' ? 'PARTIAL ' : ''}Requirements Report</strong><small>PDF · bidder obligations and evidence</small></span>
-                  <span className="download-arrow" aria-hidden="true">↓</span>
-                </a>}
-                {(job.status === 'complete' || job.partial_reports?.includes('qualification')) &&
-                <a className="download-card" href={`${API}/jobs/${job.job_id}/reports/qualification`}>
-                  <span className="report-icon">Q</span>
-                  <span><strong>{job.status !== 'complete' ? 'PARTIAL ' : ''}Qualification Report</strong><small>PDF · tender criteria and thresholds</small></span>
-                  <span className="download-arrow" aria-hidden="true">↓</span>
-                </a>}
+                <a className="download-card" href={`${API}/jobs/${job.job_id}/report.pdf`}>
+                  <span><strong>Rubric report</strong><small>PDF</small></span>
+                </a>
+                <a className="download-card" href={`${API}/jobs/${job.job_id}/rubric.json`}>
+                  <span><strong>rubric.json</strong><small>Structured data with validation</small></span>
+                </a>
               </div>
             )}
 
-            {job.error_code && <p className="error-banner" role="alert">{job.error_code}</p>}
+            {rubric && <RubricView rubric={rubric} />}
+
             <div className="job-footer">
-              <span>Job ID · {job.job_id}</span>
-              <button type="button" className="text-button" onClick={reset}>Analyse another tender</button>
+              {terminal && job.status !== 'complete' && (
+                <button type="button" className="text-button" onClick={async () => {
+                  const r = await fetch(`${API}/jobs/${job.job_id}/resume`, { method: 'POST' })
+                  if (r.ok) { setRubric(null); setJob(await r.json()); setPollKey((k) => k + 1) }
+                }}>Run again</button>
+              )}
+              <button type="button" className="text-button" onClick={reset}>New tender</button>
             </div>
           </section>
         )}
       </section>
-
-      <footer className="page-footer">
-        <span>Requirements and eligibility conditions are extracted from the tender only.</span>
-        <span>Unclear or unreadable content is flagged, not silently omitted.</span>
-      </footer>
     </main>
   )
 }

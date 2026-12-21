@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from .llmthing import LLMThingClient, LLMThingError
@@ -22,7 +22,21 @@ from .storage import (
     utc_now,
 )
 
-router = APIRouter(prefix="/api")
+"""Legacy flow (requirements + qualification reports with a gemma primary and a lightonocr reviewer).
+
+Off by default since the rubric pipeline became the default flow; enable with TENDER_LEGACY_REPORTS=true.
+"""
+
+
+def _legacy_enabled() -> None:
+    if not settings.legacy_reports_enabled:
+        raise HTTPException(
+            status_code=404,
+            detail="The legacy requirements/qualification flow is disabled (set TENDER_LEGACY_REPORTS=true).",
+        )
+
+
+router = APIRouter(prefix="/api/legacy", dependencies=[Depends(_legacy_enabled)])
 CHUNK_SIZE = 1024 * 1024
 
 

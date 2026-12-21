@@ -1,0 +1,740 @@
+{
+  "tender_id": "small-dl-spmcil-nps-pop-qcbs",
+  "built_by": "hand (agent reading documents); no model output used",
+  "files": [
+    {
+      "name": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "role": "base_rfp",
+      "pages": 14,
+      "scanned_pages": "none",
+      "notes": "ATC / tender document of the LATEST bid GEM/2026/B/8317915. Section 3 eligibility (8 rows, pp.6-7), section 4.1.1 technical marking (5 rows, 100 marks, pp.8-9), section 4.2 QCBS formula (p.10). Dates say 'As per GeM Bid'."
+    },
+    {
+      "name": "02_GeM_bid_document_8317915.pdf",
+      "role": "notice",
+      "pages": 8,
+      "scanned_pages": "none",
+      "notes": "GeM bid document for GEM/2026/B/8317915 dated 17-12-2026: bid end/opening dates, validity, EMD 71000, ePBG 3%, estimated value 3540000, GeM-standard turnover (5 Lakh) and past-experience criteria, QCBS 30:70 with cutoff 70. Hindi text layer is partly garbled; English parts are clean."
+    },
+    {
+      "name": "03_GeM_annexure_8317915.pdf",
+      "role": "notice",
+      "pages": 1,
+      "scanned_pages": "none",
+      "notes": "GeM Availability Report (GARPTS) GEM/GARPTS/26112026/TRDFO4GJMU8Y, generated 26/11/2026. Internal procurement record; no evaluation criteria, dates or fees."
+    },
+    {
+      "name": "04_custom_bid_undertaking_8317915_scanned.pdf",
+      "role": "other",
+      "pages": 1,
+      "scanned_pages": [
+        1
+      ],
+      "notes": "Scanned, handwritten 'Undertaking for Custom Bid/BoQ Creation on GeM' signed 30.11.26 by Atul Singh Tomar, JGM(HR). Internal form; no evaluation criteria. Read from a 150 dpi render."
+    },
+    {
+      "name": "11_ATC_RFP_GEM-2026-B-8090292_earlier.pdf",
+      "role": "superseded",
+      "pages": 12,
+      "scanned_pages": "none",
+      "notes": "ATC of the EARLIER bid GEM/2026/B/8090292 (80:20 QCBS). Superseded by the re-bid; NOT read for the key and NOT treated as an amendment source."
+    },
+    {
+      "name": "12_GeM_bid_document_8090292.pdf",
+      "role": "superseded",
+      "pages": 7,
+      "scanned_pages": "none",
+      "notes": "Earlier bid's GeM document. Not used."
+    },
+    {
+      "name": "13_GeM_annexure_8090292.pdf",
+      "role": "superseded",
+      "pages": 2,
+      "scanned_pages": "none",
+      "notes": "Earlier bid's GeM annexure. Not used."
+    },
+    {
+      "name": "14_custom_bid_undertaking_8090292_scanned.pdf",
+      "role": "superseded",
+      "pages": 1,
+      "scanned_pages": "all",
+      "notes": "Earlier bid's undertaking. Not used."
+    }
+  ],
+  "meta": {
+    "title": {
+      "value": "Selection of Agency for Providing Services of Point of Presence (POP) for Implementation of NPS in SPMCIL on QCBS Method",
+      "alt": [
+        "SELECTION OF AGENCY FOR PROVIDING SERVICES OF POINT OF PRESENCE (POP) FOR IMPLEMENTATION OF NATIONAL PENSION SYSTEM (NPS) IN SPMCIL ON QCBS METHOD",
+        "Selection of Point of Presence (POP) for implementation of NPS",
+        "Custom Bid for Services - Selection of Agency for Providing Services of Point of Presence (POP) for Implementation of NPS in SPMCIL on QCBS Method"
+      ],
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "page": 3,
+      "quote": "Selection of Agency for Providing Services of Point of Presence (POP) for Implementation of NPS in SPMCIL on QCBS Method",
+      "scanned": false
+    },
+    "authority": {
+      "value": "Security Printing and Minting Corporation of India Limited (SPMCIL)",
+      "alt": [
+        "SPMCIL",
+        "Security Printing And Minting Corporation Of India Limited (spmcil)",
+        "SPMCIL, Department of Economic Affairs, Ministry of Finance"
+      ],
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "page": 3,
+      "quote": "Security Printing and Minting Corporation of India Limited",
+      "scanned": false
+    },
+    "reference_no": {
+      "value": "GEM/2026/B/8317915",
+      "alt": [
+        "GEM-2026-B-8317915",
+        "8317915",
+        "SPMCIL-12017(11)/1/2021-HR"
+      ],
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 1,
+      "quote": "Bid Number : GEM/2026/B/8317915",
+      "scanned": false,
+      "note": "The RFP itself carries only the file number 'SPMCIL-12017(11)/1/2021-HR (Computer No. 529)' (every page header); accept that too as an internal reference.",
+      "other_refs": [
+        {
+          "value": "SPMCIL-12017(11)/1/2021-HR (Computer No. 529)",
+          "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+          "page": 1,
+          "quote": "File No.: SPMCIL-12017(11)/1/2021-HR (Computer No. 529)"
+        }
+      ]
+    },
+    "emd_amount": {
+      "value": "71000",
+      "alt": [
+        "71,000",
+        "Rs. 71,000",
+        "INR 71000",
+        "71 thousand"
+      ],
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 3,
+      "quote": "EMD Amount 71000",
+      "scanned": false,
+      "note": "Only the GeM bid document states the amount. RFP 3.1(1) exempts MSEs registered for pension-related activities (Bid Security Declaration, Form-C) but gives no amount."
+    },
+    "tender_fee": {
+      "value": null,
+      "not_stated": true,
+      "note": "No tender/document fee in RFP or GeM bid document. GeM disclaimer (02 p.7 item 11) forbids 'Asking for any Tender fee / Bid Participation fee'."
+    },
+    "processing_fee": {
+      "value": null,
+      "not_stated": true,
+      "note": "No processing fee in any file of the latest bid."
+    },
+    "other_fees": [],
+    "epbg": {
+      "value": "3% of contract value",
+      "alt": [
+        "3%",
+        "3.00%",
+        "3 percent"
+      ],
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 3,
+      "quote": "ePBG Percentage(%) 3.00",
+      "scanned": false,
+      "note": "RFP 5.2 (p.11) agrees: 'an amount equal 3% of the total contract value'. GeM ePBG duration 38 months; RFP: valid 60 days beyond completion of obligations."
+    },
+    "estimated_value": {
+      "value": "3540000",
+      "alt": [
+        "35,40,000",
+        "35.4 lakh",
+        "Rs. 35.40 lakh"
+      ],
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 2,
+      "quote": "Estimated Bid Value in INR (Inclusive of all 3540000",
+      "scanned": false,
+      "note": "Equals Rs.500 x 2000 subscribers x 3 years x 1.18 GST (Rs.500 flat PFRDA charge per RFP Form-E p.14)."
+    },
+    "contract_period": {
+      "value": "3 years, extendable by 1 year",
+      "alt": [
+        "3 Year(s)",
+        "36 months"
+      ],
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "page": 3,
+      "quote": "Three (03) Years Initial Duration, Extendable by One (01) Additional Year upon Satisfactory Performance",
+      "scanned": false
+    },
+    "bid_validity_days": {
+      "value": 120,
+      "alt": [
+        "120 (Days)",
+        "120"
+      ],
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "page": 3,
+      "quote": "Bid Offer Validity 120 days",
+      "scanned": false,
+      "note": "GeM bid document p.1 also: 'Validity (From End Date)' 120 (Days)."
+    },
+    "original_submission_date": {
+      "value": "28-12-2026 18:00:00",
+      "alt": [
+        "28.12.2026",
+        "2026-12-28",
+        "28/12/2026",
+        "28-12-2026",
+        "28 December 2026 6:00 PM"
+      ],
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 1,
+      "quote": "Bid End Date/Time 28-12-2026 18:00:00",
+      "scanned": false,
+      "note": "RFP p.4 defers dates to GeM ('As per GeM Bid'). No corrigendum/extension for the latest bid is in the file set, so original = final."
+    },
+    "final_submission_date": {
+      "value": "28-12-2026 18:00:00",
+      "alt": [
+        "28.12.2026",
+        "2026-12-28",
+        "28/12/2026",
+        "28-12-2026"
+      ],
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 1,
+      "quote": "Bid End Date/Time 28-12-2026 18:00:00",
+      "scanned": false
+    },
+    "original_bid_open_date": {
+      "value": "29-12-2026 18:00:00",
+      "alt": [
+        "29.12.2026",
+        "2026-12-29",
+        "29/12/2026",
+        "29-12-2026"
+      ],
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 1,
+      "quote": "29-12-2026 18:00:00",
+      "scanned": false,
+      "note": "Label 'Bid Opening Date/Time' is split across lines in the text layer; the value line is the one quoted."
+    },
+    "final_bid_open_date": {
+      "value": "29-12-2026 18:00:00",
+      "alt": [
+        "29.12.2026",
+        "2026-12-29",
+        "29/12/2026",
+        "29-12-2026"
+      ],
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 1,
+      "quote": "29-12-2026 18:00:00",
+      "scanned": false
+    },
+    "bid_document_date": {
+      "value": "17-12-2026",
+      "alt": [
+        "17.12.2026",
+        "2026-12-17"
+      ],
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 1,
+      "quote": "Dated: 17-12-2026",
+      "scanned": false
+    }
+  },
+  "evaluation_method": {
+    "type": "QCBS",
+    "technical_weight": 30,
+    "commercial_weight": 70,
+    "min_technical_score": 70,
+    "total_technical_marks": 100,
+    "category_minimums": [],
+    "commercial_formula": "Fs = (Fmin / Fb) * 100; Composite Score (S) = (Ts * 0.30) + (Fs * 0.70); tie broken by highest number of corporate subscribers (excluding own/group companies) as on 31.03.2026",
+    "evidence": [
+      {
+        "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+        "page": 7,
+        "quote": "Method with a relative weightage ratio of 30% Technical (Quality) and 70% Financial (Cost)"
+      },
+      {
+        "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+        "page": 3,
+        "quote": "Quality cum Cost Based Selection (QCBS) - 30% Technical / 70% Financial Weightage"
+      },
+      {
+        "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+        "page": 9,
+        "quote": "Minimum Technical Qualifying Score: Bidders securing a minimum of 70 Marks out of 100 in the technical evaluation (Stage 1) shall be declared technically qualified for commercial price bid opening."
+      },
+      {
+        "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+        "page": 10,
+        "quote": "Fs = (Fmin / Fb) * 100"
+      },
+      {
+        "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+        "page": 10,
+        "quote": "Composite Score (S) = (Ts * 0.30) + (Fs * 0.70)"
+      },
+      {
+        "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+        "page": 10,
+        "quote": "In case of a tie in the Final Composite Score, the bidder with the highest number of corporate subscribers (excluding own/group companies) as on 31.03.2026 shall be declared as the successful bidder."
+      },
+      {
+        "file": "02_GeM_bid_document_8317915.pdf",
+        "page": 5,
+        "quote": "QCBS Weightage(Technical:Financial):30:70"
+      },
+      {
+        "file": "02_GeM_bid_document_8317915.pdf",
+        "page": 5,
+        "quote": "Buyer Defined Total Qualifying Marks for Technical Qualification: 70"
+      }
+    ],
+    "notes": "Two-packet bid. Stage 1 technical (100 marks, 5 rows, cutoff >= 70); price bids opened only for technically qualified bidders. Price = grand total for 2000 subscribers for 3 years incl. GST, entered in GeM as 'Lumpsum Cost of Service in totality' (p.10). GeM 'Evaluation Method: Total value wise evaluation' (02 p.2) refers to the GeM price-evaluation basis and does not replace QCBS. Note the 30:70 split here; the superseded earlier bid used 80:20 and must not be used."
+  },
+  "amendments": [],
+  "amendment_notes": "No corrigendum, addendum, pre-bid minutes or extension notice exists for the latest bid GEM/2026/B/8317915 in the file set. GEM/2026/B/8090292 (files 11-14) is the earlier, superseded bid; this tender is a fresh re-bid, so its differences (80:20 weights, missing Net Worth & Turnover row, different slab wording) are NOT amendments and must not appear as such.",
+  "ambiguities": [
+    {
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "page": 9,
+      "quote": "> 5001 subscribers: 25",
+      "issue": "TQ-2 slab boundaries leave gaps: exactly 5001 subscribers is neither '> 5001' nor '4001 to 5000'; exactly 2000 subscribers is neither '2001 to 3000' nor 'Less than 2000' (and PQ-4 requires at least 2,000)."
+    },
+    {
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "page": 9,
+      "quote": "POP License 3 to 5 Years: 15 Marks",
+      "issue": "TQ-4 slabs overlap at exactly 3 years: both '3 to 5 Years' (15) and '1 to 3 Years' (10) include it."
+    },
+    {
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "page": 10,
+      "quote": "Fs= Grand total price quoted by the bidder for 2000 employees for 03 years",
+      "issue": "The 'Where' list under the composite formula defines Fs as the quoted price, contradicting the earlier definition Fs = normalised financial score = (Fmin/Fb)*100 (where Fb is the quote)."
+    },
+    {
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "page": 7,
+      "quote": "Positive Net Worth & Average Turnover of ₹ 5 lakhs or more as per audited financial statements for the last three financial years",
+      "issue": "RFP PQ-7 asks for a CA certificate with UDIN for turnover, while the GeM bid document (02 p.4 clause 5) says turnover is GeM-verified and 'No separate documentary evidence is required'. Amount (5 lakh) agrees."
+    },
+    {
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 1,
+      "quote": "Years of Past Experience Required for 3 Year (s)",
+      "issue": "GeM bid document adds standard eligibility not stated in the RFP's section 3 table: 3 years past experience to Central/State Govt/PSU, and past similar services of 3 x 40% / 2 x 50% / 1 x 80% of estimated cost (02 p.4 clauses 6 and 8). The RFP's own experience PQ rows are client/subscriber counts instead."
+    },
+    {
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 2,
+      "quote": "Arbitration Clause No",
+      "issue": "GeM bid document says Arbitration Clause: No, but RFP 5.5 (p.12) provides for sole-arbitrator arbitration seated at Delhi."
+    },
+    {
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 2,
+      "quote": "Payments shall be made to the Seller within 30 days of issue of service delivery acceptance certificate (SDAC)",
+      "issue": "RFP 5.6 (p.12) says payment on yearly basis after completion of 12 months against the bill; GeM says within 30 days of SDAC. Not strictly contradictory (timing vs period) but differently worded."
+    },
+    {
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "page": 7,
+      "quote": "(Self-Declaration on Letterhead)",
+      "issue": "Stray closing quotation mark after PQ-8 text (”) in the source; cosmetic only."
+    }
+  ],
+  "pq_criteria": [
+    {
+      "sl": "1",
+      "title": "Entity authorised by PFRDA to act as PoP under NPS",
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "Bidder should be an entity authorized by PFRDA to act as PoP under NPS.",
+      "key_facts": [
+        "authorized by PFRDA to act as PoP under NPS|PFRDA authorised Point of Presence",
+        "Certificate of Incorporation",
+        "valid PFRDA POP License"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "documentary_proof": "Self-attested copy of Certificate of Incorporation of company & Copy of valid PFRDA POP License"
+    },
+    {
+      "sl": "2",
+      "title": "Valid PFRDA PoP licence and active tie-up with CRA",
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "Valid PFRDA License to operate as Point of Presence (POP) under NPS and active tie-up with Central Recordkeeping Agency (CRA)",
+      "key_facts": [
+        "valid PFRDA License|PFRDA POP License",
+        "active tie-up with Central Recordkeeping Agency (CRA)|CRA tie-up",
+        "official confirmation letter from CRA"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "documentary_proof": "Copy of valid PFRDA POP License and official confirmation letter from CRA."
+    },
+    {
+      "sl": "3",
+      "title": "PoP experience: at least 10 corporate clients as on 31.03.2026",
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "Experience of serving as POP Agency to at least 10 Corporate clients",
+      "key_facts": [
+        "at least 10 Corporate clients|10 corporate clients",
+        "excluding own and group companies",
+        "as on 31.03.2026|31-03-2026",
+        "Certificate/Proof from CRA indicating corporate account client count"
+      ],
+      "numeric": [
+        {
+          "metric": "corporate clients served as PoP",
+          "value": 10,
+          "unit": "count"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "documentary_proof": "Certificate/Proof from CRA indicating corporate account client count. Work Orders / Completion Certificates showing experience in managing NPS POP services for Central/State Govt Departments, CPSEs, Autonomous Bodies, or Corporate Entities."
+    },
+    {
+      "sl": "4",
+      "title": "At least 2,000 corporate subscribers as on 31.03.2026",
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "Experience of managing at least 2,000 Corporate Subscribers (in total)",
+      "key_facts": [
+        "at least 2,000 Corporate Subscribers|2000 corporate subscribers",
+        "excluding own and group companies",
+        "as on 31.03.2026|31-03-2026",
+        "CRA Certified Statement specifying total active subscriber count"
+      ],
+      "numeric": [
+        {
+          "metric": "corporate subscribers managed",
+          "value": 2000,
+          "unit": "count"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "documentary_proof": "CRA Certified Statement specifying total active subscriber count as on 31.03.2026."
+    },
+    {
+      "sl": "5",
+      "title": "Commercial compliance: GST registration and PAN",
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "pages": [
+        6
+      ],
+      "quote": "Commercial Compliance: Valid Goods and Services Tax (GST) Registration Certificate and Permanent Account Number (PAN).",
+      "key_facts": [
+        "GST Registration Certificate|GST registration",
+        "Permanent Account Number (PAN)|PAN"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "documentary_proof": "Self-attested copies of GST Registration Certificate and PAN Card."
+    },
+    {
+      "sl": "6",
+      "title": "Cybersecurity / VAPT audit report for PoP web portal",
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "pages": [
+        7
+      ],
+      "quote": "Cybersecurity Audit Compliance: Valid Cybersecurity / VAPT Audit Report for the POP web portal.",
+      "key_facts": [
+        "VAPT Audit Report|VAPT audit certificate",
+        "CERT-In empaneled auditor|CERT-In empanelled auditor",
+        "POP web portal"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "documentary_proof": "Valid VAPT Audit Certificate/Report issued by a CERT-In empaneled auditor."
+    },
+    {
+      "sl": "7",
+      "title": "Financial: positive net worth and average turnover >= Rs 5 lakh (FY 2023-24 to 2025-26)",
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "pages": [
+        7
+      ],
+      "quote": "Positive Net Worth & Average Turnover of ₹ 5 lakhs or more as per audited financial statements for the last three financial years (FY 2023-24, 2024-25, 2025-26). (CA Certificate with UDIN)",
+      "key_facts": [
+        "Positive Net Worth",
+        "Average Turnover of ₹ 5 lakhs or more|5 lakh|Rs. 5,00,000|500000",
+        "last three financial years (FY 2023-24, 2024-25, 2025-26)",
+        "CA Certificate with UDIN"
+      ],
+      "numeric": [
+        {
+          "metric": "average annual turnover (last 3 FY)",
+          "value": 5,
+          "unit": "INR_lakh"
+        },
+        {
+          "metric": "net worth",
+          "value": 0,
+          "unit": "INR (must be positive)"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "note": "GeM bid document p.1 independently states 'Minimum Average Annual Turnover of the bidder (For the last 3 Financial Years)' 5 Lakh (s), GeM-verified, with MSE/Startup relaxation."
+    },
+    {
+      "sl": "8",
+      "title": "Not blacklisted / debarred (self-declaration)",
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "pages": [
+        7
+      ],
+      "quote": "Not blacklisted or debarred by DoE, MoF, GoI; DEA, MoF, GoI; SPMCIL; procuring unit of SPMCIL or by PFRDA, Ministry of Finance.",
+      "key_facts": [
+        "Not blacklisted or debarred|Debarment / Blacklisting Undertaking",
+        "DoE, MoF, GoI; DEA, MoF, GoI; SPMCIL; procuring unit of SPMCIL or by PFRDA",
+        "Self-Declaration on Letterhead"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null
+    }
+  ],
+  "additional_notice_criteria": [
+    {
+      "id": "GeM-turnover",
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 1,
+      "quote": "Minimum Average Annual 5 Lakh (s)",
+      "text": "Minimum Average Annual Turnover of the bidder (For the last 3 Financial Years): 5 Lakh; GeM verified turnover; MSE and Startup relaxation Yes.",
+      "note": "Same as RFP PQ-7 turnover limb."
+    },
+    {
+      "id": "GeM-years-experience",
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 1,
+      "quote": "Years of Past Experience Required for 3 Year (s)",
+      "text": "3 years of past experience of providing similar services to Central/State Govt Organization/PSU (clause 6, p.4); MSE and Startup relaxation Yes."
+    },
+    {
+      "id": "GeM-past-similar-services",
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 4,
+      "quote": "Three similar completed services costing not less than the amount equal to 40% (forty percent) of the estimated cost",
+      "text": "Past experience of similar services over last three years: 3 completed services >= 40%, or 2 >= 50%, or 1 >= 80% of estimated cost (clause 8, p.4)."
+    },
+    {
+      "id": "GeM-financial-standing",
+      "file": "02_GeM_bid_document_8317915.pdf",
+      "page": 6,
+      "quote": "The bidder should not be under liquidation, court receivership or similar proceed",
+      "text": "Bidder not under liquidation/court receivership/bankrupt; undertaking to be uploaded (buyer ATC)."
+    }
+  ],
+  "tq_criteria": [
+    {
+      "sl": "1",
+      "title": "Experience of handling CPSE/Govt clients (excl. own/group companies, as on 31.03.2026)",
+      "max_marks": 25,
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "pages": [
+        8
+      ],
+      "quote": "CPSE/Govt. Clients (excluding Proof with active own/group companies as on PRAN count 31.03.2026)",
+      "slabs": [
+        {
+          "label": ">= 10 CPSEs / Govt Entities",
+          "marks": 25
+        },
+        {
+          "label": "5 to 9 CPSEs / Govt Entities",
+          "marks": 18
+        },
+        {
+          "label": "2 to 4 CPSEs / Govt Entities",
+          "marks": 12
+        },
+        {
+          "label": "1 CPSE / Govt Entity",
+          "marks": 6
+        },
+        {
+          "label": "0 CPSE / Govt Entity",
+          "marks": 0
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "special_rule": "MSE bidders get 75% of maximum marks (18.75) irrespective of documents submitted.",
+      "documentary_proof": "CRA Certified Proof with active PRAN count"
+    },
+    {
+      "sl": "2",
+      "title": "Experience of handling 2000+ corporate subscribers (in total) (excl. own/group, as on 31.03.2026)",
+      "max_marks": 25,
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "pages": [
+        9
+      ],
+      "quote": "Experience of handling 2000+",
+      "slabs": [
+        {
+          "label": "> 5001 subscribers",
+          "marks": 25
+        },
+        {
+          "label": "4001 to 5000 subscribers",
+          "marks": 20
+        },
+        {
+          "label": "3001 to 4000 subscribers",
+          "marks": 15
+        },
+        {
+          "label": "2001 to 3000 subscribers",
+          "marks": 10
+        },
+        {
+          "label": "Less than 2000 subscribers",
+          "marks": 0
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "special_rule": "MSE bidders get 75% of maximum marks (18.75) irrespective of documents submitted.",
+      "documentary_proof": "CRA Certified Proof with active PRAN count"
+    },
+    {
+      "sl": "3",
+      "title": "Operational & Tech capabilities (Same-day NAV, CRA integration, HR dashboard, mobile app) with 2000+ subscribers between 01.04.2025 and 31.03.2026",
+      "max_marks": 25,
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "pages": [
+        9
+      ],
+      "quote": "Dedicated HR Portal: 5 marks otherwise 0 marks",
+      "slabs": [],
+      "parts": [
+        {
+          "label": "Same-Day NAV execution as per cut-off time",
+          "marks": 15
+        },
+        {
+          "label": "Dedicated HR Portal",
+          "marks": 5
+        },
+        {
+          "label": "Standard web portal",
+          "marks": 2.5
+        },
+        {
+          "label": "Mobile App",
+          "marks": 2.5
+        }
+      ],
+      "cv_roles": [],
+      "amended_by": null,
+      "note": "Each part is all-or-nothing ('otherwise 0 marks'). 'Standard web portal + Mobile App: 2.5 Marks each'.",
+      "documentary_proof": "Bank proof showing credit date & CRA NAV confirmation"
+    },
+    {
+      "sl": "4",
+      "title": "PFRDA licensure & standing (years of POP operations)",
+      "max_marks": 20,
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "pages": [
+        9
+      ],
+      "quote": "PFRDA Licensure & Standing (Years of POP operations)",
+      "slabs": [
+        {
+          "label": "POP License > 5 Years",
+          "marks": 20
+        },
+        {
+          "label": "POP License 3 to 5 Years",
+          "marks": 15
+        },
+        {
+          "label": "POP License 1 to 3 Years",
+          "marks": 10
+        },
+        {
+          "label": "POP License < 1 Years",
+          "marks": 0
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "documentary_proof": "Copy of valid PFRDA License"
+    },
+    {
+      "sl": "5",
+      "title": "PFRDA Pension Fund Manager (PFM) licence",
+      "max_marks": 5,
+      "file": "01_ATC_RFP_GEM-2026-B-8317915_latest.pdf",
+      "pages": [
+        9
+      ],
+      "quote": "PFM License: 5 Marks",
+      "slabs": [
+        {
+          "label": "PFM License",
+          "marks": 5
+        },
+        {
+          "label": "No PFM License",
+          "marks": 0
+        }
+      ],
+      "parts": [],
+      "cv_roles": [],
+      "amended_by": null,
+      "documentary_proof": "Copy of valid PFM License",
+      "note": "Max marks printed as '05'."
+    }
+  ],
+  "traps": [
+    "Weights are 30% technical / 70% financial (RFP pp.3,7,10,13; GeM p.5). The superseded earlier bid (file 11) used 80:20; an extractor that mixes files will get this wrong.",
+    "Dates are not in the RFP ('As per GeM Bid', p.4); they come only from the GeM bid document p.1: end 28-12-2026 18:00, opening 29-12-2026 18:00.",
+    "EMD 71000 appears only in the GeM bid document (p.3). The RFP only has an MSE exemption and Form-C Bid Security Declaration.",
+    "PQ-7 (Net Worth & Average Turnover >= Rs 5 lakh) sits on p.7, after a page break in the eligibility table that starts on p.6; rows 6-8 are easy to miss.",
+    "TQ-1 counts CPSE/Govt clients (25/18/12/06/0) whereas PQ-3 counts Corporate clients (>= 10); don't conflate.",
+    "TQ-2 and TQ-1 MSE rule: MSE bidders get 75% of max marks irrespective of documents (pp.8-9).",
+    "TQ-3 is a sum of parts (15 + 5 + 2.5 + 2.5), not slabs (p.9).",
+    "Max-marks column for TQ-5 prints '05' (p.9). Row totals: 25+25+25+20+5 = 100.",
+    "Layout text interleaves table columns on pp.8-9 (e.g. 'CRA Certified' and 'Proof with active PRAN count' belong to the documentary-proof column).",
+    "GeM bid document 'Evaluation Method: Total value wise evaluation' (p.2) is not the selection method; the method is QCBS.",
+    "Form-E (p.14) mentions a flat Rs. 500 per subscriber per annum PFRDA charge; this is not a tender fee or EMD.",
+    "Penalty amounts on p.11 (Rs. 20,000 / 50,000 / 1,00,000) and NDA stamp paper Rs. 100 are contract terms, not fees."
+  ],
+  "scoring_notes": "Score pq_criteria on the 8 RFP rows (section 3, pp.6-7). The GeM bid document's standard criteria (additional_notice_criteria) are legitimate eligibility conditions of the same bid; extracting them is acceptable and should not be penalised as hallucination, but they are not required rows. tq_criteria: 5 rows, 100 marks, cutoff 70, single stage. No amendments exist for this bid; any amendment the pipeline reports from the 8090292 files is a false positive. Meta: tender_fee and processing_fee are not stated (null is correct). Fees in other_fees: none; ePBG 3% and estimated value 3540000 are recorded in meta for reference.",
+  "verification_log": [
+    "parent thread (after run): added the RFP file number SPMCIL-12017(11)/1/2021-HR as an accepted reference_no alternative; the RFP itself prints it, the GeM bid number is the other valid reference"
+  ]
+}

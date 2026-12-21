@@ -1,0 +1,457 @@
+{
+  "tender_id": "small-mp-mppkvvcl-limited-review-l1",
+  "built_by": "hand (agent reading documents); no model output used",
+  "files": [
+    {
+      "name": "01_enquiry_RFP_369_scanned.pdf",
+      "role": "base_rfp",
+      "pages": 9,
+      "scanned_pages": "all",
+      "notes": "Scanned enquiry letter, no text layer. p1 letterhead, enquiry no./date, subject, cl.2 due dates table, cl.3 mode of submission, cl.4 EMD. p2 cl.5 eligibility criteria a)-f), cl.6 selection criteria (lowest fee + tie-breaks), cl.7 three-envelope submission, cl.8 scope start. p3 scope cont., cl.9 audit fees (minimum Rs. 20,000 plus GST per quarter), cl.10-11, cl.12 security deposit start. p4 cl.12 cont.-18, signature (General Manager (Purchase)). p5 Check List (documents to submit). p6 Annexure-I Technical Bid form. p7 Annexure-II EFT/RTGS mandate. p8 Annexure-III Financial Bid (per-quarter fee + GST). p9 Annexure-IV turnover format FY 2023-24..2025-26. Running header on pp.2-9: 'Due on 16.11.2026' (original date, never updated)."
+    },
+    {
+      "name": "02_corrigendum1_date_extension_scanned.pdf",
+      "role": "amendment",
+      "pages": 1,
+      "scanned_pages": "all",
+      "notes": "CORRIGENDUM-1, No.CGM(S&P)/GM-II/III/ 2655 (handwritten number), date stamp '16 NOV 2026' (leading digit smudged by stamp ink, reads 16). Date-only: due date of opening extended 16.11.2026 -> 26.11.2026. 'The other contents shall remain unchanged.'"
+    },
+    {
+      "name": "03_corrigendum3_date_extension_scanned.pdf",
+      "role": "amendment",
+      "pages": 1,
+      "scanned_pages": "all",
+      "notes": "CORRIGENDUM-3, No.CGM(S&P)/GM-II/III/ 2953 (handwritten number, reading of the 3rd digit uncertain: 2953/2963), date stamp '11 DEC 2026'. Date-only: due date of opening extended 07.12.2026 -> 22.12.2026. 'The other contents shall remain unchanged.'"
+    }
+  ],
+  "meta": {
+    "title": {
+      "value": "Enquiry for Professional Service of Limited Review of Quarterly Accounts required under Revamped Distribution Sector Scheme (RDSS) of MPPKVVCL, Jabalpur for the financial year 2026-27",
+      "alt": [
+        "Limited Review of Quarterly Accounts required under RDSS of MPPKVVCL, Jabalpur for FY 2026-27",
+        "Appointment of Chartered Accountant firm for Limited Review of Quarterly Accounts under RDSS FY 2026-27"
+      ],
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "page": 1,
+      "quote": "Sub: Enquiry for Professional Service of Limited Review of Quarterly Accounts required under Revamped Distribution Sector Scheme (RDSS) of MPPKVVCL, Jabalpur for the financial year 2026-27.",
+      "scanned": true
+    },
+    "authority": {
+      "value": "M.P. Poorv Kshetra Vidyut Vitaran Co. Ltd. (MPPKVVCL), Jabalpur",
+      "alt": [
+        "MPPKVVCL",
+        "MP Poorv Kshetra Vidyut Vitaran Company Limited",
+        "Madhya Pradesh Poorv Kshetra Vidyut Vitaran Co. Ltd",
+        "Discom-EZ",
+        "O/o CGM (S&P), MPPKVVCL, Jabalpur"
+      ],
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "page": 1,
+      "quote": "M.P. POORV KSHETRA VIDYUT VITARAN Co. Ltd.",
+      "scanned": true
+    },
+    "reference_no": {
+      "value": "NO.CGM/(S&P)/EZ/GM-II/III/Enq/369 dated 29.10.2026",
+      "alt": [
+        "CGM/(S&P)/EZ/GM-II/III/Enq/369",
+        "CGM/(S&P)/EZ/GM-II/Enq/369",
+        "Enquiry No. 369",
+        "Enq/369"
+      ],
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "page": 1,
+      "quote": "NO.CGM/(S&P)/EZ/GM-II/III/Enq/369",
+      "scanned": true,
+      "note": "Page 1 and the corrigenda subjects use '.../GM-II/III/Enq/369'; page headers pp.2-9 and the corrigenda body text use '/CGM/(S&P)/EZ/GM-II/Enq/369' (no 'III'). Date: 'dated:29.10.2026'."
+    },
+    "emd_amount": {
+      "value": "Rs.1000.00",
+      "alt": [
+        "Rs. 1000",
+        "Rs 1,000",
+        "INR 1000",
+        "1000"
+      ],
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "page": 1,
+      "quote": "Please deposit Earnest Money of Rs.1000.00 in the form of DD/BC only. EMD in other form i.e. FDR/BG is not acceptable.",
+      "scanned": true,
+      "note": "DD/BC in favour of Sr.AO (JC), MPPKVVCL, Jabalpur. Exemption for MP SSI units registered with DIC/NSIC and SSI units registered with UDYOG AADHAR/MSME."
+    },
+    "tender_fee": {
+      "value": null,
+      "not_stated": true,
+      "note": "No tender/document fee stated anywhere in the 9-page enquiry (checked cl.2-4 p1, cl.7 p2, check list p5) or corrigenda."
+    },
+    "processing_fee": {
+      "value": null,
+      "not_stated": true,
+      "note": "No processing fee stated."
+    },
+    "other_fees": [
+      {
+        "value": "Minimum fee Rs. 20,000 plus GST per quarter (quotes below this are disqualified)",
+        "alt": [
+          "Rs. 20,000",
+          "Rs 20000 per quarter"
+        ],
+        "file": "01_enquiry_RFP_369_scanned.pdf",
+        "page": 3,
+        "quote": "The minimum fees for limited review of Quarterly Accounts and PFC format for each quarter is Rs. 20,000 plus GST.",
+        "scanned": true,
+        "note": "This is a floor on the bid price, not a fee payable by bidders. Cl.9 ii: 'firm quoting fees below minimum fees mentioned in above clause shall be considerable as disqualified.'"
+      },
+      {
+        "value": "Security deposit @ 10% of order value within 07 (seven) days",
+        "alt": [
+          "10%"
+        ],
+        "file": "01_enquiry_RFP_369_scanned.pdf",
+        "page": 3,
+        "quote": "security deposit @ 10% of the order value with the Company within 07 (seven) days from the date of receipt of the order.",
+        "scanned": true,
+        "note": "Payable by successful firm only (cl.12 a, pp.3-4)."
+      }
+    ],
+    "bid_validity_days": {
+      "value": null,
+      "not_stated": true,
+      "note": "No bid/offer validity period stated in the enquiry (cl.1-18 pp.1-4, check list p5, annexures pp.6-9) or the corrigenda."
+    },
+    "original_submission_date": {
+      "value": "16.11.2026 upto 15:00 Hrs",
+      "alt": [
+        "16/11/2026 15:00",
+        "16.11.2026 3:00 PM",
+        "2026-11-16"
+      ],
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "page": 1,
+      "quote": "Due date and time for receipt 16.11.2026 upto 15:00 Hrs.",
+      "scanned": true
+    },
+    "final_submission_date": {
+      "value": "22.12.2026",
+      "alt": [
+        "22/12/2026",
+        "2026-12-22",
+        "22.12.2026 upto 15:00 Hrs"
+      ],
+      "file": "03_corrigendum3_date_extension_scanned.pdf",
+      "page": 1,
+      "quote": "The due date of opening of Enquiry No. CGM/(S&P)/EZ/GM-II/Enq/369 is extended from 07.12.2026 to 22.12.2026.",
+      "scanned": true,
+      "note": "Corrigendum-3 literally names only the 'due date of opening'; receipt and opening were the same day (16.11.2026) in the base enquiry and no separate receipt date is ever given, so the receipt deadline is taken to move with it. No time is restated; original time was 15:00 Hrs (and cl.3 'latest by 3:00 PM on the due date')."
+    },
+    "original_bid_open_date": {
+      "value": "16.11.2026 at 15.30 Hrs",
+      "alt": [
+        "16/11/2026 15:30",
+        "16.11.2026 3:30 PM",
+        "2026-11-16"
+      ],
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "page": 1,
+      "quote": "Due date and time for Opening of offer 16.11.2026 at 15.30 Hrs.",
+      "scanned": true
+    },
+    "final_bid_open_date": {
+      "value": "22.12.2026",
+      "alt": [
+        "22/12/2026",
+        "2026-12-22",
+        "22.12.2026 at 15.30 Hrs"
+      ],
+      "file": "03_corrigendum3_date_extension_scanned.pdf",
+      "page": 1,
+      "quote": "The due date of opening of Enquiry No. CGM/(S&P)/EZ/GM-II/Enq/369 is extended from 07.12.2026 to 22.12.2026.",
+      "scanned": true,
+      "note": "Time not restated in Corrigendum-3; original opening time 15.30 Hrs."
+    }
+  },
+  "evaluation_method": {
+    "type": "L1",
+    "technical_weight": null,
+    "commercial_weight": null,
+    "min_technical_score": null,
+    "total_technical_marks": null,
+    "category_minimums": [],
+    "commercial_formula": "Lowest fee quoted (per-quarter fee, Annexure-III) among eligible firms; quotes below the Rs. 20,000 + GST per-quarter minimum are disqualified. Tie-break: oldest firm; then highest turnover per CA certificate for FY 2023-24.",
+    "evidence": [
+      {
+        "file": "01_enquiry_RFP_369_scanned.pdf",
+        "page": 2,
+        "quote": "Selection of the Firm shall be done on the basis of lowest fee quoted by bidder. However in case more than one bidder quote the same rate then selection shall be done in following manner: -",
+        "scanned": true
+      },
+      {
+        "file": "01_enquiry_RFP_369_scanned.pdf",
+        "page": 2,
+        "quote": "a) If more than one bidder quote the same rate then oldest firm shall be considered.",
+        "scanned": true
+      },
+      {
+        "file": "01_enquiry_RFP_369_scanned.pdf",
+        "page": 2,
+        "quote": "b) If more than one firm have same period of registration then the firm having highest turnover as per its Chartered Accountant certificate for FY 2023-24 shall be considered.",
+        "scanned": true
+      },
+      {
+        "file": "01_enquiry_RFP_369_scanned.pdf",
+        "page": 3,
+        "quote": "It may be noted that firm quoting fees below minimum fees mentioned in above clause shall be considerable as disqualified.",
+        "scanned": true
+      },
+      {
+        "file": "01_enquiry_RFP_369_scanned.pdf",
+        "page": 8,
+        "quote": "Per Quarter Fees for the For Financial Year 2026-27 (inclusive of all expenses,)",
+        "scanned": true
+      }
+    ],
+    "notes": "Pass/fail eligibility (cl.5 a-f) on the technical envelope, then lowest fee. No technical marks anywhere. Three envelopes: EMD DD; Technical Bid (Annexure I, II & IV); Financial Bid (Annexure III). Annexure-I is titled 'TECHNICAL BID' but is an information form, not a scoring table."
+  },
+  "amendments": [
+    {
+      "source_file": "02_corrigendum1_date_extension_scanned.pdf",
+      "page": 1,
+      "field": "bid opening date",
+      "before": "16.11.2026 (at 15.30 Hrs)",
+      "after": "26.11.2026",
+      "quote_after": "The due date of opening of Enquiry No. CGM/(S&P)/EZ/GM-II/Enq/369 is extended from 16.11.2026 to 26.11.2026.",
+      "applies_to": "meta.final_bid_open_date",
+      "scanned": true
+    },
+    {
+      "source_file": "02_corrigendum1_date_extension_scanned.pdf",
+      "page": 1,
+      "field": "bid submission (receipt) deadline (implied: the corrigendum says 'due date of opening'; receipt and opening were the same day)",
+      "before": "16.11.2026 upto 15:00 Hrs",
+      "after": "26.11.2026",
+      "quote_after": "The due date of opening of Enquiry No. CGM/(S&P)/EZ/GM-II/Enq/369 is extended from 16.11.2026 to 26.11.2026.",
+      "applies_to": "meta.final_submission_date",
+      "scanned": true
+    },
+    {
+      "source_file": "03_corrigendum3_date_extension_scanned.pdf",
+      "page": 1,
+      "field": "bid opening date",
+      "before": "07.12.2026 (as set by Corrigendum-2, not available)",
+      "after": "22.12.2026",
+      "quote_after": "The due date of opening of Enquiry No. CGM/(S&P)/EZ/GM-II/Enq/369 is extended from 07.12.2026 to 22.12.2026.",
+      "applies_to": "meta.final_bid_open_date",
+      "scanned": true
+    },
+    {
+      "source_file": "03_corrigendum3_date_extension_scanned.pdf",
+      "page": 1,
+      "field": "bid submission (receipt) deadline (implied, same wording as above)",
+      "before": "07.12.2026 (as set by Corrigendum-2, not available)",
+      "after": "22.12.2026",
+      "quote_after": "The due date of opening of Enquiry No. CGM/(S&P)/EZ/GM-II/Enq/369 is extended from 07.12.2026 to 22.12.2026.",
+      "applies_to": "meta.final_submission_date",
+      "scanned": true
+    }
+  ],
+  "amendment_notes": "Order of issue: Corrigendum-1 (No. 2655, dtd 16 Nov 2026) 16.11.2026 -> 26.11.2026; Corrigendum-2 NOT AVAILABLE (not in the source set / not found on TenderDetail) - inferred from Corrigendum-3's subject ('due for opening 07.12.2026') to have moved 26.11.2026 -> 07.12.2026, but its contents are unseen, so it could in principle have changed something else too; Corrigendum-3 (No. 2953, dtd 11 Dec 2026) 07.12.2026 -> 22.12.2026. Final dates are whatever Corrigendum-3 says: 22.12.2026. Both available corrigenda are date-only, say 'The other contents shall remain unchanged', and change no eligibility criteria, fees or EMD. Each corrigendum names only the 'due date of opening'; no times are given, so original times (receipt 15:00 Hrs, opening 15.30 Hrs) are presumably retained.",
+  "ambiguities": [
+    {
+      "file": "02_corrigendum1_date_extension_scanned.pdf",
+      "page": 1,
+      "quote": "The due date of opening of Enquiry No. CGM/(S&P)/EZ/GM-II/Enq/369 is extended from 16.11.2026 to 26.11.2026.",
+      "issue": "Both corrigenda extend only the 'due date of opening'; the receipt (submission) deadline and the times are never explicitly changed. Key treats submission as moving with opening (they were the same day originally). Same wording in Corrigendum-3.",
+      "scanned": true
+    },
+    {
+      "file": "03_corrigendum3_date_extension_scanned.pdf",
+      "page": 1,
+      "quote": "Dtd: 11 DEC 2026",
+      "issue": "Corrigendum-3 is date-stamped 11 Dec 2026, after the 07.12.2026 date it extends from (i.e. issued after the previous due date had passed). Corrigendum-1 is stamped 16 NOV 2026, the same day as the original due date. Recorded as printed.",
+      "scanned": true
+    },
+    {
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "page": 2,
+      "quote": "The firm should have its office at Jabalpur,.",
+      "issue": "Eligibility 5(d) requires an office at Jabalpur, but Annexure-I item 9 (p6) reads 'Audit firms having registered office/ branch office within the State of Madhya Pradesh.' - a looser, state-level condition. Key follows cl.5(d) (Jabalpur).",
+      "scanned": true
+    },
+    {
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "page": 1,
+      "quote": "NO.CGM/(S&P)/EZ/GM-II/III/Enq/369",
+      "issue": "Reference number appears with '/GM-II/III/' on p1 and in corrigenda subjects, but as '/CGM/(S&P)/EZ/GM-II/Enq/369' in page headers and corrigenda body text. Same enquiry.",
+      "scanned": true
+    },
+    {
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "page": 2,
+      "quote": "b) The firm should have at-least three Chartered Accountant partners, out of which at least one partners should be fellow members of the Institute of Chartered Accountants of India (ICAI).",
+      "issue": "Annexure-I partner table (p6) has only 2 blank rows although 3 partners are required; form layout only, not a criteria conflict.",
+      "scanned": true
+    },
+    {
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "page": 2,
+      "quote": "b) If more than one firm have same period of registration then the firm having highest turnover as per its Chartered Accountant certificate for FY 2023-24 shall be considered.",
+      "issue": "Tie-break uses FY 2023-24 turnover while the eligibility average covers the last three FYs (Annexure-IV p9: FY 2023-24, 2024-25, 2025-26); FY 2023-24 is the oldest of the three, possibly a stale year carried over. Recorded as printed.",
+      "scanned": true
+    }
+  ],
+  "pq_criteria": [
+    {
+      "sl": "5(a)",
+      "title": "ICAI-registered Chartered Accountant firm",
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "pages": [
+        2
+      ],
+      "quote": "a) Only Firms of Chartered Accountants registered with the Institute of Chartered Accountants of India (ICAI) shall be eligible for appointment of conducting the Limited review of Quarterly Accounts",
+      "key_facts": [
+        "Firm of Chartered Accountants|CA firm",
+        "registered with ICAI|Institute of Chartered Accountants of India"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "scanned": true
+    },
+    {
+      "sl": "5(b)",
+      "title": "At least three CA partners, at least one FCA",
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "pages": [
+        2
+      ],
+      "quote": "b) The firm should have at-least three Chartered Accountant partners, out of which at least one partners should be fellow members of the Institute of Chartered Accountants of India (ICAI).",
+      "key_facts": [
+        "at least three Chartered Accountant partners|3 CA partners|minimum 3 partners",
+        "at least one fellow member of ICAI|1 FCA partner"
+      ],
+      "numeric": [
+        {
+          "metric": "CA partners",
+          "value": 3,
+          "unit": "count"
+        },
+        {
+          "metric": "fellow (FCA) partners",
+          "value": 1,
+          "unit": "count"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "scanned": true
+    },
+    {
+      "sl": "5(c)",
+      "title": "15 years' experience; 3 years' work in MP power sector company",
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "pages": [
+        2
+      ],
+      "quote": "c) The participating firm should have minimum fifteen years of experience as per ICAI record and atleast three years of experience in audit/accounting/taxation-related work in any Power Sector Company of Madhya Pradesh upto 31.03.2026. the firm shall submit copies of the relevant Work Order/Award letter as documentary evidence.",
+      "key_facts": [
+        "minimum fifteen years of experience as per ICAI record|15 years",
+        "at least three years experience in audit/accounting/taxation-related work|3 years",
+        "any Power Sector Company of Madhya Pradesh",
+        "upto 31.03.2026|up to 31 March 2026",
+        "Work Order/Award letter as documentary evidence"
+      ],
+      "numeric": [
+        {
+          "metric": "firm experience as per ICAI record",
+          "value": 15,
+          "unit": "years"
+        },
+        {
+          "metric": "audit/accounting/taxation work in MP power sector company",
+          "value": 3,
+          "unit": "years"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "scanned": true
+    },
+    {
+      "sl": "5(d)",
+      "title": "Office at Jabalpur",
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "pages": [
+        2
+      ],
+      "quote": "d) The firm should have its office at Jabalpur,.",
+      "key_facts": [
+        "office at Jabalpur"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "scanned": true,
+      "note": "Quote is 6 words; the clause itself is that short. See ambiguity re Annexure-I item 9 (MP state)."
+    },
+    {
+      "sl": "5(e)",
+      "title": "Average turnover Rs. 25.00 Lakhs (last three FYs)",
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "pages": [
+        2
+      ],
+      "quote": "e) The Firms should have minimum average turnover of Rs. 25.00 Lakhs during the last three financial years. An Independent CA Certificate from a Chartered Accountant, duly authenticated with UDIN, shall be submitted in support thereof.",
+      "key_facts": [
+        "minimum average turnover of Rs. 25.00 Lakhs|Rs 25 lakh|INR 0.25 Cr",
+        "last three financial years|FY 2023-24, 2024-25, 2025-26",
+        "Independent CA Certificate with UDIN"
+      ],
+      "numeric": [
+        {
+          "metric": "minimum average annual turnover (last 3 FYs)",
+          "value": 25.0,
+          "unit": "INR_Lakh"
+        },
+        {
+          "metric": "minimum average annual turnover (last 3 FYs)",
+          "value": 0.25,
+          "unit": "INR_Cr"
+        }
+      ],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "scanned": true
+    },
+    {
+      "sl": "5(f)",
+      "title": "Valid Certificate of Practice",
+      "file": "01_enquiry_RFP_369_scanned.pdf",
+      "pages": [
+        2
+      ],
+      "quote": "f) The firm should possess a valid Certificate of Practice (COP) as on the date of opening of the bid.",
+      "key_facts": [
+        "valid Certificate of Practice|COP",
+        "as on the date of opening of the bid"
+      ],
+      "numeric": [],
+      "amended_by": null,
+      "final_text_after_amendment": null,
+      "scanned": true
+    }
+  ],
+  "tq_criteria": [],
+  "traps": [
+    "The running header on pp.2-9 says 'Due on 16.11.2026'; the final date is 22.12.2026 (Corrigendum-3). Do not report 16.11.2026 or 26.11.2026 as final.",
+    "Corrigendum-2 is missing: the 26.11.2026 -> 07.12.2026 step is only inferred from Corrigendum-3's 'from 07.12.2026'. An extractor should not invent a Corrigendum-2 file or attribute that change to Corrigendum-1/3.",
+    "Corrigenda say only 'due date of opening'; an extractor may change only the opening date and leave submission at 16.11.2026.",
+    "Rs. 20,000 plus GST per quarter (cl.9, p3) is a MINIMUM bid price (quotes below are disqualified), not EMD or a tender fee. EMD is Rs.1000.00 (p1).",
+    "Turnover is Rs. 25.00 Lakhs (not crore).",
+    "Two separate experience numbers in 5(c): 15 years firm age (ICAI record) and 3 years MP power sector work.",
+    "Annexure-I is headed 'TECHNICAL BID' (p6) but has no marks: this is L1, tq_criteria [].",
+    "Selection tie-breaks (oldest firm; FY 2023-24 turnover, p2 cl.6) are not eligibility criteria.",
+    "Annexure-I item 9 (MP registered/branch office, p6) is a form field, not an extra PQ row; cl.5(d) Jabalpur office is the criterion.",
+    "Security deposit 10% (cl.12) is a post-award obligation, not a PQ/EMD.",
+    "Letterhead addresses differ (RFP p1: Block No. 8, 3rd Floor; corrigenda: Block No. 7, 4th Floor) - irrelevant to the rubric."
+  ],
+  "scoring_notes": "Pure L1 enquiry: no technical marks, tq_criteria is [] and total_technical_marks null. Six pass/fail eligibility rows, cl.5 a)-f) on p2. Selection = lowest per-quarter fee (Annexure-III), with a floor of Rs. 20,000 + GST per quarter. The 'detailed information ... Annexure I ... declaration' paragraph and the Check List (p5) are document requirements supporting cl.5, not extra criteria; accept them being merged or omitted. Dates: credit final submission/opening 22.12.2026; accept with or without times 15:00/15.30 (times not restated in corrigenda). Accept amendments recorded as a single combined 'due date' change per corrigendum or as separate submission/opening entries. All quotes are transcriptions from 150-dpi renders (scanned: true)."
+}

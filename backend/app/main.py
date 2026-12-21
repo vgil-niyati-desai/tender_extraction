@@ -9,7 +9,9 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from .api import router
+from .api import router as legacy_router
+from .rubric import jobs as rubric_jobs
+from .rubric_api import router
 from .models import JobStatus
 from .settings import settings
 from .storage import cleanup_expired_jobs, read_json, save_status, utc_now
@@ -43,17 +45,20 @@ def _recover_interrupted_jobs() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     cleanup_expired_jobs()
+    rubric_jobs.cleanup_expired()
     _recover_interrupted_jobs()
+    rubric_jobs.recover_interrupted()
     yield
 
 
 app = FastAPI(
-    title="Standalone Tender Analysis POC",
-    description="Tender-only requirement and qualification analysis using LLMThing.",
-    version="0.1.0",
+    title="Tender Rubric Extraction",
+    description="Tender evaluation-rubric extraction using LLMThing only.",
+    version="0.2.0",
     lifespan=lifespan,
 )
 app.include_router(router)
+app.include_router(legacy_router)
 
 frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 if frontend_dist.is_dir():
@@ -63,7 +68,7 @@ else:
     @app.get("/", response_class=HTMLResponse)
     async def frontend_not_built() -> str:
         return (
-            "<html><body><h1>Tender Analysis POC API</h1>"
+            "<html><body><h1>Tender Rubric Extraction API</h1>"
             "<p>Run the Vite frontend from the frontend directory, or build it before serving here.</p>"
             "</body></html>"
         )

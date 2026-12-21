@@ -289,7 +289,7 @@ def test_review_payload_disables_thinking_for_structured_verdicts():
         return httpx.Response(200, json={"choices": [{"finish_reason": "stop",
             "message": {"content": content}}]})
     async def run():
-        config = replace(settings, llm_base_url="https://example.test/v1",
+        config = replace(settings, llm_base_url="https://llmthing.test/v1",
                          llm_api_key="test", llm_think=True)
         client = LLMThingClient(config, transport=httpx.MockTransport(handler))
         try:
@@ -363,7 +363,7 @@ def test_invalid_responses_split_without_losing_successes(tmp_path, code):
 
 def test_http_200_length_is_truncation():
     async def run():
-        config = replace(settings, llm_base_url="https://example.test/v1", llm_api_key="test")
+        config = replace(settings, llm_base_url="https://llmthing.test/v1", llm_api_key="test")
         transport = httpx.MockTransport(lambda _: httpx.Response(200, json={
             "choices": [{"finish_reason": "length", "message": {"content": '{"values":'}}]}))
         client = LLMThingClient(config, transport=transport)
