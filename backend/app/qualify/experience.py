@@ -18,6 +18,7 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from difflib import SequenceMatcher
 from typing import Any
 
 from . import facts as F
@@ -369,8 +370,9 @@ GOVT_EXCLUSION = re.compile(r"other\s+than\s+(?:the\s+)?gov(?:ernmen)?t\.?(?:\s+
                             r"non[- ]gov(?:ernmen)?t(?:al)?\s+(?:clients?|sector|organi[sz]ations?)|"
                             r"private\s+sector\s+only", re.I)
 GOVT_TYPES = {"govt", "government", "psu", "govt_company", "government_company", "state_government"}
-_CLIENT_ATTR = re.compile(r"client|customer|organi[sz]ation|institut|college|universit|school|compan|firm|"
-                          r"department|government|sector", re.I)
+# an alternatives list is about the CLIENT when its options are kinds of organisation
+_CLIENT_OPTION = re.compile(r"institut|college|universit|school|compan|firm|bank|department|government|ministr|"
+                            r"organi[sz]ation|societ|corporation|ngo|psu|undertaking|board|authorit", re.I)
 _CATCH_ALL = re.compile(r"^\s*(?:other|any other|similar|or similar|etc)\b", re.I)
 
 
@@ -384,8 +386,10 @@ def govt_exclusion(crit: dict[str, Any]) -> str | None:
     return None
 
 
-def _in_quotes(words: str, quotes: list[str]) -> bool:
-    """The quoted words are in one of the project's verified quotes (normalised; OCR-tolerant word match)."""
+def _in_quotes(words: str, quotes: list[str], share: float = 1.0) -> bool:
+    """The quoted words are in one of the project's verified quotes (normalised; OCR-tolerant word match). ``share``
+    < 1 accepts a name when that share of its words is there ('Uttar Pradesh Beej Vikas Nigam Limited' vs an OCR'd
+    'UP Bee} Vikas Nigam Limited')."""
     w = F.norm(words)
     w = re.sub(r"\s*…\s*", " ", w).strip()
     if not w:
@@ -396,7 +400,9 @@ def _in_quotes(words: str, quotes: list[str]) -> bool:
             return True
         q_words = re.findall(r"[a-z][a-z\-]+", qn)
         terms = [t for t in re.findall(r"[a-z][a-z\-]{2,}", w) if t not in F._STOP]
-        if terms and all(F._has(t, qn, q_words) for t in terms):
+        hits = [t for t in terms if F._has(t, qn, q_words) or any(
+            len(qw) >= 3 and SequenceMatcher(None, t, qw).ratio() >= 0.75 for qw in q_words)]
+        if terms and len(hits) >= share * len(terms):
             return True
     return False
 
@@ -417,7 +423,7 @@ def validate_options(entries: Any, options: list[str], quotes: list[str], client
             continue
         if not quoted:
             quoted = option if _in_quotes(option, quotes) else ""
-        if not quoted or not _in_quotes(quoted, quotes):
+        if not quoted or not _in_quotes(quoted, quotes, 0.6 if client_attr else 1.0):
             continue
         if not client_attr and not _CATCH_ALL.search(option):
             named = [t for t in re.findall(r"[a-z][a-z\-]{1,}", F.norm(option)) if t not in F._STOP]
@@ -466,8 +472,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                         "core": True, "options": options}
             attrs.append(alt_attr)
         alt_attr["core"] = True
-    client_attr = bool(alt_attr and (_CLIENT_ATTR.search(alt_attr["text"]) or
-                                     any(_CLIENT_ATTR.search(o) for o in options)))
+    client_attr = bool(options) and sum(bool(_CLIENT_OPTION.search(o)) for o in options) * 2 >= len(options)
     valid = {a["n"] for a in attrs}
     core = {a["n"] for a in attrs if a["core"]} or ({min(valid)} if valid else set())
     names = {a["n"]: a["text"] for a in attrs}
@@ -488,13 +493,15 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         if alt_attr is not None:
             shown = jp.get("options_shown") or {}
             raw = shown.get(str(alt_attr["n"])) or shown.get(alt_attr["n"]) or []
-            chosen = validate_options(raw, options, quotes, client_attr)
-            if any(c.get("relabelled_from") for c in chosen):
-                rule_applied = True
-            if chosen and client_attr and exclusion and client_type in GOVT_TYPES:
+            if raw and client_attr and exclusion and client_type in GOVT_TYPES:
+                # the row excludes government clients: a client option claimed for one never counts
                 rule_applied = True
                 why.append(f"client is {client_type.replace('_', ' ')}: excluded by '{exclusion}'")
                 chosen = []
+            else:
+                chosen = validate_options(raw, options, quotes, client_attr)
+            if any(c.get("relabelled_from") for c in chosen):
+                rule_applied = True
             shows.discard(alt_attr["n"])
             if chosen:
                 shows.add(alt_attr["n"])

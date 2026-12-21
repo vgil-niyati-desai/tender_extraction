@@ -694,3 +694,32 @@ def test_personnel_explanation_carries_the_epf_caveat(tmp_path):
     parts = check_personnel(ctx, {"id": "PQ-7", "personnel": [{"role": "software developers"}]}, EvidenceBag("PQ-7"))
     assert parts[0]["verdict"] == MEETS
     assert "EPF ECR return lists 103 members vs 484 VGIL staff" in parts[0]["explanation"]
+
+
+
+def test_client_name_ocr_and_client_option_detection():
+    from backend.app.qualify.experience import _in_quotes
+
+    q = ["Virtual Galaxy Infotech Pvt. Lid. has been awarded the project for UP Bee} Vikas Nigam Limited, under UPDESCO."]
+    assert _in_quotes("Uttar Pradesh Beej Vikas Nigam Limited", q, 0.6)
+    assert not _in_quotes("Uttar Pradesh Beej Vikas Nigam Limited", q)  # system names need every word
+    # PQ-9's list is systems, not clients, even though the attribute says 'institutional': ERP is checked literally
+    bag, ids = _project_bag(("upb", "Completion Certificate", []))
+    pq9 = split_rule("Experience in integrating institutional websites with ERP, Admission, Examination, Recruitment, "
+                     "Payment Gateway, SSO or other enterprise applications")
+    attrs = [{"n": 1, "text": "Integration of institutional websites with enterprise applications", "core": True,
+              "options": pq9["options"]}]
+    reading = _reading(("UP Beej portal", ids["upb"], "same", [1],
+                        {"1": [{"option": "ERP", "quoted_as": "web portal for client upb"}]}), attrs=attrs)
+    res = assess("integrating websites", reading, bag, window=None, bid_date=BID, years_n=None, proof=None, alts=pq9)
+    assert res["assessments"][0]["alternatives_shown"] == ["other enterprise applications"]
+    assert res["assessments"][0]["alternatives_quoted"][0]["relabelled_from"] == "ERP"
+    # an excluded government client is named as excluded even when its quoted name would not match
+    pq4 = split_rule("websites for private or autonomous educational institutes, colleges, or companies in five years")
+    attrs4 = [{"n": 1, "text": "websites", "core": True}, {"n": 2, "text": "Client", "core": True,
+                                                         "options": pq4["options"]}]
+    r4 = _reading(("UP Beej", ids["upb"], "same", [1], {"2": [{"option": "companies", "quoted_as": "Some Other Name"}]},
+                   "govt_company"), attrs=attrs4)
+    out = assess("websites", r4, bag, window=None, bid_date=BID, years_n=None, proof=None, alts=pq4,
+                 exclusion="other than Govt. sector")
+    assert out["verdict"] == UTV and "excluded by 'other than Govt. sector'" in out["explanation"]
