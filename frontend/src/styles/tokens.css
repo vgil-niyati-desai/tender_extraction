@@ -19,6 +19,13 @@
   --brand-soft: rgba(37, 99, 235, 0.08);
   --brand-border: rgba(37, 99, 235, 0.24);
 
+  /* Links use the text colours at rest and the accent only on hover; never browser blue/purple, never an
+     underline at rest, and visited = unvisited. See DESIGN.md "Links & clickable text". */
+  --link: var(--heading);
+  --link-hover: var(--brand);
+  --link-active: var(--brand-hover);
+  --link-line: rgba(37, 99, 235, 0.32);
+
   --ok: #047857;
   --ok-dot: #10b981;
   --ok-bg: #ecfdf5;
@@ -103,13 +110,25 @@ html, body, #root {
   -webkit-font-smoothing: antialiased;
 }
 
-a { color: var(--brand); text-decoration: none; }
-a:hover { text-decoration: underline; }
+/* Links, base layer. :where() keeps this at zero specificity, so every component class (.btn, .nav-item, .stab,
+   chips, .action-link, row titles) keeps its own colour in every state, including :visited. Plain inline links:
+   heading colour at rest, accent plus a faint underline on hover. */
+:where(a), :where(a:visited) {
+  color: var(--link);
+  text-decoration: none;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+:where(a:not([class])) { font-weight: 500; }
+:where(a:hover) { color: var(--link-hover); text-decoration-line: underline; text-decoration-color: var(--link-line); }
+:where(a:active) { color: var(--link-active); }
 button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
+:where(a:focus-visible) { border-radius: 4px; }
 
 h1, h2, h3, h4 { margin: 0; color: var(--heading); letter-spacing: -0.01em; font-family: var(--font-display); font-weight: var(--fw-title); line-height: var(--lh-tight); }
 strong, b { font-weight: var(--fw-strong); }

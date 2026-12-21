@@ -49,7 +49,7 @@ function EligibilitySummary() {
     <div className="dc-q dc-q-elig">
       <div className="dc-q-head">
         <h4>Bid-stage eligibility</h4>
-        <a href={sectionHref('eligibility')}>Mark in Eligibility<Icon name="chevron" size={13} /></a>
+        <a className="action-link" href={sectionHref('eligibility')}>Mark in Eligibility<Icon name="chevron" size={13} /></a>
       </div>
       {el.total === 0 ? (
         <p className="dc-muted">No bid-stage eligibility criteria were extracted.</p>
@@ -136,7 +136,7 @@ function ScoreSummary() {
     <div className="dc-q dc-q-score">
       <div className="dc-q-head">
         <h4>Technical score</h4>
-        {est.hasTechnical && <a href={sectionHref('technical')}>Self-score in Technical<Icon name="chevron" size={13} /></a>}
+        {est.hasTechnical && <a className="action-link" href={sectionHref('technical')}>Self-score in Technical<Icon name="chevron" size={13} /></a>}
       </div>
       {!est.hasTechnical ? (
         <p className="dc-muted">This tender has no technical marks to self-score.</p>

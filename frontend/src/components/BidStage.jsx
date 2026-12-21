@@ -246,7 +246,7 @@ export default function BidStage({ interactive = false, className = '' }) {
             })}
             {s.links.length > 0 && (
               <div className="bstage-links">
-                {s.links.map((l) => <a key={l.label} href={l.href}>{l.label}<Icon name="chevron" size={13} /></a>)}
+                {s.links.map((l) => <a key={l.label} className="action-link" href={l.href}>{l.label}<Icon name="chevron" size={13} /></a>)}
               </div>
             )}
           </div>

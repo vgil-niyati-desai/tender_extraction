@@ -55,17 +55,7 @@
 .chg-head, .chg-step-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; font-size: var(--fs-meta); color: var(--muted); }
 .chg-where { font-size: var(--fs-meta); font-weight: 500; color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
 .chg-step-head .chg-where { font-weight: 400; color: var(--muted); }
-.chg-link {
-  border: 0;
-  background: none;
-  padding: 0;
-  font: inherit;
-  font-size: var(--fs-meta);
-  font-weight: 500;
-  color: var(--brand);
-  cursor: pointer;
-}
-.chg-link:hover { text-decoration: underline; }
+.chg-link { white-space: normal; text-align: left; }
 
 .chg-pair { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr); gap: 12px; align-items: stretch; }
 .chg-arrow { display: flex; align-items: center; justify-content: center; color: var(--faint); }

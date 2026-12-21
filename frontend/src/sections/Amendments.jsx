@@ -133,7 +133,7 @@ function ByDocument({ docs, docsObj, subjectOf, showHistory, changePoints }) {
                         page={c.page}
                         refs={stepRefs(c)}
                         extra={many && showHistory ? (
-                          <button type="button" className="chg-link" onClick={() => showHistory(s.id)}>
+                          <button type="button" className="action-link chg-link" onClick={() => showHistory(s.id)}>
                             Changed {s.steps.length} times · history
                           </button>
                         ) : null}
@@ -270,7 +270,7 @@ function PrebidReplies({ docs, allDocs, docsObj, subjectOf, showHistory }) {
                             )
                           })}
                         </span>
-                        {showHistory && <button type="button" className="chg-link" onClick={() => showHistory(s.id)}>See the history</button>}
+                        {showHistory && <button type="button" className="action-link chg-link" onClick={() => showHistory(s.id)}>See the history</button>}
                       </p>
                     )}
                   </li>

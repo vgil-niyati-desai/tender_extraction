@@ -14,10 +14,12 @@
   color: var(--heading);
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
   transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
 }
 .btn:hover:not(:disabled) { background: var(--subtle); text-decoration: none; }
+.btn:active:not(:disabled) { background: var(--well); }
 .btn:disabled, .btn.disabled { opacity: 0.48; cursor: not-allowed; pointer-events: none; }
 .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; box-shadow: 0 1px 3px rgba(37, 99, 235, 0.24); }
 .btn.primary:hover:not(:disabled) { background: var(--brand-hover); border-color: var(--brand-hover); color: #fff; }
@@ -25,8 +27,9 @@
 .btn.danger:hover:not(:disabled) { background: #b91c1c; border-color: #b91c1c; color: #fff; }
 .btn.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
 .btn.ok:hover:not(:disabled) { background: #065f46; border-color: #065f46; color: #fff; }
-.btn.ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--brand); }
-.btn.ghost:hover:not(:disabled) { background: var(--brand-soft); }
+.btn.ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--body); }
+.btn.ghost:hover:not(:disabled) { background: var(--subtle); color: var(--heading); }
+.btn.ghost:active:not(:disabled) { background: var(--well); }
 .btn.small { height: 30px; padding: 0 11px; font-size: var(--fs-meta); border-radius: 9px; }
 .icon-btn {
   display: grid;
@@ -105,7 +108,8 @@
 .chip.tone-warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
 .chip.tone-bad { background: var(--bad-bg); color: var(--bad); border-color: var(--bad-line); }
 .chip.tone-amend { background: var(--amend-bg); color: var(--amend); border-color: var(--amend-line); }
-.chip-link:hover { text-decoration: none; filter: brightness(0.96); }
+.chip-link, .chip-link:hover { text-decoration: none; }
+.chip-link:hover { filter: brightness(0.96); }
 
 .check-flag {
   display: inline-flex;
@@ -120,6 +124,38 @@
   font-weight: 600;
 }
 .check-flag.inline { padding: 1px 7px; font-size: 11.2px; }
+
+/* ==================== CLICKABLE TEXT ====================
+   One set of rules for text that acts (see DESIGN.md "Links & clickable text"):
+   - plain inline links: tokens.css base layer (heading colour, accent + faint underline on hover);
+   - row / card titles (.tc-title, .dc-blocker-title, .gl-value …): heading colour, accent on hover;
+   - action links (.action-link: "Open →", "All dates & fees →", "Show more", "Mark in Eligibility ›"): heading
+     colour at 600, never underlined; hover = accent and the arrow nudges right;
+   - quiet buttons (.btn.ghost, .next-step-link): body/heading text, background on hover.
+   Visited always equals unvisited; keyboard focus is the 2px accent ring. */
+.action-link, .action-link:visited {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--heading);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+.action-link .icon { color: var(--muted); transition: transform 120ms ease, color 120ms ease; }
+.action-link:hover { color: var(--link-hover); text-decoration: none; }
+.action-link:hover .icon { color: currentColor; transform: translateX(2px); }
+.action-link:active { color: var(--link-active); }
+.action-link:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .action-link, .action-link .icon { transition: none; } }
 
 /* Short source chips ("RFP p.12", "A1 p.1") */
 .src-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -360,11 +396,14 @@
   border: 0;
   background: transparent;
   padding: 4px 0;
-  color: var(--brand);
-  font-weight: 700;
+  color: var(--heading);
+  font-weight: 600;
   cursor: pointer;
   font-size: var(--fs-meta);
+  transition: color 120ms ease;
 }
+.disclosure-btn .rot { color: var(--muted); }
+.disclosure-btn:hover, .disclosure-btn:hover .rot { color: var(--link-hover); }
 .disclosure-body { padding: 8px 0 4px; display: grid; gap: 8px; }
 .clause {
   white-space: pre-wrap;

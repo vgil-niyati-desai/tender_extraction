@@ -100,3 +100,15 @@ Feedback: "cramped, looks like content was dumped". The fix is air, lighter type
 8 tabs on one row, never scrolled or clipped. Sidebar collapses by default below 1200px on tender pages (a saved
 choice wins). If the tab bar itself is narrower than 900px (container query), "Dates & fees" → "Dates",
 "Bid decision" → "Decision" and count badges hide (≤850px); "Submission & other conditions" → "Conditions" ≤1010px. Min ~24px between labels.
+
+## Links & clickable text
+No browser blue/purple and no underline at rest, in any state (visited = unvisited). Tokens: `--link` (heading),
+`--link-hover` (brand), `--link-active`, `--link-line` (faint underline colour).
+- Plain inline links (`<a>` without a class): heading colour, 500; hover = accent + faint underline (offset 3px).
+  Base rules live in `tokens.css` under `:where()` so every component class keeps its own colours.
+- Row / card titles (`.tc-title`, `.dc-blocker-title`, `.gl-value`, `.dc-crit-name`): heading colour; accent on hover.
+- Action links: `.action-link` (base-components.css) — "Open →", "All dates & fees →", "Show more", "Mark in
+  Eligibility ›", amendment history. Heading colour, 600, muted arrow; hover = accent, arrow nudges 2px. Never underlined.
+- Quiet buttons: `.btn.ghost` (body text, `--subtle` background on hover), `.next-step-link` (outlined, accent on hover).
+- Navigation (sidebar, tabs, More menu), chips and source chips keep their own treatments.
+- Focus: 2px `--brand` ring on `:focus-visible` for every link and button.

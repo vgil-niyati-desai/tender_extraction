@@ -2,7 +2,7 @@ import { countdown, fmtNum, humanize, num } from '../lib/format.js'
 import { attentionItems, keyThresholds } from '../lib/bid.js'
 import BidStage from '../components/BidStage.jsx'
 import { parseRef } from '../lib/sources.js'
-import { AmendedChip, Card, Chip, Lead, SourceChips, useAnalysis, Value } from '../components/ui.jsx'
+import { AmendedChip, Card, Chip, Icon, Lead, SourceChips, useAnalysis, Value } from '../components/ui.jsx'
 
 /** Split "… rule text. (RFP p.14, p.15)" into the text and de-duplicated page refs for source chips. */
 function ruleWithRefs(rule, baseFile) {
@@ -108,7 +108,7 @@ function BidGlance({ deadline, cd, emd, tenderFee, procFee, estVal, duration, me
       <div className="glance-col glance-money">
         <h3 className="glance-head">
           Deadline, money and scope
-          {!printAll && <a className="brief-more" href={sectionHref('dates')}>All dates &amp; fees →</a>}
+          {!printAll && <a className="action-link brief-more" href={sectionHref('dates')}>All dates &amp; fees<Icon name="arrow" size={14} /></a>}
         </h3>
         <dl className="gl-facts">
           {money.map((m) => (

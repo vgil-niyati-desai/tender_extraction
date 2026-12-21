@@ -29,7 +29,7 @@ function LongText({ text }) {
   return (
     <span className="long-text">
       <span className={`value-text ${open ? '' : 'clamp-3'}`}>{text}</span>
-      <button type="button" className="link-btn" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Show less' : 'Show more'}</button>
+      <button type="button" className="action-link" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Show less' : 'Show more'}</button>
     </span>
   )
 }

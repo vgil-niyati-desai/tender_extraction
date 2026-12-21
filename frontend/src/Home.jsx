@@ -215,7 +215,7 @@ function TenderCard({ job, info, isDiscarded = false }) {
           {notMet > 0 && <span className="tone-text-bad">{notMet} not met</span>}
           <span className="tc-ref mono" title={job.reference_no ? `Reference: ${job.reference_no}` : ''}>{job.reference_no || ''}</span>
         </span>
-        <a className="tc-open" href={openHref} onClick={(e) => e.stopPropagation()}>
+        <a className="action-link tc-open" href={openHref} onClick={(e) => e.stopPropagation()}>
           {isDiscarded ? 'Review' : 'Open'} <Icon name="arrow" size={14} />
         </a>
       </div>
@@ -407,7 +407,7 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', jobs: jobs
           <div className="result-count num">
             {jobs === null ? 'Loading…' : `${filtered.length} ${filtered.length === 1 ? 'tender' : 'tenders'}`}
             {view === 'pipeline' && stageFilter !== 'all' && jobs !== null && (
-              <> in {stats.find((st) => st.key === stageFilter)?.label} · <button type="button" className="link-btn" onClick={() => setStageFilter('all')}>Show all</button></>
+              <> in {stats.find((st) => st.key === stageFilter)?.label} · <button type="button" className="action-link" onClick={() => setStageFilter('all')}>Show all</button></>
             )}
           </div>
 

@@ -169,12 +169,13 @@
   background: none;
   font: inherit;
   font-size: var(--fs-meta);
-  font-weight: 500;
-  color: var(--brand);
+  font-weight: 600;
+  color: var(--heading);
   cursor: pointer;
   text-align: left;
+  transition: color 120ms ease;
 }
-.tq-readlink:hover span:first-of-type { text-decoration: underline; }
+.tq-readlink:hover span:first-of-type { color: var(--link-hover); }
 .tq-readlink:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 4px; }
 .tq-readlink-where { font-weight: 400; color: var(--muted); }
 

@@ -426,14 +426,19 @@
   height: 40px;
   padding: 0 16px 0 18px;
   border-radius: var(--r-md);
-  border: 1px solid var(--brand-border, var(--line));
+  border: 1px solid var(--line-strong);
   background: var(--surface);
-  color: var(--brand);
+  color: var(--heading);
   font-size: var(--fs-body);
   font-weight: 500;
-  transition: background 110ms ease, border-color 110ms ease;
+  text-decoration: none;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
 }
-.next-step-link:hover { background: var(--brand-soft); text-decoration: none; }
+.next-step-link:visited { color: var(--heading); }
+.next-step-link .icon { color: var(--muted); }
+.next-step-link:hover { background: var(--brand-soft); border-color: var(--brand-border); color: var(--link-hover); text-decoration: none; }
+.next-step-link:hover .icon { color: currentColor; }
+.next-step-link:active { color: var(--link-active); }
 .next-step-link:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .next-step-link .icon { transition: transform 120ms ease; }
 .next-step-link:hover .icon { transform: translateX(2px); }
