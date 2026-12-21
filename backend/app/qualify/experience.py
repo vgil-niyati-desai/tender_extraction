@@ -40,7 +40,7 @@ WINDOW_RX = re.compile(r"(?:last|past|preceding)\s+(\w+)\s+years", re.I)
 NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "ten": 10}
 MAX_PROJECTS = 10
 MAX_LOOSE_DOCS = 3
-KEYWORD_ALWAYS = 5
+KEYWORD_ALWAYS = 6
 PROJECT_PROOF = {k: v for k, v in PROOF_RANK.items() if k != "CA Certificate"}
 
 
@@ -69,7 +69,7 @@ def keyword_terms(crit: dict[str, Any], text: str) -> list[str]:
     terms: list[str] = []
     low = text.lower()
     for key, syns in SYNONYMS.items():
-        if key in low:
+        if re.search(rf"\b{re.escape(key)}(?:s|es)?\b", low):
             terms += syns
     for kw in crit.get("search_keywords") or []:
         if not re.search(r"\d", kw) and kw.lower() not in _STOP:
@@ -142,7 +142,12 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str) -> dict[str, Any]:
                 note(r["project_id"], f"search '{q}' matched {r.get('document_type')} {r.get('file_name')}")
             elif r.get("document_type") in PROJECT_PROOF and r["id"] not in loose_docs:
                 loose_docs[r["id"]] = {**r, "why": f"search '{q}'"}
-    scored = sorted(((p, _score(f"{p.get('title')} {p.get('client')}", terms)) for p in projects), key=lambda x: -x[1])
+    def best_proof(p: dict) -> int:
+        return min((PROJECT_PROOF.get(d.get("document_type"), 5) for d in p.get("documents") or []), default=9)
+
+    # ties: projects holding their own completion proof first, then the most recent
+    scored = sorted(((p, _score(f"{p.get('title')} {p.get('client')}", terms)) for p in projects),
+                    key=lambda x: (-x[1], best_proof(x[0])))
     for p, sc in scored[:MAX_PROJECTS]:
         if sc > 0:
             note(p["id"], f"title keywords (score {sc})")
@@ -209,24 +214,19 @@ def _extract(ctx: Ctx, crit: dict, text: str, doc: dict, project: dict | None, b
 
 
 JUDGE_SYSTEM = (
-    "You are a strict tender evaluator. The requirement describes a kind of past work. Group the verified evidence "
-    "by project and assess EACH project separately. Status per project:\n"
-    "- 'match': this project IS the kind of work required: same type of work AND the type of client / scale / "
-    "features the requirement names, within the look-back period if one is given.\n"
-    "- 'close': same type of work for the required kind of client, but with a caveat (award/LoI/contract only and no "
-    "completion shown; a named scale or feature not shown; partly outside the look-back period).\n"
-    "- 'related': similar technology or domain but a different kind of work or client (e.g. an ERP or auction "
-    "system instead of a website; a cooperative bank instead of an educational institute). It does not count.\n"
-    "- 'unrelated'.\n"
-    "A project is 'match' only if EVERY attribute is shown by its quotes; if anything is in its 'missing' list it is "
-    "at most 'close'. Do not list a years-of-experience figure or the proof format as a per-project attribute "
-    "(years are computed from the dates). "
-    "Judge only from the quotes; never assume what is not quoted. A missing document is not a failure: name it under "
-    "'missing'. Keep every reason under 35 words. Reply with JSON {\"attributes\": [\"<each thing the requirement "
-    "asks for>\"], \"projects\": [{\"project\": \"<title or client>\", \"evidence_ids\": [\"...\"], \"status\": "
-    "\"match|close|related|unrelated\", \"shows\": [\"<attribute>\"], \"missing\": [\"<attribute>\"], "
-    "\"reason\": \"...\"}], \"summary\": \"<2 sentences>\", \"gaps\": [\"...\"], \"fixable\": [\"<document that "
-    "would close a gap>\"]}")
+    "You are a strict tender evaluator. The requirement describes a kind of past work. First list the requirement's "
+    "attributes: the distinct things a buyer would check in ONE past project (type of work, type of client, scale, "
+    "named features or standards, look-back period). Do not list a years-of-experience figure or the proof format as "
+    "attributes (code checks those from dates and document types). Then group the verified evidence by project and, "
+    "for EACH project, list the numbers of the attributes its quotes clearly show ('shows') and of those they do not "
+    "show ('missing'). Judge only from the quotes; never assume what is not quoted (a web portal LoI does not show "
+    "CMS, WCAG or page counts unless quoted). Also give 'kind': 'same' if the project is the same type of work as "
+    "required (e.g. a website/web portal for a website requirement), 'different' if it is another kind of work (ERP, "
+    "auction system, banking software, mobile app) even if web-based. Keep reasons under 35 words. Reply with JSON "
+    "{\"attributes\": [\"1. ...\", \"2. ...\"], \"projects\": [{\"project\": \"<title or client>\", "
+    "\"evidence_ids\": [\"...\"], \"kind\": \"same|different\", \"shows\": [1, 2], \"missing\": [3], "
+    "\"reason\": \"...\"}], \"summary\": \"<2 sentences>\", \"gaps\": [\"...\"], \"fixable\": "
+    "[\"<document that would close a gap>\"]}")
 
 
 def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], window: date | None,
@@ -250,25 +250,33 @@ _YEARS = re.compile(r"(\d+|one|two|three|four|five|six|seven|ten)\s+years?\s+(?:
 
 def assess(crit: dict, text: str, verdict: dict, bag: EvidenceBag, window: date | None, bid_date: date | None,
            proof: str | None) -> dict[str, Any]:
-    """Turn the judge's per-project statuses into one part, in code: any 'match' -> Meets, any 'close' -> Partially
-    Meets, only 'related'/'unrelated' -> Unable to Verify (closest work named). Then the proof-type, look-back and
-    years-of-experience rules may lower a match to close (decided_by rule+llm)."""
+    """Turn the judge's per-project, per-attribute reading into one part, in code. Project status: every attribute
+    shown -> match; at least half -> close; less, a different kind of work, or no verified citation -> related.
+    Verdict: any match -> Meets; any close -> Partially Meets; else Unable to Verify (closest work named). The
+    proof-type, look-back and years-of-experience rules may lower a match to close (decided_by rule+llm)."""
     by_id = {e["id"]: e for e in bag.items}
     needs_completion = bool(_PROOF_COMPLETION.search(proof or "") and not re.search(r"work orders?|LOI", proof or "", re.I))
     assessed, notes, rule_applied = [], [], False
+    n_attr = len(verdict.get("attributes") or [])
     for jp in verdict.get("projects") or []:
         if not isinstance(jp, dict):
             continue
-        status = str(jp.get("status") or "").lower()
-        status = status if status in ("match", "close", "related", "unrelated") else "unrelated"
         ids = [i for i in jp.get("evidence_ids") or [] if i in by_id]
-        if not ids and status in ("match", "close"):
-            status = "related"  # nothing verified cited: cannot count
-        why = []
-        missing = [str(x) for x in jp.get("missing") or [] if str(x).strip()]
-        if status == "match" and missing:  # the judge's own output: something missing cannot be a full match
-            status, rule_applied = "close", True
-            why.append(f"not shown: {', '.join(missing[:3])}")
+        shows = sorted({int(x) for x in jp.get("shows") or [] if str(x).strip().isdigit()})
+        missing = sorted({int(x) for x in jp.get("missing") or [] if str(x).strip().isdigit()} - set(shows))
+        total = max(n_attr, len(set(shows) | set(missing)), 1)
+        coverage = len(shows) / total
+        # status computed in code from the judge's per-attribute reading: all shown -> match; at least half ->
+        # close; less, another kind of work, or nothing verified cited -> related (does not count)
+        if not ids or str(jp.get("kind") or "").lower() != "same":
+            status = "related"
+        elif coverage >= 1.0 and not missing:
+            status = "match"
+        elif coverage >= 0.5:
+            status = "close"
+        else:
+            status = "related"
+        why = [f"shows {len(shows)}/{total} attributes"]
         if status == "match" and needs_completion and not any(
                 PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1 for i in ids):
             status, rule_applied = "close", True
@@ -279,10 +287,9 @@ def assess(crit: dict, text: str, verdict: dict, bag: EvidenceBag, window: date 
                 status, rule_applied = "close", True
                 why.append(f"all its documents are dated before the look-back start {window.isoformat()}")
         dates = sorted(str(by_id[i].get("document_date")) for i in ids if by_id[i].get("document_date"))
-        assessed.append({"project": str(jp.get("project") or ""), "status": status, "evidence_ids": ids,
-                         "shows": [str(x) for x in jp.get("shows") or []][:6],
-                         "missing": [str(x) for x in jp.get("missing") or []][:6],
-                         "reason": " ".join([str(jp.get("reason") or "")] + why).strip(),
+        assessed.append({"project": str(jp.get("project") or ""), "status": status, "kind": jp.get("kind"),
+                         "evidence_ids": ids, "shows": shows, "missing": missing,
+                         "reason": (str(jp.get("reason") or "") + " [" + "; ".join(why) + "]").strip(),
                          "earliest_date": dates[0] if dates else None})
     matches = [a for a in assessed if a["status"] == "match"]
     closes = [a for a in assessed if a["status"] == "close"]

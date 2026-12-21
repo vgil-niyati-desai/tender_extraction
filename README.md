@@ -256,6 +256,20 @@ RUBRIC_FILES=out/rubric.json:other/rubric.json npm --prefix frontend run check:c
 The completeness check renders every section and counts rendered eligibility rows, technical rows and amendment changes
 (both in the history and by document) against `rubric.json`; it fails if any is missing.
 
+## Evidence matching against PMS (CLI only)
+
+`backend/app/qualify` checks a rubric's bid-stage eligibility criteria against the company's documents in PMS
+(read only: GET of read commands, nothing else) and writes Meets / Partially Meets / Does Not Meet / Unable to
+Verify verdicts with verified document citations. Missing evidence is never turned into Does Not Meet. Hybrid
+(deterministic rules first, LLMThing for experience similarity and fact extraction) is the default; `--no-llm` is a
+diagnostic comparison mode only. Details, schema and design: [backend/app/qualify/README.md](backend/app/qualify/README.md).
+
+```bash
+.venv/bin/python -m backend.app.qualify_cli run --rubric BENCH/rubric.json [--criteria PQ-3,PQ-6] [--out DIR]
+.venv/bin/python -m backend.app.qualify_cli run --rubric BENCH/rubric.json --no-llm --replay-pms RUN/pms_cache
+.venv/bin/python -m backend.app.qualify_cli compare RUN_A RUN_B
+```
+
 ## Bake-off (model choice)
 
 One identical prompt (the exact iTES rubric prompt on real Bihar iTES RFP text, pp. 7, 8, 10-13, plus the two real

@@ -334,31 +334,37 @@ def _bag_with(*docs):
     return bag
 
 
-def test_judge_statuses_become_verdicts_in_code_with_proof_and_window_rules():
+def _j(*projects, n=2):
+    return {"attributes": [f"{i}. a{i}" for i in range(1, n + 1)],
+            "projects": [{"project": f"p{k}", "kind": kind, "evidence_ids": ids, "shows": shows,
+                          "missing": [i for i in range(1, n + 1) if i not in shows], "reason": "r"}
+                         for k, (kind, ids, shows) in enumerate(projects)]}
+
+
+def test_judge_readings_become_verdicts_in_code_with_proof_and_window_rules():
     crit = {"id": "PQ-X"}
     bag = _bag_with(("loi", "LOI", "2022-05-09"), ("cc", "Completion Certificate", "2018-12-14"))
-    judge = lambda status, ids: {"projects": [{"project": "p", "status": status, "evidence_ids": ids, "reason": "r"}]}
-    # a 'match' backed only by an LoI is lowered to 'close' when the tender asks for completion certificates
-    res = assess(crit, "websites", judge("match", ["PQ-X/E1"]), bag, None, BID, "with the completion certificates")
-    assert res["verdict"] == PARTIAL and res["decided_by"] == "rule+llm"
-    assert assess(crit, "websites", judge("match", ["PQ-X/E2"]), bag, None, BID, "completion certificates")["verdict"] == MEETS
-    # outside the look-back window -> close
-    res = assess(crit, "websites during last five years", judge("match", ["PQ-X/E2"]), bag, date(2021, 12, 2), BID, None)
-    assert res["verdict"] == PARTIAL
-    # related work never counts; unverified citations never count
-    assert assess(crit, "websites", judge("related", ["PQ-X/E2"]), bag, None, BID, None)["verdict"] == UTV
-    assert assess(crit, "websites", judge("match", ["PQ-X/E99"]), bag, None, BID, None)["verdict"] == UTV
+    assert assess(crit, "websites", _j(("same", ["PQ-X/E2"], [1, 2])), bag, None, BID, None)["verdict"] == MEETS
+    # half the attributes -> close; fewer -> related (does not count)
+    assert assess(crit, "websites", _j(("same", ["PQ-X/E2"], [1])), bag, None, BID, None)["verdict"] == PARTIAL
+    assert assess(crit, "websites", _j(("same", ["PQ-X/E2"], [1]), n=4), bag, None, BID, None)["verdict"] == UTV
+    # another kind of work never counts, whatever it shows; unverified citations never count
+    assert assess(crit, "websites", _j(("different", ["PQ-X/E2"], [1, 2])), bag, None, BID, None)["verdict"] == UTV
+    assert assess(crit, "websites", _j(("same", ["PQ-X/E99"], [1, 2])), bag, None, BID, None)["verdict"] == UTV
     assert assess(crit, "websites", {"projects": [{"status": "does_not_meet"}]}, bag, None, BID, None)["verdict"] == UTV
-    # a 'match' that lists something missing is only 'close'
-    j = {"projects": [{"project": "p", "status": "match", "evidence_ids": ["PQ-X/E2"], "missing": ["maintenance"]}]}
-    assert assess(crit, "websites", j, bag, None, BID, None)["verdict"] == PARTIAL
+    # a full match backed only by an LoI is close when the tender asks for completion certificates
+    res = assess(crit, "websites", _j(("same", ["PQ-X/E1"], [1, 2])), bag, None, BID, "with the completion certificates")
+    assert res["verdict"] == PARTIAL and res["decided_by"] == "rule+llm"
+    # every document before the look-back start -> close
+    res = assess(crit, "websites during last five years", _j(("same", ["PQ-X/E2"], [1, 2])), bag, date(2021, 12, 2),
+                 BID, None)
+    assert res["verdict"] == PARTIAL
 
 
 def test_years_of_experience_rule_uses_the_dates_of_matching_work():
     bag = _bag_with(("new", "Completion Certificate", "2024-01-10"), ("old", "Completion Certificate", "2018-12-14"))
-    j = {"projects": [{"project": "a", "status": "match", "evidence_ids": ["PQ-X/E1"], "reason": "r"}]}
-    short = assess({"id": "PQ-X"}, "minimum 5 years of experience in Website Design", j, bag, None, BID, None)
+    text = "minimum 5 years of experience in Website Design"
+    short = assess({"id": "PQ-X"}, text, _j(("same", ["PQ-X/E1"], [1, 2])), bag, None, BID, None)
     assert short["verdict"] == PARTIAL  # matching work only from 2024: < 5 years before the bid date
-    j["projects"].append({"project": "b", "status": "match", "evidence_ids": ["PQ-X/E2"], "reason": "r"})
-    assert assess({"id": "PQ-X"}, "minimum 5 years of experience in Website Design", j, bag, None, BID,
-                  None)["verdict"] == MEETS
+    both = _j(("same", ["PQ-X/E1"], [1, 2]), ("same", ["PQ-X/E2"], [1, 2]))
+    assert assess({"id": "PQ-X"}, text, both, bag, None, BID, None)["verdict"] == MEETS
