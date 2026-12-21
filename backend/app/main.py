@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from .api import router as legacy_router
+from .job_views import router as views_router
 from .rubric import jobs as rubric_jobs
 from .rubric_api import router
 from .models import JobStatus
@@ -57,6 +58,7 @@ app = FastAPI(
     version="0.2.0",
     lifespan=lifespan,
 )
+app.include_router(views_router)  # before the rubric router: /api/jobs/import must not match /api/jobs/{id}
 app.include_router(router)
 app.include_router(legacy_router)
 

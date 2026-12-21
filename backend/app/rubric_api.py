@@ -137,6 +137,8 @@ async def download_report(job_id: str) -> FileResponse:
 @router.post("/jobs/{job_id}/resume", response_model=jobs.RubricJob, status_code=202)
 async def resume(job_id: str, background_tasks: BackgroundTasks) -> jobs.RubricJob:
     job = _job(job_id)
+    if (jobs.job_dir(job_id) / "import.json").is_file():
+        raise HTTPException(409, "This rubric was imported; there is no extraction to resume. Upload the tender files to run one.")
     if job.status not in ("failed", "incomplete"):
         raise HTTPException(409, "Only failed or incomplete jobs can be resumed.")
     job.status, job.stage = "queued", "queued"
