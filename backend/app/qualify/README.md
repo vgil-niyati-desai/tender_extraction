@@ -56,19 +56,32 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
    an explicit supersession table, validity on the bid date, surveillance audit), GST/PAN, staff counts. For
    experience criteria the LLM judge (`experience.py`) only *reads*: per project, the kind of work (same/different),
    which requirement attributes its quotes show, and which alternative it shows. Code computes the rest:
-   * project status: every attribute shown -> match; every core attribute shown -> close; else related (does not
-     count). Award-only proof where the tender asks for completion/client certificates -> close.
+   * project status: the judge classifies each project's **work type** as `same` (the type of work or system the
+     requirement names), `close` (a related but different system, e.g. an e-auction / financial-inclusion portal for
+     an "institutional website" requirement) or `different`. `different` never counts; every attribute shown with
+     work type `same` -> match; every core attribute shown -> close; work type `close` caps the project at close
+     (Partially Meets) with the reason stated. Award-only proof where the tender asks for completion/client
+     certificates -> close.
    * **alternatives** (`alternatives.py`): "A, B, or C" lists are split deterministically (LLMThing only when an
      "or" is ambiguous; the split and its source are in the output). Any one alternative satisfies the attribute.
-   * **dates** (`patterns.date_facts`): look-back window and years of experience use only dates printed on a page
-     with a role label (contract period from/to, order/reference "Dated", "letter dated", the page's own "Date:" for
-     award/completion documents; a testimonial's issue date is not an activity date). Years of experience = span of
-     those dates across matching work. A date that exists only in a PMS record field is shown as "unverified" with a
-     needs-review flag and never lifts the verdict; the code first tries to read the project's other documents
-     (those named in the record's notes first) to find a quoted date.
-   * verdict: any match -> Meets; any close -> Partially Meets; else Unable to Verify; duration not proven -> at
-     most Partially Meets. The explanation, gaps and fixes are then generated from that verdict; the judge's own
-     prose is kept only in `trace`.
+     The label of a shown alternative must come from the quoted text: the judge gives the quoted words, a named
+     option (e.g. "ERP") must itself be in the quotes, otherwise it is relabelled to the catch-all ("other
+     enterprise applications") or dropped.
+   * **government-sector exclusion**: the judge classifies each client (`govt`, `psu`, `govt_company`, `private`,
+     `cooperative`, `educational`, `ngo`, `international`, `unknown`). When the requirement or its row carries an
+     explicit exclusion ("other than Govt. sector", `applies_if`), code drops govt / PSU / government-company
+     clients from the client alternatives and says so; without such an exclusion any company (PSUs included) counts.
+   * **dates** (`patterns.date_facts`): the look-back window and years of experience use only dates printed on a
+     page with a role label (contract period from/to, order/reference "Dated", "letter dated", the page's own "Date:"
+     for award/completion documents; a testimonial's issue date is not an activity date). A date that exists only in
+     a PMS record field is shown as "unverified" with a needs-review flag and never lifts the verdict; the code first
+     reads the project's other documents (those named in the record's notes first) to find a quoted date.
+   * **years of experience** ("minimum N years of experience in X"): measured from the EARLIEST quote-backed start
+     date of a matching project (work type `same`) to the bid reference date. A `close` project can anchor at most
+     Partially Meets. The span of dated work is shown next to it for transparency but does not decide.
+   * verdict: any match -> Meets; any close -> Partially Meets; else Unable to Verify; years not reached by a
+     matching project -> at most Partially Meets. The explanation, gaps and fixes are generated from that verdict;
+     the judge's own prose is kept only in `trace`.
    * **facts** (`facts.py`): every LLM-written fact must stay within its quote (claim terms and numbers must be in
      the quote; uncertain ones get one batched LLMThing entailment/rewrite call). Unsupported facts are rewritten or
      replaced by a neutral restatement of the quote; composite quotes (fragments joined with "…") are marked.

@@ -543,6 +543,8 @@ def check_personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
                 p["evidence_ids"].append(ev)
                 if note:
                     p["notes"].append(note)
+                    p["explanation"] += f"; caveat: EPF ECR return lists {members} members vs {staff_total} {company} " \
+                                        "staff on the register (the payroll list must reconcile them)"
     return parts
 
 

@@ -258,17 +258,26 @@ JUDGE_SYSTEM = (
     "scale that are the point of the criterion), core=false for secondary details. Do NOT list years of experience, "
     "the look-back period or the proof format: code checks those from quote-backed dates and document types. If "
     "the message lists ALTERNATIVES, list them as ONE attribute with an 'options' array (any one option satisfies "
-    "it) and, per project, say which options its quotes show in 'options_shown'. Judge each option exactly as "
-    "written: do not carry a word from one option over to another. Then group the verified evidence "
-    "by project and, for EACH project, give the numbers of the attributes its quotes clearly show ('shows') and do "
-    "not show ('missing'). Judge only from the quotes; never assume what is not quoted. Give 'kind': 'same' if the "
-    "project is the same type of work as required, 'different' if it is another kind of work. For website "
-    "requirements: any website or portal people use in a browser (web portal, e-commerce portal, service or "
-    "information portal) is a website; ERP, core banking, auction engines, switches, mobile apps and hosting-only "
-    "work are different kinds of work even if web-based. Keep reasons under 30 words. Reply with JSON {\"attributes\": [{\"n\": 1, \"text\": \"...\", "
-    "\"core\": true, \"options\": [\"...\"]}], \"projects\": [{\"project\": \"<title or client>\", \"evidence_ids\": "
-    "[\"...\"], \"kind\": \"same|different\", \"shows\": [1], \"missing\": [2], \"options_shown\": {\"2\": "
-    "[\"...\"]}, \"reason\": \"...\"}], \"summary\": \"<2 sentences>\"}")
+    "it). Then group the verified evidence by project and, for EACH project, give:\n"
+    "- 'work_type': 'same' if the project IS the type of work or system the requirement names (for website "
+    "requirements: any website or portal people use in a browser, e.g. a web portal, e-commerce portal or service/"
+    "information portal, is a website); 'close' if it is a related but different system (e.g. an e-auction or "
+    "financial-inclusion system for an 'institutional website' requirement, an ERP for a 'website' requirement that "
+    "has a web front end); 'different' for other work (core banking, switches, mobile apps, hosting only).\n"
+    "- 'client_type': one of govt (ministry, department, government project unit), psu (public sector undertaking), "
+    "govt_company (company owned by a government, e.g. a state 'Nigam Ltd' or 'Corporation Ltd'), private, "
+    "cooperative, educational, ngo, international, unknown.\n"
+    "- 'shows' / 'missing': the numbers of the attributes its quotes clearly show / do not show.\n"
+    "- 'options_shown': {\"<attribute number>\": [{\"option\": \"<one option exactly as listed>\", \"quoted_as\": "
+    "\"<the words in the quote that show it>\"}]}. Judge each option exactly as written; do not carry a word from one "
+    "option to another, and do not reject an option because the client is government-owned (report client_type; "
+    "code applies any exclusion). Use a named option (e.g. 'ERP') only if the quote names it; otherwise use a "
+    "catch-all option such as 'other ...' with the quoted words.\n"
+    "Judge only from the quotes; never assume what is not quoted. Keep reasons under 30 words. Reply with JSON "
+    "{\"attributes\": [{\"n\": 1, \"text\": \"...\", \"core\": true, \"options\": [\"...\"]}], \"projects\": "
+    "[{\"project\": \"<title or client>\", \"evidence_ids\": [\"...\"], \"work_type\": \"same|close|different\", "
+    "\"client_type\": \"...\", \"shows\": [1], \"missing\": [2], \"options_shown\": {\"2\": [{\"option\": \"...\", "
+    "\"quoted_as\": \"...\"}]}, \"reason\": \"...\"}], \"summary\": \"<2 sentences>\"}")
 
 
 def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], alts: dict | None) -> dict | None:
@@ -342,10 +351,13 @@ def _activity_dates(bag: EvidenceBag, pid: str | None) -> list[tuple[date, str, 
 
 def _why_not(a: dict, attr_list) -> str:
     bits = []
-    if a["kind"] != "same":
+    if a.get("work_type", a.get("kind")) == "different":
         bits.append("a different kind of work")
+    elif a.get("work_type") == "close":
+        bits.append("a related but different kind of system")
     if a["missing"]:
         bits.append("does not show " + attr_list(a["missing"]))
+    bits += [c for c in a.get("caveats") or [] if "excluded by" in c]
     if a["alternatives_shown"]:
         bits.append("shows alternative " + ", ".join(a["alternatives_shown"]))
     if not a["evidence_ids"]:
@@ -353,18 +365,93 @@ def _why_not(a: dict, attr_list) -> str:
     return f"{a['project']} ({'; '.join(bits) or 'judged not relevant'})"
 
 
+GOVT_EXCLUSION = re.compile(r"other\s+than\s+(?:the\s+)?gov(?:ernmen)?t\.?(?:\s+sector)?|excluding\s+gov(?:ernmen)?t|"
+                            r"non[- ]gov(?:ernmen)?t(?:al)?\s+(?:clients?|sector|organi[sz]ations?)|"
+                            r"private\s+sector\s+only", re.I)
+GOVT_TYPES = {"govt", "government", "psu", "govt_company", "government_company", "state_government"}
+_CLIENT_ATTR = re.compile(r"client|customer|organi[sz]ation|institut|college|universit|school|compan|firm|"
+                          r"department|government|sector", re.I)
+_CATCH_ALL = re.compile(r"^\s*(?:other|any other|similar|or similar|etc)\b", re.I)
+
+
+def govt_exclusion(crit: dict[str, Any]) -> str | None:
+    """The phrase that excludes government clients ('other than Govt. sector'), from the requirement, the row's
+    applies_if or its evidence text; None when the row carries no such exclusion."""
+    for field in ("requirement", "applies_if", "evidence_required", "clause_text"):
+        m = GOVT_EXCLUSION.search(str(crit.get(field) or ""))
+        if m:
+            return m.group(0)
+    return None
+
+
+def _in_quotes(words: str, quotes: list[str]) -> bool:
+    """The quoted words are in one of the project's verified quotes (normalised; OCR-tolerant word match)."""
+    w = F.norm(words)
+    w = re.sub(r"\s*…\s*", " ", w).strip()
+    if not w:
+        return False
+    for q in quotes:
+        qn = re.sub(r"\s*…\s*", " ", F.norm(q))
+        if w in qn:
+            return True
+        q_words = re.findall(r"[a-z][a-z\-]+", qn)
+        terms = [t for t in re.findall(r"[a-z][a-z\-]{2,}", w) if t not in F._STOP]
+        if terms and all(F._has(t, qn, q_words) for t in terms):
+            return True
+    return False
+
+
+def validate_options(entries: Any, options: list[str], quotes: list[str], client_attr: bool) -> list[dict[str, str]]:
+    """Alternatives a project shows, with labels that come from the quoted text: each needs quoted words found in the
+    project's quotes; a named (non client-type) option must itself be named in the quotes, else it is relabelled to
+    the catch-all option ('other ...') when the requirement has one, else dropped."""
+    out: list[dict[str, str]] = []
+    catch_all = next((o for o in options if _CATCH_ALL.search(o)), None)
+    for entry in entries if isinstance(entries, list) else [entries]:
+        if isinstance(entry, dict):
+            label, quoted = str(entry.get("option") or ""), str(entry.get("quoted_as") or "")
+        else:
+            label, quoted = str(entry or ""), ""
+        option = match_option(label, options)
+        if not option:
+            continue
+        if not quoted:
+            quoted = option if _in_quotes(option, quotes) else ""
+        if not quoted or not _in_quotes(quoted, quotes):
+            continue
+        if not client_attr and not _CATCH_ALL.search(option):
+            named = [t for t in re.findall(r"[a-z][a-z\-]{1,}", F.norm(option)) if t not in F._STOP]
+            if not (_in_quotes(option, quotes) or (named and all(_in_quotes(t, quotes) for t in named))):
+                if catch_all:
+                    out.append({"option": catch_all, "quoted_as": quoted, "relabelled_from": option})
+                continue
+        out.append({"option": option, "quoted_as": quoted})
+    seen, uniq = set(), []
+    for o in out:
+        if o["option"] not in seen:
+            seen.add(o["option"])
+            uniq.append(o)
+    return uniq
+
+
 def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, bid_date: date | None,
            years_n: int | None, proof: str | None, alts: dict | None,
-           pms_dates: dict[str, str | None] | None = None) -> dict[str, Any]:
+           pms_dates: dict[str, str | None] | None = None, exclusion: str | None = None) -> dict[str, Any]:
     """Compute the experience verdict in code from the judge's structured reading and quote-backed dates, then write
     the explanation, gaps and fixes from that verdict. Pure function (no PMS, no LLM).
 
-    Project status: same kind of work + every attribute shown -> match; every core attribute shown -> close;
-    otherwise related (does not count). A match drops to close when the tender asks for completion/client
-    certificates and only award documents are cited, or when no quote-backed date of the project falls in the
-    look-back window. Verdict: any match -> Meets; any close -> Partially Meets; else Unable to Verify. Years of
-    experience: quote-backed activity dates of matching (and close) work must span the required years; otherwise at
-    most Partially Meets. PMS record dates are shown as unverified and never lift the verdict.
+    Project status:
+      * work_type 'different', or no verified quote cited -> related (does not count);
+      * every attribute shown and work_type 'same' -> match; every core attribute shown -> close;
+      * work_type 'close' (a related but different system) caps the project at close (Partially Meets);
+      * award documents only where the tender asks for completion/client certificates -> close;
+      * no quote-backed date of the project inside the look-back window -> close.
+    Alternatives: any one option satisfies; labels must come from the quoted text; a row that excludes government
+    clients ('other than Govt. sector') makes govt / PSU / government-company clients count for no client option.
+    Verdict: any match -> Meets; any close -> Partially Meets; else Unable to Verify.
+    Years of experience ('minimum N years of experience'): from the earliest quote-backed start of a MATCH project
+    (work_type same) to the bid date. A close project can anchor at most Partially Meets. The span of dated work is
+    shown for transparency but does not decide. PMS record dates are shown as unverified and never lift a verdict.
     """
     pms_dates = pms_dates or {}
     by_id = {e["id"]: e for e in bag.items}
@@ -379,6 +466,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                         "core": True, "options": options}
             attrs.append(alt_attr)
         alt_attr["core"] = True
+    client_attr = bool(alt_attr and (_CLIENT_ATTR.search(alt_attr["text"]) or
+                                     any(_CLIENT_ATTR.search(o) for o in options)))
     valid = {a["n"] for a in attrs}
     core = {a["n"] for a in attrs if a["core"]} or ({min(valid)} if valid else set())
     names = {a["n"]: a["text"] for a in attrs}
@@ -389,18 +478,28 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         ids = [i for i in jp.get("evidence_ids") or [] if i in by_id and by_id[i].get("extracted_by") == "llm"]
         pids = [(by_id[i].get("values") or {}).get("project_id") for i in ids]
         pid = max(set(pids), key=pids.count) if any(pids) else None
+        quotes = [by_id[i]["quote"] for i in ids]
         shows = {int(x) for x in jp.get("shows") or [] if str(x).strip().isdigit()} & valid
-        chosen = []
+        work_type = str(jp.get("work_type") or jp.get("kind") or "").lower()
+        work_type = work_type if work_type in ("same", "close", "different") else "different"
+        client_type = str(jp.get("client_type") or "unknown").lower()
+        why = []
+        chosen: list[dict[str, str]] = []
         if alt_attr is not None:
-            raw = (jp.get("options_shown") or {}).get(str(alt_attr["n"])) or (jp.get("options_shown") or {}).get(
-                alt_attr["n"]) or []
-            chosen = [o for o in (match_option(str(x), options) for x in (raw if isinstance(raw, list) else [raw])) if o]
+            shown = jp.get("options_shown") or {}
+            raw = shown.get(str(alt_attr["n"])) or shown.get(alt_attr["n"]) or []
+            chosen = validate_options(raw, options, quotes, client_attr)
+            if any(c.get("relabelled_from") for c in chosen):
+                rule_applied = True
+            if chosen and client_attr and exclusion and client_type in GOVT_TYPES:
+                rule_applied = True
+                why.append(f"client is {client_type.replace('_', ' ')}: excluded by '{exclusion}'")
+                chosen = []
             shows.discard(alt_attr["n"])
             if chosen:
                 shows.add(alt_attr["n"])
         missing = sorted(valid - shows)
-        kind = str(jp.get("kind") or "").lower()
-        if not ids or kind != "same" or not valid:
+        if not ids or work_type == "different" or not valid:
             status = "related"
         elif not missing:
             status = "match"
@@ -408,7 +507,10 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             status = "close"
         else:
             status = "related"
-        why = []
+        if status == "match" and work_type == "close":
+            status, rule_applied = "close", True
+        if status == "close" and work_type == "close":
+            why.append("related but different kind of system (work type close): counts at most as Partially Meets")
         if status == "match" and needs_completion and not any(
                 PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1 for i in ids):
             status, rule_applied = "close", True
@@ -431,29 +533,41 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 if pms_dates.get(pid) and pms_dates[pid] >= window.isoformat():
                     review.append(f"{jp.get('project')}: PMS record date {pms_dates[pid]} (unverified) would place it "
                                   "in the look-back period; it is not used")
-        assessed.append({"project": str(jp.get("project") or ""), "project_id": pid, "status": status, "kind": kind,
-                         "evidence_ids": ids, "date_evidence_ids": date_ids, "dates": [(d.isoformat(), r) for d, _, r in dates],
-                         "shows": sorted(shows), "missing": missing, "alternatives_shown": chosen,
-                         "caveats": why, "judge_reason": str(jp.get("reason") or "")})
+        assessed.append({"project": str(jp.get("project") or ""), "project_id": pid, "status": status,
+                         "kind": work_type, "work_type": work_type, "client_type": client_type,
+                         "evidence_ids": ids, "date_evidence_ids": date_ids,
+                         "dates": [(d.isoformat(), r) for d, _, r in dates], "shows": sorted(shows), "missing": missing,
+                         "alternatives_shown": [c["option"] for c in chosen],
+                         "alternatives_quoted": chosen, "caveats": why, "judge_reason": str(jp.get("reason") or "")})
     matches = [a for a in assessed if a["status"] == "match"]
     closes = [a for a in assessed if a["status"] == "close"]
     used_projects = matches + closes
     duration: dict[str, Any] | None = None
     years_ok = True
     if years_n:
-        def acts(group):
-            return [d for a in group for d in _activity_dates(bag, a["project_id"])]
-        all_dates = acts(used_projects)
-        match_dates = acts(matches)
+        def first_start(group):
+            ds = [(d, eid, a["project"]) for a in group for d, eid, _ in _activity_dates(bag, a["project_id"])]
+            return min(ds) if ds else None
+        anchor_meets = first_start(matches)
+        anchor_any = first_start(used_projects)
+        all_dates = sorted(d for a in used_projects for d, _, _ in _activity_dates(bag, a["project_id"]))
+        duration = {"required_years": years_n, "rule": "earliest quote-backed start of matching work to the bid date",
+                    "years_since_first": None, "first_date": None, "first_project": None, "anchored_on": None,
+                    "dated_work_from": all_dates[0].isoformat() if all_dates else None,
+                    "dated_work_to": all_dates[-1].isoformat() if all_dates else None,
+                    "dated_work_span_years": round(_years(all_dates[0], all_dates[-1]), 1) if all_dates else None,
+                    "evidence_ids": []}
         years_ok = False
-        duration = {"required_years": years_n, "proven_years": 0.0, "from": None, "to": None, "evidence_ids": []}
-        if all_dates:
-            first = min(match_dates or all_dates)
-            last = max(all_dates)
-            span = _years(first[0], last[0])
-            duration.update(proven_years=round(span, 1), **{"from": first[0].isoformat(), "to": last[0].isoformat()},
-                            evidence_ids=[first[1], last[1]], from_match=bool(match_dates))
-            years_ok = span >= years_n and bool(match_dates)
+        anchor = anchor_meets or anchor_any
+        if anchor and bid_date:
+            since = _years(anchor[0], bid_date)
+            duration.update(years_since_first=round(since, 1), first_date=anchor[0].isoformat(),
+                            first_project=anchor[2], anchored_on="match" if anchor_meets else "close",
+                            evidence_ids=[anchor[1]])
+            years_ok = bool(anchor_meets) and since >= years_n
+            if not anchor_meets and since >= years_n:
+                rule_applied = True  # only a close project reaches back far enough: at most Partially Meets
+
         def earlier_record(a: dict) -> bool:  # the PMS record claims an earlier start than any quoted date
             record = pms_dates.get(a["project_id"])
             quoted = [d for d, _, _ in _activity_dates(bag, a["project_id"])]
@@ -461,8 +575,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         unverified = [(pms_dates[a["project_id"]], a["project"]) for a in used_projects if earlier_record(a)]
         if not years_ok and unverified:
             earliest = min(unverified)
-            review.append(f"PMS record start {earliest[0]} for {earliest[1]} (unverified) would change the duration; "
-                          "it is not used")
+            review.append(f"PMS record start {earliest[0]} for {earliest[1]} (unverified) would change the years of "
+                          "experience; it is not used")
     # ---- verdict in code
     if matches:
         verdict_value = MEETS
@@ -476,18 +590,22 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     def attr_list(ns):
         return "; ".join(names.get(n, str(n)) for n in ns)
 
+    def alt_txt(a: dict) -> str:
+        return ", ".join(f"{c['option']} (quoted: '{c['quoted_as'][:60]}')" for c in a["alternatives_quoted"])
+
     lines, gaps, fixable = [], [], []
     if alts and options:
         via = sorted({o for a in used_projects for o in a["alternatives_shown"]})
         lines.append(f"Alternatives ({alts.get('source')} split): {' | '.join(options)}; "
-                     + (f"shown: {', '.join(via)}." if via else "none shown."))
+                     + (f"shown: {', '.join(via)}." if via else "none shown.")
+                     + (f" Government clients excluded ('{exclusion}')." if exclusion and client_attr else ""))
     for a in matches:
         lines.append(f"Match: {a['project']} shows {attr_list(a['shows'])}"
-                     + (f" (alternative: {', '.join(a['alternatives_shown'])})" if a["alternatives_shown"] else "")
-                     + ".")
+                     + (f" (alternative: {alt_txt(a)})" if a["alternatives_quoted"] else "") + ".")
     for a in closes:
         missing_txt = attr_list(a["missing"])
         lines.append(f"Close: {a['project']} shows {attr_list(a['shows'])}"
+                     + (f" (alternative: {alt_txt(a)})" if a["alternatives_quoted"] else "")
                      + (f"; not shown: {missing_txt}" if missing_txt else "")
                      + (f"; {'; '.join(a['caveats'])}" if a["caveats"] else "") + ".")
         if missing_txt:
@@ -495,21 +613,28 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         for c in a["caveats"]:
             gaps.append(f"{a['project']}: {c}")
     if duration:
-        if duration["from"]:
-            lines.append(f"Duration from quote-backed dates: {duration['from']} to {duration['to']} = "
-                         f"{duration['proven_years']} years (required {years_n}).")
+        if duration["first_date"]:
+            lines.append(f"Experience: {duration['years_since_first']} years since the first proven project on "
+                         f"{duration['first_date']} ({duration['first_project']}, a {duration['anchored_on']} "
+                         f"project) to the bid date; dated work {duration['dated_work_from']} to "
+                         f"{duration['dated_work_to']} ({duration['dated_work_span_years']} years). Required "
+                         f"{years_n} years, measured from the first proven project.")
         else:
-            lines.append(f"Duration: no quote-backed dates for the matching work (required {years_n} years).")
+            lines.append(f"Experience: no quote-backed start date for the matching work (required {years_n} years).")
         if not years_ok and used_projects:
-            gaps.append(f"{years_n} years of experience not proven by quote-backed dates "
-                        f"(shown: {duration['proven_years']} years)")
+            if duration["first_date"] and duration["anchored_on"] == "close" and duration["years_since_first"] >= years_n:
+                gaps.append(f"{years_n} years rest on a close (related but different) project; no matching project "
+                            "with a quoted start date reaches back that far")
+            else:
+                gaps.append(f"{years_n} years of experience not proven by a quote-backed start date "
+                            f"(shown: {duration['years_since_first'] or 0} years)")
             fixable.append("a work order, contract or client letter that states the start date of the earliest "
                            "matching project")
     if verdict_value == UTV:
         core_txt = attr_list(sorted(core)) or text
         lines.insert(0, f"No past work in PMS shows {core_txt}.")
-        related = [a for a in assessed if a["status"] == "related" and a["kind"] == "same"]
-        related += [a for a in assessed if a["status"] == "related" and a["kind"] != "same"
+        related = [a for a in assessed if a["status"] == "related" and a["work_type"] in ("same", "close")]
+        related += [a for a in assessed if a["status"] == "related" and a["work_type"] == "different"
                     and (a["shows"] or a["alternatives_shown"])]
         if related:
             lines.append("Closest, does not count: " + "; ".join(_why_not(a, attr_list) for a in related[:4]) + ".")
@@ -528,7 +653,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     return {"verdict": verdict_value, "explanation": " ".join(lines), "gaps": gaps, "fixable": fixable,
             "evidence_ids": used_ids, "assessments": assessed, "attributes": attrs, "duration": duration,
             "alternatives": alts, "needs_review": review, "decided_by": "rule+llm" if rule_applied else "llm",
-            "not_used": not_used, "judge_summary": verdict.get("summary")}
+            "not_used": not_used, "judge_summary": verdict.get("summary"), "exclusion": exclusion}
 
 
 def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_type: str) -> tuple[list[dict], dict]:
@@ -576,8 +701,9 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
                      fixable=["if such work exists, add its work order and completion certificate to PMS"])], info
     proof = None if "legal_entity" in (crit.get("check_types") or []) else crit.get("evidence_required")
     pms_dates = {pid: d.get("start_date") for pid, d in details.items()}
+    exclusion = govt_exclusion(crit)
     res = assess(text, verdict, bag, window=window, bid_date=ctx.bid_date, years_n=years_n, proof=proof, alts=alts,
-                 pms_dates=pms_dates)
+                 pms_dates=pms_dates, exclusion=exclusion)
     # Dates that would decide the verdict but are only in a PMS record: fetch more of the project's own documents
     # (those named in the record's notes first, then the earliest) and quote their dates.
     def needs_dates(a: dict) -> bool:  # no quote-backed date, or the PMS record claims an earlier start
@@ -603,12 +729,12 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
                 fetched += 1
     if fetched:
         res = assess(text, verdict, bag, window=window, bid_date=ctx.bid_date, years_n=years_n, proof=proof,
-                     alts=alts, pms_dates=pms_dates)
+                     alts=alts, pms_dates=pms_dates, exclusion=exclusion)
     info["date_documents_fetched"] = fetched
     p = part(text, check_type, res["verdict"], res["explanation"], res["evidence_ids"], decided_by=res["decided_by"],
              gaps=res["gaps"], fixable=res["fixable"])
     p.update(assessments=res["assessments"], attributes=res["attributes"], duration=res["duration"],
-             alternatives=res["alternatives"], needs_review=res["needs_review"])
+             alternatives=res["alternatives"], needs_review=res["needs_review"], govt_exclusion=res["exclusion"])
     p["trace"] = {"judge_summary": res["judge_summary"], "judge_raw": verdict}
     bag.not_used.update(res["not_used"])
     return [p], info

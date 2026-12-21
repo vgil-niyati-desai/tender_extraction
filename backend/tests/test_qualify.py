@@ -15,7 +15,8 @@ import pytest
 from backend.app.qualify import patterns as P
 from backend.app.qualify.checks import classify
 from backend.app.qualify.context import Ctx, EvidenceBag
-from backend.app.qualify.experience import assess, check_experience, lookback_start, parse_attributes, required_years
+from backend.app.qualify.experience import (assess, check_experience, govt_exclusion, lookback_start,
+                                              parse_attributes, required_years, validate_options)
 from backend.app.qualify.alternatives import split_rule
 from backend.app.qualify.facts import check_fact, check_items
 from backend.app.qualify.policy import NEGATIVE
@@ -400,48 +401,9 @@ def _reading(*projects, attrs=None):
     """projects: (name, evidence id, kind, shows, options_shown)."""
     attrs = attrs or [{"n": 1, "text": "Type of work: website design and development", "core": True}]
     return {"attributes": attrs, "summary": "free text from the judge: lacks proof of 5 years",
-            "projects": [{"project": name, "evidence_ids": [eid], "kind": kind, "shows": shows,
-                          "options_shown": opts or {}, "reason": "r"} for name, eid, kind, shows, opts in projects]}
-
-
-def test_pq2_shape_duration_not_proven_gives_partially_meets_with_consistent_text():
-    # the old failure: a 'match' project, a judge summary saying the duration is not proven, and a Meets verdict
-    bag, ids = _project_bag(("mcdc", "Completion Certificate", [("2020-04-19", "referenced"), ("2020-10-12", "end")]),
-                            ("magnet", "LOI", [("2022-05-09", "award")]))
-    res = assess("With minimum 5 years of experience in Website Design", _reading(
-        ("MCDC portal", ids["mcdc"], "same", [1], None), ("MAGNET portal", ids["magnet"], "same", [1], None)),
-        bag, window=None, bid_date=BID, years_n=5, proof=None, alts=None,
-        pms_dates={"mcdc": "2020-04-19", "magnet": "2018-01-01"})
-    assert res["verdict"] == PARTIAL and res["duration"]["proven_years"] == 2.1
-    assert any("5 years of experience not proven" in g for g in res["gaps"])
-    assert "judge" not in res["explanation"] and "lacks proof" not in res["explanation"]  # judge text kept out
-    assert any("unverified" in r for r in res["needs_review"])  # the PMS record date is shown, never used
-    # the judge's free text never reaches the part; a Meets part whose text contradicts it is forced down
-    p = enforce_part({"part": "x", "verdict": MEETS, "evidence_ids": [ids["mcdc"]],
-                      "explanation": "Match: MCDC.", "gaps": ["lacks proof of the required 5-year duration"]}, bag.items)
-    assert p["verdict"] == PARTIAL and p["consistency"] == "forced" and p["needs_review"]
-
-
-def test_years_become_meets_only_with_a_quote_backed_start_date():
-    upb = _pages("upbeej_reference_letter.json")[1]
-    facts = P.date_facts(upb)
-    assert ("2018-12-24", "start") in [(f["date"].isoformat(), f["role"]) for f in facts]
-    assert ("2019-12-23", "end") in [(f["date"].isoformat(), f["role"]) for f in facts]
-    mcdc = P.date_facts(_pages("mcdc_work_execution.json")[1])
-    assert {(f["date"].isoformat(), f["role"]) for f in mcdc} == {("2020-10-12", "document"), ("2020-04-19", "referenced")}
-    bag, ids = _project_bag(("upb", "Client Testimonial", [("2018-12-24", "start")]),
-                            ("dom", "Contract", [("2026-02-10", "award")]))
-    res = assess("minimum 5 years of experience in Website Design", _reading(
-        ("UP Beej portal", ids["upb"], "same", [1], None), ("DoM web solutions", ids["dom"], "same", [1], None)),
-        bag, window=None, bid_date=BID, years_n=5, proof=None, alts=None)
-    assert res["verdict"] == MEETS and res["duration"]["from"] == "2018-12-24" and not res["gaps"]
-    assert set(res["duration"]["evidence_ids"]) <= set(res["evidence_ids"])  # the dates that decided it are cited
-    # a testimonial's own issue date is not an activity date
-    bag2, ids2 = _project_bag(("upb", "Client Testimonial", [("2026-07-18", "document")]))
-    res2 = assess("minimum 5 years of experience in Website Design",
-                  _reading(("UP Beej", ids2["upb"], "same", [1], None)), bag2, window=None, bid_date=BID, years_n=5,
-                  proof=None, alts=None, pms_dates={"upb": "2018-12-24"})
-    assert res2["verdict"] == PARTIAL and res2["needs_review"]
+            "projects": [{"project": name, "evidence_ids": [eid], "work_type": kind, "shows": shows,
+                          "options_shown": opts or {}, "reason": "r", "client_type": ct}
+                         for name, eid, kind, shows, opts, *rest in projects for ct in [rest[0] if rest else "unknown"]]}
 
 
 def test_look_back_window_uses_quote_backed_dates_only():
@@ -453,29 +415,6 @@ def test_look_back_window_uses_quote_backed_dates_only():
     nodate = assess(text, _reading(("nd", ids["nodate"], "same", [1], None)), bag, window=date(2021, 12, 2),
                     bid_date=BID, years_n=None, proof=None, alts=None, pms_dates={"nodate": "2024-01-01"})
     assert nodate["verdict"] == PARTIAL and nodate["needs_review"]  # the PMS date would put it in the window
-
-
-def test_alternatives_split_and_any_one_alternative_satisfies():
-    pq4 = split_rule("Experience in developing/redeveloping websites for private or autonomous educational institutes,"
-                     " colleges, or companies during last five years")
-    assert pq4["options"] == ["private or autonomous educational institutes", "colleges", "companies"]
-    assert pq4["tail"] == "during last five years" and pq4["source"] == "rule"
-    pq9 = split_rule("Experience in integrating institutional websites with ERP, Admission, Examination, Recruitment, "
-                     "Payment Gateway, SSO or other enterprise applications")
-    assert pq9["options"][0] == "ERP" and pq9["options"][-1] == "other enterprise applications"
-    assert split_rule("Experience in implementation of WCAG 2.1 AA, GIGW compliance, SEO optimization and Security "
-                      "Hardening") is None  # an 'and' list is conjunctive
-    bag, ids = _project_bag(("upb", "Completion Certificate", [("2023-09-18", "end")]))
-    attrs = [{"n": 1, "text": "Type of work: websites", "core": True},
-             {"n": 2, "text": "Client type", "core": True, "options": pq4["options"]}]
-    res = assess("websites for ... during last five years", _reading(
-        ("UP Beej Vikas Nigam Ltd portal", ids["upb"], "same", [1], {"2": ["companies"]}), attrs=attrs),
-        bag, window=date(2021, 12, 2), bid_date=BID, years_n=None, proof=None, alts=pq4)
-    assert res["verdict"] == MEETS and res["assessments"][0]["alternatives_shown"] == ["companies"]
-    assert "shown: companies" in res["explanation"]
-    none = assess("websites", _reading(("Govt portal", ids["upb"], "same", [1], {"2": []}), attrs=attrs), bag,
-                  window=None, bid_date=BID, years_n=None, proof=None, alts=pq4)
-    assert none["verdict"] == UTV and "none shown" in none["explanation"]
 
 
 def test_project_status_rules_and_used_vs_not_used_evidence():
@@ -619,3 +558,139 @@ def test_composite_quote_fragments_are_checked_one_by_one():
     page = "To\nintegrate\nthe payment and\ngateway of indusind Bank with the Software system for ease of transactions"
     assert fragments_on_page("To\nintegrate\nthe payment … gateway of indusind Bank … with the Software system", page)
     assert not fragments_on_page("To integrate … the SSO module", page)
+
+
+
+# ---------------------------------------------------------------- round 3 policies
+
+def test_years_run_from_the_earliest_quoted_start_of_a_matching_project_to_the_bid_date():
+    upb = _pages("upbeej_reference_letter.json")[1]
+    facts = P.date_facts(upb)
+    assert ("2018-12-24", "start") in [(f["date"].isoformat(), f["role"]) for f in facts]
+    mcdc = P.date_facts(_pages("mcdc_work_execution.json")[1])
+    assert {(f["date"].isoformat(), f["role"]) for f in mcdc} == {("2020-10-12", "document"), ("2020-04-19", "referenced")}
+    # PQ-2 shape: UP Beej (same, quoted start 24.12.2018), MCDC 2020, MAGNET LoI 2022 -> 7.9 years since the first
+    bag, ids = _project_bag(("upb", "Client Testimonial", [("2018-12-24", "start")]),
+                            ("mcdc", "Completion Certificate", [("2020-04-19", "referenced")]),
+                            ("magnet", "LOI", [("2022-05-09", "award")]))
+    text = "With minimum 5 years of experience in Website Design"
+    res = assess(text, _reading(("UP Beej e-commerce portal", ids["upb"], "same", [1], None),
+                                ("MCDC portal", ids["mcdc"], "same", [1], None),
+                                ("MAGNET portal", ids["magnet"], "same", [1], None)),
+                 bag, window=None, bid_date=BID, years_n=5, proof=None, alts=None)
+    d = res["duration"]
+    assert res["verdict"] == MEETS and d["first_date"] == "2018-12-24" and d["years_since_first"] == 7.9
+    assert d["dated_work_span_years"] == 3.4  # shown for transparency, does not decide
+    assert "7.9 years since the first proven project on 2018-12-24" in res["explanation"]
+    assert "dated work 2018-12-24 to 2022-05-09 (3.4 years)" in res["explanation"] and not res["gaps"]
+    assert set(d["evidence_ids"]) <= set(res["evidence_ids"])
+    # a matching project that starts too late -> Partially Meets
+    late = assess(text, _reading(("MAGNET", ids["magnet"], "same", [1], None)), bag, window=None, bid_date=BID,
+                  years_n=5, proof=None, alts=None)
+    assert late["verdict"] == PARTIAL and any("not proven" in g for g in late["gaps"])
+    # a close project cannot anchor a Meets, even when it reaches back far enough
+    anchored_close = assess(text, _reading(("UP Beej", ids["upb"], "close", [1], None),
+                                           ("MAGNET", ids["magnet"], "same", [1], None)),
+                            bag, window=None, bid_date=BID, years_n=5, proof=None, alts=None)
+    assert anchored_close["verdict"] == PARTIAL and anchored_close["duration"]["anchored_on"] == "match"
+    only_close = assess(text, _reading(("UP Beej", ids["upb"], "close", [1], None)), bag, window=None, bid_date=BID,
+                        years_n=5, proof=None, alts=None)
+    assert only_close["verdict"] == PARTIAL and only_close["duration"]["anchored_on"] == "close"
+    assert any("close (related but different) project" in g for g in only_close["gaps"])
+    # a testimonial's own issue date is not a start; the PMS record start is shown, never used
+    bag2, ids2 = _project_bag(("upb", "Client Testimonial", [("2026-07-18", "document")]))
+    res2 = assess(text, _reading(("UP Beej", ids2["upb"], "same", [1], None)), bag2, window=None, bid_date=BID,
+                  years_n=5, proof=None, alts=None, pms_dates={"upb": "2018-12-24"})
+    assert res2["verdict"] == PARTIAL and res2["needs_review"]
+
+
+def test_close_work_type_caps_a_project_at_partially_meets():
+    bag, ids = _project_bag(("mahacot", "Client Testimonial", []), ("erp", "Work Order", []))
+    res = assess("websites", _reading(("MahaCot e-auction / financial inclusion portal", ids["mahacot"], "close", [1], None)),
+                 bag, window=None, bid_date=BID, years_n=None, proof=None, alts=None)
+    assert res["verdict"] == PARTIAL and "related but different kind of system" in res["explanation"]
+    assert res["decided_by"] == "rule+llm"
+    different = assess("websites", _reading(("ERP", ids["erp"], "different", [1], None)), bag, window=None,
+                       bid_date=BID, years_n=None, proof=None, alts=None)
+    assert different["verdict"] == UTV
+
+
+def test_government_exclusion_comes_from_the_row_and_is_applied_in_code():
+    pq4 = {"requirement": "Experience in developing/redeveloping websites for private or autonomous educational "
+                          "institutes, colleges, or companies during last five years", "applies_if": "other than Govt. sector"}
+    assert govt_exclusion(pq4) == "other than Govt. sector"
+    assert govt_exclusion({"requirement": "websites for companies", "applies_if": None}) is None
+    alts = split_rule(pq4["requirement"])
+    bag, ids = _project_bag(("upb", "Completion Certificate", [("2023-01-18", "document")]))
+    attrs = [{"n": 1, "text": "Type of work: websites", "core": True},
+             {"n": 2, "text": "Client type", "core": True, "options": alts["options"]}]
+    reading = _reading(("UP Beej Vikas Nigam Ltd portal", ids["upb"], "same", [1],
+                        {"2": [{"option": "companies", "quoted_as": "web portal for client upb"}]}, "govt_company"),
+                       attrs=attrs)
+    excluded = assess(pq4["requirement"], reading, bag, window=date(2021, 12, 2), bid_date=BID, years_n=None,
+                      proof=None, alts=alts, exclusion=govt_exclusion(pq4))
+    assert excluded["verdict"] == UTV
+    assert "excluded by 'other than Govt. sector'" in excluded["explanation"]
+    assert "client is govt company" in excluded["explanation"]
+    # without the exclusion, a government-owned company counts as a company
+    counted = assess(pq4["requirement"], reading, bag, window=date(2021, 12, 2), bid_date=BID, years_n=None,
+                     proof=None, alts=alts, exclusion=None)
+    assert counted["verdict"] == MEETS and counted["assessments"][0]["alternatives_shown"] == ["companies"]
+    # a private client is not affected by the exclusion
+    reading["projects"][0]["client_type"] = "private"
+    assert assess(pq4["requirement"], reading, bag, window=date(2021, 12, 2), bid_date=BID, years_n=None, proof=None,
+                  alts=alts, exclusion="other than Govt. sector")["verdict"] == MEETS
+
+
+def test_alternative_labels_come_from_the_quoted_text():
+    options = ["ERP", "Admission", "Payment Gateway", "SSO", "other enterprise applications"]
+    quotes = ["making finance available to farmers through various financial service providers integrated with "
+              "thise-Commerce portal.", "To integrate the payment … gateway of indusind Bank … with the Software system"]
+    got = validate_options([{"option": "ERP", "quoted_as": "financial service providers integrated"}], options, quotes, False)
+    assert got == [{"option": "other enterprise applications", "quoted_as": "financial service providers integrated",
+                    "relabelled_from": "ERP"}]
+    assert validate_options([{"option": "Payment Gateway", "quoted_as": "integrate the payment gateway"}], options,
+                            quotes, False)[0]["option"] == "Payment Gateway"
+    assert validate_options([{"option": "SSO", "quoted_as": "single sign-on module"}], options, quotes, False) == []
+    assert validate_options([{"option": "ERP", "quoted_as": "financial service providers"}], options[:4], quotes,
+                            False) == []  # no catch-all to relabel to: dropped
+    pq4 = ["private or autonomous educational institutes", "colleges", "companies"]
+    assert validate_options([{"option": "companies", "quoted_as": "financial service providers"}], pq4, quotes,
+                            True)[0]["option"] == "companies"  # client options need quoted words, not the literal label
+
+
+def test_alternatives_split_and_any_one_alternative_satisfies():
+    pq4 = split_rule("Experience in developing/redeveloping websites for private or autonomous educational institutes,"
+                     " colleges, or companies during last five years")
+    assert pq4["options"] == ["private or autonomous educational institutes", "colleges", "companies"]
+    assert pq4["tail"] == "during last five years" and pq4["source"] == "rule"
+    pq9 = split_rule("Experience in integrating institutional websites with ERP, Admission, Examination, Recruitment, "
+                     "Payment Gateway, SSO or other enterprise applications")
+    assert pq9["options"][0] == "ERP" and pq9["options"][-1] == "other enterprise applications"
+    assert split_rule("Experience in implementation of WCAG 2.1 AA, GIGW compliance, SEO optimization and Security "
+                      "Hardening") is None  # an 'and' list is conjunctive
+    bag, ids = _project_bag(("x", "Completion Certificate", []))
+    attrs = [{"n": 1, "text": "Integration of institutional websites", "core": True, "options": pq9["options"]}]
+    none = assess("websites", _reading(("portal", ids["x"], "same", [], {"1": []}), attrs=attrs), bag, window=None,
+                  bid_date=BID, years_n=None, proof=None, alts=pq9)
+    assert none["verdict"] == UTV and "none shown" in none["explanation"]
+
+
+def test_personnel_explanation_carries_the_epf_caveat(tmp_path):
+    from backend.app.qualify.checks import check_personnel
+
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/staff_stats"):
+            return httpx.Response(200, json={"by_company": [["VGIL", 484]]})
+        if path.endswith("/staff"):
+            return httpx.Response(200, json={"count": 76, "staff": [{"designation": "SOFTWARE DEVELOPER"}]})
+        return httpx.Response(200, json={"company_documents": [
+            {"id": "ecr", "document_type": "PF Return (ECR)", "file_name": "EPF ECR return (103 members).pdf",
+             "issue_date": "2026-05-06"}]})
+
+    pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
+    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    parts = check_personnel(ctx, {"id": "PQ-7", "personnel": [{"role": "software developers"}]}, EvidenceBag("PQ-7"))
+    assert parts[0]["verdict"] == MEETS
+    assert "EPF ECR return lists 103 members vs 484 VGIL staff" in parts[0]["explanation"]
