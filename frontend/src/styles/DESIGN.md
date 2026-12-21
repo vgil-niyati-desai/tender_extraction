@@ -54,7 +54,8 @@ and one row of horizontal tabs that must fit 1000–1440 px with no sideways scr
 
 | Tab | Route key | Contents |
 |---|---|---|
-| Overview | `overview` (old `dates` lands here) | Brief card, "Where this bid stands" stepper (bid desk stages), key details, how bids are evaluated, then all dates & fees (the old Dates screen) |
+| Overview | `overview` | Brief card (headline deadline/EMD/method + link to Dates & fees), "Where this bid stands" stepper, key details, how bids are evaluated |
+| Dates & fees | `dates` | All dates (with the opening-date verify note), fees & securities with sources, submission & participation |
 | Eligibility | `eligibility` | Bid-stage eligibility with "Can we qualify?" marking; filter to other stages |
 | Technical | `technical` | Marks table (tree), optional self-scores |
 | Amendments | `amendments` | What changed: original → amended → applies now, by document and page |
@@ -94,3 +95,8 @@ Feedback: "cramped, looks like content was dumped". The fix is air, lighter type
   outer border. Dividers are `--subtle` hairlines. Don't put a bordered box inside a bordered box inside a card.
 - **Rows (lists):** one line of preview text at most (none if the threshold already says it), full text on
   expand; right-hand meta (source chip, status) in a fixed-width column so they align down the list.
+
+## Tabs (v3)
+8 tabs on one row, never scrolled or clipped. Sidebar collapses by default below 1200px on tender pages (a saved
+choice wins). If the tab bar itself is narrower than 900px (container query), "Dates & fees" → "Dates",
+"Bid decision" → "Decision" and count badges hide. Min ~24px between labels.

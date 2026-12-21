@@ -139,7 +139,7 @@ function BidStepper() {
 }
 
 export default function Overview() {
-  const { view, printAll } = useAnalysis()
+  const { view, printAll, sectionHref } = useAnalysis()
   const { overview: o, method } = view
   const byKey = (list, key) => list.find((f) => f.key === key)
   const deadline = byKey(view.dates, 'final_submission_date')
@@ -185,6 +185,7 @@ export default function Overview() {
                 {p.sub && <span className="bf-sub">{p.sub}</span>}
               </div>
             ))}
+            {!printAll && <a className="brief-more" href={sectionHref('dates')}>All dates &amp; fees →</a>}
           </div>
         )}
       </section>

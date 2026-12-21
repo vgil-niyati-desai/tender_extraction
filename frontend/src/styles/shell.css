@@ -311,3 +311,15 @@
   gap: var(--gap-sections);
 }
 .sticky-chrome:has(.section-tabs) + .content { padding-top: 32px; }
+
+/* Tabs stay on one row: the bar is a size container; when it gets narrow, the two long labels shorten
+   ("Dates", "Decision") and count badges drop, keeping ~22px between labels. Never scrolls or clips. */
+.section-tabs { container-type: inline-size; container-name: tabs; }
+.stab-short { display: none; }
+@container tabs (max-width: 900px) {
+  .stab-full:has(+ .stab-short) { display: none; }
+  .stab-short { display: inline; }
+  .stab-badge { display: none; }
+  .stab { padding: 0 11px; }
+  .stab::after { left: 11px; right: 11px; }
+}

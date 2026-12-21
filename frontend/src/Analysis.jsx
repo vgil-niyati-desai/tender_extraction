@@ -8,7 +8,8 @@ import { buildAppNav } from './lib/nav.js'
 import { go, href } from './lib/router.js'
 import { AnalysisContext, Chip, Icon } from './components/ui.jsx'
 import SourceViewer from './components/SourceViewer.jsx'
-import OverviewTab from './sections/OverviewTab.jsx'
+import Overview from './sections/Overview.jsx'
+import Dates from './sections/Dates.jsx'
 import Eligibility from './sections/Eligibility.jsx'
 import Technical from './sections/Technical.jsx'
 import Amendments from './sections/Amendments.jsx'
@@ -17,17 +18,18 @@ import Documents from './sections/Documents.jsx'
 import Decision from './sections/Decision.jsx'
 
 export const SECTIONS = [
-  { key: 'overview', label: 'Overview', title: 'Overview, dates & fees', Component: OverviewTab },
+  { key: 'overview', label: 'Overview', Component: Overview },
+  { key: 'dates', label: 'Dates & fees', short: 'Dates', title: 'Dates, fees & submission', Component: Dates },
   { key: 'eligibility', label: 'Eligibility', Component: Eligibility },
   { key: 'technical', label: 'Technical', Component: Technical },
   { key: 'amendments', label: 'Amendments', Component: Amendments },
   { key: 'conditions', label: 'Conditions', title: 'Other conditions & contract terms', Component: Conditions },
   { key: 'documents', label: 'Documents', title: 'Documents, points to check & reports', Component: Documents },
-  { key: 'decision', label: 'Bid decision', title: 'Bid / No-bid decision & audit log', Component: Decision },
+  { key: 'decision', label: 'Bid decision', short: 'Decision', title: 'Bid / No-bid decision & audit log', Component: Decision },
 ]
 
 // Old route keys from the previous 9-tab layout land on the tab that now holds their content.
-const SECTION_ALIASES = { dates: 'overview', review: 'documents', reports: 'documents' }
+const SECTION_ALIASES = { review: 'documents', reports: 'documents' }
 const resolveSection = (key) => SECTION_ALIASES[key] || key
 
 function EvaluatorPill({ name, onChange }) {
@@ -138,7 +140,7 @@ export default function Analysis({
 
   // Print-all view (also used by completeness.test.jsx across all 36 rubrics)
   if (printAll) {
-    // Every section except the decision, each exactly once (Overview+Dates, ..., Review+Reports)
+    // Every section except the decision, each exactly once (..., Documents = legend + Review + Reports)
     const printSections = SECTIONS.filter((s) => s.key !== 'decision')
     return (
       <AnalysisContext.Provider value={ctx}>
@@ -183,7 +185,8 @@ export default function Analysis({
             aria-current={active ? 'page' : undefined}
             title={tab.title || tab.label}
           >
-            <span>{tab.label}</span>
+            <span className="stab-full">{tab.label}</span>
+            {tab.short && <span className="stab-short" aria-hidden="true">{tab.short}</span>}
             {count !== null && count !== undefined && <span className="stab-badge">{count}</span>}
           </a>
         )
@@ -220,6 +223,7 @@ export default function Analysis({
   return (
     <AnalysisContext.Provider value={ctx}>
       <Shell
+        compactBelow={1200}
         groups={groups}
         eyebrow={eyebrow}
         title={view.shortTitle}

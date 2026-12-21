@@ -178,3 +178,4 @@ button.doc-code { cursor: pointer; }
   line-height: 1.5;
 }
 .about-block h4.field-label { font-family: var(--font-sans); letter-spacing: 0; margin: 0; }
+.brief-more { align-self: end; margin-left: auto; font-size: var(--fs-meta); font-weight: 500; white-space: nowrap; }

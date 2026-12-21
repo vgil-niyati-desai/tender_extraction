@@ -3,8 +3,12 @@ import { Icon } from './components/ui.jsx'
 
 const COLLAPSE_KEY = 'tender-desk-rail-collapsed'
 
-function readCollapsed() {
-  try { return window.localStorage.getItem(COLLAPSE_KEY) === '1' } catch { return false }
+/** Saved choice wins; with no saved choice, `compactBelow` collapses the rail on narrow screens (tender pages). */
+function readCollapsed(compactBelow) {
+  let saved = null
+  try { saved = window.localStorage.getItem(COLLAPSE_KEY) } catch { /* storage blocked */ }
+  if (saved === '1' || saved === '0') return saved === '1'
+  return Boolean(compactBelow) && typeof window !== 'undefined' && window.innerWidth < compactBelow
 }
 
 function RailItem({ item }) {
@@ -32,8 +36,8 @@ function RailItem({ item }) {
   )
 }
 
-export default function Shell({ groups, eyebrow, title, headerRight, subHeader, children }) {
-  const [collapsed, setCollapsed] = useState(readCollapsed)
+export default function Shell({ groups, eyebrow, title, headerRight, subHeader, children, compactBelow = 0 }) {
+  const [collapsed, setCollapsed] = useState(() => readCollapsed(compactBelow))
   const [menu, setMenu] = useState(false)
   useEffect(() => {
     const close = () => setMenu(false)
