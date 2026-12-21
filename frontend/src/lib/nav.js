@@ -58,7 +58,7 @@ export function buildAppNav(jobs, { activeView = null, activeJobId = null } = {}
           href: href(['jobs', j.job_id]),
           active: activeJobId === j.job_id,
           dim: isDiscarded && activeJobId !== j.job_id,
-          dot: j.status === 'incomplete' || j.status === 'failed' ? 'bad' : isDiscarded ? 'bad' : badge.tone === 'ok' ? 'ok' : null,
+          dot: j.status === 'failed' ? 'bad' : isDiscarded ? 'bad' : badge.tone === 'ok' ? 'ok' : null,
           compact: true,
         }
       }),

@@ -127,7 +127,6 @@ function TenderRow({ job, isDiscarded = false }) {
         <div className="tc-top">
           <Chip tone={badge.tone}>{badge.label}</Chip>
           {job.method && <Chip tone="info">{job.method}</Chip>}
-          {job.status === 'incomplete' && <Chip tone="bad" icon="alert">Incomplete</Chip>}
           {job.status === 'failed' && <Chip tone="bad" icon="alert">Failed</Chip>}
           {job.status === 'processing' && <Chip tone="info">Processing</Chip>}
           {job.counts?.changes > 0 && <Chip tone="amend" icon="history">{job.counts.changes} changes</Chip>}

@@ -90,10 +90,6 @@ export default function Overview() {
         </div>
       )}
 
-      {view.extractionWarning && (
-        <div className="banner warn"><Icon name="alert" size={15} /><span>{view.extractionWarning}</span></div>
-      )}
-
       <div className="facts-grid">
         <FactTile
           label="Submission deadline"

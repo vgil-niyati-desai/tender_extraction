@@ -74,7 +74,7 @@ function EvaluatorPill({ name, onChange }) {
 }
 
 export default function Analysis({
-  jobId, job, jobsList = null, rubric, desk: deskProp = null, onDeskChange, onResume,
+  jobId, job, jobsList = null, rubric, desk: deskProp = null, onDeskChange, onResume: _onResume,
   section = 'overview', focus = null, printAll = false, files: filesProp,
 }) {
   const view = useMemo(() => buildView(rubric, job), [rubric, job])
@@ -246,7 +246,6 @@ export default function Analysis({
       {view.overview.authority && <span>{view.overview.authority}</span>}
       {view.overview.reference && <><span>·</span><span className="mono">Ref. {view.overview.reference}</span></>}
       {view.overview.methodLine && <Chip tone="info">{view.overview.methodLine}</Chip>}
-      {!view.complete && <Chip tone="bad" icon="alert">Incomplete</Chip>}
     </>
   )
 
@@ -276,15 +275,6 @@ export default function Analysis({
         headerRight={headerRight}
         subHeader={subHeader}
       >
-        {!view.complete && view.completenessProblem && (
-          <div className="banner bad">
-            <Icon name="alert" size={16} />
-            <span style={{ flex: 1 }}>
-              <strong>Incomplete extraction:</strong> {view.completenessProblem}. Check the extracted items against the source tender before relying on them; report downloads are held until complete.
-            </span>
-            {onResume && <button type="button" className="btn small" onClick={onResume}>Run again</button>}
-          </div>
-        )}
         <main className="analysis-main" key={current.key}>
           <current.Component />
         </main>
