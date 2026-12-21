@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import diprl from './fixtures/diprl-pmu-rubric.json'
 import { buildView } from '../lib/adapter.js'
 import {
-  attentionItems, deadlineState, estimatedScore, groupName, hardestThresholds, keyThresholds, placePoints,
+  attentionItems, deadlineState, estimatedScore, groupName, hardestThresholds, jvFromText, jvVerdict, keyThresholds, placePoints,
   referencedSection, sectionRefs, stillOpen,
 } from '../lib/bid.js'
 import { walk } from '../lib/tqTree.js'
@@ -63,5 +63,48 @@ describe('bid helpers on an empty rubric', () => {
     expect(placePoints(v).all).toEqual([])
     expect(estimatedScore(v, null).hasTechnical).toBe(false)
     expect(deadlineState(v.meta).known).toBe(false)
+  })
+})
+
+describe('jvVerdict: one JV / consortium answer from the data', () => {
+  const pq = (id, requirement, extra = {}) => ({ id, rfp_sl_no: id, title: 'JV', requirement, stage: 'bid', category: 'jv_consortium', status: 'active', ...extra })
+  const v = (meta, rows = []) => buildView({ tender_meta: meta, pq_criteria: rows })
+
+  it('not allowed: structured field and row agree', () => {
+    const j = jvVerdict(v({ consortium_jv_allowed: { allowed: false, conditions: null }, consortium_allowed: false }, [pq('PQ-1', 'Allowed Not allowed')]))
+    expect(j).toMatchObject({ verdict: 'not_allowed', label: 'Not allowed', conditions: '' })
+  })
+
+  it('allowed with conditions from the field', () => {
+    const j = jvVerdict(v({ consortium_jv_allowed: { allowed: true, conditions: 'Partners limited to three (3).' } }))
+    expect(j).toMatchObject({ verdict: 'allowed', label: 'Allowed', conditions: 'Partners limited to three (3).' })
+  })
+
+  it('allowed from the eligibility row alone, ignoring a sub-contracting sentence', () => {
+    const j = jvVerdict(v({}, [pq('PQ-2', 'a) Bidders may participate either individually or as a Joint Venture (JV) of two or more firms. b) Sub-letting is not permitted.')]))
+    expect(j).toMatchObject({ verdict: 'allowed', rowId: 'PQ-2' })
+    expect(j.conditions).toContain('Joint Venture')
+  })
+
+  it('unclear when nothing is stated', () => {
+    expect(jvVerdict(v({})).verdict).toBe('unclear')
+    expect(attentionItems(v({}), null).map((a) => a.key)).toContain('jv')
+  })
+
+  it('unclear when the field and the eligibility row disagree', () => {
+    const j = jvVerdict(v({ consortium_jv_allowed: { allowed: true, conditions: 'JV is permissible' } }, [pq('PQ-3', 'Joint venture or consortium is not allowed for this assignment')]))
+    expect(j.verdict).toBe('unclear')
+    expect(j.label).toBe('Unclear — verify in the tender')
+  })
+
+  it('unclear when the two structured fields disagree', () => {
+    expect(jvVerdict(v({ consortium_jv_allowed: { allowed: true }, consortium_allowed: false })).verdict).toBe('unclear')
+  })
+
+  it('reads polarity from text', () => {
+    expect(jvFromText('No Joint Venture/Consortium')).toBe(false)
+    expect(jvFromText('JOINT VENTURES ARE NOT ACCEPTED')).toBe(false)
+    expect(jvFromText('Allowed Not allowed')).toBe('mixed')
+    expect(jvFromText('the lead member of a consortium of firms limited to 3 (three) firms')).toBe(true)
   })
 })

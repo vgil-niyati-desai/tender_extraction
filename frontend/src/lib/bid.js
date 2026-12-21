@@ -52,6 +52,13 @@ export function keyThresholds(view) {
     out.push({ id: row.id, title: row.title || kind.label, kind: kind.key, kindLabel: kind.label, value: value || row.title,
       amended: Boolean(row.subject || row.amendedBy), rank: kind.rank, index: row.index ?? 0 })
   }
+  // JV / consortium: one entry, valued by the single verdict (never the raw row text, which can read both ways)
+  const firstJv = out.findIndex((t) => t.kind === 'jv')
+  if (firstJv >= 0) {
+    const jv = jvVerdict(view)
+    out[firstJv] = { ...out[firstJv], id: jv.rowId || out[firstJv].id, value: jv.label, amended: jv.amended, unclear: jv.verdict === 'unclear', conditions: jv.conditions }
+    for (let i = out.length - 1; i > firstJv; i -= 1) if (out[i].kind === 'jv') out.splice(i, 1)
+  }
   return out.sort((a, b) => a.rank - b.rank || a.index - b.index)
 }
 
@@ -219,6 +226,8 @@ export function attentionItems(view, desk, now = new Date()) {
   }
   const opening = openingDateCheck(meta)
   if (opening?.flag) out.push({ key: 'opening', tone: 'warn', text: 'Bid opening date needs verifying', section: 'dates', focus: 'final_bid_open_date' })
+  const jv = jvVerdict(view)
+  if (jv.verdict === 'unclear') out.push({ key: 'jv', tone: 'warn', text: 'JV / consortium rule is unclear: verify in the tender', section: 'dates', focus: 'consortium' })
   const changes = view?.amendments?.changes?.length || 0
   if (changes) out.push({ key: 'amendments', tone: 'info', text: `${changes} ${changes === 1 ? 'change' : 'changes'} from amendments and pre-bid replies`, section: 'amendments' })
   const pts = placePoints(view)
@@ -239,4 +248,90 @@ export function stillOpen(view, desk, now = new Date()) {
   if (est.verdict === 'below') out.push({ key: 'below_min', tone: 'bad', text: `Estimated technical score ${num(est.score)} is below the minimum ${est.min}`, section: 'technical' })
   else if (est.verdict === 'short_so_far') out.push({ key: 'below_min', tone: 'warn', text: `Estimated technical score ${num(est.score)} is short of the minimum ${est.min} so far`, section: 'technical' })
   return [...out, ...attentionItems(view, desk, now)]
+}
+
+// ---------------------------------------------------------------- JV / consortium
+
+const JV_FIELDS = ['consortium_jv_allowed', 'consortium_allowed']
+const JV_NEG = /\b(?:not|never)\s+(?:be\s+)?(?:allowed|permitted|permissible|accepted|acceptable|entertained|considered|eligible)\b|\bno\s+(?:joint\s+ventures?|jvs?|consorti(?:um|a)s?)\b|\b(?:prohibited|disallowed)\b|\bshall\s+not\s+(?:be\s+)?(?:a\s+)?(?:allowed|permitted|accepted|submit[^.]*\b(?:jv|joint\s+venture|consorti))/gi
+const JV_POS = /\b(?:allowed|permitted|permissible|acceptable|accepted)\b|\blead\s+(?:member|partner)\b|\b(?:jv|joint\s+venture|consortium)\s+(?:partners?|members?)\s+(?:must|shall|should)\b|\bin\s+(?:the\s+)?case\s+of\s+(?:a\s+)?(?:jv|joint\s+venture|consortium)\b|\bmembers?\s+of\s+(?:the\s+)?(?:jv|joint\s+venture|consortium)\b|\blimited\s+to\s+\S+\s+(?:\(\w+\)\s+)?(?:firms|members|partners)\b|\bmay\s+(?:participate|bid|apply|submit)[^.;]*\b(?:jv|joint\s+venture|consorti)/i
+
+function jvFromField(v) {
+  if (typeof v === 'boolean') return { allowed: v, conditions: '' }
+  if (v && typeof v === 'object' && typeof v.allowed === 'boolean') return { allowed: v.allowed, conditions: str(v.conditions) }
+  if (typeof v === 'string') {
+    const p = jvFromText(v)
+    return p === true || p === false ? { allowed: p, conditions: '' } : null
+  }
+  return null
+}
+
+/** Polarity of a JV/consortium text: true (allowed), false (not allowed), 'mixed' (says both) or null (doesn't say). */
+export function jvFromText(text) {
+  const all = str(text)
+  if (!all.trim()) return null
+  // Only the sentences about JVs / consortia count ("Sub-contracting is not permitted" says nothing about JVs).
+  const parts = all.split(/(?<=[.;])\s+|\s+(?=\(?[a-z]\)\s|\(?[ivx]+\)\s)/i)
+  const about = parts.filter((x) => /\b(?:jv|jvs|joint\s+ventures?|consorti(?:um|a|ums))\b/i.test(x))
+  const t = (about.length ? about : parts).join(' ')
+  const neg = JV_NEG.test(t)
+  JV_NEG.lastIndex = 0
+  const rest = t.replace(JV_NEG, ' ')
+  JV_NEG.lastIndex = 0
+  const pos = JV_POS.test(rest)
+  if (neg && pos) return 'mixed'
+  if (neg) return false
+  if (pos) return true
+  return null
+}
+
+/**
+ * One verdict for "can bidders form a JV / consortium?", from the structured field first, then the bid-stage
+ * JV/consortium eligibility rows (as amended). Never guesses: missing, mixed or conflicting signals → 'unclear'.
+ * { verdict: 'allowed' | 'not_allowed' | 'unclear', label, conditions, reason, refs, amended, rowId }
+ */
+export function jvVerdict(view) {
+  const meta = view?.meta || {}
+  const facts = view?.submission || []
+  const fields = JV_FIELDS.map((k) => ({ key: k, parsed: jvFromField(meta[k]), fact: facts.find((f) => f.key === k) || null }))
+    .filter((f) => meta[f.key] !== undefined && meta[f.key] !== null)
+  const definite = fields.filter((f) => f.parsed)
+  const fieldConflict = new Set(definite.map((f) => f.parsed.allowed)).size > 1
+  const field = definite[0] || null
+
+  const rows = (view?.eligibility?.rows || []).filter((r) => r.stage === 'bid' && !r.inactive && /jv|consort/i.test(r.category))
+  const rowSignals = rows.map((r) => ({ row: r, p: jvFromText(`${r.title}. ${r.currentRequirement || r.requirement}`) }))
+  const rowDefinite = rowSignals.filter((s) => s.p === true || s.p === false)
+  const rowValues = new Set(rowDefinite.map((s) => s.p))
+  const rowValue = rowValues.size === 1 ? [...rowValues][0] : rowValues.size > 1 ? 'mixed' : (rowSignals.some((s) => s.p === 'mixed') ? 'mixed' : null)
+  const rowHit = rowDefinite[0] || rowSignals.find((s) => s.p === 'mixed') || null
+
+  const amended = rows.some((r) => r.subject || r.amendedBy) || fields.some((f) => f.fact?.subject)
+  const refs = [...(rowHit?.row.refs || []), ...(field?.fact?.sources || [])].filter((r, i, a) => a.findIndex((x) => x.file === r.file && x.page === r.page) === i).slice(0, 2)
+  const base = { amended, refs, rowId: rowHit?.row.id || rows[0]?.id || null, conditions: '' }
+  const unclear = (reason) => ({ ...base, verdict: 'unclear', label: 'Unclear — verify in the tender', reason })
+
+  if (!field && rowValue === null && !rows.length && !fields.length) return { ...unclear('The tender data does not say whether a JV or consortium may bid.'), stated: false }
+  if (fieldConflict) return unclear('The extracted fields disagree on whether a JV or consortium may bid.')
+  let allowed = null
+  if (field) {
+    allowed = field.parsed.allowed
+    if (rowValue === true || rowValue === false) {
+      if (rowValue !== allowed) return unclear(`The eligibility condition says ${rowValue ? 'allowed' : 'not allowed'}, the tender details say ${allowed ? 'allowed' : 'not allowed'}.`)
+    }
+  } else if (rowValue === true || rowValue === false) {
+    allowed = rowValue
+  } else {
+    return unclear(rowValue === 'mixed' ? 'The eligibility condition reads both ways.' : 'The tender data does not say whether a JV or consortium may bid.')
+  }
+  let conditions = ''
+  if (allowed) {
+    conditions = field?.parsed.conditions || ''
+    if (!conditions) {
+      const r = rowDefinite.find((s) => s.p === true)?.row
+      const t = str(r?.currentRequirement || r?.requirement).trim()
+      if (t && !/^allowed\.?$/i.test(t)) conditions = t
+    }
+  }
+  return { ...base, verdict: allowed ? 'allowed' : 'not_allowed', label: allowed ? 'Allowed' : 'Not allowed', conditions, reason: '' }
 }

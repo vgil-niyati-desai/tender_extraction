@@ -1,5 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { countdown, humanize } from '../lib/format.js'
+import { jvVerdict } from '../lib/bid.js'
 import { AmendedChip, Card, Chip, Empty, Lead, SourceChips, useAnalysis, Value } from '../components/ui.jsx'
 
 function Amount({ f }) {
@@ -18,6 +19,65 @@ function str(v) {
   return typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)
 }
 
+const JV_KEYS = ['consortium_jv_allowed', 'consortium_allowed']
+
+/** A long paragraph shows 3 lines with "Show more"; the full text is always one click away (and in print). */
+function LongText({ text }) {
+  const { printAll } = useAnalysis()
+  const [open, setOpen] = useState(false)
+  if (printAll || text.length <= 220) return <span className="value-text">{text}</span>
+  return (
+    <span className="long-text">
+      <span className={`value-text ${open ? '' : 'clamp-3'}`}>{text}</span>
+      <button type="button" className="link-btn" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Show less' : 'Show more'}</button>
+    </span>
+  )
+}
+
+function FactValue({ f }) {
+  if (typeof f.value === 'string') return <LongText text={f.value} />
+  return <Value v={f.value} />
+}
+
+/** Label | value | source rows: the value column takes the width, label and source stay tight. */
+function FactTable({ rows, children }) {
+  return (
+    <div className="table-wrap">
+      <table className="grid fact-table">
+        <tbody>
+          {children}
+          {rows.map((f) => (
+            <tr key={f.key} id={`item-${f.key}`}>
+              <th scope="row">{f.label}</th>
+              <td className="ft-value">
+                <FactValue f={f} />
+                {f.subject && <> <AmendedChip subject={f.subject} /></>}
+              </td>
+              <td className="ft-src">{f.sources?.length > 0 ? <SourceChips refs={f.sources} /> : null}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** The single JV / consortium answer (lib/bid.js jvVerdict), with conditions or a verify note. */
+function JvRow({ jv }) {
+  return (
+    <tr id="item-consortium">
+      <th scope="row">Consortium / JV</th>
+      <td className="ft-value">
+        <span className={`jv-verdict jv-${jv.verdict}`}>{jv.label}</span>
+        {jv.amended && <span className="jv-amended">Amended</span>}
+        {jv.verdict === 'allowed' && jv.conditions && <div className="jv-conditions"><LongText text={jv.conditions} /></div>}
+        {jv.verdict === 'unclear' && <p className="verify-note">{jv.reason} Check the tender (or ask the authority) before planning a joint bid.</p>}
+      </td>
+      <td className="ft-src">{jv.refs.length > 0 ? <SourceChips refs={jv.refs} /> : null}</td>
+    </tr>
+  )
+}
+
 /** Dates & fees. `embedded` = rendered under the Overview in the same tab (section heading instead of a lead). */
 export default function Dates({ embedded = false }) {
   const { view, focus } = useAnalysis()
@@ -28,6 +88,8 @@ export default function Dates({ embedded = false }) {
   }, [focus])
 
   const { dates, fees, securities, submission, otherDated } = view
+  const jv = useMemo(() => jvVerdict(view), [view])
+  const submissionRows = submission.filter((f) => !JV_KEYS.includes(f.key))
   const anyAmended = dates.some((d) => d.amended) || otherDated.some((s) => s.original)
 
   return (
@@ -129,40 +191,17 @@ export default function Dates({ embedded = false }) {
         )}
       </Card>
 
-      {(securities.length > 0 || submission.length > 0) && (
-        <div className="two-col">
-          {securities.length > 0 && (
-            <Card title="Bid security & relaxations">
-              <dl className="kv">
-                {securities.map((f) => (
-                  <div key={f.key} id={`item-${f.key}`}>
-                    <dt>{f.label}</dt>
-                    <dd>
-                      <Value v={f.value} />
-                      {f.sources?.length > 0 && <div className="kv-src"><SourceChips refs={f.sources} /></div>}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </Card>
-          )}
-          {submission.length > 0 && (
-            <Card title="Submission & participation">
-              <dl className="kv">
-                {submission.map((f) => (
-                  <div key={f.key} id={`item-${f.key}`}>
-                    <dt>{f.label}</dt>
-                    <dd>
-                      <Value v={f.value} />
-                      {f.sources?.length > 0 && <div className="kv-src"><SourceChips refs={f.sources} /></div>}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </Card>
-          )}
-        </div>
+      {securities.length > 0 && (
+        <Card title="Bid security & relaxations" count={securities.length}>
+          <FactTable rows={securities} />
+        </Card>
       )}
+
+      <Card title="Submission & participation">
+        <FactTable rows={submissionRows}>
+          <JvRow jv={jv} />
+        </FactTable>
+      </Card>
     </div>
   )
 }
