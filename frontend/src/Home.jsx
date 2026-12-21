@@ -3,6 +3,7 @@ import Shell from './Shell.jsx'
 import { shortTitle } from './lib/adapter.js'
 import { effectiveStage, formatTimestamp, PIPELINE_STAGES, stageBadge } from './lib/desk.js'
 import { amountHint, countdown, dateKey } from './lib/format.js'
+import { buildAppNav } from './lib/nav.js'
 import { go, href } from './lib/router.js'
 import { Card, Chip, Empty, Icon, Lead } from './components/ui.jsx'
 
@@ -24,7 +25,7 @@ async function errorText(response, fallback) {
   return detail || fallback
 }
 
-function NewAnalysis() {
+function NewAnalysis({ onCreated }) {
   const [rfp, setRfp] = useState([])
   const [amend, setAmend] = useState([])
   const [other, setOther] = useState([])
@@ -42,7 +43,9 @@ function NewAnalysis() {
     try {
       const r = await fetch(`${API}/jobs`, { method: 'POST', body: form })
       if (!r.ok) throw new Error(await errorText(r, 'The upload failed.'))
-      go(['jobs', (await r.json()).job_id])
+      const created = await r.json()
+      onCreated?.()
+      go(['jobs', created.job_id])
     } catch (err) {
       setError(err.message)
     } finally {
@@ -66,7 +69,7 @@ function NewAnalysis() {
   )
 }
 
-function ImportRubric() {
+function ImportRubric({ onCreated }) {
   const [rubric, setRubric] = useState([])
   const [sources, setSources] = useState([])
   const [busy, setBusy] = useState(false)
@@ -82,7 +85,9 @@ function ImportRubric() {
     try {
       const r = await fetch(`${API}/jobs/import`, { method: 'POST', body: form })
       if (!r.ok) throw new Error(await errorText(r, 'The rubric could not be imported.'))
-      go(['jobs', (await r.json()).job_id])
+      const created = await r.json()
+      onCreated?.()
+      go(['jobs', created.job_id])
     } catch (err) {
       setError(err.message)
     } finally {
@@ -183,16 +188,19 @@ function TenderRow({ job, isDiscarded = false }) {
   )
 }
 
-export default function Home({ view = 'pipeline', stageQuery = 'all', config, onLegacy }) {
-  const [jobs, setJobs] = useState(null)
+export default function Home({ view = 'pipeline', stageQuery = 'all', jobs: jobsProp = null, onRefreshJobs, config, onLegacy }) {
+  const [localJobs, setLocalJobs] = useState(null)
   const [query, setQuery] = useState('')
   const [methodFilter, setMethodFilter] = useState('all')
   const [stageFilter, setStageFilter] = useState(stageQuery || 'all')
 
   useEffect(() => { setStageFilter(stageQuery || 'all') }, [stageQuery])
   useEffect(() => {
-    fetch(`${API}/jobs`).then((r) => (r.ok ? r.json() : [])).then(setJobs).catch(() => setJobs([]))
-  }, [])
+    if (onRefreshJobs) onRefreshJobs()
+    else fetch(`${API}/jobs`).then((r) => (r.ok ? r.json() : [])).then(setLocalJobs).catch(() => setLocalJobs([]))
+  }, [onRefreshJobs])
+
+  const jobs = onRefreshJobs ? jobsProp : localJobs
 
   const { activeJobs, discardedJobs, stageCounts, methods } = useMemo(() => {
     const list = jobs || []
@@ -209,7 +217,6 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', config, on
         counts[st] = (counts[st] || 0) + 1
       }
     }
-    // Sort active tenders: upcoming deadlines soonest first, then undated/past
     const sortKey = (j) => {
       const k = dateKey(String(j.deadline || ''))
       if (k === null) return 9e12
@@ -231,19 +238,7 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', config, on
     })
   }, [view, activeJobs, discardedJobs, stageFilter, methodFilter, query])
 
-  const groups = [
-    {
-      label: 'Pipeline',
-      items: [
-        { key: 'pipeline', label: 'Active pipeline', short: 'Pipeline', icon: 'layers', href: '#/', active: view === 'pipeline', badge: activeJobs.length },
-        {
-          key: 'discarded', label: 'Discarded', short: 'Discarded', icon: 'xCircle', href: '#/discarded',
-          active: view === 'discarded', badge: discardedJobs.length, badgeTone: discardedJobs.length > 0 ? 'bad' : 'muted',
-        },
-        { key: 'new', label: 'Add / import tender', short: 'Add', icon: 'plus', href: '#/new', active: view === 'new' },
-      ],
-    },
-  ]
+  const groups = useMemo(() => buildAppNav(jobs, { activeView: view }), [jobs, view])
 
   const pageTitle = view === 'discarded'
     ? 'Discarded tenders'
@@ -268,8 +263,8 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', config, on
         <div className="section">
           <Lead>Upload a new RFP package to extract eligibility, technical scoring and amendments, or open a saved rubric.</Lead>
           <div className="two-col">
-            <NewAnalysis />
-            <ImportRubric />
+            <NewAnalysis onCreated={onRefreshJobs} />
+            <ImportRubric onCreated={onRefreshJobs} />
           </div>
         </div>
       ) : (

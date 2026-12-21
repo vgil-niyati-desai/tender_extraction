@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import Analysis from './Analysis.jsx'
 import Shell from './Shell.jsx'
 import { fetchDesk } from './lib/desk.js'
+import { buildAppNav } from './lib/nav.js'
 import { Icon } from './components/ui.jsx'
 
 const API = '/api'
@@ -15,11 +16,11 @@ const STAGES = [
   ['writing_report', 'Writing the report'],
 ]
 
-function Progress({ job, onResume }) {
+function Progress({ job, jobsList, onResume }) {
   const idx = STAGES.findIndex(([k]) => k === job.stage)
   const failed = job.status === 'failed'
   const title = job.files.filter((f) => f.role === 'rfp' || f.label === 'rfp').map((f) => f.name).join(', ') || 'Tender'
-  const groups = [{ label: 'Pipeline', items: [{ key: 'home', label: 'All tenders', short: 'Pipeline', icon: 'left', href: '#/' }] }]
+  const groups = buildAppNav(jobsList, { activeJobId: job.job_id })
   return (
     <Shell groups={groups} eyebrow="Processing tender" title={title}>
       <div className="card progress-card">
@@ -58,7 +59,7 @@ function Progress({ job, onResume }) {
   )
 }
 
-export default function JobPage({ jobId, section, focus, printAll }) {
+export default function JobPage({ jobId, jobsList = null, onJobsMutated, section, focus, printAll }) {
   const [job, setJob] = useState(null)
   const [rubric, setRubric] = useState(null)
   const [desk, setDesk] = useState(null)
@@ -105,30 +106,36 @@ export default function JobPage({ jobId, section, focus, printAll }) {
     if (r.ok) { setRubric(null); setJob(await r.json()); setPoll((p) => p + 1) }
   }
 
-  const homeGroups = [{ label: 'Pipeline', items: [{ key: 'home', label: 'All tenders', short: 'Pipeline', icon: 'left', href: '#/' }] }]
+  const handleDeskChange = (next) => {
+    setDesk(next)
+    onJobsMutated?.()
+  }
+
+  const navGroups = buildAppNav(jobsList, { activeJobId: jobId })
   if (error) {
     return (
-      <Shell groups={homeGroups} eyebrow="Tender" title="Unable to open tender">
+      <Shell groups={navGroups} eyebrow="Tender" title="Unable to open tender">
         <div className="banner bad"><Icon name="alert" size={16} /><span>{error}</span></div>
       </Shell>
     )
   }
   if (!job) {
     return (
-      <Shell groups={homeGroups} eyebrow="Tender" title="Loading…">
+      <Shell groups={navGroups} eyebrow="Tender" title="Loading…">
         <div className="card"><div className="card-body"><p className="muted">Loading tender analysis…</p></div></div>
       </Shell>
     )
   }
-  if (!rubric) return <Progress job={job} onResume={resume} />
+  if (!rubric) return <Progress job={job} jobsList={jobsList} onResume={resume} />
 
   return (
     <Analysis
       jobId={jobId}
       job={job}
+      jobsList={jobsList}
       rubric={rubric}
       desk={desk}
-      onDeskChange={setDesk}
+      onDeskChange={handleDeskChange}
       onResume={job.status === 'incomplete' && !job.imported ? resume : null}
       section={section}
       focus={focus}

@@ -4,7 +4,8 @@ import { buildView } from './lib/adapter.js'
 import {
   computeReadiness, getEvaluator, saveCriterion, saveDecision, saveScore, saveStage, setEvaluator, stageBadge,
 } from './lib/desk.js'
-import { countdown, fmtNum } from './lib/format.js'
+import { fmtNum } from './lib/format.js'
+import { buildAppNav } from './lib/nav.js'
 import { go, href } from './lib/router.js'
 import { AnalysisContext, Chip, Icon } from './components/ui.jsx'
 import SourceViewer from './components/SourceViewer.jsx'
@@ -19,15 +20,15 @@ import Reports from './sections/Reports.jsx'
 import Decision from './sections/Decision.jsx'
 
 export const SECTIONS = [
-  { key: 'overview', label: 'Overview', short: 'Overview', icon: 'grid', Component: Overview },
-  { key: 'dates', label: 'Dates & fees', short: 'Dates', icon: 'calendar', Component: Dates },
-  { key: 'eligibility', label: 'Eligibility', short: 'Eligibility', icon: 'shield', Component: Eligibility },
-  { key: 'technical', label: 'Technical scoring', short: 'Technical', icon: 'scale', Component: Technical },
-  { key: 'amendments', label: 'Amendments', short: 'Changes', icon: 'history', Component: Amendments },
-  { key: 'conditions', label: 'Other conditions', short: 'Conditions', icon: 'list', Component: Conditions },
-  { key: 'review', label: 'Review items', short: 'Review', icon: 'flag', Component: Review },
-  { key: 'reports', label: 'Reports & exports', short: 'Reports', icon: 'download', Component: Reports },
-  { key: 'decision', label: 'Bid decision', short: 'Decision', icon: 'gavel', Component: Decision },
+  { key: 'overview', label: 'Overview', icon: 'grid', Component: Overview },
+  { key: 'dates', label: 'Dates & fees', icon: 'calendar', Component: Dates },
+  { key: 'eligibility', label: 'Eligibility', icon: 'shield', Component: Eligibility },
+  { key: 'technical', label: 'Technical', icon: 'scale', Component: Technical },
+  { key: 'amendments', label: 'Amendments', icon: 'history', Component: Amendments },
+  { key: 'conditions', label: 'Conditions', title: 'Other conditions & contract terms', icon: 'list', Component: Conditions },
+  { key: 'review', label: 'Review', title: 'Review items & ambiguities', icon: 'flag', Component: Review },
+  { key: 'reports', label: 'Reports', title: 'Reports & exports', icon: 'download', Component: Reports },
+  { key: 'decision', label: 'Bid decision', title: 'Bid / No-bid decision & audit log', icon: 'gavel', Component: Decision },
 ]
 
 function EvaluatorPill({ name, onChange }) {
@@ -73,7 +74,7 @@ function EvaluatorPill({ name, onChange }) {
 }
 
 export default function Analysis({
-  jobId, job, rubric, desk: deskProp = null, onDeskChange, onResume,
+  jobId, job, jobsList = null, rubric, desk: deskProp = null, onDeskChange, onResume,
   section = 'overview', focus = null, printAll = false, files: filesProp,
 }) {
   const view = useMemo(() => buildView(rubric, job), [rubric, job])
@@ -133,6 +134,9 @@ export default function Analysis({
     openSource: (ref) => setSource(ref),
   }), [jobId, job, view, desk, readiness, evaluator, focus, printAll, files, sectionHref, deskActions])
 
+  // Sidebar stays strictly for overall pipeline & tender-list navigation (no per-tender section links)
+  const groups = useMemo(() => buildAppNav(jobsList, { activeJobId: jobId }), [jobsList, jobId])
+
   // Print-all view (also used by completeness.test.jsx across all 36 rubrics)
   if (printAll) {
     const printSections = SECTIONS.filter((s) => s.key !== 'decision')
@@ -155,7 +159,7 @@ export default function Analysis({
     )
   }
 
-  // Build left-rail navigation groups (all sections stay visible vertically at every laptop width)
+  // Horizontal section tabs at the top of the tender content area
   const el = view.eligibility
   const t = view.technical
   const am = view.amendments
@@ -163,96 +167,85 @@ export default function Analysis({
   const otherCount = el.rows.filter((r) => r.stage !== 'bid').length
   const tqWarn = t.totals.totalMismatch || t.totals.mismatches.length > 0
   const badge = stageBadge(desk)
-  const deadline = view.dates.find((d) => d.key === 'final_submission_date')
-  const cd = deadline?.value ? countdown(deadline.value) : null
-  const emd = view.fees.find((f) => f.key === 'emd_amount')
-
-  const openTender = [
-    ['Stage', badge.label, badge.tone],
-    ['Deadline', cd ? cd.text : (deadline?.value || 'Not stated'), cd?.tone || ''],
-    ['EMD', emd?.hint || emd?.value || 'Not stated', ''],
-    ['Method', view.overview.methodLine || view.method.type || 'Not stated', ''],
-  ]
 
   const decisionBadge = desk?.decision?.value === 'bid'
     ? { badge: 'Bid', badgeTone: 'ok' }
     : desk?.decision?.value === 'no_bid'
       ? { badge: 'No-bid', badgeTone: 'bad' }
       : readiness.blockers.length > 0
-        ? { badge: `${readiness.blockers.length} blocker${readiness.blockers.length === 1 ? '' : 's'}`, badgeTone: 'warn' }
+        ? { badge: readiness.blockers.length, badgeTone: 'warn' }
         : {}
 
-  const groups = [
+  const tabs = [
+    { key: 'overview', label: 'Overview', icon: 'grid' },
     {
-      label: 'Pipeline',
-      items: [{ key: 'home', label: 'All tenders', short: 'Pipeline', icon: 'left', href: '#/' }],
+      key: 'dates', label: 'Dates & fees', icon: 'calendar',
+      badge: view.dates.filter((d) => d.value || d.original).length + view.fees.length,
+      dot: view.dates.some((d) => d.warning) ? 'warn' : view.dates.some((d) => d.amended) ? 'amend' : null,
     },
     {
-      label: 'Tender analysis',
-      items: [
-        { key: 'overview', label: 'Overview', short: 'Overview', icon: 'grid', href: sectionHref('overview'), active: current.key === 'overview' },
-        {
-          key: 'dates', label: 'Dates & fees', short: 'Dates', icon: 'calendar', href: sectionHref('dates'),
-          active: current.key === 'dates',
-          badge: view.dates.filter((d) => d.value || d.original).length + view.fees.length,
-          dot: view.dates.some((d) => d.warning) ? 'warn' : view.dates.some((d) => d.amended) ? 'amend' : null,
-        },
-        {
-          key: 'eligibility', label: 'Eligibility', short: 'Eligibility', icon: 'shield', href: sectionHref('eligibility'),
-          active: current.key === 'eligibility',
-          badge: readiness.eligibility.checked > 0 ? `${readiness.eligibility.checked}/${bidCount}` : bidCount,
-          badgeTone: readiness.eligibility.notMet > 0 ? 'bad' : readiness.eligibility.needDoc > 0 ? 'warn' : readiness.eligibility.meets === bidCount && bidCount > 0 ? 'ok' : 'muted',
-          dot: el.rows.some((r) => r.stage === 'bid' && (r.subject || r.amendedBy)) ? 'amend' : null,
-        },
-        {
-          key: 'technical', label: 'Technical', short: 'Technical', icon: 'scale', href: sectionHref('technical'),
-          active: current.key === 'technical',
-          badge: t.rows ? `${fmtNum(t.totals.computed)}m` : 'None',
-          badgeTone: tqWarn ? 'warn' : 'muted',
-          dim: !t.rows,
-        },
-        {
-          key: 'amendments', label: 'Amendments', short: 'Changes', icon: 'history', href: sectionHref('amendments'),
-          active: current.key === 'amendments',
-          badge: am.changes.length,
-          badgeTone: am.changes.length > 0 ? 'amend' : 'muted',
-          dim: am.changes.length === 0 && am.docs.length === 0,
-        },
-        {
-          key: 'conditions', label: 'Other conditions', short: 'Conditions', icon: 'list', href: sectionHref('conditions'),
-          active: current.key === 'conditions',
-          badge: otherCount,
-          dim: otherCount === 0 && view.contract.length === 0,
-        },
-        {
-          key: 'review', label: 'Review items', short: 'Review', icon: 'flag', href: sectionHref('review'),
-          active: current.key === 'review',
-          badge: view.review.count,
-          badgeTone: view.review.count > 0 ? 'warn' : 'ok',
-        },
-        {
-          key: 'reports', label: 'Reports & exports', short: 'Reports', icon: 'download', href: sectionHref('reports'),
-          active: current.key === 'reports',
-        },
-      ],
+      key: 'eligibility', label: 'Eligibility', icon: 'shield',
+      badge: readiness.eligibility.checked > 0 ? `${readiness.eligibility.checked}/${bidCount}` : bidCount,
+      badgeTone: readiness.eligibility.notMet > 0 ? 'bad' : readiness.eligibility.needDoc > 0 ? 'warn' : readiness.eligibility.meets === bidCount && bidCount > 0 ? 'ok' : 'muted',
+      dot: el.rows.some((r) => r.stage === 'bid' && (r.subject || r.amendedBy)) ? 'amend' : null,
     },
     {
-      label: 'Bid desk',
-      items: [
-        {
-          key: 'decision', label: 'Bid decision', short: 'Decision', icon: 'gavel', href: sectionHref('decision'),
-          active: current.key === 'decision',
-          ...decisionBadge,
-        },
-      ],
+      key: 'technical', label: 'Technical', icon: 'scale',
+      badge: t.rows ? `${fmtNum(t.totals.computed)}m` : null,
+      badgeTone: tqWarn ? 'warn' : 'muted',
+      dim: !t.rows,
+    },
+    {
+      key: 'amendments', label: 'Amendments', icon: 'history',
+      badge: am.changes.length,
+      badgeTone: am.changes.length > 0 ? 'amend' : 'muted',
+      dim: am.changes.length === 0 && am.docs.length === 0,
+    },
+    {
+      key: 'conditions', label: 'Conditions', title: 'Other conditions & contract terms', icon: 'list',
+      badge: otherCount,
+      dim: otherCount === 0 && view.contract.length === 0,
+    },
+    {
+      key: 'review', label: 'Review', title: 'Review items & ambiguities', icon: 'flag',
+      badge: view.review.count,
+      badgeTone: view.review.count > 0 ? 'warn' : 'ok',
+    },
+    { key: 'reports', label: 'Reports', title: 'Reports & exports', icon: 'download' },
+    {
+      key: 'decision', label: 'Bid decision', title: 'Bid / No-bid decision & audit log', icon: 'gavel',
+      ...decisionBadge,
     },
   ]
 
+  const subHeader = (
+    <nav className="section-tabs" aria-label="Tender sections">
+      {tabs.map((tab) => {
+        const active = current.key === tab.key
+        return (
+          <a
+            key={tab.key}
+            href={sectionHref(tab.key)}
+            className={`stab ${active ? 'active' : ''} ${tab.dim ? 'is-dim' : ''}`}
+            aria-current={active ? 'page' : undefined}
+            title={tab.title || tab.label}
+          >
+            <span>{tab.label}</span>
+            {tab.badge !== undefined && tab.badge !== null && tab.badge !== '' && (
+              <span className={`stab-badge tone-${tab.badgeTone || 'muted'}`}>{tab.badge}</span>
+            )}
+            {tab.dot && <span className={`stab-dot tone-${tab.dot}`} />}
+          </a>
+        )
+      })}
+    </nav>
+  )
+
   const eyebrow = (
     <>
-      <span>{current.label}</span>
-      {view.overview.authority && <><span>·</span><span>{view.overview.authority}</span></>}
+      {view.overview.authority && <span>{view.overview.authority}</span>}
       {view.overview.reference && <><span>·</span><span className="mono">Ref. {view.overview.reference}</span></>}
+      {view.overview.methodLine && <Chip tone="info">{view.overview.methodLine}</Chip>}
       {!view.complete && <Chip tone="bad" icon="alert">Incomplete</Chip>}
     </>
   )
@@ -261,7 +254,7 @@ export default function Analysis({
     <>
       <EvaluatorPill name={evaluator} onChange={setEvaluatorState} />
       <a href={sectionHref('decision')} style={{ textDecoration: 'none' }}>
-        <Chip tone={badge.tone} title="Go to Bid / No-bid decision">{badge.label}</Chip>
+        <Chip tone={badge.tone} title="Go to Bid decision">{badge.label}</Chip>
       </a>
       {job?.report_available && (
         <a className="btn small" href={`/api/jobs/${jobId}/report.pdf`}>
@@ -276,7 +269,13 @@ export default function Analysis({
 
   return (
     <AnalysisContext.Provider value={ctx}>
-      <Shell groups={groups} openTender={openTender} eyebrow={eyebrow} title={view.shortTitle} headerRight={headerRight}>
+      <Shell
+        groups={groups}
+        eyebrow={eyebrow}
+        title={view.shortTitle}
+        headerRight={headerRight}
+        subHeader={subHeader}
+      >
         {!view.complete && view.completenessProblem && (
           <div className="banner bad">
             <Icon name="alert" size={16} />

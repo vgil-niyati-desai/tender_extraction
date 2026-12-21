@@ -9,19 +9,25 @@ function readCollapsed() {
 
 function RailItem({ item }) {
   return (
-    <a href={item.href} className={`nav-item ${item.active ? 'active' : ''} ${item.dim ? 'is-dim' : ''}`} aria-current={item.active ? 'page' : undefined}
-      title={item.title || item.label}>
-      <Icon name={item.icon} size={17} />
+    <a
+      href={item.href}
+      className={`nav-item ${item.active ? 'active' : ''} ${item.dim ? 'is-dim' : ''} ${item.compact ? 'is-compact' : ''}`}
+      aria-current={item.active ? 'page' : undefined}
+      title={item.title || item.label}
+    >
+      {item.icon && <Icon name={item.icon} size={16} />}
       <span className="nav-label">{item.label}</span>
       <span className="nav-short" aria-hidden="true">{item.short || item.label}</span>
-      {item.done && <Icon name="checkCircle" size={15} className="nav-done" />}
-      {item.badge !== undefined && item.badge !== null && item.badge !== '' && <span className={`nav-badge tone-${item.badgeTone || 'muted'}`}>{item.badge}</span>}
+      {item.done && <Icon name="checkCircle" size={14} className="nav-done" />}
+      {item.badge !== undefined && item.badge !== null && item.badge !== '' && (
+        <span className={`nav-badge tone-${item.badgeTone || 'muted'}`}>{item.badge}</span>
+      )}
       {item.dot && <span className={`nav-dot tone-${item.dot}`} />}
     </a>
   )
 }
 
-export default function Shell({ groups, openTender, eyebrow, title, headerRight, children }) {
+export default function Shell({ groups, eyebrow, title, headerRight, subHeader, children }) {
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [menu, setMenu] = useState(false)
   useEffect(() => {
@@ -36,27 +42,25 @@ export default function Shell({ groups, openTender, eyebrow, title, headerRight,
   }
   return (
     <div className={`shell ${collapsed ? 'is-collapsed' : ''} ${menu ? 'menu-open' : ''}`}>
-      <aside className="rail" aria-label="Navigation">
+      <aside className="rail" aria-label="Tender navigation">
         <div className="brand-block">
           <a className="brand-mark" href="#/" aria-label="Tender pipeline">TD</a>
           <div className="brand-text">
             <div className="brand-org">VGIL · Bids &amp; tenders</div>
             <div className="brand-title">Tender Desk</div>
           </div>
-          <button type="button" className="rail-toggle" onClick={toggle} aria-label={collapsed ? 'Expand the menu' : 'Collapse the menu'} title={collapsed ? 'Expand the menu' : 'Collapse the menu'}>
+          <button
+            type="button"
+            className="rail-toggle"
+            onClick={toggle}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
             <Icon name={collapsed ? 'expand' : 'collapse'} size={15} />
           </button>
         </div>
-        {openTender && (
-          <div className="rail-kv">
-            <div className="rail-kv-title">Open tender</div>
-            {openTender.map(([k, v, tone]) => (
-              <div key={k} className="rail-kv-row"><span>{k}</span><strong className={tone ? `tone-text-${tone}` : ''} title={String(v)}>{v}</strong></div>
-            ))}
-          </div>
-        )}
         {groups.map((g) => (
-          <div key={g.label} className="rail-group">
+          <div key={g.label} className={`rail-group ${g.hideWhenCollapsed ? 'hide-collapsed' : ''}`}>
             <div className="rail-group-label">{g.label}</div>
             <nav className="rail-nav" aria-label={g.label}>
               {g.items.map((it) => <RailItem key={it.key} item={it} />)}
@@ -66,16 +70,21 @@ export default function Shell({ groups, openTender, eyebrow, title, headerRight,
       </aside>
       {menu && <div className="rail-scrim" onClick={() => setMenu(false)} />}
       <div className="main">
-        <header className="topbar">
-          <button type="button" className="menu-btn" onClick={() => setMenu(!menu)} aria-label="Open the menu"><Icon name="menu" size={18} /></button>
-          <div className="topbar-title">
-            {eyebrow && <div className="eyebrow-line">{eyebrow}</div>}
-            <h1 className="page-title">{title}</h1>
-          </div>
-          <div className="topbar-right">
-            {headerRight}
-          </div>
-        </header>
+        <div className="sticky-chrome">
+          <header className="topbar">
+            <button type="button" className="menu-btn" onClick={() => setMenu(!menu)} aria-label="Open menu">
+              <Icon name="menu" size={18} />
+            </button>
+            <div className="topbar-title">
+              {eyebrow && <div className="eyebrow-line">{eyebrow}</div>}
+              <h1 className="page-title">{title}</h1>
+            </div>
+            <div className="topbar-right">
+              {headerRight}
+            </div>
+          </header>
+          {subHeader}
+        </div>
         <div className="content">{children}</div>
       </div>
     </div>
