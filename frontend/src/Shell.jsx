@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from './components/ui.jsx'
+import UserBadge from './components/UserBadge.jsx'
 
 const COLLAPSE_KEY = 'tender-desk-rail-collapsed'
 
@@ -84,6 +85,7 @@ export default function Shell({ groups, eyebrow, title, titleTooltip, headerRigh
             </nav>
           </div>
         ))}
+        <UserBadge />
       </aside>
       {menu && <div className="rail-scrim" onClick={() => setMenu(false)} />}
       <div className="main">

@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import { CATEGORY_GROUPS, humanize, STAGES } from '../lib/format.js'
 import { placePoints } from '../lib/bid.js'
 import { Empty, Icon, Lead, Segmented, useAnalysis } from '../components/ui.jsx'
-import { CriteriaTable } from './Criteria.jsx'
+import { CriteriaTable, rowLine } from './Criteria.jsx'
 
 export default function Eligibility() {
-  const { view, desk, readiness, deskActions, focus, printAll } = useAnalysis()
+  const { view, desk, readiness, deskActions, focus, printAll, display } = useAnalysis()
   const { rows, stageCounts } = view.eligibility
   const focusRow = rows.find((r) => r.id === focus)
   const [stage, setStage] = useState(() => (focusRow ? focusRow.stage : stageCounts.bid ? 'bid' : 'all'))
@@ -28,7 +28,10 @@ export default function Eligibility() {
     const q = query.trim().toLowerCase()
     const criteria = desk?.criteria || {}
     return staged.filter((r) => {
-      if (q && !r.search.includes(q)) return false
+      if (q && !r.search.includes(q)) {
+        const l = rowLine(display, r)
+        if (!`${l.headline} ${l.value} ${l.summary}`.toLowerCase().includes(q)) return false
+      }
       if (category !== 'all' && r.group !== category) return false
       if (flags.review && r.confidence.status !== 'review') return false
       if (flags.amended && !r.subject && !r.amendedBy) return false
@@ -39,7 +42,7 @@ export default function Eligibility() {
       if (!flags.showInactive && r.inactive) return false
       return true
     })
-  }, [staged, query, category, flags, desk, points])
+  }, [staged, query, category, flags, desk, points, display])
 
   const stageOptions = [
     ...STAGES.map((s) => ({ key: s.key, label: s.short, count: stageCounts[s.key] || 0 })).filter((o) => o.count || o.key === 'bid'),

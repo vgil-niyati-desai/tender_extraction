@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { criterionStatusMeta, formatTimestamp } from '../lib/desk.js'
-import { estimatedScore, groupName, keyThresholds, stillOpen } from '../lib/bid.js'
+import { estimatedScore, groupName, stillOpen } from '../lib/bid.js'
+import { attentionLine, thresholdLines } from '../lib/glance.js'
 import { walk } from '../lib/tqTree.js'
 import BidStage from '../components/BidStage.jsx'
 import { fmtNum, num } from '../lib/format.js'
@@ -22,11 +23,11 @@ const VERDICT = {
   none: { tone: 'muted', label: 'Not scored yet' },
 }
 
-function OpenItem({ tone, text, href }) {
+function OpenItem({ tone, text, full, href }) {
   return (
     <li className={`dc-blocker tone-${tone}`}>
       <span className="dc-dot" aria-hidden="true" />
-      <a className="dc-blocker-title" href={href}>{text}</a>
+      <a className="dc-blocker-title" href={href} title={full && full !== text ? full : undefined}>{text}</a>
       <a className="dc-blocker-link" href={href} tabIndex={-1} aria-hidden="true"><Icon name="chevron" size={14} /></a>
     </li>
   )
@@ -34,9 +35,9 @@ function OpenItem({ tone, text, href }) {
 
 /** Bid-stage eligibility at a glance: met / not met / need a document / not marked, the key thresholds, and blockers. */
 function EligibilitySummary() {
-  const { view, desk, readiness, sectionHref } = useAnalysis()
+  const { view, desk, display, readiness, sectionHref } = useAnalysis()
   const el = readiness.eligibility
-  const thresholds = keyThresholds(view)
+  const thresholds = thresholdLines(view, display)
   const shown = new Set(thresholds.map((t) => t.id))
   const otherBlockers = readiness.blockers.filter((b) => !shown.has(b.row.id))
   const stats = [
@@ -73,9 +74,9 @@ function EligibilitySummary() {
             const st = criterionStatusMeta(entry?.status || 'not_checked')
             return (
               <li key={t.id}>
-                <a className="dc-th-main" href={sectionHref('eligibility', t.id)}>
-                  <span className="dc-th-label">{t.kindLabel}{t.amended && <span className="gl-amended">Amended</span>}</span>
-                  <span className="dc-th-value">{t.value}</span>
+                <a className="dc-th-main" href={sectionHref('eligibility', t.id)} title={t.full}>
+                  <span className="dc-th-label">{t.label}</span>
+                  <span className="dc-th-value">{t.value}{t.amended && <span className="gl-amended">Amended</span>}</span>
                 </a>
                 <span className={`dc-th-status tone-text-${st.tone}`}>{st.short}</span>
                 {entry?.note && <span className="dc-th-note">{entry.note}{entry.by ? ` · ${entry.by}` : ''}</span>}
@@ -230,7 +231,7 @@ export default function Decision() {
           <p className="dc-clear"><Icon name="checkCircle" size={16} />Nothing open. Eligibility is marked{view.technical.rows > 0 ? ' and every technical item has a self-score' : ''}.</p>
         ) : (
           <ul className="dc-blockers">
-            {open.map((o) => <OpenItem key={o.key} tone={o.tone} text={o.text} href={sectionHref(o.section, o.focus)} />)}
+            {open.map((o) => <OpenItem key={o.key} tone={o.tone} text={attentionLine(o, view)} full={o.text} href={sectionHref(o.section, o.focus)} />)}
           </ul>
         )}
       </Card>

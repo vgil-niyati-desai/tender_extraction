@@ -2,6 +2,7 @@ import { humanize, reasonLabel, str } from '../lib/format.js'
 import { parseRef } from '../lib/sources.js'
 import { useEffect, useMemo, useState } from 'react'
 import { placePoints } from '../lib/bid.js'
+import { ambiguityLine } from '../lib/display.js'
 import { walk } from '../lib/tqTree.js'
 import { Card, Chip, Disclosure, Empty, Icon, Lead, SourceChips, useAnalysis, Value } from '../components/ui.jsx'
 
@@ -82,15 +83,25 @@ function ItemRow({ it, place }) {
   )
 }
 
-function AmbiguityItem({ a, baseFile, place }) {
-  const { printAll } = useAnalysis()
+function AmbiguityItem({ a, index, baseFile, place }) {
+  const { printAll, display } = useAnalysis()
   const [open, setOpen] = useState(false)
   const shown = open || printAll
+  const issue = str(a.issue)
+  let line = ambiguityLine(display, index, a) || 'Unclear clause'
+  // No written one-liner: a long issue opens with its first sentence; the rest is on expand.
+  if (line === issue && issue.length > 120) {
+    const first = issue.match(/^(.{20,160}?[.?!])\s+(?=[A-Z'"‘“(])/)?.[1]
+    if (first) line = first
+  }
+  // The full issue only needs its own paragraph when the one-liner is a rewrite of it.
+  const showIssue = Boolean(issue) && line !== issue
+  const expandable = showIssue || Boolean(a.quote)
   return (
     <li><div className="amb-head">
-      <button type="button" className="amb-toggle" aria-expanded={shown} onClick={() => setOpen(!open)} disabled={!a.quote}>
-        <span className="amb-issue">{a.issue}</span>
-        {a.quote && <Icon name="chevron" size={16} className={`check-chev ${shown ? 'is-open' : ''}`} />}
+      <button type="button" className="amb-toggle" aria-expanded={shown} onClick={() => setOpen(!open)} disabled={!expandable}>
+        <span className="amb-issue">{line}</span>
+        {expandable && <Icon name="chevron" size={16} className={`check-chev ${shown ? 'is-open' : ''}`} />}
       </button>
       <div className="amb-meta">
         <span className="amb-kind">
@@ -100,7 +111,12 @@ function AmbiguityItem({ a, baseFile, place }) {
         <PlaceLink place={place} />
       </div>
     </div>
-      {shown && a.quote && <blockquote className="amb-quote">{a.quote}</blockquote>}
+      {shown && expandable && (
+        <div className="amb-body">
+          {showIssue && <p className="amb-full">{issue}</p>}
+          {a.quote && <blockquote className="amb-quote">{a.quote}</blockquote>}
+        </div>
+      )}
     </li>
   )
 }
@@ -135,7 +151,7 @@ export default function Review({ embedded = false }) {
           <Empty>No unclear or contradictory clauses were flagged, and no items need reading on the source page.</Empty>
         ) : (
           <ul className="amb-list points-list">
-            {rv.ambiguities.map((a, i) => <AmbiguityItem key={`amb-${i}`} a={a} baseFile={baseFile} place={places[`amb-${i}`]} />)}
+            {rv.ambiguities.map((a, i) => <AmbiguityItem key={`amb-${i}`} a={a} index={i} baseFile={baseFile} place={places[`amb-${i}`]} />)}
             {rv.items.map((it) => <ItemRow key={it.key} it={it} place={places[it.key]} />)}
           </ul>
         )}

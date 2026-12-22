@@ -238,3 +238,31 @@ button.doc-code { cursor: pointer; }
 
 /* The header already shows the full title on tender pages; the brief card keeps it only in print. */
 .analysis-main .brief-title { display: none; }
+
+/* v6 readability: thresholds as label → value lines; short values with the full text one click away */
+.brief-sub { margin: 0; font-size: var(--fs-body); font-weight: 500; color: var(--heading); line-height: 1.5; }
+.gl-thresholds { gap: 0; }
+.gl-threshold { display: block; }
+.gl-line {
+  display: grid;
+  grid-template-columns: minmax(0, min(40%, 15rem)) minmax(0, 1fr);
+  gap: 20px;
+  align-items: baseline;
+  padding: 7px 8px;
+  margin: 0 -8px;
+  border-radius: 6px;
+  color: var(--heading);
+  text-decoration: none;
+}
+.gl-line:hover { background: var(--subtle); color: var(--heading); text-decoration: none; }
+.gl-line .gl-label { display: block; font-size: var(--fs-meta); color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.gl-line .gl-value { display: inline; font-size: var(--fs-body); font-weight: 500; color: var(--heading); line-height: 1.5; }
+.gl-line:hover .gl-value { color: var(--heading); }
+.gl-line .gl-amended { margin-left: 8px; }
+.gl-threshold.is-repeat .gl-line { padding-top: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kd-short { display: grid; gap: 2px; justify-items: start; }
+.kd-short .clamp-2 { display: -webkit-box; }
+.kd-more { font-size: var(--fs-meta); font-weight: 500; }
+.gl-fact.clamp-2 { display: -webkit-box; }

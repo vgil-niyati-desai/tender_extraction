@@ -10,8 +10,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from .api import router as legacy_router
+from .auth import guard as auth_guard
+from .auth import users as auth_users
+from .auth.api import router as auth_router
 from .bid_desk import router as desk_router
 from .job_views import router as views_router
+from .tender_chat.api import router as chat_router
 from .rubric import jobs as rubric_jobs
 from .rubric_api import router
 from .models import JobStatus
@@ -50,6 +54,10 @@ async def lifespan(_: FastAPI):
     rubric_jobs.cleanup_expired()
     _recover_interrupted_jobs()
     rubric_jobs.recover_interrupted()
+    try:
+        logger.info("Sign-in: %s", auth_users.bootstrap_admin())
+    except (OSError, ValueError) as error:
+        logger.error("Sign-in: the admin account could not be set up (%s)", type(error).__name__)
     yield
 
 
@@ -59,6 +67,10 @@ app = FastAPI(
     version="0.2.0",
     lifespan=lifespan,
 )
+# Every /api route needs a signed-in session (login, logout and health excepted); see auth/guard.py.
+app.middleware("http")(auth_guard.middleware)
+app.include_router(auth_router)
+app.include_router(chat_router)
 app.include_router(desk_router)
 app.include_router(views_router)  # before the rubric router: /api/jobs/import must not match /api/jobs/{id}
 app.include_router(router)

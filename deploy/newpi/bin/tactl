@@ -27,7 +27,7 @@ detached_pid() { [ -s "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null &&
 healthy() {
   "$ROOT/venv/bin/python" - "$PORT" <<'PY' >/dev/null 2>&1
 import sys, urllib.request
-urllib.request.urlopen(f"http://127.0.0.1:{sys.argv[1]}/api/config", timeout=10).read()
+urllib.request.urlopen(f"http://127.0.0.1:{sys.argv[1]}/api/health", timeout=10).read()
 PY
 }
 wait_healthy() { for _ in $(seq 1 60); do healthy && return 0; sleep 1; done; return 1; }

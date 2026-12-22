@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import Shell from './Shell.jsx'
+import TenderChat from './TenderChat.jsx'
 import { buildView, shortTitle } from './lib/adapter.js'
 import { deadlineState, placePoints } from './lib/bid.js'
 import { effectiveStage, formatTimestamp, PIPELINE_STAGES, stageBadge } from './lib/desk.js'
+import { fetchDisplay, tenderShort } from './lib/display.js'
 import { amountHint, str } from './lib/format.js'
-import { buildAppNav, isClosed, jobDeadline } from './lib/nav.js'
+import { buildAppNav, isClosed, jobDeadline, rememberShortTitle } from './lib/nav.js'
 import { go, href } from './lib/router.js'
 import { Card, Chip, Empty, Icon, Lead } from './components/ui.jsx'
 
@@ -123,7 +125,8 @@ function Fact({ label, children }) {
 const RATE_TYPES = { item_rate: 'item rate', lump_sum: 'lump sum', rate_contract: 'rate contract', percentage_rate: 'percentage rate' }
 
 // Rubrics fetched for the home cards, kept for the session (keyed by job id + last update) so going back to the
-// pipeline does not refetch. Each entry: { key, view } or { key, failed: true }.
+// pipeline does not refetch. Each entry: { key, view, display } or { key, failed: true, display }.
+// display = LLMThing display text (short title / authority), null when absent (404) → full text is shown.
 const viewCache = new Map()
 const cacheKey = (j) => `${j.job_id}:${j.updated_at || ''}:${j.status}`
 
@@ -135,9 +138,14 @@ function triage(job, entry) {
   const rate = RATE_TYPES[str(meta.contract_rate_type)] || ''
   const method = view?.overview.methodLine || job.method || ''
   const location = view ? (view.overview.location || '') : ''
+  const fullTitle = job.title || (job.files?.map((f) => f.name).join(', ') || 'Tender')
+  const short = tenderShort(entry?.display, fullTitle, job.authority)
   const workType = view ? view.overview.keywords.slice(0, 2).join(', ') : ''
   return {
     view,
+    fullTitle,
+    shortTitle: short.title,
+    shortAuthority: short.authority,
     loading: !entry,
     failed: Boolean(entry?.failed),
     dl,
@@ -153,7 +161,8 @@ function triage(job, entry) {
 function TenderCard({ job, info, isDiscarded = false }) {
   const badge = stageBadge(job.desk)
   const { dl } = info
-  const titleText = job.title || (job.files?.map((f) => f.name).join(', ') || 'Tender')
+  const titleText = info.shortTitle
+  const authority = info.shortAuthority
   const decision = job.desk?.decision
   const openHref = href(['jobs', job.job_id, isDiscarded ? 'decision' : 'overview'])
   const notMet = job.desk?.criteria?.not_met || 0
@@ -169,10 +178,10 @@ function TenderCard({ job, info, isDiscarded = false }) {
     <article className={`tender-card ${isDiscarded ? 'is-discarded' : ''} ${info.closed && !isDiscarded ? 'is-closed' : ''}`} onClick={() => go(['jobs', job.job_id])}>
       <div className="tc-main">
         <div className="tc-head">
-          <div className="tc-authority" title={job.authority || ''}>{job.authority || 'Authority not stated'}</div>
+          <div className="tc-authority" title={job.authority || ''}>{authority || 'Authority not stated'}</div>
           <Chip tone={status.tone} title={status.title}>{status.label}</Chip>
         </div>
-        <a className="tc-title" href={openHref} onClick={(e) => e.stopPropagation()} title={titleText}>
+        <a className="tc-title" href={openHref} onClick={(e) => e.stopPropagation()} title={info.fullTitle}>
           {shortTitle(titleText, 160)}
         </a>
         {metaLine.length > 0 && <p className="tc-meta" title={metaLine.join(' · ')}>{metaLine.join(' · ')}</p>}
@@ -256,10 +265,17 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', jobs: jobs
       const cached = viewCache.get(j.job_id)
       let pending = cached?.key === key ? cached.promise : null
       if (!pending) {
+        // display text is fetched alongside; 404 / error resolves to null and the card keeps the full text
+        const displayP = fetchDisplay(j.job_id)
         pending = fetch(`${API}/jobs/${j.job_id}/rubric`)
           .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
           .then((data) => ({ key, view: buildView(data.rubric, data.job || j) }))
           .catch(() => ({ key, failed: true }))
+          .then(async (entry) => {
+            const display = await displayP
+            rememberShortTitle(j.job_id, tenderShort(display, '', '').title)
+            return { ...entry, display }
+          })
         viewCache.set(j.job_id, { key, promise: pending })
       }
       pending.then((entry) => {
@@ -307,11 +323,14 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', jobs: jobs
       if (methodFilter !== 'all' && j.method !== methodFilter) return false
       if (win?.days && view === 'pipeline' && stageFilter !== 'closed' && !(info.dl.known && info.dl.days >= 0 && info.dl.days <= win.days)) return false
       if (!q) return true
-      return `${j.title || ''} ${j.authority || ''} ${j.reference_no || ''} ${info.location} ${j.desk?.decision?.reason || ''}`.toLowerCase().includes(q)
+      return `${j.title || ''} ${info.shortTitle} ${j.authority || ''} ${info.shortAuthority} ${j.reference_no || ''} ${info.location} ${j.desk?.decision?.reason || ''}`.toLowerCase().includes(q)
     })
   }, [view, activeJobs, closedJobs, discardedJobs, infoById, stageFilter, methodFilter, windowFilter, query])
 
-  const groups = useMemo(() => buildAppNav(jobs, { activeView: view }), [jobs, view])
+  // short titles from display text, once they arrive, for the tender list in the rail
+  const railTitles = useMemo(() => new Map(Object.entries(entries)
+    .map(([id, e]) => [id, tenderShort(e?.display, '', '').title]).filter(([, t]) => t)), [entries])
+  const groups = useMemo(() => buildAppNav(jobs, { activeView: view, shortTitles: railTitles }), [jobs, view, railTitles])
 
   const pageTitle = view === 'discarded'
     ? 'Discarded tenders'
@@ -341,11 +360,16 @@ export default function Home({ view = 'pipeline', stageQuery = 'all', jobs: jobs
     <Shell groups={groups} eyebrow={view === 'discarded' ? 'Pipeline · No-bid' : view === 'new' ? 'Pipeline' : 'VGIL bid desk'} title={pageTitle} headerRight={headerRight}>
       {view === 'new' ? (
         <div className="section home-page">
-          <Lead>Upload a new tender to have its eligibility, technical scoring and amendments read out, or open an analysis saved earlier.</Lead>
-          <div className="two-col intake-grid">
-            <NewAnalysis onCreated={onRefreshJobs} />
-            <ImportRubric onCreated={onRefreshJobs} />
-          </div>
+          <Lead>Find a tender on TenderDetail and import it: its files are downloaded and the analysis starts on its own. You can also upload the files yourself.</Lead>
+          <TenderChat onImported={onRefreshJobs} />
+          <details className="intake-secondary">
+            <summary><Icon name="chevron" size={14} />Upload files instead</summary>
+            <p className="intake-secondary-note">For a tender that isn't on TenderDetail, or files you already have.</p>
+            <div className="two-col intake-grid">
+              <NewAnalysis onCreated={onRefreshJobs} />
+              <ImportRubric onCreated={onRefreshJobs} />
+            </div>
+          </details>
         </div>
       ) : (
         <div className="section home-page">
