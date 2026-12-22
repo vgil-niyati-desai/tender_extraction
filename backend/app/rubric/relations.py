@@ -668,6 +668,35 @@ _RULE_NO = re.compile(rf"(?i){_JV_WORD}[^.;]{{0,60}}?\b(?:not\s+(?:be\s+)?(?:\w+
                       rf"\bshall\s+not\s+(?:\w+\s+){{0,2}}(?:form|{_JV_WORD})")
 
 
+_ONLY_FOR = {  # who the sentence is about: the subject at its start, or "in case of a consortium"
+    "consortium": re.compile(r"(?i)^\W*(?:the\s+|each\s+|every\s+|all\s+|any\s+|a\s+|an\s+)?(?:(?:other\s+|lead\s+)?(?:members?|partners?)\s*(?:\(s\)\s*)?(?:of\s+(?:the|a|one)\s+)?(?:consorti\w+|jv|joint\s+venture)?"
+                             r"|composition\s+of\s+(?:the\s+)?(?:consorti\w+|jv)|consorti\w+(?:\s*/\s*(?:jv|joint\s+venture))?|jv|joint\s+venture|lead\s+(?:bidder|partner))\s+(?:shall|must|should|has|have|will)\b"
+                             r"|\b(?:in\s+(?:the\s+)?case\s+of|if|where)\s+(?:the\s+bidder\s+is\s+)?(?:a\s+|any\s+)?(?:consorti\w+|jv|joint\s+venture)\b"),
+    "cloud_service_provider": re.compile(r"(?i)^\W*(?:the\s+)?(?:proposed\s+|offered\s+)?(?:csp|cloud\s+service\s+provider)s?(?:\s*\(csp\))?\s+(?:shall|must|should|has|have|will|to)\b"),
+    "oem": re.compile(r"(?i)^\W*(?:the\s+)?(?:proposed\s+|offered\s+|\w+\s+)?(?:oem|original\s+equipment\s+manufacturer|manufacturer)s?(?:\s*\(oem\))?\s+(?:shall|must|should|has|have|will|to)\b"),
+}
+
+
+def mark_who_applies(rubric: dict) -> int:
+    """``applies_to_bidder_type`` says when a row binds only a consortium, the cloud provider or the OEM, so that it is not
+    read as a condition on every bidder. A rule against consortia binds everyone."""
+    marked = 0
+    for row in rubric.get("pq_criteria") or []:
+        if not isinstance(row, dict):
+            continue
+        have = [str(x).strip().lower() for x in row.get("applies_to_bidder_type") or [] if str(x).strip()]
+        if [x for x in have if x != "all"]:
+            continue
+        req = str(row.get("requirement") or "")
+        if _FORBIDS.search(req[:300]):
+            continue
+        who = next((k for k, rx in _ONLY_FOR.items() if rx.search(req[:300] if k == "consortium" else req)), None)
+        if who:
+            row["applies_to_bidder_type"] = [who]
+            marked += 1
+    return marked
+
+
 def fix_polarity_titles(rubric: dict) -> int:
     """'Consortium Allowed' over a rule that says consortium is not allowed misleads a reader who sees only titles."""
     fixed = 0

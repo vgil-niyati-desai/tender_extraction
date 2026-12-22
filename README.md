@@ -204,6 +204,8 @@ Telemetry records each call's `purpose` and `section` (`all`, `details`, `pq`, `
      `[{"text", "page", "file", "quote", "clause", "governs": true|false, "difference"}]`, exactly one with `governs: true`, listed
      first. The row's `requirement` / `source_quote` / `rfp_page` are the governing (stricter) version, `needs_review` is true and
      `review_reasons` says why. Every quote is checked against its page; a version that is not printed is removed.
+   - `pq_criteria[].applies_to_bidder_type` (existing field) is filled when a row binds only one kind of party: `consortium`,
+     `cloud_service_provider`, `oem`; empty or `all` = every bidder. A rule against consortia binds every bidder.
    - `pq_criteria[].parts` holds only restatements for display: nothing in it needs a verdict of its own.
    - `tq_criteria[].raw_max_marks` and `marks_scale` (`{"raw_total", "scaled_to", "factor"}`): a section scored out of A and scaled to
      B; `max_marks` is the scaled value, slabs keep the printed marks.

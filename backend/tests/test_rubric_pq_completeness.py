@@ -12,7 +12,7 @@ import pytest
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import (Clause, _combine_parts, bid_by_wording, candidates, verify_new_rows, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
                                         needs_second_look, printed_on, states_a_rule,                                        segment, stage_answers, strip_signature, units)
-from backend.app.rubric.relations import (asks_nothing, fee_handling, fix_polarity_titles, fold_version, harder, join_declarations, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
+from backend.app.rubric.relations import (asks_nothing, fee_handling, fix_polarity_titles, fold_version, harder, join_declarations, mark_who_applies, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
 from backend.app.rubric.validate import Page, Sources, validate
@@ -180,6 +180,21 @@ def test_ligature_characters_are_read_as_their_letters():
 
     assert fix_glyphs("disquali\u03d0ication of Corpora\u019fon, a\u01a9ached \ufb01le, o\ufb03ce") == "disqualification of Corporation, attached file, office"
     assert fix_glyphs("\u03d0 = 45\u00b0 and \u019f") == "\u03d0 = 45\u00b0 and \u019f" and fix_glyphs("") == "" and fix_glyphs(None) is None
+
+
+@pytest.mark.parametrize("req,who", [
+    ("The Consortium shall nominate one member as the Lead Member through a Power of Attorney.", ["consortium"]),
+    ("All members of the Consortium shall be jointly and severally liable.", ["consortium"]),
+    ("Lead Member shall execute not less than 51% of the work.", ["consortium"]),
+    ("In case of a joint venture, each partner shall have GST registration.", ["consortium"]),
+    ("The CSP should be MeitY empanelled for data centre and DR.", ["cloud_service_provider"]),
+    ("The OEM shall not be under any declaration of blacklisting.", ["oem"]), ("Firewall OEM should have an office in India.", ["oem"]),
+    ("Consortium is not allowed.", None), ("The bidder shall be an authorised partner of the OEM.", None),
+    ("Bidder should have MeitY empanelment or tie up with a Cloud Service Provider.", None)])
+def test_a_row_that_binds_only_one_kind_of_party_says_so(req, who):
+    r = {"pq_criteria": [{"requirement": req}, {"requirement": req, "applies_to_bidder_type": ["startup"]}]}
+    mark_who_applies(r)
+    assert r["pq_criteria"][0].get("applies_to_bidder_type") == who and r["pq_criteria"][1]["applies_to_bidder_type"] == ["startup"]
 
 
 def test_a_state_limit_called_the_same_by_the_model_is_still_a_version_and_governs():

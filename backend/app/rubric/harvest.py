@@ -702,7 +702,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         ids = {c.id for c in group}
         for r in rows:
             r["harvested"] = True
-            if not str(r.get("title") or "").strip():
+            if not re.search(r"[A-Za-z]{2}", str(r.get("title") or "")):  # empty, or a mark ('10') taken for the name
                 r["title"] = first_sentences(str(r.get("start") or r.get("requirement") or ""), 70)
             if str(r.get("rfp_sl_no") or "") not in ids and len(group) == 1:
                 r["rfp_sl_no"] = group[0].id
