@@ -69,6 +69,7 @@ class Harvest:
     skipped_for_budget: int = 0
     asked_again: int = 0
     unanswered: int = 0  # clauses no classification answer covered
+    from_text: int = 0  # bid clauses the extraction gave no row for, kept with their own text
     second_look: int = 0  # clauses called bid only on the second look
 
 
@@ -398,6 +399,15 @@ def strip_signature(text: str) -> str:
     return text[:m.start()].rstrip(" \n-\u2013") if m else text
 
 
+_CERTIFIES = re.compile(r"(?i)\b(?:this\s+is\s+to\s+certify|(?:i\s*/\s*we|we|i)\b[^.]{0,160}?\b(?:undertake|certify|confirm|declare|affirm|acknowledge)\b)")
+
+
+def certified_text(text: str) -> str:
+    """What a letter-head form certifies: from its 'We ... undertake / certify' to the signature block; other text whole."""
+    m = _CERTIFIES.search(text)
+    return strip_signature(text[m.start():] if m else text).strip()
+
+
 def cut_text(text: str, start: Any, end: Any) -> str | None:
     """The passage of the clause from the ``start`` words to the ``end`` words, verbatim (words compared without case and
     punctuation; one of the given words may be misread). None when the start is not there."""
@@ -702,6 +712,24 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         h.asked_again = len(skipped)
         for rows in ex.map(lambda g: extract(g, retry=False), [skipped[i:i + 5] for i in range(0, len(skipped), 5)]):
             h.rows.extend(rows)
+        # still no row for a clause called bid: its own text is the row (never lost silently); the stage check decides
+        got = {str(r.get("clause_text") or "")[:400] for r in h.rows if r.get("stage") == "bid"}
+        for c in chosen:
+            if c.stage != "bid" or id(c) in read_from:
+                continue
+            body = certified_text(c.text)
+            whole_text, pgs = full_clause(c)
+            if whole_text[:400] in got or len(_one_line(body)) < 40 or not (_STRONG.search(body) or _CERTIFIES.search(body) or _BID_CUE.search(body)):
+                continue
+            label = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
+            row = {"rfp_sl_no": c.id, "title": first_sentences(c.text.strip().splitlines()[0], 80), "requirement": _one_line(body)[:1500],
+                   "source_quote": first_sentences(body), "stage": "bid", "category": "other", "harvested": True, "clause_text": whole_text}
+            if c.heading:
+                row["section_heading"] = c.heading[:110]
+            if c.file not in base_files or len(base_files) > 1:
+                label, row["source_file"] = f"{c.file} {label}", c.file
+            h.rows.append(dict(row, rfp_page=label))
+            h.from_text += 1
         for rows in ex.map(name_rules, [rules[i:i + CLASSIFY_BATCH] for i in range(0, len(rules), CLASSIFY_BATCH)]):
             h.rows.extend(rows)
     return h

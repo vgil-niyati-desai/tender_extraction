@@ -12,7 +12,7 @@ import pytest
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import (Clause, _combine_parts, candidates, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
                                         needs_second_look, states_a_rule,                                        segment, stage_answers, strip_signature, units)
-from backend.app.rubric.relations import (fix_polarity_titles, fold_version, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, place_harvested, relate_rows, restates,
+from backend.app.rubric.relations import (fee_handling, fix_polarity_titles, fold_version, harder, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, place_harvested, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
 from backend.app.rubric.validate import Page, Sources, validate
@@ -65,6 +65,57 @@ def test_a_restatement_is_recognised_by_code(text):
 ])
 def test_a_different_value_standard_or_negation_is_never_a_restatement(text, own):
     assert not restates(text, row("PQ-1", own))
+
+
+ENTITY = "The Main Bidder and the Consortium Partner, if any, must be a registered company in {}India, registered under the Companies Act and operating for five years"
+
+
+def test_one_new_word_can_be_another_condition():
+    assert not restates(ENTITY.format("Karnataka, "), row("PQ-1", ENTITY.format("")))
+    assert not restates("The bidder shall have an average turnover of Rs 5 crore in three years", row("PQ-1", "The bidder shall have a turnover of Rs 5 crore in three years"))
+    assert restates("Whether the main bidder has uploaded a certified copy of the GST certificate", row("PQ-1", "The bidder shall have a GST certificate"))
+
+
+@pytest.mark.parametrize("a,b,want", [
+    ("registered in Kerala", "registered in India", "a"), ("Consortium is not allowed", "Consortium is allowed with two members", "a"),
+    ("Rs 5 crore in any one of the last three years", "Average of Rs 5 crore over the last three years", "b"),
+    ("not blacklisted by the Government of Kerala", "not blacklisted by any Government", None), ("ISO 9001", "ISO 27001", None)])
+def test_what_code_can_tell_about_strictness(a, b, want):
+    assert harder(a, b) == want
+
+
+def test_a_state_limit_called_the_same_by_the_model_is_still_a_version_and_governs():
+    out, _ = relate_rows([row("PQ-1", ENTITY.format(""), cat="legal_entity")], [row("PQ-H2", ENTITY.format("Karnataka, "), "portal.html p.1", cat="legal_entity")],
+                         Relate({"Karnataka": ("same", "registered company in India", None)}), None)
+    assert len(out) == 1 and "Karnataka" in out[0]["requirement"] and len(out[0]["variants"]) == 2
+
+
+@pytest.mark.parametrize("text,handling", [
+    ("It shall be the responsibility of the Bidder to ensure credit of Tender Processing Fee and EMD into the bank accounts", True),
+    ("EMD will be returned without interest to unsuccessful bidders", True), ("EMD payments shall be made as one single transaction", True),
+    ("EMD of Rs 4,00,000 by e-payment", False), ("The bidder must have a positive bank account balance certificate", False)])
+def test_how_a_fee_is_handled_is_no_condition(text, handling):
+    assert fee_handling(row("PQ-H1", text)) is handling
+
+
+def test_a_signed_undertaking_the_extraction_skips_is_kept_with_what_it_certifies():
+    filler = "\n".join(f"4.{i} The bidder shall hold licence number {i} issued by the State for this trade and category of work." for i in range(1, 80))
+    form = ("Form 16 - Undertaking on Service Levels\nTo\nThe Managing Director\nDear Sir,\nWe as System Integrator do hereby undertake that we shall monitor and "
+            "comply with the service levels stated in the tender.\nYours faithfully,\nName:")
+
+    class GW:
+        def chat(self, **kw):
+            user = kw["messages"][1]["content"]
+            if kw["purpose"] == "rubric_harvest_classify":
+                return SimpleNamespace(content=json.dumps({"bid": [f"C{k}" for k in range(1, 29)]}), finish_reason="stop")
+            rows = [{"rfp_sl_no": i, "title": "Licence", "start": "The bidder shall hold licence number " + i[2:], "end": "category of work", "stage": "bid"}
+                    for i in re.findall(r"(?m)^\[(4\.\d+) \|", user)]
+            return SimpleNamespace(content=json.dumps({"pq_criteria": rows}), finish_reason="stop")
+
+    h = harvest([{"file": "f.pdf", "page": 1, "text": filler}, {"file": "f.pdf", "page": 2, "text": form}], GW(), None)
+    [r] = [r for r in h.rows if "service levels" in r["requirement"]]
+    assert h.from_text == 1 and r["stage"] == "bid" and r["rfp_page"] == "p.2" and "Undertaking" in r["title"]
+    assert r["requirement"].startswith("We as System Integrator") and "faithfully" not in r["requirement"]
 
 
 def test_rows_with_the_same_serial_number_in_two_files_are_not_folded():
@@ -374,7 +425,9 @@ def test_the_same_words_on_an_eligibility_page_stay_a_bid_condition():
     ("Annexure 4 Undertaking from the Bidder .pdf", True), ("Form 9 Undertaking on Total Responsibility", True),
     ("Appendix-C: Eligibility Criteria 584.45", True), ("Format 3 - Curriculum Vitae of Key Personnel", True),
     ("Annexure-A (Undertaking for ISO 27001 Certification)", False), ("Form 6: the company has more than 100 employees", False),
-    ("Valid GST registration", False)])
+    ("Form10 duly signed by authorized signatory", True), ("e) Undertaking on Service Level Compliance", True),
+    ("b) Manufacturers'/Producers\u2019 Authorization Form.", True), ("Declaration on Source Code and Intellectual Property Rights", True),
+    ("Undertaking that the bidder is not blacklisted", False), ("Valid GST registration", False)])
 def test_the_name_of_a_document_is_not_a_condition(text, is_name):
     assert names_a_document(row("PQ-H1", text)) is is_name
 
@@ -533,10 +586,11 @@ def _validated(rows):
 def test_a_condition_printed_only_on_the_portal_page_is_kept_when_it_was_read_there():
     q = "Bidders shall not be under a declaration of ineligibility for corrupt practices."
     r, v = _validated([row("PQ-1", "The bidder must be a registered company in India for the last five years.", "p.25"),
-                       row("PQ-H2", q, "portal.html p.1", harvested=True), row("PQ-3", q, "portal.html p.1"),
+                       row("PQ-H2", q, "portal.html p.25", harvested=True, clause_text=f"{q} The bidder must be a registered company in India for the last five years."), row("PQ-3", q, "portal.html p.1"),
                        row("PQ-H4", "Portal condition nobody printed anywhere at all", "portal.html p.1", "", harvested=True)])
     assert [x["id"] for x in r["pq_criteria"]] == ["PQ-1", "PQ-H2"]
-    assert r["pq_criteria"][1]["rfp_page"] == "portal.html p.1"
+    kept = r["pq_criteria"][1]  # its quote stays the portal's own words, whatever stands on page 1 of the tender document
+    assert kept["rfp_page"] == "portal.html p.1" and kept["source_quote"] == q
 
 
 def test_versions_are_kept_only_with_a_quote_that_is_really_printed():

@@ -1006,7 +1006,7 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
                     corrections["clauses_expanded"] += 1
                 # context_window dropped: facts belong in requirement/parts
             tick("clause_expansion", t0)
-            if kind == "pq" and row.get("clause_text"):
+            if kind == "pq" and row.get("clause_text") and info["evidence_status"] != "found_in_amendment":
                 vpgs = [p for p in base if p.page in (set(info.get("pages") or []) or cited)]
                 if vpgs and (not row.get("source_quote") or not find_text(row["source_quote"], vpgs, True)):
                     for seg in re.split(r"(?<=[.;])\s+|\n+", str(row["clause_text"])):

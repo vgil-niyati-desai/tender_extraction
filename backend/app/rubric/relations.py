@@ -75,7 +75,42 @@ def restates(text: str, row: dict) -> bool:
     if bool(_NEG.search(text)) != bool(_NEG.search(own)):
         return False
     wa, wb = _content(text), _content(own)
-    return len(wa) >= 3 and len(wa & wb) >= 0.9 * len(wa)
+    if len(wa) < 3:
+        return False
+    # every word of its own must be a proof word or a variant of a word of the row: ONE new word ('Karnataka', 'average') can
+    # be another condition
+    for w in wa - wb - _PROOF:
+        if not any(w[:5] == x[:5] and abs(len(w) - len(x)) <= 3 for x in wb if len(x) >= 5 and len(w) >= 5):
+            return False
+    return True
+
+
+_PROOF = {"certificate", "certificates", "certified", "documents", "document", "documentary", "evidence", "proof", "attached", "enclosed", "enclose",
+          "attach", "relevant", "details", "along", "bid", "tender", "same", "also", "if", "may", "please", "mandatory", "following", "self", "attested",
+          "main", "etc", "all", "above", "below", "mentioned", "per", "which", "it", "he", "they", "possess", "provide", "furnish", "required"}
+_STATES = re.compile(r"(?i)(?<!government of )(?<!govt of )(?<!govt\. of )(?<!state of )\b(andhra\s+pradesh|arunachal|assam|bihar|chhattisgarh|goa|gujarat|haryana|"
+                     r"himachal|jharkhand|karnataka|kerala|madhya\s+pradesh|maharashtra|manipur|meghalaya|mizoram|nagaland|odisha|punjab|rajasthan|"
+                     r"sikkim|tamil\s*nadu|telangana|tripura|uttar\s+pradesh|uttarakhand|west\s+bengal|delhi)\b")
+_AVERAGE = re.compile(r"(?i)\baverage\b")
+_ANY_YEAR = re.compile(r"(?i)\b(?:any|either)\s*(?:one|1|single)?\s+(?:of\s+the\s+|financial\s+)*(?:last\s+)?(?:\w+\s+)?(?:financial\s+)?years?\b|\bin\s+any\s*(?:one|1)\b")
+_FORBIDS = re.compile(r"(?i)\bnot\s+(?:be\s+)?(?:\w+\s+)?(?:allowed|permitted|permissible|accepted|entertained)|\bno\s+(?:consorti|joint)")
+
+
+def places(s: Any) -> set[str]:
+    return {re.sub(r"\s+", " ", m.group(1).lower()) for m in _STATES.finditer(str(s or ""))}
+
+
+def harder(a: str, b: str) -> str | None:
+    """'a' / 'b' when code can tell which text is harder to satisfy, else None: forbidden over allowed, one State over
+    anywhere, an average over any one year."""
+    if bool(_FORBIDS.search(a)) != bool(_FORBIDS.search(b)):
+        return "a" if _FORBIDS.search(a) else "b"
+    if bool(places(a)) != bool(places(b)):
+        return "a" if places(a) else "b"
+    for x, y, name in ((a, b, "a"), (b, a, "b")):
+        if _AVERAGE.search(x) and not _ANY_YEAR.search(x) and _ANY_YEAR.search(y) and not _AVERAGE.search(y):
+            return name
+    return None
 
 
 _QUANTITIES = {
@@ -102,7 +137,9 @@ RELATE_RULES = (
     "conditions are all in several earlier rows (give the closest), and how the bid security is paid when a bid-security row exists.\n"
     "- version: an earlier row is about the SAME condition (same subject and same kind of proof) but states it "
     "differently: another amount, count, period, date, place, list of allowed entities or certificates, or the opposite "
-    "rule (allowed / not allowed). Give in `stricter` the number of the row that is harder to satisfy, and in "
+    "rule (allowed / not allowed). Give in `stricter` the number of the row that is harder to satisfy (an "
+    "average or every year is harder than any one year, one State harder than anywhere in India, a longer list of things all needed is "
+    "harder, not allowed is harder than allowed), and in "
     "`difference` the two values in at most 12 words, no reasoning.\n"
     "- different: everything else. Two conditions a bidder must prove separately are different even when they share many "
     "words: another certificate or standard, another kind of experience or past project, projects or clients of another description, "
@@ -264,6 +301,12 @@ def relate_rows(fixed: list[dict], new: list[dict], gw: Gateway, cfg: Settings, 
             continue
         of = resolve(a["of"])
         row, into = rows[k], rows[of]
+        if a["relation"] == "same" and category(row) == category(into) and places(row.get("requirement")) - places(into.get("requirement")) \
+                and len(_content(row.get("requirement")) & _content(into.get("requirement"))) >= 0.6 * len(_content(into.get("requirement"))):
+            a = {**a, "relation": "version", "difference": "limited to " + ", ".join(sorted(places(row.get("requirement")))).title()}
+        if a["relation"] == "version":  # what code can tell about strictness wins over the model's answer
+            h = harder(str(row.get("requirement") or ""), str(into.get("requirement") or ""))
+            a = {**a, "stricter": k if h == "a" else a["of"] if h == "b" else a["stricter"]}
         if a["relation"] == "version" and len(_content(row.get("requirement"))) < 4 and not numbers(row.get("requirement")):
             a = {**a, "relation": "same"}  # 'Not permitted.' in a data sheet: the rule repeated, no version of it
         if a["relation"] == "version":  # the text that governs must not lose a kind of threshold only the other one states
@@ -301,8 +344,9 @@ def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[s
     file, page = _file_page(row)
     nums = [int(x) for x in re.findall(r"\d+", page)]
     on_page = [t for (f, p), t in page_texts.items() if p in nums and (not file or f == file)]
-    if not any(_SCORING_PAGE.search(t) for t in on_page):
-        return False
+    if not any(_SCORING_PAGE.search(t) for t in on_page):  # e.g. the criteria titles a portal repeats: nothing asked, same words
+        return not _ASKS.search(str(row.get("requirement") or "")) and any(
+            len(words & _content(f"{q.get('title') or ''} {q.get('description') or ''}")) >= 0.8 * len(words) for q in tq_rows)
     # a page that holds only scoring: half of the words are enough (the form shortens and adds "enclose certificate")
     mixed = any(_ELIGIBILITY_PAGE.search(t) for t in on_page)
     if not mixed and not _ASKS.search(str(row.get("requirement") or "")):
@@ -315,7 +359,9 @@ def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[s
     return False
 
 
-_DOC_TITLE = re.compile(r"(?i)^\W*(?:annexures?|annex|appendix|form(?:at)?|attachment|schedule|enclosure|exhibit|proforma)\b")
+_DOC_TITLE = re.compile(r"(?i)^\W*(?:(?:annexures?|annex|appendix|form(?:at)?|attachment|schedule|enclosure|exhibit|proforma)(?:\s*-?\s*\d+)?\b|"
+                        r"(?:\(?[a-z0-9]{1,2}[.)]\s*)?(?:self-?\s?)?(?:undertaking|declaration|certificate|affidavit|letter|(?:[\w'/\u2019]+\s+){0,2}authori[sz]ation\s+form)"
+                        r"(?:\s+(?:on|for|of|regarding|from)\b|\W*$|\.))")
 _SAYS_SOMETHING = re.compile(r"(?i)\b(?:is|are|was|were|be|has|have|had|not|must|shall|should|will|undertakes?|confirms?|certif(?:y|ies)|declares?|"
                              r"agrees?|compl(?:y|ies|iant)|minimum|least|valid|years?|crores?|lakhs?)\b")
 
@@ -340,6 +386,16 @@ def is_form_field(row: dict) -> bool:
 
 _PREFERENCE = re.compile(r"(?i)\bpreference\s+(?:will|shall|may|would)\s+be\s+given|\b(?:will|shall|would)\s+be\s+preferred\b|\b(?:is|are)\s+(?:preferred|preferable|desirable)\b|"
                          r"\badded\s+advantage\b|\b(?:gets?|has|have)\s+(?:a\s+)?preference\b|\bgiven\s+(?:a\s+)?(?:purchase\s+)?preference\b")
+
+
+_FEE = re.compile(r"(?i)\b(?:emd|earnest\s+money|bid\s+security|tender\s+fee|processing\s+fee|transaction\s+fees?|document\s+fee)\b")
+_HANDLING = re.compile(r"(?i)\b(?:credit(?:ed)?|refund\w*|return(?:ed)?|interest|bank\s+accounts?|single\s+transaction|payment\s+gateway|e-?payment|receipt|forfeit\w*)\b")
+
+
+def fee_handling(row: dict) -> bool:
+    """How a fee or the EMD is paid in, credited, refunded or forfeited: no amount asked, nothing to qualify by."""
+    req = str(row.get("requirement") or "")
+    return bool(_FEE.search(req) and _HANDLING.search(req)) and "money" not in quantities(req) and not re.search(r"\d{4,}", req.replace(",", ""))
 
 
 _ACCEPTS = re.compile(r"(?i)\b(?:accept\w*|agree\w*|abide\w*|compl(?:y|iance))\b[^.;]{0,60}\b(?:all\s+)?(?:the\s+)?(?:\w+\s+){0,3}terms\b|\bno[\s-]+deviation\s+(?:certificate|statement)")
@@ -395,7 +451,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     bid, topics = combine_topics([r for r in bid if is_bid(r)], FORMALITY_TOPICS, by_words=False)
     fixed = [dict(r) for r in table]
     for r in fixed + bid:
-        if is_bid(r) and (only_bid_validity(r) or general_acceptance(r)):
+        if is_bid(r) and (only_bid_validity(r) or general_acceptance(r) or r.get("harvested") and fee_handling(r)):
             r["stage"] = "submission"
         elif is_bid(r) and only_a_preference(r):
             r["stage"] = "later_stage"
@@ -410,13 +466,16 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
             placed.append(r)
     rows, stats = relate_rows(fixed, placed, gw, cfg)
     rows, dup = merge_rows(rows, other)
-    seen: set[str] = {str(r.get("id") or "") for r in rows if not r.get("harvested")}
+    used: set[str] = {str(r.get("id") or "") for r in rows}
+    seen: set[str] = set()
     n = len(rows)
-    for r in rows:  # ids stay unique and keep the PQ-H mark of a harvested row
-        if r.get("harvested") and (not r.get("id") or r["id"] in seen):
-            n += 1
+    for r in sorted(rows, key=lambda r: bool(r.get("harvested"))):  # ids stay unique; a harvested row keeps its PQ-H mark
+        if not r.get("id") or r["id"] in seen:
+            while f"PQ-H{n}" in used:
+                n += 1
             r["id"] = f"PQ-H{n}"
-        seen.add(str(r.get("id") or ""))
+            used.add(r["id"])
+        seen.add(str(r["id"]))
     return rows, {"merged_as_duplicates": dup, "merged": list(MERGE_NOTES.get()), "verify": verdicts, "topics_combined": topics,
                   "scored_not_required": scored, "relations": stats}
 
