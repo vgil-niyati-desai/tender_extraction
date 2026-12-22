@@ -1149,7 +1149,37 @@ def _document_part(ctx: Ctx, bag: EvidenceBag, label: str, types: tuple[str, ...
                 fixable=[fix])
 
 
+_ITR_UP_TO_DATE = re.compile(r"(?:up[\s-]*to[\s-]*date|latest|current|last\s+filed|most\s+recent)\s+(?:income[\s-]*tax"
+                             r"\s+returns?|ITRs?)", re.I)
+
+
+def latest_due_fy(ref: date) -> str:
+    """The latest financial year whose income-tax return was due by ``ref`` (due 31 October after the FY ends)."""
+    y = ref.year if (ref.month, ref.day) >= (3, 31) else ref.year - 1  # the last FY ending on or before ref
+    if ref <= date(y, 10, 31):
+        y -= 1  # that year's return is not yet due
+    return f"{y - 1}-{str(y)[2:]}"
+
+
 def _itr_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
+    req = condition_text(crit)
+    ref = P.as_on_date(req)[0] or ctx.bid_date
+    if _ITR_UP_TO_DATE.search(req) and ref:
+        # 'up-to-date Income Tax Return': the latest return due by the reference date, not another condition's
+        # period (e.g. the company-age window 'since last 07 years' of the same sentence)
+        need = latest_due_fy(ref)
+        window, how = [need], f"up-to-date: the latest return due by {ref.isoformat()} is for FY {need}"
+        later = sorted({f["fy"] for d in ctx.company_docs_of("Income Tax Return") for _, t in ctx.doc(d["id"])[1].items()
+                        for f in P.itr_facts(t) if f["fy"] > need})
+        window += later[:1]  # a later return is up to date as well
+        found_any = _itr_window(ctx, bag, window)
+        if found_any:
+            fy = max(found_any)
+            return part(f"Income-tax return (up to date as on {ref.isoformat()})", "tax_registration", MEETS,
+                        f"ITR acknowledgement for FY {fy} ({how})", [found_any[fy]])
+        return part(f"Income-tax return (up to date as on {ref.isoformat()})", "tax_registration", UTV,
+                    f"no ITR acknowledgement for FY {need} or later in PMS ({how})",
+                    gaps=[f"ITR for FY {need} not in PMS"], fixable=[f"ITR acknowledgement for FY {need}"])
     per = fy_period(ctx, crit.get("requirement") or "")
     window, how = per["fys"], per["problem"] or per["how"]
     if not window:
@@ -1178,6 +1208,20 @@ def _itr_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any
                                                                                   f"{', '.join(missing)}"])
     return part(label, "tax_registration", MEETS, f"ITR acknowledgements for FY {', '.join(window)} ({how})",
                 list(found.values()))
+
+
+def _itr_window(ctx: Ctx, bag: EvidenceBag, window: list[str]) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for d in ctx.company_docs_of("Income Tax Return"):
+        meta, pages = ctx.doc(d["id"])
+        for n, t in sorted(pages.items()):
+            for f in P.itr_facts(t):
+                if f["fy"] in window and f["fy"] not in found:
+                    ev = bag.add_quote(meta, pages, f["quote"], page=n, extracted_by="pattern",
+                                       fact=f"income-tax return for AY {f['ay']} (FY {f['fy']})", supports="ITR")
+                    if ev:
+                        found[f["fy"]] = ev
+    return found
 
 
 def _pan_part(ctx: Ctx, bag: EvidenceBag) -> dict[str, Any]:
