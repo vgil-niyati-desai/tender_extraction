@@ -77,7 +77,7 @@ def restates(text: str, row: dict) -> bool:
     wa, wb = _content(text), _content(own)
     if len(wa) < 3:
         return False
-    # every word of its own must be a proof word or a variant of a word of the row: ONE new word ('Karnataka', 'average') can
+    # every word of its own must be a proof word or a variant of a word of the row: ONE new word (a State's name, 'average') can
     # be another condition
     for w in wa - wb - _PROOF:
         if not any(w[:5] == x[:5] and abs(len(w) - len(x)) <= 3 for x in wb if len(x) >= 5 and len(w) >= 5):
@@ -280,11 +280,13 @@ _GOVT_CLIENT = re.compile(r"(?i)\b(?:psus?|public\s+sector|(?:central|state)\s*(
 _EXPERIENCE = frozenset({"experience_similar_works", "technical_capacity"})
 
 
-def adds_something(text: str, others: str) -> bool:
-    """The text holds a prohibition, a named standard or an amount that none of the other rows states."""
+def adds_something(text: str, others: str, into: str | None = None) -> bool:
+    """The text holds a rule (a prohibition, one bid per bidder, the size of a consortium) that the row it would be folded
+    into lacks, or a named standard or an amount that none of the other rows states."""
     from .harvest import _JV_SIZE, _ONE_BID  # noqa: PLC0415
 
-    if any(rx.search(text) and not rx.search(others) for rx in (_FORBIDS, _JV_SIZE, _ONE_BID)):
+    target = others if into is None else into
+    if any(rx.search(text) and not rx.search(target) for rx in (_FORBIDS, _JV_SIZE, _ONE_BID)):
         return True
     if standards(text) - standards(others):
         return True
@@ -315,7 +317,7 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
     if relation == "same" and category(row) == category(into) and places(req) - places(other) \
             and len(_content(req) & _content(other)) >= 0.6 * len(_content(other)):
         relation, difference = "version", "limited to " + ", ".join(sorted(places(req))).title()
-    if relation == "same" and is_bid(row) and adds_something(req, others if others is not None else full_text(into)):
+    if relation == "same" and is_bid(row) and adds_something(req, others if others is not None else full_text(into), full_text(into)):
         relation = "different"
     if relation != "version":
         return relation, False, difference
@@ -405,8 +407,12 @@ def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[s
     nums = [int(x) for x in re.findall(r"\d+", page)]
     for q in tq_rows:  # printed on the page of the scoring row it repeats
         q_file, q_page = _file_page(q)
-        if (not file or not q_file or q_file == file) and set(re.findall(r"\d+", q_page)) & {str(n) for n in nums} \
-                and len(words & _content(f"{q.get('title') or ''} {q.get('description') or ''} {q.get('source_quote') or ''}")) >= 0.8 * len(words):
+        q_nums = [int(x) for x in re.findall(r"\d+", q_page)]
+        if (file and q_file and q_file != file) or not q_nums or not nums:
+            continue
+        share_ = len(words & _content(f"{q.get('title') or ''} {q.get('description') or ''} {q.get('source_quote') or ''}")) / len(words)
+        gap = min(abs(a - b) for a in q_nums for b in nums)
+        if gap == 0 and share_ >= 0.8 or gap == 1 and share_ >= 0.9:  # the model's page of a scoring row can be one off
             return True
     on_page = [t for (f, p), t in page_texts.items() if p in nums and (not file or f == file)]
     if any(re.search(r"(?i)\b\d{1,3}\s*(?:points|marks)\b", t) for t in on_page):  # the table goes on from the page before

@@ -779,6 +779,9 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 continue  # a line of a product specification
             if not _CERTIFIES.search(c.text) and re.search(r"(?i)\bdear\s+sir|\bletter\s*-?\s*head", c.text):
                 continue  # the address block of a form whose text is another piece
+            if re.search(r"(?i)\bcover(?:ing)?\s+letter\b|\bbid\s+letter\b|\b(?:letter|form)\s+of\s+(?:bid|tender)\b", c.text.strip()[:160]) and \
+                    not bid_by_wording(c.text):
+                continue  # the covering letter: a formality
             if re.search(r"(?i)\bnot\s+applicable\b", c.text.strip()[:160]) or whole_text[:400] in got or len(_one_line(body)) < 40 or not (_STRONG.search(body) or _CERTIFIES.search(body) or _BID_CUE.search(body)):
                 continue
             label = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"

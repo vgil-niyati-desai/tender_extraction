@@ -97,6 +97,7 @@ def test_a_line_of_a_document_list_is_no_version_of_the_condition_it_proves(pape
     ("Turnover certificate from a CA", "The turnover must be Rs 12 crore", 2),
     ("Consortium is not allowed", "No joint venture will be allowed for this work", 1),
     ("The bidder shall be a company or a consortium subject to clause 2", "A consortium of not more than three members may participate", 2),
+    ("Consortium / Joint Venture Not permitted.", "Each Bidder shall submit only one Bid. Joint Venture Bids shall not be accepted.", 2),
     ("The data centre shall comply with ISO 27001 and PCI DSS", "Data centre compliance with PCI DSS is needed", 1)])
 def test_same_is_not_believed_when_the_text_adds_a_rule_standard_or_amount(old, new, rows):
     out, _ = relate_rows([row("PQ-1", old)], [row("PQ-H2", new)], Relate({new[:20]: ("same", old[:15], None)}), None)
@@ -488,6 +489,7 @@ def test_a_row_printed_on_the_page_of_the_scoring_row_it_repeats():
     tq = [dict(TQ[0], rfp_page="p.29")]
     text = "The bidder should have successfully implemented at least 2 ERP projects in the dairy industry"
     assert scored_not_required(row("PQ-H1", text, "p.29"), tq, {("f.pdf", 29): "Pre-qualification and evaluation"})
+    assert scored_not_required(row("PQ-H1", text, "p.30"), tq, {("f.pdf", 30): "Pre-qualification and evaluation"})  # cited one page off
     assert not scored_not_required(row("PQ-H1", text, "p.24"), tq, {("f.pdf", 24): "Pre-qualification criteria"})
 
 
