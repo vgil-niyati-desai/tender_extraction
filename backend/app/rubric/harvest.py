@@ -95,6 +95,7 @@ def _sub_label(m: re.Match, last_letter: str) -> tuple[str, bool] | None:
 
 
 _LIST_LEAD = re.compile(r"(?i)\b(?:must|shall|should|required|requirements?|mandatory|has\s+to|have\s+to|need)\b[^\n]*(?:\n[^\n]*){0,3}:\s*[-\u2013]?\s*$")
+_DEMAND_WORD = re.compile(r"(?i)\b(?:must|shall|should|will|has\s+to|have\s+to)\b")
 _QUANTITY = re.compile(r"(?i)^\s*\d+\s+(?:years?|yrs?|months?|days?|weeks?|hours?|lakhs?|lacs?|crores?|cr|nos?|marks?|points?|per\s?cent|percent)(?![a-z])")
 
 
@@ -154,7 +155,15 @@ def segment(pages: list[dict]) -> list[Clause]:
                 is_label = False  # '7 Year (s)', '60 days' - a value at the start of a line, not clause 7
             if is_label and label.isdigit() and cur is not None:
                 n_ = int(label)
-                if n_ == 1 and base_id and base_id != "1" and _LIST_LEAD.search(cur.text) and len(cur.text) < MAX_CLAUSE_CHARS // 2:
+                short = 2 < len(m.group(2).strip()) <= 70 and not _DEMAND_WORD.search(m.group(2))  # '1. ISO 27001:2022'
+                if inner and n_ == inner + 1 and short:
+                    inner = n_
+                    is_label = False
+                elif n_ == 1 and short and base_id and base_id != "1" and re.search(r"(?i)\b(?:following|listed\s+below|as\s+under)\b", cur.text[-260:]) \
+                        and len(cur.text) < MAX_CLAUSE_CHARS // 2:
+                    inner = 1
+                    is_label = False
+                elif n_ == 1 and base_id and base_id != "1" and _LIST_LEAD.search(cur.text) and len(cur.text) < MAX_CLAUSE_CHARS // 2:
                     inner = 1  # '6. ... must have completed: 1. three works ... or 2. two works ...' is ONE condition
                     is_label = False
                 elif inner and n_ == inner + 1 and _OR_END.search(cur.text):
@@ -428,7 +437,39 @@ def certified_text(text: str) -> str:
 _NEXT_ITEM = re.compile(r"\n\s*\(?(?:\d{1,2}|[a-z])[.)]\s+(?=[A-Z])")
 
 
-def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = None) -> str | None:
+_LIST_ITEM = re.compile(r"^\s*(?:\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]|[-\u2022\u25aa\u27a2\u2713o\uf0b7])\s*(\S.*)?$", re.I)
+_ANNOUNCES = re.compile(r"(?i)\b(?:following|as\s+(?:under|below|follows)|below\s+mentioned|listed\s+below)\b|:\s*-?\s*$")
+
+
+def with_its_list(passage: str, text: str, taken: list[str] | None = None) -> str:
+    """'... complies with the following certifications ... enclosed herewith.' + the list printed right after it: a passage
+    that announces a list and stops before it is completed with the list (up to the signature block or another row)."""
+    at = text.find(passage)
+    if at < 0 or not _ANNOUNCES.search(passage) or any(_LIST_ITEM.match(ln) for ln in passage.splitlines()[1:]):
+        return passage
+    rest = text[at + len(passage):]
+    items, end, pos, blanks = 0, 0, 0, 0
+    for line in rest.splitlines(keepends=True):
+        pos += len(line)
+        if not line.strip():
+            blanks += 1
+            if items and blanks > 1:
+                break
+            continue
+        m = _LIST_ITEM.match(line)
+        if m:
+            items += 1
+        elif not items or _SIGNATURE.search("x" * 25 + line) or re.match(r"(?i)\s*(?:note|date|place|name|authori[sz]ed)\b", line) or blanks:
+            break  # no list follows, or the list is over; a line without a mark right after an item continues it
+        blanks = 0
+        end = pos
+    added = rest[:end].rstrip()
+    if items < 2 or len(added) > 1500 or any(t and t in added for t in taken or []):
+        return passage
+    return passage + added
+
+
+def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = None, strict: bool = False) -> str | None:
     """The passage of the clause from the ``start`` words to the ``end`` words, verbatim (words compared without case and
     punctuation; one of the given words may be misread). None when the start is not there."""
     words = [(m.group(0).lower(), m.start(), m.end()) for m in _WORD.finditer(text)]
@@ -454,6 +495,8 @@ def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = N
     spans = [(next(e for e in ends if e[1] >= st[1] and e[0] >= st[0]), st) for st in starts
              if any(e[1] >= st[1] and e[0] >= st[0] for e in ends)]
     spans = [(e, st) for e, st in spans if not any(st[1] < b <= e[1] for b in borders)]  # never across another row
+    if not spans and strict:
+        return None
     if not spans:  # the end was misquoted: to the next row or numbered item, else the end of the clause (a page of it at most)
         at = starts[0]
         lo = words[at[0]][1]
@@ -708,6 +751,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 r["rfp_sl_no"] = group[0].id
             passage, src = _passage(r, group, [str(x['start']) for x in rows if x is not r and x.get('start') and x['start'] != r.get('start')])
             if passage:
+                passage = with_its_list(passage, src.text, [str(x["start"]) for x in rows if x is not r and x.get("start")])
                 covered.setdefault(id(src), []).append(passage)
                 passage = strip_signature(passage)
                 r["requirement"] = _one_line(passage)
@@ -1112,10 +1156,12 @@ def _passage(row: dict, group: list[Clause], other_starts: list[str] | None = No
     if row.get("requirement") or not row.get("start"):
         return None, None
     sl = _sl(row.get("rfp_sl_no"))
-    for c in sorted(group, key=lambda c: _sl(c.id) != sl):
-        text = cut_text(c.text, row.get("start"), row.get("end"), other_starts)
-        if text and len(text) >= 8:
-            return text, c
+    order = sorted(group, key=lambda c: _sl(c.id) != sl)
+    for strict in (True, False):  # two clauses can open with the same words: one that also has the end words is meant
+        for c in order:
+            text = cut_text(c.text, row.get("start"), row.get("end"), other_starts, strict)
+            if text and len(text) >= 8:
+                return text, c
     return None, None
 
 

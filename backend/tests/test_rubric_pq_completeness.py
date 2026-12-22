@@ -11,7 +11,7 @@ import pytest
 
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import (Clause, _combine_parts, bid_by_wording, candidates, verify_new_rows, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
-                                        needs_second_look, printed_on, states_a_rule,                                        segment, stage_answers, strip_signature, units)
+                                        needs_second_look, printed_on, states_a_rule,                                        segment, stage_answers, strip_signature, units, with_its_list)
 from backend.app.rubric.relations import (asks_nothing, fee_handling, fix_polarity_titles, fold_version, harder, join_declarations, mark_who_applies, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
@@ -358,6 +358,15 @@ def test_the_parts_of_a_list_stay_with_the_sentence_that_introduces_them(text, p
     assert set(got) == set(parts) and all(v in got[k] for k, v in parts.items())
 
 
+def test_a_short_announced_list_stays_with_its_form_and_a_numbered_section_does_not():
+    form = ("Annexure-A (Undertaking)\nWe certify that the data centre complies with the following ISO certifications and evidence is enclosed herewith.\n"
+            "1.  ISO 27001:2022\n2.  ISO/IEC 27017:2015\n3.  ISO 20000\n\nAuthorized Signatory")
+    [c] = segment([{"file": "f.pdf", "page": 1, "text": form}])
+    assert "ISO 20000" in c.text
+    rules = "Annexure-B\nBidders shall note the following.\n1. The bidder shall sign every page.\n2. The bidder shall upload the bid."
+    assert [c.id for c in segment([{"file": "f.pdf", "page": 1, "text": rules}])] == ["Annexure-B", "1", "2"]
+
+
 def test_a_numbered_section_and_a_value_at_a_line_start_are_told_apart():
     got = [c.id for c in segment([{"file": "f.pdf", "page": 1, "text":
            "1. Experience required for similar service\n7 Year (s)\nPast experience required Yes\n2. Years of Past Experience: the bidder must "
@@ -402,6 +411,33 @@ def test_a_rule_is_not_moved_to_submission(text, rule):
     ("Agree to payment terms and hold a turnover of Rs 5 crore", False)])
 def test_a_general_acceptance_of_terms_is_a_formality(text, general):
     assert general_acceptance(row("PQ-12", text)) is general
+
+
+@pytest.mark.parametrize("lead,items,tail", [
+    ("We certify that the data centre complies with the following certifications and evidence is enclosed herewith.", "1.  ISO 27001:2022 \n2.  SOC 2 \n3.  PCI DSS", " \n \n\nAuthorized Signatory \nName:"),
+    ("The bidder shall have experience in the areas listed below:", "(a) cloud hosting\n(b) data migration for banks and\nsocieties\n(c) training", "\nNote: one project each."),
+    ("The firm must possess the certificates as under", "\u2022 ISO 9001\n\u2022 CMMI Level 3", ""),
+])
+def test_a_passage_that_announces_a_list_carries_the_list(lead, items, tail):
+    got = with_its_list(lead, f"Form 1\n{lead}\n{items}{tail}")
+    assert got.endswith(items.splitlines()[-1].strip()) and all(i.strip() in got for i in items.splitlines()) and "Signatory" not in got and "Note" not in got
+
+
+def test_no_list_is_added_where_none_belongs():
+    plain = "The bidder must have GST registration."
+    assert with_its_list(plain, plain + "\n1. Scope\n2. Terms") == plain  # announces nothing
+    lead = "The bidder shall meet the following:"
+    assert with_its_list(lead, lead + "\nThe office is in the city.") == lead  # no list follows
+    assert with_its_list(lead, lead + "\n1. Turnover of Rs 5 crore\n2. GST", ["Turnover of Rs 5 crore"]) == lead  # its items are rows of their own
+
+
+def test_of_two_clauses_with_the_same_opening_the_one_with_the_end_words_is_meant():
+    from backend.app.rubric.harvest import _passage
+
+    a = Clause("1", "f", [1], "Years of Past Experience required for same service\nYes")
+    b = Clause("2", "f", [4], "2. Years of Past Experience required: The bidder must have experience of services to any PSU.")
+    text, src = _passage({"rfp_sl_no": "1", "start": "Years of Past Experience required", "end": "services to any PSU"}, [a, b])
+    assert src is b and text.endswith("any PSU.")
 
 
 def test_what_the_rows_left_out_of_a_clause_is_found():
