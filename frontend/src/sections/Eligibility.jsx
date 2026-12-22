@@ -3,9 +3,13 @@ import { CATEGORY_GROUPS, humanize, STAGES } from '../lib/format.js'
 import { placePoints } from '../lib/bid.js'
 import { Empty, Icon, Lead, Segmented, useAnalysis } from '../components/ui.jsx'
 import { CriteriaTable, rowLine } from './Criteria.jsx'
+import { EvidenceSummary } from './EvidenceCheck.jsx'
+import { useEvidence } from '../lib/evidence.js'
 
 export default function Eligibility() {
-  const { view, desk, readiness, deskActions, focus, printAll, display } = useAnalysis()
+  const { view, desk, readiness, deskActions, focus, printAll, display, jobId } = useAnalysis()
+  // Suggestions from company documents (never part of the team's marking or the counts above)
+  const ev = useEvidence(jobId, { enabled: !printAll && Boolean(jobId) && (view.eligibility.stageCounts.bid || 0) > 0 })
   const { rows, stageCounts } = view.eligibility
   const focusRow = rows.find((r) => r.id === focus)
   const [stage, setStage] = useState(() => (focusRow ? focusRow.stage : stageCounts.bid ? 'bid' : 'all'))
@@ -85,6 +89,8 @@ export default function Eligibility() {
         </div>
       )}
 
+      {!printAll && ev.data && <EvidenceSummary ev={ev} />}
+
       {!rows.length ? (
         <Empty>No eligibility criteria were extracted from this tender.</Empty>
       ) : (
@@ -162,6 +168,7 @@ export default function Eligibility() {
             rows={filtered}
             showStage={stage === 'all'}
             points={points}
+            evidence={printAll ? null : ev}
             emptyText="No requirements match these filters. Clear the search or pick All to see every requirement."
           />
         </>
