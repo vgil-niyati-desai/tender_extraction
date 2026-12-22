@@ -739,3 +739,32 @@ def test_a_named_product_still_matches_its_registration():
     reg = C._key_words("Title of the work: E-BANKER Core Banking Solution") - C._REGISTRATION_BOILERPLATE
     words = C._key_words("the proposed Core Banking Solution") - C._REGISTRATION_BOILERPLATE
     assert len(words & reg) >= min(2, len(words))
+
+
+class _RegCtx:
+    def __init__(self, text):
+        self.text = text
+
+    def company_docs_of(self, *types):
+        return [{"id": "ca", "document_type": "CA Certificate", "file_name": "ca.pdf"}]
+
+    def doc(self, doc_id, pages=None, max_chars=12000):
+        return {"_id": "ca", "file_name": "ca.pdf", "document_type": "CA Certificate"}, {1: self.text}
+
+
+_ADDR = ("certify that the company, having registered address at 3, Central Excise Colony,\nBehind Eye Bank, Ring Road, "
+         "Nagpur – 440015,\nMaharashtra, India.\nOn the basis of")
+
+
+@pytest.mark.parametrize("req, verdict", [
+    ("The service provider should have a physically verifiable registered office in India.", MEETS),
+    ("The bidder must have its registered office in Maharashtra.", MEETS),
+    ("Registered office should be located in Nagpur.", MEETS),
+    ("Vendor must have a Registered Office in Mumbai / Navi Mumbai / Thane.", "Does Not Meet"),
+    ("The bidder's registered office must be in the State of Karnataka.", "Does Not Meet"),
+])
+def test_registered_office_place_against_the_quoted_address(req, verdict):
+    p = C.check_registered_office_place(_RegCtx(_ADDR), {"requirement": req}, EvidenceBag("R"))
+    assert p and p["verdict"] == verdict
+    if verdict != MEETS:
+        assert p["noncompliance_evidence_ids"] and p["needs_review"]

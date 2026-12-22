@@ -1737,7 +1737,7 @@ _REG_OFFICE_OR = re.compile(r"registered\s+office\s*(?:or|/|and/or)\s*(?:an?\s+|
                             r"office\s*(?:or|/|and/or)\s*registered\s+office", re.I)
 _REG_ADDRESS = re.compile(r"registered\s+(?:office|address)\s*(?:of\s+the\s+company\s*)?(?:is\s+|at\s+|:\s*-?\s*|"
                           r"situated\s+(?:at|in)\s+|located\s+at\s+)((?:[^.]|\.(?=\s*\w{1,4}\b))"
-                          r"{12,220}?(?:\b\d{6}\b|\b\d{3}\s\d{3}\b)[^\n.]{0,40})", re.I | re.S)  # up to the PIN code
+                          r"{12,220}?(?:\b\d{6}\b|\b\d{3}\s\d{3}\b)[^.]{0,60})", re.I | re.S)  # past the PIN code to the state
 
 
 def _asked_places(text: str) -> list[str]:
@@ -1782,7 +1782,13 @@ def check_registered_office_place(ctx: Ctx, crit: dict[str, Any], bag: EvidenceB
     addr = " ".join(quote.split())
     if not any(re.search(rf"\b{re.escape(st)}\b", addr, re.I) for st in P.STATES) and not re.search(r"\b\d{6}\b", addr):
         return None  # the quote must itself show where the office is
-    hit = [p for p in places if re.search(rf"\b{re.escape(p)}\b", addr, re.I)]
+    addr_states = {st for st in P.STATES if re.search(rf"\b{re.escape(st)}\b", addr, re.I)}
+    indian = bool(addr_states) or bool(re.search(r"\b\d{6}\b|\bIndia\b", addr))
+    hit = [p for p in places if re.search(rf"\b{re.escape(p)}\b", addr, re.I)
+           or (p.lower() == "india" and indian)]
+    asked_states = [p for p in places if p.title() in P.STATES or p in P.STATES]
+    if not hit and asked_states and not addr_states:
+        return None  # a state is asked but the quoted address names none: no conclusion
     eid = bag.add_quote(meta, pages, quote, page=n, extracted_by="pattern", fact=f"registered office: {addr[:120]}",
                         supports="registered office location")
     if not eid:
