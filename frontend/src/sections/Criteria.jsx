@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CRITERION_STATUSES, criterionStatusMeta, formatTimestamp } from '../lib/desk.js'
 import { CATEGORY_GROUPS, humanize, reasonLabel, stageLabel, str } from '../lib/format.js'
 import { parseRef } from '../lib/sources.js'
+import { EvidenceDetail, EvidenceTag } from './EvidenceCheck.jsx'
 import { placePoints } from '../lib/bid.js'
 import { pqText } from '../lib/display.js'
 import {
@@ -174,7 +175,7 @@ function PointsToCheck({ points }) {
   )
 }
 
-function Detail({ row, points, summary }) {
+function Detail({ row, points, summary, evidence }) {
   const { printAll, view, desk } = useAnalysis()
   const saved = desk?.criteria?.[row.id]
   const amended = Boolean(row.originalRequirement || row.subject || row.amendedBy)
@@ -283,6 +284,8 @@ function Detail({ row, points, summary }) {
           </div>
         )}
 
+        {evidence && <EvidenceDetail ev={evidence} row={row} />}
+
         <div className="pq-source">
           <span className="field-label pq-label">Where it is in the tender</span>
           <SourceChips refs={row.refs} max={8} />
@@ -305,7 +308,7 @@ function Detail({ row, points, summary }) {
   )
 }
 
-function Row({ row, points, open, onToggle, onOpen, focused, showStage, showDesk }) {
+function Row({ row, points, open, onToggle, onOpen, focused, showStage, showDesk, evidence }) {
   const { desk, printAll, display } = useAnalysis()
   const saved = desk?.criteria?.[row.id]
   const status = saved?.status || 'not_checked'
@@ -344,6 +347,7 @@ function Row({ row, points, open, onToggle, onOpen, focused, showStage, showDesk
                 <span className="pq-points-dot" aria-hidden="true" />{pointsLabel(points.length)}
               </span>
             )}
+            {evidence && <EvidenceTag ev={evidence} row={row} />}
           </p>
         </div>
         <div className="pq-side">
@@ -368,12 +372,12 @@ function Row({ row, points, open, onToggle, onOpen, focused, showStage, showDesk
         </div>
         <Icon name="chevron" size={16} className="pq-chev" />
       </div>
-      {open && <Detail row={row} points={points} summary={line.summary} />}
+      {open && <Detail row={row} points={points} summary={line.summary} evidence={evidence} />}
     </li>
   )
 }
 
-export function CriteriaTable({ rows, grouped = true, showStage = false, emptyText = 'No requirements in this view.', points }) {
+export function CriteriaTable({ rows, grouped = true, showStage = false, emptyText = 'No requirements in this view.', points, evidence = null }) {
   const { focus, printAll, deskActions, view } = useAnalysis()
   // Callers that already placed the points pass them in; otherwise place them here (once per view).
   const ownPoints = useMemo(() => (points ? null : placePoints(view)), [points, view])
@@ -433,6 +437,7 @@ export function CriteriaTable({ rows, grouped = true, showStage = false, emptyTe
                 focused={focus === row.id}
                 showStage={showStage}
                 showDesk={showDesk}
+                evidence={evidence}
                 onToggle={() => toggle(row.id)}
                 onOpen={() => openOne(row.id)}
               />

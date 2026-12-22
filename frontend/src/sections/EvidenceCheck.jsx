@@ -1,0 +1,185 @@
+// Suggested results from VGIL's own documents, shown beside (never instead of) the team's marking.
+import { formatTimestamp } from '../lib/desk.js'
+import { SUGGESTION, elapsedText, needsCheck, readableFile, suggestionOf } from '../lib/evidence.js'
+import { Icon } from '../components/ui.jsx'
+
+const COUNT_ORDER = [
+  ['meets', SUGGESTION.Meets],
+  ['partial', SUGGESTION['Partially Meets']],
+  ['not_met', SUGGESTION['Does Not Meet']],
+  ['unverified', SUGGESTION['Unable to Verify']],
+  ['declaration', SUGGESTION.declaration],
+]
+
+function Dot({ tone }) {
+  return <span className={`ev-dot tone-${tone}`} aria-hidden="true" />
+}
+
+/** The compact block at the top of Eligibility: counts, when it was checked, and Check / Check again. */
+export function EvidenceSummary({ ev }) {
+  const { data, error, starting, start } = ev
+  if (!data) return null
+  const { state, result, running, lastAttempt, busyOther } = data
+  const isRunning = state === 'running'
+  const outdated = result && (result.freshness === 'outdated' || result.freshness === 'unknown')
+  const disabled = isRunning || starting || Boolean(busyOther)
+  const label = result || state === 'failed' || state === 'interrupted' ? 'Check again' : 'Check documents'
+
+  return (
+    <section className="ev-summary" aria-label="Suggestions from company documents">
+      <div className="ev-summary-head">
+        <div className="ev-summary-title">
+          <h3>Suggestions from company documents</h3>
+          <p className="ev-summary-sub">
+            {isRunning
+              ? <>Checking each requirement against VGIL&rsquo;s documents · {elapsedText(running?.elapsed || 0)} so far. You can leave this page.</>
+              : result
+                ? <>Checked {formatTimestamp(result.checkedAt)}{result.by ? ` by ${result.by}` : ''}.</>
+                : <>Not checked yet. A check reads VGIL&rsquo;s documents and suggests whether each bid-stage requirement is met, with the proof.</>}
+          </p>
+        </div>
+        <button type="button" className="btn small" onClick={start} disabled={disabled}>
+          {isRunning || starting ? <><span className="ev-spinner" aria-hidden="true" />Checking…</> : <><Icon name="search" size={14} />{label}</>}
+        </button>
+      </div>
+
+      {result && !isRunning && (
+        <ul className="ev-counts">
+          {COUNT_ORDER.map(([k, meta]) => (
+            <li key={k}><Dot tone={meta.tone} /><strong>{result.counts[k] || 0}</strong> {meta.label.toLowerCase()}</li>
+          ))}
+        </ul>
+      )}
+
+      {outdated && !isRunning && (
+        <p className="verify-note ev-note">The tender changed after this check. Results for changed requirements are hidden. Check again to update them.</p>
+      )}
+      {(state === 'failed' || state === 'interrupted') && lastAttempt?.message && (
+        <p className="verify-note ev-note">{lastAttempt.message}</p>
+      )}
+      {busyOther && !isRunning && (
+        <p className="ev-summary-sub">Another check is running for {busyOther.title || 'another tender'}. Check again when it finishes.</p>
+      )}
+      {error && <p className="verify-note ev-note">{error}</p>}
+
+      <p className="ev-disclaimer">These are suggestions only. Confirm each one before you mark the requirement; they don&rsquo;t change your marking or the bid decision.</p>
+    </section>
+  )
+}
+
+/** The small cue on a collapsed requirement row. */
+export function EvidenceTag({ ev, row }) {
+  const result = ev?.data?.result
+  if (!result) return null
+  if (row.stage !== 'bid') return <span className="ev-tag tone-muted">Not checked</span>
+  const c = result.criteria[row.id]
+  if (!c) return result.newIds.includes(row.id) ? <span className="ev-tag tone-muted">Not checked</span> : null
+  if (!c.shown) return <span className="ev-tag tone-muted">Tender changed, check again</span>
+  const s = suggestionOf(c)
+  return (
+    <span className={`ev-tag tone-${s.tone}`} title="Suggested from company documents. Confirm before marking.">
+      <Dot tone={s.tone} />Suggested: {s.short}
+      {needsCheck(c) && <span className="ev-check">Check this</span>}
+    </span>
+  )
+}
+
+function Proof({ e }) {
+  const where = [e.type, e.page ? `page ${e.page}` : '', e.date].filter(Boolean).join(' · ')
+  return (
+    <li className="ev-proof">
+      <div className="ev-proof-head">
+        <span className="ev-file" title={e.file}><Icon name="doc" size={13} />{readableFile(e.file)}</span>
+        {where && <span className="ev-proof-meta">{where}</span>}
+      </div>
+      {(e.project || e.client) && <p className="ev-proof-meta">{[e.project, e.client].filter(Boolean).join(' · ')}</p>}
+      {e.quote && <blockquote className="ev-quote">{e.quote}</blockquote>}
+      {e.fact && <p className="ev-fact">{e.fact}</p>}
+      {e.template === 'template' && <p className="ev-proof-warn">Looks like an unfilled template; a signed copy is not confirmed.</p>}
+    </li>
+  )
+}
+
+function List({ label, items }) {
+  if (!items?.length) return null
+  return (
+    <div className="ev-block">
+      <span className="field-label">{label}</span>
+      <ul className="ev-list">{items.map((t, i) => <li key={i}>{t}</li>)}</ul>
+    </div>
+  )
+}
+
+/** The suggestion inside an opened requirement: verdict, reason, parts, proof, what is missing, what to do. */
+export function EvidenceDetail({ ev, row }) {
+  const result = ev?.data?.result
+  if (!result) return null
+  if (row.stage !== 'bid') {
+    return <div className="ev-detail ev-muted"><span className="field-label">Suggested from company documents</span><p>Not checked. Only bid-stage requirements are checked.</p></div>
+  }
+  const c = result.criteria[row.id]
+  if (!c || !c.shown) {
+    return (
+      <div className="ev-detail ev-muted">
+        <span className="field-label">Suggested from company documents</span>
+        <p>{c && !c.shown ? 'The tender changed for this requirement after the last check. Check again to see a suggestion.' : 'Not checked yet.'}</p>
+      </div>
+    )
+  }
+  const s = suggestionOf(c)
+  const declaration = c.basis === 'declaration'
+  const evidence = c.evidence
+  const multi = c.parts.length > 1
+  const reasons = [...new Set([...c.review_reasons, ...c.parts.flatMap((p) => p.needs_review)])]
+
+  return (
+    <div className={`ev-detail tone-${s.tone}`}>
+      <div className="ev-detail-head">
+        <span className="field-label">Suggested from company documents</span>
+        <span className={`ev-verdict tone-${s.tone}`}><Dot tone={s.tone} />{s.label}</span>
+      </div>
+      {c.error ? (
+        <p className="ev-reason">This requirement could not be checked. Check again, or mark it yourself.</p>
+      ) : (
+        <>
+          {c.explanation && <p className="ev-reason">{declaration ? 'You provide this as a declaration or form with the bid.' : c.explanation}</p>}
+          {needsCheck(c) && (
+            <p className="verify-note ev-note">
+              <strong>Check this.</strong>{' '}
+              {c.verdict === 'Does Not Meet' ? 'The documents suggest VGIL does not meet this. Read the proof before deciding.' : ''}
+              {reasons.length > 0 && ` ${reasons.join(' ')}`}
+            </p>
+          )}
+          {c.verdict === 'Unable to Verify' && !declaration && (
+            <p className="ev-hint">No proof was found in the company documents yet. That is not a failure: add or point to the document, or mark it yourself.</p>
+          )}
+          {multi && (
+            <div className="ev-block">
+              <span className="field-label">Parts</span>
+              <ul className="ev-parts">
+                {c.parts.map((p, i) => {
+                  const ps = SUGGESTION[p.verdict] || SUGGESTION['Unable to Verify']
+                  return (
+                    <li key={i}>
+                      <span className={`ev-verdict small tone-${ps.tone}`}><Dot tone={ps.tone} />{ps.short}</span>
+                      <span className="ev-part-name">{p.part}</span>
+                      {p.explanation && <p className="ev-part-why">{p.explanation}</p>}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )}
+          {evidence.length > 0 && (
+            <div className="ev-block">
+              <span className="field-label">Proof ({evidence.length})</span>
+              <ul className="ev-proofs">{evidence.map((e) => <Proof key={e.id || `${e.file}-${e.page}`} e={e} />)}</ul>
+            </div>
+          )}
+          <List label="What is missing" items={c.gaps} />
+          <List label="What to do" items={[...c.fixable, ...c.actions].filter((t, i, a) => a.indexOf(t) === i)} />
+        </>
+      )}
+    </div>
+  )
+}
