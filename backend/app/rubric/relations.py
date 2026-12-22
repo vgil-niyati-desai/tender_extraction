@@ -414,7 +414,8 @@ def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[s
     share = 0.7 if mixed else 0.5
     for tq in tq_rows:
         tq_text = f"{tq.get('title') or ''} {tq.get('description') or ''} {tq.get('source_quote') or ''} {tq.get('clause_text') or ''}"
-        if len(words & _content(tq_text)) >= share * len(words) and not numbers(text) - numbers(tq_text) - {"0", "1"}:
+        common = len(words & _content(tq_text))
+        if common >= share * len(words) and not numbers(text) - numbers(tq_text) - {"0", "1"} or not mixed and common >= 0.6 * len(words):
             return True
     return False
 
@@ -429,12 +430,21 @@ _SAYS_SOMETHING = re.compile(r"(?i)\b(?:is|are|was|were|be|has|have|had|not|must
 def names_a_document(row: dict) -> bool:
     """'Annexure 4 Undertaking from the Bidder .pdf' - the name of a paper, not a condition."""
     text = str(row.get("requirement") or "")
+    if len(re.findall(r"(?i)\b(?:form|annexure|format|attachment)\s*-?\s*\d+", text)) >= 3 and not quantities(text) & {"money", "percent"}:
+        return True  # the list of forms to enclose
     return bool(_DOC_TITLE.search(text)) and len(text.split()) <= 18 and not _SAYS_SOMETHING.search(text) and not standards(text)
 
 
 _FIELD = re.compile(r"(?i)^\W*(?:\d{1,2}[.)]?\s*)?(?:name|address|(?:[\w.&/]+\s+){0,4}?(?:no\.?|nos\.?|number|details|particulars|date|year))(?!\w)[^.;:]{0,40}\b(?:of|for)\s+(?:the\s+)?"
                     r"(?:firm|agency|bidder|company|tenderer|vendor|applicant|organi[sz]ation|contact|establishment|registration|incorporation)\b")
-_ASKS = re.compile(r"(?i)\b(?:must|shall|should|minimum|at\s+least|not\s+less|required|mandatory|has\s+to|have\s+to|only|not)\b|\u2265|>")
+_ASKS = re.compile(r"(?i)\b(?:must|shall|should|minimum|at\s*least|not\s+less|required|mandatory|has\s+to|have\s+to|only|not)\b|\u2265|>")
+
+
+def asks_nothing(row: dict) -> bool:
+    """A topic without a demand ('Experience of the System Integrator and local presence'): no verb, no threshold, no named
+    standard, no place."""
+    req = str(row.get("requirement") or "")
+    return not (_ASKS.search(req) or _SAYS_SOMETHING.search(req) or standards(req) or quantities(req) or places(req))
 
 
 def is_form_field(row: dict) -> bool:
@@ -547,7 +557,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     page_texts = {(p.get("file", ""), int(p.get("page") or 0)): p.get("text") or "" for p in pages or []}
     scored = 0
     for r in bid:
-        if names_a_document(r) or is_form_field(r) or spec_line(r, page_texts) or pact_text(r, page_texts):
+        if names_a_document(r) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts):
             r["stage"] = "submission"
         elif scored_not_required(r, tq_rows or [], page_texts):
             r["stage"] = "later_stage"

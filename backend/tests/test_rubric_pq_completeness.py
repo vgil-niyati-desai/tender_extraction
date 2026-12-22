@@ -12,7 +12,7 @@ import pytest
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import (Clause, _combine_parts, candidates, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
                                         needs_second_look, printed_on, states_a_rule,                                        segment, stage_answers, strip_signature, units)
-from backend.app.rubric.relations import (fee_handling, fix_polarity_titles, fold_version, harder, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
+from backend.app.rubric.relations import (asks_nothing, fee_handling, fix_polarity_titles, fold_version, harder, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
 from backend.app.rubric.validate import Page, Sources, validate
@@ -149,6 +149,14 @@ def test_a_passage_cites_the_page_it_is_printed_on():
     assert printed_on("Router should have a 20 Mbps license", "f.pdf", [7, 8, 9], pages) == [8]
     assert printed_on("Router should have a 20 Mbps license and must be delivered with full support for the IPv6 protocol", "f.pdf", [7, 8, 9], pages) == [8, 9]
     assert printed_on("nothing like that is printed", "f.pdf", [7, 8, 9], pages) == []
+
+
+@pytest.mark.parametrize("text,nothing", [
+    ("Experience of the System Integrator and local presence. Others - RELEVANT DOCUMENT", True), ("Copy of the registration certificate", True),
+    ("Capabilities of Vendor", True), ("Valid GST registration", False), ("PAN and GSTIN", False), ("ISO 9001 certificate", False),
+    ("Experience of 20 banks", False), ("Office in Kerala", False), ("Experience in atleast two cities", False)])
+def test_a_topic_without_a_demand_is_no_condition(text, nothing):
+    assert asks_nothing(row("PQ-H1", text)) is nothing
 
 
 def test_a_state_limit_called_the_same_by_the_model_is_still_a_version_and_governs():
@@ -494,6 +502,7 @@ def test_the_same_words_on_an_eligibility_page_stay_a_bid_condition():
     ("Annexure-A (Undertaking for ISO 27001 Certification)", False), ("Form 6: the company has more than 100 employees", False),
     ("Form10 duly signed by authorized signatory", True), ("e) Undertaking on Service Level Compliance", True),
     ("b) Manufacturers'/Producers\u2019 Authorization Form.", True), ("Declaration on Source Code and Intellectual Property Rights", True),
+    ("Form 2 and 3 with documents; Form 7 duly signed; Form 9 for not being blacklisted", True),
     ("Undertaking that the bidder is not blacklisted", False), ("Valid GST registration", False)])
 def test_the_name_of_a_document_is_not_a_condition(text, is_name):
     assert names_a_document(row("PQ-H1", text)) is is_name
