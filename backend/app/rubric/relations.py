@@ -114,7 +114,8 @@ def restates(text: str, row: dict) -> bool:
 _PROOF = {"certificate", "certificates", "certified", "documents", "document", "documentary", "evidence", "proof", "attached", "enclosed", "enclose",
           "attach", "relevant", "details", "along", "bid", "tender", "same", "also", "if", "may", "please", "mandatory", "following", "self", "attested",
           "main", "etc", "all", "above", "below", "mentioned", "per", "which", "it", "he", "they", "possess", "provide", "furnish", "required"}
-_STATES = re.compile(r"(?i)(?<!government of )(?<!govt of )(?<!govt\. of )(?<!state of )\b(andhra\s+pradesh|arunachal|assam|bihar|chhattisgarh|goa|gujarat|haryana|"
+# a limit to one State ('registered in Kerala', 'office within the State of Bihar'), not an address in a page header
+_STATES = re.compile(r"(?i)\b(?:in|within|from|across|throughout)\s+(?:the\s+)?(?:state\s+of\s+)?(andhra\s+pradesh|arunachal|assam|bihar|chhattisgarh|goa|gujarat|haryana|"
                      r"himachal|jharkhand|karnataka|kerala|madhya\s+pradesh|maharashtra|manipur|meghalaya|mizoram|nagaland|odisha|punjab|rajasthan|"
                      r"sikkim|tamil\s*nadu|telangana|tripura|uttar\s+pradesh|uttarakhand|west\s+bengal|delhi)\b")
 _AVERAGE = re.compile(r"(?i)\baverage\b")
@@ -333,6 +334,15 @@ def other_project(a: str, b: str) -> bool:
     return sum(1 for k in x if x[k] != y[k] and not (x[k] and y[k] and x[k] & y[k])) >= 2
 
 
+_PAPERS = re.compile(r"(?i)\b(?:submit|provide|furnish|upload|enclose|attach|produce)\w*\b[^.;]{0,60}\b(?:documentary\s+(?:proof|evidence)|documents?|proofs?|cop(?:y|ies))\b")
+
+
+def asks_for_papers(row: dict) -> bool:
+    """'The bidder must submit proof of incorporation, turnover, PAN ...': names the proof of conditions stated elsewhere."""
+    req = str(row.get("requirement") or "")
+    return bool(_PAPERS.search(req[:260])) and not quantities(req) & {"money", "percent", "count"}
+
+
 def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference: str, others: str | None = None) -> tuple[str, bool, str]:
     """The model's answer about ``row`` against ``into``, corrected by what code can tell:
     - 'same', but limited to one State the other text does not name -> a version;
@@ -351,7 +361,7 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
         return relation, False, difference
     if category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and other_project(req, other):
         return "different", False, difference
-    if proof_only(row) or len(_content(req)) < 4 and not numbers(req):
+    if proof_only(row) or asks_for_papers(row) and not asks_for_papers(into) or len(_content(req)) < 4 and not numbers(req):
         return "same", False, ""
     h = harder(req, other)
     row_stricter = h == "a" if h else row_stricter

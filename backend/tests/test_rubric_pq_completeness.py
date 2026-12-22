@@ -12,7 +12,7 @@ import pytest
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import (Clause, _combine_parts, bid_by_wording, candidates, verify_new_rows, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
                                         needs_second_look, printed_on, states_a_rule,                                        segment, stage_answers, strip_signature, units, with_its_list)
-from backend.app.rubric.relations import (asks_nothing, fee_handling, fix_polarity_titles, fold_version, harder, join_declarations, mark_who_applies, buyer_or_letter_talk, name_the_conduct, subject, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
+from backend.app.rubric.relations import (asks_nothing, fee_handling, fix_polarity_titles, fold_version, harder, join_declarations, mark_who_applies, buyer_or_letter_talk, name_the_conduct, places, subject, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
 from backend.app.rubric.validate import Page, Sources, validate
@@ -251,6 +251,36 @@ def test_misconduct_is_titled_by_the_conduct():
     r = row("PQ-H1", "Bids received late shall be rejected.", title="Rejection of late bids")
     name_the_conduct(r)
     assert r["title"] == "Rejection of late bids"
+
+
+@pytest.mark.parametrize("line,heading", [
+    ("Annexure - IV", True), ("ANNEXURE-A (Undertaking)", True), ("Appendix IA", True), ("Form 7: Turnover", True), ("Form10", True), ("Section VII Eligibility", True),
+    ("Schedule B", True), ("partners shall be rejected.", False), ("Partner, if any, should have valid", False), ("annexures thereof.", False),
+    ("formats and as prescribed in the document", False), ("Form Of Contract", False), ("SCHEDULE OF TENDER", False), ("Partial submissions are rejected", False),
+    ("section of the bid shall be signed", False)])
+def test_a_heading_has_a_label_and_running_text_is_no_heading(line, heading):
+    ids = [c.id for c in segment([{"file": "f.pdf", "page": 1, "text": f"1.1 The bidder shall sign the bid and its\n{line}\nwith the seal of the firm."}])]
+    assert (len(ids) == 2) is heading, ids
+
+
+def test_a_long_clause_is_never_cut_inside_a_word():
+    text = "4.1 Conditions\n" + "\n".join(f"Sentence {i} of the clause about registration and consortium matters of the bidder." for i in range(1, 160))
+    parts = [c.text for c in segment([{"file": "f.pdf", "page": 1, "text": text}])]
+    assert len(parts) > 2 and all(p.strip().endswith(".") for p in parts) and re.sub(r"\s", "", "".join(parts)) == re.sub(r"\s", "", text)
+
+
+@pytest.mark.parametrize("text,found", [
+    ("a company registered in Kerala", {"kerala"}), ("an office within the State of Bihar", {"bihar"}), ("offices in Tamil Nadu or in Goa", {"tamil nadu", "goa"}),
+    ("Head Office of the Bank situated at Panbazar, Guwahati, Assam", set()), ("not blacklisted by the Government of Karnataka", set())])
+def test_a_state_in_an_address_is_no_limit(text, found):
+    assert places(text) == found
+
+
+def test_a_clause_that_only_asks_for_papers_never_governs():
+    table = [row("PQ-5", "The Bidder should have a valid GSTIN and PAN.", cat="tax_registration")]
+    papers = row("PQ-H9", "The Bidder shall submit documentary proof of any claim, proof of incorporation, PAN Card and GST registration.", cat="tax_registration")
+    out, _ = relate_rows(table, [papers], Relate({"documentary proof": ("version", "valid GSTIN", "new")}), None)
+    assert len(out) == 1 and out[0]["requirement"].startswith("The Bidder should have") and "variants" not in out[0]
 
 
 def test_a_state_limit_called_the_same_by_the_model_is_still_a_version_and_governs():

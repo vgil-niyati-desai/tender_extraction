@@ -77,8 +77,9 @@ class Harvest:
 # R-C2b: sub-items of a clause at the start of a line - (a) / a) / (i) / (A) / A. - become clauses of their own
 _SUB = re.compile(r"^\s*(?:\*\s*)?(?:\(([a-zA-Z]{1,4})\)|([a-z]{1,4})\)|([A-H])\.)(?:\s+(\S.{2,})|\s*$)")
 # a part heading ('Annexure - I', 'Appendix IA', 'Schedule B', 'Section VII') starts a new clause id
-_PART = re.compile(r"(?i)^\s*((?:annexure|annex|appendix|schedule|section|chapter|part|form|format)\s*[-–:.]?\s*"
-                   r"(?:[A-Z]{1,3}|[IVX]{1,5}|\d{1,2})(?:\s*[-–]\s*\d{1,2}|[A-Z])?)\b[\s:.)–-]*(.{0,70})$")
+# (the label is printed in capitals or digits: 'partners shall ...', 'annexures thereof', 'Schedule of ...' are running text)
+_PART = re.compile(r"^\s*((?i:annexure|annex|appendix|schedule|section|chapter|part|form|format)(?:\s*[-\u2013:.]\s*|\s+|(?=\d))"
+                   r"(?:(?:[IVXL]{1,5}|\d{1,2})[A-Z]?|[A-Z])(?:\s*[-\u2013]\s*\d{1,2})?)(?![A-Za-z0-9])[\s:.)\u2013-]*(.{0,70})$")
 _ALTERNATIVES = re.compile(r"(?i)\beither\b|\bany\s+one\b|\bone\s+of\s+the\s+(?:following|below)|\balternatives?\b")
 _OR_END = re.compile(r"(?i)\bor\s*[;,.:]?\s*$")
 _ROMAN = re.compile(r"(?i)^(?:i{1,3}|iv|vi{0,3}|ix|x{1,2}i{0,3})$")
@@ -93,6 +94,20 @@ def _sub_label(m: re.Match, last_letter: str) -> tuple[str, bool] | None:
         return None  # '(ab)' / 'etc)' are not labels
     roman = bool(_ROMAN.match(lab)) and not (lab.lower() in ("i", "v", "x") and last_letter.lower() == chr(ord(lab.lower()) - 1))
     return lab, roman
+
+
+def _pieces(text: str, size: int) -> list[str]:
+    """A long text in pieces of at most ``size`` characters, cut after a sentence or at a line end, never inside a word."""
+    out = []
+    while len(text) > size:
+        window = text[:size]
+        cut = max((m.end() for m in re.finditer(r"[.;]\s*\n", window)), default=0)
+        if cut < size // 2:
+            cut = max(window.rfind("\n"), window.rfind(" ")) + 1
+        cut = cut if cut > size // 4 else size
+        out.append(text[:cut])
+        text = text[cut:]
+    return out + [text]
 
 
 _LIST_LEAD = re.compile(r"(?i)\b(?:must|shall|should|required|requirements?|mandatory|has\s+to|have\s+to|need)\b[^\n]*(?:\n[^\n]*){0,3}:\s*[-\u2013]?\s*$")
@@ -211,9 +226,8 @@ def segment(pages: list[dict]) -> list[Clause]:
         t = c.text.strip()
         if not t:
             continue
-        for i in range(0, len(t), MAX_CLAUSE_CHARS):
-            part = t[i:i + MAX_CLAUSE_CHARS]
-            split.append(Clause(c.id if i == 0 else f"{c.id} (cont. {i // MAX_CLAUSE_CHARS + 1})", c.file, c.pages, part,
+        for i, part in enumerate(_pieces(t, MAX_CLAUSE_CHARS)):
+            split.append(Clause(c.id if i == 0 else f"{c.id} (cont. {i + 1})", c.file, c.pages, part,
                                 c.heading, group_id=gid))
     return split
 
