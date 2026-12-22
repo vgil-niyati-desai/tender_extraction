@@ -307,6 +307,11 @@ _GOVT_CLIENT = re.compile(r"(?i)\b(?:psus?|public\s+sector|(?:central|state)\s*(
 _EXPERIENCE = frozenset({"experience_similar_works", "technical_capacity"})
 
 
+# facts about the bidder's past that 'not blacklisted' does not cover: each is proved, or broken, on its own
+_FACT_KINDS = (re.compile(r"(?i)\blitigations?\b|\blegal\b[^.;]{0,30}\b(?:actions?|proceedings?|cases?)\b|\b(?:actions?|proceedings?|cases?|suits?)\b[^.;]{0,40}\b(?:pending|initiated|instituted)\b"),
+               re.compile(r"(?i)\bconvict\w*|\bcriminal\b"), re.compile(r"(?i)\binsolven\w*|\bbankrupt\w*|\bliquidation\b|\bwinding[-\s]up\b"))
+
+
 def adds_something(text: str, others: str, into: str | None = None) -> bool:
     """The text holds a rule (a prohibition, one bid per bidder, the size of a consortium) that the row it would be folded
     into lacks, or a named standard or an amount that none of the other rows states."""
@@ -314,6 +319,8 @@ def adds_something(text: str, others: str, into: str | None = None) -> bool:
 
     target = others if into is None else into
     if any(rx.search(text) and not rx.search(target) for rx in (_FORBIDS, _JV_SIZE, _ONE_BID, _PARTY_REJECTED)):
+        return True
+    if any(rx.search(text) and not rx.search(target) for rx in _FACT_KINDS):
         return True
     if standards(text) - standards(others):
         return True

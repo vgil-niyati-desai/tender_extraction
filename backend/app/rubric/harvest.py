@@ -268,7 +268,7 @@ _CERT_OR_STATUTORY = re.compile(
 def candidates(clauses: list[Clause]) -> list[Clause]:
     """Clauses that read like a requirement (code pre-filter): an obligation word is enough. The subject need not be the
     bidder - 'the solution must be capable of ...' inside an eligibility list is a condition too; the model decides."""
-    return [c for c in clauses if len(c.text) >= 25 and _OBLIGATION.search(c.text)
+    return [c for c in clauses if len(c.text) >= 25 and (_OBLIGATION.search(c.text) or _DECLARED_FACT.search(c.text))
             and (not is_template_clause(c.text) or _DECLARED_FACT.search(c.text)) and not is_employer_procedure_clause(c.text)]
 
 
@@ -305,7 +305,10 @@ _BID_CUE = re.compile(
 _DECLARED_FACT = re.compile(
     r"(?is)(?:\b(?:i\s*/\s*we|we|i)\b|\bthe\s+(?:bidder|firm|company|agency)\b)[^.;]{0,120}?\b(?:certify|declare|confirm|undertake|have\s+not|has\s+not|have\s+neither|has\s+neither|do\s+not|are\s+not|is\s+not)\b"
     r"[^.;]{0,260}?\b(?:black-?\s?list|debar|convict|charge-?\s?sheet|investigation|failed\s+to\s+perform|terminat\w+\s+(?:by|for)|expelled|"
-    r"insolven|bankrupt|liquidation|litigation|legal\s+(?:action|proceedings|cases?)|criminal|conflict\s+of\s+interest|corrupt|fraudulent)")
+    r"insolven|bankrupt|liquidation|litigation|legal\s+(?:action|proceedings|cases?)|criminal|conflict\s+of\s+interest|corrupt|fraudulent)"
+    # the same fact put the other way round: 'No legal or regulatory action is pending against us'
+    r"|\bno\b[^.;]{0,80}\b(?:actions?|proceedings?|cases?|litigations?|investigations?|enquir(?:y|ies)|inquir(?:y|ies)|suits?|prosecutions?)\b[^.;]{0,60}"
+    r"\b(?:pending|initiated|instituted|under\s*way|contemplated|filed)\b[^.;]{0,40}\bagainst\s+(?:us|me|our|my|(?:the\s+)?(?:bidder|firm|company|agency|tenderer|applicant))\b")
 _DISQUALIFIES = re.compile(
     r"(?is)\b(?:canvass\w*|influenc\w+|corrupt|fraudulent|collusi\w+|coerci\w+|bribe\w*|misrepresent\w*)\b.{0,260}?\b(?:disqualif\w*|reject\w*|not\s+be\s+considered|debar\w*)\b"
     r"|\b(?:disqualif\w*|reject\w*)\b.{0,160}?\b(?:canvass\w*|influenc\w+|corrupt|fraudulent|collusi\w+|coerci\w+|bribe\w*|misrepresent\w*)\b")
@@ -774,11 +777,11 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     # the letters and forms left out as samples still hold what the bidder declares about itself
     forms = [p for p in pages if (p.get('file', ''), p.get('page', 0)) in form_keys]
     declared = [Clause(c.id, c.file, c.pages, c.text, c.heading, group_id=200000 + k) for k, c in enumerate(segment(forms))
-                if len(c.text) <= MAX_CLAUSE_CHARS and _DECLARED_FACT.search(c.text) and re.search(r"(?i)\b(?:i\s*/\s*we|we|i)\b", c.text)
+                if len(c.text) <= MAX_CLAUSE_CHARS and _DECLARED_FACT.search(c.text) and re.search(r"(?i)\b(?:i\s*/\s*we|we|i|us|me|our|my)\b", c.text)
                 and not re.search(r"(?i)\b(?:guarantor|surety|the\s+bank)\b", c.text)]
     clauses.extend(declared)
     cands.extend(declared)
-    cands = [u for c in cands for u in units(c) if len(u.text) >= 25 and _OBLIGATION.search(u.text)]
+    cands = [u for c in cands for u in units(c) if len(u.text) >= 25 and (_OBLIGATION.search(u.text) or _DECLARED_FACT.search(u.text))]
     h.candidates = len(cands)
     budget = [MAX_HARVEST_CALLS]
     budget_lock = threading.Lock()

@@ -1066,3 +1066,27 @@ def test_a_form_is_named_by_its_first_line_with_a_word():
     from backend.app.rubric.harvest import named_line
     assert named_line("9.5\nManufacturer's Authorization Form\nTo") == "Manufacturer's Authorization Form"
     assert named_line("Annexure 3\nX") == "Annexure 3" and named_line("12") == "12"
+
+
+@pytest.mark.parametrize("text,declared", [
+    ("4. No legal or regulatory action is pending against us that may affect the supply.", True),
+    ("(c) No insolvency proceedings have been initiated against the bidder in the last three years.", True),
+    ("There is no criminal case or enquiry pending against our firm or its directors.", True),
+    ("No payment is pending against the invoices of the last quarter.", False),
+    ("No action of the buyer shall be a ground for a claim against the authority.", False),
+])
+def test_a_clean_record_stated_the_other_way_round_is_a_declared_fact(text, declared):
+    from backend.app.rubric.harvest import Clause, bid_by_wording, candidates
+    assert bid_by_wording(text) is declared
+    assert not declared or candidates([Clause("4", "f.pdf", [1], text)])
+
+
+@pytest.mark.parametrize("text,kept", [
+    ("No legal or regulatory action is pending against us", True),
+    ("None of our directors has been convicted of any offence", True),
+    ("We have not been blacklisted by any Government body", False),
+])
+def test_another_fact_about_the_past_is_not_folded_into_blacklisting(text, kept):
+    out, _ = relate_rows([row("PQ-1", "The bidder must not be blacklisted or debarred by any Government department")],
+                         [row("PQ-H1", text, "a.pdf p.1", "4")], Relate({text[:12]: ("same", "must not be", "same")}), None)
+    assert (len(out) == 2) is kept
