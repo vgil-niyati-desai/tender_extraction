@@ -142,7 +142,7 @@ export function EvidenceDetail({ ev, row }) {
         <p className="ev-reason">This requirement could not be checked. Check again, or mark it yourself.</p>
       ) : (
         <>
-          {c.explanation && <p className="ev-reason">{declaration ? 'You provide this as a declaration or form with the bid.' : c.explanation}</p>}
+          {(declaration || (c.explanation && !multi)) && <p className="ev-reason">{declaration ? 'You provide this as a declaration or form with the bid.' : c.explanation}</p>}
           {needsCheck(c) && (
             <p className="verify-note ev-note">
               <strong>Check this.</strong>{' '}

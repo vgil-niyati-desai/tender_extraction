@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { needsCheck, normaliseEvidence, readableFile, suggestionOf } from '../lib/evidence.js'
+import { cleanExplanation, needsCheck, normaliseEvidence, readableFile, suggestionOf } from '../lib/evidence.js'
 import { EvidenceDetail, EvidenceSummary, EvidenceTag } from '../sections/EvidenceCheck.jsx'
 
 const crit = (over = {}) => ({ link: 'unchanged', shown: true, verdict: 'Meets', basis: 'evidence', needs_review: false, review_reasons: [],
@@ -28,6 +28,7 @@ describe('evidence suggestions', () => {
     expect(needsCheck(crit({ needs_review: true }))).toBe(true)
     expect(needsCheck(crit())).toBe(false)
     expect(readableFile('CA_Certificate_FY24-25.pdf')).toBe('CA Certificate FY24-25')
+    expect(cleanExplanation('[Legal entity] Meets: Public Limited Company; [Years] Unable to Verify: no date')).toBe('Public Limited Company; no date')
   })
 
   it('never shows a verdict for a changed criterion, and says Not checked outside the bid stage', () => {

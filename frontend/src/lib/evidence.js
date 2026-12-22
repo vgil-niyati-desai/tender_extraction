@@ -35,6 +35,14 @@ export function readableFile(name) {
   return s.replace(/\.(pdf|docx?|xlsx?|jpe?g|png|tiff?)$/i, '').replace(/[_]+/g, ' ').replace(/\s{2,}/g, ' ').trim() || s
 }
 
+/** The engine joins part results as "[Part] Verdict: text"; on screen the verdict is already shown, so drop the tags. */
+export function cleanExplanation(text) {
+  return str(text)
+    .replace(/\[[^\]]{1,120}\]\s*(?:Meets|Partially Meets|Does Not Meet|Unable to Verify)\s*:\s*/g, '')
+    .replace(/^(?:Meets|Partially Meets|Does Not Meet|Unable to Verify)\s*:\s*/, '')
+    .replace(/\s{2,}/g, ' ').trim()
+}
+
 function normCriterion(raw) {
   const c = asObject(raw)
   const shown = Boolean(c.shown)
@@ -46,9 +54,9 @@ function normCriterion(raw) {
     basis: str(c.basis),
     needs_review: Boolean(c.needs_review),
     review_reasons: asArray(c.review_reasons).map(str).filter(Boolean),
-    explanation: str(c.explanation),
+    explanation: cleanExplanation(c.explanation),
     parts: asArray(c.parts).filter((p) => p && typeof p === 'object').map((p) => ({
-      part: str(p.part), verdict: str(p.verdict), explanation: str(p.explanation),
+      part: str(p.part), verdict: str(p.verdict), explanation: cleanExplanation(p.explanation),
       gaps: asArray(p.gaps).map(str).filter(Boolean), fixable: asArray(p.fixable).map(str).filter(Boolean),
       needs_review: asArray(p.needs_review).map(str).filter(Boolean), evidence_ids: asArray(p.evidence_ids).map(str),
     })),
