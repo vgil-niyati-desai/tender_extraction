@@ -902,24 +902,77 @@ _NOT_A_COUNT = re.compile(r"\b(?:marks?|points?|scores?|per|each|years?|months?|
                           r"workers?|percent|times|sites?|locations?|users?|seats?|beds?)\b|%", re.I)
 
 
-def project_value(bag_items: list[dict], ids: list[str], pid: str | None) -> tuple[float, str | None]:
-    """The project's value for a minimum-value condition: the LARGEST rupee amount in a verified quote of that
-    project (amount, evidence id). Read from the quotes the judge cited for it and from every other verified,
-    LLM-extracted quote on an award document (LoI / work order / purchase order / contract / agreement) filed under
-    the same PMS project, so a later, smaller renewal / O&M / AMC contract never stands in for the original award.
-    Every amount is still a verbatim quote on a PMS page; a PMS record value is never used."""
+# what an amount in an award quote is: the words between it and the amount before it (a table row inherits the
+# label of the amount just before it: 'Grand Total 4,62,78,299/- 84,21,714/- 5,47,00,013/-')
+_INCL_TAX = re.compile(r"(?:incl\.?|including|inclusive\s+of|exclusive\s+of|excluding|exclusive\s+of|plus|with|\+)\s*"
+                       r"(?:all\s+)?(?:applicable\s+)?(?:GST|taxes?|duties)", re.I)
+_NOT_AWARD_VALUE = re.compile(r"\bEMD\b|earnest|guarantee|\bP?\.?B\.?G\b|security|penalt|liquidated|\bL\.?D\.?\b|"
+                              r"turnover|estimat|\btax(?:es)?\b|\b[CSI]?GST\b|\bTDS\b|insurance|deposit|net\s*-?worth|"
+                              r"advance|retention|interest|consortium|joint\s+venture|\bJV\b|tender\s+fee|"
+                              r"processing\s+fee|stamp", re.I)
+_AWARD_VALUE = re.compile(r"contract|order|\bvalue\b|total|\bfees?\b|sum\s+of|consideration|amounting|price|charges|"
+                          r"\bcost\b|grand", re.I)
+
+
+def award_amounts(quote: str) -> list[tuple[float, str | None]]:
+    """(amount, kind) for each rupee amount in a quote: 'value' when the words before it state the award's value
+    (contract / order value, total fee, 'for a sum of'), 'excluded' when they name an EMD, guarantee / security,
+    penalty, turnover, estimate, tax alone or a consortium total, None when nothing says what it is."""
+    spans = []
+    for m in _INDIAN_GROUPED.finditer(quote):
+        spans.append((m.start(), m.end(), float(m.group(1).replace(",", ""))))
+    for m in _AMOUNT.finditer(quote):
+        raw, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        try:
+            v = round(float(raw.replace(",", "")) * _UNIT.get((unit or "").lower(), 1.0), 2)
+        except (ValueError, AttributeError):
+            continue
+        if not any(a <= m.start() < b or m.start() <= a < m.end() for a, b, _ in spans):
+            spans.append((m.start(), m.end(), v))
+    spans.sort()
+    out, prev_end, prev_kind = [], None, None
+    for a, b, v in spans:
+        window = quote[max(prev_end or 0, a - 100):a]
+        window = _INCL_TAX.sub(" ", window)
+        if _NOT_AWARD_VALUE.search(window):
+            kind = "excluded"
+        elif _AWARD_VALUE.search(window):
+            kind = "value"
+        elif prev_end is not None and not re.search(r"[A-Za-z]{3,}", window):
+            kind = prev_kind  # the next cell of the same table row
+        else:
+            kind = None
+        out.append((v, kind))
+        prev_end, prev_kind = b, kind
+    return out
+
+
+def project_values(bag_items: list[dict], ids: list[str], pid: str | None) -> list[tuple[float, str]]:
+    """Each award value of the project, one per quote (its largest amount that counts), largest first.
+    A quote the judge cited counts with any amount not named as something else (EMD, guarantee, turnover, estimate,
+    tax ...); a further quote on an award document filed under the same PMS project, which the judge did not cite,
+    counts only with an amount its own words state as the award's value. Every amount is a verbatim quote on a PMS
+    page; a PMS record value is never used and another project's quote is never borrowed."""
     by_id = {e["id"]: e for e in bag_items}
-    pool = [i for i in ids if i in by_id]
+    cited = [i for i in ids if i in by_id]
+    extra = []
     if pid:
-        pool += [e["id"] for e in bag_items if e["id"] not in pool and e.get("extracted_by") == "llm"
+        extra = [e["id"] for e in bag_items if e["id"] not in cited and e.get("extracted_by") == "llm"
                  and (e.get("values") or {}).get("project_id") == pid and e.get("document_type") in AWARD_DOCS
                  and not flagged(e)]
-    best, eid = 0.0, None
-    for i in pool:
-        for v in quoted_amounts([by_id[i]["quote"]]):
-            if v > best:
-                best, eid = v, i
-    return best, eid
+    out = []
+    for i in cited + extra:
+        ok = ("value", None) if i in cited else ("value",)
+        amounts = [v for v, kind in award_amounts(by_id[i]["quote"]) if kind in ok]
+        if amounts:
+            out.append((max(amounts), i))
+    return sorted(out, key=lambda x: -x[0])
+
+
+def project_value(bag_items: list[dict], ids: list[str], pid: str | None) -> tuple[float, str | None]:
+    """The project's largest award value (amount, evidence id); see project_values."""
+    vals = project_values(bag_items, ids, pid)
+    return vals[0] if vals else (0.0, None)
 
 
 def _num(word: str) -> int | None:
@@ -1127,7 +1180,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 shows.add(alt_attr["n"])
         threshold = min(o["value"] for o in cinfo["options"]) if cinfo["options"] else value_threshold(text)
         # the largest quote-backed amount of the project (its award, not a later renewal / O&M contract)
-        best_amount, value_eid = project_value(bag.items, ids, pid)
+        award_values = project_values(bag.items, ids, pid)
+        best_amount, value_eid = award_values[0] if award_values else (0.0, None)
+        value_conflict = None
         value_ids: list[str] = []
         under_value = False
         if threshold:  # a minimum contract value is checked in code against amounts quoted on the project's pages
@@ -1138,6 +1193,14 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 if value_eid and value_eid not in ids:  # the award amount the judge did not cite is cited here
                     value_ids.append(value_eid)
                 shows |= value_attrs
+                lower = [(v, i) for v, i in award_values[1:] if v < threshold]
+                if lower:  # two award values of one project and only the larger passes: at most Partially Meets
+                    value_conflict = (f"two award values for this project: ₹{best / 1e5:,.2f} lakh ({value_eid}) "
+                                      f"reaches ₹{threshold / 1e5:,.0f} lakh, ₹{lower[0][0] / 1e5:,.2f} lakh "
+                                      f"({lower[0][1]}) does not; counts at most as Partially Meets")
+                    why.append(value_conflict)
+                    review.append(f"{jp.get('project')}: {value_conflict}")
+                    rule_applied = True
             else:  # whatever the judge read: no quoted amount reaches the minimum -> the project cannot count
                 shows -= value_attrs
                 under_value = True
@@ -1157,6 +1220,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             status = "related"
         if under_value and status in ("match", "close"):
             status = "related"
+        if value_conflict and status == "match":
+            status = "close"
         if status == "match" and work_type == "close":
             status, rule_applied = "close", True
         if status == "close" and work_type == "close":

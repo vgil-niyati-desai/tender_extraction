@@ -8,8 +8,8 @@ from datetime import date
 import pytest
 
 from backend.app.qualify.context import EvidenceBag
-from backend.app.qualify.experience import VALUE_JUDGE_NOTE, assess, project_value, value_threshold
-from backend.app.qualify.policy import MEETS, UTV
+from backend.app.qualify.experience import VALUE_JUDGE_NOTE, assess, award_amounts, project_value, value_threshold
+from backend.app.qualify.policy import MEETS, PARTIAL, UTV
 
 BID = date(2026, 12, 2)
 ATTRS = [{"n": 1, "text": "Development and implementation of a software solution", "core": True},
@@ -75,14 +75,22 @@ def test_renewal_cited_award_uncited_uses_award():
     bag, ids = _bag([("p1", *DEV), ("p1", *AWARD), ("p1", *RENEWAL)])
     res = _run(REQ, _reading(("Portal", [ids["cc.pdf"], ids["om.pdf"]], [1, 2])), bag)
     a = res["assessments"][0]
-    assert res["verdict"] == MEETS and 3 in a["shows"] and a["best_amount"] == 54_700_013
+    # the award passes, the cited O&M value does not: two award values -> at most Partially Meets, both named
+    assert res["verdict"] == PARTIAL and 3 in a["shows"] and a["best_amount"] == 54_700_013
     assert a["value_evidence_id"] == ids["loi.pdf"] and ids["loi.pdf"] in res["evidence_ids"]
+    assert any("two award values" in c for c in a["caveats"])
 
 
 def test_award_and_renewal_both_cited_largest_wins():
     bag, ids = _bag([("p1", *DEV), ("p1", *AWARD), ("p1", *RENEWAL)])
     res = _run(REQ.replace("project fee at least INR 2 Crores", "order value not less than Rs. 200 lakhs"),
                _reading(("Portal", [ids["cc.pdf"], ids["om.pdf"], ids["loi.pdf"]], [1, 2])), bag)
+    assert res["verdict"] == PARTIAL and res["assessments"][0]["best_amount"] == 54_700_013
+
+
+def test_award_alone_passes_without_a_conflict():
+    bag, ids = _bag([("p1", *DEV), ("p1", *AWARD)])
+    res = _run(REQ, _reading(("Portal", [ids["cc.pdf"]], [1, 2])), bag)
     assert res["verdict"] == MEETS and res["assessments"][0]["best_amount"] == 54_700_013
 
 
@@ -93,7 +101,7 @@ def test_work_order_reworded_award_and_amc():
     bag, ids = _bag([("p2", *DEV), ("p2", *wo), ("p2", *amc)])
     res = _run("software development for a government department, contract value of Rs. 2 Cr or more",
                _reading(("System", [ids["cc.pdf"], ids["amc.pdf"]], [1, 2])), bag)
-    assert res["verdict"] == MEETS and res["assessments"][0]["best_amount"] == 2.4e7
+    assert res["verdict"] == PARTIAL and res["assessments"][0]["best_amount"] == 2.4e7  # AMC value is the second
 
 
 def test_only_award_below_threshold_stays_failing():
@@ -167,3 +175,43 @@ def test_judge_message_carries_value_note_only_for_value_rows():
     _judge(ctx, {"id": "PQ-X"}, "software development for a government department", bag, [ids["cc.pdf"]], None)
     assert "MINIMUM VALUE" in ctx.llm.sent[0] and "ALTERNATIVES" in ctx.llm.sent[0]
     assert "MINIMUM VALUE" not in ctx.llm.sent[1]
+
+
+# ---------------------------------------------------------------- an amount counts only as the award's own value
+
+@pytest.mark.parametrize("quote", [
+    "EMD of Rs. 4,00,000/- and performance guarantee of Rs. 2.5 crore to be furnished",
+    "The successful bidder shall submit a Performance Bank Guarantee of Rs. 3 crore",
+    "Estimated project cost Rs. 12 crore",
+    "the bidder having an average annual turnover of Rs. 50 crore is awarded",
+    "GST amount Rs. 2.2 crore",
+    "liquidated damages up to Rs. 2.5 crore",
+    "total consortium contract value of Rs. 40 crore, of which the lead member share is not stated",
+])
+def test_named_non_award_amounts_never_count(quote):
+    assert all(kind == "excluded" for _, kind in award_amounts(quote))
+
+
+@pytest.mark.parametrize("quote, value", [
+    ("awarded the contract for a sum of Rs. 2.4 crore", 2.4e7),
+    ("Total contract value: INR 3,10,00,000/- inclusive of GST", 3.1e7),
+    ("Order value Rs. 250 lakhs (excluding taxes)", 2.5e7),
+    ("Total fee payable Rs. 2,05,00,000/-", 2.05e7),
+])
+def test_stated_award_values_count(quote, value):
+    assert (value, "value") in award_amounts(quote)
+
+
+def test_uncited_award_quote_needs_value_words_and_emd_never_counts():
+    emd = ("LOI", "loi.pdf", "Letter of Intent. EMD of Rs. 3 crore to be converted to security deposit",
+           "EMD of Rs. 3 crore to be converted to security deposit")
+    bag, ids = _bag([("p1", *DEV), ("p1", *emd)])
+    res = _run(REQ, _reading(("Portal", [ids["cc.pdf"]], [1, 2, 3])), bag)
+    assert res["verdict"] == UTV and res["assessments"][0]["best_amount"] == 0
+    # cited by the judge, the EMD still is not the project's value
+    res2 = _run(REQ, _reading(("Portal", [ids["cc.pdf"], ids["loi.pdf"]], [1, 2, 3])), bag)
+    assert res2["verdict"] == UTV
+    bare = ("LOI", "loi.pdf", "Letter of Intent. Reference amount 3,00,00,000/- noted", "Reference amount 3,00,00,000/-")
+    bag3, ids3 = _bag([("p1", *DEV), ("p1", *bare)])
+    res3 = _run(REQ, _reading(("Portal", [ids3["cc.pdf"]], [1, 2])), bag3)
+    assert res3["verdict"] == UTV  # an uncited amount whose words do not call it the award's value is not used
