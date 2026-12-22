@@ -70,6 +70,7 @@ class Harvest:
     skipped_for_budget: int = 0
     asked_again: int = 0
     unanswered: int = 0  # clauses no classification answer covered
+    certificates: int = 0  # signed forms taken whole by code
     from_text: int = 0  # bid clauses the extraction gave no row for, kept with their own text
     second_look: int = 0  # clauses called bid only on the second look
 
@@ -449,6 +450,43 @@ def strip_signature(text: str) -> str:
 _CERTIFIES = re.compile(r"(?i)\b(?:this\s+is\s+to\s+certify|(?:i\s*/\s*we|we|i)\b[^.]{0,160}?\b(?:undertake|certify|confirm|declare|affirm|acknowledge)\b)")
 
 
+_FORM_NAME = re.compile(r"(?i)\b(?:undertaking|declaration|certificate|affidavit|self-?\s?certif\w+|authori[sz]ation|certification)\b")
+_NOT_A_CERTIFICATE = re.compile(r"(?i)\bcover(?:ing)?\s+letter\b|\bbid\s+letter\b|\b(?:letter|form)\s+of\s+(?:bid|tender)\b|\bbank\s+guarantee\b|\bguarantor\b|\bsurety\b|"
+                                r"\bnon-?\s?disclosure\b|\bnot\s+applicable\b|\bagreement\s+is\s+made\b|\bpower\s+of\s+attorney\b")
+_CERTIFICATE_KINDS = (("blacklisting_debarment", r"black-?\s?list|debar"), ("land_border_restriction", r"land\s+border"), ("conflict_of_interest", r"conflict\s+of\s+interest|relative"),
+                      ("manpower_strength", r"employees|manpower|pay-?roll"), ("turnover", r"turnover"), ("net_worth", r"net\s*-?\s*worth"),
+                      ("certification", r"\biso\b|\bsoc\b|pci|cmmi|certifications?\s+and"), ("oem_authorization", r"authori[sz]e\b.{0,60}\bbid"))
+
+
+def form_title(c: Clause) -> str | None:
+    """The printed title line of a signed form ('Undertaking for ISO certification'), never a sentence that merely says 'undertaking'."""
+    lines = [c.heading] + [ln for ln in c.text.strip().splitlines() if ln.strip()][:6]
+    for ln in lines:
+        ln = ln.strip(" \t()<>*-\u2013:")
+        if ln and len(ln) <= 140 and _FORM_NAME.search(ln) and not ln[0].islower() and not re.match(r"(?i)(?:i\s*/\s*)?(?:we|i)\b", ln) \
+                and not _CERTIFIES.search(ln) and not ln.endswith("."):
+            return ln
+    return None
+
+
+def is_certificate(c: Clause) -> bool:
+    """A short form the bidder signs ('Annexure-B (Undertaking for ...)  We ... certify that ...'): one paper, one certified text."""
+    head = re.sub(r"\s+", " ", c.text.strip())[:260]
+    return len(c.text) <= 2600 and form_title(c) is not None and not _NOT_A_CERTIFICATE.search(head) and bool(_CERTIFIES.search(c.text)) \
+        and 60 <= len(_one_line(certified_text(c.text))) <= 1800
+
+
+def certificate_row(c: Clause) -> dict:
+    """The certificate as one row, its text taken by code: everything it certifies, with every listed item."""
+    body = _one_line(certified_text(c.text))
+    title = form_title(c) or "Undertaking"
+    name = re.sub(r"(?i)^(?:\d+(?:\.\d+)*\s*\.?\s+)?(?:annexure|form(?:at)?|appendix|attachment)\s*-?\s*\w{1,5}\s*[-\u2013:(]*\s*", "", title).strip(" ()") or title
+    # by its name, else by what it certifies first (a debarment named at the end is the penalty for a false statement)
+    kind = next((k for t in (name, body[:300]) for k, rx in _CERTIFICATE_KINDS if re.search(rx, t, re.I)), "other")
+    return {"rfp_sl_no": c.id, "title": first_sentences(name, 80), "requirement": body, "source_quote": first_sentences(body), "stage": "bid", "category": kind,
+            "evidence_required": "The signed form", "harvested": True, "signed_form": True}
+
+
 def certified_text(text: str) -> str:
     """What a letter-head form certifies: from its 'We ... undertake / certify' to the signature block; other text whole."""
     m = _CERTIFIES.search(text)
@@ -495,6 +533,19 @@ def with_its_list(passage: str, text: str, taken: list[str] | None = None) -> st
     return passage + added
 
 
+def sentence_start(text: str, at: int) -> int:
+    """A passage that begins with a small letter in the middle of a sentence ('all services shall be provided by ...' after
+    'We undertake that') is taken from the start of that sentence."""
+    if not text[at:at + 1].islower():
+        return at
+    lo = max(0, at - 260)
+    before = text[lo:at]
+    cut = max((m.end() for m in re.finditer(r"[.;:!?]\s+|\n\s*\n\s*|\n\s*(?:\(?(?:\d{1,2}(?:\.\d{1,2})*|[a-z])[.)]|[-\u2022])\s+", before)), default=None)
+    if cut is None:
+        return lo if lo == 0 else at
+    return lo + cut
+
+
 def one_row_per_list(rows: list[dict], group: list[Clause]) -> list[dict]:
     """Items of ONE announced list given as rows of their own ('complies with the following certifications: 1. ISO 27001 ...'
     four times): a row whose passage lies inside the completed passage of another row of the clause says nothing new."""
@@ -512,7 +563,8 @@ def one_row_per_list(rows: list[dict], group: list[Clause]) -> list[dict]:
     return [r for k, r in enumerate(rows) if k not in drop]
 
 
-def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = None, strict: bool = False) -> str | None:
+def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = None, strict: bool = False,
+             exact: bool = False) -> str | None:
     """The passage of the clause from the ``start`` words to the ``end`` words, verbatim (words compared without case and
     punctuation; one of the given words may be misread). None when the start is not there."""
     words = [(m.group(0).lower(), m.start(), m.end()) for m in _WORD.finditer(text)]
@@ -523,7 +575,7 @@ def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = N
         want = want[-12:] if last else want[:12]
         if not want:
             return []
-        for miss in ((0,) if len(want) < 4 else (0, 1)):
+        for miss in ((0,) if exact or len(want) < 4 else (0, 1)):
             hits = [(i, i + len(want) - 1) for i in range(len(seq) - len(want) + 1)
                     if sum(a != b for a, b in zip(want, seq[i:i + len(want)])) <= miss]
             if hits:
@@ -549,7 +601,7 @@ def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = N
         return re.sub(r"\s*(?:\d{1,2}[.)]?)?\s*$", "", text[lo:hi]) if hi - lo <= 1500 else text[lo:lo + 1500].rsplit(" ", 1)[0]
     b, a = min(spans, key=lambda x: x[0][1] - x[1][0])
     tail = text[words[b[1]][2]:words[b[1]][2] + 2]
-    return text[words[a[0]][1]:words[b[1]][2]] + (re.match(r"[.;)%]*", tail).group(0))
+    return text[sentence_start(text, words[a[0]][1]):words[b[1]][2]] + (re.match(r"[.;)%]*", tail).group(0))
 
 
 _STRONG = re.compile(r"(?i)\b(?:must|shall|should|minimum|at\s+least|not\s+less\s+than|has\s+to|have\s+to|valid|not\s+be(?:en)?)\b")
@@ -739,6 +791,30 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     bds_entries = extract_bds_entries(clean_pages or pages)
     if bds_entries:
         enrich_clauses(chosen, bds_entries)
+
+    base_names = {p["file"] for p in pages if p.get("doc_role") != "notice"}
+    by_group: dict[tuple[str, int], list[Clause]] = {}
+    for c in clauses:
+        by_group.setdefault((c.file, c.group_id), []).append(c)
+    certified: set[tuple[str, int]] = set()
+    for key in dict.fromkeys((c.file, c.group_id) for c in chosen if c.stage == "bid"):
+        pieces = by_group.get(key) or []
+        if not pieces:
+            continue
+        whole_form = Clause(pieces[0].id, pieces[0].file, pieces[0].pages, "\n".join(x.text for x in pieces), pieces[0].heading, "bid", key[1])
+        if not is_certificate(whole_form):
+            continue
+        r = certificate_row(whole_form)
+        texts = {(p["file"], p["page"]): p.get("text") or "" for p in pages}
+        pgs = printed_on(certified_text(whole_form.text), key[0], sorted(set(whole_form.pages)), texts) or whole_form.pages[:1]
+        label = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
+        if key[0] not in base_names or len(base_names) > 1:
+            label, r["source_file"] = f"{key[0]} {label}", key[0]
+        r.update(rfp_page=label, clause_text=whole_form.text.strip()[:FULL_CLAUSE_CHARS])
+        h.rows.append(r)
+        certified.add(key)
+        h.certificates += 1
+    chosen = [c for c in chosen if (c.file, c.group_id) not in certified]
 
     def grouped(items: list[Clause]) -> list[list[Clause]]:
         out: list[list[Clause]] = []
@@ -1200,10 +1276,17 @@ def _passage(row: dict, group: list[Clause], other_starts: list[str] | None = No
     if row.get("requirement") or not row.get("start"):
         return None, None
     sl = _sl(row.get("rfp_sl_no"))
-    order = sorted(group, key=lambda c: _sl(c.id) != sl)
-    for strict in (True, False):  # two clauses can open with the same words: one that also has the end words is meant
-        for c in order:
-            text = cut_text(c.text, row.get("start"), row.get("end"), other_starts, strict)
+    named = [c for c in group if _sl(c.id) == sl]
+    others = [c for c in group if _sl(c.id) != sl]
+    # two clauses can open with (almost) the same words: the named clause with both ends, another one with both ends word for
+    # word, the named clause with a misquoted end, another one whose opening is exact; a misread word elsewhere only when no
+    # clause carries the name
+    tries = [(named, True, False), (others, True, True), (named, False, False), (others, False, True)]
+    if not named:
+        tries += [(others, True, False), (others, False, False)]
+    for clauses, strict, exact in tries:
+        for c in clauses:
+            text = cut_text(c.text, row.get("start"), row.get("end"), other_starts, strict, exact)
             if text and len(text) >= 8:
                 return text, c
     return None, None
@@ -1295,6 +1378,7 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
         req, st = str(r.get("requirement") or ""), r.get("verified_stage")
         around = f"{r.get('section_heading') or ''} {str(r.get('clause_text') or '')[:200]}"
         if st not in (None, "bid") and (_NOT_ALLOWED.search(req) or bid_by_wording(req)) or st in ("submission", "later_stage") and states_a_rule(r) \
+                or st in ("post_award", "later_stage") and (r.get("signed_form") or _CERTIFIES.match(req) and _COMMITS.search(req)) \
                 or st == "later_stage" and _DEMANDS.search(req) and re.search(r"(?i)\beligib|\bpre-?\s?qualif", around):
             r["verified_stage"] = "bid"
     out = []

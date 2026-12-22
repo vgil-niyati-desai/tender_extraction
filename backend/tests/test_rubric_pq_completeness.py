@@ -317,8 +317,65 @@ def test_a_signed_undertaking_the_extraction_skips_is_kept_with_what_it_certifie
 
     h = harvest([{"file": "f.pdf", "page": 1, "text": filler}, {"file": "f.pdf", "page": 2, "text": form}], GW(), None)
     [r] = [r for r in h.rows if "service levels" in r["requirement"]]
-    assert h.from_text == 1 and r["stage"] == "bid" and r["rfp_page"] == "p.2" and "Undertaking" in r["title"]
+    assert h.certificates == 1 and h.from_text == 0 and r["stage"] == "bid" and r["rfp_page"] == "p.2" and "Undertaking" in r["title"]
     assert r["requirement"].startswith("We as System Integrator") and "faithfully" not in r["requirement"]
+
+
+def test_two_forms_with_the_same_wording_give_a_row_each_with_their_own_list():
+    def form(n, what, items):
+        return (f"Annexure-{n}\n(Undertaking for {what} Certification)\nTo,\nThe Manager\nWe, M/s ______, hereby undertake and certify that the proposed data centre "
+                "holds the following valid certifications, enclosed herewith.\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(items, 1)) + "\nYours faithfully,\nName:")
+
+    class GW:
+        def chat(self, **kw):
+            if kw["purpose"] == "rubric_harvest_classify":
+                return SimpleNamespace(content=json.dumps({"bid": [f"C{k}" for k in range(1, 9)]}), finish_reason="stop")
+            return SimpleNamespace(content=json.dumps({"pq_criteria": []}), finish_reason="stop")
+
+    h = harvest([{"file": "f.pdf", "page": 1, "text": form("A", "ISO", ["ISO 27001", "ISO 20000"])},
+                 {"file": "f.pdf", "page": 2, "text": form("B", "SOC", ["SOC 1", "PCI DSS"])}], GW(), None)
+    a, b = sorted(h.rows, key=lambda r: r["rfp_page"])
+    assert "ISO 27001" in a["requirement"] and "ISO 20000" in a["requirement"] and "SOC" not in a["requirement"]
+    assert "SOC 1" in b["requirement"] and "PCI DSS" in b["requirement"] and b["rfp_page"] == "p.2"
+    assert a["requirement"].startswith("We, M/s")
+
+
+@pytest.mark.parametrize("heading,text,taken", [
+    ("Undertaking on Support", "Annexure C\nUndertaking on Support\nWe hereby undertake that spares are available for seven years from supply.", True),
+    ("", "Form 7 - Declaration of Local Office\nTo the Director\nI/We declare that our office in the district is open on all working days.", True),
+    ("Cover Letter", "Form 1 - Bid Letter and Declaration\nWe declare that we have read the tender and offer to supply the goods described in it.", False),
+    ("Proof", "4.2 Proof\nThe bidder shall submit a certificate from its auditor stating the turnover of the last three years.", False),
+    ("", "6. We hereby submit this undertaking and certify that the link between both sites is kept up all year.", False),
+    ("Bank guarantee", "Form 9 - Bank Guarantee Certificate\nWe hereby undertake that the guarantor pays the amount on first demand of the buyer.", False),
+])
+def test_only_a_titled_form_the_bidder_signs_is_taken_whole(heading, text, taken):
+    from backend.app.rubric.harvest import Clause, is_certificate
+    assert is_certificate(Clause("X", "f.pdf", [1], text, heading, "bid", 1)) is taken
+
+
+def test_a_misread_opening_is_only_accepted_in_the_clause_the_row_names():
+    from backend.app.rubric.harvest import Clause, _passage
+    a = Clause("5.9", "f.pdf", [1], "5.9 The bidder should be a profit-making entity in each of the last three years.", "", "bid", 1)
+    b = Clause("5.18", "f.pdf", [2], "5.18 The bidder should be a registered vendor of the drill equipment for the last three years.", "", "bid", 2)
+    text, c = _passage({"rfp_sl_no": "5.18", "start": "The bidder should be a registered vendor", "end": "last three years"}, [a, b])
+    assert c is b and "registered vendor" in text
+    # misread first words: the clause it names is taken, not the neighbour that happens to be as close
+    text, c = _passage({"rfp_sl_no": "5.18", "start": "The bidder should be a registred vendor", "end": "last three years"}, [a, b])
+    assert c is b
+    # nothing like it in the named clause and one word off in another: no passage
+    text, c = _passage({"rfp_sl_no": "5.18", "start": "The bidder should be a profit-earning entity in", "end": "last three years"}, [a, b])
+    assert c is not a
+
+
+@pytest.mark.parametrize("text,at,want", [
+    ("We hereby undertake that all services shall be hosted in India.", "all services", "We hereby"),
+    ("The firm must be solvent. The bidder confirms that all services are its own.", "all services", "The bidder"),
+    ("a) first item\nb) the bidder must own the plant", "the bidder", "the bidder"),
+    ("Scope. All services are listed.", "All services", "All services"),
+])
+def test_a_passage_starting_in_mid_sentence_begins_at_its_sentence(text, at, want):
+    from backend.app.rubric.harvest import sentence_start
+    assert text[sentence_start(text, text.index(at)):].startswith(want)
 
 
 def test_rows_with_the_same_serial_number_in_two_files_are_not_folded():
@@ -940,3 +997,11 @@ def test_a_numbered_table_and_its_note_are_all_asked():
     cl = segment([{"file": "f.pdf", "page": 37, "text": text}])
     us = [u for c in candidates(cl) for u in units(c)]
     assert any(NOTE in u.text for u in us)
+
+
+def test_a_fact_only_two_repeating_rows_hold_is_not_lost_with_both():
+    table = [row("PQ-1", "The bidder must hold a valid ISO 27001 certificate")]
+    new = [row("PQ-H1", "The hosting site holds ISO 27001 and PCI DSS certificates", "p.8", "A"),
+           row("PQ-H2", "The hosting site shall have ISO 27001 as well as PCI DSS certificates", "p.9", "B")]
+    out, _ = relate_rows(table, new, Relate({"hosting site": ("same", "must hold", "same")}), None)
+    assert any("PCI DSS" in r["requirement"] for r in out)
