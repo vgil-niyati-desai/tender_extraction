@@ -42,7 +42,10 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
     with ctx.stage("retrieve+rules"):
         if t == "legal_entity":
             place = checks.check_registration_state(ctx, crit, bag)
-            return [checks.check_legal_entity(ctx, crit, bag)] + ([place] if place else []), None, [], {}
+            entity = checks.check_legal_entity(ctx, crit, bag)
+            if entity.get("no_entity_condition") and len(crit.get("check_types") or []) > 1:
+                entity = None  # the row's own conditions are other checks' parts; no entity part to show
+            return ([entity] if entity else []) + ([place] if place else []), None, [], {}
         if t == "years_in_business":
             return [checks.check_years_in_business(ctx, crit, bag)], None, [], {}
         if t == "turnover":

@@ -360,6 +360,24 @@ def unrecognised_entity_tokens(requirement: str) -> list[str]:
             and not re.search(r"^(?:legal\s+)?entit(?:y|ies)$|registered|incorporated|bidder|India", t, re.I)]
 
 
+# the row itself asks for an entity kind or a registration: 'registered in India', 'incorporated under the Companies
+# Act', 'should be a legal entity / firm'. A sentence that only names the words ('the criteria relating to Legal
+# Entity ... shall be met by each member', 'firms of a country may be ineligible') states no such condition.
+_ENTITY_CONDITION = re.compile(r"\bregist(?:ered|ration)\b|\bincorporat\w*|\bconstituted\b|\bestablished\s+under\b|"
+                               r"\bunder\s+the\s+[\w\s,]{0,40}?\bAct\b|\b(?:be|is|being)\s+(?:an?\s+|the\s+)?"
+                               r"(?:[\w-]+\s+){0,3}?(?:legal\s+entit(?:y|ies)|entit(?:y|ies)|firms?|compan(?:y|ies)|LLPs?|"
+                               r"partnerships?|proprietor\w*|societ(?:y|ies)|trusts?|PSUs?|undertakings?|corporations?|"
+                               r"organi[sz]ations?)\b", re.I)
+
+
+_MUST_BE_REGISTERED = re.compile(r"\b(?:should|must|shall)\s+be\s+(?:\w+\s+){0,5}?(?:registered|incorporated)\b", re.I)
+
+
+def states_entity_condition(requirement: str) -> bool:
+    """The requirement states an entity kind or registration the bidder must have (not just the word 'entity')."""
+    return bool(_allowed_entities(requirement) or _ENTITY_CONDITION.search(requirement or ""))
+
+
 def entity_allowed(entity: str, allowed: list[str]) -> bool:
     """The entity type found on the certificates is one of the types the requirement permits."""
     if not allowed:
@@ -414,6 +432,16 @@ def check_legal_entity(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict
     if not entity:
         return part("Legal entity registered in India", "legal_entity", PARTIAL, "registered, but the entity type is "
                     "not stated on the certificates read", ids)
+    if not allowed and not states_entity_condition(f"{crit.get('title') or ''}. {condition_text(crit)}") and \
+            not _MUST_BE_REGISTERED.search(requirement):
+        # 'allowed: any' from a row that names no entity kind and no registration: nothing here to meet
+        p = part("Legal entity registered in India", "legal_entity", UTV,
+                 f"the row states no entity type or registration condition to check (the certificates show {entity}, "
+                 "registered in India); what the row asks is not decided by the entity check", ids,
+                 gaps=["no entity condition stated in the row"])
+        p["needs_review"] = ["row states no entity condition: read what it asks"]
+        p["no_entity_condition"] = True
+        return p
     if entity_allowed(entity, allowed):
         return part("Legal entity registered in India", "legal_entity", MEETS,
                     f"{entity}, registered under the Companies Act (allowed: {', '.join(allowed) or 'any'})", ids)
@@ -1930,7 +1958,49 @@ _ON_PAYROLL = re.compile(r"(\d[\d,]*)\s*\)?\s+(?:\w+\s+){0,2}?on\s+(?:its\s+|the
                          r"(?:payroll|pay\s+roll|rolls?)\b", re.I)
 
 
+# staff counted at a named place: 'at their office in <place>', 'based at <place>', 'stationed in <place>'
+_STAFF_PLACE = re.compile(r"\b(?:at|in|from)\s+(?:their|its|his|the(?:ir)?|own|the\s+bidder'?s?)?\s*(?:own\s+)?"
+                          r"(?:registered\s+|branch\s+|local\s+|development\s+|regional\s+)?(?:offices?|premises|"
+                          r"centres?|centers?|facilit(?:y|ies)|branch(?:es)?|units?)\s+(?:in|at|located\s+(?:in|at)|"
+                          r"situated\s+(?:in|at))\s+(?P<a>[^.;()]{2,60})|\b(?:based|located|stationed|posted|deployed|"
+                          r"working)\s+(?:at|in|out\s+of|from)\s+(?P<b>(?-i:[A-Z])[^.;()]{1,60})", re.I)
+_NOT_A_PLACE = re.compile(r"^(?:India|the\s+country|any\s+|all\s+|the\s+(?:project|client|site)|project|site|client|"
+                          r"respective)", re.I)
+
+
+def staff_place(requirement: str) -> str | None:
+    """The place the counted staff must be at, when the requirement names one (not 'India' or 'the project')."""
+    for m in _STAFF_PLACE.finditer(requirement or ""):
+        place = re.split(r"\s+(?:for|with|during|as\s+on|as\s+of|on\s+(?:its|the|their)|and\s+(?:should|must|shall"
+                         r"|having))\b|,", (m.group("a") or m.group("b") or "").strip(), maxsplit=1, flags=re.I)[0]
+        place = place.strip(" .,-/")
+        if place and not _NOT_A_PLACE.match(place):
+            return place
+    return None
+
+
+def _at_place(p: dict[str, Any], place: str) -> dict[str, Any]:
+    """A count shown company-wide does not show the count at the named place: never Meets or Partially Meets on it."""
+    if p.get("verdict") in (MEETS, PARTIAL):
+        p["verdict"] = UTV
+        p["explanation"] = (f"the requirement counts staff at {place}; the PMS staff register and the EPF return count "
+                            f"staff company-wide and no PMS record ties them to {place} (company-wide: "
+                            f"{p['explanation']})")
+    p["gaps"] = list(p.get("gaps") or []) + [f"staff at {place} not shown"]
+    p["fixable"] = list(p.get("fixable") or []) + [f"HR / Director certificate of the staff posted at {place}"]
+    p["needs_review"] = list(p.get("needs_review") or []) + [f"headcount at a named place ({place}): check the "
+                                                             "office-wise staff list"]
+    p["place"] = place
+    return p
+
+
 def check_personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
+    parts = _personnel_parts(ctx, crit, bag)
+    place = staff_place(crit.get("requirement") or "")
+    return [_at_place(p, place) for p in parts] if place else parts
+
+
+def _personnel_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     roles = [(p.get("role"), p.get("count")) for p in crit.get("personnel") or [] if p.get("role")]
     stats = ctx.pms.get("staff_stats")
     by_company = dict((c, n) for c, n in stats.get("by_company") or [])
@@ -2232,8 +2302,28 @@ def check_oem_authorisation(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
     return [p]
 
 
+# a power of attorney among the members of a consortium / JV (nominating the lead member, executed by all members):
+# a document of the consortium, not the bidder's own authorisation of its signatory
+_MEMBERS_POA = re.compile(r"\blead\s+(?:member|partner|bidder|firm)\b|\bconsortium\b|\bjoint[\s-]+venture\b|\bJV\b|"
+                          r"\bexecuted\s+by\s+(?:all|each|every)\s+(?:the\s+)?(?:members?|partners?|constituents?)\b|"
+                          r"\b(?:all|each|other)\s+(?:the\s+)?(?:consortium\s+|JV\s+)?members\b", re.I)
+_OWN_SIGNATORY = re.compile(r"signator(?:y|ies)|\bsign(?:ing)?\s+(?:the\s+|this\s+|all\s+)?(?:bid|tender|proposal|offer)"
+                            r"|authori[sz]ed\s+(?:person|representative|official)", re.I)
+
+
 def check_authorisation_document(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
-    """A power of attorney / board resolution for the signatory: only that document proves it."""
+    """A power of attorney / board resolution for the signatory: only that document proves it. A power of attorney
+    among consortium members (nominating the lead member) is not the bidder's own: never Meets on a board resolution."""
+    text = f"{crit.get('title') or ''}. {crit.get('requirement') or ''}. {crit.get('evidence_required') or ''}"
+    if _MEMBERS_POA.search(text) and not _OWN_SIGNATORY.search(text):
+        label = "Power of attorney among consortium / JV members"
+        p = part(label, "authorisation_document", UTV, "a power of attorney executed by the members of a consortium "
+                 "/ JV (e.g. nominating the lead member): it applies only to a consortium bid, not to a single bidder; "
+                 "the bidder's own board resolution / signatory authorisation does not prove it", decided_by="rule",
+                 gaps=["consortium members' power of attorney: applies only to a consortium bid"])
+        p["notes"].append("not applicable if the bid is by a single entity")
+        p["actions"] = ["if bidding as a consortium / JV: power of attorney from all members nominating the lead member"]
+        return [p]
     label = "Power of attorney / board resolution for the authorised signatory"
     docs = [d for d in ctx.company_docs() if _AUTH_DOC.search(f"{d.get('document_type')} {d.get('file_name')}")]
     for d in docs:
