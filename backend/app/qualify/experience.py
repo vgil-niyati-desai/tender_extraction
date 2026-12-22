@@ -166,7 +166,69 @@ def value_candidates(text: str, projects: list[dict]) -> list[str]:
     return [p["id"] for p in hits[:VALUE_CANDIDATES]]
 
 
-def retrieve(ctx: Ctx, crit: dict[str, Any], text: str) -> dict[str, Any]:
+DET_CANDIDATES = 12  # structured candidates always read (bounded); LLM / search suggestions only add to them
+_GOVT_FAMILY = (r"government|govt|department|directorate|ministry|commission|state\b|municipal|nagar|zilla|district|"
+                r"board|authority|council|corporation\b|nigam|undertaking|\bpsu\b|universit|college|institute|mission|"
+                r"society\b(?!.*co-?op)|agency|parishad|panchayat|smart\s+city|police|court|railway")
+_NON_GOVT_CLIENT = re.compile(r"co-?operative|sahakari|saccos|\bbank\b|pvt\.?|private|\bltd\b(?!.*(?:corporation|nigam))",
+                              re.I)
+_REQ_GOVT = re.compile(r"gov(?:ernmen)?t|\bPSUs?\b|public\s+sector|statutory|state\s*/|central\s*/|semi[\s-]*gov|"
+                       r"municipal|urban\s+local|autonomous", re.I)
+
+
+def _record_value(p: dict) -> float:
+    try:
+        return float(str(p.get("contract_value") or 0))
+    except ValueError:
+        return 0.0
+
+
+def structured_candidates(text: str, projects: list[dict], *, window: date | None, terms: list[str]) -> list[
+        tuple[str, list[str]]]:
+    """A deterministic candidate set from the PMS project records and the requirement's own conditions: work words
+    (in the title, client or document names), client type, record value against the minimum, and record dates
+    against the look-back window. Retrieval only (the record fields choose what to READ; the verdict uses quotes).
+    Returns [(project id, reasons)] ranked by the number of conditions met, bounded by DET_CANDIDATES."""
+    options = count_options(text)
+    threshold = min(o["value"] for o in options) if options else value_threshold(text)
+    wants_govt = bool(_REQ_GOVT.search(text or ""))
+    rows = []
+    for p in projects:
+        names = " ".join([str(p.get("title") or ""), str(p.get("client") or "")] +
+                         [str(d.get("file_name") or "") for d in p.get("documents") or []][:8])
+        work = _score(names, terms)
+        why = []
+        if work:
+            why.append(f"work words in title/client/documents (score {work})")
+        client = str(p.get("client") or "")
+        govt = bool(re.search(_GOVT_FAMILY, client, re.I)) and not _NON_GOVT_CLIENT.search(client)
+        if wants_govt and govt:
+            why.append(f"client looks government/public ('{client[:60]}')")
+        value = _record_value(p)
+        if threshold and value >= threshold:
+            why.append(f"PMS record value ₹{value / 1e5:,.0f} lakh >= ₹{threshold / 1e5:,.0f} lakh")
+        last = str(p.get("end_date") or "") or ("9999" if str(p.get("status") or "").lower() == "ongoing" else "") \
+            or str(p.get("start_date") or "")
+        if window and last and last >= window.isoformat():
+            why.append(f"record dates reach the look-back window ({'ongoing' if last == '9999' else last[:10]} >= "
+                       f"{window.isoformat()})")
+        proof = min((PROJECT_PROOF.get(d.get("document_type"), 5) for d in p.get("documents") or []), default=9)
+        # the requirement's client type is a condition of the set (LLM suggestions may still add others); then
+        # eligible: the work words match, or client type and the minimum value both fit
+        if wants_govt and not govt:
+            continue
+        if not work and not (wants_govt and govt and threshold and value >= threshold):
+            continue
+        rows.append((len(why), work, -proof, value, p["id"], why))
+    rows.sort(key=lambda r: (-r[0], -r[1], -r[2], -r[3], r[4]))
+    return [(r[4], r[5]) for r in rows[:DET_CANDIDATES]]
+
+
+def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = None) -> dict[str, Any]:
+    """Candidate projects for an experience criterion. A deterministic, bounded set from the PMS project records
+    and the requirement's own conditions comes first and is always read; keyword search hits, the record-value
+    candidates and the LLM's suggestions (queries, shortlist) only ADD to it, up to the overall bound. Every
+    candidate carries the reasons it was included."""
     terms = keyword_terms(crit, text)
     queries = list(terms[:5])
     if ctx.llm.enabled:
@@ -180,6 +242,9 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str) -> dict[str, Any]:
     def note(pid: str, why: str) -> None:
         reasons.setdefault(pid, []).append(why)
 
+    structured = structured_candidates(text, projects, window=window, terms=terms)
+    for pid, why in structured:
+        note(pid, "structured: " + "; ".join(why))
     for pid, why in _llm_shortlist(ctx, crit, text, projects) if ctx.llm.enabled else []:
         note(pid, f"LLM shortlist: {why}")
     loose_docs: dict[str, dict] = {}
@@ -203,18 +268,20 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str) -> dict[str, Any]:
             note(p["id"], f"title keywords (score {sc})")
     for pid in value_candidates(text, projects):
         note(pid, "PMS record value reaches the requirement's minimum and the client type fits (retrieval only)")
-    llm_first = [pid for pid in reasons if any(r.startswith("LLM") or r.startswith("PMS record value") for r in reasons[pid])]
+    det = [pid for pid, _ in structured]
+    llm_first = [pid for pid in reasons if pid not in det and
+                 any(r.startswith("LLM") or r.startswith("PMS record value") for r in reasons[pid])]
     llm_first = llm_first[:MAX_PROJECTS + VALUE_CANDIDATES]
     keyword_top = [p["id"] for p, sc in scored[:KEYWORD_ALWAYS] if sc > 0]  # never crowded out by the shortlist
-    rest = sorted((pid for pid in reasons if pid not in llm_first and pid not in keyword_top),
+    rest = sorted((pid for pid in reasons if pid not in det and pid not in llm_first and pid not in keyword_top),
                   key=lambda pid: (-len(reasons[pid]), -_score(by_id[pid].get("title") or "", terms)))
     chosen = []
-    for pid in llm_first + keyword_top + rest:
+    for pid in det + keyword_top + llm_first + rest:  # the deterministic set is never displaced
         if pid not in chosen:
             chosen.append(pid)
-    chosen = chosen[:MAX_PROJECTS + KEYWORD_ALWAYS + VALUE_CANDIDATES]
+    chosen = chosen[:max(len(det), MAX_PROJECTS + KEYWORD_ALWAYS + VALUE_CANDIDATES)]
     return {"terms": terms, "queries": queries, "projects": [by_id[pid] for pid in chosen],
-            "reasons": {pid: reasons[pid] for pid in chosen},
+            "reasons": {pid: reasons[pid] for pid in chosen}, "structured": det,
             "loose_docs": list(loose_docs.values())[:MAX_LOOSE_DOCS]}
 
 
@@ -568,7 +635,7 @@ def validate_options(entries: Any, options: list[str], quotes: list[str], client
     return uniq
 
 
-_VALUE_REQ = re.compile(r"(?:value|cost|costing|worth|amount)[^.;]{0,60}?(?:not\s+less\s+than|at\s+least|minimum(?:\s+of)?|"
+_VALUE_REQ = re.compile(r"(?:value|cost|costing|worth|amount)[^.;]{0,60}?(?:not\s+less\s+than|at\s*least|minimum(?:\s+of)?|"
                         r"more\s+than|above|≥|>=)\s*(?:Rs\.?|INR|₹)?\s*([\d,.]+)\s*(crores?|cr\b|lakhs?|lacs?)?", re.I)
 _AMOUNT = re.compile(r"(?:Rs\.?|INR|₹)\s*([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(crores?|cr\b|lakhs?|lacs?)?|"
                      r"([\d,]+(?:\.\d+)?)\s*(crores?|lakhs?|lacs?)\b", re.I)
@@ -1080,7 +1147,7 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     years_n = required_years(text)
     alts = split_alternatives(text, ctx.llm if ctx.llm.enabled else None, crit.get("id"))
     with ctx.stage("retrieve"):
-        found = retrieve(ctx, crit, text)
+        found = retrieve(ctx, crit, text, window)
         targets: list[tuple[dict, dict | None]] = []
         details: dict[str, dict] = {}
         for p in found["projects"]:
@@ -1092,7 +1159,9 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
                    "pms_doc_id": d["id"], "file_name": d.get("file_name"), "document_type": d.get("document_type"),
                    "document_date": d.get("document_date"),
                    "why": found["reasons"].get((p or {}).get("id"), [d.get("why")])} for d, p in targets]
-    info = {"queries": found["queries"], "candidates": candidates, "alternatives": alts}
+    info = {"queries": found["queries"], "candidates": candidates, "alternatives": alts,
+            "structured_candidates": found.get("structured") or [],
+            "candidate_reasons": {pid: why for pid, why in (found.get("reasons") or {}).items()}}
     if not ctx.llm.enabled:
         p = part(text, check_type, UTV, f"{len(candidates)} candidate documents retrieved; similarity is not judged "
                  "in the rules-only diagnostic mode", decided_by="none", gaps=["similarity not judged (rules-only mode)"])

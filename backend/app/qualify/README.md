@@ -288,6 +288,29 @@ example, and what a person should check. "False Meets" items matter most: there 
   as PBT and never used as PAT; a loss year is Does Not Meet, a missing year Partially Meets naming the year;
   bracketed negatives, lakh / crore / thousand units and the year of each column are read from the table itself.
 
+### Targeted fixes (solvency, retrieval, skipped conditions, certificate scope)
+
+* **Solvency** is its own check (`solvency`): a bank solvency certificate among the company documents, with amount
+  and date against what is asked; none in PMS -> Unable to Verify with the action "get a bank solvency certificate
+  for ₹X". Net worth and turnover never prove or disprove it; text in tenders, proposals or LoIs is not a
+  certificate. The LLM classifier can no longer route a criterion to a check its words do not ask for, and a Does
+  Not Meet from a check type the requirement does not name is set aside (Unable to Verify, needs_review).
+* **Retrieval**: a deterministic, bounded candidate set (`structured_candidates`, at most 12) from the PMS project
+  records and the requirement's own conditions (work words, client type, record value against the minimum, record
+  dates against the look-back window) is always read; keyword search, record-value candidates and LLM suggestions
+  only add to it. Each candidate's reasons are in `trace.retrieval.candidate_reasons`. Judging is unchanged.
+  "worth atleast Rs. 5Cr" (one word) is now read as a minimum value.
+* **Conditions inside a criterion**: "registered ... since last N years" and GST / PAN / income-tax returns written in
+  a legal-entity criterion go to the existing checks; "net worth not eroded by more than N%" is computed from the
+  same net-worth figures; "or an undertaking for establishment of an office" is an action; a listing "published on
+  the official ... site" is a part "not checked automatically" (Unable to Verify, needs_review), so such a
+  criterion is never a plain Meets. Lists of documents to submit are not conditions.
+* **Certificate scope**: more requirement wordings are read ("applicable to", "shall be for", "in respect of the
+  bidder's ...", "valid for", ", for ..." after a validity clause, "shall cover", "appraisal scope shall include");
+  a scope after "A or B certificate" applies to both; a CMMI "Organizational Unit" is read as its scope; the LLM is
+  told that a scope naming only one stage of the asked activity is "partly". A sentence that names a certificate
+  and seems to ask for a scope whose wording is still not read gives "unclear" with needs_review, never a pass.
+
 ### Still open from the fifth tender
 
 * PQ-5 (CMMI certificate verifiable only at a non-CMMI site, while the tender requires publication on the CMMI
@@ -319,7 +342,7 @@ example, and what a person should check. "False Meets" items matter most: there 
    attributes a project shows. Code checks dates, value, client exclusions, work type and the number of projects,
    but not that a quote proves each named attribute (for example, "mobile app development" accepted for a project
    whose cited quotes speak of a portal). Check: for each Meets on similar work, open the cited quotes.
-3. **Registry and publication conditions are not checked (errs towards Meets).** Example: a "CMMI Maturity Level 5"
+3. **Registry and publication conditions are not checked automatically (now shown, errs towards Partially Meets).** Example: a "CMMI Maturity Level 5"
    certificate whose page says it "can be verified at www.ukcertifications.org.uk/verify" was Meets, although the
    tender requires the appraisal to be published on the official CMMI website. Check: the CMMI Institute's published
    appraisal results, and who issued any certificate the tender expects from a named body.
@@ -378,3 +401,29 @@ Held-out certificate-scope cases, scored against LLMThing (the sets were written
   causes of its misses.
 * Second set (23 cases, scored once after the corrective pass, not tuned): 10/23 correct. The misses were 7
   requirement phrasings not recognised (item 8), 2 false "covered" (item 9) and 4 cautious misses (item 10).
+13. **Cautious scope misses that remain (errs towards Unable to Verify).** On the 23-case set: an OCR-damaged scope
+    label ("fol1owing scope") is unreadable; a site-only requirement ("in respect of the bidder's Data Centre at X")
+    is unclear rather than not covered; a scope covered by a seal is judged not covered rather than unreadable; a
+    very general scope can be judged not covered rather than unclear; two certificate layouts give no readable scope.
+14. **The deterministic candidate set needs a client type the code recognises.** A requirement for government
+    clients keeps only clients whose names look public (department, board, authority, corporation, university ...);
+    a government client with an unusual name is found only through search or the LLM (as before). Check: the
+    candidate reasons in the trace.
+15. **Conditions are detected for a fixed list only** (years in existence, GST / PAN / ITR inside a legal-entity
+    criterion, net-worth erosion, an office-or-undertaking alternative, an official-site listing). Other conditions
+    written inside a criterion are still not split out. Check: read every condition of the requirement.
+16. **Found after the targeted-fix freeze (not fixed, one pass only).**
+    * *Income-tax returns inside a legal-entity criterion take the wrong period* (errs towards Partially Meets):
+      "registered ... since last 07 years as on 31st March 2026 ... up-to-date Income Tax Return" makes the shared
+      resolver read "last 07 years" as the ITR window, so seven years of returns are asked for. Check: the ITR part's
+      years against "up-to-date".
+    * *Fresh scope cases, scored once against LLMThing: 7 of 12.* Two false passes: a scope required in a separate
+      sentence that names the certificate only as "The certificate" ("The certificate shall cover ...") is not read
+      (no scope test, errs towards Meets); an LLP and a Private Limited company with the same name are treated as the
+      same holder (errs towards Meets). Three cautious misses (a covered scope judged not covered or partly; a scope
+      only "as detailed in Annexure" read as unreadable where not covered was expected).
+    * *Contract value inclusive of GST.* The minimum-value check takes the largest quoted amount, which may include
+      GST (a ₹5.47 Cr "Grand Total" whose value before GST is ₹4.63 Cr counted against a ₹5 Cr minimum).
+    * *The judge can still move a verdict between runs when both readings agree* (a project read as `close` in one
+      run and `same` in the next, both readings agreeing each time). Check: the judge reasons of any new Meets.
+
