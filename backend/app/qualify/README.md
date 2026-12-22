@@ -214,51 +214,53 @@ Unable to Verify (similarity is not decided by patterns). Use it with `--replay-
 These are known to be unreliable after the accuracy round. Each item says how it shows up, which way it errs, an
 example, and what a person should check. "False Meets" items matter most: there the tool can say Meets when it should not.
 
-### False Meets seen on the unseen fifth tender (frozen run, not fixed)
+### Fixed in the last fix round (kept here for the record)
 
-* **PQ-9 was a false Meets.** The tender asks for **two** government software development projects, each worth at
-  least Rs. 5 Cr, in the last 5 years. The verdict was Meets on **one** project (the MLWB system).
-* **PQ-10 was a false Meets.** The tender asks for **at least 2** live mobile application projects for State
-  Government / PSU. The verdict was Meets on **one** project (the same MLWB system). Its cited quotes describe a
-  portal, not a mobile app.
+* **Number of projects** is now counted in code: the number asked for ("Two ... projects", "at least one (1)
+  project", "minimum 2 nos.") against DISTINCT projects that pass every per-project condition (work type `same`,
+  client, value, window, completion proof, template rule). Documents, phases or PMS records of one project count
+  once (same PMS project, a shared document, or the same client with largely the same title). Too few is Partially
+  Meets ("1 of 2 shown", naming what counted); `close` projects never count. Count/value alternatives ("three of
+  ₹A, or two of ₹B, or one of ₹C") are counted option by option; the best satisfied option decides. Marks per
+  project, years, amounts, list numbers and staff counts are not counts. Earlier false Meets on the fifth tender
+  (PQ-9, PQ-10: one project where two were asked) came from this.
+* **Dates and periods**: two-digit tender years ("12.11.26 15:00Hrs") are 20xx. An unreadable bid date is never
+  replaced silently by today: every part that needed it gets needs_review, and a look-back window that cannot be
+  set is stated in the explanation. One resolver (`patterns.period`) serves turnover, net worth, profit, financial
+  documents and look-back windows: "last three (financial) years as on / as at / ending <date>" gives named Indian
+  financial years (as on 31.03.2026 -> 2023-24, 2024-25, 2025-26); without such a date, the last completed financial
+  years before the bid date, stated as an assumption in the explanation.
+* **Net profit** is its own check (`profit`): profit after tax per year from audited statements of profit and loss
+  or a CA certificate, quoted with file and page; turnover and net worth never prove it; profit before tax is shown
+  as PBT and never used as PAT; a loss year is Does Not Meet, a missing year Partially Meets naming the year;
+  bracketed negatives, lakh / crore / thousand units and the year of each column are read from the table itself.
+
+### Still open from the fifth tender
+
+* PQ-5 (CMMI certificate verifiable only at a non-CMMI site, while the tender requires publication on the CMMI
+  site) is unchanged: registry conditions are not checked (item 3).
 
 ### Limitations
 
-1. **Number of projects is not checked (errs towards Meets).** "Two projects" or "at least 2 projects" is met by
-   one matching project; no code counts the matches against the number asked. How it shows up: the explanation
-   names a single "Match:" project for a criterion that asks for two or more (PQ-9 and PQ-10 above). Check: count
-   the matching projects against the number in the requirement.
+1. **Distinct projects are grouped by heuristics (errs either way).** Two PMS records of one project with different
+   clients recorded, or titles that share little, and no shared document, count twice (towards Meets); two different
+   projects for the same client with near-identical titles count once (towards Partially Meets). Check: the
+   "Count:" line and the projects it names.
 2. **Attributes the judge accepts are not each proven by a quote (errs towards Meets).** The judge says which
-   attributes a project shows. Code checks dates, value, client exclusions and work type, but not that a quote
-   proves each named attribute. Example: "mobile app development" was accepted for a project whose cited quotes
-   speak of a portal (PQ-10 above). Check: for each Meets on similar work, open the cited quotes and confirm each
-   attribute.
-3. **Registry and publication conditions are not checked (errs towards Meets).** Example: PQ-5 on the fifth tender
-   was Meets on a "CMMI Maturity Level 5" certificate whose page says it "can be verified at
-   www.ukcertifications.org.uk/verify". The tender requires the appraisal to be published on the official CMMI
-   website. The tool does not look up registries, and it does not treat a certificate from a non-CMMI body as
-   suspect. Check: look up the appraisal on the CMMI Institute's published appraisal results, and check who issued
-   any certificate the tender expects from a named body.
-4. **Two-digit years in the bid date are not parsed (errs towards Unable to Verify, and can skip the look-back
-   check).** The fifth tender's final submission date "12.11.26 15:00Hrs" was not read, so the bid date was empty.
-   Effects:
-   * certificate validity was checked against the run date (2026-12-22) instead of 2026-11-12;
-   * "last N financial years" windows that count from the bid date could not be set;
-   * the experience look-back window ("in the last 5 years", PQ-9) was not applied at all, because there was no
-     reference date.
-
-   Verdicts it could affect there: PQ-5 (validity; the outcome is the same because the certificate is valid to
-   2029), PQ-6 and PQ-8 (FY window), and PQ-9 and PQ-10 (look-back window, with old projects not excluded).
-   Check: the bid date and its source in `verdicts.json` (`tender.bid_date`, `tender.bid_date_source`). If it is
-   empty, the windows were not applied.
-5. **Turnover, profit and net-worth wording (errs towards Unable to Verify).** On the fifth tender, PQ-6, PQ-7 and
-   PQ-8 were Unable to Verify although PMS has the figures:
-   * "last three years as on 31.03.2026" is not read as a year window (only "last N financial years" and explicit
-     FYs are);
-   * "net profit in each of the last three financial years" is treated as a turnover check with a ₹0 minimum;
-   * the missing bid date (item 4) also blocked the FY window.
-
-   Check: the audited statements for the years the tender means.
+   attributes a project shows. Code checks dates, value, client exclusions, work type and the number of projects,
+   but not that a quote proves each named attribute (for example, "mobile app development" accepted for a project
+   whose cited quotes speak of a portal). Check: for each Meets on similar work, open the cited quotes.
+3. **Registry and publication conditions are not checked (errs towards Meets).** Example: a "CMMI Maturity Level 5"
+   certificate whose page says it "can be verified at www.ukcertifications.org.uk/verify" was Meets, although the
+   tender requires the appraisal to be published on the official CMMI website. Check: the CMMI Institute's published
+   appraisal results, and who issued any certificate the tender expects from a named body.
+4. **Bid dates in other formats (errs towards Unable to Verify, with needs_review).** Day-first dates with 2- or
+   4-digit years and "12-Nov-2026" are read; anything else leaves the bid date empty, which is now said on every
+   part that needed it. Check: `tender.bid_date` and `tender.bid_date_source` in `verdicts.json`.
+5. **Profit tables the patterns cannot read (errs towards Partially Meets / Unable to Verify).** OCR-damaged
+   statements (a "Profit / (loss) for the period" row whose figures came out as noise) leave that year "not shown";
+   there is no LLM fallback for profit. Example: an audited FY 2025-26 statement whose PAT figure is unreadable.
+   Check: the statement page for the year named as missing.
 6. **Judge instability on borderline projects (errs either way; now resolved to the cautious side).** The same
    evidence can be read as `same` in one run and `close` in another, and the cited projects differ between runs.
    Two readings per criterion now keep the more cautious verdict and flag disagreement. If both readings agree

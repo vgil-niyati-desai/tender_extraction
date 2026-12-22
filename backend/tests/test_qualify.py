@@ -1521,3 +1521,234 @@ def test_scope_cases_v1_regression_set():
         if got != expected:
             misses.append((c["id"], expected, got))
     assert misses == []
+
+
+# ---------------------------------------------------------------- fix round: project count, periods, net profit
+
+from backend.app.qualify.experience import (count_options, distinct_projects, lookback, pick_cautious,  # noqa: E402
+                                              project_count, required_counts)
+
+
+def test_project_count_reads_the_number_asked_and_ignores_marks_years_amounts_lists_and_staff():
+    assert required_counts("prior experience of implementing Two government Software Development Services Projects") == [2]
+    assert required_counts("at least 2 Live Mobile Application Project for State Government") == [2]
+    assert required_counts("at least one (1) project of similar nature") == [1]
+    assert required_counts("Similar projects: minimum 2 nos. in the last 7 years") == [2]
+    for text in ("1 mark per project, maximum 5 marks", "5 years of experience in software projects",
+                 "Rs. 5 Cr projects completed", "2. Projects completed in the last three years",
+                 "with 300 employees deployed on projects", "websites during last five years",
+                 "must have CMMI 3 certificate and published on the official CMMI Website", "Schedule 2 works"):
+        assert required_counts(text) == [] and project_count(text)["n"] is None, text
+    opts = count_options("Three similar completed services costing not less than 40% i.e. Rs. 2 cr approx or Two "
+                         "similar completed services costing not less than 50% i.e. Rs. 2.5 cr approx or One similar "
+                         "completed service costing not less than 80% i.e. Rs. 4 cr approx")
+    assert [(o["n"], o["value"]) for o in opts] == [(3, 2e7), (2, 2.5e7), (1, 4e7)]
+
+
+def _count_bag(*projects):
+    """projects: (pid, doc id, client, title words, amount text). One llm evidence item per entry."""
+    bag, ids = EvidenceBag("PQ-C"), {}
+    for pid, doc, client, title, amount in projects:
+        meta = {"_id": doc, "file_name": f"{doc}.pdf", "document_type": "Completion Certificate", "client_name": client}
+        quote = f"design and development of the {title} for {client} completed, contract value {amount}"
+        pages = {1: quote}
+        ids[(pid, doc)] = bag.add_quote(meta, pages, quote, fact=f"{title} built", supports="work", extracted_by="llm",
+                                        page=1, values={"project_id": pid})
+    return bag, ids
+
+
+def _count_reading(entries):
+    attrs = [{"n": 1, "text": "Type of work: software development", "core": True}]
+    return {"attributes": attrs, "summary": "", "projects": [
+        {"project": name, "evidence_ids": [eid], "work_type": "same", "shows": [1], "options_shown": {},
+         "reason": "r", "client_type": "govt"} for name, eid in entries]}
+
+
+TWO = "experience of implementing Two government software development projects"
+
+
+def test_one_project_in_two_documents_or_records_counts_once_and_two_asked_is_partially_meets():
+    bag, ids = _count_bag(("p1", "d1", "State Board", "web portal", "Rs. 6 Cr"),
+                          ("p1", "d2", "State Board", "web portal", "Rs. 6 Cr"),
+                          ("p9", "d9", "State Board", "integrated web portal", "Rs. 6 Cr"))
+    same_pid = _count_reading([("Portal (work order)", ids[("p1", "d1")]), ("Portal (completion)", ids[("p1", "d2")])])
+    r = assess(TWO, same_pid, bag, window=None, bid_date=BID, years_n=None, proof=None, alts=None)
+    assert r["verdict"] == PARTIAL and r["project_count"]["shortfall"] == "1 of 2 shown"
+    assert "1 of 2 shown" in r["explanation"] and any("1 of 2" in g for g in r["gaps"])
+    # two PMS records of one project (same client, largely the same title) count once
+    records = _count_reading([("State Board web portal", ids[("p1", "d1")]),
+                              ("State Board integrated web portal", ids[("p9", "d9")])])
+    assert assess(TWO, records, bag, window=None, bid_date=BID, years_n=None, proof=None,
+                  alts=None)["verdict"] == PARTIAL
+
+
+def test_two_distinct_qualifying_projects_meet_a_two_project_requirement():
+    bag, ids = _count_bag(("a", "da", "Water Board", "billing system", "Rs. 6 Cr"),
+                          ("b", "db", "Labour Department", "welfare portal", "Rs. 7 Cr"))
+    r = assess(TWO, _count_reading([("Billing", ids[("a", "da")]), ("Welfare", ids[("b", "db")])]), bag,
+               window=None, bid_date=BID, years_n=None, proof=None, alts=None)
+    assert r["verdict"] == MEETS and "2 distinct projects shown, 2 required" in r["explanation"]
+
+
+def test_two_asked_with_one_under_value_or_one_out_of_window_is_not_meets():
+    text = TWO + ". Each project must be worth at least Rs. 5 Cr."
+    bag, ids = _count_bag(("a", "da", "Water Board", "billing system", "Rs. 6 Cr"),
+                          ("b", "db", "Labour Department", "welfare portal", "Rs. 1.13 Cr"))
+    r = assess(text, _count_reading([("Billing", ids[("a", "da")]), ("Welfare", ids[("b", "db")])]), bag,
+               window=None, bid_date=BID, years_n=None, proof=None, alts=None)
+    assert r["verdict"] == PARTIAL and r["project_count"]["counted"] == ["Billing"]
+    old, oid = _project_bag(("new", "Completion Certificate", [("2024-03-01", "end")]),
+                            ("old", "Completion Certificate", [("2017-03-01", "end")]))
+    reading = _reading(("New portal", oid["new"], "same", [1], None), ("Old portal", oid["old"], "same", [1], None))
+    w = assess(TWO + " in the last 5 years", reading, old, window=date(2021, 12, 2), bid_date=BID, years_n=None,
+               proof=None, alts=None)
+    assert w["verdict"] == PARTIAL and w["project_count"]["shortfall"] == "1 of 2 shown"
+
+
+def test_close_projects_never_count_and_marks_per_project_keeps_todays_behaviour():
+    bag, ids = _count_bag(("a", "da", "Water Board", "billing system", "Rs. 6 Cr"),
+                          ("b", "db", "Labour Department", "welfare portal", "Rs. 7 Cr"))
+    reading = _count_reading([("Billing", ids[("a", "da")]), ("Welfare", ids[("b", "db")])])
+    reading["projects"][1]["work_type"] = "close"
+    assert assess(TWO, reading, bag, window=None, bid_date=BID, years_n=None, proof=None,
+                  alts=None)["verdict"] == PARTIAL
+    one = _count_reading([("Billing", ids[("a", "da")])])
+    marks = "software development projects for government clients: 1 mark per project, maximum 5 marks"
+    assert assess(marks, one, bag, window=None, bid_date=BID, years_n=None, proof=None,
+                  alts=None)["verdict"] == MEETS
+
+
+def test_count_value_options_the_best_satisfied_option_decides():
+    text = ("Three similar completed services costing not less than Rs. 2 cr or Two similar completed services "
+            "costing not less than Rs. 2.5 cr or One similar completed service costing not less than Rs. 4 cr")
+    bag, ids = _count_bag(("a", "da", "Hospital Trust", "housekeeping service", "Rs. 4.5 cr"),
+                          ("b", "db", "Shrine Board", "sanitation service", "Rs. 2.2 cr"))
+    big = assess(text, _count_reading([("Hospital", ids[("a", "da")])]), bag, window=None, bid_date=BID,
+                 years_n=None, proof=None, alts={"options": ["Three similar ...", "Two similar ..."], "source": "llm"})
+    assert big["verdict"] == MEETS and big["project_count"]["satisfied_option"]["n"] == 1
+    small = assess(text, _count_reading([("Shrine", ids[("b", "db")])]), bag, window=None, bid_date=BID,
+                   years_n=None, proof=None, alts=None)
+    assert small["verdict"] == PARTIAL and "no option is met" in small["explanation"]
+
+
+def test_both_judge_readings_go_through_the_count_and_disagreement_is_cautious():
+    bag, ids = _count_bag(("a", "da", "Water Board", "billing system", "Rs. 6 Cr"),
+                          ("b", "db", "Labour Department", "welfare portal", "Rs. 7 Cr"))
+    two = assess(TWO, _count_reading([("Billing", ids[("a", "da")]), ("Welfare", ids[("b", "db")])]), bag,
+                 window=None, bid_date=BID, years_n=None, proof=None, alts=None)
+    one = assess(TWO, _count_reading([("Billing", ids[("a", "da")])]), bag, window=None, bid_date=BID,
+                 years_n=None, proof=None, alts=None)
+    picked = pick_cautious([two, one])
+    assert picked["verdict"] == PARTIAL and any("disagree" in r for r in picked["needs_review"])
+
+
+def test_tender_dates_with_two_digit_years_and_an_unreadable_bid_date():
+    assert P.parse_bid_date("12.11.26 15:00Hrs") == date(2026, 11, 12)
+    assert P.parse_bid_date("12/11/26") == date(2026, 11, 12) and P.parse_bid_date("12-11-26") == date(2026, 11, 12)
+    assert P.parse_bid_date("12/11/2026") == date(2026, 11, 12) and P.parse_bid_date("version 1.2.3") is None
+    assert P.parse_bid_date("to be announced") is None
+    per = P.period("positive net worth of last three years", None, financial=True)
+    assert per["fys"] == [] and "bid date could not be read" in per["problem"]
+    assert "bid date could not be read" in lookback("websites during last five years", None)["problem"]
+
+
+def test_one_period_resolver_for_named_indian_financial_years():
+    def fys(text, bid=date(2026, 11, 12)):
+        return P.period(text, bid, financial=True)["fys"]
+    expect = ["2023-24", "2024-25", "2025-26"]
+    assert fys("profitable for the last three years as on 31st March 2026") == expect
+    assert fys("average turnover of last 3 (three) financial years as on 31.03.2026") == expect
+    assert fys("net profit in each of the last three financial years ending March 31, 2026") == expect
+    assert fys("last three years as at 31.03.26") == expect
+    assert fys("last 3 FYs as on 15.03.2026") == ["2022-23", "2023-24", "2024-25"]  # FY 2025-26 not ended yet
+    assumed = P.period("preceding three years", date(2026, 11, 12), financial=True)
+    assert assumed["fys"] == expect and assumed["assumed"] and "assumed" in assumed["how"]
+    assert P.period("preceding three years", date(2026, 2, 10), financial=True)["fys"] == \
+        ["2022-23", "2023-24", "2024-25"]
+    assert fys("FY 2021-22, 2022-23 and 2023-24") == ["2021-22", "2022-23", "2023-24"]
+    assert P.period("in the last 5 years", date(2026, 11, 12))["start"] == date(2021, 11, 12)
+    assert P.period("in the last 5 financial years as on 31.03.2026", None)["start"] == date(2021, 4, 1)
+
+
+class _DocCtx(Ctx):
+    def __init__(self, docs, bid=date(2026, 11, 12)):
+        super().__init__(None, QualifyLLM(enabled=False), bid, {"final_submission_date": "12.11.26"})
+        self._fake = docs
+
+    def company_docs(self):
+        return [{"id": i, "document_type": t, "file_name": f"{i}.pdf"} for i, (t, _) in self._fake.items()]
+
+    def doc(self, doc_id, pages=None, max_chars=12000):
+        t, pgs = self._fake[doc_id]
+        return {"_id": doc_id, "file_name": f"{doc_id}.pdf", "document_type": t}, pgs
+
+
+PL = """Profit and Loss for the year ended 31st March {y1}
+(Fig in ₹ in Lakhs)
+| | PARTICULARS | Note No. | 31st March {y1} | 31st March {y0} |
+| I. | Revenue from operations | 2.20 | 12,014.35 | 6,146.39 |
+| IX. | Profit before tax ( VII - VIII ) | | 4,533.41 | 2,223.30 |
+| | b) Current tax relating to prior years (net) | 2.12 | 87.02 | (1.93) |
+| XII. | Profit / (loss) for the period ( XI + XIV ) | | {p1} | {p0} |"""
+PROFIT_REQ = {"id": "PQ-P", "requirement": "The Bidder shall be a profit making company as on March 31, 2026 (earned "
+              "net profit in each of the last three financial years) as evidenced by the audited accounts."}
+
+
+def test_net_profit_is_its_own_check_from_audited_statements_with_columns_in_either_order():
+    from backend.app.qualify.checks import check_profit
+    docs = {"fs26": ("Financial Statement", {2: PL.format(y1=2026, y0=2025, p1="5,100.00", p0="3,211.83")}),
+            "fs24": ("Financial Statement", {2: PL.format(y1=2024, y0=2023, p1="1,605.14", p0="352.03")})}
+    p = check_profit(_DocCtx(docs), PROFIT_REQ, EvidenceBag("PQ-P"))[0]
+    assert p["verdict"] == MEETS and "FY 2023-24, 2024-25, 2025-26" in p["part"]
+    assert "160,514,000" not in p["explanation"]  # amounts in crore in the text, from lakh figures
+    # columns in reverse order: the earlier year first
+    rev = PL.replace("31st March {y1} | 31st March {y0}", "31st March {y0} | 31st March {y1}")
+    docs = {"fs": ("Financial Statement", {2: rev.format(y1=2026, y0=2025, p1="(50.00)", p0="3,211.83")})}
+    facts = {f["fy"]: f["amount"] for f in P.profit_facts(docs["fs"][1][2]) if f["kind"] == "PAT"}
+    assert facts == {"2024-25": -5_000_000.0, "2025-26": 321_183_000.0}
+
+
+def test_profit_counter_cases_pbt_only_loss_year_missing_year_and_turnover_never_proves_profit():
+    from backend.app.qualify.checks import check_profit
+    loss = {"fs26": ("Financial Statement", {2: PL.format(y1=2026, y0=2025, p1="(120.50)", p0="3,211.83")}),
+            "fs24": ("Financial Statement", {2: PL.format(y1=2024, y0=2023, p1="1,605.14", p0="352.03")})}
+    p = check_profit(_DocCtx(loss), PROFIT_REQ, EvidenceBag("PQ-P"))[0]
+    assert p["verdict"] == DNM and "loss" in p["explanation"] and p["noncompliance_evidence_ids"]
+    missing = {"fs26": loss["fs24"]}  # only FY 2022-23 and 2023-24
+    p = check_profit(_DocCtx(missing), PROFIT_REQ, EvidenceBag("PQ-P"))[0]
+    assert p["verdict"] == PARTIAL and "FY 2024-25, 2025-26 not shown" in p["explanation"]
+    pbt = ("Financial Year\nTurnover\n(₹ in Crores)\nProfit Before Tax\n(₹ in Crores)\nNet Worth\n(₹ in Crores)\n"
+           "FY 2023–24\n61.46\n22.23\n43.57\nFY 2024–25\n120.14\n45.33\n93.19\nFY 2025–26\n182.05\n60.10\n150.00")
+    p = check_profit(_DocCtx({"ca": ("CA Certificate", {1: pbt})}), PROFIT_REQ, EvidenceBag("PQ-P"))[0]
+    assert p["verdict"] == UTV and "PBT is not net profit after tax" in p["explanation"]
+    turnover_only = "Year 2023-24 | Year 2024-25 | Year 2025-26\nAnnual Turnover\n61,46,39,455\n1,20,14,35,081\n1,82,05,64,291"
+    p = check_profit(_DocCtx({"ca": ("CA Certificate", {1: turnover_only})}), PROFIT_REQ, EvidenceBag("PQ-P"))[0]
+    assert p["verdict"] == UTV
+
+
+def test_profit_from_ca_tables_with_years_as_columns_and_as_rows():
+    cols = ("Year 2022-\n2023\nYear 2023-\n2024\nYear 2024-\n2025\n5\nProfits Before Taxes\n4,87,81,414\n22,23,29,958\n"
+            "45,33,41,528\n6\nProfits After Taxes\n3,52,03,161\n16,05,14,184\n32,11,83,726\n7\nNet Worth [= 1 – 3]")
+    got = {(f["fy"], f["kind"]): f["amount"] for f in P.profit_facts(cols)}
+    assert got[("2024-25", "PAT")] == 321183726 and got[("2024-25", "PBT")] == 453341528
+    rows = ("Financial Year\nTurnover\n(₹ in Crores)\nOperating Profit\n(₹ in Crores)\nNet Profit\n(₹ in Crores)\n"
+            "Net Worth\n(₹ in Crores)\nFY 2022–23\n58.48\n3.60\n3.52\n27.52\nFY 2023–24\n61.46\n16.10\n16.05\n43.57")
+    got = {f["fy"]: f["amount"] for f in P.profit_facts(rows) if f["kind"] == "PAT"}
+    assert got == {"2022-23": 35_200_000.0, "2023-24": 160_500_000.0}  # Net Profit column, not Operating Profit
+
+
+def test_profit_classification_and_turnover_with_profit_gets_two_parts():
+    assert classify({"category": "financial", "requirement": PROFIT_REQ["requirement"]})[0] == ["profit"]
+    both = ("The Bidder shall be a profitable vendor for the last three years as on 31st March 2026 and must have "
+            "average annual turnover of not less than Rs. 5 Cr. in the last three financial years")
+    assert classify({"category": "turnover", "requirement": both})[0] == ["turnover", "profit"]
+    assert classify({"category": "financial", "requirement": "Copies of audited balance sheet and profit and loss "
+                     "account for the last three financial years"})[0] == ["financial_documents"]
+
+
+def test_unreadable_bid_date_is_said_and_flagged_never_a_silent_today():
+    from backend.app.qualify.checks import check_profit
+    ctx = _DocCtx({}, bid=None)
+    p = check_profit(ctx, {"id": "PQ-P", "requirement": "should not have incurred loss in the last three years"},
+                     EvidenceBag("PQ-P"))[0]
+    assert p["verdict"] == UTV and any("bid date not read from '12.11.26'" in r for r in p["needs_review"])

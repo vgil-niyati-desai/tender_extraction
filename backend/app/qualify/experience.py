@@ -71,29 +71,19 @@ def experience_text(crit: dict[str, Any]) -> str:
     return " ".join(exp).strip() or req
 
 
+def lookback(text: str, bid_date: date | None) -> dict[str, Any] | None:
+    """The look-back window from the shared resolver (``patterns.period``), only when the text names one ('in the
+    last N (financial) years' ...). 'last N years' counts back from the criterion's own 'as on' date, else the bid
+    date; 'last N financial years' starts on 1 April of the first of the last N completed financial years; an explicit
+    FY list starts on 1 April of its first year. None when the text names no window."""
+    if not WINDOW_RX.search(text or ""):
+        return None
+    return P.period(text or "", bid_date)
+
+
 def lookback_start(text: str, bid_date: date | None) -> date | None:
-    """Start of the look-back window. 'last N years' counts back from the reference date (the criterion's own
-    'as on' date, else the bid date); 'last N financial years' starts on 1 April of the first of the last N completed
-    financial years; an explicit FY list ('2023-24, 2024-25 and 2025-26') starts on 1 April of its first year."""
-    m = WINDOW_RX.search(text or "")
-    if not m:
-        return None
-    n = int(m.group(1)) if m.group(1) else NUM_WORDS.get(m.group(2).lower())
-    if not n:
-        return None
-    explicit = sorted({s for f in P.FY.finditer(text or "") if (s := P.fy_start(f.group(1), f.group(2)))})
-    if explicit:
-        return date(explicit[0], 4, 1)
-    ref, _ = P.reference_date(text or "", bid_date)
-    if not ref:
-        return None
-    if m.group(3) and m.group(3).strip().lower() in ("financial", "fiscal"):
-        last_closed = ref.year if ref.month > 3 else ref.year - 1  # the last FY that ended on 31 March before ref
-        return date(last_closed - n, 4, 1)
-    try:
-        return ref.replace(year=ref.year - n)
-    except ValueError:
-        return ref.replace(year=ref.year - n, day=28)
+    per = lookback(text, bid_date)
+    return per["start"] if per else None
 
 
 def keyword_terms(crit: dict[str, Any], text: str) -> list[str]:
@@ -626,6 +616,109 @@ _SERVICE_ONLY = re.compile(r"\b(?:hosting|cloud\s+server|co-?location|data\s*cen
                            r"rental|manpower\s+supply)\b", re.I)
 
 
+_COUNT_NOUN = (r"(?:projects?|works?|assignments?|contracts?|orders?|implementations?|deployments?|installations?|"
+               r"engagements?|services?|clients?|customers?|apps?|applications?|portals?|websites?|systems?)")
+_COUNT_NUM = r"(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)"
+_COUNT_BEFORE = re.compile(r"(?<![\d.,₹])(?<!Rs\.)(?<!Rs)(?<!INR)\b" + _COUNT_NUM + r"\b\s*(?:\(\s*(?:\d{1,2}|[a-z]+)\s*\)\s*)?"
+                           r"(?:nos?\.?\s*(?:of\s+)?)?((?:[A-Za-z/&\-]+\s+){0,7}?)" + _COUNT_NOUN + r"\b", re.I)
+_COUNT_AFTER = re.compile(_COUNT_NOUN + r"[^.;\d]{0,40}?(?:at\s+least|atleast|minimum(?:\s+of)?|min\.?|not\s+less\s+than)\s+"
+                          + _COUNT_NUM + r"\s*(?:\(\s*\w+\s*\)\s*)?nos?\b", re.I)
+# words between the number and the noun that make it something other than a count of projects
+_NOT_A_COUNT = re.compile(r"\b(?:marks?|points?|scores?|per|each|years?|months?|days?|lakhs?|lacs?|crores?|cr|rs|inr|"
+                          r"employees?|staff|persons?|personnel|manpower|engineers?|professionals?|resources?|members?|"
+                          r"workers?|percent|times|sites?|locations?|users?|seats?|beds?)\b|%", re.I)
+
+
+def _num(word: str) -> int | None:
+    return int(word) if word.isdigit() else P.NUM_WORDS.get(word.lower())
+
+
+def required_counts(text: str) -> list[int]:
+    """Every 'N projects' the requirement states ('Two government software projects', 'at least one (1) project',
+    'similar works: minimum 2 nos.'), excluding marks per project, years, amounts, list numbers and staff counts."""
+    out = []
+    for m in _COUNT_BEFORE.finditer(text or ""):
+        before = (text or "")[max(0, m.start() - 20):m.start()]
+        if _NOT_A_COUNT.search(m.group(2) or "") or re.match(r"\s*[.)]", (text or "")[m.end(1):m.end(1) + 2]) or \
+                re.search(r"\b(?:CMMI|level|ML|ISO|version|phase|tier|grade|class|category|cat\.?|schedule|annex\w*|"
+                          r"clause|section|form|no\.?|sl\.?|item|para)\s*[-:.]?\s*$", before, re.I) or \
+                re.search(r"\b(?:certificat\w*|and|with|having)\b", m.group(2) or "", re.I):
+            continue
+        n = _num(m.group(1))
+        if n:
+            out.append(n)
+    for m in _COUNT_AFTER.finditer(text or ""):
+        n = _num(m.group(1))
+        if n:
+            out.append(n)
+    return out
+
+
+def count_options(text: str) -> list[dict[str, Any]]:
+    """'three similar works of ₹A, or two of ₹B, or one of ₹C': [{n, value, text}] when at least two alternatives
+    each state their own count and rupee value; [] otherwise."""
+    opts = []
+    for seg in re.split(r"\bor\b|;", text or "", flags=re.I):
+        counts = required_counts(seg)
+        amounts = [v for v in quoted_amounts([seg]) if v >= 1e5]
+        if len(counts) == 1 and amounts:
+            opts.append({"n": counts[0], "value": min(amounts), "text": " ".join(seg.split())[:160]})
+    return opts if len(opts) >= 2 else []
+
+
+def project_count(text: str) -> dict[str, Any]:
+    """{n, options, note}: n is the number of distinct qualifying projects asked for (None = not stated); options
+    are count/value alternatives, each with its own count and value."""
+    options = count_options(text)
+    if options:
+        return {"n": None, "options": options, "note": None}
+    counts = required_counts(text)
+    if not counts:
+        return {"n": None, "options": [], "note": None}
+    if len(set(counts)) > 1:
+        return {"n": max(counts), "options": [], "note": f"the requirement names several counts "
+                f"({', '.join(map(str, counts))}); the largest is used"}
+    return {"n": counts[0], "options": [], "note": None}
+
+
+_TITLE_STOP = set("the a an of and or in on for to with by from at project projects system systems services service "
+                  "software development implementation design supply work works ltd limited pvt private".split())
+
+
+def _tokens(s: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9&]+", (s or "").lower()) if len(w) > 2 and w not in _TITLE_STOP}
+
+
+def distinct_projects(projects: list[dict[str, Any]], by_id: dict[str, dict]) -> list[list[dict[str, Any]]]:
+    """Group assessed projects that are one project: the same PMS project, a shared source document, or the same
+    client with largely the same title (several documents, phases or PMS records of one project count once)."""
+    def info(a):
+        items = [by_id[i] for i in a["evidence_ids"] if i in by_id]
+        return ({e.get("pms_doc_id") for e in items if e.get("pms_doc_id")},
+                _tokens(" ".join(str(e.get("client") or "") for e in items[:1])), _tokens(a["project"]))
+    groups: list[list[dict[str, Any]]] = []
+    for a in projects:
+        docs, client, title = info(a)
+        home = None
+        for g in groups:
+            for b in g:
+                bdocs, bclient, btitle = info(b)
+                same_pid = a["project_id"] and a["project_id"] == b["project_id"]
+                same_doc = bool(docs & bdocs)
+                clients_differ = bool(client and bclient and not (client & bclient))
+                overlap = len(title & btitle) / max(1, min(len(title), len(btitle))) if title and btitle else 0
+                if same_pid or same_doc or (not clients_differ and overlap >= 0.6):
+                    home = g
+                    break
+            if home is not None:
+                break
+        if home is None:
+            groups.append([a])
+        else:
+            home.append(a)
+    return groups
+
+
 def service_only(requirement: str, quotes: list[str]) -> bool:
     """The requirement asks for development-type work but the project's quotes show only supply, licences, hosting
     or maintenance (no design / development / implementation of their own)."""
@@ -660,7 +753,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     by_id = {e["id"]: e for e in bag.items}
     needs_completion = needs_completion_proof(proof)
     attrs = parse_attributes(verdict.get("attributes"))
-    options = (alts or {}).get("options") or []
+    cinfo = project_count(text)
+    options = [] if cinfo["options"] else ((alts or {}).get("options") or [])  # count/value options are counted
     alt_attr = None
     if options:  # the attribute that carries the alternatives: the judge's, else a new one added by code
         alt_attr = next((a for a in attrs if a["options"]), None)
@@ -717,7 +811,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             shows.discard(alt_attr["n"])
             if chosen:
                 shows.add(alt_attr["n"])
-        threshold = value_threshold(text)
+        threshold = min(o["value"] for o in cinfo["options"]) if cinfo["options"] else value_threshold(text)
+        best_amount = max(quoted_amounts(quotes), default=0.0)
         under_value = False
         if threshold:  # a minimum contract value is checked in code against amounts quoted on the project's pages
             amounts = quoted_amounts(quotes)
@@ -788,7 +883,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                          "dates": [(d.isoformat(), r) for d, _, r in dates], "shows": sorted(shows), "missing": missing,
                          "alternatives_shown": [c["option"] for c in chosen],
                          "alternatives_quoted": chosen, "caveats": why, "excluded_attr": excluded_attr,
-                         "judge_reason": str(jp.get("reason") or "")})
+                         "judge_reason": str(jp.get("reason") or ""), "best_amount": best_amount})
     matches = [a for a in assessed if a["status"] == "match"]
     closes = [a for a in assessed if a["status"] == "close"]
     used_projects = matches + closes
@@ -849,6 +944,43 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         verdict_value = PARTIAL
     else:
         verdict_value = UTV
+    # ---- number of projects (in code): distinct projects that pass every per-project condition ('match');
+    # close projects never count towards the number
+    count = {"required": cinfo["n"], "options": cinfo["options"], "counted": [], "satisfied_option": None,
+             "note": cinfo["note"]}
+    groups = distinct_projects(matches, by_id)
+    count["counted"] = [g[0]["project"] for g in groups]
+    count_line = None
+    if cinfo["options"] and matches:
+        best = None
+        for o in cinfo["options"]:
+            ok = [g for g in groups if max(a["best_amount"] for a in g) >= o["value"]]
+            o_res = {**o, "shown": len(ok), "projects": [g[0]["project"] for g in ok]}
+            if len(ok) >= o["n"] and (best is None or o["n"] <= best["n"]):
+                best = o_res
+            count.setdefault("by_option", []).append(o_res)
+        if best:
+            count["satisfied_option"] = best
+            count_line = (f"Count: {best['shown']} distinct project(s) of at least ₹{best['value'] / 1e5:,.0f} lakh "
+                          f"shown, {best['n']} required by the option '{best['text']}' ({'; '.join(best['projects'])}).")
+        else:
+            verdict_value, rule_applied = PARTIAL, True
+            near = max(count["by_option"], key=lambda o: (o["shown"] / o["n"], -o["n"]))
+            count_line = (f"Count: no option is met; closest: {near['shown']} of {near['n']} shown for '{near['text']}'"
+                          + (f" ({'; '.join(near['projects'])})" if near["projects"] else "") + ".")
+            count["shortfall"] = f"{near['shown']} of {near['n']} shown"
+    elif cinfo["n"] and cinfo["n"] > 1 and matches:
+        if len(groups) >= cinfo["n"]:
+            count_line = (f"Count: {len(groups)} distinct projects shown, {cinfo['n']} required "
+                          f"({'; '.join(count['counted'])}).")
+        else:
+            verdict_value, rule_applied = PARTIAL, True
+            count_line = (f"Count: {len(groups)} of {cinfo['n']} shown; counted: {'; '.join(count['counted'])}. "
+                          "A project counts only if it meets every condition; documents, phases or records of one "
+                          "project count once.")
+            count["shortfall"] = f"{len(groups)} of {cinfo['n']} shown"
+    if cinfo["note"]:
+        review.append(cinfo["note"])
     if years_n and verdict_value == MEETS and not years_ok:
         verdict_value, rule_applied = PARTIAL, True
     # ---- text generated from the verdict
@@ -859,6 +991,10 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         return ", ".join(f"{c['option']} (quoted: '{c['quoted_as'][:60]}')" for c in a["alternatives_quoted"])
 
     lines, gaps, fixable = [], [], []
+    if count.get("shortfall"):
+        lines.append(count_line)
+        gaps.append(f"number of projects: {count['shortfall']}")
+        fixable.append("work orders and completion certificates of further qualifying projects, if any")
     if alts and options:
         via = sorted({o for a in used_projects for o in a["alternatives_shown"]})
         lines.append(f"Alternatives ({alts.get('source')} split): {' | '.join(options)}; "
@@ -878,6 +1014,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             gaps.append(f"{a['project']}: not shown: {missing_txt}")
         for c in a["caveats"]:
             gaps.append(f"{a['project']}: {c}")
+    if count_line and not count.get("shortfall"):
+        lines.append(count_line)
     if duration:
         if duration["first_date"]:
             lines.append(f"Experience: {duration['years_since_first']} years since the first proven project on "
@@ -930,12 +1068,15 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     return {"verdict": verdict_value, "explanation": " ".join(lines), "gaps": gaps, "fixable": fixable,
             "evidence_ids": used_ids, "assessments": assessed, "attributes": attrs, "duration": duration,
             "alternatives": alts, "needs_review": review, "decided_by": "rule+llm" if rule_applied else "llm",
+            "project_count": count,
             "not_used": not_used, "judge_summary": verdict.get("summary"), "exclusion": exclusion}
 
 
 def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_type: str) -> tuple[list[dict], dict]:
     text = experience_text(crit)
-    window = lookback_start(text, ctx.bid_date)
+    per = lookback(text, ctx.bid_date)
+    window = per["start"] if per else None
+    window_problem = per["problem"] if per else None
     years_n = required_years(text)
     alts = split_alternatives(text, ctx.llm if ctx.llm.enabled else None, crit.get("id"))
     with ctx.stage("retrieve"):
@@ -1019,10 +1160,18 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
             ctx.annotate_templates(bag.items)
         res = cautious()
     info["date_documents_fetched"] = fetched
-    p = part(text, check_type, res["verdict"], res["explanation"], res["evidence_ids"], decided_by=res["decided_by"],
+    explanation = res["explanation"]
+    if window_problem:  # a look-back window is never skipped silently
+        explanation += f" Look-back window not applied: {window_problem}; older projects were not excluded."
+    p = part(text, check_type, res["verdict"], explanation, res["evidence_ids"], decided_by=res["decided_by"],
              gaps=res["gaps"], fixable=res["fixable"])
     p.update(assessments=res["assessments"], attributes=res["attributes"], duration=res["duration"],
-             alternatives=res["alternatives"], needs_review=res["needs_review"], govt_exclusion=res["exclusion"])
+             alternatives=res["alternatives"], needs_review=res["needs_review"], govt_exclusion=res["exclusion"],
+             project_count=res.get("project_count"))
+    if window_problem:
+        ctx.bid_date_review(p, "the look-back window could not be set, so older projects were not excluded")
+    if ctx.bid_date is None and years_n:
+        ctx.bid_date_review(p, "years of experience need a reference date")
     p["trace"] = {"judge_summary": res["judge_summary"], "judge_raw": verdict, "judge_readings": res.get("readings"),
                   "judge_raw_second": readings[1] if len(readings) > 1 else None}
     bag.not_used.update(res["not_used"])

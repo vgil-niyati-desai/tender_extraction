@@ -26,12 +26,23 @@ class Ctx:
         self.llm = llm
         self.bid_date = bid_date
         self.tender = tender
+        self.bid_text = str((tender or {}).get("final_submission_date") or (tender or {}).get("original_submission_date")
+                            or "")
         self.stage_seconds: dict[str, float] = {}
         self._docs: dict[tuple, tuple[dict, dict[int, str]]] = {}
         self._lock = threading.Lock()
         self.id_flags: list[str] = []
         self.identity: dict[str, Any] = {}
         self._templates: dict[str, dict[str, Any]] = {}
+
+    def bid_date_review(self, p: dict[str, Any], use: str) -> dict[str, Any]:
+        """The bid date could not be read: say so on the part that needed it (never a silent 'today')."""
+        if self.bid_date is None:
+            note = (f"bid date not read from '{self.bid_text or 'nothing given'}': {use}")
+            p.setdefault("needs_review", [])
+            if note not in p["needs_review"]:
+                p["needs_review"].append(note)
+        return p
 
     @contextmanager
     def stage(self, name: str):

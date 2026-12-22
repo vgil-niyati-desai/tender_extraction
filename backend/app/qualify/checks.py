@@ -12,7 +12,7 @@ from .policy import DNM, MEETS, PARTIAL, UTV
 from . import scope as S
 from .rules import certificate_verdict, gstin_pan_consistent, id_variants, turnover_verdict, years_in_business
 
-CHECK_TYPES = ("legal_entity", "years_in_business", "turnover", "net_worth", "financial_documents", "certification",
+CHECK_TYPES = ("legal_entity", "years_in_business", "turnover", "net_worth", "profit", "financial_documents", "certification",
                "tax_registration", "local_presence", "personnel", "similar_experience", "compliance_experience",
                "declaration", "other")
 
@@ -47,6 +47,9 @@ _THRESHOLD = re.compile(r"\b(?:at\s+least|minimum|not\s+less\s+than|atleast|more
 _EXPERIENCE = re.compile(r"\bexperience\b", re.I)
 _FIN_DOCS = re.compile(r"audited|balance\s+sheet|profit\s*(?:&|and)\s*loss|income\s*tax\s*returns?|\bITRs?\b", re.I)
 _NET_WORTH = re.compile(r"net[\s-]*worth", re.I)
+# a profit condition (not the name of the 'profit and loss' statement)
+PROFIT_RX = re.compile(r"profit[\s-]*making|\bprofitable\b|net\s+profit|\bPAT\b|profits?\s+after\s+tax|"
+                       r"incurred\s+(?:any\s+)?(?:net\s+)?loss(?:es)?|\bin\s+profit\b|earned\s+(?:a\s+)?profit", re.I)
 
 
 def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[str], str]:
@@ -71,6 +74,17 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
             types = ["financial_documents"]
     elif _DECLARATION.search(text):
         types = ["declaration"]
+    if PROFIT_RX.search(req) and (not types or types[0] in ("turnover", "net_worth", "financial_documents")):
+        # net profit is its own check: turnover or net worth never proves it
+        if types == ["turnover"] and not re.search(r"turnover|revenue", req, re.I):
+            types = ["profit"]
+        elif types == ["financial_documents"] and not re.search(r"\b(?:cop(?:y|ies)|submit\w*|enclos\w*|furnish\w*|"
+                                                               r"upload\w*|attach\w*)\b", req, re.I):
+            types = ["profit"]  # 'as evidenced by the audited accounts' names the proof, not a document to submit
+        elif not types:
+            types = ["profit"] + (["turnover"] if re.search(r"turnover", req, re.I) else [])
+        else:
+            types.append("profit")
     if types and types[0] in ("legal_entity",) and re.search(r"\d+\s*years?\s+(?:of\s+)?experience|experience of \d+",
                                                              text, re.I):
         types.append("similar_experience")
@@ -210,7 +224,8 @@ def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
 
 def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     requirement = crit.get("requirement") or ""
-    window, how = P.required_fy_window(requirement, ctx.bid_date)
+    per = fy_period(ctx, requirement, None)
+    window, how = per["fys"], per["problem"] or per["how"]
     threshold = P.required_amount_inr(requirement, crit.get("numeric_rule"))
     average = bool(re.search(r"\baverage\b", requirement, re.I))
     parts = []
@@ -249,8 +264,13 @@ def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
     by = "rule" if all(bag.items[int(i.split("/E")[1]) - 1]["extracted_by"] == "pattern" for i in res["evidence_ids"]) \
         else "rule+llm"
     label = f"{'Average' if average else 'Annual'} turnover >= ₹{threshold / 1e5:,.0f} lakh, FY {', '.join(window)} ({how})"
-    parts.append(part(label, "turnover", res["verdict"], res["explanation"], res["evidence_ids"], decided_by=by,
-                      gaps=res["gaps"], fixable=res["fixable"], noncompliance=res["noncompliance"], notes=res["notes"]))
+    tp = part(label, "turnover", res["verdict"], res["explanation"], res["evidence_ids"], decided_by=by,
+              gaps=res["gaps"], fixable=res["fixable"], noncompliance=res["noncompliance"], notes=res["notes"])
+    if per.get("assumed"):
+        tp["explanation"] = f"Years {per['how']}. " + tp["explanation"]
+    if per.get("problem"):
+        ctx.bid_date_review(tp, "the financial years of the turnover condition could not be set")
+    parts.append(tp)
     segment = turnover_segment(requirement)
     if segment:
         parts.append(_turnover_segment(ctx, segment, bag))
@@ -344,13 +364,19 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
     """Positive (or minimum) net worth for the named years / as on a date, from CA net-worth certificates and
     certificate tables; 'not under insolvency / liquidation' is a declaration, i.e. an action."""
     req = crit.get("requirement") or ""
-    window, how = P.required_fy_window(req, ctx.bid_date)
-    ref, _ = P.reference_date(req, None)
-    if not window and ref:
-        start = ref.year - 1 if ref.month <= 3 else ref.year
+    per = fy_period(ctx, req, None)
+    window, how = per["fys"], per["how"]
+    ref, _ = P.as_on_date(req)
+    if not window and ref and not per["problem"]:
+        start = ref.year - 1 if (ref.month, ref.day) <= (3, 31) else ref.year
         window, how = [P.fy_label(start)], f"as on {ref.isoformat()}"
+    if not window and not per["problem"]:
+        per = fy_period(ctx, "", "last three financial years")
+        window, how = per["fys"], per["how"]
     if not window:
-        window, how = P.required_fy_window("last three financial years", ctx.bid_date)
+        p = part("Net worth", "net_worth", UTV, f"the financial years could not be set: {per['problem'] or per['how']}",
+                 gaps=["financial years for the net-worth condition not determined"])
+        return [ctx.bid_date_review(p, "the financial years of the net-worth condition could not be set")]
     minimum = P.required_amount_inr(req, crit.get("numeric_rule")) or 0.0
     found: dict[str, tuple[float, str]] = {}
     for d, meta, pages in _fy_docs(ctx, ("CA Certificate", "Financial Statement")):
@@ -380,6 +406,8 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
                                                                              f"{', '.join(missing)}"]))
     else:
         parts.append(part(label, "net_worth", MEETS, f"net worth {shown}", ids))
+    if per.get("assumed"):
+        parts[-1]["explanation"] = f"Years {per['how']}. " + parts[-1]["explanation"]
     if re.search(r"insolven|liquidat|bankrupt|winding\s+up", req, re.I):
         p = part("Not under insolvency or liquidation", "declaration", UTV, "a declaration: PMS cannot prove it",
                  decided_by="rule")
@@ -389,12 +417,124 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
     return parts
 
 
+_PROFIT_MIN = re.compile(r"(?:net\s+profit|profits?\s+after\s+tax|\bPAT\b)[^.;]{0,60}?(?:not\s+less\s+than|at\s+least|"
+                         r"minimum(?:\s+of)?|more\s+than|above|of)\s*(?:Rs\.?|INR|₹)\s*([\d,.]+)\s*(crores?|cr\b|lakhs?|"
+                         r"lacs?)?", re.I)
+_SOURCE_RANK = {"Financial Statement": 0, "CA Certificate": 1}
+
+
+def fy_period(ctx: Ctx, req: str, p_default: str | None = "last three financial years") -> dict[str, Any]:
+    """The shared period resolver for financial checks; 'last three financial years' only when the requirement names
+    no period at all (said so)."""
+    per = P.period(req, ctx.bid_date, financial=True)
+    if not per["fys"] and not per["problem"] and per["kind"] is None and p_default:
+        per = P.period(p_default, ctx.bid_date, financial=True)
+        if per["fys"]:
+            per["how"] = f"no period stated; {per['how']}"
+            per["assumed"] = True
+    return per
+
+
+def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
+    """Net profit after tax (PAT) in every financial year asked for, from audited statements of profit and loss or a
+    CA certificate, quoted per year. Turnover and net worth never prove profit; profit before tax is shown as PBT and
+    never used as PAT. A quoted loss (or PAT not above a stated minimum) is positive non-compliance; a missing year
+    is Partially Meets naming the year."""
+    req = crit.get("requirement") or ""
+    per = fy_period(ctx, req)
+    window = per["fys"]
+    m = _PROFIT_MIN.search(req)
+    minimum = 0.0
+    if m:
+        try:
+            minimum = float(m.group(1).replace(",", "")) * {"lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5,
+                                                             "crore": 1e7, "crores": 1e7, "cr": 1e7}.get(
+                (m.group(2) or "").lower(), 1.0)
+        except ValueError:
+            minimum = 0.0
+    cond = "above ₹0 (a profit)" if not minimum else f">= ₹{minimum / 1e5:,.0f} lakh"
+    label = f"Net profit after tax {cond} in each of FY {', '.join(window) or '(not determined)'} ({per['how']})"
+    if not window:
+        p = part(label, "profit", UTV, f"the financial years could not be set: {per['problem'] or per['how']}",
+                 gaps=["financial years for the profit condition not determined"])
+        return [ctx.bid_date_review(p, "the financial years of the profit condition could not be set")]
+    pat: dict[str, list[tuple[int, float, str, dict]]] = {}
+    pbt: dict[str, list[tuple[float, str, dict]]] = {}
+    docs = sorted(_fy_docs(ctx, ("Financial Statement", "CA Certificate")),
+                  key=lambda x: _SOURCE_RANK.get(next((k for k in _SOURCE_RANK if k in str(x[0].get("document_type"))),
+                                                      ""), 2))
+    for d, meta, pages in docs:
+        rank = 0 if "Financial Statement" in str(d.get("document_type")) else 1
+        for n, t in sorted(pages.items()):
+            facts = [f for f in P.profit_facts(t) if f["fy"] in window]
+            if not facts:
+                continue
+            header_ids: dict[str, str | None] = {}
+            for f in facts:
+                if f["header_quote"] not in header_ids:
+                    header_ids[f["header_quote"]] = bag.add_quote(
+                        meta, pages, f["header_quote"], page=n, extracted_by="pattern",
+                        fact="column / row years of the profit table", supports="profit years")
+                eid = bag.add_quote(meta, pages, f["quote"], page=n, extracted_by="pattern",
+                                    fact=f"{'net profit after tax' if f['kind'] == 'PAT' else 'profit BEFORE tax (PBT)'} "
+                                         f"FY {f['fy']}: ₹{f['amount']:,.0f} (printed {f['printed']}, unit {f['unit']})",
+                                    supports=f"{f['kind']} FY {f['fy']}",
+                                    values={"fy": f["fy"], "amount_inr": f["amount"], "kind": f["kind"]})
+                if not eid:
+                    continue
+                ids = [eid] + ([header_ids[f["header_quote"]]] if header_ids[f["header_quote"]] else [])
+                if f["kind"] == "PAT":
+                    pat.setdefault(f["fy"], []).append((rank, f["amount"], ids, meta))
+                else:
+                    pbt.setdefault(f["fy"], []).append((f["amount"], ids, meta))
+    chosen = {fy: sorted(v, key=lambda x: x[0])[0] for fy, v in pat.items()}
+    review = []
+    for fy, v in pat.items():
+        if len(v) > 1 and (max(a for _, a, _, _ in v) - min(a for _, a, _, _ in v)) > 0.02 * max(abs(a) for _, a, _, _ in v):
+            review.append(f"PAT for FY {fy} differs between sources: " + "; ".join(
+                f"₹{a:,.0f} ({m_.get('file_name')})" for _, a, _, m_ in v) + "; the audited statement is used")
+    shown = "; ".join(f"FY {fy}: ₹{chosen[fy][1] / 1e7:,.2f} Cr ({chosen[fy][3].get('file_name')})"
+                      for fy in window if fy in chosen)
+    missing = [fy for fy in window if fy not in chosen]
+    pbt_only = [fy for fy in missing if fy in pbt]
+    ids = [i for fy in window if fy in chosen for i in chosen[fy][2]]
+    low = [fy for fy in window if fy in chosen and chosen[fy][1] <= minimum]
+    notes = [f"FY {fy}: only profit before tax is shown (₹{pbt[fy][0][0]:,.0f}, {pbt[fy][0][2].get('file_name')}); "
+             "PBT is not net profit after tax" for fy in pbt_only]
+    if low:
+        what = ", ".join(f"FY {fy} ₹{chosen[fy][1]:,.0f}" for fy in low)
+        p = part(label, "profit", DNM, f"net profit after tax is {'a loss' if any(chosen[fy][1] < 0 for fy in low) else 'not above the minimum'}"
+                 f" in {what} ({shown})", ids, noncompliance=[chosen[fy][2][0] for fy in low], notes=notes)
+    elif not chosen:
+        p = part(label, "profit", UTV, "no net profit after tax for these years found in audited statements or CA "
+                 "certificates in PMS" + (f"; {'; '.join(notes)}" if notes else ""),
+                 gaps=[f"net profit after tax for FY {', '.join(window)} not shown"],
+                 fixable=["audited statements of profit and loss, or a CA certificate stating PAT per year"])
+    elif missing:
+        p = part(label, "profit", PARTIAL, f"net profit after tax shown for {shown}; FY {', '.join(missing)} not "
+                 "shown" + (f" ({'; '.join(notes)})" if notes else ""), ids,
+                 gaps=[f"net profit after tax for FY {', '.join(missing)} not shown"],
+                 fixable=[f"audited statement of profit and loss or CA certificate for FY {', '.join(missing)}"],
+                 notes=notes)
+    else:
+        p = part(label, "profit", MEETS, f"net profit after tax above {'₹0' if not minimum else f'₹{minimum:,.0f}'} "
+                 f"in every year: {shown}", ids)
+    if per.get("assumed"):
+        p["explanation"] = f"Years {per['how']}. " + p["explanation"]
+    if review:
+        p["needs_review"] = review
+    return [p]
+
+
 def check_financial_documents(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """Audited balance sheet / P&L (with UDIN when asked) and income-tax returns for the named years."""
     req = f"{crit.get('requirement') or ''} {crit.get('evidence_required') or ''}"
-    window, how = P.required_fy_window(req, ctx.bid_date)
+    per = fy_period(ctx, req)
+    window, how = per["fys"], per["problem"] or per["how"]
     if not window:
-        window, how = P.required_fy_window("last three financial years", ctx.bid_date)
+        p = part("Financial documents", "financial_documents", UTV, f"the financial years could not be set: {how}",
+                 gaps=["financial years not determined"])
+        return [ctx.bid_date_review(p, "the financial years of the documents could not be set")]
     need_udin = bool(re.search(r"\bUDIN\b", req))
     parts = []
     if re.search(r"audited|balance\s+sheet|profit\s*(?:&|and)\s*loss", req, re.I):
@@ -840,9 +980,12 @@ def _document_part(ctx: Ctx, bag: EvidenceBag, label: str, types: tuple[str, ...
 
 
 def _itr_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
-    window, how = P.required_fy_window(crit.get("requirement") or "", ctx.bid_date)
+    per = fy_period(ctx, crit.get("requirement") or "")
+    window, how = per["fys"], per["problem"] or per["how"]
     if not window:
-        window, how = P.required_fy_window("last three financial years", ctx.bid_date)
+        p = part("Income-tax returns", "tax_registration", UTV, f"the financial years could not be set: {how}",
+                 gaps=["financial years not determined"])
+        return ctx.bid_date_review(p, "the financial years of the income-tax returns could not be set")
     found: dict[str, str] = {}
     for d in ctx.company_docs_of("Income Tax Return"):
         meta, pages = ctx.doc(d["id"])
