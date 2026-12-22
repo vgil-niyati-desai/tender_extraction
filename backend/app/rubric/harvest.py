@@ -91,7 +91,8 @@ def _sub_label(m: re.Match, last_letter: str) -> tuple[str, bool] | None:
     return lab, roman
 
 
-_LIST_LEAD = re.compile(r"(?i)\b(?:must|shall|should|required|requirements?|mandatory|has\s+to|have\s+to|need)\b[^\n]*(?:\n[^\n]*){0,2}:\s*$")
+_LIST_LEAD = re.compile(r"(?i)\b(?:must|shall|should|required|requirements?|mandatory|has\s+to|have\s+to|need)\b[^\n]*(?:\n[^\n]*){0,3}:\s*[-\u2013]?\s*$")
+_QUANTITY = re.compile(r"(?i)^\s*\d+\s+(?:years?|yrs?|months?|days?|weeks?|hours?|lakhs?|lacs?|crores?|cr|nos?|marks?|points?|per\s?cent|percent)(?![a-z])")
 
 
 def _own_text(c: Clause) -> str:
@@ -107,6 +108,7 @@ def segment(pages: list[dict]) -> list[Clause]:
     cur: Clause | None = None
     base_id, lead, letter, sect = "", "", "", ""  # enclosing numbered clause, its lead-in, current (a) and (A) items
     pre_n = 0
+    inner = 0  # last number of a list inside the current clause
     for p in pages:
         if cur and cur.file != p["file"]:
             out.append(cur)
@@ -145,6 +147,18 @@ def segment(pages: list[dict]) -> list[Clause]:
             m = _LABEL.match(line)
             label = m.group(1).strip() if m else ""
             is_label = bool(m) and ("." in label or re.search(r"[A-Za-z]", label) or len(m.group(2).strip()) >= 3)
+            if is_label and "." not in label and _QUANTITY.match(line):
+                is_label = False  # '7 Year (s)', '60 days' - a value at the start of a line, not clause 7
+            if is_label and label.isdigit() and cur is not None:
+                n_ = int(label)
+                if n_ == 1 and base_id and base_id != "1" and _LIST_LEAD.search(cur.text) and len(cur.text) < MAX_CLAUSE_CHARS // 2:
+                    inner = 1  # '6. ... must have completed: 1. three works ... or 2. two works ...' is ONE condition
+                    is_label = False
+                elif inner and n_ == inner + 1 and _OR_END.search(cur.text):
+                    inner = n_
+                    is_label = False
+                else:
+                    inner = 0
             if is_label and re.match(r"\s*[a-z(,;]", m.group(2)) and not re.search(r"[A-Za-z]", label):
                 is_label = False  # '2.1.11 above.' - a wrapped cross-reference, not a new clause
             if is_label and cur is not None and base_id and label.startswith(base_id + ".") and _LIST_LEAD.search(_own_text(cur)) \
@@ -323,19 +337,88 @@ def stage_answers(ans: dict, n: int) -> dict[int, str]:
 
 EXTRACT_RULES = (
     "Below are clauses copied from the tender (id, page, verbatim text). Turn each clause that imposes a requirement on "
-    "bidders into pq_criteria rows. Rules: rfp_sl_no = the clause id given; requirement = the clause text as printed "
-    "(complete, every sentence, tables included); source_quote = concise exact verbatim excerpt (1-2 sentences, <= 240 chars) copied from the clause; rfp_page = the page "
-    "given; stage = the stage given unless the clause clearly says otherwise; one row per separately assessable "
+    "bidders into pq_criteria rows. Go through the clauses one by one in the order given, to the last one: a clause marked "
+    "'stage: bid' gives at least one row unless it states no condition at all. Do NOT copy the requirement: give `start` = its first 6 words and `end` = its last 6 words, "
+    "exactly as printed in the clause (complete: every sentence, condition, table and list item of this requirement up to the next one, "
+    "the value printed after a field name, and all alternatives joined by 'or'; the program copies the text between them). Only when the requirement is not one continuous passage (a lead-in sentence far above "
+    "its item) give `requirement` = the printed words joined, instead of start / end. rfp_sl_no = the number printed in front of the "
+    "requirement, else the clause id given; evidence_required = the proof asked for, at most 25 words; "
+    "stage = the stage given unless the clause clearly says otherwise; one row per separately assessable "
     "requirement; a requirement and the sentence naming its proof are ONE row - never a row for the proof alone; a certificate or "
     "undertaking form gives a row with what it certifies (every listed item); a note under a table that adds a condition is a row of its "
     "own; the title of a document in a file list or index gives no row; skip a clause that imposes none. Use only these clauses - add nothing that is not in them; leave "
     "OUT every field the clause does not state (no null, no empty value), id, status when active and applies_to_* when it is all, "
     "and write compact JSON on one line.\n\n"
-    "Each row: {\"id\", \"rfp_sl_no\", \"title\", \"requirement\", \"evidence_required\", \"rfp_page\", \"source_quote\", "
+    "Each row: {\"rfp_sl_no\", \"title\", \"start\", \"end\", \"evidence_required\", "
     "\"stage\", \"category\", \"applies_to_bidder_type\", \"applies_to_lot\", \"applies_if\", \"status\", "
     "\"numeric_rule\" (with \"alternatives\", \"years\", \"period_years\" when stated), \"formula\", \"updation_rule\", "
     "\"counting_rules\", \"personnel\", \"equipment\", \"certifications\"} - field meanings as in this schema:\n"
 )
+
+
+_WORD = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+_SIGNATURE = re.compile(r"(?is)(?:\b(?:date|place|name|designation|signature|seal)\s*[:\-]?\s*[\u2026._]{4,}|\(\s*(?:name|signature)\s*(?:&|and|of)\b|"
+                        r"\byours\s+(?:faithfully|sincerely|truly)|\bthanking\s+you\b|\bauthori[sz]ed\s+signator(?:y|ies)\s*(?:name|signature|:)|"
+                        r"\bfor\s+and\s+on\s+behalf\s+of\b|\bcompany\s+seal\b).*$")
+
+
+def strip_signature(text: str) -> str:
+    """The certified text of a form without its signature block."""
+    m = _SIGNATURE.search(text, 20)
+    return text[:m.start()].rstrip(" \n-\u2013") if m else text
+
+
+def cut_text(text: str, start: Any, end: Any) -> str | None:
+    """The passage of the clause from the ``start`` words to the ``end`` words, verbatim (words compared without case and
+    punctuation; one of the given words may be misread). None when the start is not there."""
+    words = [(m.group(0).lower(), m.start(), m.end()) for m in _WORD.finditer(text)]
+    seq = [w for w, _, _ in words]
+
+    def find(given: Any, lo: int, last: bool) -> tuple[int, int] | None:
+        want = [m.group(0).lower() for m in _WORD.finditer(str(given or ""))][:12]
+        if last:
+            want = [m.group(0).lower() for m in _WORD.finditer(str(given or ""))][-12:]
+        if not want:
+            return None
+        for miss in ((0,) if len(want) < 4 else (0, 1)):
+            for i in range(lo, len(seq) - len(want) + 1):
+                if sum(a != b for a, b in zip(want, seq[i:i + len(want)])) <= miss:
+                    return i, i + len(want) - 1
+        return None
+
+    a = find(start, 0, False)
+    if not a:
+        return None
+    b = find(end, a[0], True)
+    if not b or b[1] < a[1]:  # the end was misquoted: to the end of the clause (a page of it at most)
+        return text[words[a[0]][1]:words[a[0]][1] + 1500].rsplit(" ", 1)[0] if len(text) - words[a[0]][1] > 1500 else text[words[a[0]][1]:]
+    tail = text[words[b[1]][2]:words[b[1]][2] + 2]
+    return text[words[a[0]][1]:words[b[1]][2]] + (re.match(r"[.;)%]*", tail).group(0))
+
+
+_STRONG = re.compile(r"(?i)\b(?:must|shall|should|minimum|at\s+least|not\s+less\s+than|has\s+to|have\s+to|valid|not\s+be(?:en)?)\b")
+
+
+def left_out(text: str, passages: list[str]) -> list[str]:
+    """The stretches of a clause that no row took and that still state a condition (60+ characters with an obligation)."""
+    rest = [text]
+    for p in passages:
+        rest = [piece for part in rest for piece in (part.split(p, 1) if p in part else [part])]
+    return [r.strip() for r in rest if len(_one_line(r)) >= 60 and _STRONG.search(r) and _PARTY_OR_THING.search(r)]
+
+
+_PARTY_OR_THING = re.compile(_PARTY.pattern[:-3] + r"|solution|system|software|product|data\s+cent(?:re|er)|experience|turnover|credentials)\b", re.I)
+
+
+def first_sentences(text: str, limit: int = 240) -> str:
+    """The opening of a passage as its quote: whole sentences up to the limit, else cut at a word."""
+    t = _one_line(text)
+    if len(t) <= limit:
+        return t
+    stop = max((m.end() for m in re.finditer(r"[.;:](?=\s)", t[:limit])), default=0)
+    return t[:stop].strip() if stop >= 60 else t[:limit].rsplit(" ", 1)[0]
 
 
 def _one_line(text: Any) -> str:
@@ -480,6 +563,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     groups = grouped(chosen) if sum(len(c.text) for c in chosen) <= EXTRACT_BATCH_CHARS else \
         grouped([c for c in chosen if c.stage == "bid"]) + grouped([c for c in chosen if c.stage != "bid"])
     read_from: set[int] = set()  # clauses a row came from
+    covered: dict[int, list[str]] = {}  # the passages taken from each clause
 
     base_files = {p["file"] for p in pages if p.get("doc_role") != "notice"}
     whole: dict[tuple[str, int], list[Clause]] = {}  # contiguous pieces of ONE clause instance (never cross-section)
@@ -510,7 +594,18 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             r["harvested"] = True
             if str(r.get("rfp_sl_no") or "") not in ids and len(group) == 1:
                 r["rfp_sl_no"] = group[0].id
-            src = _source_clause(r, group)
+            passage, src = _passage(r, group)
+            if passage:
+                covered.setdefault(id(src), []).append(passage)
+                passage = strip_signature(passage)
+                r["requirement"] = _one_line(passage)
+                r["source_quote"] = first_sentences(passage)
+            r.pop("start", None)
+            r.pop("end", None)
+            src = src or _source_clause(r, group)
+            if not r.get("requirement") and src is not None and sum(x.get("rfp_sl_no") == r.get("rfp_sl_no") for x in rows) == 1:
+                r["requirement"] = _one_line(src.text)[:1500]  # the ends were misquoted: the clause itself
+                r["source_quote"] = first_sentences(src.text)
             if src is not None:  # the verbatim clause the row was read from (all its pieces), as evidence
                 read_from.add(id(src))
                 r["clause_text"], pgs = full_clause(src)
@@ -522,13 +617,16 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                     label = f"{src.file} {label}"
                     r["source_file"] = src.file
                 r["rfp_page"] = label
-        return _combine_parts(rows)
+        return _combine_parts([r for r in rows if str(r.get("requirement") or "").strip()])
 
     with cf.ThreadPoolExecutor(4) as ex:
         for rows in ex.map(extract, groups):
             h.rows.extend(rows)
+        # a bid clause that gave no row, and a condition left out of the rows of its clause, are read once more
         skipped = [c for c in chosen if c.stage == "bid" and id(c) not in read_from]
-        h.asked_again = len(skipped)  # a bid clause that gave no row is read once more, among fewer clauses
+        skipped += [Clause(c.id, c.file, c.pages, gap, c.heading or _one_line(c.text)[:90], c.stage, c.group_id)
+                    for c in chosen if c.stage == "bid" and id(c) in covered for gap in left_out(c.text, covered[id(c)])]
+        h.asked_again = len(skipped)
         for rows in ex.map(lambda g: extract(g, retry=False), [skipped[i:i + 5] for i in range(0, len(skipped), 5)]):
             h.rows.extend(rows)
     return h
@@ -839,6 +937,18 @@ def combine_topics(rows: list[dict], topics: frozenset = SINGLE_TOPIC, by_words:
             by_title.setdefault(tkey, r)
         out.append(r)
     return out, merged
+
+
+def _passage(row: dict, group: list[Clause]) -> tuple[str | None, Clause | None]:
+    """(verbatim passage, its clause) of a row given by its first and last words; the clause the row names is tried first."""
+    if row.get("requirement") or not row.get("start"):
+        return None, None
+    sl = _sl(row.get("rfp_sl_no"))
+    for c in sorted(group, key=lambda c: _sl(c.id) != sl):
+        text = cut_text(c.text, row.get("start"), row.get("end"))
+        if text and len(text) >= 8:
+            return text, c
+    return None, None
 
 
 def _source_clause(row: dict, group: list[Clause]) -> Clause | None:

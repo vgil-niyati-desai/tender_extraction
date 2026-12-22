@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from backend.app.rubric.fact_enrich import own_facts
-from backend.app.rubric.harvest import Clause, _combine_parts, candidates, join_units, segment, units
+from backend.app.rubric.harvest import (Clause, _combine_parts, candidates, cut_text, first_sentences, harvest, join_units, left_out,
+                                        segment, stage_answers, strip_signature, units)
 from backend.app.rubric.relations import (fix_polarity_titles, fold_version, names_a_document, only_bid_validity, place_harvested, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
@@ -169,6 +170,75 @@ def test_a_short_clause_is_one_unit_and_neighbouring_units_of_one_stage_are_read
     assert units(Clause("1", "f", [1], "The bidder shall have GST.")) == [Clause("1", "f", [1], "The bidder shall have GST.")]
     a, b, c = (Clause("4", "f", [1], t, stage=s, group_id=1) for t, s in (("one", "bid"), ("two", "bid"), ("three", "submission")))
     assert [(x.text, x.stage) for x in join_units([a, b, c])] == [("one\ntwo", "bid"), ("three", "submission")]
+
+
+@pytest.mark.parametrize("text,parts", [
+    ("5.15 The bidder must be an OEM for:\n5.15.1 CBS\n5.15.2 Switch\n5.16 The bidder must support 2FA.", {"5.15": "5.15.2 Switch", "5.16": "2FA"}),
+    ("5.12 Mandatory certifications required:\n5.12.1 ISO 27001\n5.12.2 PCI DSS\n5.13 The bidder must have insurance.", {"5.12": "PCI DSS", "5.13": "insurance"}),
+    ("6. The bidder must have completed similar services:-\n1. Three works of 40% of the cost; or\n2. Two works of 50% of the cost; or\n"
+     "3. One work of 80% of the cost.\n7. The bidder must have GST.", {"6": "One work of 80%", "7": "GST"}),
+])
+def test_the_parts_of_a_list_stay_with_the_sentence_that_introduces_them(text, parts):
+    got = {c.id: c.text for c in segment([{"file": "f.pdf", "page": 1, "text": text}])}
+    assert set(got) == set(parts) and all(v in got[k] for k, v in parts.items())
+
+
+def test_a_numbered_section_and_a_value_at_a_line_start_are_told_apart():
+    got = [c.id for c in segment([{"file": "f.pdf", "page": 1, "text":
+           "1. Experience required for similar service\n7 Year (s)\nPast experience required Yes\n2. Years of Past Experience: the bidder must "
+           "have experience\n3.1 Scope\n3.1.1 The bidder shall do X\n3.1.2 The bidder shall do Y"}])]
+    assert got == ["1", "2", "3.1", "3.1.1", "3.1.2"]
+
+
+CLAUSE = ("The bidder must have experience of providing similar services to any Central / State Govt.\nOrganisation. Copies of the "
+          "contracts shall be uploaded with the bid (all pages).")
+
+
+def test_a_passage_is_cut_verbatim_between_its_first_and_last_words():
+    assert cut_text(CLAUSE, "The bidder must have experience of", "Central / State Govt. Organisation") == CLAUSE.split(" Copies")[0]
+    assert cut_text(CLAUSE, "the BIDDER must have expereince of", "bid (all pages)") == CLAUSE  # one misread word, brackets kept
+    assert cut_text(CLAUSE, "Copies of the contracts", "words that are not there") == CLAUSE[CLAUSE.index("Copies"):]  # to the end
+    assert cut_text(CLAUSE, "The tenderer needs an aircraft", "all pages") is None  # invented start: no passage
+    assert first_sentences(CLAUSE, 120).endswith("Organisation.") and first_sentences("a b c") == "a b c"
+
+
+def test_what_the_rows_left_out_of_a_clause_is_found():
+    taken = CLAUSE[CLAUSE.index("Copies"):]
+    assert left_out(CLAUSE, [taken]) == [CLAUSE[:CLAUSE.index("Copies")].strip()]
+    assert left_out(CLAUSE, [CLAUSE]) == [] and left_out(taken + " See the annexed table for a list of all of the forms.", [taken]) == []
+
+
+@pytest.mark.parametrize("tail", ["\nDate: ........ Place: ........ (Name & Signature)", "\nYours faithfully,\nName:", " Authorized Signatory\nName:",
+                                  "\n(Signature of the Authorised Signatory)", "\nFor and on behalf of M/s ____"])
+def test_a_signature_block_is_not_part_of_what_a_form_certifies(tail):
+    body = "We certify that the data centre complies with SOC 1 and PCI DSS."
+    assert strip_signature(body + tail) == body and strip_signature(body) == body
+
+
+def test_a_bid_clause_without_a_row_is_read_once_more_and_every_row_is_verbatim():
+    text = "\n".join(f"4.{i} The bidder shall hold licence number {i} issued by the State for this trade and category of work." for i in range(1, 80))
+    seen = []
+
+    class GW:
+        def chat(self, **kw):
+            user = kw["messages"][1]["content"]
+            if kw["purpose"] == "rubric_harvest_classify":
+                n = len(re.findall(r"(?m)^\d+\. \[", user))
+                return SimpleNamespace(content=json.dumps({"bid": list(range(1, n))}), finish_reason="stop")  # the last number is skipped
+            ids = re.findall(r"(?m)^\[(4\.\d+) \|", user)
+            seen.append(ids)
+            rows = [{"rfp_sl_no": i, "title": "Licence", "start": "The bidder shall hold licence number " + i[2:], "end": "category of work", "stage": "bid"}
+                    for i in ids if i != "4.2" or len(ids) <= 5]
+            return SimpleNamespace(content=json.dumps({"pq_criteria": rows}), finish_reason="stop")
+
+    h = harvest([{"file": "f.pdf", "page": 1, "text": text}], GW(), None)
+    assert sorted(int(r["rfp_sl_no"][2:]) for r in h.rows if r["rfp_sl_no"] == "4.2") == [2] and ["4.2"] in seen
+    assert all(r["requirement"] in text for r in h.rows)
+
+
+def test_stage_answers_in_both_forms():
+    assert stage_answers({"bid": [1, "3"], "none": [2, 3, 99]}, 3) == {1: "bid", 2: "none", 3: "bid"}
+    assert stage_answers({"clauses": [{"n": 1, "stage": "post_award"}, {"n": "x", "stage": "bid"}]}, 2) == {1: "post_award"}
 
 
 # M9 - scoring criteria are not bid conditions --------------------------------------------------------------------------
