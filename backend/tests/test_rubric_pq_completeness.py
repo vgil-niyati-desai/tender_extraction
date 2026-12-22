@@ -12,7 +12,7 @@ import pytest
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import (Clause, _combine_parts, candidates, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
                                         needs_second_look, states_a_rule,                                        segment, stage_answers, strip_signature, units)
-from backend.app.rubric.relations import (fee_handling, fix_polarity_titles, fold_version, harder, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, place_harvested, relate_rows, restates,
+from backend.app.rubric.relations import (fee_handling, fix_polarity_titles, fold_version, harder, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, spec_line, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
 from backend.app.rubric.validate import Page, Sources, validate
@@ -89,6 +89,48 @@ def test_a_line_of_a_document_list_is_no_version_of_the_condition_it_proves(pape
     out, _ = relate_rows([row("PQ-6", "Average annual turnover of Rs 10 crore in the last three years")], [row("PQ-H2", paper, "portal.html p.1")],
                          Relate({paper[:12]: ("version", "Average annual", "old")}), None)
     assert len(out) == 1 and "variants" not in out[0] and "needs_review" not in out[0]
+
+
+@pytest.mark.parametrize("old,new,rows", [
+    ("The bidder must participate directly as the provider", "No consortium will be allowed for submission of bids", 2),
+    ("The data centre shall comply with ISO 27001", "The data centre shall comply with SOC 1, SOC 2 and PCI DSS", 2),
+    ("Turnover certificate from a CA", "The turnover must be Rs 12 crore", 2),
+    ("Consortium is not allowed", "No joint venture will be allowed for this work", 1),
+    ("The data centre shall comply with ISO 27001 and PCI DSS", "Data centre compliance with PCI DSS is needed", 1)])
+def test_same_is_not_believed_when_the_text_adds_a_rule_standard_or_amount(old, new, rows):
+    out, _ = relate_rows([row("PQ-1", old)], [row("PQ-H2", new)], Relate({new[:20]: ("same", old[:15], None)}), None)
+    assert len(out) == rows
+
+
+@pytest.mark.parametrize("a,b,apart", [
+    ("Minimum of 4 ERP projects with one for a PSU with turnover of Rs 450 crore", "At least one project of COTS and network in the last five years", True),
+    ("Similar work in the last 7 years: one work of Rs 36 crore", "Similar services over the last 3 years costing 80% of the estimate", True),
+    ("Live in at least 20 banks as of 31.12.2025", "Implemented the hosted model for at least 20 banks in India", False),
+    ("3 projects in the last 5 years", "2 projects in the last 5 years", False)])
+def test_two_projects_to_prove_are_not_versions_of_one(a, b, apart):
+    out, _ = relate_rows([row("PQ-1", a, cat="experience_similar_works")], [row("PQ-H2", b, cat="experience_similar_works")],
+                         Relate({b[:20]: ("version", a[:15], "old")}), None)
+    assert (len(out) == 2) is apart
+
+
+@pytest.mark.parametrize("req,cat,page,spec", [
+    ("Each server should have redundant hot-pluggable power supplies and fans", "spec_compliance", "3.1 Technical specification of servers", True),
+    ("The storage shall support RAID 6", "other", "Storage requirements", True),
+    ("Router should be IPv6 ready", "spec_compliance", "Router and SD-WAN", True),
+    ("The solution must be capable of two-factor authentication", "spec_compliance", "5. Eligibility criteria", False),
+    ("The bidder should offer servers of one OEM", "spec_compliance", "Technical specification", False),
+    ("The storage shall be ISO 27001 compliant", "spec_compliance", "Technical specification", False),
+    ("Average turnover of Rs 5 crore", "turnover", "Annexure", False)])
+def test_equipment_specification_lines_are_not_bid_conditions(req, cat, page, spec):
+    assert spec_line(row("PQ-H1", req, "f.pdf p.64", cat=cat), {("f.pdf", 63): "x", ("f.pdf", 64): page}) is spec
+
+
+def test_the_clauses_of_an_integrity_pact_are_not_conditions_but_signing_it_is():
+    pages = {("ip.pdf", 1): "FORMAT OF PRE-CONTRACT INTEGRITY PACT", ("ip.pdf", 2): "2.2 ..."}
+    assert pact_text(row("PQ-H1", "The Bidder/Contractor undertakes that it has not offered any bribe", "ip.pdf p.2"), pages)
+    assert not pact_text(row("PQ-H1", "Only those Bidders who have entered into Integrity Pact shall be eligible to participate", "ip.pdf p.2"), pages)
+    assert states_a_rule(row("PQ-H1", "Only those Bidders who have entered into Integrity Pact shall be eligible to participate."))
+    assert states_a_rule(row("PQ-H1", "Entering into Integrity Pact is a basic qualifying requirement."))
 
 
 def test_a_state_limit_called_the_same_by_the_model_is_still_a_version_and_governs():

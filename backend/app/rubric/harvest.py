@@ -719,10 +719,10 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 continue
             body = certified_text(c.text)
             whole_text, pgs = full_clause(c)
-            if whole_text[:400] in got or len(_one_line(body)) < 40 or not (_STRONG.search(body) or _CERTIFIES.search(body) or _BID_CUE.search(body)):
+            if re.search(r"(?i)\bnot\s+applicable\b", c.text.strip()[:160]) or whole_text[:400] in got or len(_one_line(body)) < 40 or not (_STRONG.search(body) or _CERTIFIES.search(body) or _BID_CUE.search(body)):
                 continue
             label = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
-            row = {"rfp_sl_no": c.id, "title": first_sentences(c.text.strip().splitlines()[0], 80), "requirement": _one_line(body)[:1500],
+            row = {"rfp_sl_no": c.id, "title": first_sentences(c.heading if c.heading and _CERTIFIES.match(re.sub(r"^\W*\d*\W*", "", c.text)) else c.text.strip().splitlines()[0], 80), "requirement": _one_line(body)[:1500],
                    "source_quote": first_sentences(body), "stage": "bid", "category": "other", "harvested": True, "clause_text": whole_text}
             if c.heading:
                 row["section_heading"] = c.heading[:110]
@@ -1075,11 +1075,15 @@ _FORMAL = re.compile(r"(?i)\b(?:terms\s+(?:and|&)\s+conditions|read\s+and\s+unde
                      r"signatory|meet\s+(?:all\s+)?the\s+(?:eligibility|qualification)|bid\s+(?:is|shall\s+be|shall\s+remain)\s+valid|confidential)\b")
 
 
+_ONLY_THOSE = re.compile(r"(?i)\bonly\s+(?:those\s+)?(?:bidders?|tenderers?|firms?|companies|agencies|vendors?)\s+who\b[^.;]{0,120}\b(?:eligible|participate|qualif)|"
+                         r"\bis\s+a\s+(?:basic\s+|mandatory\s+|essential\s+)?(?:pre-?\s?)?qualif\w+\s+(?:requirement|condition|criteri)")
+
+
 def states_a_rule(row: dict) -> bool:
     """'No consortium shall be allowed', 'the bidder has to give an undertaking that OEM tools are used': conditions, whatever
     paper carries them. Acceptance of terms, truth of the information or authority to sign stay formalities."""
     text = str(row.get("requirement") or "")
-    if _NOT_ALLOWED.search(text):
+    if _NOT_ALLOWED.search(text) or _ONLY_THOSE.search(text):
         return True
     m = _COMMITS.search(text)
     return bool(m and not _FORMAL.search(m.group(1)[:220]))

@@ -157,6 +157,10 @@ def _one_line(row: dict, n: int) -> str:
     return f"{n}. [{row.get('rfp_page') or '?'} | {row.get('rfp_sl_no') or '-'}] {row.get('title') or ''}: {req[:ROW_CHARS]}"
 
 
+def full_text(row: dict) -> str:
+    return " ".join(str(row.get(k) or "") for k in ("title", "requirement", "source_quote", "evidence_required"))
+
+
 def ask_relations(rows: list[dict], ask: list[int], gw: Gateway, model: str = RUBRIC_STRONG_MODEL) -> dict[int, dict]:
     """{index: {"relation", "of" (index), "stricter" (index), "difference"}} for the rows asked (indexes into rows)."""
     listing = "ROWS\n" + "\n".join(_one_line(r, k + 1) for k, r in enumerate(rows))
@@ -272,7 +276,34 @@ def proof_only(row: dict) -> bool:
     return bool(_PAPER.search(req)) and not _ASKS.search(req) and not quantities(req) & {"money", "percent", "count"} and not places(req)
 
 
-def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference: str) -> tuple[str, bool, str]:
+_GOVT_CLIENT = re.compile(r"(?i)\b(?:psus?|public\s+sector|(?:central|state)\s*(?:/|and|or|,)?\s*(?:\w+\s+)?gov(?:t|ernment)\w*|government\s+(?:organi|department|bod))")
+_EXPERIENCE = frozenset({"experience_similar_works", "technical_capacity"})
+
+
+def adds_something(text: str, others: str) -> bool:
+    """The text holds a prohibition, a named standard or an amount that none of the other rows states."""
+    if _FORBIDS.search(text) and not _FORBIDS.search(others):
+        return True
+    if standards(text) - standards(others):
+        return True
+    money = {m.group(0) for m in re.finditer(r"\d+(?:\.\d+)?(?=\s*(?:crore|cr\b|lakh|lac|%|per\s?cent))", text.lower().replace(",", ""))}
+    return bool(money - set(re.findall(r"\d+(?:\.\d+)?", others.lower().replace(",", ""))))
+
+
+def other_project(a: str, b: str) -> bool:
+    """Two experience conditions that differ in at least two of: how many, how much, over how long, for whom - two projects
+    to prove, not two versions of one."""
+    def values(t: str) -> dict[str, set[str]]:
+        t = str(t)
+        out = {k: {n for m in rx.finditer(t) for n in re.findall(r"\d+(?:\.\d+)?|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty)\b", m.group(0).lower())}
+               for k, rx in _QUANTITIES.items()}
+        out["client"] = {"govt"} if _GOVT_CLIENT.search(t) else set()
+        return out
+    x, y = values(a), values(b)
+    return sum(1 for k in x if x[k] != y[k] and not (x[k] and y[k] and x[k] & y[k])) >= 2
+
+
+def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference: str, others: str | None = None) -> tuple[str, bool, str]:
     """The model's answer about ``row`` against ``into``, corrected by what code can tell:
     - 'same', but limited to one State the other text does not name -> a version;
     - 'version', but a mere list of papers or two words ('Not permitted.') -> the same;
@@ -282,8 +313,12 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
     if relation == "same" and category(row) == category(into) and places(req) - places(other) \
             and len(_content(req) & _content(other)) >= 0.6 * len(_content(other)):
         relation, difference = "version", "limited to " + ", ".join(sorted(places(req))).title()
+    if relation == "same" and is_bid(row) and adds_something(req, others if others is not None else full_text(into)):
+        relation = "different"
     if relation != "version":
         return relation, False, difference
+    if category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and other_project(req, other):
+        return "different", False, difference
     if proof_only(row) or len(_content(req)) < 4 and not numbers(req):
         return "same", False, ""
     h = harder(req, other)
@@ -332,7 +367,8 @@ def relate_rows(fixed: list[dict], new: list[dict], gw: Gateway, cfg: Settings, 
             continue
         of = resolve(a["of"])
         row, into = rows[k], rows[of]
-        a["relation"], row_stricter, a["difference"] = settle(row, into, a["relation"], a["stricter"] == k, a["difference"])
+        a["relation"], row_stricter, a["difference"] = settle(
+            row, into, a["relation"], a["stricter"] == k, a["difference"], " ".join(full_text(rows[j]) for j in sorted(keep) if j != k))
         if a["relation"] == "different":
             stats["kept_apart"] = stats.get("kept_apart", 0) + 1
             continue
@@ -438,6 +474,40 @@ def only_a_preference(row: dict) -> bool:
     return not re.search(r"(?i)\b(?:must|minimum|at\s+least|not\s+less\s+than|mandatory|(?:bidders?|firm|company|agency|tenderers?)\s+(?:shall|should)\s+(?:have|be|possess|hold))\b", rest)
 
 
+_SPEAKS_OF_BIDDER = re.compile(r"(?i)\b(?:bidders?|tenderers?|vendors?|firm|company|agency|applicants?|contractors?|suppliers?|manufacturers?|oem|we|i)\b")
+
+
+def spec_line(row: dict, page_texts: dict[tuple[str, int], str]) -> bool:
+    """A line of an equipment / software specification outside every eligibility list ('Each server should have redundant fans'):
+    met by the offered model, answered in the compliance sheet, not by the bidder's record. A named standard, a certificate or a
+    line that speaks of the bidder or its credentials is kept."""
+    from .harvest import _KEY_SENTENCE  # noqa: PLC0415
+
+    req = str(row.get("requirement") or "")
+    if category(row) not in ("spec_compliance", "technical_capacity", "equipment", "other", "") or _SPEAKS_OF_BIDDER.search(req) \
+            or standards(req) or _KEY_SENTENCE.search(req) or re.search(r"(?i)\bcertifi(?:ed|cate|cation)\b.{0,60}\b(?:submit|enclos|attach|valid)", req) \
+            or _ELIGIBILITY_PAGE.search(str(row.get("section_heading") or "")):
+        return False
+    file, page = _file_page(row)
+    nums = [int(x) for x in re.findall(r"\d+", page)]
+    around = [t for (f, p), t in page_texts.items() if (not file or f == file) and any(p in (n - 1, n, n + 1) for n in nums)]
+    return bool(around) and not any(_ELIGIBILITY_PAGE.search(t) for t in around)
+
+
+_PACT_PAGE = re.compile(r"(?i)\bintegrity\s+pact\b|\bprinciple\s+employer\b|\bindependent\s+external\s+monitor")
+_PACT_PARTY = re.compile(r"(?i)\bbidder\s*(?:\(s\))?\s*/\s*contractor|\bbidder\(s\)")
+
+
+def pact_text(row: dict, page_texts: dict[tuple[str, int], str]) -> bool:
+    """A clause of the integrity pact's own text: signing the pact is the condition, its clauses are what is signed."""
+    if not _PACT_PARTY.search(str(row.get("requirement") or "")):
+        return False
+    file, page = _file_page(row)
+    nums = [int(x) for x in re.findall(r"\d+", page)]
+    near = " ".join(t for (f, p), t in page_texts.items() if (not file or f == file) and any(abs(p - n) <= 3 for n in nums))
+    return bool(_PACT_PAGE.search(near))
+
+
 _VALIDITY = re.compile(r"(?i)\b(?:bids?|offers?|tenders?|proposals?|quotations?)\b[^.;]{0,60}?\bvalid(?:ity)?\b|\bvalidity\s+(?:period\s+)?of\s+(?:the\s+)?"
                        r"(?:bids?|offers?|tenders?|proposals?)\b|\bvalid\s+for\b[^.;]{0,60}\b(?:opening|submission)\s+of\b")
 
@@ -461,7 +531,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     page_texts = {(p.get("file", ""), int(p.get("page") or 0)): p.get("text") or "" for p in pages or []}
     scored = 0
     for r in bid:
-        if names_a_document(r) or is_form_field(r):
+        if names_a_document(r) or is_form_field(r) or spec_line(r, page_texts) or pact_text(r, page_texts):
             r["stage"] = "submission"
         elif scored_not_required(r, tq_rows or [], page_texts):
             r["stage"] = "later_stage"
