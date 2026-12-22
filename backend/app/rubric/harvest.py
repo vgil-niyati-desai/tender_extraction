@@ -57,6 +57,7 @@ class Clause:
     heading: str = ""
     stage: str = ""
     group_id: int = 0
+    alone: bool = False  # a sentence that is a condition of its own: read as its own clause, never joined to its neighbours
 
 
 @dataclass
@@ -236,6 +237,10 @@ _ITEM_START = re.compile(r"(?i)^\s*(?:\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]\s|\d{1
                          r"notes?\b|condition\s+\d|s\.?\s*no)")
 
 
+# 'If the OEM is participating, the bids of its authorised partners shall be rejected'
+_PARTY_REJECTED = re.compile(r"(?i)\b(?:if|where|in\s+case|when)\b[^.;]{0,140}\b(?:oem|manufacturer|principal|parent|partner|dealer|associate|affiliate|subsidiary|sister)\w*\b[^.;]{0,160}"
+                             r"\b(?:shall|will|would)\s+(?:also\s+)?(?:not\s+be\s+(?:considered|accepted|allowed|eligible)|be\s+(?:rejected|disqualified|ineligible))"
+                             r"|\beither\b[^.;]{0,80}\b(?:oem|manufacturer|principal)\b[^.;]{0,80}\bor\b[^.;]{0,100}\bcan\s+(?:bid|participate|quote)\b")
 # a sentence that is a condition of its own wherever it stands (scope text, the note under a table): a paper the bidder has
 # to give, or what does not count towards a qualification
 _KEY_SENTENCE = re.compile(
@@ -263,11 +268,11 @@ _DECLARED_FACT = re.compile(
     r"insolven|bankrupt|liquidation|litigation|legal\s+(?:action|proceedings|cases?)|criminal|conflict\s+of\s+interest|corrupt|fraudulent)")
 _DISQUALIFIES = re.compile(
     r"(?is)\b(?:canvass\w*|influenc\w+|corrupt|fraudulent|collusi\w+|coerci\w+|bribe\w*|misrepresent\w*)\b.{0,260}?\b(?:disqualif\w*|reject\w*|not\s+be\s+considered|debar\w*)\b"
-    r"|\b(?:disqualif\w*|reject\w*)\b.{0,160}?\b(?:canvass\w*|influenc\w+|corrupt|fraudulent|collusi\w+|coerci\w+|bribe\w*)\b")
+    r"|\b(?:disqualif\w*|reject\w*)\b.{0,160}?\b(?:canvass\w*|influenc\w+|corrupt|fraudulent|collusi\w+|coerci\w+|bribe\w*|misrepresent\w*)\b")
 
 
 def bid_by_wording(text: str) -> bool:
-    return bool(_DECLARED_FACT.search(text) or _DISQUALIFIES.search(text))
+    return bool(_DECLARED_FACT.search(text) or _DISQUALIFIES.search(text) or _PARTY_REJECTED.search(text))
 
 
 def needs_second_look(c: Clause) -> bool:
@@ -295,11 +300,13 @@ def units(c: Clause) -> list[Clause]:
             size += len(part) + 1
     lead = re.sub(r"\s+", " ", c.text.strip())[:110]
     texts: list[str] = []
+    key: set[int] = set()
     for lines in pieces:
         rest: list[str] = []
         for sent in _SENTENCE.split("\n".join(lines).strip()):
-            if len(sent) >= 25 and _KEY_SENTENCE.search(sent):
+            if len(sent) >= 25 and (_KEY_SENTENCE.search(sent) or _PARTY_REJECTED.search(sent)):
                 texts += [" ".join(rest), sent]
+                key.add(len(texts) - 1)
                 rest = []
             else:
                 rest.append(sent)
@@ -309,7 +316,7 @@ def units(c: Clause) -> list[Clause]:
         text = text.strip()
         if text:
             out.append(Clause(c.id, c.file, c.pages, text, c.heading if k == 0 else f"{c.heading + ' / ' if c.heading else ''}{lead}",
-                              group_id=c.group_id))
+                              group_id=c.group_id, alone=k in key))
     return out
 
 
@@ -318,11 +325,11 @@ def join_units(chosen: list[Clause]) -> list[Clause]:
     out: list[Clause] = []
     for c in chosen:
         last = out[-1] if out else None
-        if last is not None and (last.file, last.group_id, last.stage) == (c.file, c.group_id, c.stage) \
+        if last is not None and not c.alone and not last.alone and (last.file, last.group_id, last.stage) == (c.file, c.group_id, c.stage) \
                 and len(last.text) + len(c.text) <= MAX_CLAUSE_CHARS:
             last.text += "\n" + c.text
         else:
-            out.append(Clause(c.id, c.file, c.pages, c.text, c.heading, c.stage, c.group_id))
+            out.append(Clause(c.id, c.file, c.pages, c.text, c.heading, c.stage, c.group_id, c.alone))
     return out
 
 
@@ -1200,7 +1207,7 @@ def states_a_rule(row: dict) -> bool:
     """'No consortium shall be allowed', 'the bidder has to give an undertaking that OEM tools are used': conditions, whatever
     paper carries them. Acceptance of terms, truth of the information or authority to sign stay formalities."""
     text = str(row.get("requirement") or "")
-    if _NOT_ALLOWED.search(text) or _ONLY_THOSE.search(text) or _ONE_BID.search(text) or _JV_SIZE.search(text) or bid_by_wording(text):
+    if _NOT_ALLOWED.search(text) or _ONLY_THOSE.search(text) or _PARTY_REJECTED.search(text) or _ONE_BID.search(text) or _JV_SIZE.search(text) or bid_by_wording(text):
         return True
     m = _COMMITS.search(text)
     return bool(m and not _FORMAL.search(m.group(1)[:220]))

@@ -12,7 +12,7 @@ import pytest
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import (Clause, _combine_parts, bid_by_wording, candidates, verify_new_rows, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
                                         needs_second_look, printed_on, states_a_rule,                                        segment, stage_answers, strip_signature, units, with_its_list)
-from backend.app.rubric.relations import (asks_nothing, fee_handling, fix_polarity_titles, fold_version, harder, join_declarations, mark_who_applies, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
+from backend.app.rubric.relations import (asks_nothing, fee_handling, fix_polarity_titles, fold_version, harder, join_declarations, mark_who_applies, buyer_or_letter_talk, name_the_conduct, subject, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
 from backend.app.rubric.validate import Page, Sources, validate
@@ -195,6 +195,62 @@ def test_a_row_that_binds_only_one_kind_of_party_says_so(req, who):
     r = {"pq_criteria": [{"requirement": req}, {"requirement": req, "applies_to_bidder_type": ["startup"]}]}
     mark_who_applies(r)
     assert r["pq_criteria"][0].get("applies_to_bidder_type") == who and r["pq_criteria"][1]["applies_to_bidder_type"] == ["startup"]
+
+
+OWN = "The Bidder should have implementation experience of the e-Office solution in at least one bank"
+RECORD = "The proposed e-Office solution should have been implemented in at least one bank"
+
+
+@pytest.mark.parametrize("answer", ["same", "version", "different"])
+def test_the_bidders_own_experience_and_the_products_record_stay_two_rows(answer):
+    a, b = (row(i, t, cat="experience_similar_works") for i, t in (("PQ-9", RECORD), ("PQ-H10", OWN)))
+    out, _ = relate_rows([a], [b], Relate({"implementation experience": (answer, "proposed e-Office", "old")}), None)
+    assert len(out) == 2
+    again = row("PQ-H11", "The bidder must have implementation experience of the e-Office solution in at least one bank", cat="experience_similar_works")
+    assert len(relate_rows([dict(b, id="PQ-10")], [again], Relate(), None)[0]) == 1  # the same subject: one row
+
+
+@pytest.mark.parametrize("text,who", [
+    (OWN, "bidder"), (RECORD, "product"), ("Proposed COTS ERP should have been implemented in 10 units", "product"),
+    ("The OEM must have an office in India", "oem"), ("Minimum 5 projects", None), ("The firm shall have live ERP projects", "bidder")])
+def test_whose_condition_a_sentence_states(text, who):
+    assert subject(text) == who
+
+
+def test_every_rule_of_a_note_is_a_clause_of_its_own():
+    table = "\n".join(f"{i}. The bidder shall hold certificate {i}, valid on the bid date and issued by the competent authority of the State." for i in range(1, 10))
+    note = "Note: Consortium is not allowed. If OEM is participating in the bid process, then the bids from its authorized partners shall be rejected."
+    us = units(Clause("5", "f", [33], f"{table}\n{note}"))
+    a, b = (next(u for u in us if k in u.text) for k in ("Consortium", "authorized partners"))
+    assert a is not b and a.alone and b.alone
+    for u in us:
+        u.stage = "bid"
+    assert [u.text for u in join_units(us)][-2:] == [a.text, b.text]
+    r = row("PQ-H1", "If OEM is participating in the bid process, then the bids from its authorized partners shall be rejected.")
+    out, _ = relate_rows([row("PQ-2", "The bidder should be the OEM or its authorized partner")], [r], Relate({"participating": ("same", "should be the OEM", None)}), None)
+    assert len(out) == 2 and states_a_rule(r)
+
+
+@pytest.mark.parametrize("text,talk", [
+    ("The Bank reserves the right to reject any or all bids without assigning any reason.", True),
+    ("The authority may at its sole discretion ask for a presentation.", True),
+    ("We undertake that, if our bid is accepted, we will strictly observe the laws against fraud and corruption.", True),
+    ("We hereby confirm that we have submitted the EMD of the requisite amount.", True),
+    ("The Bank reserves the right to reject any bid if a material misrepresentation is made.", False),
+    ("We certify that we are not blacklisted; this offer is made in good faith.", False),
+    ("The bidder must have an office in the city; the authority reserves the right to visit it.", False),
+    ("This is to certify that we undertake total responsibility for the defect free operation of the project.", False)])
+def test_the_buyers_rights_and_covering_letter_phrases_are_no_conditions(text, talk):
+    assert buyer_or_letter_talk(row("PQ-H1", text)) is talk
+
+
+def test_misconduct_is_titled_by_the_conduct():
+    r = row("PQ-H1", "The client may reject any tender if a material misrepresentation is made.", title="Right to reject any or all Tenders")
+    name_the_conduct(r)
+    assert r["title"] == "No misrepresentation of facts"
+    r = row("PQ-H1", "Bids received late shall be rejected.", title="Rejection of late bids")
+    name_the_conduct(r)
+    assert r["title"] == "Rejection of late bids"
 
 
 def test_a_state_limit_called_the_same_by_the_model_is_still_a_version_and_governs():

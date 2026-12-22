@@ -63,6 +63,30 @@ def is_bid(row: dict) -> bool:
     return str(row.get("stage") or "bid").lower() == "bid" and str(row.get("status") or "active").lower() == "active"
 
 
+_SUBJECTS = {
+    "bidder": re.compile(r"(?i)\b(?:bidders?|tenderers?|vendors?|firm|company|agency|applicants?|contractors?|service\s+provider|system\s+integrator|si|we)\b"),
+    "product": re.compile(r"(?i)\b(?:solution|software|system|product|platform|application|module|erp|cbs|portal|model)\b"),
+    "oem": re.compile(r"(?i)\b(?:oem|original\s+equipment\s+manufacturer|manufacturer)\b"),
+}
+_MODAL = re.compile(r"(?i)\b(?:must|shall|should|has|have|is|are|was|were)\b")
+
+
+def subject(text: Any) -> str | None:
+    """Whose experience or property a sentence states: the last party or thing named before its first verb ('The proposed
+    solution should ...' product, 'The bidder should ...' bidder); None when it starts without one."""
+    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    m = _MODAL.search(t)
+    if not m or m.start() > 160:
+        return None
+    named = [(hit.start(), k) for k, rx in _SUBJECTS.items() for hit in [rx.search(t[:m.start()])] if hit]
+    return min(named)[1] if named else None
+
+
+def other_subject(a: Any, b: Any) -> bool:
+    x, y = subject(a), subject(b)
+    return x is not None and y is not None and x != y
+
+
 def restates(text: str, row: dict) -> bool:
     """The text adds nothing to judge to the row: contained in it, or nearly all its words are the row's own with no
     number, named standard or negation the row lacks."""
@@ -72,6 +96,8 @@ def restates(text: str, row: dict) -> bool:
         return True
     if numbers(text) - numbers(own) or standards(text) - standards(own):
         return False
+    if category(row) in _EXPERIENCE and other_subject(text, row.get("requirement")):
+        return False  # the bidder's own experience and the product's record are two things to prove
     if bool(_NEG.search(text)) != bool(_NEG.search(own)):
         return False
     wa, wb = _content(text), _content(own)
@@ -283,10 +309,10 @@ _EXPERIENCE = frozenset({"experience_similar_works", "technical_capacity"})
 def adds_something(text: str, others: str, into: str | None = None) -> bool:
     """The text holds a rule (a prohibition, one bid per bidder, the size of a consortium) that the row it would be folded
     into lacks, or a named standard or an amount that none of the other rows states."""
-    from .harvest import _JV_SIZE, _ONE_BID  # noqa: PLC0415
+    from .harvest import _JV_SIZE, _ONE_BID, _PARTY_REJECTED  # noqa: PLC0415
 
     target = others if into is None else into
-    if any(rx.search(text) and not rx.search(target) for rx in (_FORBIDS, _JV_SIZE, _ONE_BID)):
+    if any(rx.search(text) and not rx.search(target) for rx in (_FORBIDS, _JV_SIZE, _ONE_BID, _PARTY_REJECTED)):
         return True
     if standards(text) - standards(others):
         return True
@@ -319,6 +345,8 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
         relation, difference = "version", "limited to " + ", ".join(sorted(places(req))).title()
     if relation == "same" and is_bid(row) and adds_something(req, others if others is not None else full_text(into), full_text(into)):
         relation = "different"
+    if relation != "different" and category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and other_subject(req, other):
+        return "different", False, difference
     if relation != "version":
         return relation, False, difference
     if category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and other_project(req, other):
@@ -505,6 +533,39 @@ def says_nothing_itself(row: dict) -> bool:
     return bool(_WRAPPER.search(req[:220])) and not quantities(req) and not standards(req) and not _FORBIDS.search(req)
 
 
+_BUYER_RIGHT = re.compile(r"(?i)\breserves?\s+(?:the|its|all)\s+rights?\b|\bat\s+(?:its|their|his)\s+(?:sole\s+|absolute\s+|own\s+)*discretion\b|\bright\s+to\s+(?:accept|reject|cancel|annul|verify|modify)\b")
+_LETTER_TALK = re.compile(r"(?i)\b(?:our|this)\s+(?:bid|offer|tender|proposal|quotation)\b|\bhas\s+reference\s+to\b|\bin\s+the\s+event\s+of\s+(?:my|our)\b|\bbinding\s+contract\b|"
+                          r"\bif\s+(?:our|my|this)\s+(?:bid|offer|proposal)\s+is\s+accepted\b|\bsubmitted\s+the\s+(?:emd|bid\s+security|earnest)")
+_PAST_FACT = re.compile(r"(?i)\b(?:black-?\s?list|debar|convict|charge-?\s?sheet|investigation|terminat|expelled|insolven|bankrupt|liquidation|litigation|failed\s+to\s+perform)")
+
+
+def buyer_or_letter_talk(row: dict) -> bool:
+    """A right the authority keeps for itself, or the phrases of a covering letter: nothing the bidder has to prove. Conduct
+    that gets a bid rejected and facts the bidder declares about its past are conditions wherever they are printed."""
+    from .harvest import _CERTIFIES, _DISQUALIFIES  # noqa: PLC0415
+
+    req = str(row.get("requirement") or "")
+    if _PAST_FACT.search(req):
+        return False
+    if _LETTER_TALK.search(req) and _CERTIFIES.search(req):
+        return True
+    return bool(_BUYER_RIGHT.search(req)) and not _DISQUALIFIES.search(req) and not _DEMAND.search(req) and not quantities(req)
+
+
+def name_the_conduct(row: dict) -> None:
+    """A clause that rejects bids for misconduct is titled by the conduct, not by the authority's right to reject."""
+    from .harvest import _DISQUALIFIES  # noqa: PLC0415
+
+    title, req = str(row.get("title") or ""), str(row.get("requirement") or "")
+    if not re.search(r"(?i)\bright\b|\breject|\bcancel", title) or not _DISQUALIFIES.search(req):
+        return
+    for rx, name in ((r"misrepresent", "No misrepresentation of facts"), (r"canvass|influenc", "No canvassing or influence"),
+                     (r"corrupt|fraud|collusi|coerci|bribe", "No corrupt or fraudulent practice")):
+        if re.search(rf"(?i){rx}", req):
+            row["title"] = name
+            return
+
+
 def general_acceptance(row: dict) -> bool:
     """'Unconditional acceptance of all tender terms' and nothing else."""
     req = str(row.get("requirement") or "")
@@ -631,10 +692,12 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     fixed = [dict(r) for r in table]
     for r in fixed + bid:
         if is_bid(r) and (only_bid_validity(r) or general_acceptance(r) or r.get("harvested") and (
-                fee_handling(r) or says_nothing_itself(r))):
+                fee_handling(r) or says_nothing_itself(r) or buyer_or_letter_talk(r))):
             r["stage"] = "submission"
         elif is_bid(r) and only_a_preference(r):
             r["stage"] = "later_stage"
+        elif r.get("harvested"):
+            name_the_conduct(r)
     other += [r for r in bid if not is_bid(r)]
     bid = [r for r in bid if is_bid(r)]
     placed: list[dict] = []
