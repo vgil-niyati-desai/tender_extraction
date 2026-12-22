@@ -61,9 +61,24 @@ def certificate_verdict(required_family: str, required_version: str | None, held
         end = h.get("valid_until")
         return None if end is None else end >= bid_date
 
-    ranked = sorted(same, key=lambda h: (valid(h) is not True, not acceptable(h)[0],
+    def later_edition(h: dict[str, Any]) -> bool:
+        """Issued after the bid date, and its certification cycle (date of initial registration) did not start by
+        then: not in force on the bid date. A re-print of a running cycle ('Date of initial registration' earlier)
+        was in force."""
+        if h.get("initial") and h["initial"] <= bid_date:
+            return False
+        return bool(h.get("issued") and h["issued"] > bid_date)
+
+    ranked = sorted(same, key=lambda h: (valid(h) is not True, later_edition(h), not acceptable(h)[0],
                                          -(h.get("issued") or date.min).toordinal()))
     best = ranked[0]
+    if valid(best) and later_edition(best):
+        # first issued after the bid date and no initial registration on/before it: nothing shows a certificate in
+        # force on the bid date. That is missing proof, not non-compliance and not a partial match.
+        return {"verdict": UTV, "explanation": f"{required_family}:{best.get('version')} certificate in PMS was "
+                f"issued on {best['issued'].isoformat()}, after the bid date {bid_date.isoformat()}, and shows no "
+                "initial registration on or before it; no certificate in force on the bid date is in PMS",
+                "chosen": best, "notes": [], "noncompliance": [], "later_edition": True}
     ok_version, version_note = acceptable(best)
     is_valid = valid(best)
     notes = [version_note] if version_note else []
@@ -90,7 +105,8 @@ def certificate_verdict(required_family: str, required_version: str | None, held
             f"differs", "chosen": best, "notes": notes, "noncompliance": []}
 
 
-def turnover_verdict(window: list[str], threshold: float, average: bool, certs: list[dict[str, Any]]) -> dict[str, Any]:
+def turnover_verdict(window: list[str], threshold: float, average: bool, certs: list[dict[str, Any]],
+                     any_year: bool = False) -> dict[str, Any]:
     """``certs``: [{name, issued (date|None), values: {fy: amount}, ev: {fy: evidence id}}].
 
     Picks one certificate that covers the exact window when there is one; otherwise combines FYs across
@@ -131,6 +147,11 @@ def turnover_verdict(window: list[str], threshold: float, average: bool, certs: 
         out["gaps"].append(f"turnover for FY {', '.join(window)} not found in PMS")
         out["fixable"].append(f"CA certificate for FY {window[0]} to {window[-1]}")
         return out
+    if missing and any_year and any(v >= threshold for v in values.values()):
+        good = [fy for fy, v in values.items() if v >= threshold]
+        out.update(verdict=MEETS, explanation=f"FY {', '.join(good)} >= {lakh(threshold)} (any one year is enough); "
+                   f"{source}")
+        return out
     if missing:
         shown = ", ".join(f"{fy}: {lakh(v)}" for fy, v in values.items())
         all_above = all(v >= threshold for v in values.values())
@@ -149,6 +170,14 @@ def turnover_verdict(window: list[str], threshold: float, average: bool, certs: 
             out.update(verdict=DNM, explanation=f"average {lakh(avg)} < {lakh(threshold)} ({shown})",
                        noncompliance=list(out["evidence_ids"]))
         out["values"]["average"] = avg
+    elif any_year:  # 'in any one of the last three years'
+        good = [fy for fy in window if values[fy] >= threshold]
+        if good:
+            out.update(verdict=MEETS, explanation=f"FY {', '.join(good)} >= {lakh(threshold)} (any one year is "
+                       f"enough; {shown}); {source}")
+        else:
+            out.update(verdict=DNM, explanation=f"no year reaches {lakh(threshold)} ({shown})",
+                       noncompliance=list(out["evidence_ids"]))
     else:
         low = [fy for fy in window if values[fy] < threshold]
         if not low:

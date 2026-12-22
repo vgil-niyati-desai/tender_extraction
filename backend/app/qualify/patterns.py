@@ -348,7 +348,7 @@ PERIOD_RX = re.compile(
     r"(?:(financial|fiscal|calendar)\s+)?(years?|FYs?|F\.\s?Y\.?s?)(?![a-z])", re.I)
 _DATE_TEXT = (r"\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})(?![\d])|\d{1,2}(?:st|nd|rd|th)?\s*[A-Za-z]{3,9}\.?,?\s+\d{4}|"
               r"[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}")
-AS_ON_RX = re.compile(r"\b(?:as\s+(?:on|at)|ending(?:\s+on)?|ended(?:\s+on)?)\s+(?:the\s+)?(?:date\s+)?("
+AS_ON_RX = re.compile(r"\b(?:as\s+(?:on|at|of)|ending(?:\s+on)?|ended(?:\s+on)?)\s+(?:the\s+)?(?:date\s+)?("
                       + _DATE_TEXT + r")", re.I)
 
 
@@ -569,6 +569,14 @@ def cmmi_facts(text: str) -> dict[str, Any] | None:
     cert = re.search(r"Certificate\s*(?:No\.?|Number)\s*[:\-]?\s*([A-Z0-9][A-Z0-9 \-/]{4,})", text)
     if cert:
         out["certificate_number_quote"] = cert.group(0).strip()
+    for key, rx in (("initial", r"Date\s+of\s+initial\s+(?:registration|certification)"),
+                    ("issued", r"Date\s+of\s+(?:this\s+Certificate|Certification|issue)\b")):
+        lab = re.search(rx, text, re.I)
+        if lab:
+            d = _DATE_ANY.search(text, lab.end(), lab.end() + 200)
+            if d and parse_date(d.group(0)):
+                out[key] = parse_date(d.group(0))
+                out[key + "_quote"] = d.group(0)
     return out
 
 
@@ -753,3 +761,38 @@ def profit_facts(text: str) -> list[dict[str, Any]]:
                                     "header_quote": " ".join(head_txt[labels[0].start():labels[-1].end() + 20].split()),
                                     "unit": unit, "layout": "fy_rows", "printed": nums[k][0]})
     return out
+
+
+# 'at least 100% of the estimated cost', '80 % of the tender value', '40% (forty percent) of the estimated cost of the
+# work', 'not less than 50% of the project cost': a share of the tender's own estimate
+_PCT_OF_ESTIMATE = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*%\s*(?:\([^)]{0,30}\)\s*)?of\s+(?:the\s+)?(?:total\s+)?"
+                              r"(?:estimated\s+(?:cost|value|amount)|tender\s+(?:value|cost|amount)|project\s+(?:cost|"
+                              r"value)|contract\s+value|put[\s-]*to[\s-]*tender\s+(?:cost|value)|estimate)"
+                              r"(?:\s+of\s+the\s+(?:tender|work|project|contract))?", re.I)
+_EST_AMOUNT = re.compile(r"(?:₹|Rs\.?|INR)?\s*([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(lakhs?|lacs?|crores?|cr\b)?", re.I)
+
+
+def estimate_inr(text: str | None) -> float | None:
+    """The tender's estimated value from tender_meta ('Rs. 24,00,000/-', 'INR 3.5 crore', '24 lakh')."""
+    m = _EST_AMOUNT.search(str(text or ""))
+    if not m or not re.search(r"\d", m.group(1)):
+        return None
+    try:
+        value = float(m.group(1).replace(",", ""))
+    except ValueError:
+        return None
+    unit = (m.group(2) or "").lower()
+    value *= 1e7 if unit.startswith("cr") else 1e5 if unit.startswith(("lakh", "lac")) else 1.0
+    return value if value >= 1e4 else None  # a bare small number is not a rupee estimate
+
+
+def with_estimate(requirement: str, estimate: float | None) -> str:
+    """'100% of the estimated cost' -> '100% of the estimated cost (= Rs 24 lakh)', so the turnover rule and the
+    experience judge compare rupees. Unchanged when the tender's estimate is not known."""
+    if not estimate:
+        return requirement
+
+    def add(m: re.Match) -> str:
+        lakh = float(m.group(1)) * estimate / 100 / 1e5
+        return f"{m.group(0)} (= Rs {lakh:,.2f} lakh)".replace(".00 lakh", " lakh")
+    return _PCT_OF_ESTIMATE.sub(add, requirement or "")

@@ -182,7 +182,10 @@ def _held(family, version, until, issued=date(2026, 1, 1), surveillance=None, nu
 def test_certificate_equivalence_newer_version_meets_with_a_note_after_the_transition():
     res = certificate_verdict("27001", "2013", [_held("27001", "2022", date(2027, 10, 25))], BID)
     assert res["verdict"] == MEETS and "supersedes" in res["notes"][0]
-    early = certificate_verdict("27001", "2013", [_held("27001", "2022", date(2027, 10, 25))], date(2024, 6, 1))
+    # issued before the early bid date, so only the version question is tested (a certificate first issued after the
+    # bid date is Unable to Verify on its own: see test_a_certificate_edition_issued_after_the_bid_date_...)
+    early = certificate_verdict("27001", "2013", [_held("27001", "2022", date(2027, 10, 25), issued=date(2023, 1, 1))],
+                                date(2024, 6, 1))
     assert early["verdict"] == PARTIAL  # before the transition ended, :2013 was still certifiable
     older = certificate_verdict("9001", "2015", [_held("9001", "2008", date(2027, 1, 1))], BID)
     assert older["verdict"] == PARTIAL
@@ -1901,3 +1904,12 @@ def test_unrecognised_scope_wording_is_unclear_never_a_silent_pass():
                                  "with the scope as per Annexure.") is not None
     assert SC.unrecognised_scope("The bidder must possess a valid ISO 9001:2015 certificate.") is None
     assert SC.unrecognised_scope("ISO 27001 certificate valid for the bid validity period.") is None
+
+
+def test_up_to_date_itr_is_the_latest_return_due_not_another_conditions_period():
+    from backend.app.qualify.checks import _ITR_UP_TO_DATE, latest_due_fy
+    assert latest_due_fy(date(2026, 3, 31)) == "2024-25"   # FY 2025-26 return not yet due on 31.03.2026
+    assert latest_due_fy(date(2026, 12, 28)) == "2025-26"  # due 31.10.2026, so required by December
+    assert _ITR_UP_TO_DATE.search("GST registration & up- to-date Income Tax Return, PAN Number")
+    assert _ITR_UP_TO_DATE.search("must have GST registration & up-to-date Income Tax Return")
+    assert not _ITR_UP_TO_DATE.search("Income Tax Returns filed for FY 2022-23, 2023-24 and 2024-25")  # counter-case

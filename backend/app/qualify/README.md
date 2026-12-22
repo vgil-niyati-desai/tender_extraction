@@ -115,7 +115,15 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
    * experience extras: the judge is told what the tender is for ("similar" = similar to this tender); a minimum
      contract value is checked in code against amounts quoted on the project's pages (an LoI/work order is read too
      when a value matters); "work order & go-live certificate" needs both; a judge reason that contradicts its own
-     "match" is flagged for review; "with N employees on its payroll" becomes a headcount part.
+     "match" is flagged for review; "with N employees on its payroll" becomes a headcount part. When the
+     requirement says "similar work" without naming the kind of work, retrieval adds keyword terms from the tender's
+     title / brief and the judge names the type-of-work attribute at the level of the scope's system or service
+     category (not the tender's own client or programme words). A minimum value given only per count option ("one
+     work of Rs 2 Cr OR two of Rs 1.5 Cr") also makes award documents be read to page 10 for their value. In "should
+     have experience of A and must have experience of B for at least N clients", A is a condition on the set (one
+     project must show it), not on every counted project.
+   * quotes on scanned pages: a quote whose words appear in order on the page with only missing whitespace between
+     them (OCR "oneMEITYempaneled") is verified (`substring_ocr`), whole words only, quotes of 25+ characters.
    * **look-back window and hard guards**: "last N years" counts back from the criterion's own "as on" date (else
      the bid date); "last N financial / fiscal years" starts on 1 April of the first of the last N completed FYs; an
      explicit FY list starts on 1 April of its first year. Whatever the judge read, a project whose latest
@@ -427,3 +435,66 @@ Held-out certificate-scope cases, scored against LLMThing (the sets were written
     * *The judge can still move a verdict between runs when both readings agree* (a project read as `close` in one
       run and `same` in the next, both readings agreeing each time). Check: the judge reasons of any new Meets.
 
+
+### Profile-test fixes (`feature/evidence-pq-fixes`)
+
+Found on six VGIL-profile tenders (CBS, ERP, e-gov portal, DC/IaaS); general rules, no tender names in code.
+
+1. **Misread rules.** Entity lists are split per item ('Company/LLP/Partnership/Co-operative Society'); an item the
+   parser does not know makes the list unable to refute (Unable to Verify + review, never Does Not Meet). 'Valid
+   ISO/CMMI certification' is any valid ISO or CMMI. Certificates named as 'certified X', 'X certified', 'X
+   Certification' (up to four words) are searched by name; 'by a CERT-In empanelled agency' is an auditor, not a
+   certificate. A copyright / IPR registration does not expire (holder under a former name is noted). A certificate
+   edition issued after the bid date is not the one in force. 'Profit in at least N of the last M years'. 'In India'
+   is met by any Indian state; 'preferably X' is a note; 'specify the nearest support centre' is a statement the
+   bidder makes. Segment turnover is not proved by the MoA unless the tender names the MoA. 'N employees, including
+   <roles>' is a total headcount; '(100) employees' is read.
+2. **Missing checks and routing.** Liquid assets (CA certificate, else balance-sheet section sub-totals of the year
+   asked; an older year is at most Partially Meets). Product ownership (copyright / IPR registration per product
+   named; none -> Unable to Verify; never Does Not Meet). OEM authorisation letters (a conditional 'if applicable'
+   letter is a declaration). POA / board resolution is proved only by that document. Forms of particulars and rows
+   that are only the buyer's rights or counting rules are declarations. ITRs / audited statements named as a
+   financial row's only proof are checked for the row's years. A template document is never cited under a Meets.
+3. **Experience judging.** Proof-document clauses are removed from judge attributes and from the alternatives split;
+   '20 or more' is not an alternative. A per-project scale ('20 or more branches') is never core: a project that
+   shows the work but not the scale is close, with the scale named. Counts of banks / societies / clients (up to
+   three digits) are counted in code. A completion-type letter that says go-live is still to come is not completed
+   work. Unable to Verify names the closest project and what it lacks. Disagreeing readings keep the cautious verdict.
+4. **Retrieval for counted rows.** 'At least N clients' reads up to 24 candidates (2N+4, at least 12), and a
+   completion / go-live / client certificate of the same client filed under another PMS record is attached by the
+   client's distinctive name words.
+
+### Profile-test fixes, round 2 (mechanisms of `fix_regression/ERROR_LEDGER.md`)
+
+* **Status at a date.** "Live / operational as of <date>", "as on date of bid" leave the judge's attributes; code checks
+  the date: a project whose earliest quote-backed date is after the row's reference date (else the bid date) does not
+  count.
+* **Set conditions.** "N projects (including X)", "… along with one for a PSU …", "… of which one for …": X is not
+  asked of every project. At least one deciding project must show it, otherwise the row is at most Partially Meets
+  naming X.
+* **Two judge readings.** The second reading answers against the first reading's attributes. The two are merged per
+  project and per attribute: shown only where both readings show it, work type the more cautious one, an alternative
+  only if both name it. A project only one reading lists counts for nothing. The merge never shows more than either
+  reading; the single-reading verdicts are kept in the trace and their disagreement in needs_review.
+  (`QUALIFY_JUDGE_MERGE=verdict` restores the older "more cautious verdict" rule, for comparison only.)
+* **Manner is not an alternative.** "Directly or via an authorised service provider", "on its own or through a
+  partner" are removed before alternatives are split.
+* **Named proofs.** The proof of an office the row names (trade licence, rent / lease agreement, shop & establishment
+  …) is a part. A proof kind the row names (certificate of incorporation, audited statements, ITR, CA / statutory
+  auditor's certificate, solvency, Udyam, MoA, EPF / ESI) that PMS does not hold at all is a part, so the row
+  cannot be a plain Meets on other papers.
+* **Place of registration.** "A registered company in <State>", "incorporated in the State of <State>": the CIN's RoC
+  state. A different state is verified non-compliance (Does Not Meet) with needs_review, because tenders often state
+  the place loosely in one document.
+* **Certificates in force.** A CMMI certificate dated after the bid date is not the one in force; a re-print of a
+  running ISO cycle (initial registration before the bid date) is. "Valid ISO/CMMI certification" (no standard named)
+  accepts any valid one, with a note. SOC 1/2/3 and PCI DSS are read as certificate names.
+* **Other.** "OEM or authorised partner" is either. "In any one of the last N years" for turnover. "N permanent / full-time
+  employees" with PF / ESI registration parts. Balance-sheet sub-totals must add up from their lines. Value rows read
+  award documents to page 10. Co-op / bank clients are value candidates unless government clients are asked.
+  Distinct clients are never merged on generic words (district, central, co-operative, bank …). Milestones still in
+  progress ("under implementation", "UAT in progress", "go-live awaited") are pending, while support after go-live
+  ("on-going with operations and maintenance") is not. Counted rows read up to 48 candidates.
+* **Hand-over from extraction.** `variants` (other versions of the same condition) are named in the explanation with
+  needs_review. A row's own needs_review is kept. Conditions held only in a row's `parts` are listed as "not
+  checked" with needs_review; they are not judged and do not change the verdict.

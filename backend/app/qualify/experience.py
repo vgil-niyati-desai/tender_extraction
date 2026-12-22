@@ -54,6 +54,9 @@ WINDOW_RX = re.compile(r"\b(?:last|past|preceding|previous)\s+(?:(\d+)|([a-z]+))
 NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
              "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20}
 MAX_PROJECTS = 10
+# how two judge readings are combined: 'project' (one attribute set, per-project / per-attribute intersection) or
+# 'verdict' (each reading assessed alone, the more cautious verdict kept). QUALIFY_JUDGE_MERGE is a test knob.
+JUDGE_MERGE = __import__("os").environ.get("QUALIFY_JUDGE_MERGE", "project")
 MAX_LOOSE_DOCS = 3
 KEYWORD_ALWAYS = 6
 PROJECT_PROOF = {k: v for k, v in PROOF_RANK.items() if k != "CA Certificate"}
@@ -103,6 +106,40 @@ def keyword_terms(crit: dict[str, Any], text: str) -> list[str]:
     return out[:10]
 
 
+# words that never name a kind of work: a requirement whose own terms are only these ('similar work', 'estimated
+# cost', 'work order') does not say what 'similar' is
+_GENERIC_WORK = set("similar work works nature estimated cost value order orders copy copies project projects "
+                    "assignment assignments contract contracts executed completed job jobs kind type same such related "
+                    "detailed below each least completion certificate certificates proof purchase letter award "
+                    "intent".split())
+
+
+# keyword-table entries that name the tender's client, not a kind of work
+_CLIENT_KEYS = {"educational", "institute"}
+
+
+def own_work_terms(terms: list[str]) -> list[str]:
+    """The search terms that name a kind of work (not 'similar work', 'estimated cost', numbers or percentages)."""
+    return [t for t in terms if not re.search(r"\d|%", t)
+            and any(w not in _GENERIC_WORK and w not in _STOP for w in re.findall(r"[a-z]+", t.lower()))]
+
+
+def scope_terms(tender: dict[str, Any] | None) -> list[str]:
+    """Search terms for the kind of work the tender itself is for (its title and brief), at the level of the
+    keyword table ('Academic ERP System' -> 'ERP'): used when a requirement asks for 'similar' work and does not say
+    what that is. Retrieval only."""
+    t = tender or {}
+    low = f"{t.get('title') or ''}. {t.get('executive_brief') or ''}".lower()
+    terms = [x for key, syns in SYNONYMS.items() if key not in _CLIENT_KEYS
+             and re.search(rf"\b{re.escape(key)}(?:s|es)?\b", low) for x in syns]
+    return list(dict.fromkeys(terms))[:10]
+
+
+def similar_undefined(text: str, terms: list[str]) -> bool:
+    """'similar work(s)' with no kind of work named in the requirement's own words or search terms."""
+    return bool(_SIMILAR.search(text or "")) and not own_work_terms(terms)
+
+
 def _score(title: str, terms: list[str]) -> int:
     low = title.lower()
     return sum(2 if len(t) > 4 else 1 for t in terms if t.lower() in low)
@@ -113,8 +150,10 @@ def _llm_queries(ctx: Ctx, crit: dict, text: str) -> list[str]:
         "queries",
         "You write short search queries (2-4 words each) to find a company's past project documents (work orders, "
         "completion certificates, contracts) that would prove a tender experience requirement. Include synonyms "
-        "(e.g. website/web portal). Reply with JSON {\"queries\": [\"...\", ...]} with at most 4 queries.",
-        f"Requirement: {text}", max_tokens=200, section=crit.get("id"))
+        "(e.g. website/web portal). When the requirement only says 'similar work', the queries name the kind of "
+        "work the tender is for (e.g. 'ERP software', 'mobile app development'), never 'similar work' itself. Reply "
+        "with JSON {\"queries\": [\"...\", ...]} with at most 4 queries.",
+        f"{_tender_context(ctx, text)}Requirement: {text}", max_tokens=200, section=crit.get("id"))
     return [str(q)[:60] for q in (got or {}).get("queries") or [] if isinstance(q, str)][:4]
 
 
@@ -130,7 +169,7 @@ def _llm_shortlist(ctx: Ctx, crit: dict, text: str, projects: list[dict]) -> lis
         "an ERP for a college is relevant to 'educational institutes'), but skip clearly unrelated work. Reply with "
         "JSON {\"projects\": [{\"id\": \"<project id>\", \"why\": \"<short>\"}]} with at most 10 projects, most "
         "relevant first. Use only ids from the list.",
-        f"Requirement: {text}\n\nProjects (id | start | title | client | document types):\n{lines}",
+        f"{_tender_context(ctx, text)}Requirement: {text}\n\nProjects (id | start | title | client | document types):\n{lines}",
         max_tokens=900, section=crit.get("id"))
     ids = {p["id"] for p in projects}
     return [(str(x.get("id")), str(x.get("why") or "")) for x in (got or {}).get("projects") or []
@@ -150,7 +189,7 @@ def value_candidates(text: str, projects: list[dict]) -> list[str]:
     """Projects to READ when the requirement sets a minimum contract value: PMS record value at or above it and a
     client whose name fits the client types the requirement lists. The record value only chooses what to read; the
     verdict uses amounts quoted on the pages."""
-    threshold = value_threshold(text)
+    threshold = min_value(text)
     if not threshold:
         return []
     kinds = [k for k, rx in _CLIENT_WORDS.items() if re.search(k[:5], text, re.I)]
@@ -159,9 +198,10 @@ def value_candidates(text: str, projects: list[dict]) -> list[str]:
             return float(str(p.get("contract_value") or 0))
         except ValueError:
             return 0.0
+    wants_govt = bool(_REQ_GOVT.search(text or ""))
     hits = [p for p in projects if value(p) >= threshold and (not kinds or any(
         re.search(_CLIENT_WORDS[k], str(p.get("client") or ""), re.I) for k in kinds))
-        and not re.search(r"co-?operative|sahakari|saccos|\bbank\b", str(p.get("client") or ""), re.I)]
+        and not (wants_govt and re.search(r"co-?operative|sahakari|saccos|\bbank\b", str(p.get("client") or ""), re.I))]
     hits.sort(key=lambda p: -value(p))
     return [p["id"] for p in hits[:VALUE_CANDIDATES]]
 
@@ -183,8 +223,8 @@ def _record_value(p: dict) -> float:
         return 0.0
 
 
-def structured_candidates(text: str, projects: list[dict], *, window: date | None, terms: list[str]) -> list[
-        tuple[str, list[str]]]:
+def structured_candidates(text: str, projects: list[dict], *, window: date | None, terms: list[str],
+                          cap: int = DET_CANDIDATES) -> list[tuple[str, list[str]]]:
     """A deterministic candidate set from the PMS project records and the requirement's own conditions: work words
     (in the title, client or document names), client type, record value against the minimum, and record dates
     against the look-back window. Retrieval only (the record fields choose what to READ; the verdict uses quotes).
@@ -221,7 +261,19 @@ def structured_candidates(text: str, projects: list[dict], *, window: date | Non
             continue
         rows.append((len(why), work, -proof, value, p["id"], why))
     rows.sort(key=lambda r: (-r[0], -r[1], -r[2], -r[3], r[4]))
-    return [(r[4], r[5]) for r in rows[:DET_CANDIDATES]]
+    return [(r[4], r[5]) for r in rows[:cap]]
+
+
+MAX_COUNT_CANDIDATES = 48  # 'at least N clients': read every plausible project, within this bound
+
+
+def count_bound(text: str) -> int | None:
+    """For a requirement that counts projects / clients ('at least 10 clients'), how many candidates to read: all
+    plausible ones (twice the number asked plus a margin), never fewer than the usual set, at most the bound."""
+    n = project_count(text)["n"] or max((o["n"] for o in count_options(text)), default=0)
+    if not n or n < 2:
+        return None
+    return min(MAX_COUNT_CANDIDATES, max(DET_CANDIDATES, 2 * n + 4))
 
 
 def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = None) -> dict[str, Any]:
@@ -230,6 +282,8 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
     candidates and the LLM's suggestions (queries, shortlist) only ADD to it, up to the overall bound. Every
     candidate carries the reasons it was included."""
     terms = keyword_terms(crit, text)
+    if similar_undefined(text, terms):  # 'similar work' undefined: search for the kind of work the tender is for
+        terms = list(dict.fromkeys(scope_terms(ctx.tender) + terms))[:10]
     queries = list(terms[:5])
     if ctx.llm.enabled:
         for q in _llm_queries(ctx, crit, text):
@@ -242,7 +296,8 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
     def note(pid: str, why: str) -> None:
         reasons.setdefault(pid, []).append(why)
 
-    structured = structured_candidates(text, projects, window=window, terms=terms)
+    bound = count_bound(text)
+    structured = structured_candidates(text, projects, window=window, terms=terms, cap=bound or DET_CANDIDATES)
     for pid, why in structured:
         note(pid, "structured: " + "; ".join(why))
     for pid, why in _llm_shortlist(ctx, crit, text, projects) if ctx.llm.enabled else []:
@@ -279,10 +334,44 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
     for pid in det + keyword_top + llm_first + rest:  # the deterministic set is never displaced
         if pid not in chosen:
             chosen.append(pid)
-    chosen = chosen[:max(len(det), MAX_PROJECTS + KEYWORD_ALWAYS + VALUE_CANDIDATES)]
+    chosen = chosen[:max(len(det), MAX_PROJECTS + KEYWORD_ALWAYS + VALUE_CANDIDATES, bound or 0)]
     return {"terms": terms, "queries": queries, "projects": [by_id[pid] for pid in chosen],
             "reasons": {pid: reasons[pid] for pid in chosen}, "structured": det,
             "loose_docs": list(loose_docs.values())[:MAX_LOOSE_DOCS]}
+
+
+_CLIENT_STOP = {"the", "ltd", "limited", "pvt", "private", "bank", "co", "op", "operative", "cooperative", "and", "of",
+                "sahakari", "society", "district", "central", "urban", "state"}
+
+
+def _client_key(name: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]{3,}", (name or "").lower()) if w not in _CLIENT_STOP}
+
+
+def _unlinked_completion(ctx: Ctx, projects: list[dict], targets: list[tuple[dict, dict | None]]) -> list[tuple[dict, dict]]:
+    """For a project read only through award documents: a completion / go-live / client certificate in PMS for the
+    same client that is filed under another project record (or none). Matched by the client's distinctive name words
+    (all of them); the certificate's own text still has to show the work."""
+    have = {d["id"] for d, _ in targets}
+    done_for = {(p or {}).get("id") for d, p in targets if PROOF_RANK.get(d.get("document_type"), 5) <= 1}
+    out = []
+    for p in projects:
+        if p["id"] in done_for:
+            continue
+        key = _client_key(p.get("client") or "")
+        if not key:
+            continue
+        res = ctx.pms.get("search", q=" ".join(sorted(key))[:60], limit=10)
+        for r in res.get("results") or []:
+            if r["id"] in have or r.get("document_type") not in DONE_DOCS or r.get("tender_id") or \
+                    r.get("category") == "Tender":
+                continue
+            if key <= _client_key(f"{r.get('client') or ''} {r.get('file_name') or ''}"):
+                out.append(({**r, "why": f"completion-type document of the same client ({r.get('client')}) filed "
+                                         "under another PMS record"}, p))
+                have.add(r["id"])
+                break
+    return out
 
 
 def _proof_docs(ctx: Ctx, project: dict[str, Any], want_value: bool = False) -> tuple[dict, list[dict]]:
@@ -316,6 +405,16 @@ EXTRACT_SYSTEM = (
     "migration, WCAG, GIGW, SEO, security, SSO, payment gateway, ERP integration). Reply with JSON "
     '{"relevant": true|false, "facts": [{"fact": "<one sentence>", "quote": "<verbatim>", "page": <n>, '
     '"aspect": "<which part of the requirement it bears on>"}]} with at most 6 facts.')
+# only for a row with a minimum value: the award's own total must be quoted, not just a component or an instalment
+VALUE_EXTRACT_NOTE = (
+    "The requirement sets a minimum value: if the page states the value of the order / contract, quote the TOTAL "
+    "(grand total, total contract / order value, with its figure exactly as printed), not only a component line, a "
+    "yearly instalment or a security / bank-guarantee amount.\n")
+# only for a row with a minimum value (judge message)
+VALUE_JUDGE_NOTE = (
+    "MINIMUM VALUE: a project's value is its award's total (LoI / work order / purchase order / original contract, "
+    "all components); a later renewal, extension, O&M, AMC or support contract of the same project is a smaller part "
+    "of it and never replaces the award's value. Code checks the quoted amounts.\n")
 # roles that place a project in time; 'reference' dates (letters, e-mails, tenders, 'Ref ... dated') never do
 ACTIVITY_ROLES = {"start", "award", "end"}
 AWARD_DOCS = {"Work Order", "LOI", "Contract", "Agreement", "Purchase Order", "Acceptance of Tender-cum-Order",
@@ -326,20 +425,23 @@ AWARD_OR_COMPLETION = AWARD_DOCS | DONE_DOCS
 MAX_DATE_DOCS = 2
 
 
-def _read(ctx: Ctx, doc_id: str) -> tuple[dict, dict[int, str]]:
-    return ctx.doc(doc_id, pages="1-4", max_chars=7000)
+def _read(ctx: Ctx, doc_id: str, value: bool = False) -> tuple[dict, dict[int, str]]:
+    """Pages read from a proof document; for a row with a minimum value an award document is read further (the
+    price schedule of a multi-year agreement is often after page 4)."""
+    return ctx.doc(doc_id, pages="1-10", max_chars=16000) if value else ctx.doc(doc_id, pages="1-4", max_chars=7000)
 
 
 def _extract(ctx: Ctx, crit: dict, text: str, doc: dict, project: dict | None, bag: EvidenceBag) -> list[str]:
-    meta, pages = _read(ctx, doc["id"])
+    meta, pages = _read(ctx, doc["id"], value=bool(min_value(text)) and doc.get("document_type") in AWARD_DOCS)
     if not pages:
         return []
     meta.setdefault("project_title", (project or {}).get("title"))
     meta.setdefault("client_name", (project or {}).get("client"))
     body = "\n\n".join(f"=== Page {n} ===\n{t}" for n, t in sorted(pages.items()))[:24000]
+    value_note = VALUE_EXTRACT_NOTE if min_value(text) else ""
     got = ctx.llm.json_call(
         "extract", EXTRACT_SYSTEM,
-        f"{_tender_context(ctx, text)}Tender requirement: {text}\n\nDocument: {meta.get('file_name')} ({meta.get('document_type')}, client "
+        f"{_tender_context(ctx, text)}Tender requirement: {text}\n{value_note}\nDocument: {meta.get('file_name')} ({meta.get('document_type')}, client "
         f"{meta.get('client_name')}, project {meta.get('project_title')})\n\n{body}",
         max_tokens=1500, section=crit.get("id"))
     ids = []
@@ -418,7 +520,59 @@ def _tender_context(ctx: Ctx, text: str | None = None) -> str:
     if not title and not brief:
         return ""
     return (f"This tender is for: {title}. {brief[:400]}\n'Similar' / 'related' work in the requirement means work "
-            "similar to THIS tender's scope, not to the bidder's own line of business.\n\n")
+            "similar to THIS tender's scope, not to the bidder's own line of business. If the requirement does not "
+            "itself say what kind of work is similar, the type-of-work attribute is the kind of work this tender's "
+            "scope is for, named at the level of its system or service category (e.g. 'ERP software development', "
+            "'mobile app development', 'cloud hosting and O&M'), without this tender's own client, sector, programme "
+            "or module names; that kind of system or service done for another client or sector is 'same'.\n\n")
+
+
+_WT_ORDER = {"different": 0, "close": 1, "same": 2}
+
+
+def merge_readings(first: dict, second: dict, bag: EvidenceBag) -> dict:
+    """Two readings of the same evidence against the same attributes, merged per project and per attribute: an
+    attribute counts as shown only if BOTH readings show it, the work type is the more cautious one, and an
+    alternative counts only if both name it. A project only one reading lists is kept with nothing shown. The merge
+    never shows more than either reading."""
+    by_id = {e["id"]: e for e in bag.items}
+
+    def pid_of(jp: dict) -> str | None:
+        pids = [(by_id.get(i, {}).get("values") or {}).get("project_id") for i in jp.get("evidence_ids") or []]
+        pids = [x for x in pids if x]
+        return max(set(pids), key=pids.count) if pids else None
+
+    def key(jp: dict) -> tuple:
+        return (pid_of(jp), frozenset(jp.get("evidence_ids") or []))
+
+    others = [jp for jp in second.get("projects") or [] if isinstance(jp, dict)]
+    out = []
+    for jp in first.get("projects") or []:
+        if not isinstance(jp, dict):
+            continue
+        k = key(jp)
+        twin = next((o for o in others if (k[0] and pid_of(o) == k[0]) or (k[1] & frozenset(o.get("evidence_ids") or []))),
+                    None)
+        m = dict(jp)
+        if twin is None:
+            m.update(shows=[], options_shown={}, work_type="different",
+                     reason=f"{jp.get('reason') or ''} [only one reading listed this project]")
+        else:
+            m["shows"] = sorted({int(x) for x in jp.get("shows") or [] if str(x).isdigit()} &
+                                {int(x) for x in twin.get("shows") or [] if str(x).isdigit()})
+            a, b = str(jp.get("work_type") or "different"), str(twin.get("work_type") or "different")
+            m["work_type"] = min((a, b), key=lambda w: _WT_ORDER.get(w, 0))
+            opts = {}
+            for n, entries in (jp.get("options_shown") or {}).items():
+                other = (twin.get("options_shown") or {}).get(n) or (twin.get("options_shown") or {}).get(str(n)) or []
+                names = {str(e.get("option") if isinstance(e, dict) else e) for e in other}
+                keep = [e for e in entries if str(e.get("option") if isinstance(e, dict) else e) in names]
+                if keep:
+                    opts[n] = keep
+            m["options_shown"] = opts
+            m["evidence_ids"] = list(dict.fromkeys((jp.get("evidence_ids") or []) + (twin.get("evidence_ids") or [])))
+        out.append(m)
+    return {**first, "projects": out, "summary": first.get("summary")}
 
 
 def pick_cautious(results: list[dict]) -> dict:
@@ -435,16 +589,21 @@ def pick_cautious(results: list[dict]) -> dict:
 
 
 def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], alts: dict | None,
-           reverse: bool = False) -> dict | None:
+           reverse: bool = False, fixed_attrs: list[dict] | None = None) -> dict | None:
     items = [e for e in bag.items if e["id"] in ids]
     items.sort(key=lambda e: (str(e.get("project_title") or e.get("file_name")), e["id"]), reverse=reverse)
     listing = "\n".join(
         f"[{e['id']}] project: {e.get('project_title')} | client: {e.get('client')} | {e.get('document_type')} "
         f"{e.get('file_name')} p.{e.get('page')}\n    fact: {e.get('fact')}\n    quote: \"{e['quote'][:350]}\""
         for e in items)
-    alt_line = ""
+    alt_line = VALUE_JUDGE_NOTE if (value_threshold(text) or count_options(text)) else ""
     if alts and alts.get("options"):
-        alt_line = "ALTERNATIVES (any one satisfies): " + " | ".join(alts["options"]) + "\n"
+        alt_line += "ALTERNATIVES (any one satisfies): " + " | ".join(alts["options"]) + "\n"
+    if fixed_attrs:  # the second reading answers the same questions as the first
+        alt_line += ("Use EXACTLY these attributes (same numbers, texts, core flags and options); do not add, drop, "
+                     "merge or renumber any, and return them unchanged in 'attributes': "
+                     + json.dumps([{k: a.get(k) for k in ("n", "text", "core", "options")} for a in fixed_attrs],
+                                  ensure_ascii=False) + "\n")
     return ctx.llm.json_call(
         "judge", JUDGE_SYSTEM, f"{_tender_context(ctx, text)}Requirement: {text}\n{alt_line}\nVerified evidence:\n{listing}",
         # the answer grows with projects x options: a fixed 3000-token cap cut a 60-item answer off mid-JSON
@@ -454,7 +613,81 @@ def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], al
 _PROOF_COMPLETION = re.compile(r"completion|client certificate|testimonial|go-?\s*live|performance certificate|"
                                r"satisfactory\s+(?:completion|performance)", re.I)
 _YEARS = re.compile(r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)"
-                    r"\s*(?:\(\s*\d+\s*\))?\s+years?\s+(?:of\s+)?experience", re.I)
+                    r"\s*(?:\(\s*\d+\s*\))?\s+years?['’]?\s+(?:of\s+)?(?:relevant\s+|working\s+)?experience", re.I)
+# a completion-type document whose own words say the work (go-live, completion) is still to come
+PENDING = re.compile(r"\bwill\s+(?:perform|complete|carry\s+out|do)\s+(?:the\s+)?(?:go[\s-]*live|completion|"
+                     r"implementation)|\bwill\s+go[\s-]*live\b|\bgo[\s-]*live\s+(?:is\s+)?(?:pending|awaited|"
+                     r"scheduled)|\b(?:yet|still)\s+to\s+(?:go[\s-]*live|be\s+(?:completed|implemented|live))|"
+                     r"\bexpected\s+to\s+(?:go[\s-]*live|be\s+(?:completed|live))\b|\bunder\s+implementation\b|"
+                     r"\bimplementation\s+(?:is\s+)?(?:in\s+progress|under\s+way|underway|ongoing|pending)\b|"
+                     r"\b(?:UAT|go[\s-]*live|roll[\s-]*out|migration)\s+(?:is\s+)?(?:in\s+progress|pending|awaited|yet\s+to)",
+                     re.I)
+
+
+_AS_OF = re.compile(r"\b(?:as\s+(?:of|on)|by|before|till|until|up\s*to)\s+(?:the\s+)?(\d{1,2}(?:st|nd|rd|th)?[./\s-]+"
+                    r"(?:\d{1,2}|[A-Za-z]{3,9})[./,\s-]+\d{2,4}|[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})", re.I)
+
+
+def status_date(text: str) -> date | None:
+    """The date a status is asked at ('live in 20 banks as of 31.12.2025', 'as on 31.03.2026')."""
+    m = _AS_OF.search(text or "")
+    return P.parse_date(m.group(1)) if m else None
+
+
+# 'N projects (including cloud-based ERP implementation)', '... including one for a PSU / Govt department': what the
+# SET of projects must include, not a property of every project
+_INCLUDING = re.compile(r"\(\s*including\s+(?:at\s+least\s+)?(?:one\s+|1\s+|a\s+)?([^)]{3,120})\)|"
+                        r"\b(?:(?:including|of\s+which)\s+(?:at\s+least\s+)?(?:one|1|a|an)|along\s+with\s+(?:at\s+least\s+)?"
+                        r"(?:one|1))\s+(?:\(\s*\d\s*\)\s*)?"
+                        r"(?:project|work|assignment|order|client|implementation)?\s*(?:for|of|with|in|from|at)?\s*"
+                        r"([^;]{3,160})", re.I)
+
+
+# 'should have experience of A and must have experience of B for at least 2 clients': two experience clauses, only
+# one of which is counted. The uncounted one (A) is a condition of the bidder's work as a whole (any one project
+# shows it), not of every counted project.
+_AND_MODAL = re.compile(r"\s+(?:and|&)\s+(?:also\s+)?(?:(?:the\s+)?(?:bidder|firm|agency|company|tenderer)\s+)?"
+                        r"(?:must|should|shall)\s+(?:also\s+)?(?:have|possess)\b", re.I)
+_EXPERIENCE_OF = re.compile(r"\b(?:have|possess)\s+(?:the\s+|an?\s+|prior\s+|proven\s+|relevant\s+)?experiences?\s+"
+                            r"(?:of|in|on|with)\s+", re.I)
+
+
+def _uncounted_clause(text: str) -> str | None:
+    for sentence in re.split(r"(?<=[.;])\s+", text or ""):
+        m = _AND_MODAL.search(sentence)
+        if not m:
+            continue
+        left, right = sentence[:m.start()], sentence[m.start():]
+        counted_left, counted_right = bool(required_counts(left)), bool(required_counts(right))
+        if counted_left == counted_right:
+            continue
+        free = right if counted_left else left
+        e = _EXPERIENCE_OF.search(free)
+        if not e:
+            continue
+        got = WINDOW_RX.split(free[e.end():])[0]
+        got = re.sub(r"\s+(?:during|in|within|over)(?:\s+the)?\s*$", "", got).strip(" ,;.")
+        if len(got) >= 3:
+            return " ".join(got.split())
+    return None
+
+
+def set_condition(text: str) -> str | None:
+    """What the SET of projects must include ('including one for a PSU'), or an uncounted experience clause next
+    to a counted one ('experience of working on cross platforms and ... for at least 2 clients')."""
+    m = _INCLUDING.search(text or "")
+    if not m:
+        return _uncounted_clause(text)
+    got = re.split(r"\.\s+(?=[A-Z])|\.$", m.group(1) or m.group(2))[0]
+    return " ".join(got.split()) or None
+
+
+def _overlap(a: str, b: str) -> float:
+    ta = {w for w in re.findall(r"[a-z]{3,}", a.lower()) if w not in _STOP}
+    tb = {w for w in re.findall(r"[a-z]{3,}", b.lower()) if w not in _STOP}
+    return len(ta & tb) / max(1, min(len(ta), len(tb))) if ta and tb else 0.0
+
+
 def needs_completion_proof(proof: str | None) -> bool:
     """Must a project show completed work (completion / go-live / client certificate)? Yes by default: experience is
     work done, and an LoI or work order proves award only. No when the tender's proof list accepts award documents
@@ -475,6 +708,10 @@ def needs_completion_proof(proof: str | None) -> bool:
 
 _FILLER = re.compile(r"not (?:specified|stated|mentioned)|\(any\)|^\W*(?:n/?a|none|any)\W*$", re.I)
 # years of experience, the look-back period and the proof format are checked in code, never per project
+# a status asked at a date ('live as of 31.12.2025', 'as on date of bid'): code checks the date, the judge does not
+_STATUS_AT = re.compile(r"\s*\b(?:(?:be\s+)?(?:live|operational|running|in\s+operation)\s+)?(?:as\s+(?:of|on)|by|before|till|"
+                        r"until|up\s*to)\s+(?:the\s+)?(?:\d{1,2}(?:st|nd|rd|th)?[./\s-]+(?:\d{1,2}|[A-Za-z]{3,9})"
+                        r"[./,\s-]+\d{2,4}|date\s+of\s+(?:the\s+)?(?:bid\s+submission|bid\s+opening|bid|submission|opening)\w*)", re.I)
 _CODE_CHECKED = re.compile(r"\byears?\b[^.]{0,30}\bexperience\b|\bexperience\b[^.]{0,30}\byears?\b|look-?back|"
                            r"\blast\s+\w+\s+years\b|time\s*frame|period\b|"
                            r"^\W*(?:\d+\W+)?(?:required\s+)?proof\b|completion certificates?\b|work orders?\b", re.I)
@@ -487,8 +724,28 @@ def required_years(text: str) -> int | None:
     return int(m.group(1)) if m.group(1).isdigit() else NUM_WORDS.get(m.group(1).lower())
 
 
+# the documents asked as proof are checked in code (needs_completion_proof), never as an attribute of the work
+_PROOF_SEGMENT = re.compile(r"purchase\s+orders?|go-?\s*live\s+certificates?|client\s+(?:list|references?|"
+                            r"certificates?)|confirmation\s+letters?|self-?\s*declaration|\bproof\s+of\b|"
+                            r"\bLOIs?\b|letters?\s+of\s+(?:intent|award)", re.I)
+# a per-project scale condition ('20 or more branches', '5 modules', '20+ users'): a project that shows the kind of
+# work but not the scale is close (Partially Meets, naming the scale), never a match
+_SCALE = re.compile(r"(?:\b\d[\d,]*\+?|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred)\b)"
+                    r"[^.;]{0,25}\b(?:branches|users|modules|employees|seats|sites|locations|accounts|members|beds|"
+                    r"villages|offices|outlets|terminals|transactions)\b", re.I)
+
+
+def _strip_proof(text: str) -> str:
+    """An attribute without its proof-document clause ('...; Client list with Purchase Orders or Go-Live
+    Certificates'): the work it names stays an attribute, the proof list does not."""
+    segs = [x for x in re.split(r"\s*;\s*", text) if x.strip()]
+    keep = [x for x in segs if not _PROOF_SEGMENT.search(x)]
+    return "; ".join(keep).strip()
+
+
 def parse_attributes(raw: Any) -> list[dict[str, Any]]:
-    """[{n, text, core, options}] from the judge; drops filler and code-checked attributes."""
+    """[{n, text, core, options}] from the judge; drops filler, code-checked attributes and proof-document clauses;
+    a per-project scale condition is never core."""
     out = []
     for i, a in enumerate(raw or [], 1):
         if isinstance(a, dict):
@@ -502,9 +759,25 @@ def parse_attributes(raw: Any) -> list[dict[str, Any]]:
             n = int(n)
         except (TypeError, ValueError):
             n = i
+        if not options:
+            text = _strip_proof(text)
+        text = _STATUS_AT.sub("", text).strip(" ;,:-")
+        if re.fullmatch(r"(?:live|operational|running|status|go-?live|in\s+operation)?", text.strip(), re.I):
+            text = ""
         if text.strip() and not _FILLER.search(text) and not _CODE_CHECKED.search(text):
+            if _SCALE.search(text) and not options:
+                core = False
             out.append({"n": n, "text": text.strip(), "core": core, "options": options})
     return out
+
+
+def _is_count_attr(text: str) -> bool:
+    """An attribute that states how MANY projects / clients ('at least 3 Urban Co-operative Banks', 'minimum of 200
+    Co-operative Banks/Societies'): the number is counted in code over distinct matching projects."""
+    return bool(required_counts(text)) or bool(re.search(r"\b(?:at\s+least|minimum(?:\s+of)?|not\s+less\s+than)\s+"
+                                                         r"(?:\w+\s+)?\(?\d+\)?\s+(?:[A-Za-z/&-]+\s+){0,4}"
+                                                         r"(?:banks?|societ\w+|clients?|customers?|institutions?|"
+                                                         r"organi[sz]ations?|UCBs?|projects?)\b", text, re.I))
 
 
 def _years(a: date, b: date) -> float:
@@ -635,20 +908,33 @@ def validate_options(entries: Any, options: list[str], quotes: list[str], client
     return uniq
 
 
-_VALUE_REQ = re.compile(r"(?:value|cost|costing|worth|amount)[^.;]{0,60}?(?:not\s+less\s+than|at\s*least|minimum(?:\s+of)?|"
+_VALUE_WORD = r"(?:value|cost|costing|worth|amount|fees?|price)"
+_VALUE_REQ = re.compile(_VALUE_WORD + r"[^.;]{0,60}?(?:not\s+less\s+than|at\s*least|atleast|minimum(?:\s+of)?|"
                         r"more\s+than|above|≥|>=)\s*(?:Rs\.?|INR|₹)?\s*([\d,.]+)\s*(crores?|cr\b|lakhs?|lacs?)?", re.I)
+# 'of value Rs. 2 crore or more', 'project fee INR 200 lakh and above'
+_VALUE_REQ_AFTER = re.compile(_VALUE_WORD + r"\b[^.;]{0,40}?(?:Rs\.?|INR|₹)\s*([\d,.]+)\s*(crores?|cr\b|lakhs?|lacs?)?"
+                              r"\s*(?:/-\s*)?(?:or|and)\s+(?:more|above)\b", re.I)
 _AMOUNT = re.compile(r"(?:Rs\.?|INR|₹)\s*([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(crores?|cr\b|lakhs?|lacs?)?|"
                      r"([\d,]+(?:\.\d+)?)\s*(crores?|lakhs?|lacs?)\b", re.I)
 _UNIT = {"crore": 1e7, "crores": 1e7, "cr": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5}
 
 
+def min_value(text: str) -> float | None:
+    """The lowest project value the requirement accepts: its minimum value, or the smallest value among its
+    count/value options ('one work of Rs 2 crore OR two of Rs 1.5 crore ...'). Decides whether award documents are
+    read for their value; the verdict checks each option in assess()."""
+    options = count_options(text)
+    return min(o["value"] for o in options) if options else value_threshold(text)
+
+
 def value_threshold(text: str) -> float | None:
-    """'each of value not less than Rs.250 Lakhs' -> 25,000,000 (INR)."""
-    m = _VALUE_REQ.search(text or "")
+    """'each of value not less than Rs.250 Lakhs' -> 25,000,000 (INR); also 'project fee at least INR 2 Crores' and
+    'of value Rs. 2 crore or more'."""
+    m = _VALUE_REQ.search(text or "") or _VALUE_REQ_AFTER.search(text or "")
     if not m:
         return None
     try:
-        n = float(m.group(1).replace(",", ""))
+        n = float(m.group(1).replace(",", "").rstrip("."))
     except ValueError:
         return None
     return n * _UNIT.get((m.group(2) or "").lower(), 1.0)
@@ -684,8 +970,9 @@ _SERVICE_ONLY = re.compile(r"\b(?:hosting|cloud\s+server|co-?location|data\s*cen
 
 
 _COUNT_NOUN = (r"(?:projects?|works?|assignments?|contracts?|orders?|implementations?|deployments?|installations?|"
-               r"engagements?|services?|clients?|customers?|apps?|applications?|portals?|websites?|systems?)")
-_COUNT_NUM = r"(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)"
+               r"engagements?|services?|clients?|customers?|apps?|applications?|portals?|websites?|systems?|"
+               r"banks?|societ(?:y|ies)|UCBs?|institutions?)")
+_COUNT_NUM = r"(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten)"
 _COUNT_BEFORE = re.compile(r"(?<![\d.,₹])(?<!Rs\.)(?<!Rs)(?<!INR)\b" + _COUNT_NUM + r"\b\s*(?:\(\s*(?:\d{1,2}|[a-z]+)\s*\)\s*)?"
                            r"(?:nos?\.?\s*(?:of\s+)?)?((?:[A-Za-z/&\-]+\s+){0,7}?)" + _COUNT_NOUN + r"\b", re.I)
 _COUNT_AFTER = re.compile(_COUNT_NOUN + r"[^.;\d]{0,40}?(?:at\s+least|atleast|minimum(?:\s+of)?|min\.?|not\s+less\s+than)\s+"
@@ -694,6 +981,102 @@ _COUNT_AFTER = re.compile(_COUNT_NOUN + r"[^.;\d]{0,40}?(?:at\s+least|atleast|mi
 _NOT_A_COUNT = re.compile(r"\b(?:marks?|points?|scores?|per|each|years?|months?|days?|lakhs?|lacs?|crores?|cr|rs|inr|"
                           r"employees?|staff|persons?|personnel|manpower|engineers?|professionals?|resources?|members?|"
                           r"workers?|percent|times|sites?|locations?|users?|seats?|beds?)\b|%", re.I)
+
+
+# what an amount in an award quote is: the words between it and the amount before it (a table row inherits the
+# label of the amount just before it: 'Grand Total 4,62,78,299/- 84,21,714/- 5,47,00,013/-')
+_INCL_TAX = re.compile(r"(?:incl\.?|including|inclusive\s+of|exclusive\s+of|excluding|exclusive\s+of|plus|with|\+)\s*"
+                       r"(?:all\s+)?(?:applicable\s+)?(?:GST|taxes?|duties)", re.I)
+_NOT_AWARD_VALUE = re.compile(r"\bEMD\b|earnest|guarantee|\bP?\.?B\.?G\b|security|penalt|liquidated|\bL\.?D\.?\b|"
+                              r"turnover|estimat|\btax(?:es)?\b|\b[CSI]?GST\b|\bTDS\b|insurance|deposit|net\s*-?worth|"
+                              r"advance|retention|interest|consortium|joint\s+venture|\bJV\b|tender\s+fee|"
+                              r"processing\s+fee|stamp", re.I)
+_AWARD_VALUE = re.compile(r"contract|order|\bvalue\b|total|\bfees?\b|sum\s+of|consideration|amounting|price|charges|"
+                          r"\bcost\b|grand", re.I)
+
+
+def award_amounts(quote: str) -> list[tuple[float, str | None]]:
+    """(amount, kind) for each rupee amount in a quote: 'value' when the words before it state the award's value
+    (contract / order value, total fee, 'for a sum of'), 'excluded' when they name an EMD, guarantee / security,
+    penalty, turnover, estimate, tax alone or a consortium total, None when nothing says what it is."""
+    spans = []
+    for m in _INDIAN_GROUPED.finditer(quote):
+        spans.append((m.start(), m.end(), float(m.group(1).replace(",", ""))))
+    for m in _AMOUNT.finditer(quote):
+        raw, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        try:
+            v = round(float(raw.replace(",", "")) * _UNIT.get((unit or "").lower(), 1.0), 2)
+        except (ValueError, AttributeError):
+            continue
+        if not any(a <= m.start() < b or m.start() <= a < m.end() for a, b, _ in spans):
+            spans.append((m.start(), m.end(), v))
+    spans.sort()
+    out, prev_end, prev_kind = [], None, None
+    for a, b, v in spans:
+        window = quote[max(prev_end or 0, a - 100):a]
+        window = _INCL_TAX.sub(" ", window)
+        if _NOT_AWARD_VALUE.search(window):
+            kind = "excluded"
+        elif _AWARD_VALUE.search(window):
+            kind = "value"
+        elif prev_end is not None and not re.search(r"[A-Za-z]{3,}", window):
+            kind = prev_kind  # the next cell of the same table row
+        else:
+            kind = None
+        out.append((v, kind))
+        prev_end, prev_kind = b, kind
+    return out
+
+
+def project_values(bag_items: list[dict], ids: list[str], pid: str | None) -> list[tuple[float, str]]:
+    """Each award value of the project, one per quote (its largest amount that counts), largest first.
+    A quote the judge cited counts with any amount not named as something else (EMD, guarantee, turnover, estimate,
+    tax ...); a further quote on an award document filed under the same PMS project, which the judge did not cite,
+    counts only with an amount its own words state as the award's value. Every amount is a verbatim quote on a PMS
+    page; a PMS record value is never used and another project's quote is never borrowed."""
+    by_id = {e["id"]: e for e in bag_items}
+    cited = [i for i in ids if i in by_id]
+    extra = []
+    if pid:
+        extra = [e["id"] for e in bag_items if e["id"] not in cited and e.get("extracted_by") == "llm"
+                 and (e.get("values") or {}).get("project_id") == pid and e.get("document_type") in AWARD_DOCS
+                 and not flagged(e)]
+    out = []
+    for i in cited + extra:
+        ok = ("value", None) if i in cited else ("value",)
+        amounts = [v for v, kind in award_amounts(by_id[i]["quote"]) if kind in ok]
+        if amounts:
+            out.append((max(amounts), i))
+    return sorted(out, key=lambda x: -x[0])
+
+
+_AMENDMENT = re.compile(r"amend|addend|corrigend|revised|revision", re.I)
+_SEPARATE_AWARD = re.compile(r"\bAMC\b|annual\s+maintenance|\bO\s*&\s*M\b|operations?\s+(?:and|&)\s+maintenance|"
+                             r"renewal|renewed|extension|extended|maintenance\s+(?:contract|agreement|services?)|"
+                             r"support\s+(?:contract|agreement|services?)|\bATS\b|annual\s+technical\s+support|"
+                             r"post[\s-]*implementation", re.I)
+
+
+def award_relation(award: dict, other: dict) -> str:
+    """How the document of a smaller value ('other') relates to the award's: 'same' (the same LoI / order / contract,
+    or its amendment), 'separate' (the other is a later AMC / O&M / renewal / extension / support contract, an award
+    of its own: said by its type, file name, quote, or a PMS project title of its own) or 'unknown'."""
+    if award.get("pms_doc_id") and award.get("pms_doc_id") == other.get("pms_doc_id"):
+        return "same"
+    if any(_AMENDMENT.search(f"{e.get('document_type') or ''} {e.get('file_name') or ''}") for e in (award, other)):
+        return "same"
+    own = f"{other.get('document_type') or ''} {other.get('file_name') or ''} {other.get('quote') or ''}"
+    title = str(other.get("project_title") or "")
+    if _SEPARATE_AWARD.search(own) or (title and title != str(award.get("project_title") or "")
+                                       and _SEPARATE_AWARD.search(title)):
+        return "separate"
+    return "unknown"
+
+
+def project_value(bag_items: list[dict], ids: list[str], pid: str | None) -> tuple[float, str | None]:
+    """The project's largest award value (amount, evidence id); see project_values."""
+    vals = project_values(bag_items, ids, pid)
+    return vals[0] if vals else (0.0, None)
 
 
 def _num(word: str) -> int | None:
@@ -752,8 +1135,18 @@ _TITLE_STOP = set("the a an of and or in on for to with by from at project proje
                   "software development implementation design supply work works ltd limited pvt private".split())
 
 
+_GENERIC_ORG = set("district central co-operative cooperative co-op bank banks urban state nagari sahakari society "
+                   "societies mercantile peoples people's apex town city multistate credit primary agricultural "
+                   "department government govt board corporation nigam authority municipal council university "
+                   "college institute".split())
+
+
 def _tokens(s: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9&]+", (s or "").lower()) if len(w) > 2 and w not in _TITLE_STOP}
+    return {w for w in re.findall(r"[a-z0-9&'-]+", (s or "").lower()) if len(w) > 2 and w not in _TITLE_STOP}
+
+
+def _distinct(s: str) -> set[str]:
+    return {w for w in _tokens(s) if w not in _GENERIC_ORG}
 
 
 def distinct_projects(projects: list[dict[str, Any]], by_id: dict[str, dict]) -> list[list[dict[str, Any]]]:
@@ -773,6 +1166,9 @@ def distinct_projects(projects: list[dict[str, Any]], by_id: dict[str, dict]) ->
                 same_pid = a["project_id"] and a["project_id"] == b["project_id"]
                 same_doc = bool(docs & bdocs)
                 clients_differ = bool(client and bclient and not (client & bclient))
+                da, db = _distinct(a["project"]), _distinct(b["project"])
+                if da and db and not (da & db) and not same_pid and not same_doc:
+                    continue  # 'Buldana DCCB' and 'Yavatmal DCCB' share only generic words: two clients
                 overlap = len(title & btitle) / max(1, min(len(title), len(btitle))) if title and btitle else 0
                 if same_pid or same_doc or (not clients_differ and overlap >= 0.6):
                     home = g
@@ -821,6 +1217,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     needs_completion = needs_completion_proof(proof)
     attrs = parse_attributes(verdict.get("attributes"))
     cinfo = project_count(text)
+    if cinfo["n"] or cinfo["options"]:  # the number of projects is counted in code, not read per project
+        attrs = [a for a in attrs if a["options"] or not _is_count_attr(a["text"])]
     options = [] if cinfo["options"] else ((alts or {}).get("options") or [])  # count/value options are counted
     alt_attr = None
     if options:  # the attribute that carries the alternatives: the judge's, else a new one added by code
@@ -837,7 +1235,13 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             attrs.append(alt_attr)
         alt_attr["core"] = True
     client_attr = bool(options) and sum(bool(_CLIENT_OPTION.search(o)) for o in options) * 2 >= len(options)
-    valid = {a["n"] for a in attrs}
+    set_text = set_condition(text)
+    set_attrs = {a["n"] for a in attrs if set_text and not a["options"] and _overlap(a["text"], set_text) >= 0.6}
+    for a in attrs:
+        if a["n"] in set_attrs:
+            a["core"] = False
+            a["set_level"] = True
+    valid = {a["n"] for a in attrs} - set_attrs
     core = {a["n"] for a in attrs if a["core"]} or ({min(valid)} if valid else set())
     names = {a["n"]: a["text"] for a in attrs}
     assessed, review, rule_applied = [], [], False
@@ -850,7 +1254,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         pids = [(by_id[i].get("values") or {}).get("project_id") for i in ids]
         pid = max(set(pids), key=pids.count) if any(pids) else None
         quotes = [by_id[i]["quote"] for i in ids]
-        shows = {int(x) for x in jp.get("shows") or [] if str(x).strip().isdigit()} & valid
+        shows = {int(x) for x in jp.get("shows") or [] if str(x).strip().isdigit()} & (valid | set_attrs)
         work_type = str(jp.get("work_type") or jp.get("kind") or "").lower()
         work_type = work_type if work_type in ("same", "close", "different") else "different"
         if work_type != "different" and service_only(text, quotes):
@@ -879,20 +1283,42 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             if chosen:
                 shows.add(alt_attr["n"])
         threshold = min(o["value"] for o in cinfo["options"]) if cinfo["options"] else value_threshold(text)
-        best_amount = max(quoted_amounts(quotes), default=0.0)
+        # the largest quote-backed amount of the project (its award, not a later renewal / O&M contract)
+        award_values = project_values(bag.items, ids, pid)
+        best_amount, value_eid = award_values[0] if award_values else (0.0, None)
+        value_conflict = None
+        value_ids: list[str] = []
         under_value = False
         if threshold:  # a minimum contract value is checked in code against amounts quoted on the project's pages
-            amounts = quoted_amounts(quotes)
-            value_attrs = {a["n"] for a in attrs if re.search(r"value|cost|amount|worth|Rs\.?|₹|lakh|crore", a["text"], re.I)}
-            best = max(amounts, default=0.0)
+            value_attrs = {a["n"] for a in attrs
+                           if re.search(r"value|cost|amount|worth|fees?\b|price|Rs\.?|₹|lakh|crore", a["text"], re.I)}
+            best = best_amount
             if best >= threshold:
+                if value_eid and value_eid not in ids:  # the award amount the judge did not cite is cited here
+                    value_ids.append(value_eid)
                 shows |= value_attrs
+                # two values for what may be the SAME award (one LoI / order / contract or its amendment) and only
+                # the larger passes: at most Partially Meets. A later AMC / O&M / renewal contract is an award of its
+                # own and is no conflict: the original award counts on its own proof.
+                lower = [(v, i, award_relation(by_id[value_eid], by_id[i])) for v, i in award_values[1:]
+                         if v < threshold and value_eid in by_id and i in by_id]
+                lower = [x for x in lower if x[2] != "separate"]
+                if lower:
+                    how = "the same award" if lower[0][2] == "same" else "the same award or not (cannot tell)"
+                    value_conflict = (f"two values for {how}: ₹{best / 1e5:,.2f} lakh ({value_eid}) reaches "
+                                      f"₹{threshold / 1e5:,.0f} lakh, ₹{lower[0][0] / 1e5:,.2f} lakh ({lower[0][1]}) "
+                                      f"does not; counts at most as Partially Meets")
+                    why.append(value_conflict)
+                    review.append(f"{jp.get('project')}: {value_conflict}")
+                    rule_applied = True
             else:  # whatever the judge read: no quoted amount reaches the minimum -> the project cannot count
                 shows -= value_attrs
                 under_value = True
                 rule_applied = True
                 why.append(f"no quoted amount reaches ₹{threshold / 1e5:,.0f} lakh"
                            + (f" (largest quoted ₹{best / 1e5:,.2f} lakh)" if best else ""))
+        set_shown = shows & set_attrs
+        shows = shows - set_attrs
         missing = sorted(valid - shows)
         if not ids or work_type == "different" or not valid:
             status = "related"
@@ -904,12 +1330,24 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             status = "related"
         if under_value and status in ("match", "close"):
             status = "related"
+        if value_conflict and status == "match":
+            status = "close"
         if status == "match" and work_type == "close":
             status, rule_applied = "close", True
         if status == "close" and work_type == "close":
             why.append("related but different kind of system (work type close): counts at most as Partially Meets")
-        if status == "match" and needs_completion and not any(
-                PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1 for i in ids):
+        pending = [i for i in ids if PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1
+                   and PENDING.search(by_id[i]["quote"])]
+        pending_docs = {by_id[i].get("pms_doc_id") for i in pending}
+        done_ids = [i for i in ids if PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1
+                    and by_id[i].get("pms_doc_id") not in pending_docs]
+        if status in ("match", "close") and pending and not done_ids:
+            if status == "match":
+                status, rule_applied = "close", True
+            why.append("its completion-type document says the work is still pending ('"
+                       + " ".join(PENDING.search(by_id[pending[0]]["quote"]).group(0).split()) + "'): completed work "
+                       "is not shown")
+        elif status == "match" and needs_completion and not done_ids:
             status, rule_applied = "close", True
             why.append("only award documents (LoI / work order / contract): award is shown, completed work is not")
         if status == "match" and ids and all(flagged(by_id[i]) for i in ids):
@@ -920,6 +1358,11 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             template_fixes.extend(f"get the signed copy of {by_id[i].get('file_name')}" for i in ids)
         dates = _activity_dates(bag, pid)
         date_ids: list[str] = []
+        cutoff = status_date(text) or bid_date
+        if cutoff and dates and status in ("match", "close") and min(d for d, _, _ in dates) > cutoff:
+            status, rule_applied = "related", True  # every quote-backed date of the work is after the reference date
+            why.append(f"its earliest quote-backed date {min(d for d, _, _ in dates).isoformat()} is after "
+                       f"{cutoff.isoformat()}, the date the requirement is judged at")
         if window and status in ("match", "close"):
             inside = [d for d in dates if d[0] >= window]
             clean_inside = [d for d in inside if not flagged(by_id.get(d[1]))]
@@ -944,9 +1387,11 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         if status == "match" and NEGATIVE.search(str(jp.get("reason") or "")):
             review.append(f"{jp.get('project')}: the judge's own reason says '{NEGATIVE.search(str(jp.get('reason'))).group(0)}' "
                           "for a project it rated as fully matching")
-        assessed.append({"project": str(jp.get("project") or ""), "project_id": pid, "status": status,
+        assessed.append({"set_shown": sorted(set_shown), "project": str(jp.get("project") or ""), "project_id": pid,
+                         "status": status,
                          "kind": work_type, "work_type": work_type, "client_type": client_type,
-                         "evidence_ids": ids, "date_evidence_ids": date_ids,
+                         "evidence_ids": ids, "date_evidence_ids": date_ids, "value_evidence_ids": value_ids,
+                         "value_evidence_id": value_eid if threshold else None,
                          "dates": [(d.isoformat(), r) for d, _, r in dates], "shows": sorted(shows), "missing": missing,
                          "alternatives_shown": [c["option"] for c in chosen],
                          "alternatives_quoted": chosen, "caveats": why, "excluded_attr": excluded_attr,
@@ -1050,6 +1495,17 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         review.append(cinfo["note"])
     if years_n and verdict_value == MEETS and not years_ok:
         verdict_value, rule_applied = PARTIAL, True
+    set_gap = None
+    if set_attrs and verdict_value in (MEETS, PARTIAL):
+        deciding = matches if verdict_value == MEETS else used_projects
+        if not any(set(a["set_shown"]) & set_attrs for a in deciding):
+            set_gap = f"none of the projects shows {set_text} (the projects must include one)"
+            elsewhere = [a for a in assessed if a not in deciding and set(a["set_shown"]) & set_attrs]
+            if elsewhere:  # shown, but by a project that does not count (e.g. outside the look-back window)
+                set_gap += (f"; shown only by {elsewhere[0]['project']}, which does not count ("
+                            + ("; ".join(elsewhere[0]["caveats"]) or "it fails another condition") + ")")
+            if verdict_value == MEETS:
+                verdict_value, rule_applied = PARTIAL, True
     # ---- text generated from the verdict
     def attr_list(ns):
         return "; ".join(names.get(n, str(n)) for n in ns)
@@ -1058,6 +1514,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         return ", ".join(f"{c['option']} (quoted: '{c['quoted_as'][:60]}')" for c in a["alternatives_quoted"])
 
     lines, gaps, fixable = [], [], []
+    if set_gap:
+        lines.append(f"Set condition: {set_gap}.")
+        gaps.append(set_gap)
     if count.get("shortfall"):
         lines.append(count_line)
         gaps.append(f"number of projects: {count['shortfall']}")
@@ -1107,20 +1566,36 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         gaps.extend(template_gaps)
         fixable.extend(dict.fromkeys(template_fixes))
     if verdict_value == UTV:
-        core_txt = attr_list(sorted(core)) or text
-        lines.insert(0, f"No past work in PMS shows {core_txt}.")
         related = [a for a in assessed if a["status"] == "related" and a["work_type"] in ("same", "close")]
         related += [a for a in assessed if a["status"] == "related" and a["work_type"] == "different"
                     and (a["shows"] or a["alternatives_shown"])]
+        shown_any = {n for a in assessed if a["evidence_ids"] for n in a["shows"]}
+        unshown = sorted(core - shown_any)
         if related:
-            lines.append("Closest, does not count: " + "; ".join(_why_not(a, attr_list) for a in related[:4]) + ".")
-        gaps.append(f"no past work in PMS shows {core_txt}")
+            best = max(related, key=lambda a: (a["work_type"] == "same", len(set(a["shows"]) & core), len(a["shows"])))
+            shows_txt = attr_list(best["shows"]) or "none of the requirement's attributes"
+            lacks = [n for n in best["missing"] if n != best.get("excluded_attr")]
+            lack_bits = (["not shown: " + attr_list(lacks)] if lacks else []) + list(best["caveats"])
+            lead = (f"No project counts. Closest: {best['project']} shows {shows_txt}; it lacks: "
+                    + ("; ".join(lack_bits) or "a condition the judge did not name") + ".")
+            lines.insert(0, lead)
+            if unshown:
+                lines.insert(1, f"No assessed project shows: {attr_list(unshown)}.")
+            if len(related) > 1:
+                lines.append("Other projects read, not counted: " + "; ".join(
+                    _why_not(a, attr_list) for a in related if a is not best)[:900] + ".")
+            gaps.append(f"no project counts; closest: {best['project']}"
+                        + (f"; not shown by any project: {attr_list(unshown)}" if unshown else ""))
+        else:
+            core_txt = attr_list(sorted(core)) or text
+            lines.insert(0, f"No past work in PMS shows {core_txt}.")
+            gaps.append(f"no past work in PMS shows {core_txt}")
         fixable.append("if such work exists: its work order and completion/client certificate in PMS")
     if verdict_value == PARTIAL and any("award documents" in c for a in closes for c in a["caveats"]):
         fixable.append("completion or client certificates for the projects above")
     deciding_projects = matches if verdict_value == MEETS else used_projects
     used_ids = list(dict.fromkeys(
-        [i for a in deciding_projects for i in a["evidence_ids"] + a["date_evidence_ids"]]
+        [i for a in deciding_projects for i in a["evidence_ids"] + a["date_evidence_ids"] + a["value_evidence_ids"]]
         + ((duration or {}).get("evidence_ids") or [])))
     not_used = {}
     if verdict_value == MEETS:
@@ -1151,9 +1626,11 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         targets: list[tuple[dict, dict | None]] = []
         details: dict[str, dict] = {}
         for p in found["projects"]:
-            detail, docs = _proof_docs(ctx, p, want_value=bool(value_threshold(text)))
+            detail, docs = _proof_docs(ctx, p, want_value=bool(min_value(text)))
             details[p["id"]] = detail
             targets += [(d, p) for d in docs]
+        if count_bound(text):
+            targets += _unlinked_completion(ctx, found["projects"], targets)
         targets += [(d, None) for d in found["loose_docs"]]
     candidates = [{"project_id": (p or {}).get("id"), "project": (p or {}).get("title"), "client": (p or {}).get("client"),
                    "pms_doc_id": d["id"], "file_name": d.get("file_name"), "document_type": d.get("document_type"),
@@ -1169,7 +1646,7 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         return [p], info
     with ctx.stage("extract"):
         for d, p in targets:  # read every candidate's pages first (PMS is sequential, rate-limited)
-            _read(ctx, d["id"])
+            _read(ctx, d["id"], value=bool(min_value(text)) and d.get("document_type") in AWARD_DOCS)
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda t: _extract(ctx, crit, text, t[0], t[1], bag), targets))
         for d, p in targets:
@@ -1178,8 +1655,15 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     ids = [i for r in results for i in r]
     with ctx.stage("judge"):
         # two independent readings (evidence in opposite orders); the verdict never rests on one judge sample
-        readings = [r for r in (_judge(ctx, crit, text, bag, ids, alts),
-                                _judge(ctx, crit, text, bag, ids, alts, reverse=True)) if r] if ids else []
+        first = _judge(ctx, crit, text, bag, ids, alts) if ids else None
+        second = None
+        if first:
+            second = _judge(ctx, crit, text, bag, ids, alts, reverse=True,
+                            fixed_attrs=(parse_attributes(first.get("attributes")) or None)
+                            if JUDGE_MERGE == "project" else None)
+            if second and JUDGE_MERGE == "project":
+                second = {**second, "attributes": first.get("attributes")}
+        readings = [r for r in (first, second) if r]
         verdict = readings[0] if readings else None
     info["fact_check"] = fact_counts
     if ids and not verdict:
@@ -1196,9 +1680,23 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         ctx.annotate_templates(bag.items)
     ref_date, _ = P.reference_date(text, ctx.bid_date)
 
+    def one(r: dict) -> dict:
+        return assess(text, r, bag, window=window, bid_date=ref_date, years_n=years_n, proof=proof, alts=alts,
+                      pms_dates=pms_dates, exclusion=exclusion)
+
     def cautious() -> dict:
-        return pick_cautious([assess(text, r, bag, window=window, bid_date=ref_date, years_n=years_n, proof=proof,
-                                     alts=alts, pms_dates=pms_dates, exclusion=exclusion) for r in readings])
+        if JUDGE_MERGE == "project" and len(readings) == 2:
+            # one verdict from the merged reading; the two single-reading verdicts are kept for the trace
+            singles = [one(r)["verdict"] for r in readings]
+            res = one(merge_readings(readings[0], readings[1], bag))
+            res["readings"] = singles
+            if len(set(singles)) > 1:
+                res["needs_review"] = res["needs_review"] + [
+                    "two judge readings disagree (" + " vs ".join(singles) + "): merged per project and attribute "
+                    f"(shown only where both readings show it) -> {res['verdict']}"]
+                res["decided_by"] = "rule+llm"
+            return res
+        return pick_cautious([one(r) for r in readings])
 
     res = cautious()
     # Dates that would decide the verdict but are only in a PMS record: fetch more of the project's own documents

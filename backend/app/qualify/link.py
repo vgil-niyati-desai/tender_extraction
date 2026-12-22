@@ -22,13 +22,14 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-FINGERPRINT_SCHEME = "qualify-link/1"
+FINGERPRINT_SCHEME = "qualify-link/2"
 
 # tender_meta fields that change verdicts: the bid date (validity and look-back windows; the final date, else the
-# original one) and the tender's title and executive brief (the experience judge's "similar to THIS tender" context).
+# original one), the estimated value (thresholds written as a % of it) and the tender's title and executive brief
+# (the experience judge's "similar to THIS tender" context).
 # authority / reference_no only label the report and are deliberately left out. Add a field here when the matcher
 # starts reading another tender_meta field (and bump FINGERPRINT_SCHEME).
-TENDER_FIELDS = ("final_submission_date", "original_submission_date", "title", "executive_brief")
+TENDER_FIELDS = ("final_submission_date", "original_submission_date", "title", "executive_brief", "estimated_value")
 
 # The criterion fingerprint covers the WHOLE extracted pq_criteria row except its id (the match key, compared
 # separately) and these fields. Each is extraction

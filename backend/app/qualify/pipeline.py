@@ -41,7 +41,11 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
         return got, None, [], retrieval
     with ctx.stage("retrieve+rules"):
         if t == "legal_entity":
-            return [checks.check_legal_entity(ctx, crit, bag)], None, [], {}
+            place = checks.check_registration_state(ctx, crit, bag)
+            entity = checks.check_legal_entity(ctx, crit, bag)
+            if entity.get("no_entity_condition") and len(crit.get("check_types") or []) > 1:
+                entity = None  # the row's own conditions are other checks' parts; no entity part to show
+            return ([entity] if entity else []) + ([place] if place else []), None, [], {}
         if t == "years_in_business":
             return [checks.check_years_in_business(ctx, crit, bag)], None, [], {}
         if t == "turnover":
@@ -59,9 +63,20 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
         if t == "tax_registration":
             return checks.check_tax_registration(ctx, crit, bag), None, [], {}
         if t == "local_presence":
-            return [checks.check_local_presence(ctx, crit, bag)], None, [], {}
+            main = checks.check_local_presence(ctx, crit, bag)
+            return [main] + ([] if main.get("formality") else checks.presence_proof_parts(ctx, crit, bag)), None, [], {}
         if t == "personnel":
             return checks.check_personnel(ctx, crit, bag), None, [], {}
+        if t == "liquid_assets":
+            return checks.check_liquid_assets(ctx, crit, bag), None, [], {}
+        if t == "product_ownership":
+            return checks.check_product_ownership(ctx, crit, bag), None, [], {}
+        if t == "own_or_oem":
+            return checks.check_own_or_oem(ctx, crit, bag), None, [], {}
+        if t == "oem_authorisation":
+            return checks.check_oem_authorisation(ctx, crit, bag), None, [], {}
+        if t == "authorisation_document":
+            return checks.check_authorisation_document(ctx, crit, bag), None, [], {}
         if t == "declaration":
             got, notes = checks.check_declaration(ctx, crit, bag)
             return got, "declaration", notes, {}
@@ -76,7 +91,12 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     with ctx.stage("classify"):
         types, how = checks.classify(crit, ctx)
         types = checks.routed_types(crit, types)
+    original_requirement = crit.get("requirement")
     crit = {**crit, "check_types": types}
+    estimate = P.estimate_inr((ctx.tender or {}).get("estimated_value"))
+    if estimate and P.with_estimate(crit.get("requirement") or "", estimate) != crit.get("requirement"):
+        crit["requirement"] = P.with_estimate(crit["requirement"], estimate)  # '% of the estimated cost' in rupees
+        crit["estimate_note"] = f"the tender's estimated value Rs {estimate:,.0f} (tender_meta) is used for the percentages"
     parts: list[dict[str, Any]] = []
     basis, actions, notes = None, [], []
     retrieval: dict[str, Any] = {}
@@ -92,6 +112,13 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         notes += notes_t
         retrieval = retrieval_t or retrieval
     parts += checks.unchecked_parts(crit, types)  # conditions with no automatic check are shown, never skipped
+    if set(types) & {"similar_experience", "compliance_experience"}:
+        parts += checks.any_n_proof_parts(ctx, crit)  # 'any two of these proofs': N kinds must exist in PMS
+    if any(p.get("verdict") == "Meets" for p in parts):  # no Meets while a named proof kind is absent from PMS
+        named = {p["part"] for p in parts}
+        norm = lambda t: (t or "").lower().replace("license", "licence")  # noqa: E731
+        parts += [x for x in checks.missing_proof_parts(ctx, crit, types) if x["part"] not in named
+                  and not any(norm(x["part"].split(": ", 1)[-1]) in norm(p.get("part")) for p in parts)]
     for p in parts:  # Does Not Meet only from a check whose type the requirement's own words ask for
         if p.get("verdict") == "Does Not Meet" and not checks.type_matches(p.get("check_type") or "", crit):
             p["verdict"] = UTV
@@ -100,6 +127,9 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
             p["noncompliance_evidence_ids"] = []
             p.setdefault("needs_review", []).append(f"Does Not Meet from a {p.get('check_type')} check that the "
                                                     "requirement does not ask for was set aside")
+    holder = checks.condition_holder(crit)
+    if holder:  # whose condition: a third party's is never decided from the bidder's own documents
+        parts = checks.third_party_parts(crit, parts, holder)
     if ctx.bid_date is None:  # never a silent 'today': every part that needed the bid date says so
         for p in parts:
             if p.get("check_type") == "certification":
@@ -114,6 +144,10 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         cited = {i for p in parts for i in p.get("evidence_ids", [])}
         ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
+    checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict
+    verdict["condition_holder"] = holder or "bidder"
+    if crit.get("estimate_note") and "requirement" in verdict:
+        verdict["requirement"] = original_requirement  # the row as extracted; the rupee figures are in the explanation
     verdict["template_checks"] = [
         {"pms_doc_id": d, "file_name": r.get("file_name"), "level": r["level"], "note": r["note"],
          "signals": r["signals"], "pages_scanned": r["pages_scanned"]}
