@@ -173,7 +173,10 @@ def test_bid_date_changed_outdates_every_criterion(judged, tmp_path):
     r["tender_meta"]["final_submission_date"] = "22-12-2026 15:00"
     res = link.check_link(run, _write(tmp_path / "y" / "rubric.json", r))
     assert res["status"] == "outdated" and res["tender_changed"]
+    assert res["tender_fields_changed"] == ["final_submission_date"]
     assert set(_status(res).values()) == {"changed"}
+    assert all(r["note"].startswith("content unchanged; tender field(s) changed: final_submission_date")
+               for r in res["criteria"])
 
 
 def test_report_only_tender_fields_do_not_outdate(judged, tmp_path):

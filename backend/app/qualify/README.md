@@ -135,7 +135,7 @@ The bid date (`tender_meta.final_submission_date`, DD/MM/YYYY) is the reference 
   mode: "hybrid" | "rules_only",
   generated_at, tender: {title, authority, reference_no, rubric, bid_date, bid_date_source},
   extraction: {rubric_sha256, rubric_path, tender_id, tender_id_source: "flag"|"path"|null, matcher_commit,
-               matcher_dirty, fingerprint_scheme, tender_fields, excluded_criterion_fields, tender_fingerprint,
+               matcher_dirty, fingerprint_scheme, tender_values, excluded_criterion_fields, tender_fingerprint,
                criteria_filter},                                # see "Extraction link" below
   company: {gstin, pan, cin, cin_current?, incorporated},      # canonical IDs from issuing-authority documents
   id_crosscheck: [str],                                         # ID mismatches found on company documents

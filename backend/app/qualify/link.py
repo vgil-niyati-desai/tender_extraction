@@ -58,9 +58,13 @@ def criterion_fingerprint(row: dict[str, Any]) -> str:
     return _sha(canonical({k: v for k, v in row.items() if k not in EXCLUDED_CRITERION_FIELDS and k != "id"}))
 
 
-def tender_fingerprint(rubric: dict[str, Any]) -> str:
+def tender_values(rubric: dict[str, Any]) -> dict[str, Any]:
     meta = rubric.get("tender_meta") or {}
-    return _sha(canonical({k: meta.get(k) for k in TENDER_FIELDS}))
+    return {k: meta.get(k) for k in TENDER_FIELDS}
+
+
+def tender_fingerprint(rubric: dict[str, Any]) -> str:
+    return _sha(canonical(tender_values(rubric)))
 
 
 def read_rubric(path: Path) -> tuple[bytes, dict[str, Any]]:
@@ -116,7 +120,7 @@ def extraction_block(raw: bytes, rubric: dict[str, Any], rubric_path: Path, *, t
         "tender_id_source": tender_id_source,
         **matcher_commit(),
         "fingerprint_scheme": FINGERPRINT_SCHEME,
-        "tender_fields": list(TENDER_FIELDS),
+        "tender_values": tender_values(rubric),  # the TENDER_FIELDS judged, so check-link can name a change
         "excluded_criterion_fields": sorted(EXCLUDED_CRITERION_FIELDS),
         "tender_fingerprint": tender_fingerprint(rubric),
         "criteria_filter": [x.strip() for x in only if x.strip()] if only else None,
@@ -142,6 +146,9 @@ def check_link(run_dir: Path, rubric_path: Path) -> dict[str, Any]:
         return {**out, "status": "unknown", "reason": f"run uses fingerprint scheme {ext.get('fingerprint_scheme')}, "
                 f"this matcher {FINGERPRINT_SCHEME}", "criteria": []}
     tender_changed = ext.get("tender_fingerprint") != tender_fingerprint(rubric)
+    old_vals, new_vals = ext.get("tender_values") or {}, tender_values(rubric)
+    tender_diff = [k for k in TENDER_FIELDS if old_vals.get(k) != new_vals.get(k)] if tender_changed else []
+    tender_note = "content unchanged; tender field(s) changed: " + (", ".join(tender_diff) or "see tender_fingerprint")
     judged = {c["id"]: c.get("criterion_fingerprint") for c in v.get("criteria") or []}
     rows_by_id: dict[str, list[dict[str, Any]]] = {}
     for row in load_criteria(rubric):  # the rows a run of this rubric would judge (bid stage, active)
@@ -160,11 +167,11 @@ def check_link(run_dir: Path, rubric_path: Path) -> dict[str, Any]:
             rows.append({"id": cid, "status": "changed", "note": f"id appears {len(got)} times in the new extraction"})
         elif not fp or got[0] != fp:
             moved = old_by_fp.get(got[0])
-            rows.append({"id": cid, "status": "changed", "note": (f"content matches what {moved} had when judged"
-                                                                    if moved and moved != cid else "")})
+            note = f"content matches what {moved} had when judged" if moved and moved != cid else "content changed"
+            rows.append({"id": cid, "status": "changed",
+                         "note": note + (" (tender fields changed too)" if tender_changed else "")})
         elif tender_changed:
-            rows.append({"id": cid, "status": "changed", "note": "tender-level fields changed (bid date / title / "
-                         "brief)"})
+            rows.append({"id": cid, "status": "changed", "note": tender_note})
         else:
             rows.append({"id": cid, "status": "unchanged", "note": ""})
     for cid in rows_by_id:
@@ -178,7 +185,8 @@ def check_link(run_dir: Path, rubric_path: Path) -> dict[str, Any]:
         status = "equivalent"
     else:
         status = "outdated"
-    return {**out, "status": status, "tender_changed": tender_changed, "criteria": rows}
+    return {**out, "status": status, "tender_changed": tender_changed, "tender_fields_changed": tender_diff,
+            "criteria": rows}
 
 
 def format_check(res: dict[str, Any]) -> str:
@@ -194,7 +202,8 @@ def format_check(res: dict[str, Any]) -> str:
     if res["status"] == "equivalent":
         lines.append("  different bytes, but every fingerprint the verdicts depend on is identical")
     if res.get("tender_changed"):
-        lines.append("  tender-level fields changed: every judged criterion is outdated")
+        lines.append(f"  tender field(s) the verdicts read changed ({', '.join(res.get('tender_fields_changed') or [])}): "
+                     "every judged criterion is outdated")
     for r in res["criteria"]:
         lines.append(f"  {r['id']:<10} {r['status']:<10} {r['note']}".rstrip())
     counts: dict[str, int] = {}
