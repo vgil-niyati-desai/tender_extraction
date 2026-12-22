@@ -61,7 +61,7 @@ TYPE_WORDS = {
     "solvency": r"solvency", "financial_documents": r"audited|balance\s+sheet|profit|income\s*tax|\bITR",
     "certification": r"certif|\bISO\b|CMMI|accredit|empanel|STQC|CERT-?In",
     "years_in_business": r"years?|existence|incorporat|establish", "personnel": r"employ|staff|personnel|manpower|"
-    r"worker|engineer|professional|resource|team", "local_presence": r"office|presence|located|branch",
+    r"worker|engineer|professional|resource|team", "local_presence": r"office|presence|located|branch|premises",
     "tax_registration": r"\bGST|\bPAN\b|\bTAN\b|EPF|\bPF\b|ESI|tax|registration|\bITR",
     "liquid_assets": r"liquid\s+assets?|working\s+capital|current\s+assets", "product_ownership": r"OEM|original\s+"
     r"equipment|in-?house|own\s+product|IPR|copyright|proprietary", "oem_authorisation": r"OEM|authori[sz]",
@@ -72,8 +72,16 @@ TYPE_WORDS = {
 def type_matches(check_type: str, crit: dict[str, Any]) -> bool:
     """The check type is one the requirement's own words ask for."""
     rx = TYPE_WORDS.get(check_type)
-    return True if rx is None else bool(re.search(rx, f"{crit.get('title') or ''} {crit.get('requirement') or ''}",
-                                                    re.I))
+    text = f"{crit.get('title') or ''} {crit.get('requirement') or ''}"
+    if check_type == "local_presence" and _FACILITY.search(text) and not re.search(r"office|presence|branch|premises",
+                                                                                  text, re.I):
+        return False  # where a SOC / DR site / data centre is located is a fact about that facility, not an office
+    return True if rx is None else bool(re.search(rx, text, re.I))
+
+
+_FACILITY = re.compile(r"\bSOC\b|security\s+operations?\s+cent(?:re|er)|data\s*cent(?:re|er)|\bDR\s+(?:site|cent)|"
+                       r"disaster\s+recovery|\bDC\b|\bNOC\b|network\s+operations?\s+cent|warehouse|factory|"
+                       r"manufacturing\s+(?:unit|facility)|plant\b", re.I)
 
 
 # conditions inside a criterion that have their own existing check (routed there) or none (shown as not checked)
@@ -108,12 +116,22 @@ def routed_types(crit: dict[str, Any], types: list[str]) -> list[str]:
     if types and types[0] in ("turnover", "net_worth", "profit") and "financial_documents" not in out and \
             _proof_clauses(crit):
         out.append("financial_documents")  # the documents the row names as proof are a part of their own
+    if types and types[0] not in ("legal_entity", "tax_registration", "financial_documents", "turnover", "net_worth",
+                                  "profit", "declaration") and "tax_registration" not in out and \
+            _ITR_CONDITION.search(req):
+        out.append("tax_registration")  # 'should have valid income tax returns for last 5 years' is a fact of its own
     if types and types[0] == "legal_entity":
         if "years_in_business" not in out and _YEARS_OLD.search(req):
             out.append("years_in_business")
         if "tax_registration" not in out and _TAX_WORDS.search(req):
             out.append("tax_registration")
     return out
+
+
+# income-tax returns stated as a condition of the bidder (not a document list): 'should have valid Income Tax Returns
+# for last 5 years', 'must have filed ITRs for the last three assessment years'
+_ITR_CONDITION = re.compile(r"\b(?:have|has|having|filed|file|submitted)\b[^.;]{0,40}(?:income\s*-?\s*tax\s+returns?|"
+                           r"\bITRs?\b)", re.I)
 
 
 _PROOF_DOC = re.compile(r"\bI\.?\s?T\.?\s?Rs?\b|income\s*-?\s*tax\s+returns?|audited\s+(?:financial\s+statements?|"
@@ -2320,6 +2338,58 @@ PROOF_KINDS = [
     ("EPF / ESI registration", r"\b(?:EPF|ESIC?)\s+registration", r"\bPF\b|EPF|ESIC"),
     ("trade licence", r"trade\s+licen[cs]e", r"trade\s+licen[cs]e"),
 ]
+
+
+# proof-of-execution documents a work-experience row may ask for 'any N of'; checked in this order, because
+# 'release of performance security after completion' is a security release, not a completion certificate
+EXECUTION_PROOFS = [
+    ("performance security / bank guarantee release", r"performance\s+(?:security|bank\s+guarantee)|\bP\.?B\.?G\b|"
+     r"bank\s+guarantee|security\s+deposit|\bEMD\b", r"guarantee|\bP\.?B\.?G\b|security\s+deposit"),
+    ("payment proof", r"payment|settlement|invoice|\bTDS\b|26\s*AS|bank\s+statement", r"payment|receipt|invoice|"
+     r"\bTDS\b|26\s*AS|bank\s+statement"),
+    ("completion / performance certificate", r"complet|performance\s+(?:report|certificate)|client\s+certificate|"
+     r"testimonial|satisfactory|go-?\s?live", r"complet|testimonial|performance\s+(?:report|certificate)|go-?\s?live"),
+    ("award document", r"work\s+order|purchase\s+order|\bP\.?O\.?\b|letter\s+of\s+(?:intent|award|acceptance)|\bLO[IA]\b|"
+     r"agreement|contract", r"order|\bLO[IA]\b|agreement|contract|acceptance"),
+]
+_ANY_N_OF = re.compile(r"\bany\s+(\d|one|two|three|four|five)\s+(?:\(\s*\w+\s*\)\s*)?(?:(?:of\s+the\s+)?(?:documents?|"
+                       r"proofs?|evidences?)\s+)?(?:(?:out\s+)?of|from)\b\s*(?:the\s+)?(?:following|below|these)?\s*:?\s*(.+)",
+                       re.I | re.S)
+
+
+def any_n_proof_parts(ctx: Ctx, crit: dict[str, Any]) -> list[dict[str, Any]]:
+    """'Work order & any two documents out of: payment receipts, release of performance security, final payment,
+    completion certificate': N different kinds must exist. A kind of document PMS does not hold at all cannot be one
+    of the N, so fewer kinds held than N is a part of its own (Unable to Verify)."""
+    text = f"{crit.get('requirement') or ''}\n{crit.get('evidence_required') or ''}"
+    m = _ANY_N_OF.search(text)
+    if not m:
+        return []
+    n = int(m.group(1)) if m.group(1).isdigit() else P.NUM_WORDS[m.group(1).lower()]
+    listing = re.split(r"\n|(?<=[a-z)])\.\s+(?=[A-Z])", m.group(2), maxsplit=1)[0]
+    options = [o.strip(" ,;:&") for o in re.split(r"\(\s*(?:[ivx]+|[a-h]|\d)\s*\)|;|,|\bor\b", listing, flags=re.I)]
+    kinds = []
+    for o in options:
+        for name, need, have in EXECUTION_PROOFS:
+            if o and re.search(need, o, re.I):
+                if name not in (k[0] for k in kinds):
+                    kinds.append((name, have))
+                break
+    if len(kinds) < 2 or n < 2 or n > len(kinds):
+        return []
+    types_held = " | ".join(str(d.get("document_type") or "") for p in ctx.projects()
+                            for d in p.get("documents") or []) + " | " + \
+        " | ".join(str(d.get("document_type") or "") for d in ctx.company_docs())
+    held = [name for name, have in kinds if re.search(have, types_held, re.I)]
+    if len(held) >= n:
+        return []
+    absent = [name for name, _ in kinds if name not in held]
+    p = part(f"Any {n} proofs of execution", "other", UTV,
+             f"the row asks for any {n} of: {', '.join(k[0] for k in kinds)}; PMS holds only "
+             f"{len(held)} of these kinds ({', '.join(held) or 'none'}), so {n} cannot be shown",
+             decided_by="rule", gaps=[f"no {a} in PMS" for a in absent], fixable=absent)
+    p["needs_review"] = [f"only {len(held)} of the {n} proofs of execution asked for are held in PMS"]
+    return [p]
 
 
 def missing_proof_parts(ctx: Ctx, crit: dict[str, Any], types: list[str]) -> list[dict[str, Any]]:

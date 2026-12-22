@@ -423,3 +423,85 @@ def test_month_first_reference_dates():
 def test_along_with_a_component_is_not_a_set_condition():
     assert set_condition("its own managed Cyber SOC along with a DR site located in a different seismic zone") is None
     assert set_condition("4 ERP projects along with one for a PSU") == "a PSU"
+
+
+# ---------------------------------------------------------------- round 3 (batch 1): a stated fact with no check
+
+@pytest.mark.parametrize("req", [
+    "The service provider should have a physically verifiable registered office in India. The service provider "
+    "should have valid Income Tax Returns for last 5 years.",
+    "Bidder must have an office in Pune and must have filed ITRs for the last three assessment years.",
+    "The firm should have a branch in the State and should have submitted income-tax returns for the preceding "
+    "three years.",
+    "Agency having its support centre in Kolkata and having filed Income Tax Returns for FY 2022-23 to 2024-25.",
+])
+def test_an_itr_condition_inside_another_row_is_a_part_of_its_own(req):
+    assert "tax_registration" in C.routed_types({"requirement": req}, ["local_presence"])
+
+
+def test_itr_named_only_in_a_document_list_is_not_routed():
+    crit = {"requirement": "The bidder should have an office in Bhopal. Documents to be submitted: GST certificate, "
+                           "income tax returns, PAN."}
+    assert C.routed_types(crit, ["local_presence"]) == ["local_presence"]
+    # financial rows keep their own proof routing
+    assert "tax_registration" not in C.routed_types({"requirement": "should have filed ITRs with turnover of Rs 5 "
+                                                                    "crore"}, ["turnover"])
+
+
+@pytest.mark.parametrize("req", [
+    "The Bidder should have its own managed Cyber SOC along with a DR site located in a different seismic zone "
+    "within India.",
+    "The bidder must operate its own Security Operations Centre located in India.",
+    "The bidder should own a Tier III data centre located within India with a DR site in another city.",
+    "The OEM should have a manufacturing unit located in India.",
+])
+def test_where_a_facility_is_located_is_not_an_office_check(req):
+    assert not C.type_matches("local_presence", {"requirement": req})
+
+
+def test_an_office_row_that_also_names_a_facility_stays_a_presence_check():
+    assert C.type_matches("local_presence", {"requirement": "The bidder should have a registered office in India and "
+                                                           "own or manage a SOC within India."})
+    assert C.type_matches("local_presence", {"requirement": "The bidder should be located in Maharashtra."})
+
+
+class _Docs:
+    def __init__(self, project_types, company_types=()):
+        self._p = [{"documents": [{"document_type": t} for t in project_types]}]
+        self._c = [{"document_type": t} for t in company_types]
+
+    def projects(self):
+        return self._p
+
+    def company_docs(self):
+        return self._c
+
+
+_HELD = _Docs(["Work Order", "Purchase Order", "Completion Certificate", "Client Testimonial", "Agreement"])
+
+
+@pytest.mark.parametrize("text", [
+    "Bidder should submit copy related to software development work (i) Work order (mandatory) & Any two documents "
+    "out of the following: (ii) Payment receipts (iii) Proof of release of performance security after completion of "
+    "the contract (iv) Proof of settlement/release of final payment against the contract (v) Certificate for "
+    "successful completion of work/Performance report by the client.",
+    "Work order along with any two of the following: TDS certificates, release of performance bank guarantee, "
+    "completion certificate.",
+    "Copy of PO and any 2 (two) proofs out of: invoices raised, PBG release letter, client satisfactory report.",
+    "Any three documents from the following: work order; final payment certificate; completion certificate; "
+    "release of security deposit.",
+])
+def test_any_n_proofs_needs_n_kinds_held_in_pms(text):
+    got = C.any_n_proof_parts(_HELD, {"requirement": text})
+    assert got and got[0]["verdict"] == UTV and "proofs of execution" in got[0]["part"]
+
+
+def test_any_n_proofs_is_silent_when_pms_holds_enough_kinds_or_one_is_asked():
+    text = ("Work order and any two of: payment receipts, completion certificate, release of performance security.")
+    rich = _Docs(["Work Order", "Completion Certificate", "Payment Receipt"])
+    assert C.any_n_proof_parts(rich, {"requirement": text}) == []
+    one = "Any one of the following: completion certificate, payment receipt, performance report."
+    assert C.any_n_proof_parts(_HELD, {"requirement": one}) == []
+    # 'any two projects of' is a count of projects, not of proof documents
+    assert C.any_n_proof_parts(_HELD, {"requirement": "Experience in any two of the following: CBS, ATM switch, "
+                                                      "mobile banking."}) == []

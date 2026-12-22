@@ -104,6 +104,8 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         notes += notes_t
         retrieval = retrieval_t or retrieval
     parts += checks.unchecked_parts(crit, types)  # conditions with no automatic check are shown, never skipped
+    if set(types) & {"similar_experience", "compliance_experience"}:
+        parts += checks.any_n_proof_parts(ctx, crit)  # 'any two of these proofs': N kinds must exist in PMS
     if any(p.get("verdict") == "Meets" for p in parts):  # no Meets while a named proof kind is absent from PMS
         named = {p["part"] for p in parts}
         norm = lambda t: (t or "").lower().replace("license", "licence")  # noqa: E731
