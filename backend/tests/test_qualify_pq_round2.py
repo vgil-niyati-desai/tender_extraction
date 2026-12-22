@@ -378,3 +378,48 @@ def test_a_named_proof_kind_absent_from_pms_is_a_part(tmp_path):
     assert other == []  # one named alternative is a kind we do not map: no conclusion
     decl = C.missing_proof_parts(ctx, {"evidence_required": "Trade License"}, ["declaration"])
     assert decl == []
+
+
+# ---------------------------------------------------------------- wordings from new tenders (classification only)
+
+@pytest.mark.parametrize("req", [
+    "The bidder must be a Government Organization / PSU / PSE or a Public / Private Limited Company or a partnership "
+    "firm incorporated in India",
+    "Bidder should be a Pvt./Public Ltd. company registered in India",
+    "The bidder shall be a Public / Private Limited Company registered under the Companies Act",
+])
+def test_public_private_slash_lists(req):
+    assert C.entity_allowed("Public Limited Company", C._allowed_entities(req))
+    assert not C.unrecognised_entity_tokens(req)
+
+
+def test_a_rule_sentence_in_an_entity_row_is_no_unknown_entity():
+    req = ("registered under the Indian Companies Act. All subsidiary / holding / associate companies in India shall "
+           "be treated as one entity.")
+    assert C.unrecognised_entity_tokens(req) == []
+
+
+@pytest.mark.parametrize("req,n", [("The bidder must have at least 100 on its payroll as on date of submission", 100),
+                                   ("minimum 250 persons on rolls", 250),
+                                   ("not less than 50 technical staff on the company's payroll", 50)])
+def test_headcount_on_payroll(req, n):
+    got = [int(m.group(1)) for m in C._HEADCOUNT.finditer(req)] or [int(m.group(1)) for m in C._ON_PAYROLL.finditer(req)]
+    assert got[0] == n
+
+
+@pytest.mark.parametrize("text,n", [("at least three years’ experience in the development of Academic ERP", 3),
+                                    ("minimum 5 years' relevant experience in e-governance", 5),
+                                    ("10 years of experience in CBS", 10)])
+def test_years_of_experience_wordings(text, n):
+    from backend.app.qualify.experience import required_years
+    assert required_years(text) == n
+
+
+def test_month_first_reference_dates():
+    assert status_date("executed similar works in the last three years as on June 30, 2026") == date(2026, 6, 30)
+    assert P.as_on_date("in existence for not less than five years as of June 30, 2026")[0] == date(2026, 6, 30)
+
+
+def test_along_with_a_component_is_not_a_set_condition():
+    assert set_condition("its own managed Cyber SOC along with a DR site located in a different seismic zone") is None
+    assert set_condition("4 ERP projects along with one for a PSU") == "a PSU"

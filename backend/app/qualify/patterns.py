@@ -348,7 +348,7 @@ PERIOD_RX = re.compile(
     r"(?:(financial|fiscal|calendar)\s+)?(years?|FYs?|F\.\s?Y\.?s?)(?![a-z])", re.I)
 _DATE_TEXT = (r"\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})(?![\d])|\d{1,2}(?:st|nd|rd|th)?\s*[A-Za-z]{3,9}\.?,?\s+\d{4}|"
               r"[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}")
-AS_ON_RX = re.compile(r"\b(?:as\s+(?:on|at)|ending(?:\s+on)?|ended(?:\s+on)?)\s+(?:the\s+)?(?:date\s+)?("
+AS_ON_RX = re.compile(r"\b(?:as\s+(?:on|at|of)|ending(?:\s+on)?|ended(?:\s+on)?)\s+(?:the\s+)?(?:date\s+)?("
                       + _DATE_TEXT + r")", re.I)
 
 

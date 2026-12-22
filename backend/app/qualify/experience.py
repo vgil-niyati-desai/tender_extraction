@@ -560,7 +560,7 @@ def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], al
 _PROOF_COMPLETION = re.compile(r"completion|client certificate|testimonial|go-?\s*live|performance certificate|"
                                r"satisfactory\s+(?:completion|performance)", re.I)
 _YEARS = re.compile(r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)"
-                    r"\s*(?:\(\s*\d+\s*\))?\s+years?\s+(?:of\s+)?experience", re.I)
+                    r"\s*(?:\(\s*\d+\s*\))?\s+years?['’]?\s+(?:of\s+)?(?:relevant\s+|working\s+)?experience", re.I)
 # a completion-type document whose own words say the work (go-live, completion) is still to come
 PENDING = re.compile(r"\bwill\s+(?:perform|complete|carry\s+out|do)\s+(?:the\s+)?(?:go[\s-]*live|completion|"
                      r"implementation)|\bwill\s+go[\s-]*live\b|\bgo[\s-]*live\s+(?:is\s+)?(?:pending|awaited|"
@@ -572,7 +572,7 @@ PENDING = re.compile(r"\bwill\s+(?:perform|complete|carry\s+out|do)\s+(?:the\s+)
 
 
 _AS_OF = re.compile(r"\b(?:as\s+(?:of|on)|by|before|till|until|up\s*to)\s+(?:the\s+)?(\d{1,2}(?:st|nd|rd|th)?[./\s-]+"
-                    r"(?:\d{1,2}|[A-Za-z]{3,9})[./,\s-]+\d{2,4})", re.I)
+                    r"(?:\d{1,2}|[A-Za-z]{3,9})[./,\s-]+\d{2,4}|[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})", re.I)
 
 
 def status_date(text: str) -> date | None:
@@ -584,7 +584,8 @@ def status_date(text: str) -> date | None:
 # 'N projects (including cloud-based ERP implementation)', '... including one for a PSU / Govt department': what the
 # SET of projects must include, not a property of every project
 _INCLUDING = re.compile(r"\(\s*including\s+(?:at\s+least\s+)?(?:one\s+|1\s+|a\s+)?([^)]{3,120})\)|"
-                        r"\b(?:including|of\s+which|along\s+with)\s+(?:at\s+least\s+)?(?:one|1|a|an)\s+(?:\(\s*\d\s*\)\s*)?"
+                        r"\b(?:(?:including|of\s+which)\s+(?:at\s+least\s+)?(?:one|1|a|an)|along\s+with\s+(?:at\s+least\s+)?"
+                        r"(?:one|1))\s+(?:\(\s*\d\s*\)\s*)?"
                         r"(?:project|work|assignment|order|client|implementation)?\s*(?:for|of|with|in|from|at)?\s*"
                         r"([^;]{3,160})", re.I)
 

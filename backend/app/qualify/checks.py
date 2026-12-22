@@ -281,12 +281,15 @@ ENTITY_WORDS = [
     ("Co-operative Society", r"co-?\s?operative\s+(?:credit\s+)?societ(?:y|ies)"),
     ("Society", r"\bsociet(?:y|ies)\b"),
     ("Trust", r"\btrusts?\b"),
+    ("Government entity", r"\bgovernment\s+(?:organi[sz]ations?|departments?|undertakings?|bod(?:y|ies)|entit(?:y|ies))|"
+     r"\bPSUs?\b|\bPSEs?\b|public\s+sector\s+(?:undertakings?|enterprises?|units?)|\bstatutory\s+bod(?:y|ies)"),
     ("Company", r"registered under the companies act|\bcompan(?:y|ies)\b"),
 ]
 _ENTITY_MATCH = {"Private Limited Company": r"private\s+limited", "Public Limited Company": r"public\s+limited|"
                  r"\blimited\s+company", "Sole Proprietorship": r"proprietor", "Partnership Firm": r"partnership\s+firm",
                  "Limited Liability Partnership": r"\bLLP\b|limited\s+liability\s+partnership", "Company": r"compan",
-                 "Co-operative Society": r"co-?\s?operative", "Society": r"societ", "Trust": r"\btrust\b"}
+                 "Co-operative Society": r"co-?\s?operative", "Society": r"societ", "Trust": r"\btrust\b",
+                 "Government entity": r"government|\bPSU\b|public\s+sector"}
 # a word in an entity list that names a kind of legal entity the list above may not know ('Body Corporate', 'Govt.
 # undertaking'): when such a word is present and unrecognised, the allowed list is incomplete and cannot refute
 _ENTITY_NOUN = re.compile(r"\b(?:firm|compan(?:y|ies)|partnership|LLP|societ(?:y|ies)|trust|proprietor\w*|"
@@ -308,9 +311,16 @@ def _entity_list_tokens(requirement: str) -> list[str]:
     return out
 
 
+def _expand_entity_slashes(text: str) -> str:
+    """'Public / Private Limited Company' -> 'Public Limited Company / Private Limited Company'."""
+    return re.sub(r"\b(Public|Private|Pvt\.?)\s*/\s*(Public|Private|Pvt\.?)\s+(Limited|Ltd\.?)(\s+Compan(?:y|ies))?",
+                  lambda m: f"{m.group(1)} Limited Company / {m.group(2)} Limited Company", text, flags=re.I)
+
+
 def _allowed_entities(requirement: str) -> list[str]:
     """Entity types the requirement permits. Each specific phrase is matched and removed; whatever still says
     'company' (a bare list item 'Company', 'any company', 'registered under the Companies Act') allows any company."""
+    requirement = _expand_entity_slashes(requirement or "")
     rest, found = requirement, []
     for name, rx in ENTITY_WORDS[:-1]:
         if name == "Society" and "Co-operative Society" in found and not re.search(rx, rest, re.I):
@@ -325,8 +335,9 @@ def _allowed_entities(requirement: str) -> list[str]:
 
 def unrecognised_entity_tokens(requirement: str) -> list[str]:
     """List items naming an entity kind that no entry of ENTITY_WORDS recognises."""
-    return [t for t in _entity_list_tokens(requirement)
+    return [t for t in _entity_list_tokens(_expand_entity_slashes(requirement))
             if not any(re.search(rx, t, re.I) for _, rx in ENTITY_WORDS)
+            and not re.search(r"\b(?:shall|should|must|treated|considered|will|be|is|are)\b", t, re.I)
             and not re.search(r"^(?:legal\s+)?entit(?:y|ies)$|registered|incorporated|bidder|India", t, re.I)]
 
 
@@ -1895,13 +1906,19 @@ def _qualification_part(ctx: Ctx, crit: dict, role: str, count: Any, bag: Eviden
                 fixable=["Director/HR certificate listing the qualified staff with their institutes"])
 
 
+# 'at least 100 on its payroll', 'minimum 250 persons on rolls': a headcount without the word 'employees'
+_ON_PAYROLL = re.compile(r"(\d[\d,]*)\s*\)?\s+(?:\w+\s+){0,2}?on\s+(?:its\s+|the\s+|their\s+|company'?s?\s+)?"
+                         r"(?:payroll|pay\s+roll|rolls?)\b", re.I)
+
+
 def check_personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     roles = [(p.get("role"), p.get("count")) for p in crit.get("personnel") or [] if p.get("role")]
     stats = ctx.pms.get("staff_stats")
     by_company = dict((c, n) for c, n in stats.get("by_company") or [])
     company = "VGIL" if "VGIL" in by_company else None
     req = crit.get("requirement") or ""
-    text_counts = [(int(m.group(1).replace(",", "")), m.group("rest")) for m in _HEADCOUNT.finditer(req)]
+    text_counts = [(int(m.group(1).replace(",", "")), m.group("rest")) for m in _HEADCOUNT.finditer(req)] or \
+        [(int(m.group(1).replace(",", "")), "") for m in _ON_PAYROLL.finditer(req)]
     if _QUALIFIER.search(req):
         return [_qualification_part(ctx, crit, role, count, bag) for role, count in roles] or \
             [_qualification_part(ctx, crit, "qualified staff", text_counts[0][0] if text_counts else None, bag)]
