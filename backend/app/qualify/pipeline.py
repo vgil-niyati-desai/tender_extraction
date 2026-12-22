@@ -62,6 +62,14 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             return [checks.check_local_presence(ctx, crit, bag)], None, [], {}
         if t == "personnel":
             return checks.check_personnel(ctx, crit, bag), None, [], {}
+        if t == "liquid_assets":
+            return checks.check_liquid_assets(ctx, crit, bag), None, [], {}
+        if t == "product_ownership":
+            return checks.check_product_ownership(ctx, crit, bag), None, [], {}
+        if t == "oem_authorisation":
+            return checks.check_oem_authorisation(ctx, crit, bag), None, [], {}
+        if t == "authorisation_document":
+            return checks.check_authorisation_document(ctx, crit, bag), None, [], {}
         if t == "declaration":
             got, notes = checks.check_declaration(ctx, crit, bag)
             return got, "declaration", notes, {}

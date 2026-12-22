@@ -80,6 +80,12 @@ def enforce_part(part: dict[str, Any], evidence: list[dict[str, Any]]) -> dict[s
         _note(part, f"{verdict} without verified evidence -> {UTV}")
         verdict = UTV
     if verdict == MEETS:
+        templ = [i for i in cited if (by_id[i].get("template") or {}).get("level") == "template"]
+        if templ and len(templ) < len(cited):  # other documents carry the Meets: the template is not cited under it
+            cited = [i for i in cited if i not in templ]
+            part["evidence_ids"] = cited
+            files = sorted({str(by_id[i].get("file_name")) for i in templ})
+            _note(part, "not cited: looks like an unfilled template (signed copy not confirmed): " + ", ".join(files))
         if part.get("unverified_inputs"):
             verdict = PARTIAL
             _review(part, "Meets would rest on unverified inputs: " + "; ".join(part["unverified_inputs"]))

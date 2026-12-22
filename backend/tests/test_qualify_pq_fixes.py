@@ -181,3 +181,109 @@ def test_a_certificate_edition_issued_after_the_bid_date_is_not_the_one_in_force
     assert res["verdict"] == MEETS and res["chosen"]["issued"] == date(2025, 11, 1)
     only_later = certificate_verdict("9001", "2015", both[1:], bid)
     assert only_later["verdict"] == PARTIAL and "after the bid date" in only_later["explanation"]
+
+
+# ---------------------------------------------------------------- step 2 (R5): missing checks and routing
+
+BALANCE_SHEET = ("VIRTUAL GALAXY INFOTECH LIMITED\nBalance Sheet as on 31st March 2025\n\n(Fig in ₹ in Lakhs)\n\n"
+                 "| PARTICULARS | Note No. | 31st March 2025 | 31st March 2024 |\n"
+                 "| 3 | **NON-CURRENT LIABILITIES** | | |\n| | Long-Term Borrowings | 2.03 | 3,222.97 | 3,415.25 |\n"
+                 "| | Sub-total | | 3,375.68 | 4,176.71 |\n| 4 | **CURRENT LIABILITIES** | | |\n"
+                 "| | Trade Payable | 2.07 | 431.69 | 1,074.20 |\n| | Sub-total | | 3,123.77 | 3,014.06 |\n"
+                 "| 1 | **NON-CURRENT ASSETS** | | |\n| | Other Non Current Assets | 2.14 | 338.67 | 261.21 |\n"
+                 "| | Sub-total | | 338.67 | 261.21 |\n| 2 | **CURRENT ASSETS** | | |\n"
+                 "| | Other Current Assets | 2.19 | 308.81 | 274.44 |\n| | Sub-total | | 3,929.25 | 3,983.94 |\n")
+LIQUID_REQ = ("The bidder should have Liquid Assets and/or evidence of access to or availability of credit facilities of "
+              "not less than ₹1,92,85,200. For the purpose of arriving at Liquid Assets, Current Assets less Current "
+              "Liabilities shall be considered.")
+
+
+def test_classification_routes_new_check_types():
+    cases = {
+        "liquid_assets": {"category": "bid_capacity", "requirement": LIQUID_REQ},
+        "product_ownership": {"category": "oem_authorization", "requirement": "The bidder must be the Original "
+                              "Equipment Manufacturer (OEM) of a web-based Core Banking Software (CBS) solution."},
+        "oem_authorisation": {"category": "oem_authorization", "requirement": "The bidder has to be the OEM authorized "
+                              "implementation partner for at least 3 years till 2025-26 and ongoing."},
+        "authorisation_document": {"category": "legal_entity", "title": "Power of Attorney/Board of resolution",
+                                   "requirement": "The Main Bidder should submit Power of Attorney or Board resolution "
+                                   "for authorized signatory."},
+    }
+    for want, crit in cases.items():
+        assert C.classify(crit)[0][0] == want, want
+    cond = {"category": "oem_authorization", "requirement": "Bidder should provide applicable ERP Product Vendor's "
+            "Authorization Letter, if applicable. Bidder should be an Authorized representative of the ERP vendor."}
+    assert C.classify(cond)[0] == ["declaration"]
+    form = {"category": "registration_class", "requirement": "Details of Main Bidder: 1. Name of the company 2. Title of "
+            "the Project 3. Official address 4. Phone No. and Fax No. 7. Web Site Address"}
+    assert C.classify(form)[0] == ["declaration"]
+    rights = {"category": "experience_similar_works", "requirement": "The buyer's representatives reserve the right to "
+              "contact the clients for whom orders are uploaded. Projects of ERP upgrade shall not be considered."}
+    assert C.classify(rights)[0] == ["declaration"]
+    # a real experience requirement with the same counting rule is still an experience row
+    real = {"category": "experience_similar_works", "requirement": "The bidder should have implemented at least 2 ERP "
+            "projects in the last 10 years. Projects of ERP upgrade shall not be considered."}
+    assert C.classify(real)[0] == ["similar_experience"]
+
+
+def test_liquid_assets_from_balance_sheet_subtotals_and_unreadable_sheet(tmp_path):
+    docs = [{"id": "fs", "document_type": "Financial Statement", "file_name": "Financial Statement 2024-2025.pdf"}]
+    ctx = _ctx(tmp_path, docs, {"fs": {1: BALANCE_SHEET}}, bid=date(2025, 12, 1))
+    p = C.check_liquid_assets(ctx, {"id": "A", "requirement": LIQUID_REQ}, EvidenceBag("A"))[0]
+    assert p["verdict"] == MEETS and "805.48" in p["explanation"].replace(",", "")
+    later = _ctx(tmp_path / "l", docs, {"fs": {1: BALANCE_SHEET}}, bid=date(2027, 1, 11))
+    q = C.check_liquid_assets(later, {"id": "B", "requirement": LIQUID_REQ}, EvidenceBag("B"))[0]
+    assert q["verdict"] == PARTIAL and "2025-26" in q["explanation"]  # an older year is not the year asked
+    bad = _ctx(tmp_path / "b", docs, {"fs": {1: "Balance Sheet as on 31st March 2026\nCURRENT ASSETS garbled"}})
+    r = C.check_liquid_assets(bad, {"id": "C", "requirement": LIQUID_REQ}, EvidenceBag("C"))[0]
+    assert r["verdict"] == UTV
+
+
+def test_product_ownership_needs_a_registration_for_each_product(tmp_path):
+    docs = [{"id": "cr", "document_type": "Copyright Registration", "file_name": "Copyright registration E-BANKER.pdf"}]
+    pages = {"cr": {1: "Register of Copyrights\nTitle of the work: E-BANKER Core Banking Solution\n"
+                       "Name of applicant: Virtual Galaxy Infotech Limited"}}
+    ctx = _ctx(tmp_path, docs, pages)
+    ctx.identity["legal_name"] = "VIRTUAL GALAXY INFOTECH LIMITED"
+    one = {"id": "A", "requirement": "The bidder must be the OEM of a web-based Core Banking Software (CBS) solution."}
+    assert C.check_product_ownership(ctx, one, EvidenceBag("A"))[0]["verdict"] == MEETS
+    many = {"id": "B", "requirement": "The bidder must be an OEM for: 5.15.1 Core Banking 5.15.2 Switching solution "
+            "(ATM, POS) 5.15.3 Fraud Risk Management"}
+    verdicts = [p["verdict"] for p in C.check_product_ownership(ctx, many, EvidenceBag("B"))]
+    assert MEETS in verdicts and UTV in verdicts and DNM not in verdicts
+
+
+def test_power_of_attorney_is_proved_only_by_that_document(tmp_path):
+    crit = {"id": "A", "requirement": "The Main Bidder should submit Power of Attorney or Board resolution for "
+            "authorized signatory."}
+    none = _ctx(tmp_path, IDENTITY_DOCS, IDENTITY_PAGES)  # GST / incorporation only
+    assert C.check_authorisation_document(none, crit, EvidenceBag("A"))[0]["verdict"] == UTV
+    docs = IDENTITY_DOCS + [{"id": "br", "document_type": "Board Resolution", "file_name": "Board resolution.pdf"}]
+    pages = {**IDENTITY_PAGES, "br": {1: "CERTIFIED TRUE COPY\nRESOLVED THAT Mr. A, Director, be and is hereby "
+                                         "authorised to sign tender documents"}}
+    has = _ctx(tmp_path / "h", docs, pages)
+    p = C.check_authorisation_document(has, crit, EvidenceBag("B"))[0]
+    assert p["verdict"] == MEETS and p["evidence_ids"]
+
+
+def test_financial_rows_check_the_proof_documents_they_name_unless_a_certificate_is_an_alternative():
+    named = {"requirement": "Minimum of Rs.5 Crores in any one of the last three years: FY2025-26, FY2024-25, "
+             "FY2023-24. IT R and P&L statement from the statutory auditor", "category": "turnover"}
+    assert "financial_documents" in C.routed_types(named, ["turnover"])
+    alt = {"requirement": "average turnover of Rs 2 Crores. Copies of audited Financial Statements of last three "
+           "financial years or Statutory Auditors Certificate stating Turn Over", "category": "turnover"}
+    assert "financial_documents" not in C.routed_types(alt, ["turnover"])
+
+
+def test_a_template_is_never_cited_under_a_meets_but_other_documents_keep_it():
+    from backend.app.qualify.policy import enforce_part
+
+    ev = [{"id": "E1", "quote_verified": True, "extracted_by": "llm", "file_name": "letter.pdf",
+           "template": {"level": "template"}},
+          {"id": "E2", "quote_verified": True, "extracted_by": "llm", "file_name": "completion.pdf"}]
+    p = enforce_part({"part": "x", "check_type": "similar_experience", "verdict": MEETS, "explanation": "ok",
+                      "evidence_ids": ["E1", "E2"]}, ev)
+    assert p["verdict"] == MEETS and p["evidence_ids"] == ["E2"]
+    only = enforce_part({"part": "y", "check_type": "similar_experience", "verdict": MEETS, "explanation": "ok",
+                         "evidence_ids": ["E1"]}, ev)
+    assert only["verdict"] == PARTIAL  # resting only on a template stays capped
