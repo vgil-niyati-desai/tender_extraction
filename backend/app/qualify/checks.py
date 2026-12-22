@@ -17,6 +17,11 @@ CHECK_TYPES = ("legal_entity", "years_in_business", "turnover", "net_worth", "pr
                "tax_registration", "local_presence", "personnel", "similar_experience", "compliance_experience",
                "declaration", "other")
 
+# types the LLM classifier may choose; liquid assets, product ownership, OEM letters and authorisation documents are
+# routed by their own wording only (classify), so a row that merely mentions a signatory or an OEM is never sent there
+LLM_TYPES = tuple(t for t in CHECK_TYPES if t not in ("liquid_assets", "product_ownership", "oem_authorisation",
+                                                     "authorisation_document"))
+
 CATEGORY_MAP = {
     "local_presence": "local_presence", "legal_entity": "legal_entity", "registration": "legal_entity",
     "turnover": "turnover", "financial": "turnover", "financial_capacity": "turnover",
@@ -244,10 +249,10 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
             "classify",
             "You classify one tender eligibility criterion into exactly one check type. Reply with JSON "
             '{"check_type": "<one of the allowed types>", "reason": "<short>"}.',
-            f"Allowed types: {', '.join(CHECK_TYPES)}.\n\nCriterion title: {criterion.get('title')}\n"
+            f"Allowed types: {', '.join(LLM_TYPES)}.\n\nCriterion title: {criterion.get('title')}\n"
             f"Requirement: {criterion.get('requirement')}\nEvidence required: {criterion.get('evidence_required')}",
             max_tokens=200, section=criterion.get("id"))
-        if got and got.get("check_type") in CHECK_TYPES and type_matches(got["check_type"], criterion):
+        if got and got.get("check_type") in LLM_TYPES and type_matches(got["check_type"], criterion):
             return [got["check_type"]], "llm"  # the LLM cannot route a criterion to a check its words do not ask
     return ["other"], "default"
 
@@ -1170,6 +1175,7 @@ def _held_iso(ctx: Ctx, families: list[str] | None) -> list[dict[str, Any]]:
                 held.append({"family": std["family"], "version": std["version"], "valid_until": end,
                              "surveillance": surv if surv != end else None,
                              "issued": (dates.get("issued") or {}).get("date"),
+                             "initial": (dates.get("initial") or {}).get("date"),
                              "certificate_number": facts["certificate_number"], "meta": meta, "pages": pages,
                              "page": n, "std_quote": std["quote"], "facts": facts, "doc": d})
             break
@@ -1981,7 +1987,8 @@ def _product_items(req: str) -> list[str]:
     body = re.sub(r"\([^()]*\)", " ", m.group(1) if m else req)  # '(ATM, POS, UPI)' details one item
     body = re.split(r"(?<=[.])\s+(?=[A-Z])", body)[0] if not re.search(r"\d+\.\d+\.\d+", body) else body
     items = [i.strip(" .;,()") for i in re.split(r"\s*(?:\d+(?:\.\d+){1,3}|;|,|\band\b|\(|\))\s*", body)]
-    items = [i for i in items if len([w for w in re.findall(r"[A-Za-z]+", i) if w.lower() not in _PRODUCT_STOP]) >= 1]
+    items = [i for i in items if len([w for w in re.findall(r"[A-Za-z]+", i) if w.lower() not in _PRODUCT_STOP]) >= 1
+             and not re.search(r"copyright|intellectual\s+property|\bIPR\b|\bon\s+its\s+name\b", i, re.I)]
     return items[:8] or [req]
 
 

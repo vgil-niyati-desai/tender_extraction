@@ -442,3 +442,30 @@ def test_a_certificate_list_the_rows_own_words_do_not_name_is_not_judged():
     nw = {"category": "net_worth", "requirement": "positive net worth in two of the last three years. Current Assets "
           "less Current Liabilities is not net worth."}
     assert C.classify(nw)[0][0] == "net_worth"
+
+
+# ---------------------------------------------------------------- corrections after the frozen regression
+
+def test_a_reprint_of_a_running_certification_cycle_was_in_force_on_the_bid_date():
+    bid = date(2025, 10, 9)
+    reprint = {"family": "27001", "version": "2022", "valid_until": date(2027, 10, 25), "issued": date(2026, 8, 18),
+               "initial": date(2024, 10, 26), "certificate_number": "X"}
+    assert certificate_verdict("27001", "2022", [reprint], bid)["verdict"] == MEETS
+    new_cycle = {**reprint, "initial": date(2026, 1, 5)}
+    assert certificate_verdict("27001", "2022", [new_cycle], bid)["verdict"] == PARTIAL
+
+
+def test_the_llm_classifier_cannot_choose_the_rule_only_check_types():
+    assert "authorisation_document" not in C.LLM_TYPES and "liquid_assets" not in C.LLM_TYPES
+    assert "similar_experience" in C.LLM_TYPES
+
+
+def test_a_copyright_clause_is_proof_of_ownership_not_a_product():
+    items = C._product_items("The Bidder should have solely developed Core Banking Solution (CBS) software and must "
+                             "have relevant Copyright / intellectual property rights (IPR) on its name")
+    assert len(items) == 1 and "Core Banking" in items[0]
+
+
+def test_a_sentence_that_only_lists_proof_documents_has_no_alternatives():
+    assert split_alternatives("Go-live certificates from at least ten clients Work Orders or Go-live Certificates") \
+        is None

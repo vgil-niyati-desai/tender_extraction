@@ -52,7 +52,9 @@ def condition_only(text: str) -> str:
     sents = re.split(r"(?<=[.;])\s+", text or "")
     keep = [x for x in sents if not (len(_PROOF_LIST.findall(x)) >= 2 or re.match(r"\s*(?:Proof|Evidence|Supporting|"
                                                                                  r"Documents?)\b", x, re.I))]
-    out = " ".join(keep) if keep else (text or "")
+    if not keep:  # every sentence lists proof documents: the 'or' joins documents, not alternatives of work
+        return ""
+    out = " ".join(keep)
     return _NOT_ALTERNATIVE_OR.sub(lambda m: "and " + m.group(0).split(None, 1)[1], out)
 
 

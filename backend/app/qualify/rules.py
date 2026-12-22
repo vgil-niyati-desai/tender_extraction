@@ -61,7 +61,12 @@ def certificate_verdict(required_family: str, required_version: str | None, held
         end = h.get("valid_until")
         return None if end is None else end >= bid_date
 
-    def later_edition(h: dict[str, Any]) -> bool:  # issued after the bid date: not the edition in force then
+    def later_edition(h: dict[str, Any]) -> bool:
+        """Issued after the bid date, and its certification cycle (date of initial registration) did not start by
+        then: not in force on the bid date. A re-print of a running cycle ('Date of initial registration' earlier)
+        was in force."""
+        if h.get("initial") and h["initial"] <= bid_date:
+            return False
         return bool(h.get("issued") and h["issued"] > bid_date)
 
     ranked = sorted(same, key=lambda h: (valid(h) is not True, later_edition(h), not acceptable(h)[0],
