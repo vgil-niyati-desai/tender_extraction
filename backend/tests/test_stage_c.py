@@ -813,7 +813,9 @@ def test_consolidate_guards_bidder_class_standards_and_direction():
     })
 
     class FakeGW:
-        def chat(self, **_kw):
+        def chat(self, **kw):  # a proposed merge is re-asked pair by pair: only a restatement may be folded
+            if kw["purpose"] == "rubric_relate":
+                return SimpleNamespace(content='{"rows": [{"n": 2, "relation": "same", "of": 1}]}', finish_reason="stop")
             return SimpleNamespace(content=fake_ans, finish_reason="stop")
 
     out, stats = consolidate_bid_rows(rows, FakeGW(), Settings.from_env())

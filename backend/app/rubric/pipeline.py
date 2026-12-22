@@ -18,7 +18,8 @@ from .classify import TenderFile, _shingles, classify, order_amendments, rfp_ove
 from .extract import (Context, RubricError, amendment_contexts, build_context, build_section_contexts,
                       extract_rubric)
 from .metrics import Metrics
-from .harvest import MERGE_NOTES, combine_topics, file_roles, harvest, merge_rows, verify_new_rows
+from .harvest import file_roles, harvest
+from .relations import fix_polarity_titles, place_harvested
 from .confidence import apply_opinions
 from .bds_join import enrich_rubric_rows
 from .consolidate import consolidate_bid_rows, filter_other_noise
@@ -27,7 +28,7 @@ from .derive import derive_thresholds
 from .qa import apply_changes
 from .second import second_opinion
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
-from .repair import find_gaps, marks_conflict, recheck_marks, validation_gaps
+from .repair import find_gaps, marks_conflict, recheck_marks, scale_groups, validation_gaps
 from .gateway import Gateway
 from .html_clean import clean_rubric_text
 from .validate import Sources, validate
@@ -161,11 +162,14 @@ def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple
     _fix_core_bid_stages(rubric)
     n_bds = enrich_rubric_rows(rubric, base_pages + [pg for _, pgs in amendments for pg in pgs])
     n_derived = derive_thresholds(rubric)  # R-C2a: '20% of the estimated cost' -> the rupee figure, computed in code
+    n_scaled = scale_groups(rubric, Sources(base_pages, amendments))
+    fix_polarity_titles(rubric)
     timings: dict[str, float] = {}
     validation = validate(rubric, Sources(base_pages, amendments), amendment_order, timings)
     validation["changes_applied_to_rows"] = n_applied
     validation["rows_with_derived_thresholds"] = n_derived
     validation["rows_enriched_from_bds"] = n_bds
+    validation["rows_with_scaled_marks"] = n_scaled
     if metrics is not None:
         metrics.validation_passes.append(timings)
     for issue in issues:
@@ -304,11 +308,9 @@ def run_pipeline(
         with m.stage("harvest_wait"):
             h_res = h_future.result() if h_future else None
     if h_res is not None:
-        merged_rows, n_dup = merge_rows(ex.rubric.get("pq_criteria") or [], h_res.rows)
-        merge_notes = list(MERGE_NOTES.get())
-        with m.stage("harvest_verify"):
-            merged_rows, verdicts = verify_new_rows(merged_rows, gateway(), cfg)
-        merged_rows, n_topics = combine_topics(merged_rows)  # one requirement restated across clauses
+        with m.stage("harvest_place"):  # verify the stage of every harvested bid row, then place it among the rows
+            merged_rows, placing = place_harvested(ex.rubric.get("pq_criteria") or [], h_res.rows, gateway(), cfg,
+                                                   ex.rubric.get("tq_criteria") or [], base_pages + notice_pages)
         with m.stage("other_noise_gate"):
             merged_rows, other_stats = filter_other_noise(merged_rows, gateway(), cfg)
         with m.stage("consolidate_bid_rows"):
@@ -323,9 +325,8 @@ def run_pipeline(
         if ex.rubric.get("tender_meta", {}).get("extraction_warning") == "no eligibility criteria found" and not post_prob:
             ex.rubric["tender_meta"]["extraction_warning"] = None
         m.sections["harvest"] = {"clauses": h_res.clauses, "candidates": h_res.candidates, "by_stage": h_res.by_stage,
-                                 "rows": len(h_res.rows), "merged_as_duplicates": n_dup, "calls": h_res.calls,
-                                 "skipped_for_budget": h_res.skipped_for_budget, "verify": verdicts, "topics_combined": n_topics,
-                                 "merged": merge_notes}
+                                 "rows": len(h_res.rows), "calls": h_res.calls,
+                                 "skipped_for_budget": h_res.skipped_for_budget, **placing}
 
     if ex.session is not None and ex.session.qa:
         m.sections["qa_tables"] = ex.session.qa

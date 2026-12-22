@@ -77,6 +77,24 @@ def _find_appendix_table_pages(pages_by_file: dict[str, dict[int, str]], kind: s
     return "\n".join(f"--- [Table/Appendix {fn} p.{pg}] ---\n{tx[:3200]}" for _, fn, pg, tx in hits[:2])
 
 
+def own_facts(add: str, row: dict, rows: list[dict], excerpt: str) -> str:
+    """The sentences of a fact-audit answer that belong to this row: printed in the excerpt, not in the row already, and
+    not the text of another row (a neighbouring clause or a note that is a condition of its own)."""
+    flat = lambda t: re.sub(r"[^a-z0-9%]+", " ", str(t or "").lower()).strip()  # noqa: E731
+    page, have = flat(excerpt), flat(row.get("requirement"))
+    others = [flat(" ".join(str(o.get(k) or "") for k in ("requirement", "source_quote"))) for o in rows
+              if o is not row and o.get("id") != row.get("id")]
+    kept = []
+    for part in re.split(r"(?<=[.;])\s+(?=[A-Z(\u20b9\d])", add):
+        f = flat(part)
+        if len(f) < 4 or f in have or f not in page:
+            continue
+        if len(f) >= 25 and any(f in o for o in others):
+            continue
+        kept.append(part.strip())
+    return " ".join(kept)
+
+
 def enrich_missing_facts(
     rows: list[dict],
     pages: list[dict],
@@ -174,13 +192,15 @@ def enrich_missing_facts(
         except (GatewayError, ValueError):
             return []
         by_id = {str(r["id"]): r for r in batch}
+        text_of = {str(r["id"]): b for r, b in zip(batch, blocks)}
         hits = []
         for item in ans.get("rows") or []:
             if not isinstance(item, dict):
                 continue
             rid = str(item.get("id") or "").strip()
             if rid in by_id:
-                hits.append((by_id[rid], item))
+                excerpt = text_of[rid].split("VERBATIM EXCERPT:", 1)[-1]
+                hits.append((by_id[rid], dict(item, add_facts=own_facts(str(item.get("add_facts") or ""), by_id[rid], out, excerpt))))
         return hits
 
     with cf.ThreadPoolExecutor(3) as ex:

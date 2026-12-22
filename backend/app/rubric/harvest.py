@@ -185,10 +185,55 @@ _CERT_OR_STATUTORY = re.compile(
 
 
 def candidates(clauses: list[Clause]) -> list[Clause]:
-    """Clauses that read like a requirement on bidders (code pre-filter)."""
+    """Clauses that read like a requirement (code pre-filter): an obligation word is enough. The subject need not be the
+    bidder - 'the solution must be capable of ...' inside an eligibility list is a condition too; the model decides."""
     return [c for c in clauses if len(c.text) >= 25 and _OBLIGATION.search(c.text)
-            and (_PARTY.search(c.text) or _CERT_OR_STATUTORY.search(c.text))
             and not is_template_clause(c.text) and not is_employer_procedure_clause(c.text)]
+
+
+UNIT_CHARS = 650  # the text of one entry of a classify question: a clause is always read whole, in units of this size
+_ITEM_START = re.compile(r"(?i)^\s*(?:\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]\s|\d{1,2}(?:\.\d{1,2}){0,3}\.?\s*$|\d{1,2}(?:\.\d{1,2}){1,3}\s|[-*•▪➢o]\s|"
+                         r"notes?\b|condition\s+\d|s\.?\s*no)")
+
+
+def units(c: Clause) -> list[Clause]:
+    """A long clause (a table, a portal page, a form) cut into readable pieces at item / sentence boundaries, so that each
+    piece is classified by its own words. A short clause is one unit (itself)."""
+    if len(re.sub(r"\s+", " ", c.text)) <= UNIT_CHARS + 100:
+        return [c]
+    pieces: list[list[str]] = [[]]
+    size = 0
+    for line in c.text.splitlines():
+        for i in range(0, max(1, len(line)), UNIT_CHARS):  # a paragraph printed as one long line
+            part = line[i:i + UNIT_CHARS]
+            prev = pieces[-1][-1].rstrip() if pieces[-1] else ""
+            boundary = bool(_ITEM_START.match(part)) or prev.endswith((".", ";", ":", "?"))
+            if pieces[-1] and (size + len(part) > UNIT_CHARS + 100 or (size >= UNIT_CHARS // 2 and boundary)):
+                pieces.append([])
+                size = 0
+            pieces[-1].append(part)
+            size += len(part) + 1
+    lead = re.sub(r"\s+", " ", c.text.strip())[:110]
+    out = []
+    for k, lines in enumerate(pieces):
+        text = "\n".join(lines).strip()
+        if text:
+            out.append(Clause(c.id, c.file, c.pages, text, c.heading if k == 0 else f"{c.heading + ' / ' if c.heading else ''}{lead}",
+                              group_id=c.group_id))
+    return out
+
+
+def join_units(chosen: list[Clause]) -> list[Clause]:
+    """Neighbouring units of one clause with the same stage are read together again."""
+    out: list[Clause] = []
+    for c in chosen:
+        last = out[-1] if out else None
+        if last is not None and (last.file, last.group_id, last.stage) == (c.file, c.group_id, c.stage) \
+                and len(last.text) + len(c.text) <= MAX_CLAUSE_CHARS:
+            last.text += "\n" + c.text
+        else:
+            out.append(Clause(c.id, c.file, c.pages, c.text, c.heading, c.stage, c.group_id))
+    return out
 
 
 CLASSIFY_SYSTEM = "You classify clauses of a public tender document. Return strict JSON only."
@@ -203,12 +248,21 @@ CLASSIFY_RULES = (
     "condition (audited accounts for turnover, registration certificates)\n"
     "- submission: only how the bid is prepared and submitted: formats, covering letter, digital signature (DSC), "
     "e-procurement portal registration, signing, page numbering, sealing, language, file types, uploading, PoA undertaking, "
-    "completeness of information, no conditional/alternative bids\n- price_bid: a condition on the price bid\n- later_stage: evidence or a "
-    "condition checked only later (on request, after shortlisting, scored with marks)\n- post_award: an obligation of "
+    "completeness of information, no conditional/alternative bids, a general acceptance of the tender's terms, blanks for the "
+    "bidder's name, address and contact details\n- price_bid: a condition on the price bid\n- later_stage: evidence or a "
+    "condition checked only later (on request, after shortlisting) or a criterion that only earns marks / points\n"
+    "- post_award: an obligation of "
     "the selected bidder after award (agreement, performance security, execution, O&M, penalties)\n- none: procedure, "
-    "information, an obligation of "
-    "the employer / purchaser, or the scope of work: the services, deliverables, functions or features the selected "
+    "information, an obligation or a right of "
+    "the employer / purchaser (to verify, to contact or visit the bidder's clients, to reject), an optional benefit such as a purchase "
+    "preference, or the scope of work: the services, deliverables, functions or features the selected "
     "bidder will provide (unless the bidder must already meet it to qualify).\n"
+    "A filled-in form, certificate, declaration or undertaking that the bidder signs and encloses WITH the bid is judged by what "
+    "it certifies: a fact or commitment about the bidder, its product, data centre, staff, projects, compliance, "
+    "responsibility, intellectual property, service levels or support is bid, even when the promise covers the contract period; "
+    "a tender clause telling the selected contractor what to do is post_award. The same holds when the scope text says the "
+    "bidder has to provide an undertaking or certificate. A condition may be stated about the offered solution, "
+    "system, data centre, goods or their maker instead of the bidder: in a list of eligibility conditions it is bid.\n"
     "How the bid is prepared, signed, paged, formatted, sealed or uploaded is submission, never bid.\n"
     'Return {"clauses": [{"n": <clause number>, "stage": "bid|submission|price_bid|later_stage|post_award|none"}]} '
     "with one entry per clause.\n\nCLAUSES:\n"
@@ -218,13 +272,19 @@ EXTRACT_RULES = (
     "bidders into pq_criteria rows. Rules: rfp_sl_no = the clause id given; requirement = the clause text as printed "
     "(complete, every sentence, tables included); source_quote = concise exact verbatim excerpt (1-2 sentences, <= 240 chars) copied from the clause; rfp_page = the page "
     "given; stage = the stage given unless the clause clearly says otherwise; one row per separately assessable "
-    "requirement; skip a clause that imposes none. Use only these clauses - add nothing that is not in them; leave a "
+    "requirement; a requirement and the sentence naming its proof are ONE row - never a row for the proof alone; a certificate or "
+    "undertaking form gives a row with what it certifies (every listed item); a note under a table that adds a condition is a row of its "
+    "own; skip a clause that imposes none. Use only these clauses - add nothing that is not in them; leave a "
     "field empty when the clause does not state it.\n\n"
     "Each row: {\"id\", \"rfp_sl_no\", \"title\", \"requirement\", \"evidence_required\", \"rfp_page\", \"source_quote\", "
     "\"stage\", \"category\", \"applies_to_bidder_type\", \"applies_to_lot\", \"applies_if\", \"status\", "
     "\"numeric_rule\" (with \"alternatives\", \"years\", \"period_years\" when stated), \"formula\", \"updation_rule\", "
     "\"counting_rules\", \"personnel\", \"equipment\", \"certifications\"} - field meanings as in this schema:\n"
 )
+
+
+def _one_line(text: Any) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip()
 
 
 def _call(gw: Gateway, cfg: Settings, purpose: str, system: str, user: str, max_tokens: int, think: bool = False) -> dict | None:
@@ -307,6 +367,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     if spec_cands:
         clauses.extend(spec_cands)
         cands.extend(spec_cands)
+    cands = [u for c in cands for u in units(c) if len(u.text) >= 25 and _OBLIGATION.search(u.text)]
     h.candidates = len(cands)
     budget = [MAX_HARVEST_CALLS]
     budget_lock = threading.Lock()
@@ -328,7 +389,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         # clauses are numbered by position: a clause id such as '3.10' read back as the JSON number 3.1, or two
         # sections both numbering a clause '2.1', would otherwise lose the answer
         listing = "\n".join(f"{k + 1}. [{c.id}] {('(' + c.heading + ') ') if c.heading else ''}"
-                            f"{re.sub(r'\\s+', ' ', c.text)[:700]}" for k, c in enumerate(batch))
+                            f"{_one_line(c.text)[:UNIT_CHARS + 100]}" for k, c in enumerate(batch))
         ans = _call(gw, cfg, "rubric_harvest_classify", CLASSIFY_SYSTEM, CLASSIFY_RULES + listing, 2500) or {}
         for x in ans.get("clauses") or []:
             if isinstance(x, dict) and str(x.get("n") or "").strip().isdigit() and 1 <= int(str(x["n"]).strip()) <= len(batch):
@@ -344,7 +405,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         list(ex.map(classify, batches))
     for c in cands:
         h.by_stage[c.stage or "unclassified"] = h.by_stage.get(c.stage or "unclassified", 0) + 1
-    chosen = [c for c in cands if c.stage in EXTRACT_STAGES]
+    chosen = join_units([c for c in cands if c.stage in EXTRACT_STAGES])
     bds_entries = extract_bds_entries(clean_pages or pages)
     if bds_entries:
         enrich_clauses(chosen, bds_entries)
@@ -588,8 +649,9 @@ def _combine_parts(rows: list[dict]) -> list[dict]:
     for r in rows:
         cat = r.get("category")
         cat = cat[0] if isinstance(cat, list) and cat else cat
+        # rows of one table are separate conditions even in one category: only parts of ONE numbered item are joined
         key = (r.get("clause_text") or None, str(cat or "").lower(), str(r.get("stage") or "bid").lower(),
-               str(r.get("status") or "active").lower())
+               str(r.get("status") or "active").lower(), _sl(r.get("rfp_sl_no")))
         if key[0] is None or not key[1] or key[1] == "other" or key not in by_key:
             out.append(r)
             if key[0] is not None and key[1] and key[1] != "other":
@@ -616,7 +678,7 @@ SINGLE_TOPIC = frozenset({"bid_security", "portal_registration", "conflict_of_in
                           "local_presence", "bid_capacity", "equipment"})
 
 
-def combine_topics(rows: list[dict]) -> tuple[list[dict], int]:
+def combine_topics(rows: list[dict], topics: frozenset = SINGLE_TOPIC, by_words: bool = True) -> tuple[list[dict], int]:
     """NEW harvested bid rows of a single-topic category (or identical title/validity topic) become one row
     (parts kept): the same requirement restated across clauses is one requirement."""
     out: list[dict] = []
@@ -668,7 +730,7 @@ def combine_topics(rows: list[dict]) -> tuple[list[dict], int]:
         tkey = re.sub(r"\W+", " ", str(r.get("title") or "").lower()).strip()
         if re.search(r"\b(bid\s+validity|validity\s+of\s+(?:bid|offer|tender|proposal))\b", tkey):
             tkey = "__bid_validity__"
-        if new_bid and cat in SINGLE_TOPIC:
+        if new_bid and cat in topics:
             lot_key = tuple(sorted(str(x).strip().lower() for x in (r.get("applies_to_lot") or []) if str(x).strip()))
             btype_key = tuple(sorted(str(x).strip().lower() for x in (r.get("applies_to_bidder_type") or []) if str(x).strip().lower() != "all"))
             ckey = (cat, lot_key, btype_key)
@@ -677,11 +739,11 @@ def combine_topics(rows: list[dict]) -> tuple[list[dict], int]:
                 merged += 1
                 continue
             first[ckey] = r
-        elif new_bid and tkey and tkey in by_title:
+        elif new_bid and tkey and tkey in by_title and (by_words or tkey == "__bid_validity__"):
             _merge_into(by_title[tkey], r)
             merged += 1
             continue
-        elif new_bid:
+        elif new_bid and by_words:
             rw = _words(r)
             dup_target = None
             if len(rw) >= 3:
@@ -727,7 +789,7 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
 
     def run(batch: list[dict]) -> None:
         listing = "\n".join(f"{k + 1}. [clause {r.get('rfp_sl_no') or '?'}] {r.get('title') or ''}: "
-                            f"{re.sub(r'\\s+', ' ', str(r.get('requirement') or ''))[:700]}" for k, r in enumerate(batch))
+                            f"{_one_line(r.get('requirement'))[:700]}" for k, r in enumerate(batch))
         v_think = os.environ.get("RUBRIC_VERIFY_THINK", "0") == "1"
         ans = _call(gw, cfg, "rubric_harvest_verify", CLASSIFY_SYSTEM, VERIFY_RULES + listing, 3500 if v_think else 1500, think=v_think) or {}
         for x in ans.get("rows") or []:
@@ -763,7 +825,7 @@ def file_roles(files: list[tuple[str, list[dict]]], base_names: list[str], gw: G
     """C2: one focused question for every non-base file: its role in the tender."""
     if not files:
         return {}
-    listing = "\n\n".join(f"FILE: {n} ({len(pgs)} pages)\n{re.sub(r'\\s+', ' ', ' '.join(p.get('text') or '' for p in pgs[:2]))[:1200]}"
+    listing = "\n\n".join(f"FILE: {n} ({len(pgs)} pages)\n{_one_line(' '.join(p.get('text') or '' for p in pgs[:2]))[:1200]}"
                           for n, pgs in files)
     user = (f"The base tender document is: {', '.join(base_names)}. For each other file give its role: base_rfp (another "
             "part of the tender document), amendment (corrigendum / addendum changing the tender), prebid_replies (replies "

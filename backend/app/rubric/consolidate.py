@@ -14,6 +14,7 @@ from typing import Any
 
 from ..settings import RUBRIC_STRONG_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
+from .relations import ask_relations, fold_version, restates
 
 OTHER_FILTER_SYSTEM = "You filter harvested tender clauses categorized as 'other'. Return STRICT JSON only."
 
@@ -266,6 +267,17 @@ def consolidate_bid_rows(
         # Never swallow Legal Status / Constitution into Power of Attorney
         if ("legal status" in st_l or "constitution" in st_l) and "power of attorney" in it_l and "legal status" not in it_l:
             continue
+        # only a restatement may be folded (the matcher reads `requirement`, never `parts`): another version of the same
+        # condition is kept as a version, a different condition stays a row
+        if not restates(str(s.get("requirement") or ""), into):
+            rel = ask_relations([into, s], [1], gw).get(1) or {"relation": "different"}
+            if rel["relation"] == "version":
+                fold_version(into, s, rel.get("stricter") == 1, rel.get("difference") or "")
+                dropped.add(fid)
+                redir[fid] = tid_
+                merges_done.append({"from": fid, "into": tid_, "as": "version"})
+            if rel["relation"] != "same":
+                continue
         req_s = str(s.get("requirement") or "").strip()
         if req_s:
             into.setdefault("parts", []).append({

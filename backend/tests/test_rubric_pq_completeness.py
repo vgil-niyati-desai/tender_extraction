@@ -1,0 +1,320 @@
+"""Eligibility completeness: nothing a bidder could fail is folded away, skipped or invented. Mocked / offline only.
+
+Every rule is tried on several wordings / layouts of the same situation and on one that must not trigger it."""
+from __future__ import annotations
+
+import json
+import re
+from types import SimpleNamespace
+
+import pytest
+
+from backend.app.rubric.fact_enrich import own_facts
+from backend.app.rubric.harvest import Clause, _combine_parts, candidates, join_units, segment, units
+from backend.app.rubric.relations import (fix_polarity_titles, fold_version, place_harvested, relate_rows, restates,
+                                          scored_not_required)
+from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
+from backend.app.rubric.validate import Page, Sources, validate
+
+
+def row(rid, req, page="rfp.pdf p.5", sl="1", cat="other", **k):
+    return {"id": rid, "rfp_sl_no": sl, "title": k.pop("title", req[:30]), "requirement": req, "source_quote": req, "rfp_page": page,
+            "stage": "bid", "status": "active", "category": cat, **k}
+
+
+class Relate:
+    """Answers the relation question from {part of the asked row's text: (relation, part of the other row's text, stricter)}."""
+
+    def __init__(self, answers=None, stage="bid"):
+        self.answers, self.stage, self.calls = answers or {}, stage, []
+
+    def chat(self, **kw):
+        user = kw["messages"][1]["content"]
+        self.calls.append(kw["purpose"])
+        if kw["purpose"] != "rubric_relate":
+            ns = re.findall(r"(?m)^(\d+)\. \[clause", user)
+            return SimpleNamespace(content=json.dumps({"rows": [{"n": int(n), "stage": self.stage} for n in ns]}), finish_reason="stop")
+        lines = dict(re.findall(r"(?m)^(\d+)\. (\[.*)$", user.split("\n\n")[0]))
+        out = []
+        for n in re.findall(r"\d+", user.rsplit("ROWS ASKED:", 1)[1]):
+            rel, of, stricter = next((v for k, v in self.answers.items() if k in lines[n]), ("different", None, None))
+            m = next((k for k, t in lines.items() if of and of in t and int(k) < int(n)), None)
+            out.append({"n": int(n), "relation": rel, "of": m, "stricter": {"new": n, "old": m}.get(stricter), "difference": "values differ"})
+        return SimpleNamespace(content=json.dumps({"rows": out}), finish_reason="stop")
+
+
+# M1 - a restatement may be folded, anything with its own value / standard / negation may not ---------------------------
+
+
+@pytest.mark.parametrize("text", [
+    "The bidder should have valid GST certificate and PAN.",
+    "Whether bidder should have valid GST certificate and PAN",
+    "Bidder should have valid PAN and GST certificate",
+])
+def test_a_restatement_is_recognised_by_code(text):
+    assert restates(text, row("PQ-1", "The bidder should have valid GST certificate and PAN. Self-certified copies."))
+
+
+@pytest.mark.parametrize("text,own", [
+    ("The bidder shall have an average turnover of Rs 5 crore in the last three years", "The bidder shall have a turnover of Rs 5 crore in any one of the last 2 years"),
+    ("Mandatory certifications: ISO 27001 and PCI DSS", "The bidder must hold valid ISO 9001 certification"),
+    ("Consortium bidding is not allowed for the bidder", "The bidder must declare whether bidding individually or as a consortium, bidding allowed"),
+    ("The data centre shall be Tier IV certified", "The data centre shall be Tier III certified"),
+    ("More than 100 permanent employees with PF and ESI registration", "The company is not blacklisted; self-declaration of permanent employees"),
+])
+def test_a_different_value_standard_or_negation_is_never_a_restatement(text, own):
+    assert not restates(text, row("PQ-1", own))
+
+
+def test_rows_with_the_same_serial_number_in_two_files_are_not_folded():
+    table = [row("PQ-4", "Bidder should have positive net worth for the last 3 years", sl="4", cat="net_worth")]
+    new = [row("", "Bidder must be a registered company in the State, operating for five years", "portal.html p.1", "4", "legal_entity")]
+    out, stats = relate_rows(table, new, Relate(), None)
+    assert len(out) == 2 and "parts" not in out[0] and stats["different"] == 1
+
+
+def test_another_version_makes_one_row_with_the_stricter_text_governing_and_both_quoted():
+    table = [row("PQ-1", "Bidder must be a company registered in India", numeric_rule={"min_value": 5})]
+    new = [row("PQ-H2", "Bidder must be a company registered in Karnataka, India", "portal.html p.1", "2", source_file="portal.html")]
+    out, _ = relate_rows(table, new, Relate({"Karnataka": ("version", "registered in India", "new")}), None)
+    assert len(out) == 1 and out[0]["id"] == "PQ-1" and out[0]["needs_review"] is True
+    assert "Karnataka" in out[0]["requirement"] and "numeric_rule" not in out[0]  # no value of the version that lost
+    a, b = out[0]["variants"]
+    assert (a["governs"], b["governs"]) == (True, False) and a["file"] == "portal.html" and a["page"] == "p.1"
+    assert b["text"].endswith("registered in India") and a["quote"] and b["quote"] and a["difference"]
+
+
+def test_a_looser_version_does_not_change_the_requirement():
+    table = [row("PQ-2", "Turnover of Rs 25 crore and profit in all three years")]
+    out, _ = relate_rows(table, [row("PQ-H3", "Turnover of Rs 25 crore and profit in at least 2 of 3 years", sl="5.9")],
+                         Relate({"at least 2": ("version", "all three", "old")}), None)
+    assert out[0]["requirement"].endswith("all three years") and [v["governs"] for v in out[0]["variants"]] == [True, False]
+
+
+def test_two_new_rows_can_be_versions_of_each_other_and_an_unanswered_row_stays():
+    new = [row("PQ-H1", "Bidder shall have done 4 ERP projects", "check.docx p.1"),
+           row("PQ-H2", "Bidder shall have done 2 ERP projects", "portal.html p.1")]
+    out, _ = relate_rows([], new, Relate({"2 ERP": ("version", "4 ERP", "old")}), None)
+    assert len(out) == 1 and "4 ERP" in out[0]["requirement"] and len(out[0]["variants"]) == 2
+
+    class Broken:
+        def chat(self, **_k):
+            return SimpleNamespace(content="not json", finish_reason="stop")
+
+    out, stats = relate_rows([], new, Broken(), None)
+    assert len(out) == 2 and stats["unanswered"] == 1  # a failed question never loses a condition
+
+
+def test_place_harvested_keeps_a_bid_condition_out_of_a_submission_form_and_keeps_ids_unique():
+    table = [row("PQ-1", "Bidder must not be blacklisted", cat="blacklisting_debarment")]
+    harvested = [dict(row(None, "Self declaration on the letter head of the company", "rfp.pdf p.99", "Form 5"), stage="submission", harvested=True),
+                 dict(row(None, "The company has more than 100 permanent employees with PF and ESI", "rfp.pdf p.100", "Form 6"), harvested=True)]
+    out, info = place_harvested(table, harvested, Relate(), None)
+    hr = next(r for r in out if "100 permanent" in r["requirement"])
+    assert hr["stage"] == "bid" and hr["id"].startswith("PQ-H") and len({r["id"] for r in out}) == len(out)
+    assert info["relations"]["different"] == 1
+
+
+def test_emd_details_join_the_one_emd_row_but_another_amount_does_not():
+    table = [row("PQ-9", "EMD of Rs. 4,00,000", cat="bid_security")]
+    mode = dict(row(None, "EMD shall be paid through the portal in one transaction", cat="bid_security"), harvested=True)
+    out, _ = place_harvested(table, [mode], Relate(), None)
+    assert len(out) == 1
+    other = dict(row(None, "EMD of Rs. 9,00,000 for Lot 2", cat="bid_security"), harvested=True)
+    assert len(place_harvested(table, [other], Relate(), None)[0]) == 2
+
+
+def test_rows_of_one_table_are_not_joined_because_they_share_a_category():
+    rows = [dict(row("a", "3 banks with 20 branches", sl=s, cat="experience_similar_works"), clause_text="whole table") for s in ("5", "6")]
+    assert len(_combine_parts(rows)) == 2
+    same = [dict(row("a", t, sl="5", cat="experience_similar_works"), clause_text="whole table") for t in ("part one", "part two")]
+    assert len(_combine_parts(same)) == 1  # parts of ONE numbered item are one row
+
+
+# M2 / M3 - what the model is asked -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", [
+    "5.6 The CBS offered must be browser-based and follow a 3-tier architecture.",
+    "5.20 The solution must be capable of two-factor authentication.",
+    "4.2 The proposed Data Centre shall be Tier IV certified.",
+    "7. Credentials of the parent company shall not be considered.",
+    "(c) The software should have been live in at least three banks.",
+])
+def test_a_condition_about_the_product_is_a_candidate(text):
+    assert candidates([Clause("x", "f.pdf", [1], text)])
+
+
+def test_a_clause_without_an_obligation_is_not_a_candidate():
+    assert not candidates([Clause("x", "f.pdf", [1], "2. The bank has 26 branches in the district and one head office.")])
+
+
+NOTE = "Credentials, turnover and manpower of parent or group companies shall not be considered."
+
+
+@pytest.mark.parametrize("filler", [
+    "\n".join(f"{i}\nCriterion {i}: valid certificate number {i} shall be submitted by the bidder with the bid documents." for i in range(1, 14)),
+    " ".join(f"Tender field {i}: value {i} as shown on the portal page." for i in range(1, 40)),
+    "\n".join(f"The scope item {i} covers integration with system {i}" for i in range(1, 40)),
+])
+def test_a_condition_far_down_a_long_clause_is_in_its_own_unit(filler):
+    c = Clause("4", "f.pdf", [37, 38], f"{filler}\n{NOTE}", group_id=3)
+    us = units(c)
+    assert len(us) > 1 and all(len(u.text) <= 900 for u in us) and any(NOTE in u.text for u in us)
+    assert re.sub(r"\s+", "", "".join(u.text for u in us)) == re.sub(r"\s+", "", c.text)  # nothing is cut off
+    assert {(u.id, u.group_id) for u in us} == {("4", 3)}
+
+
+def test_a_short_clause_is_one_unit_and_neighbouring_units_of_one_stage_are_read_together():
+    assert units(Clause("1", "f", [1], "The bidder shall have GST.")) == [Clause("1", "f", [1], "The bidder shall have GST.")]
+    a, b, c = (Clause("4", "f", [1], t, stage=s, group_id=1) for t, s in (("one", "bid"), ("two", "bid"), ("three", "submission")))
+    assert [(x.text, x.stage) for x in join_units([a, b, c])] == [("one\ntwo", "bid"), ("three", "submission")]
+
+
+# M9 - scoring criteria are not bid conditions --------------------------------------------------------------------------
+
+TQ = [{"id": "TQ-1", "title": "ERP projects", "description": "Successfully implemented at least 2 ERP projects in the dairy industry in the last ten years"}]
+
+
+@pytest.mark.parametrize("page_text", ["Technical Evaluation. Maximum Points 20", "Annexure-5 Technical Score Matrix Table", "S.No Criteria Max. Marks"])
+def test_a_row_read_from_the_scoring_table_is_not_a_bid_condition(page_text):
+    r = row("PQ-H1", "Bidder should have successfully implemented at least 2 ERP projects in the dairy industry in the last ten years", "f.pdf p.27")
+    assert scored_not_required(r, TQ, {("f.pdf", 27): page_text})
+
+
+def test_the_same_words_on_an_eligibility_page_stay_a_bid_condition():
+    r = row("PQ-H1", "Bidder should have successfully implemented at least 2 ERP projects in the dairy industry in the last ten years", "f.pdf p.25")
+    assert not scored_not_required(r, TQ, {("f.pdf", 25): "Pre-qualification criteria", ("f.pdf", 27): "Maximum Points"})
+
+
+# M10 - facts of another row never leak in ------------------------------------------------------------------------------
+
+
+def test_fact_audit_adds_only_printed_facts_of_the_row_itself():
+    a, b = row("PQ-4", "Minimum 250 employees"), row("PQ-12", NOTE)
+    page = f"Minimum 250 employees. Certificate from the Head of HR. {NOTE} EPFO challan for March."
+    assert own_facts(f"Certificate from the Head of HR. {NOTE}", a, [a, b], page) == "Certificate from the Head of HR."
+    assert own_facts("Minimum 250 employees.", a, [a, b], page) == ""  # already there
+    assert own_facts("Must hold ISO 9001.", a, [a, b], page) == ""  # not printed
+    assert own_facts("EPFO challan for March.", a, [a, b], page) == "EPFO challan for March."
+
+
+# M11 - gap check -------------------------------------------------------------------------------------------------------
+
+
+def _pg(n, text, file="f.pdf"):
+    return Page(file, n, text, text, "digital", "rfp")
+
+
+def test_gap_check_reports_every_list_the_rows_come_from():
+    pages = [_pg(35, "\n".join(f"5.{i} The bidder must meet condition {i}" for i in range(1, 9)))]
+    rows = [{"rfp_sl_no": f"5.{i}"} for i in (1, 3, 4, 5, 7)]
+    assert missing_clause_numbers(rows, pages) == ["5.2", "5.6", "5.8"]
+    assert missing_clause_numbers(rows + [{"rfp_sl_no": "1", "variants": [{"clause": "5.2"}], "parts": [{"rfp_sl_no": "5.6"}]}], pages) == ["5.8"]
+
+
+def test_gap_check_ignores_an_unrelated_numbered_list_and_a_skipped_number():
+    general = [_pg(3, "\n".join(f"{i}. General instruction {i}" for i in range(1, 16)))]
+    assert missing_clause_numbers([{"rfp_sl_no": "1"}, {"rfp_sl_no": "2"}], general) == []
+    skipped = [_pg(5, "1.\nEntity\n2.\nGST\n3.\nTurnover\n4.\nNet worth\n6.\nBlacklist\n7.\nOffice")]
+    assert missing_clause_numbers([{"rfp_sl_no": s} for s in "123467"], skipped) == []  # 5 is not printed
+    assert missing_clause_numbers([{"rfp_sl_no": s} for s in ("1", "2", "3", "4", "7(a)")], skipped) == ["6"]
+
+
+def test_gap_check_does_not_span_from_the_table_to_a_far_annexure():
+    base = [{"file": "f.pdf", "page": n, "text": t} for n, t in
+            [(5, "1. GST\n2. PAN\n3. Turnover"), (40, "\n".join(f"{i}. Contract term {i}" for i in range(1, 30))), (90, "Form 7 Undertaking")]]
+    src = Sources(base, [])
+    pq = [{"id": f"PQ-{i}", "rfp_sl_no": s, "rfp_page": p} for i, (s, p) in enumerate([("1", "p.5"), ("2", "p.5"), ("3", "p.5"), ("7", "p.90")])]
+    assert "pq" not in validation_gaps({"pq_criteria": pq, "tq_criteria": []}, src)
+    assert "3" in validation_gaps({"pq_criteria": pq[:2] + pq[3:], "tq_criteria": []}, src)["pq"][0]
+
+
+# M12 - scaled scoring sections ------------------------------------------------------------------------------------------
+
+
+def _scored(rule):
+    tq = [("1", 20), ("2", 10), ("4.1", 30), ("4.2", 30), ("4.3", 40)]
+    r = {"tender_meta": {"extraction_warning": "technical rows add up to 130 but the tender's total is 100"},
+         "evaluation_method": {"total_technical_marks": 100},
+         "tq_criteria": [{"id": f"TQ-{i}", "rfp_sl_no": s, "max_marks": m} for i, (s, m) in enumerate(tq)]}
+    return r, scale_groups(r, Sources([{"file": "f.pdf", "page": 28, "text": rule}], []))
+
+
+@pytest.mark.parametrize("rule", [
+    "The points scored (Ps) out of 100 shall be computed as Ps=calculated Ps/100 * 70)",
+    "Presentation marks = marks obtained x 70/100",
+    "Presentation will be evaluated out of 100 marks and the marks shall be scaled to 70.",
+    "marks scored out of 100 will be proportionately reduced to a maximum of 70",
+])
+def test_a_scaled_section_counts_with_its_weight(rule):
+    r, n = _scored(rule)
+    assert n == 3 and sum(t["max_marks"] for t in r["tq_criteria"]) == pytest.approx(100)
+    assert r["tq_criteria"][2]["raw_max_marks"] == 30 and r["tq_criteria"][2]["max_marks"] == 21
+    assert r["tq_criteria"][2]["marks_scale"] == {"raw_total": 100, "scaled_to": 70, "factor": 0.7}
+    assert r["tender_meta"]["extraction_warning"] is None and scale_groups(r, Sources([], [])) == 0  # once only
+
+
+@pytest.mark.parametrize("text", ["Technical score St = 100 x T / Tm", "The minimum technical score is 70 out of 100.", "Score = marks/100 * 60"])
+def test_marks_are_not_scaled_without_a_rule_that_explains_the_total(text):
+    r, n = _scored(text)
+    assert n == 0 and r["tq_criteria"][2]["max_marks"] == 30
+
+
+# M13 - titles ------------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("title,req,want", [
+    ("Consortium Allowed", "Consortium bidding is strictly not allowed.", "Consortium Not Allowed"),
+    ("Joint Venture permitted", "No joint venture or consortium shall participate.", "Joint Venture Not permitted"),
+    ("Sub-contracting Allowed", "The bidder shall not subcontract the work.", "Sub-contracting Not Allowed"),
+    ("Consortium Allowed", "A consortium of up to three members is allowed.", "Consortium Allowed"),
+    ("Consortium Not Allowed", "Consortium is not permitted.", "Consortium Not Allowed"),
+])
+def test_a_title_never_says_the_opposite_of_its_rule(title, req, want):
+    r = {"pq_criteria": [{"title": title, "requirement": req}]}
+    fix_polarity_titles(r)
+    assert r["pq_criteria"][0]["title"] == want
+
+
+# M7 / M8 - validation of portal conditions and of versions ----------------------------------------------------------------
+
+BASE = [{"file": "rfp.pdf", "page": 25, "text": "1. The bidder must be a registered company in India for the last five years.\n2. Valid GST."}]
+PORTAL = [("portal.html", [{"file": "portal.html", "page": 1, "doc_role": "notice", "text":
+           "Condition 1: Bidders shall not be under a declaration of ineligibility for corrupt practices.\n2 The bidder must be a "
+           "registered company in Karnataka, India for the last five years."}])]
+
+
+def _validated(rows):
+    r = {"tender_meta": {}, "evaluation_method": {"type": "L1"}, "corrigenda_changes": [], "ambiguities": [], "pq_criteria": rows, "tq_criteria": []}
+    v = validate(r, Sources(BASE, PORTAL))
+    return r, v
+
+
+def test_a_condition_printed_only_on_the_portal_page_is_kept_when_it_was_read_there():
+    q = "Bidders shall not be under a declaration of ineligibility for corrupt practices."
+    r, v = _validated([row("PQ-1", "The bidder must be a registered company in India for the last five years.", "p.25"),
+                       row("PQ-H2", q, "portal.html p.1", harvested=True), row("PQ-3", q, "portal.html p.1"),
+                       row("PQ-H4", "Portal condition nobody printed anywhere at all", "portal.html p.1", "", harvested=True)])
+    assert [x["id"] for x in r["pq_criteria"]] == ["PQ-1", "PQ-H2"]
+    assert r["pq_criteria"][1]["rfp_page"] == "portal.html p.1"
+
+
+def test_versions_are_kept_only_with_a_quote_that_is_really_printed():
+    good, bad = (row("PQ-1", "The bidder must be a registered company in India for the last five years.", "p.25") for _ in "ab")
+    fold_version(good, row("PQ-H2", "The bidder must be a registered company in Karnataka, India for the last five years.", "portal.html p.1"),
+                 True, "India / in Karnataka")
+    fold_version(bad, row("PQ-H3", "The bidder shall own an aircraft hangar in Mysuru since 1990 or earlier", "portal.html p.1"), False, "x")
+    r, v = _validated([good, dict(bad, id="PQ-5")])
+    kept, dropped = r["pq_criteria"]
+    assert [(x["file"], x["page"], x["governs"]) for x in kept["variants"]] == [("portal.html", "p.1", True), ("rfp.pdf", "p.25", False)]
+    assert kept["needs_review"] and "Karnataka" in kept["requirement"]
+    assert "variants" not in dropped and any(w["check"] == "variant_removed" for w in v["warnings"])
+
+
+def test_a_numbered_table_and_its_note_are_all_asked():
+    text = "4. Eligibility Criteria\n" + "\n".join(f"{i}\nCriterion {i}: the bidder shall hold certificate {i} valid on the bid date and "
+                                                   f"submit a self attested copy of it with the technical bid." for i in range(1, 13)) + "\n" + NOTE
+    cl = segment([{"file": "f.pdf", "page": 37, "text": text}])
+    us = [u for c in candidates(cl) for u in units(c)]
+    assert any(NOTE in u.text for u in us)

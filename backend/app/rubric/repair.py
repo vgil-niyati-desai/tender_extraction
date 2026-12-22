@@ -68,6 +68,31 @@ def _span(pages: list[Page], base: list[Page]) -> list[Page]:
     return [p for p in base if p.file == f and lo <= p.page <= hi + 1]
 
 
+def _row_areas(rubric: dict, rows: list[dict], base: list[Page]) -> list[tuple[list[Page], list[dict]]]:
+    """The areas the rows were read from: per file, neighbouring cited pages (and the page after), with the rows citing
+    them. A row cited 80 pages away is another area, not one span over everything between."""
+    info = {r["id"]: r for r in (rubric.get("validation") or {}).get("rows", [])}
+    files = list(dict.fromkeys(p.file for p in base))
+    cited: dict[str, dict[int, list[dict]]] = {}
+    for row in rows:
+        ref = str(row.get("rfp_page") or "")
+        file = next((f for f in files if f in ref), files[0] if len(files) == 1 else None)
+        if file is None:
+            continue
+        for n in set(info.get(row.get("id"), {}).get("pages") or []) or pages_of(ref.replace(file, "")):
+            cited.setdefault(file, {}).setdefault(n, []).append(row)
+    out = []
+    for file, by_page in cited.items():
+        nums = sorted(by_page)
+        groups = [[nums[0]]]
+        for n in nums[1:]:
+            groups[-1].append(n) if n - groups[-1][-1] <= 2 else groups.append([n])
+        for g in groups:
+            members = list({id(r): r for n in g for r in by_page[n]}.values())
+            out.append(([p for p in base if p.file == file and g[0] <= p.page <= g[-1] + 1], members))
+    return out
+
+
 def find_gaps(rubric: dict, sources: Sources) -> dict[str, list[str]]:
     gaps: dict[str, list[str]] = {}
     warnings = (rubric.get("validation") or {}).get("warnings") or []
@@ -126,22 +151,57 @@ def clause_runs(pages: list[Page]) -> list[list[str]]:
     return [r for runs in families.values() for r in runs]
 
 
+def _numbered_lists(pages: list[Page]) -> list[list[tuple[str, int, str]]]:
+    """Printed numbered lists as (label, page, first text of the item): one numbering family (1, 2 ... / 5.1, 5.2 ... /
+    (1), (2) ...), in order, on the same or the next page. A skipped number (a list printed 4, 6) does not end a list."""
+    lists: dict[tuple, list[list[tuple[str, int, str]]]] = {}
+    for p in pages:
+        lines = p.text.splitlines()
+        for k, line in enumerate(lines):
+            m = _LABEL.match(line)
+            if not m:
+                continue
+            raw = m.group(1)
+            text = " ".join([line[m.end():]] + lines[k + 1:k + 6]).strip()
+            if raw.startswith("("):
+                fam, n, full = (p.file, "paren", ""), int(raw.strip("()")), raw.strip("()")
+            elif "." in raw:
+                parent, last = raw.rsplit(".", 1)
+                fam, n, full = (p.file, "dot", parent), int(last), raw
+            else:
+                fam, n, full = (p.file, "int", ""), int(raw), raw
+            runs = lists.setdefault(fam, [])
+            open_run = runs[-1] if runs else None
+            if n == 1:
+                runs.append([(full, p.page, text)])
+            elif open_run and p.page - open_run[-1][1] <= 1 and 1 <= n - int(open_run[-1][0].rsplit(".", 1)[-1]) <= 2:
+                open_run.append((full, p.page, text))
+    return [r for runs in lists.values() for r in runs]
+
+
 def missing_clause_numbers(rows: list[dict], pages: list[Page]) -> list[str]:
-    """Clause numbers of the numbered table on these pages that no row carries (best-matching run, >= 2 matches)."""
-    have = {_norm_label(r.get("rfp_sl_no") or r.get("id")) for r in rows}
+    """Numbers of the lists the rows were read from that no row carries. A list counts as "the rows' list" only when at
+    least two rows AND at least 40 % of its items match it: an unrelated numbered list on the same pages never does.
+    Every such list is checked, not only the best one."""
+    have: set[str] = set()
+    for r in rows:
+        for v in [r.get("rfp_sl_no") or r.get("id")] + [x.get("clause") for x in r.get("variants") or [] if isinstance(x, dict)] \
+                + [x.get("rfp_sl_no") for x in r.get("parts") or [] if isinstance(x, dict)]:
+            if v:
+                have.add(_norm_label(v))
 
     def matches(label: str) -> bool:
         lab = _norm_label(label)
-        return any(h == lab or h.endswith("." + lab) for h in have)
+        return any(h == lab or h.endswith("." + lab) or (h.startswith(lab) and not h[len(lab)].isdigit()
+                                                         and not re.match(r"\.\d", h[len(lab):])) for h in have)
 
-    best, best_hits = [], 0
-    for run in clause_runs(pages):
-        hits = sum(1 for lab in run if matches(lab))
-        if hits > best_hits or (hits == best_hits and len(run) > len(best)):
-            best, best_hits = run, hits
-    if best_hits < 2:
-        return []
-    return [lab for lab in best if not matches(lab)]
+    out: list[str] = []
+    for items in _numbered_lists(pages):
+        labels = [lab for lab, _, _ in items]
+        hits = [lab for lab in labels if matches(lab)]
+        if len(hits) >= 2 and len(hits) >= 0.4 * len(labels):
+            out += [lab for lab in labels if lab not in hits and lab not in out]
+    return out
 
 
 def validation_gaps(rubric: dict, sources: Sources) -> dict[str, list[str]]:
@@ -162,12 +222,12 @@ def validation_gaps(rubric: dict, sources: Sources) -> dict[str, list[str]]:
         rows = rubric.get(key) or []
         if not rows:
             continue
-        span = _span(_row_pages(rubric, rows, sources.base), sources.base)
-        missing = missing_clause_numbers(rows, span)
-        if missing:
-            gaps.setdefault(kind, []).append(
-                f"the {label} table on {sources.label(span)} has numbered clause(s) {', '.join(missing)} that the "
-                f"rubric does not include; include every numbered clause")
+        for span, group in _row_areas(rubric, rows, sources.base):
+            missing = missing_clause_numbers(group, span)
+            if missing:
+                gaps.setdefault(kind, []).append(
+                    f"the {label} table on {sources.label(span)} has numbered clause(s) {', '.join(missing)} that the "
+                    f"rubric does not include; include every numbered clause")
     return gaps
 
 
@@ -220,6 +280,50 @@ def repair(session: Session, raw: dict, gaps: dict[str, list[str]], ctxs: dict[s
         raw = candidate
         entry["outcome"] = "accepted"
     return raw, log
+
+
+_SCALE_RULES = (
+    # "Ps = calculated Ps / 100 * 70"
+    re.compile(r"(?i)/\s*(?P<raw>\d{2,4})\s*\)?\s*[*x\u00d7]\s*(?P<to>\d{1,3})\b"),
+    # "= marks x 70 / 100"
+    re.compile(r"(?i)[*x\u00d7]\s*\(?\s*(?P<to>\d{1,3})\s*/\s*(?P<raw>\d{2,4})\b"),
+    # "marks out of 100 will be scaled / converted / normalised / prorated / reduced to 70"
+    re.compile(r"(?i)out\s+of\s+(?P<raw>\d{2,4})\b[^.\n]{0,120}?\b(?:scaled|converted|normali[sz]ed|pro-?rated|reduced|brought)\b"
+               r"[^.\n]{0,40}?\bto\s+(?:a\s+(?:scale|maximum|weightage)\s+of\s+)?(?P<to>\d{1,3})\b"),
+)
+
+
+def scale_groups(rubric: dict, sources: Sources) -> int:
+    """A section scored out of A and scaled to B ("points out of 100, x 70 / 100"): its rows count with their scaled marks.
+    Applied only when the tender prints the rule, one section's rows add up to exactly A, and with B in place of A all
+    rows add up to the printed total. ``raw_max_marks`` keeps the printed marks (slabs stay as printed) and
+    ``marks_scale`` = {"raw_total", "scaled_to", "factor"} documents it."""
+    rows = [r for r in rubric.get("tq_criteria") or [] if isinstance(r, dict)]
+    if not rows or any(r.get("marks_scale") for r in rows) or not marks_conflict(rubric):
+        return 0
+    total = float((rubric.get("evaluation_method") or {}).get("total_technical_marks") or 0)
+    marks = {id(r): float(r.get("max_marks") or 0) for r in rows if not r.get("is_group")}
+    current = sum(tq_groups(rubric).values())
+    groups: dict[str, list[dict]] = {}
+    for r in rows:
+        m = re.match(r"\s*(?:tq[-\s]*)?([a-z]?\d{1,2}|[a-z])\b", str(r.get("rfp_sl_no") or ""), re.I)
+        if m and id(r) in marks:
+            groups.setdefault(m.group(1).lower(), []).append(r)
+    text = "\n".join(p.text for p in sources.base)
+    found = {(float(m.group("raw")), float(m.group("to"))) for rx in _SCALE_RULES for m in rx.finditer(text)}
+    hits = [(g, raw, to) for raw, to in found for g in groups.values()
+            if 0 < to < raw and abs(sum(marks[id(r)] for r in g) - raw) < 0.01 and abs(current - raw + to - total) < 0.5]
+    if len(hits) != 1:
+        return 0
+    group, raw, to = hits[0]
+    for r in group:
+        r["raw_max_marks"] = r["max_marks"]
+        r["max_marks"] = round(marks[id(r)] * to / raw, 4)
+        r["marks_scale"] = {"raw_total": raw, "scaled_to": to, "factor": round(to / raw, 6)}
+    tm = rubric.get("tender_meta") or {}
+    if str(tm.get("extraction_warning") or "").startswith("technical rows add up"):
+        tm["extraction_warning"] = None
+    return len(group)
 
 
 MARKS_SUFFIX = ("\n\nA CHECK OF YOUR PREVIOUS ANSWER FOUND A CONFLICT (not a gap): {problem}. Re-read the technical "

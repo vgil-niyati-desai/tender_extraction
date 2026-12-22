@@ -1,0 +1,340 @@
+"""How two eligibility rows relate: the same condition, another version of it, or a different condition.
+
+The matcher judges a row's ``requirement`` only. A condition folded into another row's ``parts`` is therefore never
+judged, so rows are folded only when the folded text adds nothing to judge:
+
+1. ``restates`` (code): the text is contained in the row, or repeats it with no number, standard or negation of its own.
+2. ``relate_rows`` (one focused question per batch): for every other new row, which earlier row states the same
+   condition, if any -
+   * ``same``       -> kept in that row's ``parts`` (display only);
+   * ``version``    -> ONE row: the stricter text governs (it becomes ``requirement``); every version is kept in the
+                       optional ``variants`` list and ``needs_review`` is set;
+   * ``different``  -> its own row.
+Rows are never folded on a shared serial number or category alone.
+
+``variants`` (optional row field): [{"text", "page", "file", "quote", "clause", "governs": bool, "difference": str}],
+the governing version first. A reader that ignores it still sees the governing text in ``requirement``.
+"""
+from __future__ import annotations
+
+import concurrent.futures as cf
+import re
+from typing import Any
+
+from ..settings import RUBRIC_STRONG_MODEL, Settings
+from .gateway import Gateway, GatewayError, parse_json_lenient
+
+RELATE_BATCH = 12
+ROW_CHARS = 420
+VERSION_FIELDS = ("rfp_sl_no", "requirement", "rfp_page", "source_quote", "clause_text", "source_file", "numeric_rule", "formula",
+                  "counting_rules", "updation_rule", "evidence_required", "certifications", "personnel", "equipment")
+
+_NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_NEG = re.compile(r"(?i)\b(?:not|no|never|neither|without|prohibited|barred|disallowed)\b")
+_STANDARD = re.compile(r"(?i)\b(?:iso(?:\s*/\s*iec)?\s*[-:]?\s*\d{4,5}|soc\s*[-]?\s*[123]\b|pci[\s-]*dss|cmmi?\b|stqc|cert-?in|tier\s*[-]?\s*"
+                       r"(?:iv|iii|ii|i|\d)\b|gst(?:in)?\b|pan\b|epf\b|esic?\b|bis\b|cdsco|udyam)")
+_FILLER = {"the", "a", "an", "of", "to", "in", "and", "or", "for", "by", "with", "be", "is", "are", "as", "on", "at", "any", "must", "should",
+           "shall", "have", "has", "having", "bidder", "bidders", "tenderer", "their", "its", "from", "that", "this", "whether", "copy",
+           "copies", "submitted", "submit", "uploaded", "yes", "will", "duly", "signed"}
+
+
+def flat(s: Any) -> str:
+    return re.sub(r"[^a-z0-9₹%.]+", " ", str(s or "").lower().replace(",", "")).strip()
+
+
+def _content(s: str) -> set[str]:
+    return {w.strip(".") for w in flat(s).split() if len(w.strip(".")) > 1} - _FILLER
+
+
+def numbers(s: Any) -> set[str]:
+    return {m.group(0).replace(",", "").rstrip(".").lstrip("0") or "0" for m in _NUM.finditer(str(s or ""))}
+
+
+def standards(s: Any) -> set[str]:
+    return {re.sub(r"[\s\-:/]+|iec", "", m.group(0).lower()) for m in _STANDARD.finditer(str(s or ""))}
+
+
+def category(row: dict) -> str:
+    c = row.get("category")
+    return str(c[0] if isinstance(c, list) and c else c or "").strip().lower()
+
+
+def is_bid(row: dict) -> bool:
+    return str(row.get("stage") or "bid").lower() == "bid" and str(row.get("status") or "active").lower() == "active"
+
+
+def restates(text: str, row: dict) -> bool:
+    """The text adds nothing to judge to the row: contained in it, or nearly all its words are the row's own with no
+    number, named standard or negation the row lacks."""
+    own = " ".join(str(row.get(k) or "") for k in ("title", "requirement", "source_quote", "evidence_required"))
+    a, b = flat(text), flat(own)
+    if not a or a in b:
+        return True
+    if numbers(text) - numbers(own) or standards(text) - standards(own):
+        return False
+    if bool(_NEG.search(text)) != bool(_NEG.search(own)):
+        return False
+    wa, wb = _content(text), _content(own)
+    return len(wa) >= 3 and len(wa & wb) >= 0.9 * len(wa)
+
+
+RELATE_SYSTEM = "You compare conditions of one public tender and say which of them are the same. Return strict JSON only."
+RELATE_RULES = (
+    "Above are eligibility conditions taken from different places of ONE tender (tender text, annexures, forms, checklist, "
+    "portal page). A bidder will be judged on every row separately, so a row may only be folded into another row when "
+    "nothing is lost. For each row number asked below, compare it with every EARLIER row (a lower number) and answer:\n"
+    "- same: an earlier row already states this condition completely - same subject, same values, or the row only repeats "
+    "it, names the documents / form that prove it, or leaves blanks to fill in for it. Everything a bidder could fail in "
+    "this row is already in the earlier row(s).\n"
+    "- version: an earlier row is about the SAME condition (same subject and same kind of proof) but states it "
+    "differently: another amount, count, period, date, place, list of allowed entities or certificates, or the opposite "
+    "rule (allowed / not allowed). Give in `stricter` the number of the row that is harder to satisfy, and in "
+    "`difference` the two values in a few words.\n"
+    "- different: everything else. Two conditions a bidder must prove separately are different even when they share many "
+    "words: another certificate or standard, another kind of experience or past project, another count of another thing, "
+    "staff and turnover, an undertaking about another subject. Also different: each row has a condition the other lacks.\n"
+    "The same serial number in two files means nothing. When unsure between same and version, answer version; when unsure "
+    "between version and different, answer different.\n"
+    'Return {"rows": [{"n": <row asked>, "relation": "same|version|different", "of": <earlier row number or null>, '
+    '"stricter": <row number or null>, "difference": "..."}]} with one entry for every row asked.\n'
+)
+
+
+def _one_line(row: dict, n: int) -> str:
+    req = re.sub(r"\s+", " ", str(row.get("requirement") or row.get("source_quote") or "")).strip()
+    return f"{n}. [{row.get('rfp_page') or '?'} | {row.get('rfp_sl_no') or '-'}] {row.get('title') or ''}: {req[:ROW_CHARS]}"
+
+
+def ask_relations(rows: list[dict], ask: list[int], gw: Gateway, model: str = RUBRIC_STRONG_MODEL) -> dict[int, dict]:
+    """{index: {"relation", "of" (index), "stricter" (index), "difference"}} for the rows asked (indexes into rows)."""
+    listing = "ROWS\n" + "\n".join(_one_line(r, k + 1) for k, r in enumerate(rows))
+    batches = [ask[i:i + RELATE_BATCH] for i in range(0, len(ask), RELATE_BATCH)]
+
+    def run(batch: list[int]) -> dict[int, dict]:
+        user = f"{listing}\n\n{RELATE_RULES}\nROWS ASKED: {', '.join(str(k + 1) for k in batch)}"
+        try:
+            res = gw.chat(purpose="rubric_relate", section="harvest", model=model, max_tokens=2200, temperature=0.0,
+                          think=False, json_mode=True, messages=[{"role": "system", "content": RELATE_SYSTEM},
+                                                                 {"role": "user", "content": user}])
+            ans = parse_json_lenient(res.content) if res.finish_reason != "length" else {}
+        except (GatewayError, ValueError):
+            return {}
+        out: dict[int, dict] = {}
+        for x in ans.get("rows") or []:
+            if not isinstance(x, dict):
+                continue
+            n, of, st = (_int(x.get(k)) for k in ("n", "of", "stricter"))
+            rel = str(x.get("relation") or "").strip().lower()
+            if n is None or n - 1 not in batch or rel not in ("same", "version", "different"):
+                continue
+            if rel != "different" and (of is None or not 1 <= of < n):
+                rel = "different"  # no earlier row named: nothing to fold into
+            out[n - 1] = {"relation": rel, "of": of - 1 if of and rel != "different" else None,
+                          "stricter": st - 1 if st is not None and st in (n, of) else None, "difference": str(x.get("difference") or "").strip()[:240]}
+        return out
+
+    answers: dict[int, dict] = {}
+    with cf.ThreadPoolExecutor(4) as ex:
+        for got in ex.map(run, batches):
+            answers.update(got)
+    return answers
+
+
+def _int(v: Any) -> int | None:
+    m = re.fullmatch(r"\s*(?:row\s*)?(\d+)\s*", str(v if v is not None else ""), re.I)
+    return int(m.group(1)) if m else None
+
+
+def _file_page(row: dict) -> tuple[str, str]:
+    ref = str(row.get("rfp_page") or "")
+    m = re.match(r"(?s)(.*?)\s*(p\.\s*\d+(?:\s*[-–]\s*\d+)?)\s*$", ref)
+    return (str(row.get("source_file") or (m.group(1) if m else "")).strip(), (m.group(2) if m else ref).strip())
+
+
+def as_variant(row: dict, governs: bool, difference: str) -> dict:
+    file, page = _file_page(row)
+    return {"text": str(row.get("requirement") or row.get("source_quote") or "").strip(), "page": page, "file": file,
+            "quote": str(row.get("source_quote") or "").strip(), "clause": row.get("rfp_sl_no"), "governs": governs,
+            "difference": difference}
+
+
+def fold_same(into: dict, row: dict) -> None:
+    """A restatement: shown with the row, adds only the structured fields the row lacks."""
+    req = str(row.get("requirement") or "").strip()
+    if req and flat(req) not in flat(into.get("requirement")) and not any(
+            flat(req) == flat(p.get("requirement")) for p in into.get("parts") or [] if isinstance(p, dict)):
+        into.setdefault("parts", []).append({"title": row.get("title"), "rfp_sl_no": row.get("rfp_sl_no"), "requirement": req,
+                                             "rfp_page": row.get("rfp_page")})
+    for v in row.get("variants") or []:  # versions already known to the folded row stay versions
+        add_variant(into, v)
+    for k in ("category", "applies_to_bidder_type", "applies_to_lot", "applies_if", "personnel", "equipment", "certifications",
+              "numeric_rule", "formula", "counting_rules", "updation_rule", "clause_text"):
+        if into.get(k) in (None, "", [], {}) and row.get(k) not in (None, "", [], {}):
+            into[k] = row[k]
+
+
+def add_variant(into: dict, variant: dict) -> None:
+    have = into.setdefault("variants", [as_variant(into, True, "")])
+    if not any(flat(v.get("text")) == flat(variant.get("text")) for v in have):
+        have.append({**variant, "governs": False})
+    if len(have) < 2:
+        into.pop("variants", None)
+
+
+def fold_version(into: dict, row: dict, row_is_stricter: bool, difference: str) -> None:
+    """Two versions of one requirement: one row, the stricter text governs, both are quoted, a person decides."""
+    if row_is_stricter:
+        old = {k: into.get(k) for k in VERSION_FIELDS}
+        earlier = [v for v in into.get("variants") or [] if not v.get("governs")]
+        into["variants"] = [as_variant(row, True, difference), as_variant({**into, **old}, False, difference)] + earlier
+        for k in VERSION_FIELDS:  # values of the version that does not govern never stay on the row
+            if row.get(k) not in (None, "", [], {}):
+                into[k] = row[k]
+            elif k not in ("rfp_sl_no", "evidence_required"):
+                into.pop(k, None)
+    else:
+        add_variant(into, as_variant(row, False, difference))
+        if into.get("variants") and not into["variants"][0].get("difference"):
+            into["variants"][0]["difference"] = difference
+    if into.get("variants"):
+        into["needs_review"] = True
+        note = "the tender states this requirement in different versions; the stricter one governs here"
+        reasons = into.setdefault("review_reasons", [])
+        if note not in reasons:
+            reasons.append(note)
+    if not is_bid(into) and is_bid(row):
+        into["stage"] = "bid"
+
+
+def relate_rows(fixed: list[dict], new: list[dict], gw: Gateway, cfg: Settings, model: str = RUBRIC_STRONG_MODEL
+                ) -> tuple[list[dict], dict[str, Any]]:
+    """The rows with every new row placed: folded as a restatement, kept as another version, or a row of its own."""
+    out = [dict(r) for r in fixed]
+    stats: dict[str, Any] = {"asked": 0, "restated_by_code": 0, "same": 0, "version": 0, "different": 0, "unanswered": 0, "log": []}
+    pending: list[dict] = []
+    for r in new:
+        hit = next((o for o in out + pending if is_bid(o) and restates(str(r.get("requirement") or ""), o)), None)
+        if hit is not None:
+            fold_same(hit, r)
+            stats["restated_by_code"] += 1
+        else:
+            pending.append(dict(r))
+    if not pending:
+        return out, stats
+    rows = out + pending
+    first = len(out)
+    ask = [k for k in range(first, len(rows)) if k > 0]
+    answers = ask_relations(rows, ask, gw, model)
+    stats["asked"] = len(ask)
+    target: dict[int, int] = {}
+    keep = set(range(len(rows)))
+
+    def resolve(k: int) -> int:
+        while k in target:
+            k = target[k]
+        return k
+
+    for k in ask:
+        a = answers.get(k)
+        if a is None:
+            stats["unanswered"] += 1
+            continue
+        stats[a["relation"]] += 1
+        if a["relation"] == "different":
+            continue
+        of = resolve(a["of"])
+        row, into = rows[k], rows[of]
+        stats["log"].append({"row": f"{row.get('rfp_page')} {row.get('rfp_sl_no')}: {row.get('title')}", "relation": a["relation"],
+                             "of": f"{into.get('rfp_page')} {into.get('rfp_sl_no')}: {into.get('title')}", "difference": a["difference"]})
+        if a["relation"] == "same":
+            fold_same(into, row)
+        else:
+            fold_version(into, row, a["stricter"] == k, a["difference"])
+        target[k] = of
+        keep.discard(k)
+    return [rows[k] for k in sorted(keep)], stats
+
+
+# one requirement however many clauses describe its amount, mode, form or exemptions; not a condition on the bidder's record
+FORMALITY_TOPICS = frozenset({"bid_security", "portal_registration", "site_visit"})
+_SCORING_PAGE = re.compile(r"(?i)\bmax(?:imum)?\s*\.?\s*(?:marks?|points?|score)\b|\bmarks?\s+(?:allotted|awarded|breakup|break-up)|"
+                           r"(?:technical|scoring|score|marking|evaluation)\s+(?:score\s+)?(?:matrix|scheme|sheet)|\bscore\s+matrix")
+
+
+def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[str, int], str]) -> bool:
+    """A harvested row read from a scoring table (or the form that repeats it): it earns marks, it does not decide who may
+    bid. Needs both: the row's words are a technical row's words, and its page is a scoring page."""
+    text = f"{row.get('title') or ''} {row.get('requirement') or ''}"
+    words = _content(str(row.get("requirement") or ""))
+    if len(words) < 3 or not tq_rows:
+        return False
+    file, page = _file_page(row)
+    nums = [int(x) for x in re.findall(r"\d+", page)]
+    on_page = [t for (f, p), t in page_texts.items() if p in nums and (not file or f == file)]
+    if not any(_SCORING_PAGE.search(t) for t in on_page):
+        return False
+    for tq in tq_rows:
+        tq_text = f"{tq.get('title') or ''} {tq.get('description') or ''} {tq.get('source_quote') or ''} {tq.get('clause_text') or ''}"
+        if len(words & _content(tq_text)) >= 0.7 * len(words) and not numbers(text) - numbers(tq_text) - {"0", "1"}:
+            return True
+    return False
+
+
+def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: Settings, tq_rows: list[dict] | None = None,
+                    pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
+    """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
+    (nothing in them is judged); a harvested bid condition is checked (stage), then placed by ``relate_rows``."""
+    from .harvest import MERGE_NOTES, combine_topics, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
+
+    bid = [dict(r, id=f"PQ-H{len(table) + k + 1}") for k, r in enumerate(harvested) if is_bid(r)]
+    bid_keys = {id(r) for r in harvested if is_bid(r)}
+    other = [r for r in harvested if id(r) not in bid_keys]
+    page_texts = {(p.get("file", ""), int(p.get("page") or 0)): p.get("text") or "" for p in pages or []}
+    scored = 0
+    for r in bid:
+        if scored_not_required(r, tq_rows or [], page_texts):
+            r["stage"] = "later_stage"
+            scored += 1
+    bid, verdicts = verify_new_rows(bid, gw, cfg)
+    other += [r for r in bid if not is_bid(r)]
+    bid, topics = combine_topics([r for r in bid if is_bid(r)], FORMALITY_TOPICS, by_words=False)
+    placed: list[dict] = []
+    fixed = [dict(r) for r in table]
+    for r in bid:  # the EMD's mode / form / receipt belongs to the tender's one EMD row unless it states another amount
+        same = [t for t in fixed if category(t) == category(r) and category(r) in FORMALITY_TOPICS]
+        if len(same) == 1 and not {n for n in numbers(r.get("requirement")) - numbers(same[0].get("requirement")) if len(n) > 3}:
+            fold_same(same[0], r)
+        else:
+            placed.append(r)
+    rows, stats = relate_rows(fixed, placed, gw, cfg)
+    rows, dup = merge_rows(rows, other)
+    seen: set[str] = {str(r.get("id") or "") for r in rows if not r.get("harvested")}
+    n = len(rows)
+    for r in rows:  # ids stay unique and keep the PQ-H mark of a harvested row
+        if r.get("harvested") and (not r.get("id") or r["id"] in seen):
+            n += 1
+            r["id"] = f"PQ-H{n}"
+        seen.add(str(r.get("id") or ""))
+    return rows, {"merged_as_duplicates": dup, "merged": list(MERGE_NOTES.get()), "verify": verdicts, "topics_combined": topics,
+                  "scored_not_required": scored, "relations": stats}
+
+
+_JV_WORD = r"(?:consorti\w+|joint\s+ventures?|jvs?|sub-?\s?contract\w*|sub-?\s?lett?ing)"
+_TITLE_YES = re.compile(r"(?i)\b(?:is\s+|are\s+)?(allowed|permitted|permissible|acceptable|accepted)\b")
+_RULE_NO = re.compile(rf"(?i){_JV_WORD}[^.;]{{0,60}}?\b(?:not\s+(?:be\s+)?(?:\w+\s+)?(?:allowed|permitted|permissible|acceptable|accepted|entertained|"
+                      rf"considered|eligible)|prohibited|disallowed)|\bno\s+{_JV_WORD}|"
+                      rf"\bshall\s+not\s+(?:\w+\s+){{0,2}}(?:form|{_JV_WORD})")
+
+
+def fix_polarity_titles(rubric: dict) -> int:
+    """'Consortium Allowed' over a rule that says consortium is not allowed misleads a reader who sees only titles."""
+    fixed = 0
+    for row in rubric.get("pq_criteria") or []:
+        title = str(row.get("title") or "")
+        if not isinstance(row, dict) or not re.search(rf"(?i)\b{_JV_WORD}\b", title) or not _TITLE_YES.search(title) \
+                or re.search(r"(?i)\b(?:not|no|non|whether|if)\b", title):
+            continue
+        if _RULE_NO.search(f"{row.get('requirement') or ''} {row.get('source_quote') or ''}"):
+            row["title"] = _TITLE_YES.sub(lambda m: "Not " + m.group(1), title, count=1)
+            fixed += 1
+    return fixed

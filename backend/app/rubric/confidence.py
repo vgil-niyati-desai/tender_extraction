@@ -204,6 +204,8 @@ def assess(rubric: dict, sources: Sources, rows_info: list[dict], warnings: list
             if re.search(r"(?i)\bas\s+per\s+(?:the\s+)?(?:appendix|nit|bid\s+data\s+sheet|data\s+sheet)\b", req_s) \
                     and not re.search(r"(?:rs\.?|inr|₹|lakh|crore|%)\s*\d|\d+\s*(?:%|lakh|crore|years?)", req_s, re.I):
                 reasons.append("unresolved_cross_ref")
+        if row.get("variants"):
+            reasons.append("conflicting_versions")
         row["confidence"] = _status(reasons)
         record("eligibility", row.get("id"), row["confidence"], row.get("rfp_page"))
 
@@ -214,14 +216,14 @@ def assess(rubric: dict, sources: Sources, rows_info: list[dict], warnings: list
             reasons.append("group_mismatch")
         printed = {float(v) for v in _MAX_MARKS.findall(row.get("clause_text") or "")}
         same = [c for c in tq if str(c.get("rfp_sl_no") or "") == str(row.get("rfp_sl_no") or "")]
-        expected = num(row.get("group_max")) if row.get("is_group") else num(row.get("max_marks"))
+        expected = num(row.get("group_max")) if row.get("is_group") else num(row.get("raw_max_marks") or row.get("max_marks"))
         if len(printed) == 1 and (len(same) == 1 or row.get("is_group")) and abs((expected or 0) - printed.pop()) > 0.01:
             reasons.append("printed_max_mismatch")
         if row.get("clause_text") and not _slab_marks_by_labels(row):
             reasons.append("slab_mark_not_by_label")
         marks = [s.get("marks") for s in row.get("slabs") or []] + [row.get("marks_per_unit"), row.get("cap")]
         if not row.get("is_group"):
-            marks.append(row.get("max_marks"))
+            marks.append(row.get("raw_max_marks") or row.get("max_marks"))
         if text.strip() and not _numbers_ok(text, *[m for m in marks if m is not None]):
             reasons.append("number_not_in_clause")
         row["confidence"] = _status(reasons)

@@ -269,8 +269,9 @@ def locate_by_fragments(row: dict, kind: str, pages: list[Page], cited: set[int]
 def _row_numbers(row: dict, kind: str) -> list[tuple[str, float]]:
     vals: list[tuple[str, float]] = []
     if kind == "tq":
-        if num(row.get("max_marks")) is not None:
-            vals.append(("max_marks", num(row.get("max_marks"))))
+        printed_max = num(row.get("raw_max_marks") if row.get("marks_scale") else row.get("max_marks"))
+        if printed_max is not None:
+            vals.append(("max_marks", printed_max))
         for i, s in enumerate(row.get("slabs") or [], 1):
             for f in ("marks", "min", "max"):
                 v = num(s.get(f)) if s.get(f) is not None else None
@@ -703,6 +704,45 @@ def _marks_structure(row: dict, rubric: dict, rep: "Report", corrections: Counte
                              "the printed maximum is kept", rid)
 
 
+def _check_variants(rubric: dict, sources: Sources, rep: "Report") -> None:
+    """Every version of a requirement must quote text that is on its page; one that does not is removed (and one version
+    alone is no conflict). The page and file are those the quote was found on."""
+    from .evidence import snap_quote  # noqa: PLC0415 - evidence imports this module
+
+    everywhere = sources.base + [p for _, pgs in sources.amendments for p in pgs]
+    for row in rubric.get("pq_criteria") or []:
+        if not isinstance(row.get("variants"), list):
+            row.pop("variants", None)
+            continue
+        kept = []
+        for v in row["variants"]:
+            if not isinstance(v, dict):
+                continue
+            quote = str(row.get("source_quote") if v.get("governs") and row.get("source_quote") else v.get("quote") or v.get("text") or "")
+            named = [p for p in everywhere if v.get("file") and p.file == v["file"]] or everywhere
+            locs = find_text(quote, named, True) or find_text(quote, everywhere, True)
+            if locs:
+                cited = pages_of(v.get("page"))
+                loc = next((lc for lc in locs if {p.page for p in lc} & cited), locs[0])
+                v["quote"] = quote
+            else:
+                snap = snap_quote(quote or str(v.get("text") or ""), named) or snap_quote(quote or str(v.get("text") or ""), everywhere)
+                if not snap:
+                    rep.add("variant_removed", f"{row.get('id')}: a version of this requirement could not be found in the "
+                                               f"documents and was removed: {quote[:100]!r}", row.get("id"))
+                    continue
+                loc = [p for p in everywhere if any((p.file, p.page) == (sp["file"], sp["page"]) for sp in snap["spans"])]
+                v["quote"] = " ".join(re.sub(r"\s+", " ", sp["text"]).strip() for sp in snap["spans"])
+            v["file"] = loc[0].file
+            v["page"] = f"p.{loc[0].page}" + (f"-{loc[-1].page}" if len(loc) > 1 else "")
+            kept.append(v)
+        if len(kept) >= 2 and sum(1 for v in kept if v.get("governs")) == 1:
+            row["variants"] = kept
+            row["needs_review"] = True
+        else:
+            row.pop("variants", None)
+
+
 def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None = None,
              timings: dict[str, float] | None = None) -> dict:
     from .evidence import clause_text, exact_span, local_clause_window, snap_quote  # noqa: PLC0415
@@ -1003,6 +1043,8 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             row["verification_status"] = info["verification_status"]
             rows_out.append(info)
 
+    _check_variants(rubric, sources, rep)
+
     # R5: a row with no clause number whose text is found nowhere (RFP, amendments, snap) is not a criterion
     dropped_rows = []
     status_of = {r["id"]: r for r in rows_out}
@@ -1013,7 +1055,10 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             numbered = bool(re.search(r"\d|^\(?[a-z]\)?$|^\(?[ivxl]+\)?$", sl, re.I))
             info_ = status_of.get(row.get("id"), {})
             cited_file = str(row.get("rfp_page") or "").split(" p.")[0]
-            if info_.get("evidence_status") == "found_in_amendment" and file_kind(cited_file, sources) == "notice":
+            # a bid condition read clause by clause from the notice itself (harvested, its stage checked) stands: portals
+            # state conditions the tender document lacks. A row the table call filled from a notice still does not.
+            own_clause = (row.get("harvested") and str(row.get("stage") or "") == "bid") or row.get("variants")
+            if info_.get("evidence_status") == "found_in_amendment" and file_kind(cited_file, sources) == "notice" and not own_clause:
                 dropped_rows.append({"id": row.get("id"), "rfp_sl_no": row.get("rfp_sl_no"), "title": row.get("title"),
                                      "reason": "its only evidence is a notice; notices never create criteria"})
                 rep.add("row_dropped", f"{row.get('id')}: found only in the notice {cited_file}; notices never create "
