@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from backend.app.rubric.fact_enrich import own_facts
-from backend.app.rubric.harvest import (Clause, _combine_parts, candidates, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
+from backend.app.rubric.harvest import (Clause, _combine_parts, bid_by_wording, candidates, verify_new_rows, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
                                         needs_second_look, printed_on, states_a_rule,                                        segment, stage_answers, strip_signature, units)
 from backend.app.rubric.relations import (asks_nothing, fee_handling, fix_polarity_titles, fold_version, harder, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
                                           scored_not_required)
@@ -541,6 +541,50 @@ def test_an_optional_preference_is_no_condition(text, pref):
 def test_a_short_note_under_a_long_table_is_a_unit_of_its_own(note):
     table = "\n".join(f"{i}. The bidder shall hold certificate {i}, valid on the bid date and issued by the competent authority of the State." for i in range(1, 12))
     assert any(u.text.strip().endswith(note) and len(u.text) < 120 for u in units(Clause("4", "f", [3], f"{table}\nNote: {note}")))
+
+
+@pytest.mark.parametrize("text,bid", [
+    ("10. I/We further certify that no investigation by a regulatory authority is pending against us.", True),
+    ("I/We hereby declare that we have not been convicted by a Court of Law for any offence.", True),
+    ("We certify that in the last three years we have neither failed to perform on any contract nor been expelled.", True),
+    ("Any attempt to influence the authority by personal canvassing will disqualify the tenderer.", True),
+    ("Any bidder found to have engaged in fraudulent or corrupt practices shall be liable for rejection of the bid.", True),
+    ("I/We hereby irrevocably waive any right to challenge any decision of the Authority.", False),
+    ("I/We agree to keep this offer open for 120 days.", False),
+    ("The Bank Guarantee shall be returned after the contract is completed.", False)])
+def test_declared_facts_and_disqualifying_conduct_are_bid_conditions(text, bid):
+    assert bid_by_wording(text) is bid and (not bid or bool(candidates([Clause("1", "f", [1], text)])))
+
+
+@pytest.mark.parametrize("text,rule", [
+    ("The Bidder shall submit only one Proposal.", True), ("Each firm may submit only one bid, either alone or as a partner.", True),
+    ("If a bidder submits more than one bid all of them shall be rejected.", True),
+    ("Consortium/Joint Venture (JV) of not more than three (3) members, including the Lead Member.", True),
+    ("A consortium should not consist of more than two firms.", True), ("The bid shall be one PDF file of at most 20 MB.", False),
+    ("The consortium agreement shall be on stamp paper of Rs 100.", False)])
+def test_one_bid_per_bidder_and_the_size_of_a_consortium_are_rules(text, rule):
+    assert states_a_rule(row("PQ-H1", text)) is rule
+
+
+def test_a_demand_under_an_eligibility_heading_is_not_moved_behind_the_bid():
+    text = "The bidder should have experience in one or more of the following areas: AI, cloud"
+    for clause, stage in (("B. Technical Eligibility\n" + text, "bid"), ("Technical evaluation\n" + text, "later_stage")):
+        r = row("PQ-H1", text, harvested=True, clause_text=clause)
+
+        class GW:
+            def chat(self, **_kw):
+                return SimpleNamespace(content='{"later_stage": ["R1"]}', finish_reason="stop")
+
+        [out], _ = verify_new_rows([r], GW(), None)
+        assert out["stage"] == stage
+
+
+def test_a_misquoted_end_never_runs_into_the_next_row():
+    table = ("2. The Bidder should have a turnover of Rs. 15 Crore during 2024-25\nCopies of statements\n3. The Bidder should have completed "
+             "5 ERP projects.\n4. CMMI Level 5 certificate.")
+    assert cut_text(table, "The Bidder should have a turnover", "words nobody printed", ["The Bidder should have completed 5"]).endswith("Copies of statements")
+    assert cut_text(table, "The Bidder should have a turnover", "words nobody printed").endswith("Copies of statements")  # the next numbered item
+    assert cut_text(table, "The Bidder should have a turnover", "CMMI Level 5 certificate", ["The Bidder should have completed 5"]).endswith("Copies of statements")
 
 
 def test_an_item_of_an_eligibility_list_stays_with_its_list():
