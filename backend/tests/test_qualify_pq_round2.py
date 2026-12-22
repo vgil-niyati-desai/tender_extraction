@@ -505,3 +505,40 @@ def test_any_n_proofs_is_silent_when_pms_holds_enough_kinds_or_one_is_asked():
     # 'any two projects of' is a count of projects, not of proof documents
     assert C.any_n_proof_parts(_HELD, {"requirement": "Experience in any two of the following: CBS, ATM switch, "
                                                       "mobile banking."}) == []
+
+
+# ---------------------------------------------------------------- round 3 (batch 1): '% of the estimated cost'
+
+@pytest.mark.parametrize("text,lakh", [
+    ("Average Annual Turnover should be at least 100% of the estimated cost of the tender", "24 lakh"),
+    ("one similar work of value not less than 80 % of the estimated cost", "19.20 lakh"),
+    ("Annual turnover of 30% (thirty percent) of the tender value in each of the last 3 years", "7.20 lakh"),
+    ("three similar completed works each costing not less than 40% of the estimated cost of the work", "9.60 lakh"),
+])
+def test_a_share_of_the_estimate_is_put_in_rupees(text, lakh):
+    got = C.P.with_estimate(text, C.P.estimate_inr("Rs. 24,00,000/-"))
+    assert f"(= Rs {lakh})" in got
+
+
+def test_no_estimate_or_no_percentage_leaves_the_text_alone():
+    text = "Average annual turnover of at least 100% of the estimated cost"
+    assert C.P.with_estimate(text, C.P.estimate_inr("Not disclosed")) == text
+    plain = "Average annual turnover of Rs 5 crore; 20% of the workforce must be certified"
+    assert C.P.with_estimate(plain, 2400000.0) == plain
+    assert C.P.estimate_inr("INR 3.5 Crore") == 35000000.0 and C.P.estimate_inr("12") is None
+
+
+@pytest.mark.parametrize("req", [
+    "The bidder must be a Public / Private Limited Company incorporated in India and operating in India for at least "
+    "5 years as on date of the RFP.",
+    "Registered company under the Companies Act, in business for not less than three years.",
+    "A firm registered in India for a minimum of 7 years as on the bid due date.",
+    "An LLP or company registered in India and existing for more than 10 years.",
+])
+def test_years_with_a_qualifier_inside_an_entity_row_get_their_own_part(req):
+    assert "years_in_business" in C.routed_types({"requirement": req}, ["legal_entity"])
+
+
+def test_an_entity_row_with_no_years_gets_no_years_part():
+    req = "The bidder should be a company registered in India under the Companies Act 2013 with a valid GST number."
+    assert "years_in_business" not in C.routed_types({"requirement": req}, ["legal_entity"])

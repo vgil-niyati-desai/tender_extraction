@@ -88,7 +88,12 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     with ctx.stage("classify"):
         types, how = checks.classify(crit, ctx)
         types = checks.routed_types(crit, types)
+    original_requirement = crit.get("requirement")
     crit = {**crit, "check_types": types}
+    estimate = P.estimate_inr((ctx.tender or {}).get("estimated_value"))
+    if estimate and P.with_estimate(crit.get("requirement") or "", estimate) != crit.get("requirement"):
+        crit["requirement"] = P.with_estimate(crit["requirement"], estimate)  # '% of the estimated cost' in rupees
+        crit["estimate_note"] = f"the tender's estimated value Rs {estimate:,.0f} (tender_meta) is used for the percentages"
     parts: list[dict[str, Any]] = []
     basis, actions, notes = None, [], []
     retrieval: dict[str, Any] = {}
@@ -134,6 +139,8 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
     checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict
+    if crit.get("estimate_note") and "requirement" in verdict:
+        verdict["requirement"] = original_requirement  # the row as extracted; the rupee figures are in the explanation
     verdict["template_checks"] = [
         {"pms_doc_id": d, "file_name": r.get("file_name"), "level": r["level"], "note": r["note"],
          "signals": r["signals"], "pages_scanned": r["pages_scanned"]}

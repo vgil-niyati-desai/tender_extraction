@@ -85,7 +85,8 @@ _FACILITY = re.compile(r"\bSOC\b|security\s+operations?\s+cent(?:re|er)|data\s*c
 
 
 # conditions inside a criterion that have their own existing check (routed there) or none (shown as not checked)
-_YEARS_OLD = re.compile(r"(?:since|for)\s+(?:the\s+)?(?:last|past)?\s*(?:\d{1,2}|one|two|three|four|five|six|seven|eight|"
+_YEARS_OLD = re.compile(r"(?:since|for)\s+(?:the\s+)?(?:last|past)?\s*(?:(?:at\s+least|a\s+minimum\s+of|minimum(?:\s+of)?|"
+                        r"not\s+less\s+than|more\s+than|over)\s+)?(?:\d{1,2}|one|two|three|four|five|six|seven|eight|"
                         r"nine|ten)\s*(?:\(\s*\w+\s*\)\s*)?years|\b\d{1,2}\s+years?\s+old\b|in\s+(?:existence|"
                         r"operation|business)\s+for", re.I)
 _TAX_WORDS = re.compile(r"\bGST\b|\bPAN\b|income\s*tax\s+returns?|\bITRs?\b", re.I)
@@ -2288,6 +2289,8 @@ def carry_variants(crit: dict[str, Any], verdict: dict[str, Any]) -> None:
         verdict["explanation"] = (verdict.get("explanation") or "") + " Not checked (held in the row's parts, not " \
             "judged automatically): " + "; ".join(unjudged) + "."
         reasons.append("conditions in the row's parts were not judged: " + "; ".join(u.split(":")[0] for u in unjudged))
+    if crit.get("estimate_note"):
+        verdict["explanation"] = (verdict.get("explanation") or "") + f" ({crit['estimate_note']}.)"
     if variants:
         lines = []
         for v in variants:
