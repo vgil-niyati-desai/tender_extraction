@@ -114,6 +114,10 @@ _GENERIC_WORK = set("similar work works nature estimated cost value order orders
                     "intent".split())
 
 
+# keyword-table entries that name the tender's client, not a kind of work
+_CLIENT_KEYS = {"educational", "institute"}
+
+
 def own_work_terms(terms: list[str]) -> list[str]:
     """The search terms that name a kind of work (not 'similar work', 'estimated cost', numbers or percentages)."""
     return [t for t in terms if not re.search(r"\d|%", t)
@@ -125,7 +129,10 @@ def scope_terms(tender: dict[str, Any] | None) -> list[str]:
     keyword table ('Academic ERP System' -> 'ERP'): used when a requirement asks for 'similar' work and does not say
     what that is. Retrieval only."""
     t = tender or {}
-    return keyword_terms({}, f"{t.get('title') or ''}. {t.get('executive_brief') or ''}")
+    low = f"{t.get('title') or ''}. {t.get('executive_brief') or ''}".lower()
+    terms = [x for key, syns in SYNONYMS.items() if key not in _CLIENT_KEYS
+             and re.search(rf"\b{re.escape(key)}(?:s|es)?\b", low) for x in syns]
+    return list(dict.fromkeys(terms))[:10]
 
 
 def similar_undefined(text: str, terms: list[str]) -> bool:

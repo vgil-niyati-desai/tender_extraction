@@ -202,3 +202,8 @@ def test_a_missing_word_is_not_ocr_spacing():
 def test_ocr_spacing_match_does_not_start_inside_a_longer_word():
     page = "the bank appointed someoneMEITY empaneled to host the core banking application"
     assert not verify_quote("one MEITY empaneled to host the core banking application", {1: page})["verified"]
+
+
+def test_scope_terms_never_name_the_tenders_client():
+    got = X.scope_terms({"title": "Blockchain platform for the Tribal Research and Training Institute"})
+    assert not {"university", "college", "institute"} & {t.lower() for t in got}
