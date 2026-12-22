@@ -121,6 +121,22 @@ def _own_text(c: Clause) -> str:
     return re.split(rf"\n\s*{re.escape(c.id)}\.\d", c.text, maxsplit=1)[0].strip()
 
 
+PORTAL_FIELD = "NDA/Pre Qualification"
+_PORTAL_FIELD = re.compile(r"(?i)\s*NDA\s*/\s*Pre[-\s]?Qualification\s*:?\s*")
+
+
+def portal_condition(lines: list[str], at: int) -> str | None:
+    """The value of the e-procurement portal's own field for the pre-qualification condition, when the buyer filled it in with a
+    condition ('Please refer Tender documents', 'NA' are not one)."""
+    if not _PORTAL_FIELD.fullmatch(lines[at]):
+        return None
+    value = next((ln.strip() for ln in lines[at + 1:at + 3] if ln.strip()), "")
+    if len(value) < 25 or re.match(r"(?i)independent\s+external\s+monitor", value) or \
+            re.search(r"(?i)\b(?:refer|as\s+per|as\s+mentioned|see)\b[^.]{0,60}\b(?:tender|nit|rfp|bid|documents?|attached)\b", value):
+        return None
+    return value
+
+
 def segment(pages: list[dict]) -> list[Clause]:
     """Numbered clauses of the base document(s), across pages, and their (a) / (i) / A. sub-items; a clause too long
     for one question is split."""
@@ -135,7 +151,16 @@ def segment(pages: list[dict]) -> list[Clause]:
             out.append(cur)
             cur = None
             base_id, lead, letter, sect = "", "", "", ""
-        for line in (p.get("text") or "").splitlines():
+        lines = (p.get("text") or "").splitlines()
+        for at, line in enumerate(lines):
+            value = portal_condition(lines, at)
+            if value:  # a field between the fee and the contract type: a clause of its own
+                if cur:
+                    out.append(cur)
+                out.append(Clause(PORTAL_FIELD, p["file"], [p["page"]], f"{line.strip()}\n{value}"))
+                cur = None
+                base_id, lead, letter, sect = "", "", "", ""
+                continue
             sm = _SUB.match(line)
             sub = _sub_label(sm, letter) if sm and cur is not None and not _LABEL.match(line) else None
             if sub is not None and sub[1]:
@@ -797,14 +822,20 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     for c in clauses:
         by_group.setdefault((c.file, c.group_id), []).append(c)
     certified: set[tuple[str, int]] = set()
-    for key in dict.fromkeys((c.file, c.group_id) for c in chosen if c.stage == "bid"):
+    fields = [(c.file, c.group_id) for c in clauses if c.id == PORTAL_FIELD]
+    for key in dict.fromkeys([(c.file, c.group_id) for c in chosen if c.stage == "bid"] + fields):
         pieces = by_group.get(key) or []
         if not pieces:
             continue
         whole_form = Clause(pieces[0].id, pieces[0].file, pieces[0].pages, "\n".join(x.text for x in pieces), pieces[0].heading, "bid", key[1])
-        if not is_certificate(whole_form):
+        if whole_form.id == PORTAL_FIELD:
+            value = _one_line(whole_form.text.split("\n", 1)[1])
+            r = {"rfp_sl_no": PORTAL_FIELD, "title": first_sentences(value, 80), "requirement": value, "source_quote": value, "stage": "bid", "harvested": True,
+                 "category": "experience_similar_works" if re.search(r"(?i)\bexperience\b", value) else "other"}
+        elif is_certificate(whole_form):
+            r = certificate_row(whole_form)
+        else:
             continue
-        r = certificate_row(whole_form)
         texts = {(p["file"], p["page"]): p.get("text") or "" for p in pages}
         pgs = printed_on(certified_text(whole_form.text), key[0], sorted(set(whole_form.pages)), texts) or whole_form.pages[:1]
         label = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
@@ -813,7 +844,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         r.update(rfp_page=label, clause_text=whole_form.text.strip()[:FULL_CLAUSE_CHARS])
         h.rows.append(r)
         certified.add(key)
-        h.certificates += 1
+        h.certificates += bool(r.get("signed_form"))
     chosen = [c for c in chosen if (c.file, c.group_id) not in certified]
 
     def grouped(items: list[Clause]) -> list[list[Clause]]:

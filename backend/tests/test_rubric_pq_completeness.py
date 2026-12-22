@@ -1005,3 +1005,35 @@ def test_a_fact_only_two_repeating_rows_hold_is_not_lost_with_both():
            row("PQ-H2", "The hosting site shall have ISO 27001 as well as PCI DSS certificates", "p.9", "B")]
     out, _ = relate_rows(table, new, Relate({"hosting site": ("same", "must hold", "same")}), None)
     assert any("PCI DSS" in r["requirement"] for r in out)
+
+
+@pytest.mark.parametrize("label,value,found", [
+    ("NDA/Pre Qualification", "Experience in the supply of water meters to at least 5 municipalities", True),
+    ("NDA / Pre-Qualification", "Registered contractor of class A with a turnover of Rs 3 crore", True),
+    ("NDA/Pre Qualification", "Please refer Tender documents.", False),
+    ("NDA/Pre Qualification", "As per the eligibility conditions of the NIT", False),
+    ("NDA/Pre Qualification", "NA", False),
+    ("Pre-Qualification", "Criteria and the documents asked from every bidder", False),  # a table heading, not the portal's field
+])
+def test_the_portals_own_prequalification_field_is_a_condition_when_filled_in(label, value, found):
+    class GW:
+        def chat(self, **kw):
+            return SimpleNamespace(content=json.dumps({"none": [f"C{k}" for k in range(1, 30)], "pq_criteria": []}), finish_reason="stop")
+
+    page = f"Tender Fee in Rs\n1,000\nEMD Amount in Rs\n5,00,000\nWork Item Details\nTitle\nSupply of goods\n{label}\n{value}\nIndependent External Monitor/Remarks\nNA\nContract Type\nTender"
+    h = harvest([{"file": "portal.html", "page": 1, "text": page}], GW(), None)
+    assert [r["requirement"] for r in h.rows if r["stage"] == "bid"] == ([value] if found else [])
+    clauses = "\n".join(c.text for c in segment([{"file": "portal.html", "page": 1, "text": page}]))
+    assert "Contract Type" in clauses and "Tender Fee" in clauses  # nothing around it is lost
+
+
+@pytest.mark.parametrize("letter,others,formality", [
+    ("Sir/Madam, having examined the tender, we, the undersigned, offer to supply the pumps. We confirm that we have not been blacklisted or debarred.",
+     ["The bidder must not be blacklisted or debarred by any government body"], True),
+    ("Dear Sir, we offer to build the hall as per the drawings and confirm our price is firm.", [], True),
+    ("Dear Sir, we offer to supply the pumps. We confirm that no director has been convicted.", ["The bidder must not be blacklisted"], False),
+    ("The bidder must offer to train ten operators and must not be blacklisted.", ["The bidder must not be blacklisted"], False),
+])
+def test_the_bid_letter_is_a_formality_only_when_its_facts_have_rows(letter, others, formality):
+    from backend.app.rubric.relations import whole_bid_letter
+    assert whole_bid_letter(row("PQ-H9", letter), [row(f"PQ-{i}", t) for i, t in enumerate(others)]) is formality

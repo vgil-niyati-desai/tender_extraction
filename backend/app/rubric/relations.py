@@ -562,6 +562,20 @@ def buyer_or_letter_talk(row: dict) -> bool:
     return bool(_BUYER_RIGHT.search(req)) and not _DISQUALIFIES.search(req) and not _DEMAND.search(req) and not quantities(req)
 
 
+_OFFERS = re.compile(r"(?i)\b(?:sir|madam)\b.{0,400}?\b(?:we|undersigned)\b.{0,60}?\boffer\s+to\b", re.S)
+
+
+def whole_bid_letter(row: dict, others: list[dict]) -> bool:
+    """The bid letter read as one row ('Sir, having examined the tender we offer to supply ... We confirm that ...'): how the bid is
+    handed in, when every fact about the bidder's past in it is a condition of another row. Otherwise the letter keeps its row."""
+    req = str(row.get("requirement") or "")
+    if not _OFFERS.search(req):
+        return False
+    facts = {m.group(0).lower().replace("-", "").replace(" ", "")[:9] for m in _PAST_FACT.finditer(req)}
+    known = {m.group(0).lower().replace("-", "").replace(" ", "")[:9] for o in others for m in _PAST_FACT.finditer(str(o.get("requirement") or ""))}
+    return facts <= known
+
+
 def name_the_conduct(row: dict) -> None:
     """A clause that rejects bids for misconduct is titled by the conduct, not by the authority's right to reject."""
     from .harvest import _DISQUALIFIES  # noqa: PLC0415
@@ -722,7 +736,8 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     fixed = [dict(r) for r in table]
     for r in fixed + bid:
         if is_bid(r) and (only_bid_validity(r) or general_acceptance(r) or r.get("harvested") and (
-                fee_handling(r) or says_nothing_itself(r) or buyer_or_letter_talk(r))):
+                fee_handling(r) or says_nothing_itself(r) or buyer_or_letter_talk(r)
+                or whole_bid_letter(r, [o for o in fixed + bid if o is not r and is_bid(o)]))):
             r["stage"] = "submission"
         elif is_bid(r) and only_a_preference(r):
             r["stage"] = "later_stage"
