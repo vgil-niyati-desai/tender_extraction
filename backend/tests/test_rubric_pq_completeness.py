@@ -145,9 +145,9 @@ def test_a_pointer_or_a_definition_is_no_condition(text, empty):
 
 
 def test_a_passage_cites_the_page_it_is_printed_on():
-    pages = {("f.pdf", 7): "Functional list a b c", ("f.pdf", 8): "Router should have a 20 Mbps\nlicense and must be", ("f.pdf", 9): "delivered with support for IPv6."}
+    pages = {("f.pdf", 7): "Functional list a b c", ("f.pdf", 8): "Router should have a 20 Mbps\nlicense and must be", ("f.pdf", 9): "delivered with full support for the IPv6 protocol."}
     assert printed_on("Router should have a 20 Mbps license", "f.pdf", [7, 8, 9], pages) == [8]
-    assert printed_on("Router should have a 20 Mbps license and must be delivered with support for IPv6", "f.pdf", [7, 8, 9], pages) == [8, 9]
+    assert printed_on("Router should have a 20 Mbps license and must be delivered with full support for the IPv6 protocol", "f.pdf", [7, 8, 9], pages) == [8, 9]
     assert printed_on("nothing like that is printed", "f.pdf", [7, 8, 9], pages) == []
 
 
