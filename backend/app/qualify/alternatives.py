@@ -39,8 +39,29 @@ def split_rule(text: str) -> dict[str, Any] | None:
             "options": options, "head": head, "tail": tail, "source": "rule"}
 
 
+# 'or' that joins no alternatives: '20 or more branches', 'Tier III or higher'
+_NOT_ALTERNATIVE_OR = re.compile(r"\bor\s+(?:more|less|above|below|higher|lower|greater|fewer|later|earlier)\b", re.I)
+# a sentence that lists the documents to submit as proof: its 'or' is between proof documents, not alternatives of work
+_PROOF_LIST = re.compile(r"work\s+orders?|purchase\s+orders?|go-?\s*live\s+certificates?|client\s+(?:references?|"
+                         r"certificates?|list)|self-?\s*declaration|confirmation\s+letters?|completion\s+certificates?|"
+                         r"\bPOs?\b|\bLOIs?\b|letters?\s+of\s+(?:intent|award)|testimonials?|copies\s+of", re.I)
+
+
+def condition_only(text: str) -> str:
+    """The requirement without its proof-document sentences and with non-alternative 'or' removed."""
+    sents = re.split(r"(?<=[.;])\s+", text or "")
+    keep = [x for x in sents if not (len(_PROOF_LIST.findall(x)) >= 2 or re.match(r"\s*(?:Proof|Evidence|Supporting|"
+                                                                                 r"Documents?)\b", x, re.I))]
+    if not keep:  # every sentence lists proof documents: the 'or' joins documents, not alternatives of work
+        return ""
+    out = " ".join(keep)
+    return _NOT_ALTERNATIVE_OR.sub(lambda m: "and " + m.group(0).split(None, 1)[1], out)
+
+
 def split_alternatives(text: str, llm=None, section: str | None = None) -> dict[str, Any] | None:
-    """{phrase, options, head, tail, source: rule|llm} or None (no alternatives)."""
+    """{phrase, options, head, tail, source: rule|llm} or None (no alternatives). Only the requirement's conditions
+    are split: proof-document lists and '20 or more' are not alternatives."""
+    text = condition_only(text)
     got = split_rule(text)
     if got:
         return got

@@ -427,3 +427,31 @@ Held-out certificate-scope cases, scored against LLMThing (the sets were written
     * *The judge can still move a verdict between runs when both readings agree* (a project read as `close` in one
       run and `same` in the next, both readings agreeing each time). Check: the judge reasons of any new Meets.
 
+
+### Profile-test fixes (`feature/evidence-pq-fixes`)
+
+Found on six VGIL-profile tenders (CBS, ERP, e-gov portal, DC/IaaS); general rules, no tender names in code.
+
+1. **Misread rules.** Entity lists are split per item ('Company/LLP/Partnership/Co-operative Society'); an item the
+   parser does not know makes the list unable to refute (Unable to Verify + review, never Does Not Meet). 'Valid
+   ISO/CMMI certification' is any valid ISO or CMMI. Certificates named as 'certified X', 'X certified', 'X
+   Certification' (up to four words) are searched by name; 'by a CERT-In empanelled agency' is an auditor, not a
+   certificate. A copyright / IPR registration does not expire (holder under a former name is noted). A certificate
+   edition issued after the bid date is not the one in force. 'Profit in at least N of the last M years'. 'In India'
+   is met by any Indian state; 'preferably X' is a note; 'specify the nearest support centre' is a statement the
+   bidder makes. Segment turnover is not proved by the MoA unless the tender names the MoA. 'N employees, including
+   <roles>' is a total headcount; '(100) employees' is read.
+2. **Missing checks and routing.** Liquid assets (CA certificate, else balance-sheet section sub-totals of the year
+   asked; an older year is at most Partially Meets). Product ownership (copyright / IPR registration per product
+   named; none -> Unable to Verify; never Does Not Meet). OEM authorisation letters (a conditional 'if applicable'
+   letter is a declaration). POA / board resolution is proved only by that document. Forms of particulars and rows
+   that are only the buyer's rights or counting rules are declarations. ITRs / audited statements named as a
+   financial row's only proof are checked for the row's years. A template document is never cited under a Meets.
+3. **Experience judging.** Proof-document clauses are removed from judge attributes and from the alternatives split;
+   '20 or more' is not an alternative. A per-project scale ('20 or more branches') is never core: a project that
+   shows the work but not the scale is close, with the scale named. Counts of banks / societies / clients (up to
+   three digits) are counted in code. A completion-type letter that says go-live is still to come is not completed
+   work. Unable to Verify names the closest project and what it lacks. Disagreeing readings keep the cautious verdict.
+4. **Retrieval for counted rows.** 'At least N clients' reads up to 24 candidates (2N+4, at least 12), and a
+   completion / go-live / client certificate of the same client filed under another PMS record is attached by the
+   client's distinctive name words.
