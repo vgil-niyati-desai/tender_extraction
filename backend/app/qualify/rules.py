@@ -73,10 +73,12 @@ def certificate_verdict(required_family: str, required_version: str | None, held
                                          -(h.get("issued") or date.min).toordinal()))
     best = ranked[0]
     if valid(best) and later_edition(best):
-        return {"verdict": PARTIAL, "explanation": f"{required_family}:{best.get('version')} certificate held, but "
-                f"the edition in PMS was issued on {best['issued'].isoformat()}, after the bid date "
-                f"{bid_date.isoformat()}; the edition in force on the bid date is not in PMS", "chosen": best,
-                "notes": [], "noncompliance": []}
+        # first issued after the bid date and no initial registration on/before it: nothing shows a certificate in
+        # force on the bid date. That is missing proof, not non-compliance and not a partial match.
+        return {"verdict": UTV, "explanation": f"{required_family}:{best.get('version')} certificate in PMS was "
+                f"issued on {best['issued'].isoformat()}, after the bid date {bid_date.isoformat()}, and shows no "
+                "initial registration on or before it; no certificate in force on the bid date is in PMS",
+                "chosen": best, "notes": [], "noncompliance": [], "later_edition": True}
     ok_version, version_note = acceptable(best)
     is_valid = valid(best)
     notes = [version_note] if version_note else []

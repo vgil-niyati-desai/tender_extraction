@@ -180,7 +180,11 @@ def test_a_certificate_edition_issued_after_the_bid_date_is_not_the_one_in_force
     res = certificate_verdict("9001", "2015", both, bid)
     assert res["verdict"] == MEETS and res["chosen"]["issued"] == date(2025, 11, 1)
     only_later = certificate_verdict("9001", "2015", both[1:], bid)
-    assert only_later["verdict"] == PARTIAL and "after the bid date" in only_later["explanation"]
+    # changed from Partially Meets: a certificate first issued after the bid date, with no initial registration on or
+    # before it, proves nothing about the bid date. Missing proof is Unable to Verify (not a partial match, and not
+    # Does Not Meet, which needs quoted non-compliance).
+    assert only_later["verdict"] == UTV and "after the bid date" in only_later["explanation"]
+    assert only_later["chosen"] is not None and only_later["noncompliance"] == []
 
 
 # ---------------------------------------------------------------- step 2 (R5): missing checks and routing
@@ -456,7 +460,8 @@ def test_a_reprint_of_a_running_certification_cycle_was_in_force_on_the_bid_date
                "initial": date(2024, 10, 26), "certificate_number": "X"}
     assert certificate_verdict("27001", "2022", [reprint], bid)["verdict"] == MEETS
     new_cycle = {**reprint, "initial": date(2026, 1, 5)}
-    assert certificate_verdict("27001", "2022", [new_cycle], bid)["verdict"] == PARTIAL
+    # a cycle that began after the bid date: no certificate in force on the bid date is shown -> Unable to Verify
+    assert certificate_verdict("27001", "2022", [new_cycle], bid)["verdict"] == UTV
 
 
 def test_the_llm_classifier_cannot_choose_the_rule_only_check_types():

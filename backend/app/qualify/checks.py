@@ -93,6 +93,17 @@ _TAX_WORDS = re.compile(r"\bGST\b|\bPAN\b|income\s*tax\s+returns?|\bITRs?\b", re
 _OFFICIAL_SITE = re.compile(r"published\s+on\s+(?:the\s+)?(?:official\s+)?[\w\s]{0,30}?(?:web\s*site|portal|site)\b"
                             r"[^.;]{0,60}", re.I)
 
+# a certificate's listing in a public registry, looked up outside PMS: the CMMI appraisal results system (PARS), the
+# CMMI Institute's site, IAF CertSearch. Read in the requirement and in the proof wording ('verified from ...').
+_REGISTRY = re.compile(r"(?:(?:verifi\w*|listed|published|appear\w*|available|registered|reflect\w*|valid\w*)\s+"
+                       r"(?:(?:officially|online)\s+)?(?:from|through|on|at|in|via|with|by)\s+(?:the\s+)?)?"
+                       r"(?:(?:CMMI\s+)?Published\s+Appraisal\s+Results?(?:\s+System)?(?:\s*\(\s*PARS\s*\))?|\bPARS\b|"
+                       r"\bIAF\s*Cert\s*Search\b)(?:\s+(?:database|web\s*site|portal|site|listing))?|"
+                       r"(?:verifi\w*|listed|published|appear\w*|available|registered|reflect\w*)\s+(?:(?:officially|online)\s+)?"
+                       r"(?:from|through|on|at|in|via|with|by)\s+(?:the\s+)?CMMI\s+Institute(?:['’]s)?"
+                       r"(?:\s+(?:database|web\s*site|portal|site|records?))?|"
+                       r"CMMI\s+Institute(?:['’]s)?\s+(?:official\s+)?(?:web\s*site|portal|database)", re.I)
+
 
 _DOC_LIST = re.compile(r"\bcop(?:y|ies)\b|documents?\s+(?:to\s+be|required)|to\s+be\s+(?:submitted|enclosed|uploaded|"
                        r"attached)|supporting\s+documents?|\bproof\s*:|\bevidence\s*:", re.I)
@@ -166,6 +177,17 @@ def unchecked_parts(crit: dict[str, Any], types: list[str]) -> list[dict[str, An
         p["needs_review"] = [f"condition not checked automatically: {name}"]
         p["unchecked_condition"] = name
         out.append(p)
+    if not out and "certification" in types:  # a registry listing: no automatic look-up exists
+        m = _REGISTRY.search(f"{req} {crit.get('evidence_required') or ''}")
+        if m:
+            name = " ".join(m.group(0).split())
+            p = part(f"Condition: {name}", "certification", UTV, f"not checked automatically: '{name}' needs a "
+                     "look-up in that registry; a certificate in PMS does not show the listing",
+                     gaps=[f"not checked automatically: {name}"], fixable=[f"confirm and print the registry listing "
+                                                                         f"({name})"])
+            p["needs_review"] = [f"condition not checked automatically: {name}"]
+            p["unchecked_condition"] = name
+            out.append(p)
     return out
 
 
@@ -1095,9 +1117,13 @@ def check_cmmi(ctx: Ctx, required_level: int, bag: EvidenceBag) -> dict[str, Any
                                          fact=f"CMMI level {f['level']}", supports=label),
                            bag.add_quote(meta, pages, f.get("issued_quote") or f.get("initial_quote") or f["quote"],
                                          page=n, extracted_by="pattern", fact="certificate date", supports=label)] if i]
-        return part(label, "certification", PARTIAL, f"CMMI level {f['level']} certificate in PMS is dated "
-                    f"{(f.get('initial') or f.get('issued')).isoformat()}, after the bid date {bid.isoformat()}; the "
-                    "certificate in force on the bid date is not in PMS", ids)
+        # first issued after the bid date with no appraisal/registration on or before it: no proof of a certificate
+        # in force on the bid date (missing proof, not a partial match and not non-compliance)
+        return part(label, "certification", UTV, f"CMMI level {f['level']} certificate in PMS is dated "
+                    f"{(f.get('initial') or f.get('issued')).isoformat()}, after the bid date {bid.isoformat()}; no "
+                    "certificate in force on the bid date is in PMS", ids,
+                    gaps=["CMMI certificate in force on the bid date not in PMS"],
+                    fixable=["upload the CMMI certificate that was in force on the bid date, if held"])
     best = max(valid or held, key=lambda h: (h[0]["level"], h[0].get("valid_until") or date.min))
     f, meta, pages, n = best
     full_meta, full_pages = ctx.doc(meta.get("_id") or meta.get("id"), max_chars=60000)
@@ -1155,7 +1181,10 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
             for h in res["noncompliance"]:
                 nc += _cert_evidence(h, bag, label)
         gaps, fixable = [], []
-        if res["verdict"] == UTV:
+        if res["verdict"] == UTV and res.get("later_edition"):
+            gaps.append(f"{label} certificate in force on the bid date not in PMS")
+            fixable.append(f"upload the {label} certificate that was in force on the bid date, if held")
+        elif res["verdict"] == UTV:
             gaps.append(f"{label} certificate not found in PMS")
             fixable.append(f"upload the current {label} certificate to PMS")
         if res["verdict"] == DNM:
@@ -1179,6 +1208,10 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         parts.append(check_named_certificate(ctx, crit, name, scope_reqs, bag))
     if scope_info and parts:
         parts[0]["notes"].extend(scope_info)
+    applies = S.applicability_clauses(crit.get("requirement") or "")
+    if applies and parts:  # 'if software development is included in the scope': judged as applying
+        parts[0]["notes"].append(f"the requirement applies only '{applies[0]}'; it is judged as applying: confirm "
+                                 "against the tender's scope of work")
     hint = None if scope_reqs else S.unrecognised_scope(crit.get("requirement") or "")
     if hint:  # a scope seems to be asked but its wording was not read: unclear, never a silent pass
         for p in parts:
@@ -1277,7 +1310,7 @@ def check_any_iso_cmmi(ctx: Ctx, kinds: list[str], bag: EvidenceBag) -> dict[str
     if "CMMI" in kinds:
         cp = check_cmmi(ctx, 1, bag)
         cp.pop("_cert", None)
-        if cp["verdict"] in (MEETS, PARTIAL, DNM) and cp.get("evidence_ids"):
+        if cp["verdict"] in (MEETS, PARTIAL, DNM, UTV) and cp.get("evidence_ids"):
             results.append(({"verdict": cp["verdict"], "explanation": cp["explanation"], "_part": cp}, "CMMI"))
     if not results:
         return part(label, "certification", UTV, f"no {' or '.join(kinds)} certificate with readable text in PMS",

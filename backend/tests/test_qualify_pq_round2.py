@@ -363,7 +363,10 @@ def test_a_cmmi_certificate_dated_after_the_bid_is_not_in_force(tmp_path):
     assert p["verdict"] == MEETS and "2026-06-08" in p["explanation"]  # the certificate in force on the bid date
     only = _cmmi_ctx(tmp_path / "b", {"later": CMMI_LATER}, date(2025, 10, 9))
     q = C.check_cmmi(only, 3, EvidenceBag("B"))
-    assert q["verdict"] == PARTIAL and "after the bid date" in q["explanation"]
+    # changed from Partially Meets: only a certificate first issued after the bid date is in PMS, so nothing shows one
+    # in force on the bid date -> Unable to Verify (missing proof), with the later certificate still quoted
+    assert q["verdict"] == UTV and "after the bid date" in q["explanation"] and q["evidence_ids"]
+    assert not q["noncompliance_evidence_ids"] and q["gaps"]
 
 
 def test_a_named_proof_kind_absent_from_pms_is_a_part(tmp_path):
@@ -583,3 +586,106 @@ def test_third_party_parts_never_decide_from_own_documents():
     assert got[0]["noncompliance_evidence_ids"] == [] and "condition on the CSP" in got[0]["explanation"]
     oem = C.third_party_parts({}, [dict(meets), dict(dnm)], "OEM")
     assert [p["verdict"] for p in oem] == [MEETS, UTV] and oem[0]["needs_review"]
+
+
+# ---------------------------------------------------------------- B: certificate in force on the bid date
+
+def _iso(issued, initial=None, until=date(2028, 1, 1), fam="9001", ver="2015"):
+    return {"family": fam, "version": ver, "valid_until": until, "issued": issued, "initial": initial,
+            "certificate_number": "N1"}
+
+
+@pytest.mark.parametrize("held", [
+    [_iso(date(2026, 9, 1))],                                   # first issued after the bid date, no initial date
+    [_iso(date(2026, 9, 1), initial=date(2026, 8, 20))],        # its cycle began after the bid date
+    [_iso(date(2026, 9, 1), fam="27001", ver="2022")],          # another standard, same rule
+    [_iso(date(2026, 9, 1)), _iso(date(2023, 1, 1), until=date(2026, 1, 1))],  # the earlier one lapsed before the bid
+])
+def test_a_certificate_first_issued_after_the_bid_date_is_unable_to_verify(held):
+    from backend.app.qualify.rules import certificate_verdict
+    res = certificate_verdict(held[0]["family"], held[0]["version"], held, date(2026, 8, 3))
+    assert res["verdict"] == UTV and "after the bid date" in res["explanation"] and res["noncompliance"] == []
+
+
+@pytest.mark.parametrize("held", [
+    [_iso(date(2026, 9, 1), initial=date(2024, 5, 1))],         # a re-print of a cycle running on the bid date
+    [_iso(date(2026, 8, 3))],                                   # issued on the bid date itself
+    [_iso(date(2026, 9, 1)), _iso(date(2025, 2, 1))],           # the edition in force on the bid date is also held
+])
+def test_a_certificate_in_force_on_the_bid_date_still_meets(held):
+    from backend.app.qualify.rules import certificate_verdict
+    assert certificate_verdict("9001", "2015", held, date(2026, 8, 3))["verdict"] == MEETS
+
+
+def test_a_lapsed_cmmi_and_a_later_one_leave_the_bid_date_unproven(tmp_path):
+    ctx = _cmmi_ctx(tmp_path, {"later": CMMI_LATER, "early": CMMI_EARLY}, date(2026, 8, 3))
+    p = C.check_cmmi(ctx, 3, EvidenceBag("A"))
+    assert p["verdict"] == UTV and not p["noncompliance_evidence_ids"]  # a gap in cover, not quoted non-compliance
+
+
+# ---------------------------------------------------------------- B: applicability is not certificate scope
+
+@pytest.mark.parametrize("text", [
+    "The Bidder shall possess CMMI Development Level 3 or above (or equivalent) if software development is included "
+    "in the scope.",
+    "The bidder should have CMMI Level 3 certification, in case application development forms part of the scope of "
+    "work.",
+    "CMMI ML3 or higher (where software development is part of the scope of work) shall be submitted.",
+    "Bidder must hold ISO 27001 certificate if hosting is within the scope of this contract.",
+    "The bidder must have a valid CMMI Level 5 certificate wherever the scope of work includes custom software "
+    "development.",
+    "The bidder must possess CMMI level 3 when development is covered under the scope.",
+])
+def test_an_applicability_clause_is_not_a_certificate_scope(text):
+    from backend.app.qualify import scope as S
+    assert S.applicability_clauses(text) and S.unrecognised_scope(text) is None and S.required_scopes(text) == []
+
+
+def test_a_real_scope_is_still_read_or_flagged_next_to_an_applicability_clause():
+    from backend.app.qualify import scope as S
+    got = S.required_scopes("ISO 27001 certificate for data centre services if hosting is included in the scope.")
+    assert [(r["scope"], r["quote"]) for r in got] == [("data centre services", "for data centre services")]
+    assert S.required_scopes("CMMI Level 3 certificate whose scope shall include software development.")[0]["scope"] \
+        == "software development"
+    assert S.applicability_clauses("ISO 27001 certificate with scope covering data centre operations.") == []
+    # a scope asked in wording the reader cannot parse stays 'unclear', never a silent pass
+    assert S.unrecognised_scope("ISO 9001 certificate, the scope of which shall include software development.")
+
+
+def test_cmmi_with_an_applicability_clause_meets_with_a_note(tmp_path):
+    ctx = _cmmi_ctx(tmp_path, {"later": CMMI_LATER}, date(2026, 11, 3))
+    crit = {"id": "A", "requirement": "The Bidder shall possess CMMI Level 3 or above if software development is "
+            "included in the scope."}
+    parts = C.check_certification(ctx, crit, EvidenceBag("A"))
+    assert [p["verdict"] for p in parts] == [MEETS] and not parts[0].get("needs_review")
+    assert any("applies only" in n for n in parts[0]["notes"])
+
+
+# ---------------------------------------------------------------- B: registry listings are visible unchecked parts
+
+@pytest.mark.parametrize("crit", [
+    {"requirement": "Bidder should be compliant with CMMI Level 3.",
+     "evidence_required": "CMMI Level 3 Certificate (verified from CMMI Institute)"},
+    {"requirement": "The Bidder shall possess CMMI Level 3 or above.", "evidence_required": "A valid CMMI Level 3 "
+     "status officially verified through the CMMI Published Appraisal Results System (PARS) database."},
+    {"requirement": "The bidder must be CMMI ML3 appraised and the appraisal must be listed on PARS."},
+    {"requirement": "CMMI Level 5 certification; the appraisal should appear on the CMMI Institute website."},
+    {"requirement": "Valid CMMI level 3 certificate.",
+     "evidence_required": "Copy of certificate and printout from CMMI Institute's portal"},
+    {"requirement": "ISO 27001 certificate verifiable on IAF CertSearch."},
+])
+def test_a_registry_listing_is_a_visible_unchecked_part(crit):
+    got = C.unchecked_parts(crit, ["certification"])
+    assert len(got) == 1 and got[0]["verdict"] == UTV and got[0]["needs_review"] and got[0]["unchecked_condition"]
+
+
+@pytest.mark.parametrize("crit", [
+    {"requirement": "The bidder must have a valid CMMI Level 3 certificate. Copy of the certificate to be uploaded."},
+    {"requirement": "CMMI Level 3 certificate issued by a CMMI Institute certified lead appraiser.",
+     "evidence_required": "Copy of CMMI certificate"},
+    {"requirement": "ISO 9001:2015 certificate.",
+     "evidence_required": "The certificate shall be uploaded on the e-procurement portal."},
+])
+def test_a_plain_certificate_row_has_no_registry_part(crit):
+    assert C.unchecked_parts(crit, ["certification"]) == []
+    assert C.unchecked_parts({**crit, "requirement": crit["requirement"] + " Listed on PARS."}, ["turnover"]) == []
