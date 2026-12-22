@@ -359,4 +359,18 @@ Held-out certificate-scope cases, scored against LLMThing (the sets were written
 15. **Conditions are detected for a fixed list only** (years in existence, GST / PAN / ITR inside a legal-entity
     criterion, net-worth erosion, an office-or-undertaking alternative, an official-site listing). Other conditions
     written inside a criterion are still not split out. Check: read every condition of the requirement.
+16. **Found after the targeted-fix freeze (not fixed, one pass only).**
+    * *Income-tax returns inside a legal-entity criterion take the wrong period* (errs towards Partially Meets):
+      "registered ... since last 07 years as on 31st March 2026 ... up-to-date Income Tax Return" makes the shared
+      resolver read "last 07 years" as the ITR window, so seven years of returns are asked for. Check: the ITR part's
+      years against "up-to-date".
+    * *Fresh scope cases, scored once against LLMThing: 7 of 12.* Two false passes: a scope required in a separate
+      sentence that names the certificate only as "The certificate" ("The certificate shall cover ...") is not read
+      (no scope test, errs towards Meets); an LLP and a Private Limited company with the same name are treated as the
+      same holder (errs towards Meets). Three cautious misses (a covered scope judged not covered or partly; a scope
+      only "as detailed in Annexure" read as unreadable where not covered was expected).
+    * *Contract value inclusive of GST.* The minimum-value check takes the largest quoted amount, which may include
+      GST (a ₹5.47 Cr "Grand Total" whose value before GST is ₹4.63 Cr counted against a ₹5 Cr minimum).
+    * *The judge can still move a verdict between runs when both readings agree* (a project read as `close` in one
+      run and `same` in the next, both readings agreeing each time). Check: the judge reasons of any new Meets.
 
