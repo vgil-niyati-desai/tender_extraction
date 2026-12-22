@@ -264,6 +264,13 @@ Unable to Verify (similarity is not decided by patterns). Use it with `--replay-
 
 ## Known limitations
 
+Accuracy round on `feature/evidence-accuracy`: four candidate improvements were tried one at a time against the
+original at `e9bb0fc` on the 71-row dev key (results and the experiment in
+`~/apps/tender-extraction-bakeoff/evidence_accuracy/`). Only the ITR fix was kept. "Judge the kind of work, not the
+exact word" left its target row unstable (the two readings disagreed) and loosened other readings. "A CMMI compliance
+certificate is not an appraisal" swapped one right row for another. The condition-ledger matcher scored below the
+original. All three were reverted.
+
 These are known to be unreliable after the accuracy round. Each item says how it shows up, which way it errs, an
 example, and what a person should check. "False Meets" items matter most: there the tool can say Meets when it should not.
 
@@ -413,7 +420,10 @@ Held-out certificate-scope cases, scored against LLMThing (the sets were written
     criterion, net-worth erosion, an office-or-undertaking alternative, an official-site listing). Other conditions
     written inside a criterion are still not split out. Check: read every condition of the requirement.
 16. **Found after the targeted-fix freeze (not fixed, one pass only).**
-    * *Income-tax returns inside a legal-entity criterion take the wrong period* (errs towards Partially Meets):
+    * *Income-tax returns inside a legal-entity criterion take the wrong period* (FIXED on feature/evidence-accuracy:
+      an "up-to-date / latest Income Tax Return" is now the latest return due by the criterion's reference date,
+      i.e. the FY whose 31 October due date has passed; a later return also counts. Other ITR wordings are
+      unchanged.) Before the fix it erred towards Partially Meets:
       "registered ... since last 07 years as on 31st March 2026 ... up-to-date Income Tax Return" makes the shared
       resolver read "last 07 years" as the ITR window, so seven years of returns are asked for. Check: the ITR part's
       years against "up-to-date".
