@@ -565,7 +565,7 @@ def test_rc2_a_failed_classification_batch_is_asked_again_in_two_halves():
     cfg = make_settings()
     with rec.gateway(cfg) as gw:
         h = harvest([{"file": "rfp.pdf", "page": 1, "text": text}], gw, cfg)
-    assert calls == [8, 4, 4] and h.by_stage == {"none": 8}
+    assert calls[:3] == [8, 4, 4] and h.by_stage == {"none": 8}  # then the second look at bid wording
 
 
 def test_m0_full_clause_never_collides_across_sections():

@@ -326,7 +326,8 @@ def run_pipeline(
             ex.rubric["tender_meta"]["extraction_warning"] = None
         m.sections["harvest"] = {"clauses": h_res.clauses, "candidates": h_res.candidates, "by_stage": h_res.by_stage,
                                  "rows": len(h_res.rows), "calls": h_res.calls,
-                                 "skipped_for_budget": h_res.skipped_for_budget, **placing}
+                                 "skipped_for_budget": h_res.skipped_for_budget, "asked_again": h_res.asked_again,
+                                 "second_look": h_res.second_look, **placing}
 
     if ex.session is not None and ex.session.qa:
         m.sections["qa_tables"] = ex.session.qa

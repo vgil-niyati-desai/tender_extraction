@@ -68,6 +68,7 @@ class Harvest:
     calls: int = 0
     skipped_for_budget: int = 0
     asked_again: int = 0
+    second_look: int = 0  # clauses called bid only on the second look
 
 
 # R-C2b: sub-items of a clause at the start of a line - (a) / a) / (i) / (A) / A. - become clauses of their own
@@ -234,6 +235,18 @@ _KEY_SENTENCE = re.compile(
     r"|\b(?:credentials?|experience|turnover|projects?|works?|manpower|net\s*-?\s*worth)\b[^.;]{0,160}?\b(?:shall|will|would)\s+not\s+be\s+"
     r"(?:considered|counted|accepted|eligible|taken\s+into)")
 _SENTENCE = re.compile(r"(?<=[.;:])\s+(?=[A-Z(•▪-])|\n\s*\n")
+
+
+# wording that usually decides who may bid; a clause with it that was not called bid is looked at a second time
+_BID_CUE = re.compile(
+    r"(?i)\beligib(?:le|ility)\s+(?:to|for|criteri)|\bnot\s+(?:be\s+)?eligible\b|\bineligib|\bpre-?\s?qualif|\bonly\s+(?:those\s+)?(?:bidders|firms|companies|"
+    r"tenderers)|\b(?:bidders?|tenderers?|firm|company|agency|vendor|applicant)\s+(?:must|should|shall)\s+(?:have|be|possess|hold|own|not\s+(?:have|be))\b|"
+    r"\b(?:black-?\s?list|debar|insolven|bankrupt|liquidation)|\bconflict\s+of\s+interest|\bland\s+border|\bconsorti|\bjoint\s+venture|"
+    r"\bminimum\s+(?:average\s+)?(?:annual\s+)?(?:turnover|experience|net\s*-?\s*worth)|\b(?:undertaking|self-?\s?declaration|affidavit)\b")
+
+
+def needs_second_look(c: Clause) -> bool:
+    return c.stage not in ("bid", "price_bid") and bool(_BID_CUE.search(c.text) or _KEY_SENTENCE.search(c.text)) and bool(_STRONG.search(c.text))
 
 
 def units(c: Clause) -> list[Clause]:
@@ -546,6 +559,19 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
 
     with cf.ThreadPoolExecutor(4) as ex:
         list(ex.map(classify, batches))
+    # a borderline clause is answered differently next to other clauses: those with bid wording that went elsewhere are asked
+    # once more among themselves; the stage check that follows still removes what is no bid condition
+    look = [c for c in cands if needs_second_look(c)]
+    first = {id(c): c.stage for c in look}
+    for c in look:
+        c.stage = ""
+    with cf.ThreadPoolExecutor(4) as ex:
+        list(ex.map(classify, [look[i:i + CLASSIFY_BATCH] for i in range(0, len(look), CLASSIFY_BATCH)]))
+    for c in look:
+        if c.stage == "bid":
+            h.second_look += 1
+        else:
+            c.stage = first[id(c)] or c.stage
     for c in cands:
         h.by_stage[c.stage or "unclassified"] = h.by_stage.get(c.stage or "unclassified", 0) + 1
     chosen = join_units([c for c in cands if c.stage in EXTRACT_STAGES])

@@ -11,7 +11,7 @@ import pytest
 
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import (Clause, _combine_parts, candidates, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
-                                        segment, stage_answers, strip_signature, units)
+                                        needs_second_look,                                        segment, stage_answers, strip_signature, units)
 from backend.app.rubric.relations import (fix_polarity_titles, fold_version, names_a_document, only_bid_validity, place_harvested, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
@@ -267,6 +267,18 @@ def test_submission_rules_are_only_named_and_keep_their_own_text():
 def test_stage_answers_in_both_forms():
     assert stage_answers({"bid": [1, "3"], "none": [2, 3, 99]}, 3) == {1: "bid", 2: "none", 3: "bid"}
     assert stage_answers({"clauses": [{"n": 1, "stage": "post_award"}, {"n": "x", "stage": "bid"}]}, 2) == {1: "post_award"}
+
+
+@pytest.mark.parametrize("text,stage,again", [
+    ("No consortium formed between two or more parties shall be allowed to bid.", "post_award", True),
+    ("The bidder has to provide an undertaking that OEM tools are used for customisation.", "none", True),
+    ("Only those bidders who have signed the pact shall be eligible to participate.", "submission", True),
+    ("The company must not be under liquidation or insolvency proceedings.", "none", True),
+    ("The bidder must have valid GST registration.", "bid", False),
+    ("The contractor shall complete the installation within 30 days of the order.", "post_award", False),
+    ("Bids shall be uploaded in PDF format before the deadline.", "submission", False)])
+def test_only_bid_wording_that_went_elsewhere_gets_a_second_look(text, stage, again):
+    assert needs_second_look(Clause("1", "f", [1], text, stage=stage)) is again
 
 
 # M9 - scoring criteria are not bid conditions --------------------------------------------------------------------------
