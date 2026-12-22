@@ -47,6 +47,13 @@ _PROOF_LIST = re.compile(r"work\s+orders?|purchase\s+orders?|go-?\s*live\s+certi
                          r"\bPOs?\b|\bLOIs?\b|letters?\s+of\s+(?:intent|award)|testimonials?|copies\s+of", re.I)
 
 
+# 'directly or via an authorised service provider', 'on its own or through a partner', 'directly or as a
+# sub-contractor': how the work was done, which is no alternative of the work
+_MANNER_PHRASE = re.compile(r",?\s*\b(?:either\s+)?(?:directly|on\s+its\s+own|by\s+itself|itself|independently|in-?house)"
+                            r"\s+or\s+(?:indirectly|via|through|as|by|jointly|in\s+(?:a\s+)?(?:consortium|JV))\b"
+                            r"[^,.;]{0,60}", re.I)
+
+
 def condition_only(text: str) -> str:
     """The requirement without its proof-document sentences and with non-alternative 'or' removed."""
     sents = re.split(r"(?<=[.;])\s+", text or "")
@@ -54,14 +61,32 @@ def condition_only(text: str) -> str:
                                                                                  r"Documents?)\b", x, re.I))]
     if not keep:  # every sentence lists proof documents: the 'or' joins documents, not alternatives of work
         return ""
-    out = " ".join(keep)
+    out = _MANNER_PHRASE.sub(" ", " ".join(keep))
     return _NOT_ALTERNATIVE_OR.sub(lambda m: "and " + m.group(0).split(None, 1)[1], out)
+
+
+# an option that names HOW the work was done, not what or for whom ('directly', 'via an authorised service provider',
+# 'on its own or through a partner'): a list of such options covers every case and is no condition
+_MANNER = re.compile(r"^\s*(?:either\s+)?(?:directly|indirectly|via\b|through\b|by\s+(?:itself|its\s+own|a\s+partner)|"
+                     r"on\s+its\s+own|itself|in-?house|outsourc\w*|own\s+or|jointly|independently|as\s+(?:a\s+)?"
+                     r"(?:prime|lead|sub-?contractor|consortium))", re.I)
+
+
+def _manner_only(options: list[str]) -> bool:
+    return bool(options) and all(_MANNER.search(o) for o in options)
 
 
 def split_alternatives(text: str, llm=None, section: str | None = None) -> dict[str, Any] | None:
     """{phrase, options, head, tail, source: rule|llm} or None (no alternatives). Only the requirement's conditions
-    are split: proof-document lists and '20 or more' are not alternatives."""
-    text = condition_only(text)
+    are split: proof-document lists, '20 or more' and options that only name the manner ('directly or via a service
+    provider') are not alternatives."""
+    got = _split(condition_only(text), llm, section)
+    if got and _manner_only(got.get("options") or []):
+        return None
+    return got
+
+
+def _split(text: str, llm=None, section: str | None = None) -> dict[str, Any] | None:
     got = split_rule(text)
     if got:
         return got

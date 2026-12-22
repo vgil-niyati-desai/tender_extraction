@@ -41,7 +41,8 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
         return got, None, [], retrieval
     with ctx.stage("retrieve+rules"):
         if t == "legal_entity":
-            return [checks.check_legal_entity(ctx, crit, bag)], None, [], {}
+            place = checks.check_registration_state(ctx, crit, bag)
+            return [checks.check_legal_entity(ctx, crit, bag)] + ([place] if place else []), None, [], {}
         if t == "years_in_business":
             return [checks.check_years_in_business(ctx, crit, bag)], None, [], {}
         if t == "turnover":
@@ -59,7 +60,8 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
         if t == "tax_registration":
             return checks.check_tax_registration(ctx, crit, bag), None, [], {}
         if t == "local_presence":
-            return [checks.check_local_presence(ctx, crit, bag)], None, [], {}
+            main = checks.check_local_presence(ctx, crit, bag)
+            return [main] + ([] if main.get("formality") else checks.presence_proof_parts(ctx, crit, bag)), None, [], {}
         if t == "personnel":
             return checks.check_personnel(ctx, crit, bag), None, [], {}
         if t == "liquid_assets":

@@ -103,7 +103,8 @@ def certificate_verdict(required_family: str, required_version: str | None, held
             f"differs", "chosen": best, "notes": notes, "noncompliance": []}
 
 
-def turnover_verdict(window: list[str], threshold: float, average: bool, certs: list[dict[str, Any]]) -> dict[str, Any]:
+def turnover_verdict(window: list[str], threshold: float, average: bool, certs: list[dict[str, Any]],
+                     any_year: bool = False) -> dict[str, Any]:
     """``certs``: [{name, issued (date|None), values: {fy: amount}, ev: {fy: evidence id}}].
 
     Picks one certificate that covers the exact window when there is one; otherwise combines FYs across
@@ -144,6 +145,11 @@ def turnover_verdict(window: list[str], threshold: float, average: bool, certs: 
         out["gaps"].append(f"turnover for FY {', '.join(window)} not found in PMS")
         out["fixable"].append(f"CA certificate for FY {window[0]} to {window[-1]}")
         return out
+    if missing and any_year and any(v >= threshold for v in values.values()):
+        good = [fy for fy, v in values.items() if v >= threshold]
+        out.update(verdict=MEETS, explanation=f"FY {', '.join(good)} >= {lakh(threshold)} (any one year is enough); "
+                   f"{source}")
+        return out
     if missing:
         shown = ", ".join(f"{fy}: {lakh(v)}" for fy, v in values.items())
         all_above = all(v >= threshold for v in values.values())
@@ -162,6 +168,14 @@ def turnover_verdict(window: list[str], threshold: float, average: bool, certs: 
             out.update(verdict=DNM, explanation=f"average {lakh(avg)} < {lakh(threshold)} ({shown})",
                        noncompliance=list(out["evidence_ids"]))
         out["values"]["average"] = avg
+    elif any_year:  # 'in any one of the last three years'
+        good = [fy for fy in window if values[fy] >= threshold]
+        if good:
+            out.update(verdict=MEETS, explanation=f"FY {', '.join(good)} >= {lakh(threshold)} (any one year is "
+                       f"enough; {shown}); {source}")
+        else:
+            out.update(verdict=DNM, explanation=f"no year reaches {lakh(threshold)} ({shown})",
+                       noncompliance=list(out["evidence_ids"]))
     else:
         low = [fy for fy in window if values[fy] < threshold]
         if not low:

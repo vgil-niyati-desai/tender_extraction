@@ -398,7 +398,8 @@ def test_unable_to_verify_names_the_closest_project_and_never_denies_work_that_w
 def test_counted_rows_read_more_candidates_and_others_keep_the_usual_bound():
     from backend.app.qualify.experience import DET_CANDIDATES, MAX_COUNT_CANDIDATES, count_bound
 
-    assert count_bound("Go-live certificates from at least ten (10) clients") == MAX_COUNT_CANDIDATES
+    assert count_bound("Go-live certificates from at least ten (10) clients") == 24
+    assert count_bound("live in a minimum of 20 Urban Co-operative Banks") == min(MAX_COUNT_CANDIDATES, 44)
     assert count_bound("at least 3 Urban Co-operative Banks") == max(DET_CANDIDATES, 10)
     assert count_bound("experience of software development for a Government client") is None
     assert count_bound("at least one (1) similar project") is None
