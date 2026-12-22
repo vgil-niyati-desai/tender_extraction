@@ -48,7 +48,9 @@ SYNONYMS = {
 }
 _STOP = set("the a an of and or in on for to with by from as at be is are any other its their this that shall should "
             "must have has having experience minimum during last years year five three two one bidder".split())
-WINDOW_RX = re.compile(r"(?:last|past|preceding)\s+(\w+)\s+years", re.I)
+# 'last five years', 'last 5 (five) financial years', 'preceding three fiscal years', 'past seven calendar years'
+WINDOW_RX = re.compile(r"\b(?:last|past|preceding|previous)\s+(?:(\d+)|([a-z]+))\s*(?:\(\s*(?:\d+|[a-z]+)\s*\)\s*)?"
+                       r"(financial\s+|fiscal\s+|calendar\s+)?years?\b", re.I)
 NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
              "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20}
 MAX_PROJECTS = 10
@@ -70,16 +72,28 @@ def experience_text(crit: dict[str, Any]) -> str:
 
 
 def lookback_start(text: str, bid_date: date | None) -> date | None:
-    m = WINDOW_RX.search(text)
-    if not m or not bid_date:
+    """Start of the look-back window. 'last N years' counts back from the reference date (the criterion's own
+    'as on' date, else the bid date); 'last N financial years' starts on 1 April of the first of the last N completed
+    financial years; an explicit FY list ('2023-24, 2024-25 and 2025-26') starts on 1 April of its first year."""
+    m = WINDOW_RX.search(text or "")
+    if not m:
         return None
-    n = int(m.group(1)) if m.group(1).isdigit() else NUM_WORDS.get(m.group(1).lower())
+    n = int(m.group(1)) if m.group(1) else NUM_WORDS.get(m.group(2).lower())
     if not n:
         return None
+    explicit = sorted({s for f in P.FY.finditer(text or "") if (s := P.fy_start(f.group(1), f.group(2)))})
+    if explicit:
+        return date(explicit[0], 4, 1)
+    ref, _ = P.reference_date(text or "", bid_date)
+    if not ref:
+        return None
+    if m.group(3) and m.group(3).strip().lower() in ("financial", "fiscal"):
+        last_closed = ref.year if ref.month > 3 else ref.year - 1  # the last FY that ended on 31 March before ref
+        return date(last_closed - n, 4, 1)
     try:
-        return bid_date.replace(year=bid_date.year - n)
+        return ref.replace(year=ref.year - n)
     except ValueError:
-        return bid_date.replace(year=bid_date.year - n, day=28)
+        return ref.replace(year=ref.year - n, day=28)
 
 
 def keyword_terms(crit: dict[str, Any], text: str) -> list[str]:
@@ -350,9 +364,23 @@ def _tender_context(ctx: Ctx, text: str | None = None) -> str:
             "similar to THIS tender's scope, not to the bidder's own line of business.\n\n")
 
 
-def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], alts: dict | None) -> dict | None:
+def pick_cautious(results: list[dict]) -> dict:
+    """Several judge readings of the same evidence: the most cautious verdict wins; disagreement is flagged."""
+    order = {UTV: 0, PARTIAL: 1, MEETS: 2}
+    best = min(results, key=lambda r: order.get(r["verdict"], 0))
+    if len({r["verdict"] for r in results}) > 1:
+        best["needs_review"] = best["needs_review"] + [
+            "two judge readings disagree (" + " vs ".join(r["verdict"] for r in results) + "): the more cautious "
+            "verdict is used"]
+        best["decided_by"] = "rule+llm"
+    best["readings"] = [r["verdict"] for r in results]
+    return best
+
+
+def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], alts: dict | None,
+           reverse: bool = False) -> dict | None:
     items = [e for e in bag.items if e["id"] in ids]
-    items.sort(key=lambda e: (str(e.get("project_title") or e.get("file_name")), e["id"]))
+    items.sort(key=lambda e: (str(e.get("project_title") or e.get("file_name")), e["id"]), reverse=reverse)
     listing = "\n".join(
         f"[{e['id']}] project: {e.get('project_title')} | client: {e.get('client')} | {e.get('document_type')} "
         f"{e.get('file_name')} p.{e.get('page')}\n    fact: {e.get('fact')}\n    quote: \"{e['quote'][:350]}\""
@@ -464,7 +492,8 @@ def _why_not(a: dict, attr_list) -> str:
         bits.append("a different kind of work")
     elif a.get("work_type") == "close":
         bits.append("a related but different kind of system")
-    bits += [c for c in a.get("caveats") or [] if "excluded by" in c or "not development" in c]
+    bits += [c for c in a.get("caveats") or [] if "excluded by" in c or "not development" in c
+             or "look-back start" in c or "no quoted amount" in c]
     missing = [n for n in a["missing"] if n != a.get("excluded_attr")]
     if missing:
         bits.append("does not show " + attr_list(missing))
@@ -689,14 +718,16 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             if chosen:
                 shows.add(alt_attr["n"])
         threshold = value_threshold(text)
+        under_value = False
         if threshold:  # a minimum contract value is checked in code against amounts quoted on the project's pages
             amounts = quoted_amounts(quotes)
             value_attrs = {a["n"] for a in attrs if re.search(r"value|cost|amount|worth|Rs\.?|₹|lakh|crore", a["text"], re.I)}
             best = max(amounts, default=0.0)
             if best >= threshold:
                 shows |= value_attrs
-            elif value_attrs & shows:
+            else:  # whatever the judge read: no quoted amount reaches the minimum -> the project cannot count
                 shows -= value_attrs
+                under_value = True
                 rule_applied = True
                 why.append(f"no quoted amount reaches ₹{threshold / 1e5:,.0f} lakh"
                            + (f" (largest quoted ₹{best / 1e5:,.2f} lakh)" if best else ""))
@@ -708,6 +739,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         elif core <= shows:
             status = "close"
         else:
+            status = "related"
+        if under_value and status in ("match", "close"):
             status = "related"
         if status == "match" and work_type == "close":
             status, rule_applied = "close", True
@@ -735,11 +768,10 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 template_fixes.append(f"get the signed copy of {by_id[inside[-1][1]].get('file_name')}")
             if inside:
                 date_ids.append((clean_inside or inside)[-1][1])
-            elif dates:
-                date_ids.append(dates[-1][1])
-                if status == "match":
-                    status, rule_applied = "close", True
-                why.append(f"latest quote-backed date {dates[-1][0].isoformat()} is before the look-back start")
+            elif dates:  # proven outside the window: whatever the judge read, the project cannot count
+                status, rule_applied = "related", True
+                why.append(f"latest quote-backed date {dates[-1][0].isoformat()} is before the look-back start "
+                           f"{window.isoformat()}")
             else:
                 if status == "match":
                     status, rule_applied = "close", True
@@ -935,7 +967,10 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         fact_counts = F.check_items(bag.items, ctx.llm, crit.get("id"))
     ids = [i for r in results for i in r]
     with ctx.stage("judge"):
-        verdict = _judge(ctx, crit, text, bag, ids, alts) if ids else None
+        # two independent readings (evidence in opposite orders); the verdict never rests on one judge sample
+        readings = [r for r in (_judge(ctx, crit, text, bag, ids, alts),
+                                _judge(ctx, crit, text, bag, ids, alts, reverse=True)) if r] if ids else []
+        verdict = readings[0] if readings else None
     info["fact_check"] = fact_counts
     if ids and not verdict:
         return [part(text, check_type, UTV, "the LLM judge did not answer; evidence was found but not judged",
@@ -950,8 +985,12 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     with ctx.stage("template_check"):
         ctx.annotate_templates(bag.items)
     ref_date, _ = P.reference_date(text, ctx.bid_date)
-    res = assess(text, verdict, bag, window=window, bid_date=ref_date, years_n=years_n, proof=proof, alts=alts,
-                 pms_dates=pms_dates, exclusion=exclusion)
+
+    def cautious() -> dict:
+        return pick_cautious([assess(text, r, bag, window=window, bid_date=ref_date, years_n=years_n, proof=proof,
+                                     alts=alts, pms_dates=pms_dates, exclusion=exclusion) for r in readings])
+
+    res = cautious()
     # Dates that would decide the verdict but are only in a PMS record: fetch more of the project's own documents
     # (those named in the record's notes first, then the earliest) and quote their dates.
     def needs_dates(a: dict) -> bool:  # no quote-backed date, or the PMS record claims an earlier start
@@ -978,13 +1017,13 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     if fetched:
         with ctx.stage("template_check"):
             ctx.annotate_templates(bag.items)
-        res = assess(text, verdict, bag, window=window, bid_date=ref_date, years_n=years_n, proof=proof,
-                     alts=alts, pms_dates=pms_dates, exclusion=exclusion)
+        res = cautious()
     info["date_documents_fetched"] = fetched
     p = part(text, check_type, res["verdict"], res["explanation"], res["evidence_ids"], decided_by=res["decided_by"],
              gaps=res["gaps"], fixable=res["fixable"])
     p.update(assessments=res["assessments"], attributes=res["attributes"], duration=res["duration"],
              alternatives=res["alternatives"], needs_review=res["needs_review"], govt_exclusion=res["exclusion"])
-    p["trace"] = {"judge_summary": res["judge_summary"], "judge_raw": verdict}
+    p["trace"] = {"judge_summary": res["judge_summary"], "judge_raw": verdict, "judge_readings": res.get("readings"),
+                  "judge_raw_second": readings[1] if len(readings) > 1 else None}
     bag.not_used.update(res["not_used"])
     return [p], info

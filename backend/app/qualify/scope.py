@@ -68,6 +68,7 @@ _SCOPE_PHRASE = re.compile(
     r"\b(?:with\s+(?:a\s+|the\s+)?scope\s+(?:covering|including|of|for)|scope\s+of\s+(?:the\s+)?certification\s+"
     r"(?:shall|should|must)\s+(?:include|cover)|(?:whose|its)\s+scope\s+(?:shall|should|must)?\s*(?:include|cover)s?|"
     r"in\s+the\s+field\s+of|in\s+(?:providing|respect\s+of|the\s+area\s+of)|for\s+(?:providing|the\s+provision\s+of)|"
+    r"for\s+(?:carrying\s+out|conducting|undertaking|performing)|"
     r"covering|(?<=\d)\s+for|(?<=certificate)\s+for|(?<=certification)\s+for|(?<=CERT-In)\s+for|(?<=CERTIn)\s+for|"
     r"(?<=STQC)\s+for|(?<=CMMI)\s+for|(?<=empanelment)\s+for|(?<=empanelled)\s+for|(?<=accreditation)\s+for)\s+"
     r"(?P<scope>.{3,200}?)"
@@ -102,6 +103,8 @@ _SCOPE_START = re.compile(
     r"for\s+the\s+(?:following\s+)?scope(?:\s+of\s+[A-Za-z ]{0,30}?)?(?=\s*[:\n])|for\s+the\s+scope\s+of|"
     r"scope\s+of\s+(?:certification|registration|operations|supply|activities|accreditation)|"
     r"(?:^|\n)\s*scope\s*[:\-]|applicable\s+to\s*[:\-]|for\s+the\s+following\s+(?:activities|products|services)|"
+    r"scope\s+of\s+registration|(?:^|\n)\s*activities\s*[:\-]|for\s+the\s+provision\s+of|"
+    r"(?:areas?|fields?|categor(?:y|ies)|domains?|disciplines?)\s+(?:of\s+\w+\s+)?for\s+which[^:\n]{0,80}:|"
     r"(?:certified|registered)\s+for\s*[:\-]?)\s*[:\-]?",
     re.I)
 _SCOPE_END = re.compile(
@@ -137,7 +140,7 @@ def _words(text: str) -> list[str]:
 def _elements(scope: str) -> list[dict[str, Any]]:
     """Required scope -> elements (split on ',', ';' and top-level 'and'); a '/' inside an element lists
     alternatives ('cleaning/sanitation/housekeeping')."""
-    parts = re.split(r"\s*(?:,|;|\band\b|&)\s*", scope)
+    parts = re.split(r"\s*(?:,|;|\band\b|&|\bie\b|\beg\b|\bincluding\b|\bsuch\s+as\b)\s*", scope)
     out = []
     for p in parts:
         p = p.strip(" .:()")
@@ -156,6 +159,8 @@ def required_scopes(requirement: str, evidence: str = "", tender_title: str = ""
     """[{certificate, scope, quote, elements, source, site}] per certificate that carries a scope condition."""
     out: list[dict[str, Any]] = []
     for text in (requirement or "", evidence or ""):
+        text = re.sub(r"\b([iI])\.\s?([eE])\.,?", r"\1\2", text)   # 'i.e.' / 'e.g.' do not end a sentence
+        text = re.sub(r"\b([eE])\.\s?([gG])\.,?", r"\1\2", text)
         for sentence in re.split(r"(?<=[.;])\s+", text):
             certs = cert_mentions(sentence)
             if not certs:
@@ -169,10 +174,11 @@ def required_scopes(requirement: str, evidence: str = "", tender_title: str = ""
                     continue  # never inferred from the tender's subject; validity/holder wording is not scope
                 if _STANDARD_TITLE.match(scope) or not _elements(scope):
                     continue
-                site = _SITE.search(sentence)
+                sites = [x.group("site").strip() for x in _SITE.finditer(sentence)] + \
+                    [x.group(1).strip() for x in re.finditer(r"\bsites?\s*\(\s*([A-Z][A-Za-z .-]{2,30}?)\s*\)", sentence)]
                 out.append({"certificate": " ".join(cert.split()), "scope": scope, "quote": m.group(0).strip(),
-                            "elements": _elements(scope), "source": source,
-                            "site": site.group("site").strip() if site else None})
+                            "elements": _elements(re.sub(r"\s*\([^)]*\)", "", scope)), "source": source,
+                            "site": sites[0] if sites else None, "sites": sites})
             for m in _SITE.finditer(sentence):  # a site condition with no other scope phrase
                 if not any(r["site"] for r in out):
                     cert = certs[0].group(0)
@@ -186,8 +192,40 @@ def required_scopes(requirement: str, evidence: str = "", tender_title: str = ""
     return out
 
 
+def _table_activities(t: str) -> tuple[str, str] | None:
+    """A scope printed as a table (a header row with an 'Activities' / 'Scope' column): the cells of that column."""
+    lines = t.splitlines()
+    for i, line in enumerate(lines):
+        if "|" not in line or not re.search(r"\b(?:activit|scope)", line, re.I):
+            continue
+        cols = [c.strip().lower() for c in line.split("|")]
+        k = next((j for j, c in enumerate(cols) if re.search(r"activit|scope", c)), None)
+        if k is None:
+            continue
+        cells, last = [], i
+        for j in range(i + 1, min(len(lines), i + 30)):
+            row = lines[j]
+            if "|" not in row:
+                if cells and row.strip() and not re.match(r"^[-=+\s|]+$", row):
+                    break
+                continue
+            parts = [c.strip() for c in row.split("|")]
+            if k < len(parts) and parts[k] and not re.match(r"^[-=+\s]+$", parts[k]):
+                cells.append(parts[k])
+                last = j
+        if cells:
+            start = t.find(line)
+            end = t.find(lines[last], start) + len(lines[last])
+            return "\n".join(cells), t[start:end]
+    return None
+
+
 def certificate_scope(pages: dict[int, str]) -> dict[str, Any] | None:
     """{text, quote, page} of the certificate's own scope statement, or None when it has none readable."""
+    for n, t in sorted(pages.items()):
+        table = _table_activities(t)
+        if table and len(_significant(table[0])) >= 2:
+            return {"text": table[0], "quote": table[1][:1500], "page": n, "label": "scope table"}
     for n, t in sorted(pages.items()):
         m = _SCOPE_START.search(t)
         if not m:
@@ -199,6 +237,9 @@ def certificate_scope(pages: dict[int, str]) -> dict[str, Any] | None:
         if not end and n + 1 in pages and len(rest) < 400:  # a scope that runs on to the next page
             body += "\n" + pages[n + 1][:400]
         body = _strip_identity(body, pages)
+        if re.search(r"\b(?:described|given|listed|detailed|specified|mentioned)\s+in\s+(?:the\s+)?(?:attached\s+)?"
+                     r"(?:appendix|annex(?:ure)?|schedule|attachment)", body, re.I):
+            continue  # the scope itself is on another page that is not here
         if len(_significant(body)) >= 2:
             return {"text": body, "quote": (t[m.start():m.end()] + raw).strip()[:1500], "page": n,
                     "label": " ".join(m.group(0).split())}
@@ -209,7 +250,15 @@ _ADDRESS = re.compile(r"\b\d{6}\b|\bPIN\b|,\s*India\b|\b(?:road|street|lane|colo
                       r"building|society|layout|chowk|estate|phase|district|tehsil|taluka)\b", re.I)
 _COMPANY_LINE = re.compile(r"^\s*(?:M/?S\.?\s*)?([A-Z][A-Z0-9&.,()' \-]{3,80}?\b(?:LIMITED|LTD|PVT|PRIVATE|LLP|INC|"
                            r"COMPANY|CORPORATION|CO)\b\.?)\s*$", re.M)
-_BOILERPLATE = re.compile(r"management\s+system|\bISO\b|standard|certif|conform|complian", re.I)
+_BOILERPLATE = re.compile(r"management\s+system|\bISO\b|standard|certif|conform|complian|^\s*the\b", re.I)
+# a certifying / assessing body's own name (printed in capitals, often before the holder)
+def _deocr(s: str) -> str:
+    """Undo common OCR digit-for-letter swaps before matching words ('REG1STRAR' -> 'REGISTRAR')."""
+    return s.replace("1", "i").replace("0", "o").replace("5", "s")
+
+
+_CERTIFIER = re.compile(r"certif|assess|registrar|accredit|inspection|audit|quality\s+(?:control|assurance)|"
+                        r"\bverification\b", re.I)
 
 
 def _strip_identity(body: str, pages: dict[int, str]) -> str:
@@ -235,12 +284,21 @@ def _strip_identity(body: str, pages: dict[int, str]) -> str:
 def certificate_holder(pages: dict[int, str]) -> dict[str, Any] | None:
     for n, t in sorted(pages.items()):
         m = _HOLDER.search(t)
-        if m and not _BOILERPLATE.search(m.group("holder")):
+        if m and not _BOILERPLATE.search(m.group("holder")) and not _CERTIFIER.search(_deocr(m.group("holder"))):
             return {"name": " ".join(m.group("holder").split()).strip(" ,."), "quote": m.group(0).strip(), "page": n,
                     "block": t[m.start():m.start() + 400]}
-    for n, t in sorted(pages.items()):  # layouts that print the holder on a line of its own
-        m = _COMPANY_LINE.search(t)
-        if m:
+    for n, t in sorted(pages.items()):  # letters: 'M/s X Pvt. Ltd. has been empanelled'
+        m = re.search(r"\bM/s\.?\s+(?P<holder>[A-Z][A-Za-z0-9&.,()' \-]{3,80}?(?:Limited|Ltd\.?|Pvt\.?|LLP|Inc\.?|"
+                      r"Company|Corporation))\b", t)
+        if m and not _CERTIFIER.search(_deocr(m.group("holder"))):
+            return {"name": " ".join(m.group("holder").split()).strip(" ,."), "quote": m.group(0).strip(), "page": n,
+                    "block": t[m.start():m.start() + 400]}
+    for n, t in sorted(pages.items()):  # layouts that print the holder on a line of its own (not the certifier)
+        anchor = re.search(r"certif(?:y|ies)\s+that|awarded\s+to|issued\s+to", t, re.I)
+        lines = sorted(_COMPANY_LINE.finditer(t), key=lambda m: (bool(anchor) and m.start() < anchor.start(), m.start()))
+        for m in lines:
+            if _CERTIFIER.search(_deocr(m.group(1))):
+                continue
             return {"name": " ".join(m.group(1).split()).strip(" ,."), "quote": m.group(0).strip(), "page": n,
                     "block": t[m.start():m.start() + 400]}
     return None
@@ -368,11 +426,11 @@ def scope_outcome(req: dict[str, Any], cert: dict[str, Any], llm=None, section: 
                 "explanation": f"the scope could not be read on {cert.get('file_name')} (no scope statement found)"}
     check["actual"] = {"text": actual["text"], "quote": actual["quote"], "page": actual["page"], "label": actual["label"]}
     results = compare(elements, actual["text"], llm, section)
-    if req.get("site"):
-        block = " ".join([actual["text"], (holder or {}).get("block") or ""])
-        site_ok = bool(re.search(re.escape(req["site"].split()[0]), block, re.I))
-        results.append({"element": f"site: {req['site']}", "status": "covered" if site_ok else "not_covered",
-                        "method": "rule", "certificate_words": req["site"] if site_ok else None})
+    for site in req.get("sites") or ([req["site"]] if req.get("site") else []):
+        # a required site must be in the certified scope / site list, not merely in the holder's address
+        site_ok = bool(re.search(r"\b" + r"\s+".join(map(re.escape, site.split())) + r"\b", actual["text"], re.I))
+        results.append({"element": f"site: {site}", "status": "covered" if site_ok else "not_covered",
+                        "method": "rule", "certificate_words": site if site_ok else None})
     check["elements"] = results
     check["method"] = "llm" if any(str(r.get("method", "")).startswith("llm") for r in results) else "rule"
     statuses = {r["status"] for r in results}

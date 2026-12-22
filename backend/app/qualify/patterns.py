@@ -331,7 +331,8 @@ def required_fy_window(requirement: str, bid_date: date | None) -> tuple[list[st
     if len(starts) == 1:
         return [fy_label(starts[0])], "explicit in the requirement"
     words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "seven": 7, "ten": 10}
-    m = re.search(r"last\s+(\w+)\s+(?:\(\d+\)\s+)?(?:audited\s+)?financial\s+years", requirement or "", re.I)
+    m = re.search(r"(?:last|past|preceding|previous)\s+(\w+)\s+(?:\(\s*\w+\s*\)\s+)?(?:audited\s+|completed\s+)?"
+                  r"(?:financial|fiscal)\s+years", requirement or "", re.I)
     if m and bid_date:
         n = int(m.group(1)) if m.group(1).isdigit() else words.get(m.group(1).lower())
         if n:

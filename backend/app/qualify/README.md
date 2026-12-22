@@ -113,6 +113,14 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
      contract value is checked in code against amounts quoted on the project's pages (an LoI/work order is read too
      when a value matters); "work order & go-live certificate" needs both; a judge reason that contradicts its own
      "match" is flagged for review; "with N employees on its payroll" becomes a headcount part.
+   * **look-back window and hard guards**: "last N years" counts back from the criterion's own "as on" date (else
+     the bid date); "last N financial / fiscal years" starts on 1 April of the first of the last N completed FYs; an
+     explicit FY list starts on 1 April of its first year. Whatever the judge read, a project whose latest
+     quote-backed date is before the window start, or none of whose quoted amounts reaches a required minimum value,
+     does not count (it is listed as "closest, does not count" with the reason).
+   * **two judge readings**: the experience judge reads the same evidence twice (in opposite orders); the code
+     assesses both and keeps the more cautious verdict. If they disagree, needs_review says so and
+     `trace.judge_readings` holds both verdicts.
    * **certificate scope** (`scope.py`), one shared evaluation for every certificate check (any ISO standard, CMMI,
      STQC, CERT-In or any other named certificate through the same generic path): the required scope is taken only
      from the criterion's own wording ("for X", "in the field of X", "in providing X", "with scope covering X",
@@ -200,3 +208,57 @@ A thin switch, not a second implementation: `QualifyLLM(enabled=False)` makes ev
 same retrieval (minus LLM queries and shortlist), rules, policy, schema and report run. Experience criteria are then
 Unable to Verify (similarity is not decided by patterns). Use it with `--replay-pms <hybrid run>/pms_cache` and
 `compare` to see what LLMThing changes.
+
+## Known limitations
+
+These are known to be unreliable after the accuracy round. Each item says how it shows up, which way it errs, an
+example, and what a person should check. "False Meets" items matter most: there the tool can say Meets when it should not.
+
+1. **Number of projects is not checked (errs towards Meets).** A requirement such as "Two government software
+   projects" or "at least 2 live mobile app projects" is met by one matching project. How it shows up: the
+   explanation names a single "Match:" project for a criterion that asks for two or more. Example: an unseen tender's
+   "Two government Software Development Services Projects ... each worth at least Rs. 5 Cr" and "at least 2 Live
+   Mobile Application Projects" were both Meets on one project each. Check: count the matching projects against the
+   number in the requirement.
+2. **Judge reads of attributes are not quote-proven per attribute (errs towards Meets).** The judge says which
+   attributes a project shows; code checks dates, value, client exclusions and work type, but not that a quote
+   proves each named attribute (for example, "mobile app development" accepted for a project whose cited quotes
+   speak of a portal). Check: for each Meets on similar work, open the cited quotes and confirm each attribute.
+3. **Judge instability on borderline projects (errs either way; now resolved to the cautious side).** The same
+   evidence can be read as `same` in one run and `close` in another, and cited project lists differ between runs.
+   Two readings per criterion now keep the more cautious verdict and flag disagreement, but if both readings agree
+   wrongly the verdict is still wrong, and a third run can still differ. Shows up as needs_review "two judge
+   readings disagree", or as different "Match:" projects across runs. Check: re-run the criterion with `--criteria`
+   on the saved cache, and read the cited projects.
+4. **Value from any quoted amount on the project's pages (errs towards Meets).** The minimum-value check takes the
+   largest rupee amount quoted for the project; it does not know whether that amount is the contract value, a
+   multi-year total, or another figure on the same page. Check: the amount and its label in the cited quote.
+5. **Certificate scope: requirement wording not recognised (errs towards Meets).** The required scope is read only
+   from known phrasings ("for X", "in the field of X", "with scope covering X", "scope ... shall include X", ...).
+   Other phrasings ("applicable to X", "shall be for X", "in respect of X", "valid for supply of X", a scope after a
+   validity clause, "shall cover X" for STQC) give no scope test, so the certificate verdict stands even if the
+   certificate covers something else. Shows up as a certificate Meets with no `scope_check`. Check: read the
+   requirement for any activity or site the certificate must cover.
+6. **Certificate scope: the LLM may accept a narrower scope as covering (errs towards Meets).** Example: "Door-to-Door
+   Collection of Household Waste" judged to cover "Municipal Solid Waste Management Services". CMMI: only the model
+   (DEV/SVC) is checked, not an "appraisal scope shall include X" condition or the appraised organisational unit.
+   Check: compare `scope_check.required` with `scope_check.actual` for every covered certificate.
+7. **Certificate scope: cautious misses (errs towards Unable to Verify / Partially Meets).** OCR-damaged labels
+   ("fol1owing scope") make a scope unreadable; requirement words after the scope ("..., shall be submitted") can be
+   read as a scope element and give partly covered; a scope covered by a seal can be read as noise and judged not
+   covered instead of unreadable; a very general scope ("Engineering Consultancy Services") can be judged partly
+   instead of unclear. Check: the quoted scope on the certificate page.
+8. **Turnover / profit wording (errs towards Unable to Verify).** When a criterion is split into parts, the part
+   text can lose its "last three financial years" wording (FY window "not stated"), and a "profit in each of the
+   last three years" condition can be read as a turnover check with a ₹0 minimum. Check: the audited statements.
+9. **Staff counts by category or qualification (errs towards Unable to Verify / Partially Meets).** The staff
+   register has designations, not qualifications or tender categories; such parts stay Unable to Verify. A payroll
+   proof showing fewer people than required gives a `shortfall` entry and needs_review, never Does Not Meet.
+10. **Certificate publication or registry checks are not made (errs towards Meets).** "Published on the official
+    CMMI website" or similar registry conditions are not checked online; the certificate alone decides. Check the
+    registry by hand.
+
+Held-out certificate-scope cases (scored against LLMThing; the sets were written without seeing the code):
+first set (12 cases) 5/12 correct at the scope freeze, 10/12 after the corrective pass (the corrective pass fixed
+the general causes of its misses); second set (23 cases, scored once after the corrective pass, not tuned) 10/23
+correct: 7 requirement phrasings not recognised (item 5), 2 false covered (item 6), 4 cautious misses (item 7).

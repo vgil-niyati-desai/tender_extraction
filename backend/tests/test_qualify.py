@@ -411,7 +411,7 @@ def test_look_back_window_uses_quote_backed_dates_only():
     text = "websites during last five years"
     old = assess(text, _reading(("old", ids["old"], "same", [1], None)), bag, window=date(2021, 12, 2), bid_date=BID,
                  years_n=None, proof=None, alts=None)
-    assert old["verdict"] == PARTIAL and "before the look-back start" in old["explanation"]
+    assert old["verdict"] == UTV and "before the look-back start" in str(old["assessments"][0]["caveats"])
     nodate = assess(text, _reading(("nd", ids["nodate"], "same", [1], None)), bag, window=date(2021, 12, 2),
                     bid_date=BID, years_n=None, proof=None, alts=None, pms_dates={"nodate": "2024-01-01"})
     assert nodate["verdict"] == PARTIAL and nodate["needs_review"]  # the PMS date would put it in the window
@@ -1421,3 +1421,103 @@ def test_named_certificates_go_through_the_same_generic_path(tmp_path):
     p = check_certification(ctx, crit, EvidenceBag("C"))[-1]
     assert p["part"] == "CERT-In certificate" and p["scope_check"]["result"] in ("partly", "unclear")
     assert p["verdict"] in (PARTIAL, UTV) and p["verdict"] != MEETS
+
+
+
+# ---------------------------------------------------------------- corrective pass: look-back, hard guards, cautious readings
+
+def test_lookback_windows_financial_years_numbers_and_as_on_dates():
+    ref = date(2026, 12, 23)
+    assert lookback_start("At least one project in the last five financial years", ref) == date(2021, 4, 1)
+    assert lookback_start("in the last 5 (five) financial years", ref) == date(2021, 4, 1)
+    assert lookback_start("during last five years", ref) == date(2021, 12, 23)
+    assert lookback_start("in the preceding three fiscal years", date(2026, 2, 10)) == date(2022, 4, 1)
+    assert lookback_start("completed in the last seven years as on 31.03.2026", ref) == date(2019, 3, 31)
+    assert lookback_start("services over the last three years (2023-24, 2024-25 and 2025-26)", ref) == date(2023, 4, 1)
+    assert lookback_start("experience in website development", ref) is None
+    assert P.required_fy_window("turnover in the last 3 (three) financial years", ref)[0] == \
+        ["2023-24", "2024-25", "2025-26"]
+
+
+def test_window_edges_and_hard_guards_hold_whatever_the_judge_says():
+    window = date(2021, 4, 1)
+    bag, ids = _project_bag(("edge", "Completion Certificate", [("2021-04-01", "document")]),
+                            ("before", "Completion Certificate", [("2021-03-31", "document")]))
+    text = "at least one web portal project in the last five financial years"
+    on = assess(text, _reading(("edge", ids["edge"], "same", [1], None)), bag, window=window, bid_date=BID,
+                years_n=None, proof=None, alts=None)
+    assert on["verdict"] == MEETS
+    off = assess(text, _reading(("before", ids["before"], "same", [1], None)), bag, window=window, bid_date=BID,
+                 years_n=None, proof=None, alts=None)
+    assert off["verdict"] == UTV and off["assessments"][0]["status"] == "related"
+    # under value: the judge reads every attribute as shown, the quoted amount is below the minimum
+    bag2, ids2 = _project_bag(("small", "Completion Certificate", []))
+    bag2.items[0]["quote"] = "Total charges for two years = Rs.1,13,70,516 for design and development of the portal"
+    attrs = [{"n": 1, "text": "web portal development", "core": True},
+             {"n": 2, "text": "Project value not less than Rs.250 Lakhs", "core": True}]
+    req = "at least one web portal project, each of value not less than Rs.250 Lakhs"
+    under = assess(req, _reading(("small", ids2["small"], "same", [1, 2], None), attrs=attrs), bag2, window=None,
+                   bid_date=BID, years_n=None, proof=None, alts=None)
+    assert under["verdict"] == UTV and "no quoted amount reaches ₹250 lakh" in str(under["assessments"][0]["caveats"])
+    # the judge leaving the value out does not let it pass either
+    omitted = assess(req, _reading(("small", ids2["small"], "same", [1], None)), bag2, window=None, bid_date=BID,
+                     years_n=None, proof=None, alts=None)
+    assert omitted["verdict"] == UTV
+
+
+def test_disagreeing_judge_readings_resolve_to_the_cautious_verdict():
+    from backend.app.qualify.experience import pick_cautious
+
+    out = pick_cautious([{"verdict": MEETS, "needs_review": [], "decided_by": "llm"},
+                         {"verdict": UTV, "needs_review": [], "decided_by": "llm"}])
+    assert out["verdict"] == UTV and out["readings"] == [MEETS, UTV] and any("disagree" in r for r in out["needs_review"])
+    same = pick_cautious([{"verdict": PARTIAL, "needs_review": [], "decided_by": "llm"},
+                          {"verdict": PARTIAL, "needs_review": [], "decided_by": "llm"}])
+    assert same["verdict"] == PARTIAL and not same["needs_review"]
+
+
+class _CaseLLM:
+    """Answers the scope comparison from the case's own element expectations (the LLM's judgement is not under test
+    here; extraction, holder, readability and the verdict mapping are)."""
+    enabled = True
+
+    def __init__(self, case, scope_text):
+        self.case, self.scope = case, scope_text
+
+    def json_call(self, purpose, system, user, **k):
+        from difflib import SequenceMatcher
+        out = []
+        for line in user.split("Certificate scope")[0].splitlines():
+            if not line.startswith("- "):
+                continue
+            el = line[2:].strip()
+            best = max(self.case["elements"] or [{"element": "", "expected": "not_covered"}],
+                       key=lambda e: SequenceMatcher(None, e["element"].lower(), el.lower()).ratio())
+            words = " ".join(self.scope.split()[:4])
+            out.append({"element": el, "status": best["expected"], "certificate_words": words})
+        return {"elements": out}
+
+
+def test_scope_cases_v1_regression_set():
+    import re as _re
+
+    cases = json.loads((FIX / "scope_cases_v1.json").read_text(encoding="utf-8"))
+    mapping = {"partly_covered": "partly", "scope_not_readable": "unreadable"}
+    misses = []
+    for c in cases:
+        fam = _re.search(r"ISO\s*(?:/\s*IEC\s*)?(\d{4,5}(?:-\d)?)|CMMI|STQC|CERT-?In", c["certificate_type"], _re.I)
+        key = (fam.group(1) or fam.group(0)) if fam else c["certificate_type"]
+        reqs = SC.required_scopes(c["requirement"])
+        req = next((r for r in reqs if _re.search(_re.escape(key), r["certificate"], _re.I)
+                    or (key.upper().startswith("CMMI") and "CMMI" in r["certificate"].upper())), None)
+        expected = mapping.get(c["expected"], c["expected"])
+        if req is None:
+            got = "no_scope_required"
+        else:
+            pages = {1: c["certificate_text"]}
+            actual = SC.certificate_scope(pages)
+            llm = _CaseLLM(c, actual["text"] if actual else "")
+            got = SC.scope_outcome(req, {"file_name": "c", "pages": pages, "holder_expected": c["bidder_name"]}, llm)["result"]
+        if got != expected:
+            misses.append((c["id"], expected, got))
+    assert misses == []
