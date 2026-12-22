@@ -1029,3 +1029,23 @@ def test_pms_client_waits_out_rate_limits(tmp_path):
                       sleep=slept.append)
     assert pms.get("overview") == {"ok": 1}
     assert seen == ["GET"] * 4 and slept == [15.0, 30.0, 60.0] and pms.stats["rate_limited"] == 3
+
+
+def test_fix_round_regressions_amounts_alternatives_and_scope_context():
+    from backend.app.qualify.experience import _tender_context, quoted_amounts
+
+    assert max(quoted_amounts(["Grand Total 4,62,78,299/- 84,21,714/- 5,47,00,013/-"])) == 54_700_013
+    assert quoted_amounts(["Ref No. 2019 dated 12.10.2020"]) == []
+    # the judge put the alternatives in its own 'Client type' attribute without an options list
+    pq8 = split_rule("At least one project for any Central/State Government, PSU, University or Statutory Body, each of "
+                     "value not less than Rs.250 Lakhs")
+    bag, ids = _project_bag(("mlwb", "Completion Certificate", []))
+    attrs = [{"n": 1, "text": "Client type: Central/State Government, PSU, University or Statutory Body", "core": True},
+             {"n": 2, "text": "Work: workflow-based application", "core": True}]
+    res = assess("project for Govt/PSU/University/Statutory Body", _reading(
+        ("MLWB", ids["mlwb"], "same", [2], {"1": [{"option": pq8["options"][0], "quoted_as": "web portal for client mlwb"}]}),
+        attrs=attrs), bag, window=None, bid_date=BID, years_n=None, proof=None, alts=pq8)
+    assert res["verdict"] == MEETS and len(res["attributes"]) == 2
+    ctx = Ctx(None, QualifyLLM(enabled=False), BID, {"title": "AP public libraries AI platform"})
+    assert _tender_context(ctx, "Minimum eight (8) years of experience in software development") == ""
+    assert "AP public libraries" in _tender_context(ctx, "similar services completed in the last three years")

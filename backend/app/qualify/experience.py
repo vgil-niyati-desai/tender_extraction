@@ -232,7 +232,7 @@ def _extract(ctx: Ctx, crit: dict, text: str, doc: dict, project: dict | None, b
     body = "\n\n".join(f"=== Page {n} ===\n{t}" for n, t in sorted(pages.items()))[:24000]
     got = ctx.llm.json_call(
         "extract", EXTRACT_SYSTEM,
-        f"{_tender_context(ctx)}Tender requirement: {text}\n\nDocument: {meta.get('file_name')} ({meta.get('document_type')}, client "
+        f"{_tender_context(ctx, text)}Tender requirement: {text}\n\nDocument: {meta.get('file_name')} ({meta.get('document_type')}, client "
         f"{meta.get('client_name')}, project {meta.get('project_title')})\n\n{body}",
         max_tokens=1500, section=crit.get("id"))
     ids = []
@@ -294,8 +294,15 @@ JUDGE_SYSTEM = (
     "\"quoted_as\": \"...\"}]}, \"reason\": \"...\"}], \"summary\": \"<2 sentences>\"}")
 
 
-def _tender_context(ctx: Ctx) -> str:
-    """What the tender is for, so that 'similar services' means similar to THIS tender's work."""
+_SIMILAR = re.compile(r"\b(?:similar|related|same\s+nature|such)\b", re.I)
+
+
+def _tender_context(ctx: Ctx, text: str | None = None) -> str:
+    """What the tender is for, so that 'similar services' means similar to THIS tender's work. Only for requirements
+    that say 'similar' / 'related': a generic one ('8 years of experience in software development') is judged
+    against its own words, not narrowed to the tender's scope."""
+    if text is not None and not _SIMILAR.search(text):
+        return ""
     t = ctx.tender or {}
     title, brief = t.get("title") or "", t.get("executive_brief") or ""
     if not title and not brief:
@@ -315,7 +322,7 @@ def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], al
     if alts and alts.get("options"):
         alt_line = "ALTERNATIVES (any one satisfies): " + " | ".join(alts["options"]) + "\n"
     return ctx.llm.json_call(
-        "judge", JUDGE_SYSTEM, f"{_tender_context(ctx)}Requirement: {text}\n{alt_line}\nVerified evidence:\n{listing}",
+        "judge", JUDGE_SYSTEM, f"{_tender_context(ctx, text)}Requirement: {text}\n{alt_line}\nVerified evidence:\n{listing}",
         # the answer grows with projects x options: a fixed 3000-token cap cut a 60-item answer off mid-JSON
         model=ctx.llm.judge_model, max_tokens=min(8000, 2500 + 60 * len(items)), section=crit.get("id"))
 
@@ -514,9 +521,16 @@ def value_threshold(text: str) -> float | None:
     return n * _UNIT.get((m.group(2) or "").lower(), 1.0)
 
 
+_INDIAN_GROUPED = re.compile(r"(?<![\d,.])(\d{1,3}(?:,\d{2})+,\d{3})(?:\.\d+)?\s*(?:/-)?")
+
+
 def quoted_amounts(quotes: list[str]) -> list[float]:
+    """Rupee amounts in quotes: with Rs./INR/₹ or a lakh/crore unit, or written in Indian lakh grouping
+    ('5,47,00,013/-'), which in these documents is always a rupee figure."""
     out = []
     for q in quotes:
+        for m in _INDIAN_GROUPED.finditer(q):
+            out.append(float(m.group(1).replace(",", "")))
         for m in _AMOUNT.finditer(q):
             raw, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
             try:
@@ -556,6 +570,12 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     alt_attr = None
     if options:  # the attribute that carries the alternatives: the judge's, else a new one added by code
         alt_attr = next((a for a in attrs if a["options"]), None)
+        if alt_attr is None:  # the judge wrote the alternatives into an attribute without listing them as options
+            named = [(sum(1 for o in options if re.search(re.escape(o.split()[-1]), a["text"], re.I)), a) for a in attrs]
+            best = max(named, key=lambda x: x[0], default=(0, None))
+            if best[1] is not None and best[0] >= max(2, (len(options) + 1) // 2):
+                alt_attr = best[1]
+                alt_attr["options"] = options
         if alt_attr is None:
             alt_attr = {"n": max([a["n"] for a in attrs] or [0]) + 1, "text": "one of: " + " | ".join(options),
                         "core": True, "options": options}
