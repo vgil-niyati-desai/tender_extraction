@@ -11,7 +11,7 @@ import pytest
 
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import Clause, _combine_parts, candidates, join_units, segment, units
-from backend.app.rubric.relations import (fix_polarity_titles, fold_version, names_a_document, place_harvested, relate_rows, restates,
+from backend.app.rubric.relations import (fix_polarity_titles, fold_version, names_a_document, only_bid_validity, place_harvested, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
 from backend.app.rubric.validate import Page, Sources, validate
@@ -194,6 +194,16 @@ def test_the_same_words_on_an_eligibility_page_stay_a_bid_condition():
     ("Valid GST registration", False)])
 def test_the_name_of_a_document_is_not_a_condition(text, is_name):
     assert names_a_document(row("PQ-H1", text)) is is_name
+
+
+@pytest.mark.parametrize("title,req,formality", [
+    ("Bid Validity", "Should be valid for 90 days from the date of opening of Bids", True),
+    ("Offer Validity Period", "All offers shall remain valid for 180 days from submission", True),
+    ("Validity of Tender", "The tender shall remain valid for 12 months", True),
+    ("EMD Validity", "EMD shall be valid for 45 days beyond the bid validity", False),
+    ("Validity of ISO certificate", "ISO 9001 certificate valid on the bid due date", False)])
+def test_bid_validity_is_a_formality_but_the_validity_of_a_certificate_is_not(title, req, formality):
+    assert only_bid_validity(row("PQ-1", req, title=title)) is formality
 
 
 # M10 - facts of another row never leak in ------------------------------------------------------------------------------

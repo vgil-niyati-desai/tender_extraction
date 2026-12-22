@@ -23,13 +23,15 @@ Retag ONLY unmistakable non-eligibility boilerplate away from 'bid':
 - 'submission': single bid / one bid per bidder (unless part of a JV/conflict table), no conditional or
   alternative bids, no personal conditions, completeness of information, generic 'pre-qualification compliance'
   wrapper, commissions/gratuities disclosure, DSC / digital signature, e-procurement portal registration,
-  PoA signing undertaking, covering letter, Integrity Pact signing formality, bank references, or a blank
+  PoA signing undertaking, covering letter, Integrity Pact signing formality (unless the tender calls signing it a
+  qualifying requirement), bank references, bid validity, or a blank
   format/proforma table listing ('Details of ongoing litigation format').
 - 'post_award': post-award contract execution obligations, insurance, defect liability, ethics/anti-corruption
   during contract execution, material brand/make lists.
 - 'none': employer evaluation/award procedure, tie-breaking, information only, or sample form text.
 - 'bid': KEEP as 'bid' if it is a genuine pass/fail bidder requirement or fee/validity/declaration condition
-  (e.g., tender fee / bid document cost, EMD / bid security, bid validity, mandatory affidavits of
+  (e.g., tender fee / bid document cost, EMD / bid security, mandatory affidavits and undertakings about the
+  bidder or its product, of
   non-blacklisting / near relations / not an employee / correctness, land-border, conflict of interest,
   disqualification for misrepresentation, no pending/incomplete work, proprietary item certificate, legal
   status, financial/technical threshold, licence, tendering limit).

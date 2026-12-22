@@ -294,6 +294,17 @@ def names_a_document(row: dict) -> bool:
     return bool(_DOC_TITLE.search(text)) and len(text.split()) <= 18 and not _SAYS_SOMETHING.search(text) and not standards(text)
 
 
+_VALIDITY = re.compile(r"(?i)\b(?:bids?|offers?|tenders?|proposals?|quotations?)\b[^.;]{0,60}?\bvalid(?:ity)?\b|\bvalidity\s+(?:period\s+)?of\s+(?:the\s+)?"
+                       r"(?:bids?|offers?|tenders?|proposals?)\b|\bvalid\s+for\b[^.;]{0,60}\b(?:opening|submission)\s+of\b")
+
+
+def only_bid_validity(row: dict) -> bool:
+    """How long the offer stands is a property of the bid paper; nothing about the bidder can fail it."""
+    title, req = str(row.get("title") or ""), str(row.get("requirement") or "")
+    return bool(re.search(r"(?i)\bvalidity\b", title)) and not re.search(r"(?i)\b(?:emd|security|guarantee|certificat|licen[cs]e)", title) \
+        and bool(_VALIDITY.search(f"{title}. {req}"))
+
+
 def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: Settings, tq_rows: list[dict] | None = None,
                     pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
@@ -314,8 +325,13 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     bid, verdicts = verify_new_rows(bid, gw, cfg)
     other += [r for r in bid if not is_bid(r)]
     bid, topics = combine_topics([r for r in bid if is_bid(r)], FORMALITY_TOPICS, by_words=False)
-    placed: list[dict] = []
     fixed = [dict(r) for r in table]
+    for r in fixed + bid:
+        if is_bid(r) and only_bid_validity(r):
+            r["stage"] = "submission"
+    other += [r for r in bid if not is_bid(r)]
+    bid = [r for r in bid if is_bid(r)]
+    placed: list[dict] = []
     for r in bid:  # the EMD's mode / form / receipt belongs to the tender's one EMD row unless it states another amount
         same = [t for t in fixed if category(t) == category(r) and category(r) in FORMALITY_TOPICS]
         if len(same) == 1 and not {n for n in numbers(r.get("requirement")) - numbers(same[0].get("requirement")) if len(n) > 3}:
