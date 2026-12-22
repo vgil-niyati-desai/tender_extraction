@@ -2316,6 +2316,12 @@ _PRODUCT_STOP = {"the", "a", "an", "of", "for", "and", "or", "be", "must", "shou
                  "in", "house", "developed", "own", "product", "ready", "made", "proven", "specifically", "designed",
                  "sector", "with", "its", "is", "to", "by", "copy", "certificate", "ipr", "copyright", "all", "both",
                  "from", "one", "single", "company", "no", "partner", "solutions", "allowed", "third", "party"}
+# words every copyright / IPR registration prints whatever the work is ('Copyright Office', 'Registrar of
+# Copyrights', 'Government of India'): never evidence that the registered work is the product asked for
+_REGISTRATION_BOILERPLATE = {"office", "registrar", "copyrights", "registration", "registered", "register", "government",
+                             "india", "extract", "diary", "work", "works", "author", "authors", "title", "class",
+                             "literary", "computer", "programme", "program", "date", "applicant", "name", "address",
+                             "nationality", "publication", "published", "unpublished", "language", "rights", "deputy"}
 
 
 def _product_items(req: str) -> list[str]:
@@ -2350,10 +2356,13 @@ def check_product_ownership(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
     for d in regs:
         meta, pages = ctx.doc(d["id"])
         text = " ".join(pages.values())
-        held.append((d, meta, pages, _key_words(f"{d.get('file_name')} {text[:600]}")))
+        title = re.search(r"title\s+of\s+the\s+work\s*[:\-]?\s*([^\n]{3,120})", text, re.I)
+        held.append((d, meta, pages, _key_words(f"{d.get('file_name')} {meta.get('title') or ''} "
+                                                f"{title.group(1) if title else text[:600]}")
+                     - _REGISTRATION_BOILERPLATE))
     parts = []
     for item in _product_items(req):
-        words = _key_words(item)
+        words = _key_words(item) - _REGISTRATION_BOILERPLATE
         label = f"Bidder owns the product: {item[:80]}"
         hit = next(((d, meta, pages) for d, meta, pages, kw in held if words and len(words & kw) >= min(2, len(words))),
                    None)

@@ -722,3 +722,20 @@ def test_registered_address_needs_a_place_in_the_quote():
     m = C._REG_ADDRESS.search(text)
     assert m and "440015" in m.group(0)
     assert C._REG_ADDRESS.search("registered office at Plot 3, Ring Road") is None  # no PIN: no conclusion
+
+
+# ---------------------------------------------------------------- product ownership: the registered work, not boilerplate
+
+@pytest.mark.parametrize("item", ["the proposed E-Office solution", "Office automation suite", "proposed work-flow system",
+                                  "a registered computer programme"])
+def test_registration_boilerplate_never_names_the_product(item):
+    reg = C._key_words("Copyright Office, Government of India. Registrar of Copyrights. Title of the work: IBS - "
+                       "Integrated Business Suite") - C._REGISTRATION_BOILERPLATE
+    words = C._key_words(item) - C._REGISTRATION_BOILERPLATE
+    assert not (words and len(words & reg) >= min(2, len(words)))
+
+
+def test_a_named_product_still_matches_its_registration():
+    reg = C._key_words("Title of the work: E-BANKER Core Banking Solution") - C._REGISTRATION_BOILERPLATE
+    words = C._key_words("the proposed Core Banking Solution") - C._REGISTRATION_BOILERPLATE
+    assert len(words & reg) >= min(2, len(words))
