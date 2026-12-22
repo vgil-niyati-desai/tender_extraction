@@ -288,7 +288,7 @@ def test_c3_new_harvested_bid_rows_are_rechecked_and_restatements_merge_by_categ
         {"rfp_sl_no": "6.3", "category": "turnover", "requirement": "Turnover of Rs 50 crore in the last year"},
         {"rfp_sl_no": "3.3", "category": "personnel", "requirement": "A team of nine resource persons at site"},
         {"rfp_sl_no": "21.1", "category": "other", "stage": "bid", "requirement": "The SI shall keep all components supported"},
-        {"rfp_sl_no": "4", "category": "jv_consortium", "stage": "bid", "requirement": "Joint ventures are not allowed"}]
+        {"rfp_sl_no": "4", "category": "jv_consortium", "stage": "bid", "requirement": "Partners sign the agreement format"}]
     for h in harvested:
         h.setdefault("stage", "bid")
         h["harvested"] = True
