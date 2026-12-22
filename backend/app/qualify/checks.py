@@ -532,8 +532,10 @@ def check_registration_state(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -
 
 def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
     text = crit.get("requirement") or ""
-    m = re.search(r"(\d+)\s*years?", text)
-    min_years = float((crit.get("numeric_rule") or {}).get("min_value") or (m.group(1) if m else 0) or 0)
+    m = re.search(r"\b(\d{1,2}|" + "|".join(P.NUM_WORDS) + r")\s*(?:\(\s*\w+\s*\)\s*)?(?:completed\s+|full\s+)?"
+                  r"(?:calendar\s+|financial\s+)?years?\b", text, re.I)  # '5 years', 'Three years', 'five (5) years'
+    n = (int(m.group(1)) if m.group(1).isdigit() else P.NUM_WORDS[m.group(1).lower()]) if m else 0
+    min_years = float((crit.get("numeric_rule") or {}).get("min_value") or n or 0)
     if not ctx.identity.get("incorporated"):
         check_legal_entity(ctx, crit, EvidenceBag("_scratch"))
     inc = ctx.identity.get("incorporated")
@@ -1725,7 +1727,80 @@ _HAS_OFFICE = re.compile(r"\b(?:have|has|having|maintain\w*|own|establish\w*|set
                          r"centre|center|presence|branch)", re.I)
 
 
+# 'Registered Office in Mumbai / Navi Mumbai / Thane', 'registered office located at Bengaluru': a company has exactly
+# one registered office, so a quoted registered address elsewhere is verified non-compliance
+_REG_OFFICE_PLACES = re.compile(r"registered\s+office\s+(?:should\s+be\s+|must\s+be\s+|shall\s+be\s+)?(?:located\s+|situated\s+"
+                                r"|based\s+)?(?:in|at|within)\s+(?:the\s+)?(?:city\s+of\s+|state\s+of\s+)?([^.;()]{3,120})",
+                                re.I)
+_REG_OFFICE_OR = re.compile(r"registered\s+office\s*(?:or|/|and/or)\s*(?:an?\s+|its\s+)?(?:branch|corporate|head|any|"
+                            r"local|regional|operational|support|development)|(?:branch|corporate|head|local|regional)\s+"
+                            r"office\s*(?:or|/|and/or)\s*registered\s+office", re.I)
+_REG_ADDRESS = re.compile(r"registered\s+(?:office|address)\s*(?:of\s+the\s+company\s*)?(?:is\s+|at\s+|:\s*-?\s*|"
+                          r"situated\s+(?:at|in)\s+|located\s+at\s+)((?:[^.]|\.(?=\s*\w{1,4}\b))"
+                          r"{12,220}?(?:\b\d{6}\b|\b\d{3}\s\d{3}\b)[^\n.]{0,40})", re.I | re.S)  # up to the PIN code
+
+
+def _asked_places(text: str) -> list[str]:
+    places = []
+    for raw in re.split(r"\s*(?:/|,|;|\bor\b|\band\b|&)\s*", text):
+        w = re.sub(r"\b(?:the|city|district|region|area|of|limits?|municipal|corporation|only)\b", " ", raw, flags=re.I)
+        w = " ".join(w.split())
+        if len(w) >= 3 and not re.search(r"\d", w) and len(w.split()) <= 4 and \
+                not re.search(r"\b(?:should|must|shall|have|has|having|be|is|are|with|own|its|their|setup|managing|"
+                              r"implemented|providing|provide)\b", w, re.I):
+            places.append(w)
+    return places
+
+
+def registered_address(ctx: Ctx) -> tuple[dict, dict, int, str] | None:
+    """The bidder's own registered address, quoted from its company documents (incorporation, CA / Udyam
+    certificates, MoA), never from a client's papers."""
+    for d in ctx.company_docs_of("Incorporation", "CA Certificate", "Udyam", "Memorandum", "GST Registration"):
+        meta, pages = ctx.doc(d["id"])
+        for n, text in pages.items():
+            m = _REG_ADDRESS.search(text)
+            if m:
+                return meta, pages, n, m.group(0).strip()
+    return None
+
+
+def check_registered_office_place(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any] | None:
+    """A registered office demanded in named places: the quoted registered address names one of them (Meets) or none
+    of them (Does Not Meet, verified on the bidder's own document, with a review note). None when the row does not
+    demand the registered office itself there, or no registered address is quoted."""
+    req = _PREFERENCE.sub(" ", crit.get("requirement") or "")
+    m = _REG_OFFICE_PLACES.search(req)
+    if not m or _REG_OFFICE_OR.search(req):
+        return None
+    places = _asked_places(m.group(1))
+    if not places:
+        return None
+    got = registered_address(ctx)
+    if not got:
+        return None
+    meta, pages, n, quote = got
+    addr = " ".join(quote.split())
+    if not any(re.search(rf"\b{re.escape(st)}\b", addr, re.I) for st in P.STATES) and not re.search(r"\b\d{6}\b", addr):
+        return None  # the quote must itself show where the office is
+    hit = [p for p in places if re.search(rf"\b{re.escape(p)}\b", addr, re.I)]
+    eid = bag.add_quote(meta, pages, quote, page=n, extracted_by="pattern", fact=f"registered office: {addr[:120]}",
+                        supports="registered office location")
+    if not eid:
+        return None
+    if hit:
+        return part("Registered office in the required place", "local_presence", MEETS,
+                    f"registered office in {', '.join(hit)} ({addr[:120]})", [eid])
+    p = part("Registered office in the required place", "local_presence", DNM,
+             f"the registered office is at '{addr[:150]}', not in {' / '.join(places)}", [eid], noncompliance=[eid])
+    p["needs_review"] = [f"registered office quoted outside {' / '.join(places)}: confirm no change of registered "
+                         "office has been filed"]
+    return p
+
+
 def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
+    reg = check_registered_office_place(ctx, crit, bag)
+    if reg:
+        return reg
     full = crit.get("requirement") or ""
     pref = _PREFERENCE.search(full)
     requirement = _PREFERENCE.sub(" ", full)  # 'preferably in X' is a preference, not a condition

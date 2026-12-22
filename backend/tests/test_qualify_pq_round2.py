@@ -689,3 +689,36 @@ def test_a_registry_listing_is_a_visible_unchecked_part(crit):
 def test_a_plain_certificate_row_has_no_registry_part(crit):
     assert C.unchecked_parts(crit, ["certification"]) == []
     assert C.unchecked_parts({**crit, "requirement": crit["requirement"] + " Listed on PARS."}, ["turnover"]) == []
+
+
+# ---------------------------------------------------------------- registered office demanded in a named place
+
+@pytest.mark.parametrize("req, places", [
+    ("Vendor must have a Registered Office in Mumbai / Navi Mumbai / Thane.", ["Mumbai", "Navi Mumbai", "Thane"]),
+    ("The bidder's registered office should be located in Bengaluru.", ["Bengaluru"]),
+    ("Registered office must be situated in the State of Kerala.", ["Kerala"]),
+    ("The firm shall have its registered office within Pune or Pimpri-Chinchwad municipal limits.",
+     ["Pune", "Pimpri-Chinchwad"]),
+    ("Bidder should have registered office in India and should be managing CSOC setup within India", ["India"]),
+])
+def test_registered_office_places_are_read(req, places):
+    m = C._REG_OFFICE_PLACES.search(req)
+    assert m and not C._REG_OFFICE_OR.search(req) and C._asked_places(m.group(1)) == places
+
+
+@pytest.mark.parametrize("req", [
+    "The bidder should have a registered office or branch office in Mumbai.",
+    "Branch office / registered office in Hyderabad.",
+    "The bidder should have an office in Mumbai.",  # any office: a registered office elsewhere proves nothing
+])
+def test_other_offices_are_not_the_registered_office_rule(req):
+    m = C._REG_OFFICE_PLACES.search(req)
+    assert not m or C._REG_OFFICE_OR.search(req)
+
+
+def test_registered_address_needs_a_place_in_the_quote():
+    text = ("having its registered address at 3, Central Excise Colony,\nBehind Eye Bank, Ring Road, Nagpur - 440015,"
+            " Maharashtra")
+    m = C._REG_ADDRESS.search(text)
+    assert m and "440015" in m.group(0)
+    assert C._REG_ADDRESS.search("registered office at Plot 3, Ring Road") is None  # no PIN: no conclusion
