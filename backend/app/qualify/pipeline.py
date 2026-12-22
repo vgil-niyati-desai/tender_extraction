@@ -51,6 +51,8 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             return checks.check_net_worth(ctx, crit, bag), None, [], {}
         if t == "profit":
             return checks.check_profit(ctx, crit, bag), None, [], {}
+        if t == "solvency":
+            return checks.check_solvency(ctx, crit, bag), None, [], {}
         if t == "financial_documents":
             return checks.check_financial_documents(ctx, crit, bag), None, [], {}
         if t == "certification":
@@ -74,6 +76,7 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     bag = EvidenceBag(crit["id"])
     with ctx.stage("classify"):
         types, how = checks.classify(crit, ctx)
+        types = checks.routed_types(crit, types)
     crit = {**crit, "check_types": types}
     parts: list[dict[str, Any]] = []
     basis, actions, notes = None, [], []
@@ -89,6 +92,15 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         basis = basis_t or basis
         notes += notes_t
         retrieval = retrieval_t or retrieval
+    parts += checks.unchecked_parts(crit, types)  # conditions with no automatic check are shown, never skipped
+    for p in parts:  # Does Not Meet only from a check whose type the requirement's own words ask for
+        if p.get("verdict") == "Does Not Meet" and not checks.type_matches(p.get("check_type") or "", crit):
+            p["verdict"] = UTV
+            p["explanation"] = (f"not used: a {p.get('check_type')} check is not what this requirement asks for. "
+                                + p["explanation"])
+            p["noncompliance_evidence_ids"] = []
+            p.setdefault("needs_review", []).append(f"Does Not Meet from a {p.get('check_type')} check that the "
+                                                    "requirement does not ask for was set aside")
     if ctx.bid_date is None:  # never a silent 'today': every part that needed the bid date says so
         for p in parts:
             if p.get("check_type") == "certification":

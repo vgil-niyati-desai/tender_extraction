@@ -69,6 +69,9 @@ _SCOPE_PHRASE = re.compile(
     r"(?:shall|should|must)\s+(?:include|cover)|(?:whose|its)\s+scope\s+(?:shall|should|must)?\s*(?:include|cover)s?|"
     r"in\s+the\s+field\s+of|in\s+(?:providing|respect\s+of|the\s+area\s+of)|for\s+(?:providing|the\s+provision\s+of)|"
     r"for\s+(?:carrying\s+out|conducting|undertaking|performing)|"
+    r"applicable\s+to|(?:shall|should|must)\s+be\s+(?:for|in\s+respect\s+of)|(?:shall|should|must)\s+cover|"
+    r"(?:appraisal|certification|certificate|accreditation)\s+scope\s+(?:shall|should|must)\s+(?:include|cover)|"
+    r"(?<=valid)\s+for|,\s*for|"
     r"covering|(?<=\d)\s+for|(?<=certificate)\s+for|(?<=certification)\s+for|(?<=CERT-In)\s+for|(?<=CERTIn)\s+for|"
     r"(?<=STQC)\s+for|(?<=CMMI)\s+for|(?<=empanelment)\s+for|(?<=empanelled)\s+for|(?<=accreditation)\s+for)\s+"
     r"(?P<scope>.{3,200}?)"
@@ -91,7 +94,7 @@ GENERIC = set("quality service services providing provision provide management s
               "standard standards scope field area respect maintenance facility facilities software it technology "
               "information support products product business general data".split())
 # wording that is not scope: validity, accreditation, the holder's name
-_NOT_SCOPE = re.compile(r"^\s*(?:the\s+|a\s+)?(?:bidder|tenderer|company|firm|organi[sz]ation|applicant)\b|accredit|"
+_NOT_SCOPE = re.compile(r"^\s*(?:the\s+|a\s+)?(?:bidder|tenderer|company|firm|organi[sz]ation|applicant)\b(?!['’]s)|accredit|"
                         r"in\s+the\s+name\s+of|^\s*valid|^\s*the\s+(?:bid|tender)|evaluation|submission", re.I)
 # phrases that are standard titles, not scope ('ISO 9001 for Quality Management System')
 _STANDARD_TITLE = re.compile(r"^\s*(?:quality|information\s+security|environment(?:al)?|occupational\s+health(?:\s+and|\s*&)\s*"
@@ -105,7 +108,7 @@ _SCOPE_START = re.compile(
     r"(?:^|\n)\s*scope\s*[:\-]|applicable\s+to\s*[:\-]|for\s+the\s+following\s+(?:activities|products|services)|"
     r"scope\s+of\s+registration|(?:^|\n)\s*activities\s*[:\-]|for\s+the\s+provision\s+of|"
     r"(?:areas?|fields?|categor(?:y|ies)|domains?|disciplines?)\s+(?:of\s+\w+\s+)?for\s+which[^:\n]{0,80}:|"
-    r"(?:certified|registered)\s+for\s*[:\-]?)\s*[:\-]?",
+    r"(?:^|\n)\s*organi[sz]ational\s+unit\s*[:\-]|(?:certified|registered)\s+for\s*[:\-]?)\s*[:\-]?",
     re.I)
 _SCOPE_END = re.compile(
     r"(?:\n\s*(?::+\s*)?(?:Certificate\s*(?:No|Number)|Date\s+of|Issue\s+Date|Registration\s+Date|Applicable\s+SoA|"
@@ -168,7 +171,13 @@ def required_scopes(requirement: str, evidence: str = "", tender_title: str = ""
             for m in _SCOPE_PHRASE.finditer(sentence):
                 scope = m.group("scope").strip()
                 before = [c for c in certs if c.end() <= m.start() + 1]
-                cert = (before[-1] if before else certs[0]).group(0)
+                group = [before[-1] if before else certs[0]]
+                for c in reversed(before[:-1]):  # 'ISO 9001 or ISO 13485 certificate, valid for X': X applies to both
+                    if re.fullmatch(r"\s*(?:/|\bor\b)\s*", sentence[c.end():group[-1].start()], re.I):
+                        group.append(c)
+                    else:
+                        break
+                cert = group[0].group(0)
                 source = "requirement"
                 if _TENDER_SUBJECT.search(scope) or _NOT_SCOPE.search(scope):
                     continue  # never inferred from the tender's subject; validity/holder wording is not scope
@@ -176,9 +185,10 @@ def required_scopes(requirement: str, evidence: str = "", tender_title: str = ""
                     continue
                 sites = [x.group("site").strip() for x in _SITE.finditer(sentence)] + \
                     [x.group(1).strip() for x in re.finditer(r"\bsites?\s*\(\s*([A-Z][A-Za-z .-]{2,30}?)\s*\)", sentence)]
-                out.append({"certificate": " ".join(cert.split()), "scope": scope, "quote": m.group(0).strip(),
-                            "elements": _elements(re.sub(r"\s*\([^)]*\)", "", scope)), "source": source,
-                            "site": sites[0] if sites else None, "sites": sites})
+                for c in group:
+                    out.append({"certificate": " ".join(c.group(0).split()), "scope": scope, "quote": m.group(0).strip(),
+                                "elements": _elements(re.sub(r"\s*\([^)]*\)", "", scope)), "source": source,
+                                "site": sites[0] if sites else None, "sites": sites})
             for m in _SITE.finditer(sentence):  # a site condition with no other scope phrase
                 if not any(r["site"] for r in out):
                     cert = certs[0].group(0)
@@ -190,6 +200,22 @@ def required_scopes(requirement: str, evidence: str = "", tender_title: str = ""
                     out.append({"certificate": "CMMI", "scope": f"CMMI for {model}", "quote": m.group(0),
                                 "elements": [], "source": "requirement", "site": None, "cmmi_model": model})
     return out
+
+
+_SCOPE_ASKED = re.compile(r"\bscope\b|applicable\s+to|in\s+respect\s+of|(?:shall|should|must)\s+(?:be\s+for|cover|include)|"
+                          r"\bvalid\s+for\s+(?!the\s+(?:bid|tender|period)|\d)\w|\bcovering\b", re.I)
+
+
+def unrecognised_scope(requirement: str) -> str | None:
+    """A sentence that names a certificate and seems to ask for a scope, but whose wording `required_scopes` does
+    not read: the scope result must then be 'unclear' (needs review), never a silent pass."""
+    text = re.sub(r"\b([iI])\.\s?([eE])\.,?", r"\1\2", requirement or "")
+    for sentence in re.split(r"(?<=[.;])\s+", text):
+        if cert_mentions(sentence) and _SCOPE_ASKED.search(sentence) and not required_scopes(sentence):
+            if _TENDER_SUBJECT.search(sentence):
+                continue
+            return " ".join(sentence.split())[:240]
+    return None
 
 
 def _table_activities(t: str) -> tuple[str, str] | None:
@@ -355,7 +381,9 @@ COMPARE_SYSTEM = (
     "different words), 'partly' (only a part of it), 'not_covered', or 'unclear' (the text does not let you decide). "
     "A shared generic word ('services', 'management', 'maintenance', 'facility', 'software') is never enough. A broad certificate scope covers a narrower "
     "need only if it truly includes it: 'IT managed services' does not cover 'housekeeping facility management'; "
-    "'software development' does not by itself cover 'data centre operations'. Use ONLY the certificate scope text, "
+    "'software development' does not by itself cover 'data centre operations'. A scope that names only one stage, "
+    "part or kind of the required activity (e.g. 'printing of answer sheets' for 'examination management') is "
+    "'partly', never 'covered'. Use ONLY the certificate scope text, "
     "never company names, addresses or the certifying body. For covered/partly, give the exact certificate words you "
     "rely on (copied from the scope text). Reply with JSON {\"elements\": [{\"element\": \"...\", \"status\": "
     "\"covered|partly|not_covered|unclear\", \"certificate_words\": \"...\"}]}.")

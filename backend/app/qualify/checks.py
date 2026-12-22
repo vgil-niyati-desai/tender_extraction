@@ -12,7 +12,8 @@ from .policy import DNM, MEETS, PARTIAL, UTV
 from . import scope as S
 from .rules import certificate_verdict, gstin_pan_consistent, id_variants, turnover_verdict, years_in_business
 
-CHECK_TYPES = ("legal_entity", "years_in_business", "turnover", "net_worth", "profit", "financial_documents", "certification",
+CHECK_TYPES = ("legal_entity", "years_in_business", "turnover", "net_worth", "profit", "solvency", "financial_documents",
+               "certification",
                "tax_registration", "local_presence", "personnel", "similar_experience", "compliance_experience",
                "declaration", "other")
 
@@ -47,6 +48,76 @@ _THRESHOLD = re.compile(r"\b(?:at\s+least|minimum|not\s+less\s+than|atleast|more
 _EXPERIENCE = re.compile(r"\bexperience\b", re.I)
 _FIN_DOCS = re.compile(r"audited|balance\s+sheet|profit\s*(?:&|and)\s*loss|income\s*tax\s*returns?|\bITRs?\b", re.I)
 _NET_WORTH = re.compile(r"net[\s-]*worth", re.I)
+SOLVENCY_RX = re.compile(r"\bsolvency\b", re.I)
+# words a requirement must contain for a check type that can give Does Not Meet (the type must match the requirement)
+TYPE_WORDS = {
+    "turnover": r"turnover|revenue", "net_worth": r"net[\s-]*worth", "profit": r"profit|loss",
+    "solvency": r"solvency", "financial_documents": r"audited|balance\s+sheet|profit|income\s*tax|\bITR",
+    "certification": r"certif|\bISO\b|CMMI|accredit|empanel|STQC|CERT-?In",
+    "years_in_business": r"years?|existence|incorporat|establish", "personnel": r"employ|staff|personnel|manpower|"
+    r"worker|engineer|professional|resource|team", "local_presence": r"office|presence|located|branch",
+    "tax_registration": r"\bGST|\bPAN\b|\bTAN\b|EPF|\bPF\b|ESI|tax|registration|\bITR",
+    "legal_entity": r"compan|firm|registered|partnership|proprietor|LLP|societ|entity|incorporat",
+}
+
+
+def type_matches(check_type: str, crit: dict[str, Any]) -> bool:
+    """The check type is one the requirement's own words ask for."""
+    rx = TYPE_WORDS.get(check_type)
+    return True if rx is None else bool(re.search(rx, f"{crit.get('title') or ''} {crit.get('requirement') or ''}",
+                                                    re.I))
+
+
+# conditions inside a criterion that have their own existing check (routed there) or none (shown as not checked)
+_YEARS_OLD = re.compile(r"(?:since|for)\s+(?:the\s+)?(?:last|past)?\s*(?:\d{1,2}|one|two|three|four|five|six|seven|eight|"
+                        r"nine|ten)\s*(?:\(\s*\w+\s*\)\s*)?years|\b\d{1,2}\s+years?\s+old\b|in\s+(?:existence|"
+                        r"operation|business)\s+for", re.I)
+_TAX_WORDS = re.compile(r"\bGST\b|\bPAN\b|income\s*tax\s+returns?|\bITRs?\b", re.I)
+_OFFICIAL_SITE = re.compile(r"published\s+on\s+(?:the\s+)?(?:official\s+)?[\w\s]{0,30}?(?:web\s*site|portal|site)\b"
+                            r"[^.;]{0,60}", re.I)
+
+
+_DOC_LIST = re.compile(r"\bcop(?:y|ies)\b|documents?\s+(?:to\s+be|required)|to\s+be\s+(?:submitted|enclosed|uploaded|"
+                       r"attached)|supporting\s+documents?|\bproof\s*:|\bevidence\s*:", re.I)
+
+
+def condition_text(crit: dict[str, Any]) -> str:
+    """The requirement's own sentences, without lists of documents to submit (those are not conditions)."""
+    req = re.split(r"documents?\s+to\s+be\s+submitted", crit.get("requirement") or "", maxsplit=1, flags=re.I)[0]
+    return " ".join(s for s in re.split(r"(?<=[.;])\s+", req) if not _DOC_LIST.search(s))
+
+
+def routed_types(crit: dict[str, Any], types: list[str]) -> list[str]:
+    """Existing checks for conditions written inside a legal-entity criterion: 'registered ... since last 07 years'
+    (years in business), GST / PAN / income-tax returns (registrations). Only the requirement's own sentence is read,
+    not the list of documents to submit."""
+    req = condition_text(crit)
+    out = list(types)
+    if types and types[0] == "legal_entity":
+        if "years_in_business" not in out and _YEARS_OLD.search(req):
+            out.append("years_in_business")
+        if "tax_registration" not in out and _TAX_WORDS.search(req):
+            out.append("tax_registration")
+    return out
+
+
+def unchecked_parts(crit: dict[str, Any], types: list[str]) -> list[dict[str, Any]]:
+    """Conditions with no automatic check, shown as such (Unable to Verify, needs_review): a listing on an official
+    site (e.g. the CMMI appraisal published on the CMMI site)."""
+    req = condition_text(crit)
+    out = []
+    m = _OFFICIAL_SITE.search(req)
+    if m and "certification" in types:
+        name = " ".join(m.group(0).split())
+        p = part(f"Condition: {name}", "certification", UTV, f"not checked automatically: '{name}' needs a look-up "
+                 "on that site", gaps=[f"not checked automatically: {name}"], fixable=[f"confirm and print the "
+                                                                                     f"listing ({name})"])
+        p["needs_review"] = [f"condition not checked automatically: {name}"]
+        p["unchecked_condition"] = name
+        out.append(p)
+    return out
+
+
 # a profit condition (not the name of the 'profit and loss' statement)
 PROFIT_RX = re.compile(r"profit[\s-]*making|\bprofitable\b|net\s+profit|\bPAT\b|profits?\s+after\s+tax|"
                        r"incurred\s+(?:any\s+)?(?:net\s+)?loss(?:es)?|\bin\s+profit\b|earned\s+(?:a\s+)?profit", re.I)
@@ -59,6 +130,8 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
     text = f"{criterion.get('title') or ''}. {req}"
     types: list[str] = []
     threshold = bool(_THRESHOLD.search(req))
+    if SOLVENCY_RX.search(text):  # a bank solvency certificate is its own document check, never net worth
+        return ["solvency"] + (["net_worth"] if _NET_WORTH.search(req) else []), "rule"
     if (_SELF_DECLARATION.search(req) or _FORM.search(req)) and not threshold:
         types = ["declaration"]
     elif cat in FORMALITY_CATEGORIES:
@@ -106,8 +179,8 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
             f"Allowed types: {', '.join(CHECK_TYPES)}.\n\nCriterion title: {criterion.get('title')}\n"
             f"Requirement: {criterion.get('requirement')}\nEvidence required: {criterion.get('evidence_required')}",
             max_tokens=200, section=criterion.get("id"))
-        if got and got.get("check_type") in CHECK_TYPES:
-            return [got["check_type"]], "llm"
+        if got and got.get("check_type") in CHECK_TYPES and type_matches(got["check_type"], criterion):
+            return [got["check_type"]], "llm"  # the LLM cannot route a criterion to a check its words do not ask
     return ["other"], "default"
 
 
@@ -408,6 +481,25 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
         parts.append(part(label, "net_worth", MEETS, f"net worth {shown}", ids))
     if per.get("assumed"):
         parts[-1]["explanation"] = f"Years {per['how']}. " + parts[-1]["explanation"]
+    er = re.search(r"(?:not|never)\s+(?:have\s+|be(?:en)?\s+)?erod\w*\s+(?:by\s+)?(?:more\s+than|beyond|over)\s+(\d+(?:\.\d+)?)\s*%",
+                   req, re.I)
+    if er:  # 'should not have eroded by more than 30%': year-on-year fall of net worth, from the same figures
+        limit = float(er.group(1))
+        name = f"Net worth not eroded by more than {er.group(1)}% (FY {', '.join(window)})"
+        years = [fy for fy in window if fy in found]
+        drops = [(a, b, (found[a][0] - found[b][0]) / found[a][0] * 100) for a, b in zip(years, years[1:])
+                 if found[a][0] > 0]
+        worst = max(drops, key=lambda x: x[2], default=None)
+        ids_er = [found[fy][1] for fy in years]
+        if worst and worst[2] > limit:
+            parts.append(part(name, "net_worth", DNM, f"net worth fell {worst[2]:.1f}% from FY {worst[0]} to FY "
+                              f"{worst[1]} ({shown})", ids_er, noncompliance=[found[worst[1]][1]]))
+        elif len(years) == len(window) and len(window) >= 2:
+            fall = f"largest fall {worst[2]:.1f}%" if worst and worst[2] > 0 else "no fall"
+            parts.append(part(name, "net_worth", MEETS, f"{fall} between consecutive years ({shown})", ids_er))
+        else:
+            parts.append(part(name, "net_worth", UTV, "net worth not shown for every year, so erosion cannot be "
+                              "computed", ids_er, gaps=["net worth per year incomplete for the erosion condition"]))
     if re.search(r"insolven|liquidat|bankrupt|winding\s+up", req, re.I):
         p = part("Not under insolvency or liquidation", "declaration", UTV, "a declaration: PMS cannot prove it",
                  decided_by="rule")
@@ -523,6 +615,72 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
         p["explanation"] = f"Years {per['how']}. " + p["explanation"]
     if review:
         p["needs_review"] = review
+    return [p]
+
+
+_SOLVENCY_AMOUNT = re.compile(r"solvency[^.]{0,120}?(?:₹|Rs\.?|INR)\s*([\d,.]+)\s*(crores?|cr\b|lakhs?|lacs?)?", re.I)
+_NOT_A_CERTIFICATE = re.compile(r"tender|rfp|rfq|request\s+for|bid\b|proposal|letter\s+of\s+(?:intent|award)|\bLOI\b|"
+                                r"work\s+order|contract|agreement|purchase\s+order|eoi", re.I)
+
+
+def _inr(num: str, unit: str | None) -> float | None:
+    try:
+        v = float(num.replace(",", ""))
+    except ValueError:
+        return None
+    return v * {"crore": 1e7, "crores": 1e7, "cr": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5}.get(
+        (unit or "").lower(), 1.0)
+
+
+def check_solvency(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
+    """A bank solvency certificate: a company document of that kind, issued by a bank, with its amount (and date)
+    against what is asked. Net worth and turnover never prove or disprove it; text in tenders, proposals, LoIs or
+    contracts that mentions solvency is not a certificate."""
+    req = crit.get("requirement") or ""
+    m = re.search(r"(?:₹|Rs\.?|INR)\s*([\d,.]+)\s*/?-?\s*(crores?|cr\b|lakhs?|lacs?)?", req, re.I)
+    required = _inr(m.group(1), m.group(2)) if m else None
+    need = f"₹{required / 1e7:,.2f} Cr" if required else "the amount asked"
+    label = f"Bank solvency certificate for at least {need}"
+    found = []
+    for d in ctx.company_docs():
+        kind = f"{d.get('document_type') or ''} {d.get('file_name') or ''}"
+        if not re.search(r"solvency", kind, re.I) or _NOT_A_CERTIFICATE.search(str(d.get("document_type") or "")):
+            continue
+        meta, pages = ctx.doc(d["id"])
+        for n, t in sorted(pages.items()):
+            if not (re.search(r"solvency", t, re.I) and re.search(r"\bbank\b", t, re.I)):
+                continue
+            am = _SOLVENCY_AMOUNT.search(t)
+            amount = _inr(am.group(1), am.group(2)) if am else None
+            ids = [bag.add_quote(meta, pages, am.group(0) if am else re.search(r"[^\n]*solvency[^\n]*", t, re.I).group(0),
+                                 page=n, extracted_by="pattern", supports="solvency",
+                                 fact=f"bank solvency certificate{f' for ₹{amount:,.0f}' if amount else ''}")]
+            dm = P._DATE_ANY.search(t)
+            if dm:
+                ids.append(bag.add_quote(meta, pages, dm.group(0), page=n, extracted_by="pattern", supports="solvency",
+                                         fact=f"dated {dm.group(0)}"))
+            found.append((amount, [i for i in ids if i], meta, dm.group(0) if dm else None))
+            break
+    if not found:
+        p = part(label, "solvency", UTV, "no bank solvency certificate in PMS (net worth and turnover do not prove "
+                 "solvency)", gaps=["bank solvency certificate not in PMS"],
+                 fixable=[f"get a bank solvency certificate for {need}"])
+        p["actions"] = [f"get a bank solvency certificate for {need}"]
+        return [p]
+    best = max(found, key=lambda f: f[0] or 0)
+    amount, ids, meta, dated = best
+    when = f", dated {dated}" if dated else ""
+    if required and amount is not None and amount >= required:
+        p = part(label, "solvency", MEETS, f"bank solvency certificate for ₹{amount / 1e7:,.2f} Cr{when} "
+                 f"({meta.get('file_name')})", ids)
+    elif required and amount is not None:
+        p = part(label, "solvency", DNM, f"bank solvency certificate for ₹{amount / 1e7:,.2f} Cr{when}, below {need} "
+                 f"({meta.get('file_name')})", ids, noncompliance=ids[:1])
+    else:
+        p = part(label, "solvency", UTV, f"a bank solvency certificate is in PMS ({meta.get('file_name')}{when}) but "
+                 "its amount could not be read", ids, gaps=["solvency amount not read"])
+    if re.search(r"as\s+on\s+the\s+date|not\s+older|issued\s+(?:within|after)|dated\s+not", req, re.I) and dated:
+        p["needs_review"] = [f"check the certificate date ({dated}) against the date condition in the requirement"]
     return [p]
 
 
@@ -721,6 +879,18 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         parts.append(check_named_certificate(ctx, crit, name, scope_reqs, bag))
     if scope_info and parts:
         parts[0]["notes"].extend(scope_info)
+    hint = None if scope_reqs else S.unrecognised_scope(crit.get("requirement") or "")
+    if hint:  # a scope seems to be asked but its wording was not read: unclear, never a silent pass
+        for p in parts:
+            key = re.escape(str(p.get("part") or "").split(":")[0].split()[-1]) if p.get("part") else ""
+            if p.get("verdict") == MEETS and (not key or re.search(key, hint, re.I)):
+                p["verdict"] = UTV
+                p["explanation"] += (f"; a certificate scope seems to be asked ('{hint}') but its wording was not "
+                                     "recognised, so the scope is unclear")
+                p.setdefault("needs_review", []).append(f"scope wording not recognised: '{hint}'")
+                p["scope_check"] = {"result": "unclear", "method": "wording not recognised", "certificate":
+                                    p.get("part"), "required": {"source": "requirement", "quote": hint, "scope": None},
+                                    "actual": None, "elements": []}
     return parts
 
 
@@ -1052,7 +1222,8 @@ def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> di
     if hit:
         return part("Office within the required area", "local_presence", MEETS,
                     f"registered office / principal place of business in {', '.join(hit)}", ids)
-    undertaking = re.search(r"\bor\s+(?:an?\s+)?undertaking\b[^.;]{0,160}|\bundertak(?:e|ing)\s+to\s+(?:establish|open|set\s+up)"
+    undertaking = re.search(r"\bor\s+(?:an?\s+)?undertaking\b[^.;]{0,160}|\bundertak(?:e|ing)\s+(?:to|for)\s+(?:the\s+)?"
+                            r"(?:establish|open|set\s*(?:ting)?\s*up)"
                             r"[^.;]{0,160}", requirement, re.I)
     where = ", ".join(sorted(found_states)) or "no state found"
     if undertaking:

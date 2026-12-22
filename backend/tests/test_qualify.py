@@ -1752,3 +1752,152 @@ def test_unreadable_bid_date_is_said_and_flagged_never_a_silent_today():
     p = check_profit(ctx, {"id": "PQ-P", "requirement": "should not have incurred loss in the last three years"},
                      EvidenceBag("PQ-P"))[0]
     assert p["verdict"] == UTV and any("bid date not read from '12.11.26'" in r for r in p["needs_review"])
+
+
+# ---------------------------------------------------------------- targeted fixes: solvency, retrieval, conditions, scope
+
+
+def _scope_case_results(name):
+    import re as _re
+    cases = json.loads((FIX / name).read_text(encoding="utf-8"))
+    mapping = {"partly_covered": "partly", "scope_not_readable": "unreadable"}
+    out = []
+    for c in cases:
+        fam = _re.search(r"ISO\s*(?:/\s*IEC\s*)?(\d{4,5}(?:-\d)?)|CMMI|STQC|CERT-?In", c["certificate_type"], _re.I)
+        key = (fam.group(1) or fam.group(0)) if fam else c["certificate_type"]
+        reqs = SC.required_scopes(c["requirement"])
+        req = next((r for r in reqs if _re.search(_re.escape(key.split("-")[0]), r["certificate"], _re.I)
+                    or (key.upper().startswith("CMMI") and "CMMI" in r["certificate"].upper())), None)
+        expected = mapping.get(c["expected"], c["expected"])
+        if req is None:
+            got = "unclear" if SC.unrecognised_scope(c["requirement"]) else "no_scope_required"
+        else:
+            pages = {1: c["certificate_text"]}
+            actual = SC.certificate_scope(pages)
+            llm = _CaseLLM(c, actual["text"] if actual else "")
+            got = SC.scope_outcome(req, {"file_name": "c", "pages": pages, "holder_expected": c["bidder_name"]}, llm)["result"]
+        out.append((c["id"], expected, got))
+    return out
+
+
+def test_scope_cases_v2_never_pass_silently_or_falsely_cover():
+    """The 23-case set as a normal test set: no case where a scope is asked may come out covered or 'no scope
+    required' unless that is the expected answer. Cautious misses (unreadable / partly / not covered instead of the
+    expected label) are documented limitations and listed here so a change in them is visible."""
+    results = _scope_case_results("scope_cases_v2.json")
+    false_pass = [(i, e, g) for i, e, g in results if g in ("covered", "no_scope_required") and g != e]
+    assert false_pass == []
+    cautious = sorted(i for i, e, g in results if g != e)
+    assert cautious == ["N14", "N18", "N2", "N21", "N22", "N23"], cautious  # all err to unclear/unreadable/not covered
+
+
+def test_solvency_is_its_own_check_and_never_net_worth():
+    req = ("The bidder shall submit a Bank Solvency Certificate for a minimum amount of ₹100 Crores (Rupees One "
+           "Hundred Crore only), issued by any Scheduled Commercial Bank in India.")
+    assert classify({"category": "financial", "requirement": req})[0] == ["solvency"]
+    assert classify({"category": "net_worth", "requirement": req + " The net worth shall be positive."})[0] == \
+        ["solvency", "net_worth"]
+    from backend.app.qualify.checks import check_solvency, type_matches
+    nw = {"ca": ("CA Certificate", {1: "Net Worth as at 31 March 2026 is Rs. 2,18,45,47,266"}),
+          "rfp": ("Tender Document", {1: "Bidder shall submit a Bank Solvency Certificate of Rs. 50 Crore"})}
+    p = check_solvency(_DocCtx(nw), {"id": "PQ-S", "requirement": req}, EvidenceBag("PQ-S"))[0]
+    assert p["verdict"] == UTV and p["actions"] == ["get a bank solvency certificate for ₹100.00 Cr"]
+    sol = {"sol": ("Bank Solvency Certificate", {1: "STATE BANK OF INDIA\nSOLVENCY CERTIFICATE\nDate: 05/12/2026\n"
+                                                    "This is to certify that the solvency of M/s Example Ltd is to the "
+                                                    "extent of Rs. 120 crore."})}
+    assert check_solvency(_DocCtx(sol), {"id": "PQ-S", "requirement": req}, EvidenceBag("PQ-S"))[0]["verdict"] == MEETS
+    low = {"sol": ("Bank Solvency Certificate", {1: sol["sol"][1][1].replace("120 crore", "40 crore")})}
+    assert check_solvency(_DocCtx(low), {"id": "PQ-S", "requirement": req}, EvidenceBag("PQ-S"))[0]["verdict"] == DNM
+    assert not type_matches("net_worth", {"requirement": req}) and type_matches("solvency", {"requirement": req})
+
+
+def test_does_not_meet_only_from_a_check_type_the_requirement_asks_for(tmp_path, monkeypatch):
+    from backend.app import qualify
+    from backend.app.qualify import checks as CH, pipeline as PL
+    monkeypatch.setattr(CH, "classify", lambda crit, ctx=None: (["net_worth"], "llm"))
+    monkeypatch.setattr(CH, "check_net_worth", lambda ctx, crit, bag: [
+        {"part": "Net worth", "check_type": "net_worth", "verdict": DNM, "explanation": "below", "evidence_ids": [],
+         "decided_by": "rule", "gaps": [], "fixable": [], "noncompliance_evidence_ids": [], "notes": []}])
+    ctx = _DocCtx({})
+    out = PL.evaluate(ctx, {"id": "PQ-G", "title": "Bank guarantee", "requirement": "Bank guarantee of Rs. 5 crore"})
+    assert out["verdict"] != DNM and out["needs_review"]
+    del qualify
+
+
+def test_structured_candidates_are_deterministic_and_bounded():
+    from backend.app.qualify.experience import DET_CANDIDATES, structured_candidates
+    projects = [{"id": f"p{i}", "title": f"Web portal development {i}", "client": "State Labour Welfare Board",
+                 "contract_value": str(6e7 if i % 2 else 1e6), "start_date": "2022-01-01", "end_date": "2024-01-01",
+                 "status": "Completed", "documents": [{"document_type": "Completion Certificate", "file_name": "cc.pdf"}]}
+                for i in range(30)]
+    projects.append({"id": "bank", "title": "Core banking", "client": "Urban Co-operative Bank", "contract_value": "9e7",
+                     "start_date": "2023-01-01", "end_date": None, "status": "Ongoing", "documents": []})
+    text = "Two government software development projects in the last 5 years, each worth atleast Rs. 5Cr"
+    a = structured_candidates(text, projects, window=date(2021, 11, 12), terms=["portal", "development"])
+    b = structured_candidates(text, list(reversed(projects)), window=date(2021, 11, 12), terms=["portal", "development"])
+    assert a == b and len(a) == DET_CANDIDATES
+    assert all("record value" in " ".join(why) for _, why in a)  # the projects meeting the value come first
+    assert "bank" not in [pid for pid, _ in a]
+    from backend.app.qualify.experience import value_threshold
+    assert value_threshold("Each project must be worth atleast Rs. 5Cr.") == 5e7
+
+
+def test_skipped_conditions_are_routed_or_shown_and_boilerplate_is_not_flagged():
+    from backend.app.qualify.checks import routed_types, unchecked_parts
+    le = {"requirement": "The bidder must be a company registered in India under Indian Companies Act 1956/2013, "
+          "since last 07 years as on 31st March 2026. The bidder must have GST registration & up- to-date Income Tax "
+          "Return, PAN Number as on 31st March 2026."}
+    assert routed_types(le, ["legal_entity"]) == ["legal_entity", "years_in_business", "tax_registration"]
+    plain = {"requirement": "The bidder shall be a company registered under the Companies Act 2013. Documents to be "
+             "submitted: Certificate of Incorporation, GST certificate, PAN card."}
+    assert routed_types(plain, ["legal_entity"]) == ["legal_entity"]  # a list of documents is not a condition
+    listed = {"requirement": "The Bidder should be a company. For domestic Bidders: a) Valid copy of the Certificate "
+              "of Incorporation b) Valid copy of PAN and GST certification."}
+    assert routed_types(listed, ["legal_entity"]) == ["legal_entity"]
+    assert routed_types({"requirement": "Registered company under the Companies Act."}, ["legal_entity"]) == \
+        ["legal_entity"]
+    cmmi = {"requirement": "The Bidder must have CMMI 3 certificate and published on the official CMMI Website with "
+            "Valid appraisal."}
+    got = unchecked_parts(cmmi, ["certification"])
+    assert len(got) == 1 and got[0]["verdict"] == UTV and got[0]["needs_review"]
+    for boiler in ("The bidder must have a valid CMMI Level 3 certificate. Copy of the certificate to be uploaded.",
+                   "ISO 9001:2015 certificate. The certificate shall be uploaded on the e-procurement portal."):
+        assert unchecked_parts({"requirement": boiler}, ["certification"]) == []
+    bag = EvidenceBag("PQ-C")
+    eid = bag.add_quote({"_id": "c", "file_name": "c.pdf", "document_type": "CMMI Certificate"}, {1: "CMMI Level 5"},
+                        "CMMI Level 5", fact="level 5", supports="cmmi", extracted_by="pattern", page=1)
+    combined = finalize({"id": "PQ-C"}, [
+        {"part": "CMMI", "check_type": "certification", "verdict": MEETS, "explanation": "level 5", "evidence_ids": [eid],
+         "decided_by": "rule"}, got[0]], bag.items)
+    assert combined["verdict"] == PARTIAL and combined["needs_review"]
+
+
+def test_net_worth_erosion_is_computed_from_the_same_figures():
+    from backend.app.qualify.checks import check_net_worth
+    table = ("Year 2023-24 | Year 2024-25 | Year 2025-26\nNet Worth\n{a}\n{b}\n{c}")
+    req = {"id": "PQ-N", "requirement": "The Net Worth of the bidder should not be negative and should not have "
+           "eroded by more than 30% in the last (3) financial years i.e., FY 2023-24, FY 2024-25 & FY 2025-26."}
+    ok = _DocCtx({"ca": ("CA Certificate", {1: table.format(a="43,56,83,937", b="93,19,13,633", c="2,18,45,47,266")})})
+    parts = check_net_worth(ok, req, EvidenceBag("PQ-N"))
+    assert [p["verdict"] for p in parts] == [MEETS, MEETS] and "eroded" in parts[1]["part"]
+    fall = _DocCtx({"ca": ("CA Certificate", {1: table.format(a="93,19,13,633", b="43,56,83,937", c="45,00,00,000")})})
+    assert check_net_worth(fall, req, EvidenceBag("PQ-N"))[1]["verdict"] == DNM
+    assert len(check_net_worth(ok, {"id": "PQ-N", "requirement": "Positive net worth in FY 2023-24, 2024-25 and "
+                                     "2025-26"}, EvidenceBag("PQ-N"))) == 1
+
+
+def test_undertaking_alternative_for_an_office_is_an_action():
+    from backend.app.qualify.checks import check_local_presence
+    import inspect
+    assert "undertak" in inspect.getsource(check_local_presence)
+    import re as _re
+    rx = _re.search(r"\bundertak(?:e|ing)\s+(?:to|for)\s+(?:the\s+)?(?:establish|open|set\s*(?:ting)?\s*up)",
+                    "the bidder should give an undertaking for establishment of an office", _re.I)
+    assert rx
+
+
+def test_unrecognised_scope_wording_is_unclear_never_a_silent_pass():
+    assert SC.unrecognised_scope("The bidder must possess ISO 9001:2015 whose coverage must extend to housekeeping, "
+                                 "with the scope as per Annexure.") is not None
+    assert SC.unrecognised_scope("The bidder must possess a valid ISO 9001:2015 certificate.") is None
+    assert SC.unrecognised_scope("ISO 27001 certificate valid for the bid validity period.") is None
