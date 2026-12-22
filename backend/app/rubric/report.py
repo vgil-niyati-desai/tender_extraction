@@ -75,6 +75,13 @@ def _kv(rows: list[tuple[str, Any]], styles):
     return t
 
 
+def _versions(row: dict) -> str:
+    """The requirement, followed by the other versions of it the tender prints (``variants``)."""
+    others = [v for v in row.get("variants") or [] if isinstance(v, dict) and not v.get("governs")]
+    return "\n".join([str(row.get("requirement") or "")] + [
+        f"OTHER VERSION ({v.get('file') or ''} {v.get('page') or ''}): {v.get('quote') or v.get('text') or ''}" for v in others])
+
+
 def _evidence(row: dict) -> str:
     status = {
         "found_on_cited_page": "Found word for word",
@@ -165,7 +172,7 @@ def write_rubric_report(path: Path, rubric: dict, job: dict, complete: bool) -> 
         ["ID", "Sl / stage", "Requirement", "Evidence required", "Page", "Source check"],
         [[r.get("id"), f"{r.get('rfp_sl_no') or ''}\n{r.get('stage') or ''}{' / ' + r['category'] if r.get('category') else ''}"
           f"{chr(10) + ', '.join(r['applies_to_bidder_type']) if r.get('applies_to_bidder_type') and r['applies_to_bidder_type'] != ['all'] else ''}",
-          r.get("requirement"), r.get("evidence_required"), r.get("rfp_page"), _evidence(r)]
+          _versions(r), r.get("evidence_required"), r.get("rfp_page"), _evidence(r)]
          for r in pq],
         [14 * mm, 20 * mm, 58 * mm, 35 * mm, 15 * mm, 32 * mm], styles, shade))
 
