@@ -104,11 +104,11 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         notes += notes_t
         retrieval = retrieval_t or retrieval
     parts += checks.unchecked_parts(crit, types)  # conditions with no automatic check are shown, never skipped
-    parts += checks.unjudged_rubric_parts(crit)  # a condition held only in the row's parts[] is shown, not judged
     if any(p.get("verdict") == "Meets" for p in parts):  # no Meets while a named proof kind is absent from PMS
         named = {p["part"] for p in parts}
+        norm = lambda t: (t or "").lower().replace("license", "licence")  # noqa: E731
         parts += [x for x in checks.missing_proof_parts(ctx, crit, types) if x["part"] not in named
-                  and not any(x["part"].split(": ", 1)[-1].lower() in (p.get("part") or "").lower() for p in parts)]
+                  and not any(norm(x["part"].split(": ", 1)[-1]) in norm(p.get("part")) for p in parts)]
     for p in parts:  # Does Not Meet only from a check whose type the requirement's own words ask for
         if p.get("verdict") == "Does Not Meet" and not checks.type_matches(p.get("check_type") or "", crit):
             p["verdict"] = UTV

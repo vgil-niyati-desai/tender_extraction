@@ -2225,23 +2225,21 @@ def _words(text: str) -> set[str]:
             if w not in {"the", "and", "shall", "should", "must", "bidder", "with", "for", "have", "has", "copy", "of"}}
 
 
-def unjudged_rubric_parts(crit: dict[str, Any]) -> list[dict[str, Any]]:
-    """A rubric row's ``parts`` are not judged by the matcher. A part whose words are largely NOT in the row's own
-    requirement may hold a condition of its own: it is shown as 'not checked' (Unable to Verify, needs_review), so a
-    Meets on the row is never silent about it."""
+def unjudged_rubric_parts(crit: dict[str, Any]) -> list[str]:
+    """A rubric row's ``parts`` are not judged by the matcher. A part that states a condition of its own (a number or
+    a must/should, with words largely NOT in the row's requirement) is listed as 'not checked' with a review flag. It
+    is a note, not a verdict part: parts often restate the row in other words."""
     req = _words(f"{crit.get('requirement') or ''} {crit.get('evidence_required') or ''}")
     out = []
     for p in crit.get("parts") or []:
-        text = p.get("requirement") if isinstance(p, dict) else str(p)
-        w = _words(text or "")
+        text = (p.get("requirement") if isinstance(p, dict) else str(p)) or ""
+        w = _words(text)
         if len(w) < 4 or len(w & req) / len(w) >= 0.6:
             continue
-        title = (p.get("title") if isinstance(p, dict) else None) or (text or "")[:60]
-        x = part(f"Not checked: {title}", "other", UTV, "this condition is held in the row's parts and is not judged "
-                 f"automatically: '{' '.join((text or '').split())[:200]}'", decided_by="none",
-                 gaps=[f"not checked automatically: {title}"])
-        x["needs_review"] = [f"condition in the row's parts not judged: {title}"]
-        out.append(x)
+        if not re.search(r"\d|\b(?:must|shall|should|minimum|at\s+least|not\s+less|registered|valid)\b", text, re.I):
+            continue
+        title = (p.get("title") if isinstance(p, dict) else None) or text[:60]
+        out.append(f"{title}: '{' '.join(text.split())[:180]}'")
     return out
 
 
@@ -2250,6 +2248,11 @@ def carry_variants(crit: dict[str, Any], verdict: dict[str, Any]) -> None:
     flag is kept and the explanation names every version, saying which one governs."""
     variants = [v for v in crit.get("variants") or [] if isinstance(v, dict)]
     reasons = list(verdict.get("review_reasons") or [])
+    unjudged = unjudged_rubric_parts(crit)
+    if unjudged:
+        verdict["explanation"] = (verdict.get("explanation") or "") + " Not checked (held in the row's parts, not " \
+            "judged automatically): " + "; ".join(unjudged) + "."
+        reasons.append("conditions in the row's parts were not judged: " + "; ".join(u.split(":")[0] for u in unjudged))
     if variants:
         lines = []
         for v in variants:
