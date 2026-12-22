@@ -283,6 +283,17 @@ def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[s
     return False
 
 
+_DOC_TITLE = re.compile(r"(?i)^\W*(?:annexures?|annex|appendix|form(?:at)?|attachment|schedule|enclosure|exhibit|proforma)\b")
+_SAYS_SOMETHING = re.compile(r"(?i)\b(?:is|are|was|were|be|has|have|had|not|must|shall|should|will|undertakes?|confirms?|certif(?:y|ies)|declares?|"
+                             r"agrees?|compl(?:y|ies|iant)|minimum|least|valid|years?|crores?|lakhs?)\b")
+
+
+def names_a_document(row: dict) -> bool:
+    """'Annexure 4 Undertaking from the Bidder .pdf' - the name of a paper, not a condition."""
+    text = str(row.get("requirement") or "")
+    return bool(_DOC_TITLE.search(text)) and len(text.split()) <= 18 and not _SAYS_SOMETHING.search(text) and not standards(text)
+
+
 def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: Settings, tq_rows: list[dict] | None = None,
                     pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
@@ -295,7 +306,9 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     page_texts = {(p.get("file", ""), int(p.get("page") or 0)): p.get("text") or "" for p in pages or []}
     scored = 0
     for r in bid:
-        if scored_not_required(r, tq_rows or [], page_texts):
+        if names_a_document(r):
+            r["stage"] = "submission"
+        elif scored_not_required(r, tq_rows or [], page_texts):
             r["stage"] = "later_stage"
             scored += 1
     bid, verdicts = verify_new_rows(bid, gw, cfg)

@@ -11,7 +11,7 @@ import pytest
 
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import Clause, _combine_parts, candidates, join_units, segment, units
-from backend.app.rubric.relations import (fix_polarity_titles, fold_version, place_harvested, relate_rows, restates,
+from backend.app.rubric.relations import (fix_polarity_titles, fold_version, names_a_document, place_harvested, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
 from backend.app.rubric.validate import Page, Sources, validate
@@ -185,6 +185,15 @@ def test_a_row_read_from_the_scoring_table_is_not_a_bid_condition(page_text):
 def test_the_same_words_on_an_eligibility_page_stay_a_bid_condition():
     r = row("PQ-H1", "Bidder should have successfully implemented at least 2 ERP projects in the dairy industry in the last ten years", "f.pdf p.25")
     assert not scored_not_required(r, TQ, {("f.pdf", 25): "Pre-qualification criteria", ("f.pdf", 27): "Maximum Points"})
+
+
+@pytest.mark.parametrize("text,is_name", [
+    ("Annexure 4 Undertaking from the Bidder .pdf", True), ("Form 9 Undertaking on Total Responsibility", True),
+    ("Appendix-C: Eligibility Criteria 584.45", True), ("Format 3 - Curriculum Vitae of Key Personnel", True),
+    ("Annexure-A (Undertaking for ISO 27001 Certification)", False), ("Form 6: the company has more than 100 employees", False),
+    ("Valid GST registration", False)])
+def test_the_name_of_a_document_is_not_a_condition(text, is_name):
+    assert names_a_document(row("PQ-H1", text)) is is_name
 
 
 # M10 - facts of another row never leak in ------------------------------------------------------------------------------
