@@ -14,8 +14,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-STATUSES = ("proven", "close", "not_proven", "contradicted", "declaration", "not_checked")
-KINDS = ("entity", "age", "registration", "financial", "certificate", "listing", "subject", "client_type", "value",
+STATUSES = ("proven", "close", "not_proven", "contradicted", "declaration", "not_checked", "not_applicable")
+KINDS = ("applicability", "entity", "age", "registration", "financial", "certificate", "listing", "subject", "client_type", "value",
          "period", "count", "completion", "scope", "place", "staff", "years_experience", "declaration", "other")
 # conditions judged per past project (the rest are judged on company documents)
 PROJECT_KINDS = {"subject", "client_type", "value", "period", "completion", "scope"}
@@ -54,13 +54,34 @@ def proof_list_sentence(s: str) -> bool:
     return covered >= 0.45 * len(re.sub(r"[^A-Za-z]", "", s))
 
 
+# 'as evidenced by the certificate of ...': the rest of the clause names proof documents, not a condition
+_EVIDENCED_BY = re.compile(r",?\s*\(?\s*(?:as\s+)?(?:evidenced|supported|substantiated)\s+by\b[^.;]*", re.I)
+# a clause that applies only to another class of bidder
+APPLIES_RX = re.compile(r"\b(?:for|in\s+case\s+of|in\s+respect\s+of)\s+(?:the\s+)?(?:foreign|overseas|international|"
+                        r"consortium|JV|joint\s+venture|MSEs?|MSMEs?|start-?ups?)\b[^.;:]*|land\s+border", re.I)
+
+
+def in_proof_list(sentence: str, proof: str) -> bool:
+    """The sentence repeats the row's own list of documents to submit (evidence_required)."""
+    t = norm(sentence).strip(" .;")
+    if len(t) < 12 or not proof:
+        return False
+    if t in proof:
+        return True
+    words = set(re.findall(r"[a-z0-9]{3,}", t))
+    return bool(words) and len(words & set(re.findall(r"[a-z0-9]{3,}", proof))) / len(words) >= 0.85
+
+
 def condition_text(row: dict[str, Any], kind: str = "PQ") -> str:
     """The requirement's own sentences: no document lists, no marking clauses."""
     text = row.get("requirement") if kind == "PQ" else (row.get("description") or row.get("requirement"))
     text = str(text or "")
     text = _DOC_HEAD.split(text, maxsplit=1)[0]
     sentences = re.split(r"(?<=[.;])\s+(?=[A-Z(])", text)
-    keep = [s for s in sentences if not _DOC_LIST.search(s) and not proof_list_sentence(s)]
+    proof = norm(str(row.get("evidence_required") or ""))
+    sentences = [_EVIDENCED_BY.sub("", s) for s in sentences]
+    keep = [s for s in sentences if not _DOC_LIST.search(s) and not proof_list_sentence(s)
+            and not in_proof_list(s, proof)]
     out = " ".join(keep)
     if kind == "TQ":
         out = marks_stripped(out)
@@ -81,6 +102,8 @@ def marks_stripped(text: str) -> str:
     return re.sub(r"\s+", " ", " ".join(keep)).strip()
 
 
+DECLARATION_RX = (r"affidavit|undertaking|self[-\s]declaration|\bdeclar\w+|not\s+(?:been\s+)?blacklisted|blacklist\w*|"
+                  r"insolven\w*|liquidation|bankrupt\w*|debarred|not\s+under\s+(?:any\s+)?(?:legal\s+)?proceedings")
 # requirement-bearing phrases (name, regex): every match must be covered by a condition's tender words
 PHRASES: list[tuple[str, re.Pattern]] = [(n, re.compile(r, re.I)) for n, r in [
     ("period", r"\b(?:last|past|preceding|previous)\s+(?:\(?\d{1,2}\)?|one|two|three|four|five|six|seven|eight|nine|"
@@ -110,8 +133,7 @@ PHRASES: list[tuple[str, re.Pattern]] = [(n, re.compile(r, re.I)) for n, r in [
               r"(?:pay\s*roll|rolls)\b"),
     ("entity", r"companies\s+act|\bLLP\b|partnership|proprietor\w*|registered\s+(?:in\s+India\s+)?under|"
                r"incorporated|legal\s+entity"),
-    ("declaration", r"affidavit|undertaking|self[-\s]declaration|\bdeclar\w+|not\s+(?:been\s+)?blacklisted|"
-                    r"blacklist\w*"),
+    ("declaration", DECLARATION_RX),
 ]]
 
 
@@ -160,6 +182,9 @@ SPLIT_SYSTEM = (
     "with existing Government applications'), place (office in a place, or work in a place), staff (number or kind "
     "of employees), years_experience ('N years of experience in X'), declaration (affidavit, undertaking, "
     "self-declaration, not blacklisted), other.\n"
+    "A condition that applies only to another class of bidder (foreign bidders, a consortium or JV, start-ups, MSEs) "
+    "is kind applicability, with the clause's opening words as tender_words. "
+    "Negative undertakings (not blacklisted, not under insolvency or liquidation, not debarred) are declaration. "
     "Rules: split 'A and B' into two conditions when both must be shown. Alternatives ('A or B', 'A/B') stay ONE "
     "condition whose tender_words include all the options. Do NOT make conditions from lists of documents to submit, "
     "headings, marks, or consequences ('any deviation would lead to disqualification'). A period or 'as on' date "
@@ -179,7 +204,24 @@ def split(llm, crit_id: str, text: str) -> dict[str, Any]:
     got = llm.json_call("ledger_split", SPLIT_SYSTEM, f"Criterion text:\n{text}", model=llm.judge_model,
                         max_tokens=2500, section=crit_id) if text else None
     kept, rejected = [], []
-    for c in (got or {}).get("conditions") or []:
+    proposals = list((got or {}).get("conditions") or [])
+    first = _keep(proposals, text, [], [])
+    missing = [p["text"] for p in phrases(text) if not p["text"].startswith("as on") and not any(
+        c["span"][0] <= p["start"] + 1 and p["end"] <= c["span"][1] + 1 or (p["start"] < c["span"][1] and c["span"][0] < p["end"])
+        for c in first[0])]
+    if got and missing:  # one retry: the splitter is shown the phrases no condition covers
+        more = llm.json_call("ledger_split_missing", SPLIT_SYSTEM, f"Criterion text:\n{text}\n\nYour conditions so "
+                             f"far: {[c['tender_words'] for c in first[0]]}\nThese requirement phrases are covered by "
+                             f"none of them: {missing}. Return ONLY the additional conditions needed (none for "
+                             f"phrases that only qualify an existing condition).", model=llm.judge_model,
+                             max_tokens=1500, section=crit_id)
+        proposals += list((more or {}).get("conditions") or [])
+    kept, rejected = _keep(proposals, text, [], [])
+    return complete(text, kept, rejected)
+
+
+def _keep(proposals: list, text: str, kept: list, rejected: list) -> tuple[list, list]:
+    for c in proposals:
         if not isinstance(c, dict):
             continue
         words = str(c.get("tender_words") or "").strip()
@@ -197,18 +239,37 @@ def split(llm, crit_id: str, text: str) -> dict[str, Any]:
             continue
         if any(k["span"] == span and k["kind"] == kind for k in kept):
             continue
-        applies = "project" if str(c.get("applies_to")) == "project" and \
+        applies = "project" if (str(c.get("applies_to")) == "project" or kind in ("years_experience", "subject")) and \
             kind not in ("certificate", "listing", "entity", "registration", "financial", "staff", "age") else "company"
+        opt = c.get("option")
         kept.append({"kind": kind, "tender_words": words, "must_show": str(c.get("must_show") or "")[:300],
-                     "applies_to": applies, "core": bool(c.get("core")), "span": span, "source": "llm"})
-    return complete(text, kept, rejected)
+                     "applies_to": applies, "core": bool(c.get("core")), "span": span, "source": "llm",
+                     "option": str(opt) if opt not in (None, "", "null") else None})
+    return kept, rejected
 
 
 def complete(text: str, kept: list[dict[str, Any]], rejected: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Completeness check in code: every requirement-bearing phrase must lie inside some condition's tender words;
     an uncovered phrase becomes a ``not checked`` condition."""
     uncovered = []
+    t = norm(text)
+    for m in APPLIES_RX.finditer(t):  # one condition for the whole clause (to the end of its sentence)
+        end = len(t)
+        nxt = re.search(r"(?<=[.;])\s+(?=for\s+domestic|the\s+bidder|bidder)", t[m.end():])
+        if nxt:
+            end = m.end() + nxt.start()
+        if not any(c["span"][0] <= m.start() < c["span"][1] for c in kept):
+            kept = kept + [{"kind": "applicability", "tender_words": m.group(0)[:120], "must_show": "whether the "
+                            "bidder is in this class", "applies_to": "company", "core": False,
+                            "span": (m.start(), m.start() + len(m.group(0)[:120])), "source": "completeness_check",
+                            "option": None, "clause_end": end}]
+    for c in kept:
+        if c["kind"] == "applicability" and "clause_end" not in c:
+            nxt = re.search(r"(?<=[.;])\s+(?=for\s+domestic|the\s+bidder|bidder)", t[c["span"][1]:])
+            c["clause_end"] = c["span"][1] + nxt.start() if nxt else len(t)
     for p in phrases(text):
+        if any(c["kind"] == "applicability" and c["span"][0] <= p["start"] < c.get("clause_end", 0) for c in kept):
+            continue
         if any(c["span"][0] <= p["start"] and p["end"] <= c["span"][1] + 1 for c in kept):
             continue
         if any(u["start"] <= p["start"] and p["end"] <= u["end"] for u in uncovered):

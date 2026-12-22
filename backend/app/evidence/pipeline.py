@@ -15,6 +15,7 @@ Output: ``verdicts.json`` in schema ``qualify/2`` (fields only added: ``conditio
 from __future__ import annotations
 
 import json
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
@@ -37,7 +38,7 @@ from . import company, ledger, projects
 SCHEMA_VERSION = "qualify/2"
 ENGINE = "evidence-ledger/1"
 STATUS_VERDICT = {"proven": MEETS, "close": PARTIAL, "contradicted": DNM, "not_proven": UTV, "not_checked": UTV,
-                  "declaration": UTV}
+                  "declaration": UTV, "not_applicable": UTV}
 EXPERIENCE_TYPES = {"similar_experience", "compliance_experience"}
 
 
@@ -62,7 +63,7 @@ def aggregate_projects(ctx: Ctx, crit: dict, text: str, pconds: list[dict], judg
                        kind: str) -> tuple[dict[str, dict], dict[str, Any]]:
     """Criterion-level status for each project condition, from the per-project statuses (projects counted once)."""
     excl = QX.govt_exclusion(crit)
-    core = [c for c in pconds if c["kind"] != "years_experience"]
+    core = [c for c in pconds if c["kind"] != "years_experience"] or list(pconds)
     summary = {"qualifying": [], "close": [], "excluded": [], "best": None, "required": n}
     for j in judged:
         sts = {c["id"]: j["conditions"][c["id"]]["status"] for c in core}
@@ -112,6 +113,8 @@ def aggregate_projects(ctx: Ctx, crit: dict, text: str, pconds: list[dict], judg
         starts = []
         for j in q + summary["close"]:
             r = j["conditions"].get(c["id"]) or {}
+            if r.get("status") not in ("proven", "close"):
+                continue
             d = projects._date(r.get("date"))
             if d and r.get("evidence_ids"):
                 starts.append((d, j, r))
@@ -129,7 +132,7 @@ def aggregate_projects(ctx: Ctx, crit: dict, text: str, pconds: list[dict], judg
 
 def verdict(conds: list[dict[str, Any]]) -> tuple[str, str]:
     """(verdict, basis) from the condition statuses. Meets only when every substantive condition is proven."""
-    subst = [c for c in conds if c["status"] != "declaration"]
+    subst = [c for c in conds if c["status"] not in ("declaration", "not_applicable")]
     if not subst:
         return (UTV, "declaration") if conds else (UTV, "no_evidence")
     if any(c["status"] == "contradicted" for c in subst):
@@ -170,16 +173,20 @@ def evaluate(ctx: Ctx, row: dict[str, Any], kind: str = "PQ") -> dict[str, Any]:
             c["status"] = c["forced_status"]
             c["reason"] = "requirement phrase not covered by any condition: " + (
                 "bidder declaration" if c["status"] == "declaration" else "not checked")
-        elif c["kind"] == "declaration":
+        elif c["kind"] == "declaration" or re.search(ledger.DECLARATION_RX, c["tender_words"], re.I):
             c["status"], c["reason"] = "declaration", "bidder self-declaration / affidavit / undertaking"
         elif company.official_listing(c):
             c["status"], c["reason"] = "not_checked", "listing on an official site needs a look-up; not checked"
     open_c = [c for c in conds if "status" not in c]
     pconds = [c for c in open_c if c["applies_to"] == "project" or c["kind"] == "years_experience"]
+    for c in pconds:  # for past work the main thing asked is the kind of work, nothing else
+        c["core"] = c["kind"] in ("subject", "years_experience")
     cconds = [c for c in open_c if c not in pconds]
     retrieval: dict[str, Any] = {}
     summary: dict[str, Any] = {}
     judged: list[dict] = []
+    options = sorted({c["option"] for c in conds if c.get("option")})
+    count_conds = [c for c in cconds if c["kind"] == "count"]
     if pconds:
         with ctx.stage("retrieve"):
             window = QX.lookback_start(text, ctx.bid_date)
@@ -187,29 +194,41 @@ def evaluate(ctx: Ctx, row: dict[str, Any], kind: str = "PQ") -> dict[str, Any]:
         with ctx.stage("judge_projects"):
             judged = projects.judge_projects(ctx, crit, text, pconds, [c["project_id"] for c in retrieval["candidates"]],
                                              bag)
-        n, count_note = required_count(text, kind)
-        res, summary = aggregate_projects(ctx, crit, text, pconds, judged, n, kind)
-        if count_note:
-            summary["count_note"] = count_note
-        for c in pconds:
-            c.update(res.get(c["id"]) or {"status": "not_proven", "evidence_ids": [], "reason": "not judged"})
-    count_conds = [c for c in cconds if c["kind"] == "count"]
-    if count_conds and pconds:  # a count is a property of the projects found
-        for c in count_conds:
-            q = summary.get("qualifying") or []
-            n = summary.get("required") or 1
-            c.update(status="proven" if len(q) >= n else ("not_proven"),
-                     evidence_ids=[i for j in q for cc in pconds for i in j["conditions"].get(cc["id"], {}).get(
-                         "evidence_ids") or []][:6] if len(q) >= n else [],
-                     reason=f"{len(q)} of {n} distinct projects prove every project condition")
-        cconds = [c for c in cconds if c not in count_conds]
+        per_option = {}
+        for k in (options or [None]):  # each alternative route is aggregated on its own
+            pk = [c for c in pconds if not options or c.get("option") in (None, k)]
+            ck = [c for c in count_conds if not options or c.get("option") in (None, k)]
+            n, count_note = required_count(" ".join(c["tender_words"] for c in ck) if ck else text, kind)
+            res, summ = aggregate_projects(ctx, crit, text, pk, judged, n, kind) if pk else ({}, {"qualifying": [],
+                                                                                                "required": n})
+            if count_note:
+                summ["count_note"] = count_note
+            q = summ.get("qualifying") or []
+            for c in ck:
+                res[c["id"]] = {"status": "proven" if pk and len(q) >= n else "not_proven",
+                                "evidence_ids": [i for j in q[:n] for cc in pk for i in
+                                                 j["conditions"].get(cc["id"], {}).get("evidence_ids") or []][:6]
+                                if pk and len(q) >= n else [],
+                                "reason": f"{len(q)} of {n} distinct projects prove every project condition"}
+            per_option[k] = (res, summ)
+        for k, (res, _) in per_option.items():
+            for c in pconds + count_conds:
+                if c["id"] in res and (not options or c.get("option") in (k,) or
+                                       (c.get("option") is None and k == (options or [None])[0])):
+                    c.update(res[c["id"]])
+        summary = per_option[(options or [None])[0]][1]
+        summary_by_option = {str(k): {kk: ([x["title"] for x in vv] if kk in ("qualifying", "close") else vv)
+                                      for kk, vv in sm.items()} for k, (_, sm) in per_option.items()}
+    else:
+        per_option, summary_by_option = {}, {}
+    cconds = [c for c in cconds if not (c in count_conds and pconds)]
     pq_parts, check_log = [], []
     if cconds:
         types = company.checks_for(cconds, [t for t in pq_types if t not in EXPERIENCE_TYPES])
         with ctx.stage("company_checks"):
             pq_parts, check_log = company.run_checks(ctx, crit, types, bag)
         with ctx.stage("judge_company"):
-            res = company.judge(ctx, crit, text, cconds, bag, pq_parts)
+            res = company.judge(ctx, crit, text, cconds, bag, pq_parts, kind)
         for c in cconds:
             c.update(res.get(c["id"]) or {"status": "not_proven", "evidence_ids": [], "reason": "not judged"})
     # policy guards reused: verified ids only, Does Not Meet needs non-compliance evidence, templates, record-only
@@ -219,10 +238,12 @@ def evaluate(ctx: Ctx, row: dict[str, Any], kind: str = "PQ") -> dict[str, Any]:
     parts = []
     for c in conds:
         v = STATUS_VERDICT[c["status"]]
-        p = part(f"{c['id']} {c['kind']}: {c['tender_words']}", c["kind"], v, c.get("reason") or "",
+        p = part(f"{c['id']} {c['kind']}: {c['tender_words']}", "personnel" if c["kind"] == "staff" else c["kind"], v, c.get("reason") or "",
                  c.get("evidence_ids") or [], decided_by="llm" if c.get("source") == "llm" else "rule",
                  noncompliance=c.get("evidence_ids") if c["status"] == "contradicted" else None,
                  gaps=[f"not proven: {c['tender_words']}"] if c["status"] in ("not_proven", "not_checked") else None)
+        if c["status"] == "not_applicable":
+            p["formality"] = True
         if c["status"] == "declaration":
             p["formality"] = True
             p["actions"] = [f"bidder declaration needed: {c['tender_words']}"]
@@ -237,7 +258,36 @@ def evaluate(ctx: Ctx, row: dict[str, Any], kind: str = "PQ") -> dict[str, Any]:
             c["status"], c["guard"] = "not_proven", "; ".join(p.get("policy_notes") or p.get("needs_review") or [])
         if c["status"] == "contradicted" and p["verdict"] != DNM:
             c["status"] = "not_proven"
-    v, basis = verdict(conds)
+    if options:  # alternatives: any one route suffices; the best route decides
+        rank = {MEETS: 3, PARTIAL: 2, UTV: 1, DNM: 0}
+        routes = []
+        for k in options:
+            ck = []
+            for c in conds:
+                if c.get("option") not in (None, k):
+                    continue
+                if c.get("option") is None and c["id"] in (per_option.get(k, ({}, {}))[0]):
+                    c2 = {**c, **per_option[k][0][c["id"]]}
+                else:
+                    c2 = c
+                ck.append(c2)
+            routes.append((rank[verdict(ck)[0]], k, ck))
+        best = max(routes, key=lambda r: r[0])
+        v, basis = verdict(best[2])
+        chosen = {c["id"]: c for c in best[2]}
+        for c in conds:
+            if c["id"] in chosen:
+                c.update({kk: chosen[c["id"]][kk] for kk in ("status", "reason", "evidence_ids") if kk in chosen[c["id"]]})
+            elif c.get("option"):
+                c["route_not_used"] = True
+        fin["options"] = {"routes": [{"option": k, "verdict": next(x for x, y in rank.items() if y == r)}
+                                     for r, k, _ in routes], "used": best[1]}
+    else:
+        v, basis = verdict(conds)
+    if kind == "TQ" and pconds and v == PARTIAL and not any(
+            (sm.get("qualifying") if isinstance(sm, dict) else None) for _, sm in per_option.values()):
+        v = UTV  # technical scoring: no project proves every condition, so no slab is reached
+        fin.setdefault("review_reasons", []).append("TQ: partly shown, but no project proves every condition")
     fin["verdict"], fin["basis"] = v, basis
     fin["explanation"] = _explain(v, conds, summary)
     fin["kind"] = kind
@@ -245,7 +295,7 @@ def evaluate(ctx: Ctx, row: dict[str, Any], kind: str = "PQ") -> dict[str, Any]:
     fin["classified_by"] = how
     fin["conditions"] = [{k: c.get(k) for k in ("id", "kind", "tender_words", "must_show", "applies_to", "core",
                                                  "source", "status", "reason", "evidence_ids", "review", "refuted",
-                                                 "guard")} for c in conds]
+                                                 "guard", "option", "route_not_used")} for c in conds]
     fin["ledger"] = {"text": text, "rejected": led["rejected"], "uncovered_phrases": led["uncovered_phrases"]}
     fin["retrieval_log"] = {**retrieval, "company_checks": check_log,
                             "projects_judged": [{"project_id": j["project_id"], "title": j["title"],
@@ -255,7 +305,8 @@ def evaluate(ctx: Ctx, row: dict[str, Any], kind: str = "PQ") -> dict[str, Any]:
                                                  "reasons": {k: x.get("reason") for k, x in j["conditions"].items()}}
                                                 for j in judged],
                             "project_summary": {k: ([x["title"] for x in val] if k in ("qualifying", "close") else val)
-                                                for k, val in summary.items()}}
+                                                for k, val in summary.items()},
+                            "project_summary_by_option": summary_by_option}
     review = [r for c in conds for r in ([c["review"]] if c.get("review") else [])]
     review += [f"not checked: {c['tender_words']}" for c in conds if c["status"] == "not_checked"]
     if any(c.get("refuted") for c in conds):

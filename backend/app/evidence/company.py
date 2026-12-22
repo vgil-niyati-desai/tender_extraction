@@ -16,6 +16,11 @@ from ..qualify import checks as QC
 from ..qualify.context import Ctx, EvidenceBag
 from ..qualify.pipeline import _run_check
 from ..qualify.pms_client import PMSError
+from .ledger import APPLIES_RX
+
+
+def ledger_applies(words: str) -> bool:
+    return bool(APPLIES_RX.search(words) or re.search(r"foreign|consortium|joint\s+venture|start-?up|\bMSEs?\b", words, re.I))
 
 KIND_CHECKS = {
     "entity": ["legal_entity"], "age": ["years_in_business"], "registration": ["tax_registration"],
@@ -24,7 +29,11 @@ KIND_CHECKS = {
 }
 FIN_CHECKS = [("turnover", r"turnover|revenue"), ("net_worth", r"net[\s-]*worth|erod"),
               ("profit", r"profit|loss"), ("solvency", r"solvency")]
-NEVER_CONTRADICTED = {"staff", "listing", "declaration", "other", "certificate", "place"}
+NEVER_CONTRADICTED = {"staff", "listing", "declaration", "other", "certificate", "place", "scope", "subject",
+                      "years_experience", "count"}
+# a payroll / headcount condition, whatever kind the splitter gave it: a shortfall is never Does Not Meet
+PAYROLL_RX = re.compile(r"\b\d+\s*(?:\(\w+\)\s*)?(?:[a-z]+\s+){0,2}(?:workers|employees|staff|personnel|manpower|"
+                        r"professionals|engineers)\b|pay\s*roll|challans?\b", re.I)
 
 
 def checks_for(conds: list[dict[str, Any]], pq_types: list[str]) -> list[str]:
@@ -67,17 +76,27 @@ JUDGE_SYSTEM = (
     "- contradicted: the cited quotes show the condition is NOT met (e.g. a figure below the minimum, an entity type "
     "not allowed, a certificate expired before the bid date).\n"
     "- not_proven: no evidence item shows it either way.\n"
+    "- not_applicable: ONLY for a condition that applies to another class of bidder (foreign bidders, consortium/JV, "
+    "start-ups, MSEs) when the evidence shows the bidder is not in that class (e.g. incorporated in India, bidding "
+    "alone); cite that evidence.\n"
+    "Policies (apply them): an office or presence in a place is proven by a registration certificate (e.g. GST "
+    "principal or additional place of business) with an address in that place; a newer version of the same "
+    "standard that supersedes the named one (ISO/IEC 27001:2022 for :2013, ISO 9001:2015 for :2008) satisfies a "
+    "certificate condition; the staff register is the system of record for a list of staff and their roles (a "
+    "payroll / EPF count matters only where a number of employees on the payroll is asked); SEGMENT_RULE\n"
     "Read each condition's own period: 'up-to-date Income Tax Return' means the latest return, not the company-age "
     "window of another condition. Cite evidence ids; never cite an item that does not bear on the condition.\n"
     'Reply JSON {"conditions": [{"id": "C1", "status": "proven|contradicted|not_proven", "evidence_ids": ["..."], '
-    '"reason": "<one line naming the figure/date/holder that decides>"}]}')
+    '"reason": "<one line naming the figure/date/holder that decides>"}]} (status may also be not_applicable)')
 
 REFUTE_SYSTEM = (
     "You are a strict reviewer trying to BREAK claims that evidence proves tender conditions about a company. For "
     "each claim (condition, cited evidence quotes) find a concrete reason why the quotes do NOT prove the condition "
     "as written: wrong measure (turnover for net worth, net worth for solvency), wrong period or year, wrong holder, "
     "expired, wrong issuer (a certification body's compliance certificate is not an official appraisal), a "
-    "registration that is not the return asked for. The reason must quote the evidence or the condition verbatim; "
+    "registration that is not the return asked for. Do not object to what these policies accept: a registration "
+    "address proves an office in that place; a superseding newer version of a standard satisfies the named one; the "
+    "staff register is the record of staff lists. The reason must quote the evidence or the condition verbatim; "
     "if the claim stands say broken=false. Object only to what the condition itself asks, in its own period: never "
     "ask for a year, document or detail the condition does not name.\n"
     'Reply JSON {"claims": [{"id": "C1", "broken": true|false, "reason": "<one line>", "quote": "<verbatim or none>"}]}')
@@ -95,8 +114,14 @@ def _evidence_lines(bag: EvidenceBag, parts: list[dict]) -> str:
     return "\n".join(lines)
 
 
+SEGMENT_PQ = ("a turnover segment ('from IT/software services') is shown when the turnover document states it or "
+              "the company's Memorandum main object is that business (PQ policy).")
+SEGMENT_TQ = "a turnover segment ('from IT business', 'from India operations') is shown only when the turnover " \
+             "document itself states it (technical-scoring policy)."
+
+
 def judge(ctx: Ctx, crit: dict[str, Any], text: str, conds: list[dict[str, Any]], bag: EvidenceBag,
-          parts: list[dict]) -> dict[str, dict[str, Any]]:
+          parts: list[dict], kind: str = "PQ") -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     if not conds:
         return out
@@ -109,7 +134,8 @@ def judge(ctx: Ctx, crit: dict[str, Any], text: str, conds: list[dict[str, Any]]
     cl = "\n".join(f"{c['id']} ({c['kind']}): \"{c['tender_words']}\" - must show: {c['must_show'] or c['tender_words']}"
                    for c in conds)
     bid = ctx.bid_date.isoformat() if ctx.bid_date else "unknown"
-    got = ctx.llm.json_call("judge_company", JUDGE_SYSTEM, f"Criterion: {text}\nBid date: {bid}\n\nConditions:\n{cl}"
+    system = JUDGE_SYSTEM.replace("SEGMENT_RULE", SEGMENT_PQ if kind == "PQ" else SEGMENT_TQ)
+    got = ctx.llm.json_call("judge_company", system, f"Criterion: {text}\nBid date: {bid}\n\nConditions:\n{cl}"
                             f"\n\nEvidence:\n{ev}", model=ctx.llm.judge_model, max_tokens=2500,
                             section=crit["id"]) or {}
     ids = {e["id"] for e in bag.items}
@@ -126,11 +152,18 @@ def judge(ctx: Ctx, crit: dict[str, Any], text: str, conds: list[dict[str, Any]]
             elif i in computed:
                 cited += [j for j in computed[i].get("evidence_ids") or [] if j in ids]
         cited = list(dict.fromkeys(cited))
-        res = {"status": st if st in ("proven", "contradicted", "not_proven") else "not_proven",
+        res = {"status": st if st in ("proven", "contradicted", "not_proven", "not_applicable") else "not_proven",
                "evidence_ids": cited, "reason": str(x.get("reason") or "")[:300]}
+        if res["status"] == "not_applicable" and c["kind"] != "applicability" and \
+                not ledger_applies(c["tender_words"]):
+            res.update(status="not_proven", reason="not applicable only for clauses about another class of bidder: "
+                       + res["reason"])
         if res["status"] != "not_proven" and not cited:
             res.update(status="not_proven", reason="no verified evidence cited: " + res["reason"])
-        if res["status"] == "contradicted" and c["kind"] in NEVER_CONTRADICTED:
+        if res["status"] == "contradicted" and (c["kind"] == "staff" or PAYROLL_RX.search(c["tender_words"])):
+            res.update(status="close", review="payroll / staff shortfall: shown fewer than required (never Does Not "
+                       "Meet; Partially Meets as in the PQ policy)")
+        elif res["status"] == "contradicted" and c["kind"] in NEVER_CONTRADICTED:
             res.update(status="not_proven", review=f"a {c['kind']} condition is never Does Not Meet by policy")
         out[c["id"]] = res
     _refute(ctx, crit, text, conds, out, bag)

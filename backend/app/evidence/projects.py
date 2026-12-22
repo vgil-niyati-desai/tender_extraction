@@ -51,7 +51,7 @@ def search_queries(conds: list[dict[str, Any]], crit: dict[str, Any]) -> list[st
     """The criterion's own words: each project condition's tender words, plus 2-3 word phrases of the subject."""
     out: list[str] = []
     for c in conds:
-        if c["kind"] in ("subject", "scope", "client_type"):
+        if c["kind"] in ("subject", "scope", "client_type", "years_experience"):
             w = _words(c["tender_words"])
             if w:
                 out.append(" ".join(w[:6]))
@@ -75,13 +75,13 @@ SCREEN_SYSTEM = (
     "an ERP IS software development). Exclude only clearly unrelated work. Reply JSON {\"ids\": [\"P3\", ...]}.")
 
 
-def _screen(ctx: Ctx, cid: str, text: str, projects: list[dict]) -> list[tuple[str, str]]:
+def _screen(ctx: Ctx, cid: str, text: str, projects: list[dict], full: str = "") -> list[tuple[str, str]]:
     out = []
     for start in range(0, len(projects), 70):
         chunk = projects[start:start + 70]
         lines = [f"P{start + i + 1}: {p.get('title')} | client: {p.get('client')} | value: {p.get('contract_value')} "
                  f"| {p.get('status')}" for i, p in enumerate(chunk)]
-        got = ctx.llm.json_call("screen", SCREEN_SYSTEM, f"Requirement: {text}\n\nProjects:\n" + "\n".join(lines),
+        got = ctx.llm.json_call("screen", SCREEN_SYSTEM, f"{QX._tender_context(ctx, full or text)}Requirement: {text}\n\nProjects:\n" + "\n".join(lines),
                                 max_tokens=800, section=cid)
         for x in (got or {}).get("ids") or []:
             m = re.fullmatch(r"P?(\d+)", str(x).strip())
@@ -101,7 +101,7 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, conds: list[dict[str, An
             reasons.setdefault(pid, []).append(why)
             score[pid] = score.get(pid, 0.0) + s
 
-    subject = " ".join(c["tender_words"] for c in conds if c["kind"] in ("subject", "scope")) or text
+    subject = " ".join(c["tender_words"] for c in conds if c["kind"] in ("subject", "scope", "years_experience")) or text
     terms = QX.keyword_terms(crit, subject)
     words = set(_words(subject)) | {t.lower() for t in terms}
     for p in projects:  # 1. structured fields against the criterion's own words and synonyms
@@ -128,7 +128,7 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, conds: list[dict[str, An
                 note(r["project_id"], f"search '{q}': {r.get('document_type')} {r.get('file_name')}", 1.0)
         search_log.append({"q": q, "project_hits": hits})
     if ctx.llm.enabled:  # 3. LLM screen over every project record
-        for pid, why in _screen(ctx, crit["id"], subject if subject != text else text, projects):
+        for pid, why in _screen(ctx, crit["id"], subject, projects, text):
             note(pid, why, 2.0)
     ranked = sorted(reasons, key=lambda pid: (-score[pid], -len(reasons[pid]), pid))
     chosen = ranked[:MAX_JUDGED]
@@ -174,7 +174,9 @@ JUDGE_SYSTEM = (
     "om_or_recurring_charge (later O&M / AMC / per-month or per-unit charges), turnover, component_or_rate, other. "
     "For completion say whether the document shows the work COMPLETED / live (completion certificate, go-live, "
     "client certificate of satisfactory completion) or only AWARDED (LoI, work order, agreement). For dates give the "
-    "date as printed and its role (start, award, completion, document).\n"
+    "date as printed and its role (start, award, completion, document). For a years_experience condition, the "
+    "status says whether this project IS that kind of work, and the date is the EARLIEST start or award date "
+    "printed for it.\n"
     "Quotes must be copied VERBATIM from one page (8-40 words), with that page's document number and page number.\n"
     'Reply JSON {"conditions": [{"id": "C1", "status": "proven|close|not_proven", "doc": <document number>, '
     '"page": <n>, "quote": "<verbatim>", "reason": "<one line>", "amount_inr": <number or null>, "amount_kind": '
@@ -238,7 +240,7 @@ def judge_project(ctx: Ctx, crit: dict[str, Any], text: str, conds: list[dict[st
                                           else "LLM disabled", "evidence_ids": []}
         return out
     block = _pages_block(docs)
-    user = (f"Tender criterion: {text}\n\nConditions:\n{_cond_lines(conds)}\n\nProject record: {detail.get('title')} "
+    user = (f"{QX._tender_context(ctx, text)}Tender criterion: {text}\n\nConditions:\n{_cond_lines(conds)}\n\nProject record: {detail.get('title')} "
             f"| client {detail.get('client')}\n\n{block}")
     got = ctx.llm.json_call("judge_project", JUDGE_SYSTEM, user, model=ctx.llm.judge_model, max_tokens=3000,
                             section=crit["id"]) or {}

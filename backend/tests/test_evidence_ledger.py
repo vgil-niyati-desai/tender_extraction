@@ -74,6 +74,23 @@ def test_ellipsis_tender_words_are_verified_fragment_by_fragment():
     assert ledger.split(llm2, "X", REQ)["rejected"]  # fragments out of order are not the tender's words
 
 
+def test_sentences_repeating_the_proof_list_are_not_conditions():
+    row = {"requirement": "Minimum eight (8) years of experience in software development. Certificate of "
+                          "Incorporation and Memorandum of Association showing software development as an object.",
+           "evidence_required": "Certificate of Incorporation and Memorandum of Association showing software "
+                                "development as an object; earliest Work Order."}
+    assert ledger.condition_text(row) == "Minimum eight (8) years of experience in software development."
+    row2 = {"requirement": "Minimum eight (8) years of experience in software development.",
+            "evidence_required": "Work orders showing eight years of experience in software development"}
+    assert ledger.condition_text(row2) == row2["requirement"]  # counter-case: the condition itself stays
+
+
+def test_negative_undertakings_are_declarations():
+    llm = FakeLLM({"ledger_split": {"conditions": [{"kind": "financial", "tender_words": "Positive net worth"}]}})
+    out = ledger.split(llm, "X", "Positive net worth; not under insolvency or liquidation proceedings.")
+    assert [c.get("forced_status") for c in out["conditions"] if c["source"] != "llm"] == ["declaration", "declaration"]
+
+
 def test_document_lists_and_marks_are_not_conditions():
     row = {"requirement": "Turnover of Rs. 50 Crore in the last 3 financial years. Documents to be Submitted: Copy of "
                           "GST registration and PAN."}
@@ -180,7 +197,8 @@ def test_staff_shortfall_is_never_contradicted_and_uncited_proof_fails():
     conds = [{"id": "C1", "kind": "staff", "tender_words": "300 employees", "must_show": ""},
              {"id": "C2", "kind": "registration", "tender_words": "EPF registration", "must_show": ""}]
     out = company.judge(Ctx(llm), {"id": "X"}, "t", conds, bag, [])
-    assert out["C1"]["status"] == "not_proven" and out["C2"]["status"] == "not_proven"
+    # a payroll shortfall is Partially Meets ('close'), never Does Not Meet; an uncited proof is not proof
+    assert out["C1"]["status"] == "close" and out["C2"]["status"] == "not_proven"
 
 
 def _refute_case(objection_quote, valid):
