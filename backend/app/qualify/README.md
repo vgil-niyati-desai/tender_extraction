@@ -240,6 +240,22 @@ example, and what a person should check. "False Meets" items matter most: there 
 * PQ-5 (CMMI certificate verifiable only at a non-CMMI site, while the tender requires publication on the CMMI
   site) is unchanged: registry conditions are not checked (item 3).
 
+### Found on the unseen sixth tender (frozen run at the last fix round, not fixed)
+
+* **PQ-7 was a false Does Not Meet.** The criterion asks for a *bank solvency certificate* of at least ₹100 Crores.
+  The LLM classifier labelled it a net-worth check, and the net-worth check, finding no period in the wording,
+  used a default of the last three financial years and reported FY 2023-24 and 2024-25 net worth (₹43.57 Cr,
+  ₹93.19 Cr) as below ₹100 Cr. A solvency certificate is not net worth, so this Does Not Meet rests on the wrong
+  measure. Check: any Does Not Meet whose part names a different measure from the requirement.
+* **PQ-1 Meets checks only the entity type.** The same criterion also asks for registration "since last 07 years
+  as on 31st March 2026", GST registration, an up-to-date income-tax return and PAN; those parts were not checked
+  because the wording did not trigger them. Errs towards Meets. Check: every condition of a legal-entity criterion.
+* **PQ-3 net worth: "should not have eroded by more than 30%" is not checked**, only "not negative". Errs towards
+  Meets. The profit part is Partially Meets because the FY 2025-26 PAT figure is unreadable (item 5).
+* **PQ-2 turnover segment** ("from IT/ITeS/System Integration/Education business") was not recognised as a segment
+  part. It did not matter here (the total average turnover, ₹121.22 Cr, is already below ₹200 Cr, a Does Not Meet
+  quoted from the CA certificate), but elsewhere it errs towards Meets.
+
 ### Limitations
 
 1. **Distinct projects are grouped by heuristics (errs either way).** Two PMS records of one project with different
@@ -261,16 +277,19 @@ example, and what a person should check. "False Meets" items matter most: there 
    statements (a "Profit / (loss) for the period" row whose figures came out as noise) leave that year "not shown";
    there is no LLM fallback for profit. Example: an audited FY 2025-26 statement whose PAT figure is unreadable.
    Check: the statement page for the year named as missing.
-6. **Judge instability on borderline projects (errs either way; now resolved to the cautious side).** The same
+6. **Retrieval varies between runs (errs either way).** The LLM writes the search queries, so a re-run can read
+   different projects (on the fifth tender a re-run on the same cache read five documents, four project records and three searches
+   live that the first run had not). Check: the "Closest, does not count" list and the candidates in the trace.
+7. **Judge instability on borderline projects (errs either way; now resolved to the cautious side).** The same
    evidence can be read as `same` in one run and `close` in another, and the cited projects differ between runs.
    Two readings per criterion now keep the more cautious verdict and flag disagreement. If both readings agree
    wrongly, the verdict is still wrong, and a third run can still differ. How it shows up: needs_review "two judge
    readings disagree", or different "Match:" projects across runs. Check: re-run the criterion with `--criteria` on
    the saved cache, and read the cited projects.
-7. **Value is taken from any quoted amount on the project's pages (errs towards Meets).** The minimum-value check
+8. **Value is taken from any quoted amount on the project's pages (errs towards Meets).** The minimum-value check
    takes the largest rupee amount quoted for the project. It does not know whether that amount is the contract
    value, a multi-year total or another figure on the same page. Check: the amount and its label in the cited quote.
-8. **Certificate scope: requirement wording not recognised (errs towards Meets).** The required scope is read only
+9. **Certificate scope: requirement wording not recognised (errs towards Meets).** The required scope is read only
    from known phrasings ("for X", "in the field of X", "with scope covering X", "scope ... shall include X", ...).
    Other phrasings give no scope test, so the certificate verdict stands even if the certificate covers something
    else:
@@ -283,12 +302,12 @@ example, and what a person should check. "False Meets" items matter most: there 
 
    How it shows up: a certificate Meets with no `scope_check`. Check: read the requirement for any activity or site
    the certificate must cover.
-9. **Certificate scope: the LLM may accept a narrower scope as covering (errs towards Meets).** Example:
+10. **Certificate scope: the LLM may accept a narrower scope as covering (errs towards Meets).** Example:
    "Door-to-Door Collection of Household Waste" was judged to cover "Municipal Solid Waste Management Services".
    For CMMI, only the model (DEV/SVC) is checked. An "appraisal scope shall include X" condition and the appraised
    organisational unit are not. Check: compare `scope_check.required` with `scope_check.actual` for every covered
    certificate.
-10. **Certificate scope: cautious misses (errs towards Unable to Verify or Partially Meets).**
+11. **Certificate scope: cautious misses (errs towards Unable to Verify or Partially Meets).**
     * OCR-damaged labels ("fol1owing scope") make a scope unreadable.
     * Requirement words after the scope ("..., shall be submitted") can be read as a scope element, giving partly
       covered.
@@ -296,7 +315,7 @@ example, and what a person should check. "False Meets" items matter most: there 
     * A very general scope ("Engineering Consultancy Services") can be judged partly covered instead of unclear.
 
     Check: the quoted scope on the certificate page.
-11. **Staff counts by category or qualification (errs towards Unable to Verify or Partially Meets).** The staff
+12. **Staff counts by category or qualification (errs towards Unable to Verify or Partially Meets).** The staff
     register has designations, not qualifications or tender categories, so such parts stay Unable to Verify. A
     payroll proof showing fewer people than required gives a `shortfall` entry and needs_review, never Does Not
     Meet.
