@@ -118,6 +118,13 @@ def test_disagreement_with_the_rules_is_flagged():
     assert "similar experience only in the rules" in p[0]["needs_review"][0] and verdict(p) == MEETS
 
 
+def test_a_condition_on_the_projects_belongs_to_the_experience_check():
+    c = crit("The applicant shall have built 3 bridges. Each project should have used 4 cranes. It must own a dry dock.")
+    s = settle(c, [fact("built 3 bridges", "experience"), fact("Each project should have used 4 cranes"),
+                   fact("must own a dry dock")])
+    assert [b["words"] for b in s["blockers"]] == ["must own a dry dock"]
+
+
 def test_facility_is_not_an_office():
     c = crit("The applicant shall run a warehouse located in Assam.")
     s = settle(c, [fact("run a warehouse located in Assam", "local_presence")], ["local_presence"])

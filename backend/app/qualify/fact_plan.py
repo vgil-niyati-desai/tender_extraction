@@ -86,8 +86,9 @@ For every fact:
 - words: the words of the requirement that state it, copied exactly, one continuous passage.
 - nature: "prove" = a fact about the company, its people, work, papers or partners that documents can show. "declare" = \
 a rule, promise, acceptance, fee, form, consent, or a clean-record statement (not blacklisted, no conflict of interest, \
-no court case), or a feature of the offered product or of the service to be delivered: the bidder only states or does \
-it. "paperwork" = how papers are to be handed in, or which paper shows a \
+no court case), or a technical feature of the offered product or service: the bidder only states or does it. A \
+certificate, who made the product, and where or how often it is already in use are facts to prove, also when they are \
+about the offered product or facility. "paperwork" = how papers are to be handed in, or which paper shows a \
 fact already listed.
 - kind: the check that could verify it:
 {kinds}
@@ -291,6 +292,9 @@ _IF_ANY = re.compile(r"\bif\s+any\b|\bif\s+applicable\b|\bin\s+(?:the\s+)?case\s
                      r"\bif\s+(?:the\s+)?bid(?:der)?\b[^.;]{0,40}\b(?:consortium|joint|JV)", re.I)
 
 
+_ON_PROJECTS = re.compile(r"\b(?:projects?|implementations?|similar\s+works?|assignments?|clients?)\b", re.I)
+
+
 def _short(words: str, n: int = 160) -> str:
     words = " ".join(words.split())
     return words if len(words) <= n else words[:n].rsplit(" ", 1)[0] + " ..."
@@ -318,6 +322,9 @@ def settle(crit: dict[str, Any], plan: dict[str, Any] | None, rule_types: list[s
         if t == "similar_experience" and "compliance_experience" in rule_types:
             t = "compliance_experience"
         facts.append({**f, "check": t})
+    if any(f["check"] in ("similar_experience", "compliance_experience") for f in facts):
+        # a further condition on the projects themselves is read by the experience judge, which sees the whole row
+        facts = [f for f in facts if f["check"] or f["nature"] != "prove" or not _ON_PROJECTS.search(f["words"])]
     prove = [f for f in facts if f["nature"] == "prove"]
     declares = [f["words"] for f in facts if f["nature"] == "declare"]
     types = list(dict.fromkeys(f["check"] for f in prove if f["check"]))
