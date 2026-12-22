@@ -211,6 +211,14 @@ def test_classification_routes_new_check_types():
     }
     for want, crit in cases.items():
         assert C.classify(crit)[0][0] == want, want
+    npci = {"category": "experience_similar_works", "requirement": "The CBS should be integrated with NPCI services "
+            "either directly or via an authorized service provider in at least 5 Urban Co-operative Banks."}
+    assert C.classify(npci)[0] == ["similar_experience"]  # an authorised service provider here is not an OEM letter
+    assert C._named_certificates({"requirement": "The bidder must have valid Cyber Security Insurance covering "
+                                                 "data breach risks"}) == ["Cyber Security Insurance"]
+    assert C._product_items("The bidder must be an OEM for:. 5.15.1 CBS 5.15.2 Switching solution (ATM, POS, UPI) "
+                            "5.15.3 FRM") == ["CBS", "Switching solution", "FRM"]
+    assert "cbs" in C._key_words("E-BANKER Core Banking Solution")
     cond = {"category": "oem_authorization", "requirement": "Bidder should provide applicable ERP Product Vendor's "
             "Authorization Letter, if applicable. Bidder should be an Authorized representative of the ERP vendor."}
     assert C.classify(cond)[0] == ["declaration"]
@@ -421,3 +429,16 @@ def test_unlinked_completion_certificate_is_attached_by_the_clients_name(tmp_pat
     assert [(d["id"], p["id"]) for d, p in got] == [("cc1", "p1")]  # Gondia's and the bid are not attached
     done = [({"id": "cc9", "document_type": "Completion Certificate"}, projects[0])]
     assert X._unlinked_completion(ctx, projects[:1], done) == []  # a project with its own completion proof
+
+
+def test_a_certificate_list_the_rows_own_words_do_not_name_is_not_judged():
+    vapt = {"requirement": "The CBS solution must have undergone recent VAPT and source code review. Reports / "
+            "Certificates from CERT-In empanelled agency",
+            "certifications": [{"type": "Quality/Security", "standard": "ISO 9001 / ISO 27001 / CMMI Level or equivalent"}]}
+    assert C._required_certs(vapt) == []
+    own = {"requirement": "Valid ISO 9001 / ISO 27001 / CMMI Level or equivalent certification",
+           "certifications": [{"type": "Quality/Security", "standard": "ISO 9001 / ISO 27001 / CMMI Level or equivalent"}]}
+    assert "9001" in {f for f, _, _ in C._required_certs(own)}
+    nw = {"category": "net_worth", "requirement": "positive net worth in two of the last three years. Current Assets "
+          "less Current Liabilities is not net worth."}
+    assert C.classify(nw)[0][0] == "net_worth"

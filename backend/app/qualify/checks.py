@@ -152,9 +152,13 @@ _OEM_SELF = re.compile(r"\b(?:be|is|being)\s+(?:an?\s+|the\s+)?(?:OEM|original\s
                        r"\bin-?house\s+(?:developed|built)\b|\bown\s+(?:developed\s+)?product\b|"
                        r"\bowner\s+of\s+(?:the\s+)?(?:IPR|intellectual|source\s+code)", re.I)
 # an authorisation from the product's maker ('authorised implementation partner of the OEM', 'MAF')
-_OEM_PARTNER = re.compile(r"authori[sz]ed\s+(?:implementation\s+)?(?:partner|representative|dealer|reseller|"
-                          r"service\s+provider|distributor)|OEM\s+authori[sz]ation|manufacturer'?s?\s+authori[sz]ation|"
-                          r"\bMAF\b|authori[sz]ation\s+letter\s+from\s+(?:the\s+)?(?:OEM|vendor|manufacturer)", re.I)
+_OEM_PARTNER = re.compile(r"(?:OEM|vendor|manufacturer|principal)'?s?\W+(?:\w+\W+){0,3}authori[sz]ed\s+"
+                          r"(?:implementation\s+)?(?:partner|representative|dealer|reseller|service\s+provider|"
+                          r"distributor)|authori[sz]ed\s+(?:implementation\s+)?(?:partner|representative|dealer|reseller|"
+                          r"service\s+provider|distributor)\s+(?:\w+\s+){0,4}?(?:of|from|for)\s+(?:the\s+|respective\s+|"
+                          r"\w+\s+){0,3}(?:OEM|vendor|manufacturer|product)|OEM\s+authori[sz]ation|manufacturer'?s?\s+"
+                          r"authori[sz]ation|\bMAF\b|authori[sz]ation\s+letter\s+from\s+(?:the\s+)?(?:OEM|vendor|"
+                          r"manufacturer)|(?:OEM|vendor)'?s?\s+authori[sz]ation\s+letter", re.I)
 _IF_APPLICABLE = re.compile(r"\bif\s+applicable\b|\bwhere\s+applicable\b|\bin\s+case\s+(?:of\s+)?(?:a\s+)?"
                             r"third[\s-]party|\bif\s+(?:the\s+)?(?:bidder\s+)?(?:is\s+not\s+the\s+OEM|offers?\s+a\s+"
                             r"third)", re.I)
@@ -184,12 +188,13 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
         return ["solvency"] + (["net_worth"] if _NET_WORTH.search(req) else []), "rule"
     if _NOT_A_CONDITION_ROW(req):  # the buyer's rights or counting rules only: nothing the bidder must hold
         return ["declaration"], "rule"
-    if _PARTICULARS.search(req) and len(_PARTICULARS.findall(req)) >= 3 and not threshold:
+    if len(_PARTICULARS.findall(req)) >= 3 and (not threshold or len(_PARTICULARS.findall(req)) >= 5):
         return ["declaration"], "rule"  # a form of particulars (name, address, phone ...) the bidder fills
     if (_AUTH_DOC.search(str(criterion.get("title") or "")) or len(req.split()) <= 30 and _AUTH_DOC.search(req)) \
             and not threshold and not re.search(r"\bOEM\b|manufacturer|vendor", text, re.I):
         return ["authorisation_document"], "rule"  # POA / board resolution: proved only by that document
-    if _LIQUID.search(req):
+    if _LIQUID.search(str(criterion.get("title") or "")) or (_LIQUID.search(req) and not _NET_WORTH.search(text)
+                                                              and not re.search(r"turnover", text, re.I)):
         return ["liquid_assets"], "rule"
     if _OEM_PARTNER.search(text):
         return (["declaration"] if _IF_APPLICABLE.search(text) else ["oem_authorisation"]), "rule"
@@ -886,10 +891,27 @@ def check_financial_documents(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) 
 
 # ---------------------------------------------------------------- certificates
 
+def _own_words(crit: dict[str, Any]) -> str:
+    return f"{crit.get('title') or ''} {crit.get('requirement') or ''} {crit.get('evidence_required') or ''}"
+
+
+def _named_in_row(c: dict[str, Any], crit: dict[str, Any]) -> bool:
+    """A structured certification entry is judged only when the row's own words name it (its standard number, or
+    its name): a list carried over from another row must not decide this one."""
+    own = _own_words(crit)
+    label = f"{c.get('type') or ''} {c.get('standard') or ''}"
+    nums = re.findall(r"\b\d{4,5}\b", label)
+    if nums:
+        return any(re.search(rf"\b{n}\b", own) for n in nums)
+    words = [w for w in re.findall(r"[A-Za-z]{3,}", label) if w.lower() not in {"certificate", "certification", "valid",
+                                                                              "equivalent", "level", "quality"}]
+    return not words or any(re.search(rf"\b{re.escape(w)}\b", own, re.I) for w in words)
+
+
 def _required_certs(crit: dict[str, Any]) -> list[tuple[str, str | None, str]]:
     out = []
-    texts = [f"{c.get('type') or ''} {c.get('standard') or ''}" for c in crit.get("certifications") or []] \
-        or [crit.get("requirement") or ""]
+    texts = [f"{c.get('type') or ''} {c.get('standard') or ''}" for c in crit.get("certifications") or []
+             if _named_in_row(c, crit)] or [crit.get("requirement") or ""]
     if not any(P.ISO_STD.search(t) or re.search(r"ISO\s*(?:/\s*IEC\s*)?\d{4}", t) for t in texts):
         texts.append(crit.get("requirement") or "")
     for t in texts:
@@ -1157,6 +1179,7 @@ def _held_iso(ctx: Ctx, families: list[str] | None) -> list[dict[str, Any]]:
 # a certificate named as 'certified X' / 'X certified' / 'X certificate' (up to four capitalised words)
 _CERT_PHRASES = (re.compile(r"\b((?:[A-Z][A-Za-z0-9&-]{1,15}\s+){1,4})(?:[Cc]ertificat(?:e|ion)|[Ee]mpanel+ment|"
                             r"[Aa]ccreditation)\b"),
+                 re.compile(r"\b((?:[A-Z][A-Za-z0-9&-]{1,15}\s+){1,3}[Ii]nsurance)\b"),
                  re.compile(r"\b[Cc]ertified\s+((?:[A-Z][A-Za-z0-9&-]{1,15}\s*){1,3})"),
                  re.compile(r"\b((?:[A-Z][A-Za-z0-9&-]{1,15}\s+){1,2})[Cc]ertified\b"))
 # 'by a CERT-In empanelled agency / auditor': names who audits, not a certificate the bidder holds
@@ -1171,7 +1194,8 @@ def _named_certificates(crit: dict[str, Any]) -> list[str]:
     """Certificates the requirement names that are neither ISO nor CMMI (STQC, CERT-In, any other): each goes
     through the same generic check, never an error or a silent pass."""
     text = f"{crit.get('requirement') or ''} " + " ".join(f"{c.get('type') or ''} {c.get('standard') or ''}"
-                                                         for c in crit.get("certifications") or [])
+                                                         for c in crit.get("certifications") or []
+                                                         if _named_in_row(c, crit))
     text = _AUDITOR_NAME.sub(" ", text)
     names = []
     for m in re.finditer(r"\b(STQC|CERT-?In)\b", text, re.I):
@@ -1954,7 +1978,7 @@ def _product_items(req: str) -> list[str]:
     """The products the bidder must own: the list after 'OEM ... for' / 'in-house developed', split per item."""
     m = re.search(r"(?:OEM|original\s+equipment\s+manufacturer|in-?house\s+developed|own)\b[^:]{0,40}?"
                   r"(?:\bfor\b|\bof\b|:)\s*(.+)", req, re.I | re.S)
-    body = m.group(1) if m else req
+    body = re.sub(r"\([^()]*\)", " ", m.group(1) if m else req)  # '(ATM, POS, UPI)' details one item
     body = re.split(r"(?<=[.])\s+(?=[A-Z])", body)[0] if not re.search(r"\d+\.\d+\.\d+", body) else body
     items = [i.strip(" .;,()") for i in re.split(r"\s*(?:\d+(?:\.\d+){1,3}|;|,|\band\b|\(|\))\s*", body)]
     items = [i for i in items if len([w for w in re.findall(r"[A-Za-z]+", i) if w.lower() not in _PRODUCT_STOP]) >= 1]
@@ -1962,7 +1986,12 @@ def _product_items(req: str) -> list[str]:
 
 
 def _key_words(text: str) -> set[str]:
-    return {w.lower() for w in re.findall(r"[A-Za-z]{3,}", text) if w.lower() not in _PRODUCT_STOP}
+    """Distinctive words; an acronym is also expanded to the initials of any capitalised word run in ``text``
+    ('Core Banking Solution' adds 'cbs')."""
+    words = {w.lower() for w in re.findall(r"[A-Za-z]{3,}", text) if w.lower() not in _PRODUCT_STOP}
+    for run in re.findall(r"(?:\b[A-Z][a-z]+\s+){1,3}[A-Z][a-z]+", text):
+        words.add("".join(w[0] for w in run.split()).lower())
+    return words
 
 
 def check_product_ownership(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
@@ -1994,8 +2023,15 @@ def check_product_ownership(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
         ids = [bag.add_quote(meta, pages, line, page=n, extracted_by="pattern",
                              fact=f"{d.get('document_type')}: {line[:120]}", supports=label)] if line else []
         ids = [i for i in ids if i]
-        p = part(label, "product_ownership", MEETS if ids else UTV, f"{d.get('document_type')} held "
-                 f"({d.get('file_name')})", ids)
+        if ids:
+            p = part(label, "product_ownership", MEETS, f"{d.get('document_type')} held ({d.get('file_name')})", ids)
+        else:  # matched by the document's name in PMS; the product name could not be quoted from its page
+            ev = bag.add_record("company", f"{d.get('file_name')}", fact=f"{d.get('document_type')} listed in PMS",
+                                supports=label, meta={**d, "_id": d["id"]})
+            p = part(label, "product_ownership", UTV, f"{d.get('document_type')} in PMS ({d.get('file_name')}), but "
+                     "the product name could not be read on its page", [ev], gaps=[f"'{item[:60]}' not readable on "
+                     "the registration"])
+            p["needs_review"] = [f"read the registration for '{item[:60]}'"]
         holder = _holder_note(ctx, pages)
         if holder:
             p["notes"].append(holder)
