@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { cleanExplanation, groupProof, needsCheck, normaliseEvidence, readable, readableDate, readableFile, suggestionOf } from '../lib/evidence.js'
+import { cleanExplanation, groupProof, pmsDocLink, needsCheck, normaliseEvidence, readable, readableDate, readableFile, suggestionOf } from '../lib/evidence.js'
 import { EvidenceDetail, EvidenceSummary, EvidenceTag } from '../sections/EvidenceCheck.jsx'
 
 const crit = (over = {}) => ({ link: 'unchanged', shown: true, verdict: 'Meets', basis: 'evidence', needs_review: false, review_reasons: [],
@@ -29,6 +29,7 @@ describe('evidence suggestions', () => {
     expect(needsCheck(crit())).toBe(false)
     expect(readableFile('CA_Certificate_FY24-25.pdf')).toBe('CA Certificate FY24-25')
     expect(cleanExplanation('[Legal entity] Meets: Public Limited Company; [Years] Unable to Verify: no date')).toBe('Public Limited Company; no date')
+    expect(cleanExplanation(`[${'The Bidder must have prior experience '.repeat(6)}] Meets: Match: MSP`)).toBe('Match: MSP')
   })
 
   it('never shows a verdict for a changed criterion, and says Not checked outside the bid stage', () => {
@@ -84,5 +85,51 @@ describe('readable engine wording (display only)', () => {
     expect(groups[0].items[0]).toEqual({ id: 'E1', quote: '2023-2024 61,46,39,455', fact: 'Turnover FY 2023-24: ₹61.46 crore' })
     expect(groups[0].items[1].fact).toBe('')
     expect(readableDate('2026-08-07')).toBe('7 Aug 2026')
+  })
+})
+
+describe('engine additions', () => {
+  it('shows an unchecked condition as one to confirm, and part actions under what to do', () => {
+    const c = crit({ verdict: 'Partially Meets', parts: [
+      { part: 'CMMI level 3', verdict: 'Meets', explanation: 'valid', actions: ['declaration of good standing'] },
+      { part: 'Condition: CMMI website', verdict: 'Unable to Verify', explanation: 'not checked automatically', unchecked_condition: 'CMMI website' },
+    ] })
+    const html = renderToStaticMarkup(<EvidenceDetail ev={ev(payload({ 'PQ-1': c }))} row={{ id: 'PQ-1', stage: 'bid' }} />)
+    expect(html).toContain('Not checked: confirm this yourself')
+    expect(html).toContain('Declaration of good standing')
+  })
+})
+
+describe('similar-work cue and View document', () => {
+  const similar = (verdict) => crit({ verdict, similar_work: true, evidence: [
+    { id: 'E1', file_name: 'Work Order - CMDA.pdf', document_type: 'Work Order', page: 3, quote: 'Design and development of portal', pms_doc_id: '6ae82658dda165d0ad80467a' },
+    { id: 'E2', file_name: 'Staff register', document_type: 'PMS record', page: null, quote: '250 employees', pms_doc_id: '' },
+    { id: 'E3', file_name: 'Odd.pdf', document_type: 'x', page: 1, quote: 'q', pms_doc_id: 'nothex!' },
+  ] })
+  const open = (c) => renderToStaticMarkup(<EvidenceDetail ev={ev(payload({ 'PQ-4': c }))} row={{ id: 'PQ-4', stage: 'bid' }} />)
+
+  it('flags every similar-work suggestion, even Meets, once', () => {
+    const html = open(similar('Meets'))
+    expect(html).toContain('Check this.')
+    expect(html).toContain('Similar work is judged automatically and can be wrong')
+    expect(renderToStaticMarkup(<EvidenceTag ev={ev(payload({ 'PQ-4': similar('Meets') }))} row={{ id: 'PQ-4', stage: 'bid' }} />)).toContain('Check this')
+    expect(open(similar('Unable to Verify'))).toContain('Suitable projects can be missed')
+    expect(open(crit({ verdict: 'Meets', check_types: ['turnover'] }))).not.toContain('Check this')
+    expect(open(crit({ verdict: 'Unable to Verify', basis: 'declaration', similar_work: true }))).not.toContain('Check this')
+    expect(open(crit())).not.toContain('Check this')
+    const both = open(crit({ verdict: 'Does Not Meet', similar_work: true, needs_review: true, review_reasons: ['Two readings disagree.'] }))
+    expect(both.match(/Check this\./g)).toHaveLength(1)
+    expect(both).toContain('Two readings disagree.')
+  })
+
+  it('links each document to PMS at its page, and only real document ids', () => {
+    const html = open(similar('Meets'))
+    expect(html).toContain('href="https://pms.vgilinfra.com/api/documents/6ae82658dda165d0ad80467a/file?disposition=inline#page=3"')
+    expect(html).toContain('rel="noopener noreferrer"')
+    expect(html.match(/View document/g)).toHaveLength(1)
+    expect(html).toContain('Opens in PMS. Sign in there first.')
+    expect(pmsDocLink('6ae82658dda165d0ad80467a', 'scan.jpg', 2)).toBe('https://pms.vgilinfra.com/api/documents/6ae82658dda165d0ad80467a/file?disposition=inline')
+    expect(pmsDocLink('6AE8', 'a.pdf', 1)).toBeNull()
+    expect(open(crit())).not.toContain('View document')
   })
 })

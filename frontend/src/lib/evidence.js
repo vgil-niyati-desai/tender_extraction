@@ -13,6 +13,7 @@ export const SUGGESTION = {
   declaration: { label: 'You declare this', tone: 'info', short: 'You declare this' },
   error: { label: 'Could not be checked', tone: 'muted', short: 'Not checked' },
   changed: { label: 'Tender changed, check again', tone: 'muted', short: 'Check again' },
+  unchecked: { label: 'Not checked: confirm this yourself', tone: 'warn', short: 'Not checked: confirm this yourself' },
 }
 
 /** The suggestion meta for one criterion result (declarations and errors first). */
@@ -25,7 +26,33 @@ export function suggestionOf(c) {
 
 /** A result needs a person's attention: Does Not Meet, or the engine flagged it for review. */
 export function needsCheck(c) {
-  return Boolean(c && !c.error && (c.verdict === 'Does Not Meet' || c.needs_review))
+  return Boolean(c && !c.error && (c.verdict === 'Does Not Meet' || c.needs_review || (c.similarWork && c.basis !== 'declaration')))
+}
+
+/** One "Check this" message per requirement: does-not-meet warning, the engine's review reasons, similar-work cue. */
+export function checkCue(c, reasons = []) {
+  if (!needsCheck(c)) return ''
+  const bits = []
+  if (c.verdict === 'Does Not Meet') bits.push('The documents suggest VGIL does not meet this. Read the proof before deciding.')
+  if (c.similarWork && c.basis !== 'declaration') {
+    bits.push(c.verdict === 'Unable to Verify' || !c.evidence?.length
+      ? 'Suitable projects can be missed. Look for a matching project before you decide.'
+      : 'Similar work is judged automatically and can be wrong. Read the proof and confirm the project really matches before you mark it.')
+  }
+  bits.push(...reasons)
+  return bits.filter((t, i, a) => t && a.indexOf(t) === i).join(' ')
+}
+
+/** The one PMS address. "View document" opens the original there, with the person's own PMS sign-in (never proxied). */
+export const PMS_BASE = 'https://pms.vgilinfra.com'
+const PMS_DOC_ID = /^[0-9a-f]{24}$/
+
+/** Link to a company document in PMS (PDFs open at the cited page); null without a valid document id. */
+export function pmsDocLink(docId, file, page) {
+  const id = str(docId)
+  if (!PMS_DOC_ID.test(id)) return null
+  const pdfPage = /\.pdf$/i.test(str(file)) && Number(page) > 0 ? `#page=${Number(page)}` : ''
+  return `${PMS_BASE}/api/documents/${id}/file?disposition=inline${pdfPage}`
 }
 
 /** "Tax - GST.pdf" -> "Tax - GST"; "CA_Certificate_FY24-25.pdf" -> "CA Certificate FY24-25". */
@@ -38,7 +65,7 @@ export function readableFile(name) {
 /** The engine joins part results as "[Part] Verdict: text"; on screen the verdict is already shown, so drop the tags. */
 export function cleanExplanation(text) {
   return str(text)
-    .replace(/\[[^\]]{1,120}\]\s*(?:Meets|Partially Meets|Does Not Meet|Unable to Verify)\s*:\s*/g, '')
+    .replace(/\[[^\]]{1,600}\]\s*(?:Meets|Partially Meets|Does Not Meet|Unable to Verify)\s*:\s*/g, '')
     .replace(/^(?:Meets|Partially Meets|Does Not Meet|Unable to Verify)\s*:\s*/, '')
     .replace(/\s{2,}/g, ' ').trim()
 }
@@ -105,11 +132,12 @@ export function groupProof(evidence) {
     const key = `${e.file}|${e.page ?? ''}`
     let g = byKey.get(key)
     if (!g) {
-      g = { key, file: e.file, type: e.type, page: e.page, date: readableDate(e.date), project: e.project, client: e.client, template: '', items: [] }
+      g = { key, file: e.file, type: e.type, page: e.page, date: readableDate(e.date), project: e.project, client: e.client, template: '', items: [], link: null }
       byKey.set(key, g)
       groups.push(g)
     }
     if (e.template === 'template') g.template = 'template'
+    if (!g.link) g.link = pmsDocLink(e.docId, e.file, e.page)
     g.items.push({ id: e.id, quote: e.quote, fact: e.fact && !factRepeatsQuote(e.fact, e.quote) ? readable(e.fact) : '' })
   }
   return groups
@@ -131,9 +159,10 @@ function normCriterion(raw) {
       part: readable(p.part), verdict: str(p.verdict), explanation: readable(cleanExplanation(p.explanation)),
       gaps: asArray(p.gaps).map(readable).filter(Boolean), fixable: asArray(p.fixable).map(readable).filter(Boolean),
       needs_review: asArray(p.needs_review).map(readable).filter(Boolean), evidence_ids: asArray(p.evidence_ids).map(str),
+      actions: asArray(p.actions).map(readable).filter(Boolean), unchecked: str(p.unchecked_condition),
     })),
     evidence: asArray(c.evidence).filter((e) => e && typeof e === 'object').map((e) => ({
-      id: str(e.id), file: str(e.file_name), type: str(e.document_type), date: str(e.document_date),
+      id: str(e.id), file: str(e.file_name), type: str(e.document_type), date: str(e.document_date), docId: str(e.pms_doc_id),
       project: str(e.project_title), client: str(e.client), page: e.page ?? null, quote: str(e.quote),
       fact: str(e.fact), template: str(e.template_level),
     })),
@@ -141,6 +170,7 @@ function normCriterion(raw) {
     fixable: asArray(c.fixable).map(readable).filter(Boolean),
     actions: asArray(c.actions).map(readable).filter(Boolean),
     error: Boolean(c.error),
+    similarWork: Boolean(c.similar_work),
   }
 }
 

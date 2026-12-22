@@ -1,6 +1,6 @@
 // Suggested results from VGIL's own documents, shown beside (never instead of) the team's marking.
 import { formatTimestamp } from '../lib/desk.js'
-import { SUGGESTION, elapsedText, groupProof, needsCheck, readableFile, suggestionOf } from '../lib/evidence.js'
+import { SUGGESTION, checkCue, elapsedText, groupProof, needsCheck, readableFile, suggestionOf } from '../lib/evidence.js'
 import { Icon } from '../components/ui.jsx'
 
 const COUNT_ORDER = [
@@ -92,6 +92,11 @@ function ProofGroup({ g }) {
       <div className="ev-proof-head">
         <span className="ev-file" title={g.file}><Icon name="doc" size={13} />{readableFile(g.file)}</span>
         {where && <span className="ev-proof-meta">{where}</span>}
+        {g.link && (
+          <a className="btn small ev-open" href={g.link} target="_blank" rel="noopener noreferrer" title={`Open ${g.file} in PMS`}>
+            <Icon name="external" size={13} />View document
+          </a>
+        )}
       </div>
       {(g.project || g.client) && <p className="ev-proof-meta">{[g.project, g.client].filter(Boolean).join(' · ')}</p>}
       {g.items.map((it, i) => (
@@ -150,11 +155,7 @@ export function EvidenceDetail({ ev, row }) {
         <>
           {(declaration || (c.explanation && !multi)) && <p className="ev-reason">{declaration ? 'You provide this as a declaration or form with the bid.' : c.explanation}</p>}
           {needsCheck(c) && (
-            <p className="verify-note ev-note">
-              <strong>Check this.</strong>{' '}
-              {c.verdict === 'Does Not Meet' ? 'The documents suggest VGIL does not meet this. Read the proof before deciding.' : ''}
-              {reasons.length > 0 && ` ${reasons.join(' ')}`}
-            </p>
+            <p className="verify-note ev-note"><strong>Check this.</strong> {checkCue(c, reasons)}</p>
           )}
           {c.verdict === 'Unable to Verify' && !declaration && (
             <p className="ev-hint">No proof was found in the company documents yet. That is not a failure: add or point to the document, or mark it yourself.</p>
@@ -164,7 +165,7 @@ export function EvidenceDetail({ ev, row }) {
               <span className="field-label">Parts</span>
               <ul className="ev-parts">
                 {c.parts.map((p, i) => {
-                  const ps = SUGGESTION[p.verdict] || SUGGESTION['Unable to Verify']
+                  const ps = p.unchecked ? SUGGESTION.unchecked : (SUGGESTION[p.verdict] || SUGGESTION['Unable to Verify'])
                   return (
                     <li key={i}>
                       <span className={`ev-verdict small tone-${ps.tone}`}><Dot tone={ps.tone} />{ps.short}</span>
@@ -180,10 +181,11 @@ export function EvidenceDetail({ ev, row }) {
             <div className="ev-block">
               <span className="field-label">Proof ({groups.length === 1 ? '1 document page' : `${groups.length} document pages`})</span>
               <ul className="ev-proofs">{groups.map((g) => <ProofGroup key={g.key} g={g} />)}</ul>
+              {groups.some((g) => g.link) && <p className="ev-proof-meta">Opens in PMS. Sign in there first.</p>}
             </div>
           )}
           <List label="What is missing" items={c.gaps} />
-          <List label="What to do" items={[...c.fixable, ...c.actions].filter((t, i, a) => a.indexOf(t) === i)} />
+          <List label="What to do" items={[...c.fixable, ...c.actions, ...c.parts.flatMap((p) => p.actions)].filter((t, i, a) => a.indexOf(t) === i)} />
         </>
       )}
     </div>

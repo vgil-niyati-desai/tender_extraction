@@ -50,6 +50,8 @@ MSG_PMS_PARTIAL = "Some company documents could not be read. Check again. The pr
 MSG_LLM_PARTIAL = "The checking service did not answer for some requirements. Check again. The previous result is kept."
 # The engine's marks for a PMS read that failed inside one criterion (pipeline.evaluate): never a real "no proof".
 PMS_FAILED_GAP = "PMS read failed"
+_PMS_DOC_ID = re.compile(r"[0-9a-f]{24}")
+SIMILAR_WORK_TYPES = {"similar_experience", "compliance_experience"}  # easy to misjudge: always flagged for a person
 PMS_FAILED_PREFIX = "PMS data not available"
 _PMS_RAW = re.compile(r"PMS data not available:[^;\n]*", re.I)
 
@@ -289,7 +291,9 @@ def _shape_criterion(c: dict[str, Any]) -> dict[str, Any]:
                 "evidence": [], "gaps": [], "fixable": [], "actions": [], "error": True}
     parts = [{"part": p.get("part"), "verdict": p.get("verdict"), "explanation": _scrub(p.get("explanation")),
               "gaps": [_scrub(g) for g in _strs(p.get("gaps"))], "fixable": _strs(p.get("fixable")),
-              "needs_review": [_scrub(r) for r in _strs(p.get("needs_review"))], "evidence_ids": _strs(p.get("evidence_ids"))}
+              "needs_review": [_scrub(r) for r in _strs(p.get("needs_review"))], "evidence_ids": _strs(p.get("evidence_ids")),
+              "actions": [_scrub(a) for a in _strs(p.get("actions"))],
+              "unchecked_condition": str(p["unchecked_condition"]) if p.get("unchecked_condition") else None}
              for p in c.get("parts") or [] if isinstance(p, dict)]
     evidence = []
     for e in c.get("evidence") or []:
@@ -300,10 +304,15 @@ def _shape_criterion(c: dict[str, Any]) -> dict[str, Any]:
         evidence.append({k: e.get(k) for k in ("id", "file_name", "document_type", "document_date", "project_title",
                                                "client", "page", "quote", "fact")}
                         | {"template_level": level if level in ("clean", "warning", "template") else None})
+        doc_id = str(e.get("pms_doc_id") or "")
+        if _PMS_DOC_ID.fullmatch(doc_id):  # only a real PMS document id; the browser opens it with the person's own PMS sign-in
+            evidence[-1]["pms_doc_id"] = doc_id
     return {"verdict": c.get("verdict"), "basis": c.get("basis"), "needs_review": bool(c.get("needs_review")),
             "review_reasons": [_scrub(r) for r in _strs(c.get("review_reasons"))], "explanation": _scrub(c.get("explanation")),
             "parts": parts, "evidence": evidence, "gaps": _strs(c.get("gaps")), "fixable": _strs(c.get("fixable")),
-            "actions": _strs(c.get("actions")), "error": False}
+            "actions": _strs(c.get("actions")), "error": False,
+            "similar_work": bool((set(_strs(c.get("check_types"))) | {str(p.get("check_type")) for p in c.get("parts") or []
+                                                                   if isinstance(p, dict)}) & SIMILAR_WORK_TYPES)}
 
 
 def _empty_counts() -> dict[str, int]:

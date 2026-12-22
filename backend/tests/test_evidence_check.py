@@ -36,7 +36,7 @@ PLAN = {  # verdict, basis per criterion id
     "PQ-2": ("Partially Meets", "evidence"),
     "PQ-3": ("Unable to Verify", "declaration"),
 }
-FORBIDDEN = ("trace", "pms_cache", "pms_doc_id", "considered_not_used", "pms_findings", "decided_by",
+FORBIDDEN = ("trace", "pms_cache", "doc-77", "considered_not_used", "pms_findings", "decided_by",
              "criterion_fingerprint", "rubric_sha256", "gemma", "qwen", "SECRET-RAW-ERROR")
 
 
@@ -311,7 +311,9 @@ def test_result_is_whitelisted_and_counted(client, monkeypatch):
                                   "document_date": "2025-04-01", "project_title": None, "client": None, "page": 2,
                                   "quote": "Turnover 12 Cr", "fact": "turnover 12 Cr", "template_level": "warning"}
     assert pq1["parts"][0] == {"part": "Turnover", "verdict": "Meets", "explanation": "part text", "gaps": ["gap"],
-                               "fixable": ["fix"], "needs_review": [], "evidence_ids": ["E1"]}
+                               "fixable": ["fix"], "needs_review": [], "evidence_ids": ["E1"], "actions": [],
+                               "unchecked_condition": None}
+    assert pq1["similar_work"] is False
     pq2 = result["criteria"]["PQ-2"]
     assert pq2["shown"] and pq2["error"] is True and pq2["parts"] == [] and pq2["evidence"] == []
     assert result["counts"] == {"meets": 1, "partial": 1, "not_met": 0, "unverified": 0, "declaration": 1}
@@ -415,3 +417,30 @@ def test_raw_pms_errors_never_reach_the_browser():
     shaped = evidence_check._shape_criterion(c)
     assert "SECRET-RAW-ERROR" not in json.dumps(shaped)
     assert "company documents could not be read" in shaped["explanation"]
+
+
+def test_part_actions_and_unchecked_conditions_are_passed_through():
+    c = {"verdict": "Partially Meets", "basis": "evidence", "explanation": "x",
+         "parts": [{"part": "CMMI", "verdict": "Meets", "explanation": "ok", "actions": ["declaration of good standing"]},
+                   {"part": "Condition: CMMI website", "verdict": "Unable to Verify", "explanation": "not checked",
+                    "unchecked_condition": "CMMI website", "needs_review": ["condition not checked automatically"]}]}
+    shaped = evidence_check._shape_criterion(c)
+    assert shaped["parts"][0]["actions"] == ["declaration of good standing"] and shaped["parts"][0]["unchecked_condition"] is None
+    assert shaped["parts"][1]["unchecked_condition"] == "CMMI website"
+
+
+def test_similar_work_flag_and_pms_document_ids():
+    base = {"verdict": "Meets", "basis": "evidence", "explanation": "x", "parts": [],
+            "evidence": [{"id": "E1", "pms_doc_id": "6ae82658dda165d0ad80467a", "file_name": "WO.pdf", "page": 3},
+                         {"id": "E2", "pms_doc_id": "not-a-doc-id", "file_name": "x.pdf", "page": 1},
+                         {"id": "E3", "pms_doc_id": None, "file_name": "Staff register", "page": None}]}
+    shaped = evidence_check._shape_criterion({**base, "check_types": ["similar_experience"]})
+    assert shaped["similar_work"] is True
+    assert shaped["evidence"][0]["pms_doc_id"] == "6ae82658dda165d0ad80467a"
+    assert "pms_doc_id" not in shaped["evidence"][1] and "pms_doc_id" not in shaped["evidence"][2]
+    assert evidence_check._shape_criterion({**base, "check_types": ["legal_entity"]})["similar_work"] is False
+    assert evidence_check._shape_criterion({**base, "check_types": ["compliance_experience"]})["similar_work"] is True
+    # a legal-entity criterion with an experience part (the engine's own part check type decides)
+    mixed = {**base, "check_types": ["legal_entity"], "parts": [{"part": "Entity", "check_type": "legal_entity"},
+                                                                {"part": "5 years in IT", "check_type": "similar_experience"}]}
+    assert evidence_check._shape_criterion(mixed)["similar_work"] is True
