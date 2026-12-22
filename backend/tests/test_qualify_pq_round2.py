@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import re
+
 import pytest
 
 from backend.app.qualify import checks as C
@@ -235,3 +237,144 @@ def test_turnover_in_any_one_of_the_last_years():
     assert turnover_verdict(w, 5e7, False, _cert(vals), any_year=True)["verdict"] == MEETS
     assert turnover_verdict(w, 5e7, False, _cert(vals))["verdict"] == "Does Not Meet"  # each year
     assert turnover_verdict(w, 7e7, False, _cert(vals), any_year=True)["verdict"] == "Does Not Meet"
+
+
+# ---------------------------------------------------------------- round-1 rules the council called narrow, reworded
+
+@pytest.mark.parametrize("req", [
+    "Bidder details form: Name of the Firm, Registered Office Address, Contact Person, E-mail ID, Mobile No.",
+    "Furnish the following: name of the bidder, address of the firm, telephone number, email address and website",
+    "Particulars of the company: Company name; Registered address; Phone No; Fax No; Name of authorised signatory",
+])
+def test_forms_of_particulars_are_declarations(req):
+    assert C.classify({"category": "registration_class", "requirement": req})[0] == ["declaration"]
+
+
+def test_a_registration_row_with_two_fields_is_still_a_registration():
+    got = C.classify({"category": "tax_registration", "requirement": "Valid GST registration and PAN of the company "
+                      "with registered address"})
+    assert got[0] == ["tax_registration"]
+
+
+@pytest.mark.parametrize("req", [
+    "The Purchaser reserves the right to verify the credentials submitted. Experience of in-house projects shall not "
+    "be considered.",
+    "The Department may visit the client sites to verify the claims. Ongoing projects will not be counted.",
+    "The Employer reserves the right to call for original documents for verification.",
+])
+def test_rows_that_are_only_the_buyers_rights_or_counting_rules(req):
+    assert C.classify({"category": "experience_similar_works", "requirement": req})[0] == ["declaration"]
+
+
+def test_a_real_condition_with_a_counting_rule_is_not_only_a_rule():
+    req = ("The bidder must have completed two ERP projects for Government clients. Projects for private clients "
+           "shall not be considered.")
+    assert C.classify({"category": "experience_similar_works", "requirement": req})[0] == ["similar_experience"]
+
+
+@pytest.mark.parametrize("req,name", [
+    ("Data centre should be Uptime Institute Tier III certified", "Uptime Institute Tier III"),
+    ("The DC shall have TIA-942 Rated-3 certification", "TIA-942 Rated-3"),
+    ("Bidder must be CERT-In empanelled for VAPT? No: VAPT report from an auditor; valid MeitY empanelment of the CSP",
+     "MeitY"),
+])
+def test_certificate_names_in_other_wordings(req, name):
+    assert any(n.startswith(name) for n in C._named_certificates({"requirement": req}))
+
+
+@pytest.mark.parametrize("req", [
+    "Office in India; a branch office in Patna is desirable",
+    "Service centre in India, preferably in Bhubaneswar",
+    "The bidder should have an office in India (office in Mumbai will be preferred)",
+])
+def test_preferences_are_not_conditions(req):
+    assert "India" in C._PREFERENCE.sub(" ", req) and not re.search(r"Patna|Bhubaneswar|Mumbai",
+                                                                     C._PREFERENCE.sub(" ", req))
+
+
+@pytest.mark.parametrize("req,n", [
+    ("minimum of one hundred (100) employees, including technical, implementation, and support personnel", 100),
+    ("at least 200 staff on rolls comprising developers, testers and support engineers", 200),
+    ("not less than 50 employees, consisting of programmers and network engineers", 50),
+])
+def test_total_headcount_described_by_roles(req, n):
+    assert C._TOTAL_INCLUDING.search(req) and int(C._HEADCOUNT.search(req).group(1)) == n
+
+
+def test_roles_with_their_own_count_are_not_a_total():
+    assert not C._TOTAL_INCLUDING.search("at least 20 IT staff of which 5 OEM-certified engineers")
+
+
+@pytest.mark.parametrize("crit", [
+    {"category": "legal_entity", "title": "Authorisation", "requirement": "The bidder shall submit a Power of Attorney "
+     "in favour of the authorised signatory, executed on non-judicial stamp paper of appropriate value and notarised, "
+     "authorising the signatory to sign and submit the bid and all documents and to attend meetings on behalf of the "
+     "bidder for this tender"},
+    {"category": "other", "title": "Board Resolution", "requirement": "Board resolution authorising the signatory"},
+    {"category": "legal_entity", "title": "Authorised signatory", "requirement": "Copy of board resolution / power of "
+     "attorney in favour of the person signing the bid"},
+])
+def test_poa_rows_in_other_wordings(crit):
+    assert C.classify(crit)[0] == ["authorisation_document"]
+
+
+# ---------------------------------------------------------------- every certificate in force; every named proof
+
+from backend.app.qualify import patterns as P  # noqa: E402
+
+CMMI_LATER = ("Certificate of Compliance\nCMMI Maturity Level 5\nCertificate Number: UQ - 2026091734\n"
+              "Date of Certification\n17th September 2026\nCertificate Expiry 16th September 2029")
+CMMI_EARLY = ("Certificate of Compliance\nCMMI Maturity Level 5\nCertificate Number: UK-2023060990\n"
+              "Date of initial registration 09th June 2023\nDate of this Certificate 22nd November 2024\n"
+              "Certificate Expiry (subject to the company maintaining its 08th June 2026")
+
+
+def test_cmmi_dates_are_read():
+    f = P.cmmi_facts(CMMI_LATER)
+    assert f["issued"] == date(2026, 9, 17)
+    g = P.cmmi_facts(CMMI_EARLY)
+    assert g["initial"] == date(2023, 6, 9) and g["valid_until"] == date(2026, 6, 8)
+
+
+def _cmmi_ctx(tmp_path, pages, bid):
+    import json
+    import httpx
+    from backend.app.qualify.context import Ctx
+    from backend.app.qualify.llm import QualifyLLM
+    from backend.app.qualify.pms_client import ReadOnlyPMS
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    cfg = tmp_path / "cli.json"
+    cfg.write_text(json.dumps({"url": "http://127.0.0.1:9/api", "token": "pms-test-token-not-real"}))
+    docs = [{"id": k, "document_type": "CMMI Certificate", "file_name": f"{k}.pdf"} for k in pages]
+
+    def handler(request):
+        q = dict(request.url.params)
+        if request.url.path.endswith("/company"):
+            return httpx.Response(200, json={"company_documents": docs})
+        return httpx.Response(200, json={"document": {"file_name": q.get("id"), "_id": q.get("id")},
+                                         "pages": {"1": pages.get(q.get("id"), "")}})
+    pms = ReadOnlyPMS(tmp_path / "c", config_path=cfg, transport=httpx.MockTransport(handler), min_interval=0)
+    return Ctx(pms, QualifyLLM(enabled=False), bid, {})
+
+
+def test_a_cmmi_certificate_dated_after_the_bid_is_not_in_force(tmp_path):
+    both = _cmmi_ctx(tmp_path / "a", {"later": CMMI_LATER, "early": CMMI_EARLY}, date(2025, 10, 9))
+    p = C.check_cmmi(both, 3, EvidenceBag("A"))
+    assert p["verdict"] == MEETS and "2026-06-08" in p["explanation"]  # the certificate in force on the bid date
+    only = _cmmi_ctx(tmp_path / "b", {"later": CMMI_LATER}, date(2025, 10, 9))
+    q = C.check_cmmi(only, 3, EvidenceBag("B"))
+    assert q["verdict"] == PARTIAL and "after the bid date" in q["explanation"]
+
+
+def test_a_named_proof_kind_absent_from_pms_is_a_part(tmp_path):
+    ctx = _cmmi_ctx(tmp_path, {"x": "nothing"}, date(2026, 1, 1))  # company docs: one CMMI certificate only
+    got = C.missing_proof_parts(ctx, {"evidence_required": "Trade License copy to be submitted"}, ["local_presence"])
+    assert got and "trade licence" in got[0]["part"]
+    alt = C.missing_proof_parts(ctx, {"evidence_required": "Audited Financial Statements or CA certificate"},
+                                ["turnover"])
+    assert alt and "or" in alt[0]["part"]  # neither alternative is in PMS here
+    other = C.missing_proof_parts(ctx, {"evidence_required": "Trade licence / shop establishment registration"},
+                                  ["local_presence"])
+    assert other == []  # one named alternative is a kind we do not map: no conclusion
+    decl = C.missing_proof_parts(ctx, {"evidence_required": "Trade License"}, ["declaration"])
+    assert decl == []

@@ -162,9 +162,10 @@ def value_candidates(text: str, projects: list[dict]) -> list[str]:
             return float(str(p.get("contract_value") or 0))
         except ValueError:
             return 0.0
+    wants_govt = bool(_REQ_GOVT.search(text or ""))
     hits = [p for p in projects if value(p) >= threshold and (not kinds or any(
         re.search(_CLIENT_WORDS[k], str(p.get("client") or ""), re.I) for k in kinds))
-        and not re.search(r"co-?operative|sahakari|saccos|\bbank\b", str(p.get("client") or ""), re.I)]
+        and not (wants_govt and re.search(r"co-?operative|sahakari|saccos|\bbank\b", str(p.get("client") or ""), re.I))]
     hits.sort(key=lambda p: -value(p))
     return [p["id"] for p in hits[:VALUE_CANDIDATES]]
 
@@ -376,12 +377,14 @@ AWARD_OR_COMPLETION = AWARD_DOCS | DONE_DOCS
 MAX_DATE_DOCS = 2
 
 
-def _read(ctx: Ctx, doc_id: str) -> tuple[dict, dict[int, str]]:
-    return ctx.doc(doc_id, pages="1-4", max_chars=7000)
+def _read(ctx: Ctx, doc_id: str, value: bool = False) -> tuple[dict, dict[int, str]]:
+    """Pages read from a proof document; for a row with a minimum value an award document is read further (the
+    price schedule of a multi-year agreement is often after page 4)."""
+    return ctx.doc(doc_id, pages="1-10", max_chars=16000) if value else ctx.doc(doc_id, pages="1-4", max_chars=7000)
 
 
 def _extract(ctx: Ctx, crit: dict, text: str, doc: dict, project: dict | None, bag: EvidenceBag) -> list[str]:
-    meta, pages = _read(ctx, doc["id"])
+    meta, pages = _read(ctx, doc["id"], value=bool(value_threshold(text)) and doc.get("document_type") in AWARD_DOCS)
     if not pages:
         return []
     meta.setdefault("project_title", (project or {}).get("title"))
@@ -938,8 +941,18 @@ _TITLE_STOP = set("the a an of and or in on for to with by from at project proje
                   "software development implementation design supply work works ltd limited pvt private".split())
 
 
+_GENERIC_ORG = set("district central co-operative cooperative co-op bank banks urban state nagari sahakari society "
+                   "societies mercantile peoples people's apex town city multistate credit primary agricultural "
+                   "department government govt board corporation nigam authority municipal council university "
+                   "college institute".split())
+
+
 def _tokens(s: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9&]+", (s or "").lower()) if len(w) > 2 and w not in _TITLE_STOP}
+    return {w for w in re.findall(r"[a-z0-9&'-]+", (s or "").lower()) if len(w) > 2 and w not in _TITLE_STOP}
+
+
+def _distinct(s: str) -> set[str]:
+    return {w for w in _tokens(s) if w not in _GENERIC_ORG}
 
 
 def distinct_projects(projects: list[dict[str, Any]], by_id: dict[str, dict]) -> list[list[dict[str, Any]]]:
@@ -959,6 +972,9 @@ def distinct_projects(projects: list[dict[str, Any]], by_id: dict[str, dict]) ->
                 same_pid = a["project_id"] and a["project_id"] == b["project_id"]
                 same_doc = bool(docs & bdocs)
                 clients_differ = bool(client and bclient and not (client & bclient))
+                da, db = _distinct(a["project"]), _distinct(b["project"])
+                if da and db and not (da & db) and not same_pid and not same_doc:
+                    continue  # 'Buldana DCCB' and 'Yavatmal DCCB' share only generic words: two clients
                 overlap = len(title & btitle) / max(1, min(len(title), len(btitle))) if title and btitle else 0
                 if same_pid or same_doc or (not clients_differ and overlap >= 0.6):
                     home = g
@@ -1409,7 +1425,7 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         return [p], info
     with ctx.stage("extract"):
         for d, p in targets:  # read every candidate's pages first (PMS is sequential, rate-limited)
-            _read(ctx, d["id"])
+            _read(ctx, d["id"], value=bool(value_threshold(text)) and d.get("document_type") in AWARD_DOCS)
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda t: _extract(ctx, crit, text, t[0], t[1], bag), targets))
         for d, p in targets:

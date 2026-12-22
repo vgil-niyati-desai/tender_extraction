@@ -68,6 +68,8 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             return checks.check_liquid_assets(ctx, crit, bag), None, [], {}
         if t == "product_ownership":
             return checks.check_product_ownership(ctx, crit, bag), None, [], {}
+        if t == "own_or_oem":
+            return checks.check_own_or_oem(ctx, crit, bag), None, [], {}
         if t == "oem_authorisation":
             return checks.check_oem_authorisation(ctx, crit, bag), None, [], {}
         if t == "authorisation_document":
@@ -102,6 +104,11 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         notes += notes_t
         retrieval = retrieval_t or retrieval
     parts += checks.unchecked_parts(crit, types)  # conditions with no automatic check are shown, never skipped
+    parts += checks.unjudged_rubric_parts(crit)  # a condition held only in the row's parts[] is shown, not judged
+    if any(p.get("verdict") == "Meets" for p in parts):  # no Meets while a named proof kind is absent from PMS
+        named = {p["part"] for p in parts}
+        parts += [x for x in checks.missing_proof_parts(ctx, crit, types) if x["part"] not in named
+                  and not any(x["part"].split(": ", 1)[-1].lower() in (p.get("part") or "").lower() for p in parts)]
     for p in parts:  # Does Not Meet only from a check whose type the requirement's own words ask for
         if p.get("verdict") == "Does Not Meet" and not checks.type_matches(p.get("check_type") or "", crit):
             p["verdict"] = UTV
@@ -124,6 +131,7 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         cited = {i for p in parts for i in p.get("evidence_ids", [])}
         ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
+    checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict
     verdict["template_checks"] = [
         {"pms_doc_id": d, "file_name": r.get("file_name"), "level": r["level"], "note": r["note"],
          "signals": r["signals"], "pages_scanned": r["pages_scanned"]}

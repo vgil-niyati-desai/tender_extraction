@@ -14,13 +14,14 @@ from .rules import certificate_verdict, gstin_pan_consistent, id_variants, turno
 
 CHECK_TYPES = ("legal_entity", "years_in_business", "turnover", "net_worth", "profit", "solvency", "financial_documents",
                "certification", "liquid_assets", "product_ownership", "oem_authorisation", "authorisation_document",
+               "own_or_oem",
                "tax_registration", "local_presence", "personnel", "similar_experience", "compliance_experience",
                "declaration", "other")
 
 # types the LLM classifier may choose; liquid assets, product ownership, OEM letters and authorisation documents are
 # routed by their own wording only (classify), so a row that merely mentions a signatory or an OEM is never sent there
 LLM_TYPES = tuple(t for t in CHECK_TYPES if t not in ("liquid_assets", "product_ownership", "oem_authorisation",
-                                                     "authorisation_document"))
+                                                     "authorisation_document", "own_or_oem"))
 
 CATEGORY_MAP = {
     "local_presence": "local_presence", "legal_entity": "legal_entity", "registration": "legal_entity",
@@ -172,9 +173,11 @@ _IF_APPLICABLE = re.compile(r"\bif\s+applicable\b|\bwhere\s+applicable\b|\bin\s+
                             r"third[\s-]party|\bif\s+(?:the\s+)?(?:bidder\s+)?(?:is\s+not\s+the\s+OEM|offers?\s+a\s+"
                             r"third)", re.I)
 _AUTH_DOC = re.compile(r"power\s+of\s+attorney|board\s+resolution|resolution\s+of\s+the\s+board", re.I)
-_PARTICULARS = re.compile(r"\b(?:name\s+of\s+the\s+(?:company|firm|bidder)|(?:official|registered|office|postal)\s+"
-                          r"address|phone\s+no|fax\s+no|e-?mail\s+(?:id|address)|web\s*site\s+address|"
-                          r"contact\s+(?:details|person)|title\s+of\s+the\s+project)", re.I)
+_PARTICULARS = re.compile(r"\b(?:(?:company|firm|bidder'?s?|organi[sz]ation)\s+name|name\s+of\s+(?:the\s+)?(?:company|firm|"
+                          r"bidder|organi[sz]ation|authori[sz]ed\s+signatory)|(?:official|registered|office|postal)\s+"
+                          r"address|address\s+of\s+(?:the\s+)?(?:firm|company|bidder|office)|(?:phone|telephone|mobile|"
+                          r"contact)\s+(?:no|number)|fax\s+(?:no|number)|e-?mail(?:\s+(?:id|address))?|web\s*site"
+                          r"(?:\s+address)?|contact\s+(?:details|person)|title\s+of\s+the\s+project)\b", re.I)
 _RULE_ONLY = re.compile(r"reserves?\s+the\s+right|\bmay\s+(?:contact|visit|verify|inspect|seek|call\s+for)\b|"
                         r"shall\s+not\s+be\s+(?:considered|counted|taken\s+into\s+account)|will\s+not\s+be\s+"
                         r"(?:considered|counted)", re.I)
@@ -199,12 +202,18 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
         return ["declaration"], "rule"
     if len(_PARTICULARS.findall(req)) >= 3 and (not threshold or len(_PARTICULARS.findall(req)) >= 5):
         return ["declaration"], "rule"  # a form of particulars (name, address, phone ...) the bidder fills
-    if (_AUTH_DOC.search(str(criterion.get("title") or "")) or len(req.split()) <= 30 and _AUTH_DOC.search(req)) \
+    if (_AUTH_DOC.search(str(criterion.get("title") or "")) or len(req.split()) <= 30 and _AUTH_DOC.search(req)
+            or _AUTH_DOC.search(req[:120])) \
             and not threshold and not re.search(r"\bOEM\b|manufacturer|vendor", text, re.I):
         return ["authorisation_document"], "rule"  # POA / board resolution: proved only by that document
     if _LIQUID.search(str(criterion.get("title") or "")) or (_LIQUID.search(req) and not _NET_WORTH.search(text)
                                                               and not re.search(r"turnover", text, re.I)):
         return ["liquid_assets"], "rule"
+    if _OEM_PARTNER.search(text) and _OEM_SELF.search(text) and re.search(
+            r"(?:OEM|manufacturer|in-?house|own\s+product)\W+(?:\w+\W+){0,6}?or\W+(?:\w+\W+){0,4}?(?:authori[sz]ed|"
+            r"partner|reseller|dealer)|authori[sz]ed\W+(?:\w+\W+){0,6}?or\W+(?:\w+\W+){0,4}?(?:OEM|manufacturer|"
+            r"in-?house)", text, re.I):
+        return ["own_or_oem"], "rule"  # 'the OEM or its authorised partner': either one satisfies
     if _OEM_PARTNER.search(text):
         return (["declaration"] if _IF_APPLICABLE.search(text) else ["oem_authorisation"]), "rule"
     if _OEM_SELF.search(text):
@@ -1016,7 +1025,21 @@ def check_cmmi(ctx: Ctx, required_level: int, bag: EvidenceBag) -> dict[str, Any
         return part(label, "certification", UTV, "no CMMI certificate with readable text in PMS",
                     gaps=["CMMI certificate not found"], fixable=["upload the current CMMI appraisal certificate"])
     bid = ctx.bid_date or date.today()
-    valid = [h for h in held if h[0].get("valid_until") and h[0]["valid_until"] >= bid]
+
+    def in_force(f: dict) -> bool:  # issued (or its certification cycle begun) on or before the bid date
+        start = f.get("initial") or f.get("issued")
+        return start is None or start <= bid
+    valid = [h for h in held if h[0].get("valid_until") and h[0]["valid_until"] >= bid and in_force(h[0])]
+    later = [h for h in held if h[0].get("valid_until") and h[0]["valid_until"] >= bid and not in_force(h[0])]
+    if not valid and later:
+        f, meta, pages, n = max(later, key=lambda h: h[0]["level"])
+        ids = [i for i in [bag.add_quote(meta, pages, f["quote"], page=n, extracted_by="pattern",
+                                         fact=f"CMMI level {f['level']}", supports=label),
+                           bag.add_quote(meta, pages, f.get("issued_quote") or f.get("initial_quote") or f["quote"],
+                                         page=n, extracted_by="pattern", fact="certificate date", supports=label)] if i]
+        return part(label, "certification", PARTIAL, f"CMMI level {f['level']} certificate in PMS is dated "
+                    f"{(f.get('initial') or f.get('issued')).isoformat()}, after the bid date {bid.isoformat()}; the "
+                    "certificate in force on the bid date is not in PMS", ids)
     best = max(valid or held, key=lambda h: (h[0]["level"], h[0].get("valid_until") or date.min))
     f, meta, pages, n = best
     full_meta, full_pages = ctx.doc(meta.get("_id") or meta.get("id"), max_chars=60000)
@@ -1245,7 +1268,7 @@ _CERT_PHRASES = (re.compile(r"\b((?:[A-Z][A-Za-z0-9&-]{1,15}\s+){1,4})(?:[Cc]ert
                             r"[Aa]ccreditation)\b"),
                  re.compile(r"\b((?:[A-Z][A-Za-z0-9&-]{1,15}\s+){1,3}[Ii]nsurance)\b"),
                  re.compile(r"\b[Cc]ertified\s+((?:[A-Z][A-Za-z0-9&-]{1,15}\s*){1,3})"),
-                 re.compile(r"\b((?:[A-Z][A-Za-z0-9&-]{1,15}\s+){1,2})[Cc]ertified\b"))
+                 re.compile(r"\b((?:[A-Z][A-Za-z0-9&-]{1,15}\s+){1,4})[Cc]ertified\b"))
 # 'by a CERT-In empanelled agency / auditor': names who audits, not a certificate the bidder holds
 _AUDITOR_NAME = re.compile(r"CERT-?In\s*[-‐]?\s*empanel\w*", re.I)
 
@@ -1599,7 +1622,10 @@ def presence_proof_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> li
     return out
 
 
-_PREFERENCE = re.compile(r"\b(?:and\s+|or\s+|,\s*)?(?:preferab\w*|desirab\w*|if\s+possible)\b[^.;]*", re.I)
+# a clause that states a preference ('preferably in X', 'an office in Y is desirable', '(Z will be preferred)')
+_PREFERENCE = re.compile(r"(?:\b(?:and\s+|or\s+)?|,\s*)(?:preferab\w*|desirab\w*|if\s+possible)\b[^.;)]*|"
+                         r"[,;(]?[^,;.()]*\b(?:is|are|will\s+be|shall\s+be)\s+(?:desirable|preferred|preferable|an?\s+"
+                         r"advantage|given\s+preference)\b[^,;.)]*\)?", re.I)
 _PLACE_ASKED = re.compile(r"\b(?:in|within|at)\s+(?:India|the\s+state|[A-Z][a-z]+)|\bkm\b|\blocal\b", re.I)
 # 'specify the nearest support centre, contacts and SLA': a statement the bidder makes, not an office it must have
 _STATEMENT = re.compile(r"\b(?:specify|state|indicate|furnish|provide|share|mention)\b[^.;]{0,60}?\b(?:office|centre|"
@@ -1734,7 +1760,7 @@ _HEADCOUNT = re.compile(r"(\d[\d,]*)\s*\)?\s+(?:(?:permanent|full[\s-]?time|regu
                         r"skilled|professional)\s+){0,2}(?:employees|staff|personnel|manpower|persons|people|workers)\b"
                         r"(?P<rest>[^.;,]{0,40})", re.I)
 # 'N employees, including technical, implementation and support personnel': the roles describe the total
-_TOTAL_INCLUDING = re.compile(r"\b(?:employees|staff|personnel|manpower)\b\s*,?\s*(?:including|incl\.?|comprising|"
+_TOTAL_INCLUDING = re.compile(r"\b(?:employees|staff|personnel|manpower)\b[^.;]{0,30}?\b(?:including|incl\.?|comprising|"
                               r"consisting\s+of|covering)\b", re.I)
 
 
@@ -1978,15 +2004,25 @@ def check_declaration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> tuple
 
 def _section_subtotal(text: str, heading: str) -> tuple[str, list[float]] | None:
     """The 'Sub-total' line of a balance-sheet section ('CURRENT ASSETS', 'CURRENT LIABILITIES'; never the NON-
-    CURRENT one): (the line as printed, its figures in column order)."""
+    CURRENT one): (the line as printed, its figures in column order). The sub-total must equal the sum of the
+    section's own lines (within 1%) in the first column: an OCR-damaged figure is never used."""
     for m in re.finditer(rf"(?<![A-Za-z-])(?<!NON-)(?<!NON )\**{heading}\**", text):
-        nxt = re.search(r"(?:\n|\|)[^\n]*?(?:Sub-?\s*total|Total\s+" + heading.split()[-1].title() + r")[^\n]*", text[m.end():m.end() + 2500])
+        body = text[m.end():m.end() + 2500]
+        nxt = re.search(r"(?:\n|\|)[^\n]*?(?:Sub-?\s*total|Total\s+" + heading.split()[-1].title() + r")[^\n]*", body)
         if not nxt:
             continue
         line = nxt.group(0).strip(" |\n")
         nums = [v for _, v in P._numbers(line)]
-        if nums:
-            return line, nums
+        if not nums:
+            continue
+        items = []
+        for ln in body[:nxt.start()].splitlines():
+            vals = [v for _, v in P._numbers(ln)]
+            if re.search(r"[A-Za-z]{3,}", ln) and len(vals) >= 2:
+                items.append(vals[-2])  # current-year column (the last two are this year and last year)
+        if not items or abs(sum(items) - nums[0]) > max(1.0, 0.01 * abs(nums[0])):
+            return None  # the sub-total does not add up from its lines: not read
+        return line, nums
     return None
 
 
@@ -2180,3 +2216,112 @@ def check_authorisation_document(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBa
              gaps=["POA / board resolution not in PMS"], fixable=["board resolution / POA for the signatory"])
     p["actions"] = ["issue a board resolution / power of attorney for the signatory"]
     return [p]
+
+
+# ---------------------------------------------------------------- hand-over from extraction
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]{3,}", (text or "").lower())
+            if w not in {"the", "and", "shall", "should", "must", "bidder", "with", "for", "have", "has", "copy", "of"}}
+
+
+def unjudged_rubric_parts(crit: dict[str, Any]) -> list[dict[str, Any]]:
+    """A rubric row's ``parts`` are not judged by the matcher. A part whose words are largely NOT in the row's own
+    requirement may hold a condition of its own: it is shown as 'not checked' (Unable to Verify, needs_review), so a
+    Meets on the row is never silent about it."""
+    req = _words(f"{crit.get('requirement') or ''} {crit.get('evidence_required') or ''}")
+    out = []
+    for p in crit.get("parts") or []:
+        text = p.get("requirement") if isinstance(p, dict) else str(p)
+        w = _words(text or "")
+        if len(w) < 4 or len(w & req) / len(w) >= 0.6:
+            continue
+        title = (p.get("title") if isinstance(p, dict) else None) or (text or "")[:60]
+        x = part(f"Not checked: {title}", "other", UTV, "this condition is held in the row's parts and is not judged "
+                 f"automatically: '{' '.join((text or '').split())[:200]}'", decided_by="none",
+                 gaps=[f"not checked automatically: {title}"])
+        x["needs_review"] = [f"condition in the row's parts not judged: {title}"]
+        out.append(x)
+    return out
+
+
+def carry_variants(crit: dict[str, Any], verdict: dict[str, Any]) -> None:
+    """'variants' (other versions of the same condition) and the row's own needs_review from extraction: the review
+    flag is kept and the explanation names every version, saying which one governs."""
+    variants = [v for v in crit.get("variants") or [] if isinstance(v, dict)]
+    reasons = list(verdict.get("review_reasons") or [])
+    if variants:
+        lines = []
+        for v in variants:
+            where = " ".join(str(x) for x in (v.get("file"), f"p.{v.get('page')}" if v.get("page") else None) if x)
+            lines.append(f"{'governs' if v.get('governs') else 'other version'}{' (' + where + ')' if where else ''}: "
+                         f"'{' '.join(str(v.get('text') or v.get('quote') or '').split())[:200]}'"
+                         + (f" [{v.get('difference')}]" if v.get("difference") else ""))
+        verdict["explanation"] = (verdict.get("explanation") or "") + " Versions of this condition in the tender: " + \
+            "; ".join(lines) + ". The row is judged on its main (stricter) text."
+        reasons.append("the tender states this condition in more than one version: check which governs")
+    if crit.get("needs_review") is True or (isinstance(crit.get("needs_review"), str) and crit.get("needs_review")):
+        reasons.append("extraction flagged this row for review" + (f": {crit['needs_review']}"
+                                                                    if isinstance(crit.get("needs_review"), str) else ""))
+    if reasons != list(verdict.get("review_reasons") or []):
+        verdict["review_reasons"] = list(dict.fromkeys(reasons))
+        verdict["needs_review"] = True
+
+
+def check_own_or_oem(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
+    """'The bidder should be the OEM or an authorised partner of the OEM': either proof satisfies; the better of the
+    two is used and the other is named."""
+    own = check_product_ownership(ctx, crit, bag)
+    oem = check_oem_authorisation(ctx, crit, bag)
+    rank = {MEETS: 3, PARTIAL: 2, UTV: 1, DNM: 0}
+    score = lambda ps: min(rank[p["verdict"]] for p in ps)  # noqa: E731
+    best, other = (own, oem) if score(own) >= score(oem) else (oem, own)
+    for p in best:
+        p["notes"].append("either alternative satisfies; the other: " + "; ".join(
+            f"{q['part']}: {q['verdict']}" for q in other))
+    return best
+
+
+# ---------------------------------------------------------------- proof documents named by the row
+
+# kinds of company document a row may name as proof -> (requirement words, PMS document types / file-name words)
+PROOF_KINDS = [
+    ("certificate of incorporation", r"certificate\s+of\s+incorporation|incorporation\s+certificate", r"incorporation"),
+    ("audited financial statements", r"audited\s+(?:financial\s+statements?|balance\s+sheets?|accounts?)|balance\s+sheets?",
+     r"financial\s+statement|balance\s+sheet|audited"),
+    ("income-tax returns", r"income\s*-?\s*tax\s+returns?|\bI\.?\s?T\.?\s?Rs?\b", r"income\s+tax\s+return|\bITR"),
+    ("CA certificate", r"\bCA\s+certificate|chartered\s+accountant'?s?\s+certificate|statutory\s+auditor'?s?\s+"
+     r"certificate", r"CA\s+certificate|chartered|auditor"),
+    ("GST registration certificate", r"\bGST\s+(?:registration\s+)?certificate", r"GST"),
+    ("PAN card", r"\bPAN\s+card", r"PAN"),
+    ("bank solvency certificate", r"solvency\s+certificate", r"solvency"),
+    ("Udyam / MSME certificate", r"\budyam\b|\bMSME\s+certificate|\bNSIC\b", r"udyam|msme|nsic"),
+    ("Memorandum of Association", r"memorandum\s+of\s+association|\bMoA\b", r"memorandum"),
+    ("EPF / ESI registration", r"\b(?:EPF|ESIC?)\s+registration", r"\bPF\b|EPF|ESIC"),
+    ("trade licence", r"trade\s+licen[cs]e", r"trade\s+licen[cs]e"),
+]
+
+
+def missing_proof_parts(ctx: Ctx, crit: dict[str, Any], types: list[str]) -> list[dict[str, Any]]:
+    """Each proof document the row names (outside 'A or B' alternatives) must exist in PMS: a kind PMS does not hold
+    at all is a part of its own (Unable to Verify), so the row cannot be a plain Meets on other papers."""
+    if not set(types) - {"declaration", "other", "similar_experience", "compliance_experience"}:
+        return []
+    text = f"{crit.get('evidence_required') or ''}"
+    if not text.strip():
+        return []
+    docs = " ".join(f"{d.get('document_type')} {d.get('file_name')}" for d in ctx.company_docs())
+    out = []
+    for item in re.split(r"[;\n]|\.\s+|\band\b|,", text):
+        kinds = [(name, have) for name, need, have in PROOF_KINDS if re.search(need, item, re.I)]
+        if not kinds:
+            continue
+        if any(re.search(have, docs, re.I) for _, have in kinds):
+            continue  # one of the kinds named here ('A or B') is in PMS
+        if re.search(r"\bor\b|/", item) and len(kinds) == 1:
+            continue  # 'X or <another document>': the other alternative may be what the bidder holds
+        names = " or ".join(n for n, _ in kinds)
+        p = part(f"Proof named by the row: {names}", "other", UTV, f"the row asks for {names} as proof; no such "
+                 "document is in PMS", decided_by="rule", gaps=[f"{names} not in PMS"], fixable=[f"{names}"])
+        out.append(p)
+    return out

@@ -569,6 +569,14 @@ def cmmi_facts(text: str) -> dict[str, Any] | None:
     cert = re.search(r"Certificate\s*(?:No\.?|Number)\s*[:\-]?\s*([A-Z0-9][A-Z0-9 \-/]{4,})", text)
     if cert:
         out["certificate_number_quote"] = cert.group(0).strip()
+    for key, rx in (("initial", r"Date\s+of\s+initial\s+(?:registration|certification)"),
+                    ("issued", r"Date\s+of\s+(?:this\s+Certificate|Certification|issue)\b")):
+        lab = re.search(rx, text, re.I)
+        if lab:
+            d = _DATE_ANY.search(text, lab.end(), lab.end() + 200)
+            if d and parse_date(d.group(0)):
+                out[key] = parse_date(d.group(0))
+                out[key + "_quote"] = d.group(0)
     return out
 
 

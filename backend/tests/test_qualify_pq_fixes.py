@@ -189,9 +189,12 @@ BALANCE_SHEET = ("VIRTUAL GALAXY INFOTECH LIMITED\nBalance Sheet as on 31st Marc
                  "| PARTICULARS | Note No. | 31st March 2025 | 31st March 2024 |\n"
                  "| 3 | **NON-CURRENT LIABILITIES** | | |\n| | Long-Term Borrowings | 2.03 | 3,222.97 | 3,415.25 |\n"
                  "| | Sub-total | | 3,375.68 | 4,176.71 |\n| 4 | **CURRENT LIABILITIES** | | |\n"
-                 "| | Trade Payable | 2.07 | 431.69 | 1,074.20 |\n| | Sub-total | | 3,123.77 | 3,014.06 |\n"
+                 "| | Short-Term Borrowings | 2.06 | 749.58 | 448.71 |\n| | Trade Payable | 2.07 | 431.69 | 1,074.20 |\n"
+                 "| | Other Current Liabilities | 2.08 | 358.75 | 865.10 |\n"
+                 "| | Short-Term Provisions | 2.09 | 1,583.75 | 626.05 |\n| | Sub-total | | 3,123.77 | 3,014.06 |\n"
                  "| 1 | **NON-CURRENT ASSETS** | | |\n| | Other Non Current Assets | 2.14 | 338.67 | 261.21 |\n"
                  "| | Sub-total | | 338.67 | 261.21 |\n| 2 | **CURRENT ASSETS** | | |\n"
+                 "| | Trade Receivables | 2.16 | 3,620.44 | 3,709.50 |\n"
                  "| | Other Current Assets | 2.19 | 308.81 | 274.44 |\n| | Sub-total | | 3,929.25 | 3,983.94 |\n")
 LIQUID_REQ = ("The bidder should have Liquid Assets and/or evidence of access to or availability of credit facilities of "
               "not less than ₹1,92,85,200. For the purpose of arriving at Liquid Assets, Current Assets less Current "
@@ -470,3 +473,23 @@ def test_a_copyright_clause_is_proof_of_ownership_not_a_product():
 def test_a_sentence_that_only_lists_proof_documents_has_no_alternatives():
     assert split_alternatives("Go-live certificates from at least ten clients Work Orders or Go-live Certificates") \
         is None
+
+
+def test_a_balance_sheet_sub_total_that_does_not_add_up_is_not_read(tmp_path):
+    damaged = BALANCE_SHEET.replace("| | Sub-total | | 3,929.25 |", "| | Sub-total | | 1,929.25 |")
+    docs = [{"id": "fs", "document_type": "Financial Statement", "file_name": "Financial Statement 2024-2025.pdf"}]
+    ctx = _ctx(tmp_path, docs, {"fs": {1: damaged}}, bid=date(2025, 12, 1))
+    p = C.check_liquid_assets(ctx, {"id": "A", "requirement": LIQUID_REQ}, EvidenceBag("A"))[0]
+    assert p["verdict"] == UTV  # never a Does Not Meet from an OCR-damaged sub-total
+
+
+def test_oem_or_authorised_partner_is_either(tmp_path):
+    crit = {"category": "oem_authorization", "requirement": "The bidder should be the OEM or an authorised partner of "
+            "the OEM for the proposed Core Banking Solution."}
+    assert C.classify(crit)[0] == ["own_or_oem"]
+    docs = [{"id": "cr", "document_type": "Copyright Registration", "file_name": "Copyright E-BANKER.pdf"}]
+    ctx = _ctx(tmp_path, docs, {"cr": {1: "Title of the work: E-BANKER Core Banking Solution"}})
+    got = C.check_own_or_oem(ctx, {"id": "A", **crit}, EvidenceBag("A"))
+    assert got[0]["verdict"] == MEETS and "either alternative" in got[0]["notes"][-1]
+    only = {"category": "oem_authorization", "requirement": "The bidder must be the OEM of the proposed software."}
+    assert C.classify(only)[0] == ["product_ownership"]
