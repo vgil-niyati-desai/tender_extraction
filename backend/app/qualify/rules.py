@@ -61,9 +61,17 @@ def certificate_verdict(required_family: str, required_version: str | None, held
         end = h.get("valid_until")
         return None if end is None else end >= bid_date
 
-    ranked = sorted(same, key=lambda h: (valid(h) is not True, not acceptable(h)[0],
+    def later_edition(h: dict[str, Any]) -> bool:  # issued after the bid date: not the edition in force then
+        return bool(h.get("issued") and h["issued"] > bid_date)
+
+    ranked = sorted(same, key=lambda h: (valid(h) is not True, later_edition(h), not acceptable(h)[0],
                                          -(h.get("issued") or date.min).toordinal()))
     best = ranked[0]
+    if valid(best) and later_edition(best):
+        return {"verdict": PARTIAL, "explanation": f"{required_family}:{best.get('version')} certificate held, but "
+                f"the edition in PMS was issued on {best['issued'].isoformat()}, after the bid date "
+                f"{bid_date.isoformat()}; the edition in force on the bid date is not in PMS", "chosen": best,
+                "notes": [], "noncompliance": []}
     ok_version, version_note = acceptable(best)
     is_valid = valid(best)
     notes = [version_note] if version_note else []
