@@ -404,24 +404,28 @@ def cut_text(text: str, start: Any, end: Any) -> str | None:
     words = [(m.group(0).lower(), m.start(), m.end()) for m in _WORD.finditer(text)]
     seq = [w for w, _, _ in words]
 
-    def find(given: Any, lo: int, last: bool) -> tuple[int, int] | None:
-        want = [m.group(0).lower() for m in _WORD.finditer(str(given or ""))][:12]
-        if last:
-            want = [m.group(0).lower() for m in _WORD.finditer(str(given or ""))][-12:]
+    def places(given: Any, last: bool) -> list[tuple[int, int]]:
+        want = [m.group(0).lower() for m in _WORD.finditer(str(given or ""))]
+        want = want[-12:] if last else want[:12]
         if not want:
-            return None
+            return []
         for miss in ((0,) if len(want) < 4 else (0, 1)):
-            for i in range(lo, len(seq) - len(want) + 1):
-                if sum(a != b for a, b in zip(want, seq[i:i + len(want)])) <= miss:
-                    return i, i + len(want) - 1
-        return None
+            hits = [(i, i + len(want) - 1) for i in range(len(seq) - len(want) + 1)
+                    if sum(a != b for a, b in zip(want, seq[i:i + len(want)])) <= miss]
+            if hits:
+                return hits
+        return []
 
-    a = find(start, 0, False)
-    if not a:
+    starts, ends = places(start, False), places(end, True)
+    if not starts:
         return None
-    b = find(end, a[0], True)
-    if not b or b[1] < a[1]:  # the end was misquoted: to the end of the clause (a page of it at most)
-        return text[words[a[0]][1]:words[a[0]][1] + 1500].rsplit(" ", 1)[0] if len(text) - words[a[0]][1] > 1500 else text[words[a[0]][1]:]
+    # rows of a table often open with the same words: of all start / end pairs the shortest passage is the row meant
+    spans = [(next(e for e in ends if e[1] >= st[1] and e[0] >= st[0]), st) for st in starts
+             if any(e[1] >= st[1] and e[0] >= st[0] for e in ends)]
+    if not spans:  # the end was misquoted: to the end of the clause (a page of it at most)
+        lo = words[starts[0][0]][1]
+        return text[lo:lo + 1500].rsplit(" ", 1)[0] if len(text) - lo > 1500 else text[lo:]
+    b, a = min(spans, key=lambda x: x[0][1] - x[1][0])
     tail = text[words[b[1]][2]:words[b[1]][2] + 2]
     return text[words[a[0]][1]:words[b[1]][2]] + (re.match(r"[.;)%]*", tail).group(0))
 
@@ -1036,6 +1040,23 @@ def _source_clause(row: dict, group: list[Clause]) -> Clause | None:
     return pool[scored[0][1]] if scored and scored[0][0] >= 0.5 else None
 
 
+_NOT_ALLOWED = re.compile(r"(?i)\bno\s+(?:consorti|joint\s+venture|jv\b)|\b(?:consorti\w+|joint\s+ventures?|jvs?)\b[^.;]{0,80}\bnot\s+(?:be\s+)?(?:\w+\s+)?"
+                          r"(?:allowed|permitted|permissible|accepted|acceptable|entertained|eligible)")
+_COMMITS = re.compile(r"(?i)\b(?:undertak\w+|certificate|certif(?:y|ies)|declar\w+|affidavit)\b[^.;]{0,40}?\bthat\b(.{25,})", re.S)
+_FORMAL = re.compile(r"(?i)\b(?:terms\s+(?:and|&)\s+conditions|read\s+and\s+understood|true\s+(?:and|&|to)|correct|deviations?|duly\s+authori[sz]ed|"
+                     r"signatory|meet\s+(?:all\s+)?the\s+(?:eligibility|qualification)|bid\s+(?:is|shall\s+be|shall\s+remain)\s+valid|confidential)\b")
+
+
+def states_a_rule(row: dict) -> bool:
+    """'No consortium shall be allowed', 'the bidder has to give an undertaking that OEM tools are used': conditions, whatever
+    paper carries them. Acceptance of terms, truth of the information or authority to sign stay formalities."""
+    text = str(row.get("requirement") or "")
+    if _NOT_ALLOWED.search(text):
+        return True
+    m = _COMMITS.search(text)
+    return bool(m and not _FORMAL.search(m.group(1)[:220]))
+
+
 def keep_with_list(rows: list[dict]) -> int:
     """5.1 ... 5.20 is one list: when at least three quarters (and three) of the other items of a numbered list are bid
     conditions, an item the check put after the bid (later_stage / post_award) is one too. Formalities keep their stage."""
@@ -1077,6 +1098,9 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
     with cf.ThreadPoolExecutor(4) as ex:
         list(ex.map(run, batches))
     keep_with_list(ask)
+    for r in ask:  # a prohibition, a threshold or a stated commitment is no matter of how the bid is handed in
+        if r.get("verified_stage") == "submission" and states_a_rule(r):
+            r["verified_stage"] = "bid"
     out = []
     changed = []
     for r in rows:

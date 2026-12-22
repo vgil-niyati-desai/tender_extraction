@@ -11,8 +11,8 @@ import pytest
 
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import (Clause, _combine_parts, candidates, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
-                                        needs_second_look,                                        segment, stage_answers, strip_signature, units)
-from backend.app.rubric.relations import (fix_polarity_titles, fold_version, names_a_document, is_form_field, only_a_preference, only_bid_validity, place_harvested, relate_rows, restates,
+                                        needs_second_look, states_a_rule,                                        segment, stage_answers, strip_signature, units)
+from backend.app.rubric.relations import (fix_polarity_titles, fold_version, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, place_harvested, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
 from backend.app.rubric.validate import Page, Sources, validate
@@ -213,6 +213,33 @@ def test_a_passage_is_cut_verbatim_between_its_first_and_last_words():
     assert first_sentences(CLAUSE, 120).endswith("Organisation.") and first_sentences("a b c") == "a b c"
 
 
+def test_rows_that_open_with_the_same_words_are_cut_apart():
+    table = ("2 The bidder should have a minimum of ten years of experience in banking software. 3 The bidder must be the OEM. "
+             "6 The bidder should have a minimum average turnover of Rs 10 crore. 7 Net worth positive.")
+    assert cut_text(table, "The bidder should have a minimum", "turnover of Rs 10 crore") == "The bidder should have a minimum average turnover of Rs 10 crore."
+    assert cut_text(table, "The bidder should have a minimum", "experience in banking software").endswith("banking software.")
+
+
+@pytest.mark.parametrize("text,rule", [
+    ("No consortium formed between two or more parties will be allowed for submission of bids.", True),
+    ("Joint Venture bids shall not be accepted.", True),
+    ("The SI has to provide undertaking that such customization is done with OEM authorized tools.", True),
+    ("The firm shall give a certificate that the data centre is owned by it and located in India.", True),
+    ("The bidder shall give an undertaking that the information furnished is true and correct.", False),
+    ("Affidavit that the bidder has read and understood the terms and conditions of the tender.", False),
+    ("Bids shall be uploaded in PDF format, signed on every page.", False)])
+def test_a_rule_is_not_moved_to_submission(text, rule):
+    assert states_a_rule(row("PQ-H1", text)) is rule
+
+
+@pytest.mark.parametrize("text,general", [
+    ("Unconditional acceptance of all RFB terms.", True), ("The bidder shall accept all the terms and conditions of the tender", True),
+    ("Submit No Deviation Certificate as per format", True), ("The bidder shall comply with ISO 27001", False),
+    ("Agree to payment terms and hold a turnover of Rs 5 crore", False)])
+def test_a_general_acceptance_of_terms_is_a_formality(text, general):
+    assert general_acceptance(row("PQ-12", text)) is general
+
+
 def test_what_the_rows_left_out_of_a_clause_is_found():
     taken = CLAUSE[CLAUSE.index("Copies"):]
     assert left_out(CLAUSE, [taken]) == [CLAUSE[:CLAUSE.index("Copies")].strip()]
@@ -307,6 +334,12 @@ TQ = [{"id": "TQ-1", "title": "ERP projects", "description": "Successfully imple
 def test_a_row_read_from_the_scoring_table_is_not_a_bid_condition(page_text):
     r = row("PQ-H1", "Bidder should have successfully implemented at least 2 ERP projects in the dairy industry in the last ten years", "f.pdf p.27")
     assert scored_not_required(r, TQ, {("f.pdf", 27): page_text})
+
+
+def test_the_form_that_repeats_the_scoring_table_in_other_words():
+    r = row("PQ-H1", "Implemented ERP projects in the dairy industry. Enclose the completion certificate from the concerned client", "f.pdf p.60")
+    assert scored_not_required(r, TQ, {("f.pdf", 60): "Annexure-5 Technical Score Matrix Table"})
+    assert not scored_not_required(r, TQ, {("f.pdf", 60): "Eligibility criteria and Technical Score Matrix Table"})  # mixed page: stricter
 
 
 def test_the_same_words_on_an_eligibility_page_stay_a_bid_condition():

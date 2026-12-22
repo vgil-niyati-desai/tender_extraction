@@ -42,7 +42,7 @@ def flat(s: Any) -> str:
     return re.sub(r"[^a-z0-9₹%.]+", " ", str(s or "").lower().replace(",", "")).strip()
 
 
-def _content(s: str) -> set[str]:
+def _content(s: Any) -> set[str]:
     return {w.strip(".") for w in flat(s).split() if len(w.strip(".")) > 1} - _FILLER
 
 
@@ -264,6 +264,8 @@ def relate_rows(fixed: list[dict], new: list[dict], gw: Gateway, cfg: Settings, 
             continue
         of = resolve(a["of"])
         row, into = rows[k], rows[of]
+        if a["relation"] == "version" and len(_content(row.get("requirement"))) < 4 and not numbers(row.get("requirement")):
+            a = {**a, "relation": "same"}  # 'Not permitted.' in a data sheet: the rule repeated, no version of it
         if a["relation"] == "version":  # the text that governs must not lose a kind of threshold only the other one states
             governing, other = (row, into) if a["stricter"] == k else (into, row)
             if quantities(other.get("requirement")) - quantities(governing.get("requirement")):
@@ -286,6 +288,9 @@ _SCORING_PAGE = re.compile(r"(?i)\bmax(?:imum)?\s*\.?\s*(?:marks?|points?|score)
                            r"(?:technical|scoring|score|marking|evaluation)\s+(?:score\s+)?(?:matrix|scheme|sheet)|\bscore\s+matrix")
 
 
+_ELIGIBILITY_PAGE = re.compile(r"(?i)\beligibility\b|\bpre-?\s?qualif|\b(?:minimum\s+)?qualif\w+\s+(?:criteri|requirement)")
+
+
 def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[str, int], str]) -> bool:
     """A harvested row read from a scoring table (or the form that repeats it): it earns marks, it does not decide who may
     bid. Needs both: the row's words are a technical row's words, and its page is a scoring page."""
@@ -298,9 +303,11 @@ def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[s
     on_page = [t for (f, p), t in page_texts.items() if p in nums and (not file or f == file)]
     if not any(_SCORING_PAGE.search(t) for t in on_page):
         return False
+    # a page that holds only scoring: half of the words are enough (the form shortens and adds "enclose certificate")
+    share = 0.7 if any(_ELIGIBILITY_PAGE.search(t) for t in on_page) else 0.5
     for tq in tq_rows:
         tq_text = f"{tq.get('title') or ''} {tq.get('description') or ''} {tq.get('source_quote') or ''} {tq.get('clause_text') or ''}"
-        if len(words & _content(tq_text)) >= 0.7 * len(words) and not numbers(text) - numbers(tq_text) - {"0", "1"}:
+        if len(words & _content(tq_text)) >= share * len(words) and not numbers(text) - numbers(tq_text) - {"0", "1"}:
             return True
     return False
 
@@ -330,6 +337,15 @@ def is_form_field(row: dict) -> bool:
 
 _PREFERENCE = re.compile(r"(?i)\bpreference\s+(?:will|shall|may|would)\s+be\s+given|\b(?:will|shall|would)\s+be\s+preferred\b|\b(?:is|are)\s+(?:preferred|preferable|desirable)\b|"
                          r"\badded\s+advantage\b|\b(?:gets?|has|have)\s+(?:a\s+)?preference\b|\bgiven\s+(?:a\s+)?(?:purchase\s+)?preference\b")
+
+
+_ACCEPTS = re.compile(r"(?i)\b(?:accept\w*|agree\w*|abide\w*|compl(?:y|iance))\b[^.;]{0,60}\b(?:all\s+)?(?:the\s+)?(?:\w+\s+){0,3}terms\b|\bno[\s-]+deviation\s+(?:certificate|statement)")
+
+
+def general_acceptance(row: dict) -> bool:
+    """'Unconditional acceptance of all tender terms' and nothing else."""
+    req = str(row.get("requirement") or "")
+    return len(req.split()) <= 25 and bool(_ACCEPTS.search(req)) and not quantities(req) and not standards(req)
 
 
 def only_a_preference(row: dict) -> bool:
@@ -376,7 +392,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     bid, topics = combine_topics([r for r in bid if is_bid(r)], FORMALITY_TOPICS, by_words=False)
     fixed = [dict(r) for r in table]
     for r in fixed + bid:
-        if is_bid(r) and only_bid_validity(r):
+        if is_bid(r) and (only_bid_validity(r) or general_acceptance(r)):
             r["stage"] = "submission"
         elif is_bid(r) and only_a_preference(r):
             r["stage"] = "later_stage"
