@@ -337,8 +337,8 @@ def stage_answers(ans: dict, n: int) -> dict[int, str]:
 
 EXTRACT_RULES = (
     "Below are clauses copied from the tender (id, page, verbatim text). Turn each clause that imposes a requirement on "
-    "bidders into pq_criteria rows. Go through the clauses one by one in the order given, to the last one: a clause marked "
-    "'stage: bid' gives at least one row unless it states no condition at all. Do NOT copy the requirement: give `start` = its first 6 words and `end` = its last 6 words, "
+    "bidders into pq_criteria rows. Go through the clauses one by one in the order given, to the last one: every "
+    "clause, whatever its stage, gives at least one row unless it states no condition, instruction or rule for bidders at all. Do NOT copy the requirement: give `start` = its first 6 words and `end` = its last 6 words, "
     "exactly as printed in the clause (complete: every sentence, condition, table and list item of this requirement up to the next one, "
     "the value printed after a field name, and all alternatives joined by 'or'; the program copies the text between them). Only when the requirement is not one continuous passage (a lead-in sentence far above "
     "its item) give `requirement` = the printed words joined, instead of start / end. rfp_sl_no = the number printed in front of the "
