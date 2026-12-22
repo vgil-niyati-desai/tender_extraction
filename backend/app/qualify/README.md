@@ -115,7 +115,15 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
    * experience extras: the judge is told what the tender is for ("similar" = similar to this tender); a minimum
      contract value is checked in code against amounts quoted on the project's pages (an LoI/work order is read too
      when a value matters); "work order & go-live certificate" needs both; a judge reason that contradicts its own
-     "match" is flagged for review; "with N employees on its payroll" becomes a headcount part.
+     "match" is flagged for review; "with N employees on its payroll" becomes a headcount part. When the
+     requirement says "similar work" without naming the kind of work, retrieval adds keyword terms from the tender's
+     title / brief and the judge names the type-of-work attribute at the level of the scope's system or service
+     category (not the tender's own client or programme words). A minimum value given only per count option ("one
+     work of Rs 2 Cr OR two of Rs 1.5 Cr") also makes award documents be read to page 10 for their value. In "should
+     have experience of A and must have experience of B for at least N clients", A is a condition on the set (one
+     project must show it), not on every counted project.
+   * quotes on scanned pages: a quote whose words appear in order on the page with only missing whitespace between
+     them (OCR "oneMEITYempaneled") is verified (`substring_ocr`), whole words only, quotes of 25+ characters.
    * **look-back window and hard guards**: "last N years" counts back from the criterion's own "as on" date (else
      the bid date); "last N financial / fiscal years" starts on 1 April of the first of the last N completed FYs; an
      explicit FY list starts on 1 April of its first year. Whatever the judge read, a project whose latest

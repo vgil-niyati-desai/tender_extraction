@@ -33,6 +33,13 @@ def verify_quote(quote: str, pages: dict[int, str], file_name: str = "", claimed
             if q in _loose(pages[n]):
                 exact = _exact_span(quote, pages[n])
                 return {"verified": True, "page": n, "text": exact or quote, "coverage": 1.0, "method": "substring"}
+        # scanned pages: OCR often drops the space between words ('select oneMEITYempaneled'); the quote's own words,
+        # in order, with nothing but missing / extra whitespace between them, are the same text
+        if len(q) >= 25:
+            for n in order:
+                exact = _exact_span(quote, pages[n], whole_words=True)
+                if exact:
+                    return {"verified": True, "page": n, "text": exact, "coverage": 1.0, "method": "substring_ocr"}
     snapped = snap_quote(quote, _pages(file_name, {n: pages[n] for n in order}))
     if snapped:
         spans = snapped["spans"]
@@ -41,12 +48,16 @@ def verify_quote(quote: str, pages: dict[int, str], file_name: str = "", claimed
     return {"verified": False, "page": claimed_page, "text": quote, "coverage": 0.0, "method": "not_found"}
 
 
-def _exact_span(quote: str, text: str) -> str | None:
-    """The page's own characters for a quote that matched after normalisation (whitespace-tolerant)."""
+def _exact_span(quote: str, text: str, whole_words: bool = False) -> str | None:
+    """The page's own characters for a quote that matched after normalisation (whitespace-tolerant). With
+    ``whole_words`` the span may not start or end inside a longer word ('one' is not the end of 'someone')."""
     words = [re.escape(w) for w in quote.split()]
     if not words:
         return None
-    m = re.search(r"\s*".join(words), text, re.I)
+    rx = r"\s*".join(words)
+    if whole_words:
+        rx = r"(?<![A-Za-z0-9])" + rx + r"(?![A-Za-z0-9])"
+    m = re.search(rx, text, re.I)
     return text[m.start():m.end()] if m else None
 
 
