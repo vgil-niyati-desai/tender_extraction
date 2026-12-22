@@ -1,0 +1,148 @@
+[
+  {
+    "id": "H1",
+    "certificate_type": "ISO 9001:2015",
+    "bidder_name": "Sahyadri Hospitality & Facility Services Pvt. Ltd.",
+    "requirement": "The bidder must possess a valid ISO 9001:2015 certificate for Housekeeping Services. Copy of the certificate, valid as on the last date of bid submission, shall be uploaded along with the technical bid.",
+    "certificate_text": "QUALICERT ASSESSMENT SERVICES PVT. LTD.\nCERTIFICATE OF REGISTRATION\n\nThis is to certify that the Quality Management System of\n\nSAHYADRI HOSPITALITY & FACILITY SERVICES PVT. LTD.\nOffice No. 304, Mangalmurti Complex, Hirabaug Chowk,\nTilak Road, Pune - 411002, Maharashtra, India\n\nhas been assessed and found to conform to the requirements of\n\nISO 9001:2015\n\nfor the following scope:\n\nPROVISION OF HOUSEKEEPING SERVICES, PANTRY SERVICES AND\nSUPPLY OF SUPPORT MANPOWER FOR OFFICES, HOSPITALS AND\nINSTITUTIONAL PREMISES\n\nCertificate No. : QAS/IN/QMS/24/11873\nDate of Initial Registration : 18-03-2024\nDate of Issue : 18-03-2024\n1st Surveillance Due : 17-03-2025    2nd Surveillance Due : 17-03-2026\nValid Until : 17-03-2027\n\nThe validity of this certificate is subject to successful completion of surveillance audits.\nAuthorised Signatory\nQualicert Assessment Services Pvt. Ltd., Andheri (E), Mumbai",
+    "expected": "covered",
+    "elements": [
+      {"element": "housekeeping services", "expected": "covered"}
+    ],
+    "why": "The certificate scope names 'housekeeping services' in the same words as the tender."
+  },
+  {
+    "id": "H2",
+    "certificate_type": "ISO 9001:2015",
+    "bidder_name": "Nirmaya Diagnostics Pvt. Ltd.",
+    "requirement": "The bidder shall have ISO 9001:2015 certification for Diagnostic Laboratory Services. Certificates in the name of franchisees or collection centres shall not be considered.",
+    "certificate_text": "ASTRAL CERTIFICATION BOARD (INDIA)\n\nCERTIFICATE\n\nThis is to certify that\n\nNIRMAYA DIAGNOSTICS PVT. LTD.\n12/7, Shahnajaf Road, Hazratganj, Lucknow - 226001, Uttar Pradesh\n\noperates a Quality Management System which complies with the requirements of\nISO 9001:2015\n\nScope of Certification\n------------------------------------------------------------------------\nSl. | Site                                   | Activities\n------------------------------------------------------------------------\n1   | Head Office & Central Laboratory,     | Pathology and clinical testing services -\n    | 12/7 Shahnajaf Road, Lucknow           | haematology, clinical biochemistry,\n    |                                        | microbiology, serology and\n    |                                        | histopathology, including sample\n    |                                        | collection, processing and reporting\n------------------------------------------------------------------------\n\nCertificate Number : ACB/QMS/2025/04471\nOriginal Approval : 02 June 2025\nCurrent Certificate : 02 June 2025\nCertificate Expiry : 01 June 2028\n\nFor and on behalf of Astral Certification Board (India), New Delhi",
+    "expected": "covered",
+    "elements": [
+      {"element": "diagnostic laboratory services", "expected": "covered"}
+    ],
+    "why": "Pathology and clinical testing (haematology, biochemistry, microbiology etc.) at the bidder's own central laboratory is diagnostic laboratory work, only worded differently."
+  },
+  {
+    "id": "H3",
+    "certificate_type": "ISO 9001:2015",
+    "bidder_name": "Trivenia Logistics Pvt. Ltd.",
+    "requirement": "The bidder shall possess a valid ISO 9001:2015 certificate with scope covering transportation of goods by road. (Ref: Section III, Eligibility Criteria, Clause 4.2(c))",
+    "certificate_text": "VERIQUAL SYSTEMS REGISTRAR\nCertificate of Approval\n\nThis is to certify that the management system of\nTRIVENIA LOGISTICS PRIVATE LIMITED\nPlot No. 88, Sector 18, Transport Nagar,\nGurugram - 122015, Haryana, India\n\nhas been approved by VeriQual Systems Registrar to the following standard:\nISO 9001:2015\n\nThis certificate is valid for the following scope of operations:\nIntegrated logistics and supply chain services comprising warehousing,\ninventory management, surface (road) and rail freight transportation,\nmultimodal cargo movement, customs clearance and last-mile distribution.\n\nApproval Certificate No: VQSR-091-Q-2025\nOriginal Approval: 11 August 2023\nCurrent Certificate: 11 August 2026\nCertificate Expiry: 10 August 2029\n\nThis certificate remains the property of VeriQual Systems Registrar and shall be returned on request.",
+    "expected": "covered",
+    "elements": [
+      {"element": "transportation of goods by road", "expected": "covered"}
+    ],
+    "why": "The integrated logistics scope explicitly includes road freight transportation, so the broader scope genuinely contains the required activity."
+  },
+  {
+    "id": "H4",
+    "certificate_type": "ISO 9001:2015",
+    "bidder_name": "Vedanshi Infotech Services Pvt. Ltd.",
+    "requirement": "The bidder must have ISO 9001:2015 certification for Facility Management Services, i.e. housekeeping, cleaning and upkeep of office buildings, valid on the bid due date.",
+    "certificate_text": "PRAMANAK CERTIFICATIONS PVT. LTD.\n\nCERTIFICATE OF REGISTRATION\n\nThis is to certify that\nVEDANSHI INFOTECH SERVICES PVT. LTD.\n5th Floor, Sai Sapphire, Baner Road, Pune - 411045\n\nhas implemented a Quality Management System in accordance with\nISO 9001:2015\n\napplicable to:\nProviding IT Infrastructure Managed Services and Facility Management Services (FMS)\nincluding desktop / laptop support, server and network administration,\ndata centre facility management and IT helpdesk services.\n\nRegistration No. : PCPL/QMS/23/7720\nDate of Registration : 14-09-2023\nRe-certification Due : 13-09-2026\nValid till : 13-09-2026 (extended to 13-09-2029 upon recertification audit dated 22-08-2026)\n\nIssued by Pramanak Certifications Pvt. Ltd., Bengaluru",
+    "expected": "not_covered",
+    "elements": [
+      {"element": "housekeeping", "expected": "not_covered"},
+      {"element": "cleaning and upkeep of office buildings", "expected": "not_covered"}
+    ],
+    "why": "The certificate's 'Facility Management Services' are IT FMS (desktop, network, data-centre support), not the soft-services housekeeping and building upkeep the tender defines."
+  },
+  {
+    "id": "H5",
+    "certificate_type": "ISO 14001:2015",
+    "bidder_name": "Dhruvatara Civil Construction Pvt. Ltd.",
+    "requirement": "The bidder shall possess a valid ISO 14001:2015 certificate for Civil Construction Works. The certificate shall be in the name of the bidding firm.",
+    "certificate_text": "CONSTRUCTI0N INDUSTRY QUALITY REG1STRAR PVT. LTD.\n(Certification Body for Civil Construction & Allied Sectors)\n\nC E R T I F I C A T E\n\nThis is to certify that the Environmental Management\nSystem of\n\nDHRUVATARA CIVIL CONSTRUCTION PVT. LTD.\nConstruction House, 2nd Floor, Plot No. 7,\nCivil Lines, Nagpur - 440001, Maharashtra\n\nhas been found to conform to\nISO 14001 : 2015\n\nScope :\nTrading and supply of building materia1s - cement, TMT\nsteel bars, aggregates and sanitary f ittings.\n\nCert. No. CIQR/EMS/1185/24      Issue Dt. 05/07/2024\nSurv. 1 : 04/07/2025   Surv. 2 : 04/07/2026\nValid upto : 04/07/2027\n\n.......................\nDirector - Certification\nCIQR, Wardha Road, Nagpur",
+    "expected": "not_covered",
+    "elements": [
+      {"element": "civil construction works", "expected": "not_covered"}
+    ],
+    "why": "'Civil construction' appears only in the company name, the address (Civil Lines, Construction House) and the certifying body's name; the scope itself is trading and supply of building materials."
+  },
+  {
+    "id": "H6",
+    "certificate_type": "ISO 9001:2015",
+    "bidder_name": "Gyanodaya EduSkills Pvt. Ltd.",
+    "requirement": "The bidding agency should have a valid ISO 9001:2015 certification as on the date of bid submission. Self-attested copy of the certificate to be enclosed.",
+    "certificate_text": "SUVIDHA ASSESSMENT & CERTIFICATION SERVICES\n\nCertificate of Registration\n\nThis is to certify that\nGYANODAYA EDUSKILLS PVT. LTD.\nB-204, Shanti Niketan Complex, Arera Colony, Bhopal - 462016, Madhya Pradesh\n\nhas been independently assessed and is compliant with the requirements of\nISO 9001:2015\n\nScope: Design, development and delivery of vocational skill development\ntraining programmes, learner assessment and placement support.\n\nCertificate No.: SACS/Q/26/3391\nInitial Certification Date: 20 January 2026\nValid Until: 19 January 2029\nSubject to annual surveillance audits.",
+    "expected": "no_scope_required",
+    "elements": [],
+    "why": "The clause asks only for a valid ISO 9001:2015 certificate and states no scope, so the certificate's scope is not compared."
+  },
+  {
+    "id": "H7",
+    "certificate_type": "ISO/IEC 27001:2022",
+    "bidder_name": "Pranavi Softech Solutions Pvt. Ltd.",
+    "requirement": "The bidder shall possess a valid ISO/IEC 27001:2022 certificate with scope covering software development and application maintenance services.",
+    "certificate_text": "SECUREMARK CERTIFICATION SERVICES LLP\n\nCERTIFICATE\n\nThis is to certify that the Information Security Management System of\n\nPRANAVI SOFTECH SOLUTIONS PVT. LTD.\nUnit 6B, Cyber Pearl, HITEC City, Madhapur, Hyderabad - 500081\n\nhas been assessed and found to comply with the requirements of\nISO/IEC 27001:2022\n\nThe scope of registration is described in the Appendix to this\ncertificate, which forms an integral part of this certificate.\n\nStatement of Applicability: Version 3.1 dated 04-02-2026\n\nCert1ficate No : SMC/ISMS/26/0152\nDate of Issue : 1 1-03-2026\nValid Until : 10-03-2029\n\n# ~ ' ;; .. ' I : ~ ~ #\n\nPage 1 of 2",
+    "expected": "scope_not_readable",
+    "elements": [
+      {"element": "software development", "expected": "not_covered"},
+      {"element": "application maintenance services", "expected": "not_covered"}
+    ],
+    "why": "The scope is only in an appendix that is not part of the provided text (page 1 of 2), so coverage cannot be read or demonstrated from the certificate."
+  },
+  {
+    "id": "H8",
+    "certificate_type": "ISO 45001:2018",
+    "bidder_name": "Rakshak Shield Security Services Pvt. Ltd.",
+    "requirement": "The bidder shall have ISO 45001:2018 certification for providing Security Guard Services. The certificate must be in the name of the bidder; certificates of sister concerns, group companies or associates will not be accepted.",
+    "certificate_text": "OHSAS-INDIA REGISTRAR SERVICES PVT. LTD.\n\nCERTIFICATE OF REGISTRATION\n\nThis is to certify that the Occupational Health & Safety Management System of\n\nRAKSHAK SHIELD FACILITY MANAGEMENT LLP\nLLPIN: AAM-4471\nShop No. 9, Ground Floor, Gokul Arcade, Sahar Road, Vile Parle (E), Mumbai - 400057\n\nhas been assessed and registered against the requirements of\nISO 45001:2018\n\nScope of certification:\nProvision of security guarding services, armed and unarmed guards,\nbouncers, event security and integrated facility manpower.\n\nRegistration No. : OIRS/OHS/25/2207\nDate of Registration : 27-10-2025\nValid till : 26-10-2028",
+    "expected": "holder_mismatch",
+    "elements": [
+      {"element": "security guard services", "expected": "covered"}
+    ],
+    "why": "The scope covers security guarding, but the certificate is held by Rakshak Shield Facility Management LLP, a different legal entity from the bidder Rakshak Shield Security Services Pvt. Ltd., and the tender bars sister-concern certificates."
+  },
+  {
+    "id": "H9",
+    "certificate_type": "ISO 9001:2015",
+    "bidder_name": "Meghdoot Digital Systems Pvt. Ltd.",
+    "requirement": "The bidder must possess valid ISO 9001:2015, ISO/IEC 27001:2022 and ISO/IEC 20000-1:2018 certifications. The ISO/IEC 20000-1 certificate shall cover IT Service Management for Data Centre operations and Helpdesk services.",
+    "certificate_text": "NIRANTAR QUALITY CERTIFICATIONS PVT. LTD.\n\nThis is to certify that\nMEGHDOOT DIGITAL SYSTEMS PVT. LTD.\n301, Shiromani Complex, Satellite Road, Ahmedabad - 380015, Gujarat\n\nhas established and applies a Quality Management System for\n\nDesign, development, customisation, implementation and maintenance\nof e-Governance software applications and web portals.\n\nAn audit was performed and it was verified that the management system\nfulfils the requirements of the standard\nISO 9001:2015\n\nCertificate Registration No.: NQC-Q-25-6610\nValid from: 15-04-2025\nValid until: 14-04-2028",
+    "expected": "no_scope_required",
+    "elements": [],
+    "why": "The scope condition (Data Centre operations and Helpdesk) applies only to the ISO/IEC 20000-1 certificate; for ISO 9001:2015 the clause asks for no scope."
+  },
+  {
+    "id": "H10",
+    "certificate_type": "ISO 22301:2019",
+    "bidder_name": "Sanchar Cloudworks Pvt. Ltd.",
+    "requirement": "The Managed Service Provider shall possess ISO 22301:2019 certification covering data centre and disaster recovery services at both the DC site (Navi Mumbai) and the DR site (Hyderabad) proposed for hosting the application.",
+    "certificate_text": "CONTINUITAS CERTIFICATION INDIA PVT. LTD.\n\nCertificate of Registration\nBusiness Continuity Management System - ISO 22301:2019\n\nThis is to certify that\nSANCHAR CLOUDWORKS PVT. LTD.\nRegistered Office: 8-2-293/82, Road No. 36, Jubilee Hills, Hyderabad - 500033, Telangana\n\nhas implemented and maintains a Business Continuity Management System\nfor the provision of colocation, managed hosting and Disaster Recovery\nas a Service (DRaaS) from the following site:\n\nSite 1 : Plot No. EL-41, TTC Industrial Area, MIDC Mahape,\n         Navi Mumbai - 400710, Maharashtra\n\nNo other site of the organisation is covered by this certificate.\n\nCertificate No. : CCI/BCMS/24/0093\nInitial Registration : 09-12-2024\nValid Until : 08-12-2027",
+    "expected": "partly_covered",
+    "elements": [
+      {"element": "data centre and disaster recovery services", "expected": "covered"},
+      {"element": "DC site at Navi Mumbai", "expected": "covered"},
+      {"element": "DR site at Hyderabad", "expected": "not_covered"}
+    ],
+    "why": "Only the Navi Mumbai site is certified; Hyderabad appears only in the registered-office address, so the required DR site is not covered."
+  },
+  {
+    "id": "H11",
+    "certificate_type": "CMMI Maturity Level 3",
+    "bidder_name": "Ekalavya Technosys Pvt. Ltd.",
+    "requirement": "The bidder shall have a valid CMMI Maturity Level 3 or above appraisal under CMMI-DEV for software development. The appraisal should be valid as on the bid submission date and verifiable on the CMMI Institute PARS website.",
+    "certificate_text": "CMMI Institute\nAPPRAISAL RESULTS\n\nThis is to recognize that the organizational unit\n\nIT Infrastructure Management & Application Support Services\nDelivery Unit of\nEKALAVYA TECHNOSYS PVT. LTD.\nNoida, Uttar Pradesh, India\n\nhas been appraised at\n\nMATURITY LEVEL 3\n\nof the CMMI(R) for Services (CMMI-SVC) V2.0\nusing the SCAMPI / CMMI Appraisal Method (Benchmark)\n\nAppraisal ID : 6 1 4 2 9\nAppraisal End Date : 18 Jun 2025\nAppraisal Expiration Date : 18 Jun 2028\n\nLead Appraiser : R. Venkatesan\n\n* Re sults valid for the organizational unit an d model scope stated above *",
+    "expected": "not_covered",
+    "elements": [
+      {"element": "software development (CMMI-DEV constellation)", "expected": "not_covered"}
+    ],
+    "why": "The appraisal is CMMI-SVC for infrastructure and application support services, not the required CMMI-DEV appraisal for software development; the maturity level alone does not satisfy the clause."
+  },
+  {
+    "id": "H12",
+    "certificate_type": "CERT-In Empanelment (Information Security Auditing Organisation)",
+    "bidder_name": "Kavachnet Cyber Assurance Pvt. Ltd.",
+    "requirement": "The bidder shall be a CERT-In empanelled Information Security Auditing Organisation, valid as on the date of bid submission, for carrying out web application security audit, mobile application security audit and network penetration testing.",
+    "certificate_text": "Government of India\nMinistry of Electronics & Information Technology\nIndian Computer Emergency Response Team (CERT-In)\nElectronics Niketan, 6 CGO Complex, Lodhi Road, New Delhi - 110003\n\nNo. 3(14)/2025-CERT-In/EMP                          Dated: 28.02.2025\n\nTo\nThe Director\nM/s Kavachnet Cyber Assurance Pvt. Ltd.\n402, Arihant Tower, Koramangala 4th Block, Bengaluru - 560034\n\nSubject: Empanelment of Information Security Auditing Organisations - reg.\n\nSir/Madam,\nWith reference to your application and subsequent technical evaluation, M/s Kavachnet\nCyber Assurance Pvt. Ltd. has been empanelled as an Information Security Auditing\nOrganisation by CERT-In. The empanelment is valid up to 31.03.2028, subject to the\nterms and conditions of empanelment.\n\nAreas of audit for which the organisation has been empanelled:\n  1. Web-application security audit\n  2. Network & infrastructure VAPT (Vulnerability Assessment and Penetration Testing)\n  3. Cloud security assessment\n  4. Compliance audit (ISO/IEC 27001, RBI and SEBI cyber security frameworks)\n\n(Scientist 'E')\nfor Director General, CERT-In",
+    "expected": "partly_covered",
+    "elements": [
+      {"element": "web application security audit", "expected": "covered"},
+      {"element": "mobile application security audit", "expected": "not_covered"},
+      {"element": "network penetration testing", "expected": "covered"}
+    ],
+    "why": "Web-application audit and network/infrastructure VAPT are listed, but mobile application security audit is not among the empanelled areas."
+  }
+]

@@ -71,6 +71,16 @@ def render_report(v: dict[str, Any], m: dict[str, Any]) -> str:
             for i in p.get("evidence_ids") or []:
                 if i in evidence:
                     out.append(_ev_line(i, evidence[i]))
+            sc = p.get("scope_check")
+            if sc:
+                act = sc.get("actual") or {}
+                out.append(f"  - scope check [{sc.get('result')}, {sc.get('method')}]: required ({sc['required']['source']}) "
+                           f"“{_cell(sc['required']['quote'], 200)}” — certificate {sc.get('certificate')}"
+                           + (f" p.{act.get('page')} “{_cell(act.get('text'), 260)}”" if act else " (no scope statement)")
+                           + (f" — holder {sc.get('holder')}" if sc.get("holder") else ""))
+                for e in sc.get("elements") or []:
+                    out.append(f"    - {_cell(e['element'], 80)}: {e['status']} ({e.get('method')})"
+                               + (f" — certificate words “{_cell(e.get('certificate_words'), 80)}”" if e.get("certificate_words") else ""))
             for n in (p.get("notes") or []) + (p.get("policy_notes") or []):
                 out.append(f"  - note: {_cell(n, 400)}")
             out.append("")

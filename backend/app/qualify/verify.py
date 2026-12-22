@@ -13,6 +13,7 @@ that a Meets rests on no unverified inputs.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +31,7 @@ def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
     counts = {"evidence_used": 0, "quotes_checked": 0, "quote_on_page": 0, "file_type_match": 0,
               "structured_records": 0, "llm_facts": 0, "llm_facts_within_quote": 0, "pattern_facts": 0,
               "composite_quotes": 0, "parts": 0, "parts_consistent": 0, "meets_parts": 0, "template_checked": 0,
-              "meets_template_cap_checked": 0}
+              "meets_template_cap_checked": 0, "scope_checks": 0}
     templates: dict[str, dict[str, Any]] = {}
     problems: list[str] = []
     pages_cache: dict[tuple, tuple[dict, dict[int, str]]] = {}
@@ -95,6 +96,26 @@ def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
                     problems.append(f"{c['id']} '{p['part'][:50]}': Meets anchored on a template-looking document "
                                     f"({by_id[i].get('file_name')})")
             counts["meets_template_cap_checked"] += 1
+        for p in c.get("parts") or []:  # scope checks: both quotes, and the verdict agrees with the result
+            sc = p.get("scope_check")
+            if not sc:
+                continue
+            counts["scope_checks"] += 1
+            req_text = f"{c.get('requirement') or ''} {c.get('evidence_required') or ''}"
+            if sc["required"]["source"] == "requirement" and \
+                    re.sub(r"\s+", " ", sc["required"]["quote"]).lower() not in re.sub(r"\s+", " ", req_text).lower():
+                problems.append(f"{c['id']} '{p['part'][:40]}': required-scope quote not in the requirement text")
+            ev_id = (sc.get("actual") or {}).get("evidence_id")
+            if sc.get("actual") and (not ev_id or ev_id not in by_id):
+                problems.append(f"{c['id']} '{p['part'][:40]}': certificate scope not cited as verified evidence")
+            if sc.get("result") != "covered" and p["verdict"] == MEETS:
+                problems.append(f"{c['id']} '{p['part'][:40]}': Meets with scope result {sc.get('result')}")
+            for e in sc.get("elements") or []:
+                words = e.get("certificate_words")
+                if e["status"] in ("covered", "partly") and words and sc.get("actual") and \
+                        re.sub(r"\s+", " ", words).lower() not in re.sub(r"\s+", " ", sc["actual"]["text"]).lower() \
+                        and not words.startswith("CMMI for"):
+                    problems.append(f"{c['id']} '{p['part'][:40]}': scope words '{words[:40]}' not in the certificate scope")
         for p in c.get("parts") or []:
             counts["parts"] += 1
             ok = True

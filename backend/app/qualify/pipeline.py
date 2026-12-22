@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,7 @@ from . import checks
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience
 from .llm import QualifyLLM
+from . import patterns as P
 from .patterns import parse_bid_date
 from .pms_client import PMSError, ReadOnlyPMS
 from .policy import UTV, finalize
@@ -48,6 +49,8 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             return checks.check_turnover(ctx, crit, bag), None, [], {}
         if t == "net_worth":
             return checks.check_net_worth(ctx, crit, bag), None, [], {}
+        if t == "profit":
+            return checks.check_profit(ctx, crit, bag), None, [], {}
         if t == "financial_documents":
             return checks.check_financial_documents(ctx, crit, bag), None, [], {}
         if t == "certification":
@@ -86,6 +89,13 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         basis = basis_t or basis
         notes += notes_t
         retrieval = retrieval_t or retrieval
+    if ctx.bid_date is None:  # never a silent 'today': every part that needed the bid date says so
+        for p in parts:
+            if p.get("check_type") == "certification":
+                ctx.bid_date_review(p, f"certificate validity was checked against the run date "
+                                       f"{date.today().isoformat()} instead")
+            if p.get("check_type") == "years_in_business" and not P.as_on_date(crit.get("requirement") or "")[0]:
+                ctx.bid_date_review(p, "years in business need a reference date")
     flags = []
     if set(types) & {"legal_entity", "tax_registration", "local_presence"}:
         flags = ctx.id_flags  # filled by the identity cross-check before the criteria run
