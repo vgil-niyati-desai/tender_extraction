@@ -304,7 +304,10 @@ def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[s
     if not any(_SCORING_PAGE.search(t) for t in on_page):
         return False
     # a page that holds only scoring: half of the words are enough (the form shortens and adds "enclose certificate")
-    share = 0.7 if any(_ELIGIBILITY_PAGE.search(t) for t in on_page) else 0.5
+    mixed = any(_ELIGIBILITY_PAGE.search(t) for t in on_page)
+    if not mixed and not _ASKS.search(str(row.get("requirement") or "")):
+        return True  # 'Office set up in the city having a development team' in a score sheet: a parameter, nothing asked
+    share = 0.7 if mixed else 0.5
     for tq in tq_rows:
         tq_text = f"{tq.get('title') or ''} {tq.get('description') or ''} {tq.get('source_quote') or ''} {tq.get('clause_text') or ''}"
         if len(words & _content(tq_text)) >= share * len(words) and not numbers(text) - numbers(tq_text) - {"0", "1"}:

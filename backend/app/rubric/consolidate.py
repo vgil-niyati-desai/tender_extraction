@@ -90,6 +90,12 @@ _STD_RE = re.compile(r"(?i)\b(?:usfda|fda\s*510|eu[- ]?ce|\bce\b|iec\s*\d{4,}|is
 _AMOUNT_RE = re.compile(r"(?i)(?:(?:\brs\.?|\binr|₹)\s*\d|\d[\d,.]*\s*(?:lakh|lac|crore|cr\b|%|percent))")
 
 
+def states_a_rule(row: dict) -> bool:
+    from .harvest import states_a_rule as rule  # noqa: PLC0415 - harvest imports the gateway side of this package
+
+    return rule(row)
+
+
 def filter_other_noise(
     rows: list[dict],
     gw: Gateway,
@@ -108,7 +114,7 @@ def filter_other_noise(
             continue
         cat = r.get("category")
         cat_s = str(cat[0] if isinstance(cat, list) and cat else cat or "other").lower()
-        if cat_s == "other":
+        if cat_s == "other" and not states_a_rule(r):
             cands.append(r)
 
     if not cands:
@@ -310,6 +316,8 @@ def consolidate_bid_rows(
         cat_s = str(cat[0] if isinstance(cat, list) and cat else cat or "other").lower()
         blob = f"{r.get('title') or ''} {str(r.get('requirement') or '')[:140]}".lower()
         if cat_s in _CORE_PROTECT_RETAG and not re.search(r"bid\s+validity|statement\s+of\s+legal\s+capacity|verification\s+of", blob):
+            continue
+        if states_a_rule(r):
             continue
         retags_done.append({"id": rid, "to": st})
         if st == "none":

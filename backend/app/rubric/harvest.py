@@ -1099,7 +1099,8 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
         list(ex.map(run, batches))
     keep_with_list(ask)
     for r in ask:  # a prohibition, a threshold or a stated commitment is no matter of how the bid is handed in
-        if r.get("verified_stage") == "submission" and states_a_rule(r):
+        if r.get("verified_stage") not in (None, "bid") and _NOT_ALLOWED.search(str(r.get("requirement") or "")) or \
+                r.get("verified_stage") == "submission" and states_a_rule(r):
             r["verified_stage"] = "bid"
     out = []
     changed = []

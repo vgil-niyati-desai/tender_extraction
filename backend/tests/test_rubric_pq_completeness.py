@@ -342,6 +342,29 @@ def test_the_form_that_repeats_the_scoring_table_in_other_words():
     assert not scored_not_required(r, TQ, {("f.pdf", 60): "Eligibility criteria and Technical Score Matrix Table"})  # mixed page: stricter
 
 
+def test_a_parameter_of_a_score_sheet_is_not_a_condition_but_a_demand_there_may_be():
+    page = {("f.pdf", 60): "Annexure-5 Technical Score Matrix Table"}
+    assert scored_not_required(row("PQ-H1", "Office set up in the city having a software team, full details with evidence", "f.pdf p.60"), TQ, page)
+    assert not scored_not_required(row("PQ-H1", "The bidder must not be blacklisted by any State Government", "f.pdf p.60"), TQ, page)
+
+
+def test_later_clean_up_steps_keep_a_rule_at_the_bid_stage():
+    from backend.app.rubric.consolidate import consolidate_bid_rows, filter_other_noise
+
+    rows = [row(f"PQ-H{i}", t, harvested=True) for i, t in enumerate(
+        ["No consortium shall be allowed.", "Language of the bid is English", "GST", "PAN", "ITR", "EPF"], 1)]
+
+    class GW:
+        def chat(self, **kw):
+            ids = [f"PQ-H{i}" for i in (1, 2)]
+            return SimpleNamespace(content=json.dumps({"rows": [{"id": i, "stage": "submission"} for i in ids], "merges": [],
+                                                       "retag": [{"id": i, "stage": "submission"} for i in ids]}), finish_reason="stop")
+
+    for step in (filter_other_noise, consolidate_bid_rows):
+        out, _ = step(rows, GW(), None)
+        assert [r["stage"] for r in out[:2]] == ["bid", "submission"]
+
+
 def test_the_same_words_on_an_eligibility_page_stay_a_bid_condition():
     r = row("PQ-H1", "Bidder should have successfully implemented at least 2 ERP projects in the dairy industry in the last ten years", "f.pdf p.25")
     assert not scored_not_required(r, TQ, {("f.pdf", 25): "Pre-qualification criteria", ("f.pdf", 27): "Maximum Points"})
