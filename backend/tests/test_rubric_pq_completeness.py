@@ -12,7 +12,7 @@ import pytest
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import (Clause, _combine_parts, candidates, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
                                         needs_second_look,                                        segment, stage_answers, strip_signature, units)
-from backend.app.rubric.relations import (fix_polarity_titles, fold_version, names_a_document, only_bid_validity, place_harvested, relate_rows, restates,
+from backend.app.rubric.relations import (fix_polarity_titles, fold_version, names_a_document, is_form_field, only_a_preference, only_bid_validity, place_harvested, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
 from backend.app.rubric.validate import Page, Sources, validate
@@ -314,6 +314,31 @@ def test_the_name_of_a_document_is_not_a_condition(text, is_name):
     ("Validity of ISO certificate", "ISO 9001 certificate valid on the bid due date", False)])
 def test_bid_validity_is_a_formality_but_the_validity_of_a_certificate_is_not(title, req, formality):
     assert only_bid_validity(row("PQ-1", req, title=title)) is formality
+
+
+@pytest.mark.parametrize("text,field", [
+    ("PAN No. of the Agency GST No. of the Agency", True), ("Registration number of the firm. (as per Shops and Establishments Act.). Photocopies to be attached.", True),
+    ("9 Details of Registration of Firm (Provide Ref e.g. Roc Ref#)", True), ("Name and address of the bidder", True),
+    ("GST registration number of the firm must be valid on the bid date", False), ("Number of employees of the company at least 100", False),
+    ("Valid PAN and GST registration", False)])
+def test_a_blank_of_a_particulars_form_is_no_condition(text, field):
+    assert is_form_field(row("PQ-H1", text)) is field
+
+
+@pytest.mark.parametrize("text,pref", [
+    ("Preference will be given to ERP developers who have worked with an IIM.", True), ("Firms with an office in the city will be preferred.", True),
+    ("Purchase preference shall be given to MSEs. If L-1 is not an MSE, the MSE may match the price.", True), ("CMMI level 5 is desirable.", True),
+    ("The bidders who have developed such a system will get preference in the technical evaluation.", True),
+    ("The bidder should have a development centre in India and preferably an office in Kolkata", False),
+    ("The bidder must have ISO 9001. Preference will be given to CMMI level 5 firms.", False)])
+def test_an_optional_preference_is_no_condition(text, pref):
+    assert only_a_preference(row("PQ-1", text)) is pref
+
+
+@pytest.mark.parametrize("note", ["Joint Ventures/ Consortiums are not allowed.", "Consortium is not permitted.", "Sub-letting experience will not be considered."])
+def test_a_short_note_under_a_long_table_is_a_unit_of_its_own(note):
+    table = "\n".join(f"{i}. The bidder shall hold certificate {i}, valid on the bid date and issued by the competent authority of the State." for i in range(1, 12))
+    assert any(u.text.strip().endswith(note) and len(u.text) < 120 for u in units(Clause("4", "f", [3], f"{table}\nNote: {note}")))
 
 
 def test_an_item_of_an_eligibility_list_stays_with_its_list():

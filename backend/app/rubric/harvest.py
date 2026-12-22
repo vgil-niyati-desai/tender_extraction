@@ -271,7 +271,7 @@ def units(c: Clause) -> list[Clause]:
     for lines in pieces:
         rest: list[str] = []
         for sent in _SENTENCE.split("\n".join(lines).strip()):
-            if len(sent) >= 60 and _KEY_SENTENCE.search(sent):
+            if len(sent) >= 25 and _KEY_SENTENCE.search(sent):
                 texts += [" ".join(rest), sent]
                 rest = []
             else:

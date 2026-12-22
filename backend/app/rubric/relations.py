@@ -313,6 +313,31 @@ def names_a_document(row: dict) -> bool:
     return bool(_DOC_TITLE.search(text)) and len(text.split()) <= 18 and not _SAYS_SOMETHING.search(text) and not standards(text)
 
 
+_FIELD = re.compile(r"(?i)^\W*(?:\d{1,2}[.)]?\s*)?(?:name|address|(?:[\w.&/]+\s+){0,4}?(?:no\.?|nos\.?|number|details|particulars|date|year))(?!\w)[^.;:]{0,40}\b(?:of|for)\s+(?:the\s+)?"
+                    r"(?:firm|agency|bidder|company|tenderer|vendor|applicant|organi[sz]ation|contact|establishment|registration|incorporation)\b")
+_ASKS = re.compile(r"(?i)\b(?:must|shall|should|minimum|at\s+least|not\s+less|required|mandatory|has\s+to|have\s+to|only|not)\b|\u2265|>")
+
+
+def is_form_field(row: dict) -> bool:
+    """A blank of a bidder-particulars form ('PAN No. of the Agency', 'Details of registration of firm'): asks for a value,
+    sets no condition."""
+    text = str(row.get("requirement") or "")
+    return len(text.split()) <= 45 and bool(_FIELD.search(text)) and not _ASKS.search(text)
+
+
+_PREFERENCE = re.compile(r"(?i)\bpreference\s+(?:will|shall|may|would)\s+be\s+given|\b(?:will|shall|would)\s+be\s+preferred\b|\b(?:is|are)\s+(?:preferred|preferable|desirable)\b|"
+                         r"\badded\s+advantage\b|\b(?:gets?|has|have)\s+(?:a\s+)?preference\b|\bgiven\s+(?:a\s+)?(?:purchase\s+)?preference\b")
+
+
+def only_a_preference(row: dict) -> bool:
+    """'Preference will be given to ...': an advantage, not something a bidder is rejected for."""
+    req = str(row.get("requirement") or "")
+    if not _PREFERENCE.search(req):
+        return False
+    rest = " ".join(x for x in re.split(r"(?<=[.;])\s+", req) if not _PREFERENCE.search(x))
+    return not re.search(r"(?i)\b(?:must|minimum|at\s+least|not\s+less\s+than|mandatory|(?:bidders?|firm|company|agency|tenderers?)\s+(?:shall|should)\s+(?:have|be|possess|hold))\b", rest)
+
+
 _VALIDITY = re.compile(r"(?i)\b(?:bids?|offers?|tenders?|proposals?|quotations?)\b[^.;]{0,60}?\bvalid(?:ity)?\b|\bvalidity\s+(?:period\s+)?of\s+(?:the\s+)?"
                        r"(?:bids?|offers?|tenders?|proposals?)\b|\bvalid\s+for\b[^.;]{0,60}\b(?:opening|submission)\s+of\b")
 
@@ -336,7 +361,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     page_texts = {(p.get("file", ""), int(p.get("page") or 0)): p.get("text") or "" for p in pages or []}
     scored = 0
     for r in bid:
-        if names_a_document(r):
+        if names_a_document(r) or is_form_field(r):
             r["stage"] = "submission"
         elif scored_not_required(r, tq_rows or [], page_texts):
             r["stage"] = "later_stage"
@@ -350,6 +375,8 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     for r in fixed + bid:
         if is_bid(r) and only_bid_validity(r):
             r["stage"] = "submission"
+        elif is_bid(r) and only_a_preference(r):
+            r["stage"] = "later_stage"
     other += [r for r in bid if not is_bid(r)]
     bid = [r for r in bid if is_bid(r)]
     placed: list[dict] = []
