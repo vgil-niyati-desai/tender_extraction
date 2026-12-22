@@ -455,6 +455,13 @@ _PROOF_COMPLETION = re.compile(r"completion|client certificate|testimonial|go-?\
                                r"satisfactory\s+(?:completion|performance)", re.I)
 _YEARS = re.compile(r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)"
                     r"\s*(?:\(\s*\d+\s*\))?\s+years?\s+(?:of\s+)?experience", re.I)
+# a completion-type document whose own words say the work (go-live, completion) is still to come
+PENDING = re.compile(r"\bwill\s+(?:perform|complete|carry\s+out|do)\s+(?:the\s+)?(?:go[\s-]*live|completion|"
+                     r"implementation)|\bwill\s+go[\s-]*live\b|\bgo[\s-]*live\s+(?:is\s+)?(?:pending|awaited|"
+                     r"scheduled)|\b(?:yet|still)\s+to\s+(?:go[\s-]*live|be\s+(?:completed|implemented|live))|"
+                     r"\bexpected\s+to\s+(?:go[\s-]*live|be\s+(?:completed|live))\b", re.I)
+
+
 def needs_completion_proof(proof: str | None) -> bool:
     """Must a project show completed work (completion / go-live / client certificate)? Yes by default: experience is
     work done, and an LoI or work order proves award only. No when the tender's proof list accepts award documents
@@ -487,8 +494,28 @@ def required_years(text: str) -> int | None:
     return int(m.group(1)) if m.group(1).isdigit() else NUM_WORDS.get(m.group(1).lower())
 
 
+# the documents asked as proof are checked in code (needs_completion_proof), never as an attribute of the work
+_PROOF_SEGMENT = re.compile(r"purchase\s+orders?|go-?\s*live\s+certificates?|client\s+(?:list|references?|"
+                            r"certificates?)|confirmation\s+letters?|self-?\s*declaration|\bproof\s+of\b|"
+                            r"\bLOIs?\b|letters?\s+of\s+(?:intent|award)", re.I)
+# a per-project scale condition ('20 or more branches', '5 modules', '20+ users'): a project that shows the kind of
+# work but not the scale is close (Partially Meets, naming the scale), never a match
+_SCALE = re.compile(r"(?:\b\d[\d,]*\+?|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred)\b)"
+                    r"[^.;]{0,25}\b(?:branches|users|modules|employees|seats|sites|locations|accounts|members|beds|"
+                    r"villages|offices|outlets|terminals|transactions)\b", re.I)
+
+
+def _strip_proof(text: str) -> str:
+    """An attribute without its proof-document clause ('...; Client list with Purchase Orders or Go-Live
+    Certificates'): the work it names stays an attribute, the proof list does not."""
+    segs = [x for x in re.split(r"\s*;\s*", text) if x.strip()]
+    keep = [x for x in segs if not _PROOF_SEGMENT.search(x)]
+    return "; ".join(keep).strip()
+
+
 def parse_attributes(raw: Any) -> list[dict[str, Any]]:
-    """[{n, text, core, options}] from the judge; drops filler and code-checked attributes."""
+    """[{n, text, core, options}] from the judge; drops filler, code-checked attributes and proof-document clauses;
+    a per-project scale condition is never core."""
     out = []
     for i, a in enumerate(raw or [], 1):
         if isinstance(a, dict):
@@ -502,9 +529,22 @@ def parse_attributes(raw: Any) -> list[dict[str, Any]]:
             n = int(n)
         except (TypeError, ValueError):
             n = i
+        if not options:
+            text = _strip_proof(text)
         if text.strip() and not _FILLER.search(text) and not _CODE_CHECKED.search(text):
+            if _SCALE.search(text) and not options:
+                core = False
             out.append({"n": n, "text": text.strip(), "core": core, "options": options})
     return out
+
+
+def _is_count_attr(text: str) -> bool:
+    """An attribute that states how MANY projects / clients ('at least 3 Urban Co-operative Banks', 'minimum of 200
+    Co-operative Banks/Societies'): the number is counted in code over distinct matching projects."""
+    return bool(required_counts(text)) or bool(re.search(r"\b(?:at\s+least|minimum(?:\s+of)?|not\s+less\s+than)\s+"
+                                                         r"(?:\w+\s+)?\(?\d+\)?\s+(?:[A-Za-z/&-]+\s+){0,4}"
+                                                         r"(?:banks?|societ\w+|clients?|customers?|institutions?|"
+                                                         r"organi[sz]ations?|UCBs?|projects?)\b", text, re.I))
 
 
 def _years(a: date, b: date) -> float:
@@ -684,8 +724,9 @@ _SERVICE_ONLY = re.compile(r"\b(?:hosting|cloud\s+server|co-?location|data\s*cen
 
 
 _COUNT_NOUN = (r"(?:projects?|works?|assignments?|contracts?|orders?|implementations?|deployments?|installations?|"
-               r"engagements?|services?|clients?|customers?|apps?|applications?|portals?|websites?|systems?)")
-_COUNT_NUM = r"(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)"
+               r"engagements?|services?|clients?|customers?|apps?|applications?|portals?|websites?|systems?|"
+               r"banks?|societ(?:y|ies)|UCBs?|institutions?)")
+_COUNT_NUM = r"(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten)"
 _COUNT_BEFORE = re.compile(r"(?<![\d.,₹])(?<!Rs\.)(?<!Rs)(?<!INR)\b" + _COUNT_NUM + r"\b\s*(?:\(\s*(?:\d{1,2}|[a-z]+)\s*\)\s*)?"
                            r"(?:nos?\.?\s*(?:of\s+)?)?((?:[A-Za-z/&\-]+\s+){0,7}?)" + _COUNT_NOUN + r"\b", re.I)
 _COUNT_AFTER = re.compile(_COUNT_NOUN + r"[^.;\d]{0,40}?(?:at\s+least|atleast|minimum(?:\s+of)?|min\.?|not\s+less\s+than)\s+"
@@ -821,6 +862,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     needs_completion = needs_completion_proof(proof)
     attrs = parse_attributes(verdict.get("attributes"))
     cinfo = project_count(text)
+    if cinfo["n"] or cinfo["options"]:  # the number of projects is counted in code, not read per project
+        attrs = [a for a in attrs if a["options"] or not _is_count_attr(a["text"])]
     options = [] if cinfo["options"] else ((alts or {}).get("options") or [])  # count/value options are counted
     alt_attr = None
     if options:  # the attribute that carries the alternatives: the judge's, else a new one added by code
@@ -908,8 +951,18 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             status, rule_applied = "close", True
         if status == "close" and work_type == "close":
             why.append("related but different kind of system (work type close): counts at most as Partially Meets")
-        if status == "match" and needs_completion and not any(
-                PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1 for i in ids):
+        pending = [i for i in ids if PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1
+                   and PENDING.search(by_id[i]["quote"])]
+        pending_docs = {by_id[i].get("pms_doc_id") for i in pending}
+        done_ids = [i for i in ids if PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1
+                    and by_id[i].get("pms_doc_id") not in pending_docs]
+        if status in ("match", "close") and pending and not done_ids:
+            if status == "match":
+                status, rule_applied = "close", True
+            why.append("its completion-type document says the work is still pending ('"
+                       + " ".join(PENDING.search(by_id[pending[0]]["quote"]).group(0).split()) + "'): completed work "
+                       "is not shown")
+        elif status == "match" and needs_completion and not done_ids:
             status, rule_applied = "close", True
             why.append("only award documents (LoI / work order / contract): award is shown, completed work is not")
         if status == "match" and ids and all(flagged(by_id[i]) for i in ids):
@@ -1107,14 +1160,30 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         gaps.extend(template_gaps)
         fixable.extend(dict.fromkeys(template_fixes))
     if verdict_value == UTV:
-        core_txt = attr_list(sorted(core)) or text
-        lines.insert(0, f"No past work in PMS shows {core_txt}.")
         related = [a for a in assessed if a["status"] == "related" and a["work_type"] in ("same", "close")]
         related += [a for a in assessed if a["status"] == "related" and a["work_type"] == "different"
                     and (a["shows"] or a["alternatives_shown"])]
+        shown_any = {n for a in assessed if a["evidence_ids"] for n in a["shows"]}
+        unshown = sorted(core - shown_any)
         if related:
-            lines.append("Closest, does not count: " + "; ".join(_why_not(a, attr_list) for a in related[:4]) + ".")
-        gaps.append(f"no past work in PMS shows {core_txt}")
+            best = max(related, key=lambda a: (a["work_type"] == "same", len(set(a["shows"]) & core), len(a["shows"])))
+            shows_txt = attr_list(best["shows"]) or "none of the requirement's attributes"
+            lacks = [n for n in best["missing"] if n != best.get("excluded_attr")]
+            lack_bits = (["not shown: " + attr_list(lacks)] if lacks else []) + list(best["caveats"])
+            lead = (f"No project counts. Closest: {best['project']} shows {shows_txt}; it lacks: "
+                    + ("; ".join(lack_bits) or "a condition the judge did not name") + ".")
+            lines.insert(0, lead)
+            if unshown:
+                lines.insert(1, f"No assessed project shows: {attr_list(unshown)}.")
+            if len(related) > 1:
+                lines.append("Other projects read, not counted: " + "; ".join(
+                    _why_not(a, attr_list) for a in related if a is not best)[:900] + ".")
+            gaps.append(f"no project counts; closest: {best['project']}"
+                        + (f"; not shown by any project: {attr_list(unshown)}" if unshown else ""))
+        else:
+            core_txt = attr_list(sorted(core)) or text
+            lines.insert(0, f"No past work in PMS shows {core_txt}.")
+            gaps.append(f"no past work in PMS shows {core_txt}")
         fixable.append("if such work exists: its work order and completion/client certificate in PMS")
     if verdict_value == PARTIAL and any("award documents" in c for a in closes for c in a["caveats"]):
         fixable.append("completion or client certificates for the projects above")

@@ -287,3 +287,99 @@ def test_a_template_is_never_cited_under_a_meets_but_other_documents_keep_it():
     only = enforce_part({"part": "y", "check_type": "similar_experience", "verdict": MEETS, "explanation": "ok",
                          "evidence_ids": ["E1"]}, ev)
     assert only["verdict"] == PARTIAL  # resting only on a template stays capped
+
+
+# ---------------------------------------------------------------- step 3 (R1): experience judging
+
+from backend.app.qualify.alternatives import split_alternatives  # noqa: E402
+from backend.app.qualify.experience import assess, parse_attributes  # noqa: E402
+
+EXP_BID = date(2026, 3, 11)
+
+
+def _bag(*projects):
+    """projects: (pid, doc_type, quote). One LLM-extracted quote per project."""
+    bag, ids = EvidenceBag("PQ-X"), {}
+    for pid, doc_type, quote in projects:
+        meta = {"_id": f"d-{pid}", "file_name": f"{pid}.pdf", "document_type": doc_type}
+        ids[pid] = bag.add_quote(meta, {1: quote + "\nanything else"}, quote, page=1, extracted_by="llm",
+                                 fact=quote, supports="work", values={"project_id": pid})
+    return bag, ids
+
+
+def _read(projects, attrs):
+    return {"attributes": attrs, "summary": "s",
+            "projects": [{"project": name, "evidence_ids": [eid], "work_type": "same", "shows": shows,
+                          "options_shown": {}, "reason": "r", "client_type": "cooperative"}
+                         for name, eid, shows in projects]}
+
+
+def test_proof_lists_are_not_attributes_and_per_project_scale_is_not_core():
+    got = parse_attributes([
+        {"n": 1, "text": "ASP model live at Urban Co-operative Banks; Client list with Purchase Orders or Go-Live "
+         "Certificates", "core": True},
+        {"n": 2, "text": "Bank has 20 or more branches", "core": True}])
+    assert got[0]["text"] == "ASP model live at Urban Co-operative Banks" and got[0]["core"]
+    assert got[1]["core"] is False
+
+
+def test_or_more_and_proof_lists_are_not_alternatives():
+    t = ("The bidder should have successfully implemented CBS in ASP model for at least 3 Urban Co-operative Banks, "
+         "each having 20 or more branches. Work Orders / Client Certificates")
+    assert split_alternatives(t) is None
+    t2 = ("cloud-based CBS installations for a minimum of fifty (50) Co-operative Banks/Societies in Kerala. Client "
+          "references, Work Orders, or a self-declaration along with a client list confirming cloud installations.")
+    assert split_alternatives(t2) is None
+    keep = split_alternatives("websites for educational institutes, colleges, or companies")
+    assert keep and keep["options"] == ["educational institutes", "colleges", "companies"]
+
+
+def test_a_project_missing_only_the_scale_is_close_and_the_count_is_enforced_in_code():
+    text = ("implemented CBS in ASP model for at least 3 Urban Co-operative Banks, each having 20 or more branches. "
+            "Work Orders / Client Certificates")
+    bag, ids = _bag(("a", "Work Order", "Work order for E-Banker Core Banking Software on ASP Model for the bank"),
+                    ("b", "Work Order", "Agreement for Core Banking Solution on ASP basis for the Urban Co-op Bank"))
+    attrs = [{"n": 1, "text": "Implementation of CBS in ASP model", "core": True},
+             {"n": 2, "text": "Client is an Urban Co-operative Bank", "core": True},
+             {"n": 3, "text": "Bank has 20 or more branches", "core": True},
+             {"n": 4, "text": "at least 3 Urban Co-operative Banks", "core": True}]
+    r = assess(text, _read([("A bank", ids["a"], [1, 2]), ("B bank", ids["b"], [1, 2])], attrs), bag, window=None,
+               bid_date=EXP_BID, years_n=None, proof="Work Orders / Client Certificates", alts=None)
+    assert r["verdict"] == PARTIAL and "20 or more branches" in r["explanation"]
+    # every condition shown but only 2 of the 3 banks: still Partially Meets, by the count in code
+    r2 = assess(text, _read([("Alpha Urban Bank", ids["a"], [1, 2, 3]), ("Bravo Merchants Bank", ids["b"], [1, 2, 3])], attrs), bag,
+                window=None, bid_date=EXP_BID, years_n=None, proof="Work Orders / Client Certificates", alts=None)
+    assert r2["verdict"] == PARTIAL and r2["project_count"]["shortfall"] == "2 of 3 shown"
+    # a project that shows no core work does not become close
+    r3 = assess(text, _read([("A bank", ids["a"], [2])], attrs), bag, window=None, bid_date=EXP_BID, years_n=None,
+                proof="Work Orders / Client Certificates", alts=None)
+    assert r3["verdict"] == UTV
+
+
+def test_a_letter_saying_go_live_is_still_to_come_is_not_completed_work():
+    bag, ids = _bag(("p", "Client Testimonial", "Once the Data Centre upgradation is completed by Bank, VGIPL will "
+                                                "perform Go Live of the CBS software along with all the allied modules"),
+                    ("q", "Completion Certificate", "has successfully implemented the Core Banking Software across all "
+                                                    "branches of the bank"))
+    attrs = [{"n": 1, "text": "Core banking software implementation for co-operative banks", "core": True}]
+    pend = assess("CBS for co-operative banks", _read([("P bank", ids["p"], [1])], attrs), bag, window=None,
+                  bid_date=EXP_BID, years_n=None, proof="Go-live certificates", alts=None)
+    assert pend["verdict"] == PARTIAL and any("still pending" in c for c in pend["assessments"][0]["caveats"])
+    done = assess("CBS for co-operative banks", _read([("Q bank", ids["q"], [1])], attrs), bag, window=None,
+                  bid_date=EXP_BID, years_n=None, proof="Go-live certificates", alts=None)
+    assert done["verdict"] == MEETS
+
+
+def test_unable_to_verify_names_the_closest_project_and_never_denies_work_that_was_shown():
+    text = "CBS live in at least two Urban Co-operative Banks classified as RBI Level 3"
+    bag, ids = _bag(("a", "Completion Certificate", "implemented Core Banking Software for the Urban Co-op Bank"))
+    attrs = [{"n": 1, "text": "CBS implementation and running live", "core": True},
+             {"n": 2, "text": "RBI Level 3 classification", "core": True}]
+    r = assess(text, _read([("A bank", ids["a"], [1])], attrs), bag, window=None, bid_date=EXP_BID, years_n=None,
+               proof=None, alts=None)
+    assert r["verdict"] == UTV
+    assert r["explanation"].startswith("No project counts. Closest: A bank shows CBS implementation and running live")
+    assert "RBI Level 3 classification" in r["explanation"] and "No past work in PMS shows CBS" not in r["explanation"]
+    none = assess(text, {"attributes": attrs, "projects": [], "summary": ""}, bag, window=None, bid_date=EXP_BID,
+                  years_n=None, proof=None, alts=None)
+    assert none["explanation"].startswith("No past work in PMS shows")
