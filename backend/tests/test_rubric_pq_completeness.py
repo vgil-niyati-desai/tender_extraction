@@ -92,6 +92,17 @@ def test_a_looser_version_does_not_change_the_requirement():
     assert out[0]["requirement"].endswith("all three years") and [v["governs"] for v in out[0]["variants"]] == [True, False]
 
 
+@pytest.mark.parametrize("old,new,rows", [
+    ("Source code review within the past 12 months", "CERT-In empanelled VAPT and code review certificates", 2),  # recency would be lost
+    ("Turnover of Rs 5 crore", "Bidder must be profitable with audited turnover statements", 2),
+    ("Turnover of Rs 5 crore in any one year of the last 3 years", "Average turnover of Rs 5 crore in the last 3 years", 1),
+    ("A registered company in India operating for five years", "A registered company in Karnataka operating for five years", 1),
+    ("Consortium is allowed", "Consortium bidding is strictly not allowed", 1)])
+def test_a_governing_version_never_hides_a_threshold_of_the_other(old, new, rows):
+    out, _ = relate_rows([row("PQ-1", old)], [row("PQ-H2", new)], Relate({new[:25]: ("version", old[:20], "new")}), None)
+    assert len(out) == rows
+
+
 def test_two_new_rows_can_be_versions_of_each_other_and_an_unanswered_row_stays():
     new = [row("PQ-H1", "Bidder shall have done 4 ERP projects", "check.docx p.1"),
            row("PQ-H2", "Bidder shall have done 2 ERP projects", "portal.html p.1")]

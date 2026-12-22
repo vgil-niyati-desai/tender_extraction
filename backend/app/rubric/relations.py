@@ -78,6 +78,20 @@ def restates(text: str, row: dict) -> bool:
     return len(wa) >= 3 and len(wa & wb) >= 0.9 * len(wa)
 
 
+_QUANTITIES = {
+    "money": re.compile(r"(?i)(?:rs\.?|inr|\u20b9)\s*\d|\d\s*(?:crores?|cr\b|lakhs?|lacs?)"),
+    "percent": re.compile(r"(?i)\d\s*(?:%|per\s?cent|percent)"),
+    "time": re.compile(r"(?i)(?:\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve))\s*\)?\s*(?:\w+\s+){0,2}?(?:years?|yrs?|months?|days?)\b"),
+    "count": re.compile(r"(?i)(?:\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|hundred))\s*\)?\s*(?:[\w-]+\s+){0,3}?"
+                        r"(?:projects?|works?|clients?|customers?|banks?|branches|employees|professionals|users|installations|orders|members|sites)\b"),
+}
+
+
+def quantities(s: Any) -> set[str]:
+    """The kinds of measured threshold a text states (money, percent, a period, a count of things)."""
+    return {k for k, rx in _QUANTITIES.items() if rx.search(str(s or ""))}
+
+
 RELATE_SYSTEM = "You compare conditions of one public tender and say which of them are the same. Return strict JSON only."
 RELATE_RULES = (
     "Above are eligibility conditions taken from different places of ONE tender (tender text, annexures, forms, checklist, "
@@ -247,6 +261,11 @@ def relate_rows(fixed: list[dict], new: list[dict], gw: Gateway, cfg: Settings, 
             continue
         of = resolve(a["of"])
         row, into = rows[k], rows[of]
+        if a["relation"] == "version":  # the text that governs must not lose a kind of threshold only the other one states
+            governing, other = (row, into) if a["stricter"] == k else (into, row)
+            if quantities(other.get("requirement")) - quantities(governing.get("requirement")):
+                stats["kept_apart"] = stats.get("kept_apart", 0) + 1
+                continue
         stats["log"].append({"row": f"{row.get('rfp_page')} {row.get('rfp_sl_no')}: {row.get('title')}", "relation": a["relation"],
                              "of": f"{into.get('rfp_page')} {into.get('rfp_sl_no')}: {into.get('title')}", "difference": a["difference"]})
         if a["relation"] == "same":
