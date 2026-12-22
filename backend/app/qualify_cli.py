@@ -31,8 +31,8 @@ def _run(args: argparse.Namespace) -> int:
         DEFAULT_ROOT / tender / f"{datetime.now():%Y%m%d-%H%M%S}-{mode}"
     only = [x for x in (args.criteria or "").split(",") if x.strip()] or None
     replay = [Path(p).expanduser() for p in args.replay_pms or []]
-    result = run(rubric, out, use_llm=not args.no_llm, only=only, replay_dirs=replay, offline=args.offline,
-                 tender_id=args.tender_id)
+    result = run(rubric, out, use_llm=not args.no_llm, use_plan=not args.no_plan, only=only, replay_dirs=replay,
+                 offline=args.offline, tender_id=args.tender_id)
     v, m = result["verdicts"], result["metrics"]
     print(f"mode={v['mode']} bid_date={v['tender']['bid_date']} out={out}")
     for c in v["criteria"]:
@@ -89,6 +89,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--replay-pms", action="append", help="reuse PMS responses cached by an earlier run "
                    "(<run>/pms_cache); repeatable")
     r.add_argument("--offline", action="store_true", help="never call PMS; fail on anything not in the cache")
+    r.add_argument("--no-plan", action="store_true", help="the wording rules alone decide what each row asks "
+                                                            "(no fact plan); for comparison")
     r.add_argument("--no-llm", action="store_true", help="DIAGNOSTIC/comparison mode: zero LLMThing calls "
                    "(same pipeline; similarity criteria stay Unable to Verify). Not the production mode.")
     r.add_argument("--tender-id", help="the app's tender/job id for this rubric (recorded in verdicts.json; taken "

@@ -48,15 +48,17 @@ class QualifyLLM:
             self._gateway.close()
 
     def json_call(self, purpose: str, system: str, user: str, *, model: str | None = None, max_tokens: int = 2000,
-                  section: str | None = None) -> dict[str, Any] | None:
-        """One JSON-mode call (one repair retry on unparsable output). None when disabled or failed."""
+                  section: str | None = None, schema: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """One JSON-mode call (one repair retry on unparsable output; ``schema`` constrains the reply). None when
+        disabled or failed."""
         if not self.enabled:
             return None
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         for attempt in range(2):
             try:
                 result = self.gateway.chat(purpose=f"qualify_{purpose}", model=model or self.fast_model,
-                                           messages=messages, max_tokens=max_tokens, json_mode=True, section=section)
+                                           messages=messages, max_tokens=max_tokens, json_mode=True, section=section,
+                                           **({"json_schema": schema} if schema else {}))
             except GatewayError as error:
                 with self._lock:
                     self.errors.append({"purpose": purpose, "section": section, "code": error.code,

@@ -11,7 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks, link
+from . import checks, fact_plan, link
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience
 from .llm import QualifyLLM
@@ -88,6 +88,10 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     with ctx.stage("classify"):
         types, how = checks.classify(crit, ctx)
         types = checks.routed_types(crit, types)
+        plan, rule_types = ctx.fact_plans.get(crit["id"]), types
+        settled = fact_plan.settle(crit, plan, rule_types)  # None: the rules' types stand
+        if settled:
+            types, how = settled["types"], "plan"
     original_requirement = crit.get("requirement")
     crit = {**crit, "check_types": types}
     estimate = P.estimate_inr((ctx.tender or {}).get("estimated_value"))
@@ -99,7 +103,7 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     retrieval: dict[str, Any] = {}
     for t in types:
         try:
-            got, basis_t, notes_t, retrieval_t = _run_check(ctx, crit, bag, t)
+            got, basis_t, notes_t, retrieval_t = _run_check(ctx, fact_plan.check_row(crit, settled, t), bag, t)
         except PMSError as error:  # PMS unavailable for this check: that part only is Unable to Verify
             got, basis_t, notes_t, retrieval_t = [part(crit.get("title") or "Requirement", t, UTV,
                                                        f"PMS data not available: {error}", decided_by="none",
@@ -124,6 +128,11 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
             p["noncompliance_evidence_ids"] = []
             p.setdefault("needs_review", []).append(f"Does Not Meet from a {p.get('check_type')} check that the "
                                                     "requirement does not ask for was set aside")
+    if settled:  # facts no check verifies, facts of others and of every member hold the verdict back
+        parts = fact_plan.apply(crit, settled, parts)
+    elif plan and parts:  # the planner's reading did not pass the checks in code: the rules stand, a person looks
+        parts[0].setdefault("needs_review", []).append("the requirement could not be split into facts reliably; the "
+                                                       "rules' reading was used")
     holder = checks.condition_holder(crit)
     if holder:  # whose condition: a third party's is never decided from the bidder's own documents
         parts = checks.third_party_parts(crit, parts, holder)
@@ -142,7 +151,8 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
     checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict
-    verdict["condition_holder"] = holder or "bidder"
+    verdict["condition_holder"] = holder or next(iter((settled or {}).get("holder", {}).values()), "bidder")
+    verdict["fact_plan"] = fact_plan.describe(plan, settled, rule_types)
     if crit.get("estimate_note") and "requirement" in verdict:
         verdict["requirement"] = original_requirement  # the row as extracted; the rupee figures are in the explanation
     verdict["template_checks"] = [
@@ -181,7 +191,7 @@ def _fact_counts(results: list[dict[str, Any]]) -> dict[str, int]:
 
 def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[str] | None = None,
         replay_dirs: list[Path] | None = None, offline: bool = False, pms: ReadOnlyPMS | None = None,
-        llm: QualifyLLM | None = None, tender_id: str | None = None) -> dict[str, Any]:
+        llm: QualifyLLM | None = None, tender_id: str | None = None, use_plan: bool = True) -> dict[str, Any]:
     t0 = time.monotonic()
     tender_id, tender_id_source = link.resolve_tender_id(rubric_path, tender_id)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -198,6 +208,9 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
             checks.id_crosscheck(ctx)
         except Exception as error:  # noqa: BLE001 - a cross-check failure must not stop the run
             ctx.id_flags = [f"ID cross-check failed: {error}"]
+    if use_plan:
+        with ctx.stage("fact_plan"):
+            ctx.fact_plans = fact_plan.plan_all(llm, criteria)
     results = []
     for crit in criteria:
         fingerprint = link.criterion_fingerprint(crit)  # of the row as extracted, before anything reads it

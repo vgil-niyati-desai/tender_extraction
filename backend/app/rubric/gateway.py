@@ -168,6 +168,7 @@ class Gateway:
         seed: int | None = 42,
         think: bool = False,
         json_mode: bool = False,
+        json_schema: dict[str, Any] | None = None,
         top_p: float | None = None,
         section: str | None = None,
         give_up_if_unavailable: bool = False,
@@ -187,7 +188,8 @@ class Gateway:
         if "qwen" in model.lower() and temperature == 0.0:
             payload["presence_penalty"] = 0.15
         if json_mode:
-            payload["response_format"] = {"type": "json_object"}
+            payload["response_format"] = {"type": "json_object"} if json_schema is None else {
+                "type": "json_schema", "json_schema": {"name": "reply", "schema": json_schema, "strict": True}}
         entry: dict[str, Any] = {
             "purpose": purpose,
             "section": section,
