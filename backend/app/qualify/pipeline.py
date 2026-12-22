@@ -124,6 +124,9 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
             p["noncompliance_evidence_ids"] = []
             p.setdefault("needs_review", []).append(f"Does Not Meet from a {p.get('check_type')} check that the "
                                                     "requirement does not ask for was set aside")
+    holder = checks.condition_holder(crit)
+    if holder:  # whose condition: a third party's is never decided from the bidder's own documents
+        parts = checks.third_party_parts(crit, parts, holder)
     if ctx.bid_date is None:  # never a silent 'today': every part that needed the bid date says so
         for p in parts:
             if p.get("check_type") == "certification":
@@ -139,6 +142,7 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
     checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict
+    verdict["condition_holder"] = holder or "bidder"
     if crit.get("estimate_note") and "requirement" in verdict:
         verdict["requirement"] = original_requirement  # the row as extracted; the rupee figures are in the explanation
     verdict["template_checks"] = [

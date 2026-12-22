@@ -969,6 +969,29 @@ def project_values(bag_items: list[dict], ids: list[str], pid: str | None) -> li
     return sorted(out, key=lambda x: -x[0])
 
 
+_AMENDMENT = re.compile(r"amend|addend|corrigend|revised|revision", re.I)
+_SEPARATE_AWARD = re.compile(r"\bAMC\b|annual\s+maintenance|\bO\s*&\s*M\b|operations?\s+(?:and|&)\s+maintenance|"
+                             r"renewal|renewed|extension|extended|maintenance\s+(?:contract|agreement|services?)|"
+                             r"support\s+(?:contract|agreement|services?)|\bATS\b|annual\s+technical\s+support|"
+                             r"post[\s-]*implementation", re.I)
+
+
+def award_relation(award: dict, other: dict) -> str:
+    """How the document of a smaller value ('other') relates to the award's: 'same' (the same LoI / order / contract,
+    or its amendment), 'separate' (the other is a later AMC / O&M / renewal / extension / support contract, an award
+    of its own: said by its type, file name, quote, or a PMS project title of its own) or 'unknown'."""
+    if award.get("pms_doc_id") and award.get("pms_doc_id") == other.get("pms_doc_id"):
+        return "same"
+    if any(_AMENDMENT.search(f"{e.get('document_type') or ''} {e.get('file_name') or ''}") for e in (award, other)):
+        return "same"
+    own = f"{other.get('document_type') or ''} {other.get('file_name') or ''} {other.get('quote') or ''}"
+    title = str(other.get("project_title") or "")
+    if _SEPARATE_AWARD.search(own) or (title and title != str(award.get("project_title") or "")
+                                       and _SEPARATE_AWARD.search(title)):
+        return "separate"
+    return "unknown"
+
+
 def project_value(bag_items: list[dict], ids: list[str], pid: str | None) -> tuple[float, str | None]:
     """The project's largest award value (amount, evidence id); see project_values."""
     vals = project_values(bag_items, ids, pid)
@@ -1193,11 +1216,17 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 if value_eid and value_eid not in ids:  # the award amount the judge did not cite is cited here
                     value_ids.append(value_eid)
                 shows |= value_attrs
-                lower = [(v, i) for v, i in award_values[1:] if v < threshold]
-                if lower:  # two award values of one project and only the larger passes: at most Partially Meets
-                    value_conflict = (f"two award values for this project: ₹{best / 1e5:,.2f} lakh ({value_eid}) "
-                                      f"reaches ₹{threshold / 1e5:,.0f} lakh, ₹{lower[0][0] / 1e5:,.2f} lakh "
-                                      f"({lower[0][1]}) does not; counts at most as Partially Meets")
+                # two values for what may be the SAME award (one LoI / order / contract or its amendment) and only
+                # the larger passes: at most Partially Meets. A later AMC / O&M / renewal contract is an award of its
+                # own and is no conflict: the original award counts on its own proof.
+                lower = [(v, i, award_relation(by_id[value_eid], by_id[i])) for v, i in award_values[1:]
+                         if v < threshold and value_eid in by_id and i in by_id]
+                lower = [x for x in lower if x[2] != "separate"]
+                if lower:
+                    how = "the same award" if lower[0][2] == "same" else "the same award or not (cannot tell)"
+                    value_conflict = (f"two values for {how}: ₹{best / 1e5:,.2f} lakh ({value_eid}) reaches "
+                                      f"₹{threshold / 1e5:,.0f} lakh, ₹{lower[0][0] / 1e5:,.2f} lakh ({lower[0][1]}) "
+                                      f"does not; counts at most as Partially Meets")
                     why.append(value_conflict)
                     review.append(f"{jp.get('project')}: {value_conflict}")
                     rule_applied = True

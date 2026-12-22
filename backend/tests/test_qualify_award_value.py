@@ -53,8 +53,8 @@ DEV = ("Completion Certificate", "cc.pdf",
        "the design, development and implementation of the integrated portal for the State Board")
 AWARD = ("LOI", "loi.pdf", "Letter of Intent. Grand Total 4,62,78,299/- 84,21,714/- 5,47,00,013/- as per rates",
          "Grand Total 4,62,78,299/- 84,21,714/- 5,47,00,013/-")
-RENEWAL = ("Agreement", "om.pdf", "Operation and maintenance. Total Charges for two year = Rs.1,13,70,516.00/- + GST",
-           "Total Charges for two year = Rs.1,13,70,516.00/- + GST")
+RENEWAL = ("Agreement", "om.pdf", "Operation and maintenance. Total O&M Charges for two year = Rs.1,13,70,516.00/- + GST",
+           "Total O&M Charges for two year = Rs.1,13,70,516.00/- + GST")
 
 
 def _reading(*groups):
@@ -75,17 +75,16 @@ def test_renewal_cited_award_uncited_uses_award():
     bag, ids = _bag([("p1", *DEV), ("p1", *AWARD), ("p1", *RENEWAL)])
     res = _run(REQ, _reading(("Portal", [ids["cc.pdf"], ids["om.pdf"]], [1, 2])), bag)
     a = res["assessments"][0]
-    # the award passes, the cited O&M value does not: two award values -> at most Partially Meets, both named
-    assert res["verdict"] == PARTIAL and 3 in a["shows"] and a["best_amount"] == 54_700_013
+    # a later O&M contract is an award of its own, not a conflict: the original award counts in full
+    assert res["verdict"] == MEETS and 3 in a["shows"] and a["best_amount"] == 54_700_013
     assert a["value_evidence_id"] == ids["loi.pdf"] and ids["loi.pdf"] in res["evidence_ids"]
-    assert any("two award values" in c for c in a["caveats"])
 
 
 def test_award_and_renewal_both_cited_largest_wins():
     bag, ids = _bag([("p1", *DEV), ("p1", *AWARD), ("p1", *RENEWAL)])
     res = _run(REQ.replace("project fee at least INR 2 Crores", "order value not less than Rs. 200 lakhs"),
                _reading(("Portal", [ids["cc.pdf"], ids["om.pdf"], ids["loi.pdf"]], [1, 2])), bag)
-    assert res["verdict"] == PARTIAL and res["assessments"][0]["best_amount"] == 54_700_013
+    assert res["verdict"] == MEETS and res["assessments"][0]["best_amount"] == 54_700_013
 
 
 def test_award_alone_passes_without_a_conflict():
@@ -101,7 +100,7 @@ def test_work_order_reworded_award_and_amc():
     bag, ids = _bag([("p2", *DEV), ("p2", *wo), ("p2", *amc)])
     res = _run("software development for a government department, contract value of Rs. 2 Cr or more",
                _reading(("System", [ids["cc.pdf"], ids["amc.pdf"]], [1, 2])), bag)
-    assert res["verdict"] == PARTIAL and res["assessments"][0]["best_amount"] == 2.4e7  # AMC value is the second
+    assert res["verdict"] == MEETS and res["assessments"][0]["best_amount"] == 2.4e7  # the AMC is its own award
 
 
 def test_only_award_below_threshold_stays_failing():
@@ -215,3 +214,22 @@ def test_uncited_award_quote_needs_value_words_and_emd_never_counts():
     bag3, ids3 = _bag([("p1", *DEV), ("p1", *bare)])
     res3 = _run(REQ, _reading(("Portal", [ids3["cc.pdf"]], [1, 2])), bag3)
     assert res3["verdict"] == UTV  # an uncited amount whose words do not call it the award's value is not used
+
+
+# ---------------------------------------------------------------- two values: same award, separate award, cannot tell
+
+def test_two_values_of_the_same_award_cap_at_partial():
+    revised = ("Addendum", "loi_amendment.pdf", "Amendment to the Letter of Intent. Revised total contract value "
+               "Rs. 1.8 crore", "Revised total contract value Rs. 1.8 crore")
+    bag, ids = _bag([("p1", *DEV), ("p1", *AWARD), ("p1", *revised)])
+    res = _run(REQ, _reading(("Portal", [ids["cc.pdf"], ids["loi_amendment.pdf"]], [1, 2])), bag)
+    a = res["assessments"][0]
+    assert res["verdict"] == PARTIAL and any("the same award:" in c for c in a["caveats"])
+
+
+def test_two_values_that_cannot_be_told_apart_cap_at_partial():
+    other = ("Contract", "contract.pdf", "Contract agreement. Contract value Rs. 1.2 crore", "Contract value Rs. 1.2 crore")
+    bag, ids = _bag([("p1", *DEV), ("p1", *AWARD), ("p1", *other)])
+    res = _run(REQ, _reading(("Portal", [ids["cc.pdf"], ids["contract.pdf"]], [1, 2])), bag)
+    a = res["assessments"][0]
+    assert res["verdict"] == PARTIAL and any("cannot tell" in c for c in a["caveats"])

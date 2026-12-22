@@ -2395,6 +2395,72 @@ def any_n_proof_parts(ctx: Ctx, crit: dict[str, Any]) -> list[dict[str, Any]]:
     return [p]
 
 
+# whose condition is this: a separate party the bidder brings (cloud service provider, OEM of the offered product,
+# sub-contractor), not the bidder. 'manufacturer' / 'importer' / 'JV' in applies_to_bidder_type usually mean "when
+# the bidder is one", so only these explicit third parties count.
+_THIRD_PARTY = (r"CSPs?|cloud\s+service\s+providers?|OEMs?|original\s+equipment\s+manufacturers?|sub-?\s?contractors?|"
+                r"(?:hosting|data\s*cent(?:re|er)|internet|telecom)\s+service\s+providers?|ISPs?")
+_THIRD_PARTY_TYPE = re.compile(rf"^\s*(?:{_THIRD_PARTY}|cloud[_\s]service[_\s]provider|sub[_\s]?contractor)\s*$", re.I)
+_THIRD_PARTY_TITLE = re.compile(rf"^\s*(?:the\s+)?(?:{_THIRD_PARTY})\b\s*(?:[:\-–]|\s(?!(?:authori[sz]ation|"
+                                r"authori[sz]ed|partner|letter|support|undertaking|MAF)\b))", re.I)
+_THIRD_PARTY_SUBJECT = re.compile(rf"^\s*(?:the\s+)?(?:proposed\s+|offered\s+|selected\s+)?(?:{_THIRD_PARTY})"
+                                  r"(?:\s*\([^)]{0,40}\))?\s+(?:should|must|shall|has|have|is|needs?|to\s+be)\b", re.I)
+_BIDDER_NOUN = re.compile(r"\b(?:bidders?|tenderers?|SI|system\s+integrators?|service\s+providers?|vendors?|agency|"
+                          r"agencies|firms?|applicants?|MSP)\b", re.I)
+_BIDDER_TYPE = re.compile(r"\b(?:all|bidders?|msp|system\s+integrator|si|lead|prime|sole)\b", re.I)
+
+
+def condition_holder(crit: dict[str, Any]) -> str | None:
+    """The third party a condition is about (e.g. 'CSP', 'OEM'), or None when it is the bidder's own condition.
+    Read from extraction's applies_to_bidder_type (explicit third-party values only), the row title ('CSP: ...',
+    'OEM Turnover') and the requirement's own subject ('The OEM should have ...')."""
+    kinds = [str(k) for k in crit.get("applies_to_bidder_type") or [] if k]
+    if kinds and not any(_BIDDER_TYPE.search(k) for k in kinds):
+        third = [k for k in kinds if _THIRD_PARTY_TYPE.match(k.replace("_", " "))]
+        if third:
+            name = third[0].replace("_", " ")
+            return name.upper() if len(name) <= 4 else name
+    names_bidder = _BIDDER_NOUN.search(crit.get("requirement") or "")
+    for text, rx in ((crit.get("title") or "", _THIRD_PARTY_TITLE), (crit.get("requirement") or "", _THIRD_PARTY_SUBJECT)):
+        if rx is _THIRD_PARTY_TITLE and names_bidder:
+            continue  # 'OEM Status: the bidder must be an OEM' is the bidder's own condition
+        m = rx.match(text)
+        if m:
+            return re.match(rf"\s*(?:the\s+)?(?:proposed\s+|offered\s+|selected\s+)?({_THIRD_PARTY})", text, re.I).group(1)
+    return None
+
+
+# checks written for a third party's papers (authorisations, the offered product); every other check reads the
+# bidder's own company documents
+THIRD_PARTY_CHECKS = {"oem_authorisation", "authorisation_document", "own_or_oem", "product_ownership", "declaration"}
+
+
+def third_party_parts(crit: dict[str, Any], parts: list[dict[str, Any]], holder: str) -> list[dict[str, Any]]:
+    """A condition on a third party is never decided from the bidder's own documents: no Does Not Meet ever, and no
+    Meets either, except that the bidder may be its own OEM (kept, with a review note)."""
+    out = []
+    own_oem = re.match(r"OEM|original", holder, re.I) is not None
+    for p in parts:
+        if p.get("check_type") in THIRD_PARTY_CHECKS:
+            out.append(p)
+            continue
+        if p.get("verdict") == "Meets" and own_oem:
+            p.setdefault("needs_review", []).append(f"condition on the {holder}: met from the bidder's own documents, "
+                                                    f"which holds only if the bidder is itself the {holder}")
+            out.append(p)
+            continue
+        if p.get("verdict") in ("Meets", "Partially Meets", "Does Not Meet"):
+            p = {**p, "verdict": UTV, "noncompliance_evidence_ids": [], "evidence_ids": [],
+                 "explanation": f"condition on the {holder}, not the bidder: the bidder's own documents cannot prove "
+                                f"or disprove it; check the {holder}'s documents (the bidder's own figures were: "
+                                f"{p.get('explanation')})",
+                 "gaps": [f"{holder}'s documents not in PMS"], "fixable": [f"{holder}'s certificate / documents"]}
+            p["needs_review"] = list(p.get("needs_review") or []) + [f"condition on the {holder}: its documents "
+                                                                    "are needed"]
+        out.append(p)
+    return out
+
+
 def missing_proof_parts(ctx: Ctx, crit: dict[str, Any], types: list[str]) -> list[dict[str, Any]]:
     """Each proof document the row names (outside 'A or B' alternatives) must exist in PMS: a kind PMS does not hold
     at all is a part of its own (Unable to Verify), so the row cannot be a plain Meets on other papers."""

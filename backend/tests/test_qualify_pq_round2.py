@@ -542,3 +542,44 @@ def test_years_with_a_qualifier_inside_an_entity_row_get_their_own_part(req):
 def test_an_entity_row_with_no_years_gets_no_years_part():
     req = "The bidder should be a company registered in India under the Companies Act 2013 with a valid GST number."
     assert "years_in_business" not in C.routed_types({"requirement": req}, ["legal_entity"])
+
+
+# ---------------------------------------------------------------- whose condition: a third party's is never decided
+#                                                                   from the bidder's own documents
+
+@pytest.mark.parametrize("crit, holder", [
+    ({"title": "Cloud Offering & Turnover", "applies_to_bidder_type": ["csp"],
+      "requirement": "Offering cloud IaaS/PaaS for more than 5 years with average annual cloud turnover of Rs 500 Cr"},
+     "CSP"),
+    ({"title": "Empanelment", "requirement": "The Cloud Service Provider (CSP) must be MeitY empanelled for GCC."},
+     "Cloud Service Provider"),
+    ({"title": "OEM: Turnover", "requirement": "Average annual turnover of Rs 100 crore in the last 3 years."}, "OEM"),
+    ({"title": "Quality", "requirement": "The proposed OEM should have ISO 9001 and ISO 27001 certificates."}, "OEM"),
+    ({"title": "Sub-contractor experience", "applies_to_bidder_type": ["sub_contractor"],
+      "requirement": "At least 2 similar works of Rs 50 lakh."}, "sub contractor"),
+])
+def test_third_party_conditions_are_recognised(crit, holder):
+    assert C.condition_holder(crit) == holder
+
+
+@pytest.mark.parametrize("crit", [
+    {"title": "OEM Status", "requirement": "The bidder must be an OEM (Original Equipment Manufacturer) for the CBS."},
+    {"title": "OEM or Authorized Partner", "requirement": "The Bidder should be the OEM or authorized partner."},
+    {"title": "Turnover", "applies_to_bidder_type": ["manufacturer"], "requirement": "Turnover of Rs 5 crore."},
+    {"title": "Turnover", "applies_to_bidder_type": ["all"], "requirement": "Turnover of Rs 5 crore."},
+    {"title": "OEM authorisation", "requirement": "MAF from the OEM to be submitted by the bidder."},
+])
+def test_bidder_conditions_are_not_third_party(crit):
+    assert C.condition_holder(crit) is None
+
+
+def test_third_party_parts_never_decide_from_own_documents():
+    dnm = C.part("Turnover", "turnover", "Does Not Meet", "average Rs 121 crore < Rs 500 crore", ["E1"],
+                 noncompliance=["E1"])
+    meets = C.part("Certificate", "certification", MEETS, "ISO 9001 valid", ["E2"])
+    auth = C.part("Authorisation", "oem_authorisation", MEETS, "MAF on file", ["E3"])
+    got = C.third_party_parts({}, [dnm, meets, auth], "CSP")
+    assert [p["verdict"] for p in got] == [UTV, UTV, MEETS]
+    assert got[0]["noncompliance_evidence_ids"] == [] and "condition on the CSP" in got[0]["explanation"]
+    oem = C.third_party_parts({}, [dict(meets), dict(dnm)], "OEM")
+    assert [p["verdict"] for p in oem] == [MEETS, UTV] and oem[0]["needs_review"]
