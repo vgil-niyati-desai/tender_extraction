@@ -85,12 +85,24 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
    * **facts** (`facts.py`): every LLM-written fact must stay within its quote (claim terms and numbers must be in
      the quote; uncertain ones get one batched LLMThing entailment/rewrite call). Unsupported facts are rewritten or
      replaced by a neutral restatement of the quote; composite quotes (fragments joined with "…") are marked.
+   * **template check** (`template.py`): every quoted document is scanned in full for signs of an unfilled
+     template. Strong signs: an issuing instruction ("(To be issued on Client's Letterhead)"), a placeholder
+     ("[insert name]", "<date>", "XXXX"). Medium: an unresolved status choice ("Completed / Ongoing", "Yes / No"
+     after a field label) — it counts only together with another sign, because a printed form may have been struck
+     out on paper. Weak: blank fields ("Name: ____"), "strike out whichever is not applicable". The OCR reader's own
+     marks ("[Signature]", "[Stamp: ...]") are not placeholders. Level `template` = a strong sign on the document's
+     own pages (signs only in later pages of a long contract/order are a `warning`: likely a form reproduced in it);
+     weak signs alone = `warning`. A `template` document can be cited but cannot decide a Meets by itself: a project
+     resting only on it, a look-back date or a years-of-experience start only on it, are capped at Partially Meets
+     with "get the signed copy of ...". Wording is always "looks like an unfilled template; signed copy not
+     confirmed", never "unsigned". Triggers and pages are in `template_checks` and on each evidence item.
 5. **Policy** (`policy.py`, enforced in code): Does Not Meet only with verified evidence that shows non-compliance;
    no evidence -> Unable to Verify; declaration items -> Unable to Verify, `basis: declaration`, action "bidder
    self-declaration/affidavit required". Parts combine as: any DNM -> DNM; all Meets -> Meets; any Meets/Partial ->
    Partially Meets; else Unable to Verify. Guards: a Meets whose own text says "not proven / lacks / missing / no
    evidence" is forced to Partially Meets (`consistency: forced`, needs review); a Meets may not rest on unverified
-   inputs or only on PMS record fields (the staff register for personnel is the one exception).
+   inputs or only on PMS record fields (the staff register for personnel is the one exception), nor only on documents
+   that look like unfilled templates.
 6. **ID cross-check**: GSTIN and CIN as printed on every company document read are compared with the issuing
    authority's certificate (GST REG-06, MCA certificate), and the GSTIN must embed the PAN. Mismatches (e.g. OCR'd
    letterheads) are flagged, never silently picked.

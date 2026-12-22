@@ -23,6 +23,11 @@ def _ev_line(i: str, e: dict[str, Any]) -> str:
     fc = (e.get("fact_check") or {}).get("status")
     if fc and fc != "supported":
         extra.append(f"fact {fc}")
+    tpl = e.get("template") or {}
+    if tpl.get("level") in ("template", "warning"):
+        sig = (tpl.get("signals") or [{}])[0]
+        extra.append(("⚠ looks like an unfilled template; signed copy not confirmed" if tpl["level"] == "template"
+                      else "template warning") + (f": '{sig.get('quote')}' p.{sig.get('page')}" if sig else ""))
     tag = f"[{e.get('extracted_by')}{', ' + ', '.join(extra) if extra else ''}]"
     return f"  - [{i}] {_cell(e.get('fact'), 220)} — “{_cell(e.get('quote'), 300)}” — {_cite(e)} {tag}"
 
@@ -73,6 +78,9 @@ def render_report(v: dict[str, Any], m: dict[str, Any]) -> str:
                            ("Flags", "flags")):
             if c.get(key):
                 out.append(f"- {label}: " + "; ".join(_cell(x, 300) for x in c[key]))
+        for t in c.get("template_checks") or []:
+            trig = "; ".join(f"'{x['quote']}' (p.{x['page']}, {x['kind']})" for x in t["signals"][:4])
+            out.append(f"- Template check ({t['level']}): {_cell(t['file_name'], 90)} — {t['note']}: {_cell(trig, 300)}")
         considered = c.get("considered_not_used") or []
         rejected = (c.get("trace") or {}).get("rejected_quotes") or []
         if considered or rejected:

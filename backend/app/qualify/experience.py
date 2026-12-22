@@ -337,13 +337,27 @@ def _years(a: date, b: date) -> float:
     return (b - a).days / 365.25
 
 
-def _activity_dates(bag: EvidenceBag, pid: str | None) -> list[tuple[date, str, str]]:
+def flagged(e: dict | None) -> bool:
+    """The evidence comes from a document that looks like an unfilled template (template.py)."""
+    return bool(e) and (e.get("template") or {}).get("level") == "template"
+
+
+def template_ref(e: dict) -> str:
+    sig = ((e.get("template") or {}).get("signals") or [{}])[0]
+    trigger = f" (p.{sig.get('page')}: '{sig.get('quote')}')" if sig.get("quote") else ""
+    return f"{e.get('file_name')}{trigger}"
+
+
+def _activity_dates(bag: EvidenceBag, pid: str | None, unflagged_only: bool = False) -> list[tuple[date, str, str]]:
     """(date, evidence id, role) printed on this project's documents. A testimonial/reference letter's own issue date
-    is not an activity date; its quoted contract period or order date is."""
+    is not an activity date; its quoted contract period or order date is. ``unflagged_only`` drops dates that are
+    only on documents that look like unfilled templates."""
     out = []
     for e in bag.items:
         v = e.get("values") or {}
         if not pid or v.get("project_id") != pid or not v.get("date") or e.get("extracted_by") != "pattern":
+            continue
+        if unflagged_only and flagged(e):
             continue
         role = v.get("role")
         if role in ACTIVITY_ROLES or (role == "document" and v.get("document_type") in AWARD_OR_COMPLETION):
@@ -456,6 +470,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
       * no quote-backed date of the project inside the look-back window -> close.
     Alternatives: any one option satisfies; labels must come from the quoted text; a row that excludes government
     clients ('other than Govt. sector') makes govt / PSU / government-company clients count for no client option.
+    Template check: a project whose cited documents all look like unfilled templates (template.py), or whose only
+    look-back date is on such a document, is at most close; a start date only on such a document cannot anchor Meets.
     Verdict: any match -> Meets; any close -> Partially Meets; else Unable to Verify.
     Years of experience ('minimum N years of experience'): from the earliest quote-backed start of a MATCH project
     (work_type same) to the bid date. A close project can anchor at most Partially Meets. The span of dated work is
@@ -479,6 +495,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     core = {a["n"] for a in attrs if a["core"]} or ({min(valid)} if valid else set())
     names = {a["n"]: a["text"] for a in attrs}
     assessed, review, rule_applied = [], [], False
+    template_fixes: list[str] = []
+    template_gaps: list[str] = []
     for jp in verdict.get("projects") or []:
         if not isinstance(jp, dict):
             continue
@@ -526,12 +544,24 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1 for i in ids):
             status, rule_applied = "close", True
             why.append("only award documents (no completion/client certificate)")
+        if status == "match" and ids and all(flagged(by_id[i]) for i in ids):
+            status, rule_applied = "close", True
+            refs = sorted({template_ref(by_id[i]) for i in ids})
+            why.append("rests only on " + "; ".join(refs) + ", which looks like an unfilled template; signed copy "
+                       "not confirmed")
+            template_fixes.extend(f"get the signed copy of {by_id[i].get('file_name')}" for i in ids)
         dates = _activity_dates(bag, pid)
         date_ids: list[str] = []
         if window and status in ("match", "close"):
             inside = [d for d in dates if d[0] >= window]
+            clean_inside = [d for d in inside if not flagged(by_id.get(d[1]))]
+            if inside and status == "match" and not clean_inside:
+                status, rule_applied = "close", True
+                why.append(f"its only look-back date is on {template_ref(by_id[inside[-1][1]])}, which looks like an "
+                           "unfilled template; signed copy not confirmed")
+                template_fixes.append(f"get the signed copy of {by_id[inside[-1][1]].get('file_name')}")
             if inside:
-                date_ids.append(inside[-1][1])
+                date_ids.append((clean_inside or inside)[-1][1])
             elif dates:
                 date_ids.append(dates[-1][1])
                 if status == "match":
@@ -557,11 +587,23 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     duration: dict[str, Any] | None = None
     years_ok = True
     if years_n:
-        def first_start(group):
-            ds = [(d, eid, a["project"]) for a in group for d, eid, _ in _activity_dates(bag, a["project_id"])]
+        def first_start(group, unflagged_only=False):
+            ds = [(d, eid, a["project"]) for a in group
+                  for d, eid, _ in _activity_dates(bag, a["project_id"], unflagged_only)]
             return min(ds) if ds else None
-        anchor_meets = first_start(matches)
+        anchor_meets = first_start(matches, unflagged_only=True)   # only an unflagged date can decide a Meets
+        anchor_flagged = first_start(matches)
         anchor_any = first_start(used_projects)
+        if anchor_flagged and bid_date and flagged(by_id.get(anchor_flagged[1])) and \
+                _years(anchor_flagged[0], bid_date) >= years_n and \
+                not (anchor_meets and _years(anchor_meets[0], bid_date) >= years_n):
+            e = by_id[anchor_flagged[1]]
+            rule_applied = True
+            template_gaps.append(f"the start date that gives {years_n} years ({anchor_flagged[0].isoformat()}, "
+                                 f"{_years(anchor_flagged[0], bid_date):.1f} years) is only on {template_ref(e)}, which "
+                                 "looks like an unfilled template; signed copy not confirmed")
+            template_fixes.append(f"get the signed copy of {e.get('file_name')} (or another signed document that "
+                                  f"states the {anchor_flagged[0].isoformat()} start)")
         deciding = matches if (anchor_meets and _years(anchor_meets[0], bid_date or anchor_meets[0]) >= years_n) \
             else used_projects
         all_dates = sorted(d for a in deciding for d, _, _ in _activity_dates(bag, a["project_id"])
@@ -646,6 +688,11 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                             f"(shown: {duration['years_since_first'] or 0} years)")
             fixable.append("a work order, contract or client letter that states the start date of the earliest "
                            "matching project")
+    if verdict_value != MEETS and (template_gaps or template_fixes):
+        for g in template_gaps:
+            lines.append("Template check: " + g + ".")
+        gaps.extend(template_gaps)
+        fixable.extend(dict.fromkeys(template_fixes))
     if verdict_value == UTV:
         core_txt = attr_list(sorted(core)) or text
         lines.insert(0, f"No past work in PMS shows {core_txt}.")
@@ -724,6 +771,8 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     proof = None if "legal_entity" in (crit.get("check_types") or []) else crit.get("evidence_required")
     pms_dates = {pid: d.get("start_date") for pid, d in details.items()}
     exclusion = govt_exclusion(crit)
+    with ctx.stage("template_check"):
+        ctx.annotate_templates(bag.items)
     res = assess(text, verdict, bag, window=window, bid_date=ctx.bid_date, years_n=years_n, proof=proof, alts=alts,
                  pms_dates=pms_dates, exclusion=exclusion)
     # Dates that would decide the verdict but are only in a PMS record: fetch more of the project's own documents
@@ -750,6 +799,8 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
                 targets.append((d, {"id": pid}))
                 fetched += 1
     if fetched:
+        with ctx.stage("template_check"):
+            ctx.annotate_templates(bag.items)
         res = assess(text, verdict, bag, window=window, bid_date=ctx.bid_date, years_n=years_n, proof=proof,
                      alts=alts, pms_dates=pms_dates, exclusion=exclusion)
     info["date_documents_fetched"] = fetched

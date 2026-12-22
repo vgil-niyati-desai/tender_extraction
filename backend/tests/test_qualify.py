@@ -513,10 +513,11 @@ def test_verify_run_rechecks_quotes_facts_and_verdict_text(tmp_path):
 
     page = _pages("ca_turnover_rows.json")[1]
     ev = [{"id": "PQ-3/E1", "pms_doc_id": "d1", "file_name": "ca.pdf", "document_type": "CA Certificate", "page": 1,
-           "quote": "2024-2025\nINR\n-\n1,20,14,35,081", "extracted_by": "pattern", "fact": "turnover FY 2024-25"},
+           "quote": "2024-2025\nINR\n-\n1,20,14,35,081", "extracted_by": "pattern", "fact": "turnover FY 2024-25",
+           "template": {"level": "clean"}},
           {"id": "PQ-3/E2", "pms_doc_id": "d1", "file_name": "ca.pdf", "document_type": "CA Certificate", "page": 1,
            "quote": "certificate is issued at the request of the management", "extracted_by": "llm",
-           "fact": "the CA maintained the company's software"}]
+           "fact": "the CA maintained the company's software", "template": {"level": "clean"}}]
     parts = [{"part": "turnover", "verdict": MEETS, "evidence_ids": ["PQ-3/E1"], "explanation": "average ok"},
              {"part": "segment", "verdict": MEETS, "evidence_ids": ["PQ-3/E2"], "explanation": "x", "gaps": ["no evidence of IT"]}]
     v = {"mode": "hybrid", "generated_at": "t", "tender": {}, "summary": {}, "criteria": [
@@ -538,7 +539,8 @@ def test_verify_run_rechecks_quotes_facts_and_verdict_text(tmp_path):
     assert c["quotes_checked"] == 2 and c["quote_on_page"] == 2 and c["file_type_match"] == 2
     assert c["llm_facts"] == 1 and c["llm_facts_within_quote"] == 0  # 'maintained' is not in the quote
     assert c["parts"] == 2 and c["parts_consistent"] == 1  # 'no evidence' on a Meets part
-    assert len(res["problems"]) == 2 and all(r.method == "GET" for r in seen) and len(seen) == 1
+    # one read of the cited page, one full read for the template re-check; GET only
+    assert len(res["problems"]) == 2 and all(r.method == "GET" for r in seen) and len(seen) == 2
 
 
 def test_fact_check_tolerates_ocr_and_composite_gaps():
@@ -735,3 +737,104 @@ def test_meets_text_lists_only_deciding_projects_and_no_future_dates():
     assert res["verdict"] == MEETS and not res["gaps"] and "SACCOS" not in res["explanation"]
     assert res["duration"]["dated_work_to"] == "2018-12-24"  # the 2028 contract end is neither deciding nor past
     assert ids["saccos"] in res["not_used"] and ids["saccos"] not in res["evidence_ids"]
+
+
+
+# ---------------------------------------------------------------- round 4: unfilled-template check
+
+def test_template_scan_flags_the_unissued_reference_letter():
+    from backend.app.qualify.template import scan
+
+    res = scan({"document_type": "Client Testimonial"}, _pages("upbeej_reference_letter.json"))
+    assert res["level"] == "template"
+    kinds = {(s["kind"], s["page"]) for s in res["signals"] if s["strength"] == "strong"}
+    assert ("issuing_instruction", 1) in kinds and ("unresolved_choice", 1) in kinds
+    assert any("(To be issued on Client's Letterhead)" in s["quote"] for s in res["signals"])
+    assert "signed copy not confirmed" in res["note"] and "unsigned" not in res["note"]
+
+
+def test_template_scan_false_positives_stay_clean_or_warning():
+    from backend.app.qualify.template import scan
+
+    # the OCR reader's own marks show a signature/stamp IS there; real certificates stay clean
+    assert scan({"document_type": "ISO Certificate"}, _pages("iso9001_jpg.json"))["level"] == "clean"
+    assert scan({"document_type": "Completion Certificate"}, _pages("mcdc_work_execution.json"))["level"] == "clean"
+    assert scan({}, {1: "Certificate\n[Signature]\n[Stamp: R D S & ASSOCIATES NAGPUR]\n[illegible]"})["level"] == "clean"
+    # slashes between ordinary words are not choices; a filled status is fine
+    assert scan({}, {1: "Scope: Design / Development / Maintenance of portal\nStatus: Completed"})["level"] == "clean"
+    # a few blank fields or a lone unresolved choice on a printed form: warning only
+    assert scan({}, {1: "Work completion certificate\nName: ________\nDesignation: ________\n"})["level"] == "warning"
+    assert scan({}, {1: "Completion certificate for the portal\nWhether completed: Yes / No\nSigned"})["level"] == "warning"
+    # a tender form reproduced in the annexure of a long contract: warning, not a cap
+    contract = {n: f"Contract clause {n} text" for n in range(1, 7)}
+    contract[5] = "Annexure: Format of client certificate (To be issued on Client's Letterhead) [Name of client]"
+    assert scan({"document_type": "Contract"}, contract)["level"] == "warning"
+    # but the same signs on a short letter's own pages cap it
+    assert scan({"document_type": "Client Testimonial"}, {1: contract[5]})["level"] == "template"
+    assert scan({}, {1: "Client: [insert name]\nValue: XXXX"})["level"] == "template"
+
+
+def _flag(bag, pid):
+    for e in bag.items:
+        if (e.get("values") or {}).get("project_id") == pid:
+            e["template"] = {"level": "template", "note": "looks like an unfilled template; signed copy not confirmed",
+                             "signals": [{"kind": "issuing_instruction", "strength": "strong", "page": 1,
+                                          "quote": "(To be issued on Client's Letterhead)"}]}
+
+
+def test_template_dates_cannot_anchor_meets_and_template_only_projects_are_capped():
+    text = "With minimum 5 years of experience in Website Design"
+    bag, ids = _project_bag(("upb", "Client Testimonial", [("2018-12-24", "start")]),
+                            ("magnet", "LOI", [("2022-05-09", "award")]))
+    _flag(bag, "upb")
+    reading = _reading(("UP Beej", ids["upb"], "same", [1], None), ("MAGNET", ids["magnet"], "same", [1], None))
+    res = assess(text, reading, bag, window=None, bid_date=BID, years_n=5, proof=None, alts=None)
+    assert res["verdict"] == PARTIAL  # UP Beej rests only on the template-looking letter; MAGNET starts too late
+    assert any("(To be issued on Client's Letterhead)" in g and "signed copy not confirmed" in g for g in res["gaps"])
+    assert any(f.startswith("get the signed copy of upb.pdf") for f in res["fixable"])
+    assert "unsigned" not in res["explanation"]
+    # an independent unflagged matching document that reaches 5 years keeps the Meets
+    bag2, ids2 = _project_bag(("upb", "Client Testimonial", [("2018-12-24", "start")]),
+                              ("mcdc", "Completion Certificate", [("2020-04-19", "referenced")]))
+    _flag(bag2, "upb")
+    res2 = assess(text, _reading(("UP Beej", ids2["upb"], "same", [1], None), ("MCDC", ids2["mcdc"], "same", [1], None)),
+                  bag2, window=None, bid_date=BID, years_n=5, proof=None, alts=None)
+    assert res2["verdict"] == MEETS and res2["duration"]["first_date"] == "2020-04-19"
+
+
+def test_policy_caps_a_meets_that_rests_only_on_template_documents():
+    ev = [{"id": "E1", "quote_verified": True, "extracted_by": "pattern", "file_name": "letter.pdf",
+           "template": {"level": "template"}},
+          {"id": "E2", "quote_verified": True, "extracted_by": "pattern", "file_name": "cert.pdf",
+           "template": {"level": "clean"}}]
+    capped = enforce_part({"part": "x", "verdict": MEETS, "evidence_ids": ["E1"], "explanation": "ok"}, ev)
+    assert capped["verdict"] == PARTIAL and "get the signed copy of letter.pdf" in capped["fixable"]
+    assert enforce_part({"part": "x", "verdict": MEETS, "evidence_ids": ["E1", "E2"], "explanation": "ok"},
+                        ev)["verdict"] == MEETS  # independent unflagged evidence
+
+
+def test_verify_catches_a_missing_template_cap(tmp_path):
+    from backend.app.qualify.report import write_outputs
+    from backend.app.qualify.verify import verify_run
+
+    letter = _pages("upbeej_reference_letter.json")
+    ev = [{"id": "PQ-2/E1", "pms_doc_id": "b4087", "file_name": "B4-087.pdf", "document_type": "Client Testimonial",
+           "page": 1, "quote": "Ref No.: 6636 Dated- 24.12.2018", "extracted_by": "pattern", "fact": "award date",
+           "template": {"level": "clean"}}]
+    v = {"mode": "hybrid", "generated_at": "t", "tender": {}, "summary": {}, "criteria": [
+        {"id": "PQ-2", "title": "t", "verdict": MEETS, "decided_by": "rule+llm", "confidence": "medium",
+         "explanation": "", "evidence": ev, "parts": [{"part": "years", "verdict": MEETS, "evidence_ids": ["PQ-2/E1"],
+                                                       "explanation": "Match.", "duration": {"evidence_ids": ["PQ-2/E1"]}}]}]}
+    run = tmp_path / "run"
+    run.mkdir()
+    write_outputs(run, v, {"total_seconds": 0, "llm": {"calls": 0}, "pms": {"network_calls": 0, "cache_hits": 0, "replayed": 0}})
+
+    def handler(request):
+        return httpx.Response(200, json={"document": {"file_name": "B4-087.pdf", "document_type": "Client Testimonial"},
+                                         "pages_available": [1, 2], "pages": {str(k): t for k, t in letter.items()}})
+
+    pms = ReadOnlyPMS(tmp_path / "vc", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
+    problems = verify_run(run, pms)["problems"]
+    assert any("template level clean in the run, template on re-check" in p for p in problems)
+    assert any("Meets rests only on template-looking documents" in p for p in problems)
+    assert any("Meets anchored on a template-looking document" in p for p in problems)

@@ -31,6 +31,7 @@ class Ctx:
         self._lock = threading.Lock()
         self.id_flags: list[str] = []
         self.identity: dict[str, Any] = {}
+        self._templates: dict[str, dict[str, Any]] = {}
 
     @contextmanager
     def stage(self, name: str):
@@ -58,6 +59,34 @@ class Ctx:
             meta.setdefault("_id", doc_id)
             self._docs[key] = (meta, pages_of(data))
         return self._docs[key]
+
+    def template_scan(self, doc_id: str) -> dict[str, Any]:
+        """Unfilled-template check over the WHOLE document text (one full read per document, cached)."""
+        from .template import scan
+
+        with self._lock:
+            cached = self._templates.get(doc_id)
+        if cached is None:
+            meta, pages = self.doc(doc_id, pages=None, max_chars=60000)
+            cached = {**scan(meta, pages), "file_name": meta.get("file_name"), "pms_doc_id": doc_id}
+            with self._lock:
+                self._templates[doc_id] = cached
+        return cached
+
+    def annotate_templates(self, items: list[dict[str, Any]]) -> None:
+        """Attach the template check of each quoted document to its evidence items (structured records excluded)."""
+        for e in items:
+            if e.get("extracted_by") == "pms_record" or not e.get("pms_doc_id") or "template" in e:
+                continue
+            try:
+                res = self.template_scan(e["pms_doc_id"])
+            except Exception as error:  # noqa: BLE001 - a failed read leaves the check undone, never a verdict change
+                e["template"] = {"level": "unknown", "note": f"template check unavailable: {type(error).__name__}",
+                                 "signals": []}
+                continue
+            e["template"] = {"level": res["level"], "note": res["note"],
+                             "signals": [s for s in res["signals"] if s["strength"] == "strong"][:4]
+                             or res["signals"][:3]}
 
     def projects(self) -> list[dict[str, Any]]:
         return self.pms.get("projects", limit=500).get("projects") or []

@@ -17,6 +17,8 @@ Two guards keep a Meets honest:
   and flagged for review (``consistency: forced``).
 * **Quote-backed inputs**: a Meets may not rest on unverified inputs (``unverified_inputs``) or only on PMS record
   fields. The one exception is the staff register for personnel counts, which is the system of record for staff.
+* **Template check**: a Meets may not rest only on documents that look like unfilled templates (template.py); such a
+  part is capped at Partially Meets with "get the signed copy of ...".
 
 Only the evidence a verdict used is listed under ``evidence``; everything else read is in ``considered_not_used``
 with a reason.
@@ -79,6 +81,14 @@ def enforce_part(part: dict[str, Any], evidence: list[dict[str, Any]]) -> dict[s
         if part.get("unverified_inputs"):
             verdict = PARTIAL
             _review(part, "Meets would rest on unverified inputs: " + "; ".join(part["unverified_inputs"]))
+        elif cited and all((by_id[i].get("template") or {}).get("level") == "template" for i in cited
+                           if by_id[i].get("extracted_by") != "pms_record") and \
+                any(by_id[i].get("extracted_by") != "pms_record" for i in cited):
+            verdict = PARTIAL
+            files = sorted({by_id[i].get("file_name") for i in cited if by_id[i].get("template")})
+            _review(part, "Meets would rest only on documents that look like unfilled templates (signed copy not "
+                          "confirmed): " + ", ".join(files))
+            part.setdefault("fixable", []).extend(f"get the signed copy of {f}" for f in files)
         elif part.get("check_type") not in RECORD_OK_TYPES and cited and \
                 all(by_id[i].get("extracted_by") == "pms_record" for i in cited):
             verdict = PARTIAL

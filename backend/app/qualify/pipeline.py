@@ -84,7 +84,15 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     flags = []
     if set(types) & {"legal_entity", "tax_registration", "local_presence"}:
         flags = ctx.id_flags  # filled by the identity cross-check before the criteria run
+    with ctx.stage("template_check"):
+        cited = {i for p in parts for i in p.get("evidence_ids", [])}
+        ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
+    verdict["template_checks"] = [
+        {"pms_doc_id": d, "file_name": r.get("file_name"), "level": r["level"], "note": r["note"],
+         "signals": r["signals"], "pages_scanned": r["pages_scanned"]}
+        for d, r in sorted(ctx._templates.items())
+        if r["level"] != "clean" and d in {e.get("pms_doc_id") for e in bag.items}]
     verdict["classified_by"] = how
     verdict["pms_findings"] = notes
     # documents read for this criterion that gave no verified evidence at all
@@ -176,6 +184,8 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
         "considered_not_used": sum(len(r.get("considered_not_used") or []) for r in results),
         "needs_review": [r["id"] for r in results if r.get("needs_review")],
         "consistency_forced": sum(1 for r in results for p in r.get("parts") or [] if p.get("consistency") == "forced"),
+        "template_flags": {lvl: sorted({t["file_name"] for r in results for t in r.get("template_checks") or []
+                                        if t["level"] == lvl}) for lvl in ("template", "warning")},
         "fact_check": _fact_counts(results),
     }
     write_outputs(out_dir, verdicts, metrics)

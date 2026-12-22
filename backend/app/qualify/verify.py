@@ -5,6 +5,8 @@ For every evidence item a verdict USED:
   document type, page and that the quote is on that page;
 * confirm the fact stays within its quote (``facts.check_fact``; pattern facts are generated from the quote and
   are counted separately; neutral restatements pass by construction);
+For every evidence document: re-run the unfilled-template check on the whole document and confirm the run recorded
+the same level; for every Meets: confirm it does not rest only on (or take its years anchor from) such a document.
 For every part: confirm the verdict agrees with its own text (no 'not proven / lacks / missing' on a Meets) and
 that a Meets rests on no unverified inputs.
 """
@@ -18,6 +20,7 @@ from .facts import check_fact
 from .pms_client import ReadOnlyPMS, pages_of
 from .policy import MEETS, NEGATIVE
 from .quotes import fragments_on_page, verify_quote
+from .template import scan
 
 
 def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
@@ -26,7 +29,9 @@ def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
     pms = pms or ReadOnlyPMS(run_dir / "verify_cache")
     counts = {"evidence_used": 0, "quotes_checked": 0, "quote_on_page": 0, "file_type_match": 0,
               "structured_records": 0, "llm_facts": 0, "llm_facts_within_quote": 0, "pattern_facts": 0,
-              "composite_quotes": 0, "parts": 0, "parts_consistent": 0, "meets_parts": 0}
+              "composite_quotes": 0, "parts": 0, "parts_consistent": 0, "meets_parts": 0, "template_checked": 0,
+              "meets_template_cap_checked": 0}
+    templates: dict[str, dict[str, Any]] = {}
     problems: list[str] = []
     pages_cache: dict[tuple, tuple[dict, dict[int, str]]] = {}
     for c in v["criteria"]:
@@ -65,6 +70,31 @@ def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
                     problems.append(f"{e['id']}: fact goes beyond its quote: {fact[:120]}")
             else:
                 counts["pattern_facts"] += 1
+        by_id = {e["id"]: e for e in c.get("evidence") or []}
+        for e in c.get("evidence") or []:  # the template check, recomputed on the WHOLE document
+            if e.get("extracted_by") == "pms_record" or not e.get("pms_doc_id"):
+                continue
+            if e["pms_doc_id"] not in templates:
+                data = pms.get("doc", id=e["pms_doc_id"], max_chars=60000)
+                templates[e["pms_doc_id"]] = scan(data.get("document") or {}, pages_of(data))
+            counts["template_checked"] += 1
+            level = templates[e["pms_doc_id"]]["level"]
+            if (e.get("template") or {}).get("level") != level:
+                problems.append(f"{e['id']}: template level {(e.get('template') or {}).get('level')} in the run, "
+                                f"{level} on re-check ({e.get('file_name')})")
+        for p in c.get("parts") or []:
+            if p["verdict"] != MEETS:
+                continue
+            cited = [by_id[i] for i in p.get("evidence_ids") or [] if i in by_id
+                     and by_id[i].get("extracted_by") != "pms_record"]
+            if cited and all(templates.get(e["pms_doc_id"], {}).get("level") == "template" for e in cited):
+                problems.append(f"{c['id']} '{p['part'][:50]}': Meets rests only on template-looking documents")
+            anchor = (p.get("duration") or {}).get("evidence_ids") or []
+            for i in anchor:
+                if i in by_id and templates.get(by_id[i].get("pms_doc_id"), {}).get("level") == "template":
+                    problems.append(f"{c['id']} '{p['part'][:50]}': Meets anchored on a template-looking document "
+                                    f"({by_id[i].get('file_name')})")
+            counts["meets_template_cap_checked"] += 1
         for p in c.get("parts") or []:
             counts["parts"] += 1
             ok = True
