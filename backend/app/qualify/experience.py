@@ -367,6 +367,16 @@ EXTRACT_SYSTEM = (
     "migration, WCAG, GIGW, SEO, security, SSO, payment gateway, ERP integration). Reply with JSON "
     '{"relevant": true|false, "facts": [{"fact": "<one sentence>", "quote": "<verbatim>", "page": <n>, '
     '"aspect": "<which part of the requirement it bears on>"}]} with at most 6 facts.')
+# only for a row with a minimum value: the award's own total must be quoted, not just a component or an instalment
+VALUE_EXTRACT_NOTE = (
+    "The requirement sets a minimum value: if the page states the value of the order / contract, quote the TOTAL "
+    "(grand total, total contract / order value, with its figure exactly as printed), not only a component line, a "
+    "yearly instalment or a security / bank-guarantee amount.\n")
+# only for a row with a minimum value (judge message)
+VALUE_JUDGE_NOTE = (
+    "MINIMUM VALUE: a project's value is its award's total (LoI / work order / purchase order / original contract, "
+    "all components); a later renewal, extension, O&M, AMC or support contract of the same project is a smaller part "
+    "of it and never replaces the award's value. Code checks the quoted amounts.\n")
 # roles that place a project in time; 'reference' dates (letters, e-mails, tenders, 'Ref ... dated') never do
 ACTIVITY_ROLES = {"start", "award", "end"}
 AWARD_DOCS = {"Work Order", "LOI", "Contract", "Agreement", "Purchase Order", "Acceptance of Tender-cum-Order",
@@ -390,9 +400,10 @@ def _extract(ctx: Ctx, crit: dict, text: str, doc: dict, project: dict | None, b
     meta.setdefault("project_title", (project or {}).get("title"))
     meta.setdefault("client_name", (project or {}).get("client"))
     body = "\n\n".join(f"=== Page {n} ===\n{t}" for n, t in sorted(pages.items()))[:24000]
+    value_note = VALUE_EXTRACT_NOTE if value_threshold(text) else ""
     got = ctx.llm.json_call(
         "extract", EXTRACT_SYSTEM,
-        f"{_tender_context(ctx, text)}Tender requirement: {text}\n\nDocument: {meta.get('file_name')} ({meta.get('document_type')}, client "
+        f"{_tender_context(ctx, text)}Tender requirement: {text}\n{value_note}\nDocument: {meta.get('file_name')} ({meta.get('document_type')}, client "
         f"{meta.get('client_name')}, project {meta.get('project_title')})\n\n{body}",
         max_tokens=1500, section=crit.get("id"))
     ids = []
@@ -543,9 +554,9 @@ def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], al
         f"[{e['id']}] project: {e.get('project_title')} | client: {e.get('client')} | {e.get('document_type')} "
         f"{e.get('file_name')} p.{e.get('page')}\n    fact: {e.get('fact')}\n    quote: \"{e['quote'][:350]}\""
         for e in items)
-    alt_line = ""
+    alt_line = VALUE_JUDGE_NOTE if (value_threshold(text) or count_options(text)) else ""
     if alts and alts.get("options"):
-        alt_line = "ALTERNATIVES (any one satisfies): " + " | ".join(alts["options"]) + "\n"
+        alt_line += "ALTERNATIVES (any one satisfies): " + " | ".join(alts["options"]) + "\n"
     if fixed_attrs:  # the second reading answers the same questions as the first
         alt_line += ("Use EXACTLY these attributes (same numbers, texts, core flags and options); do not add, drop, "
                      "merge or renumber any, and return them unchanged in 'attributes': "
@@ -824,20 +835,25 @@ def validate_options(entries: Any, options: list[str], quotes: list[str], client
     return uniq
 
 
-_VALUE_REQ = re.compile(r"(?:value|cost|costing|worth|amount)[^.;]{0,60}?(?:not\s+less\s+than|at\s*least|minimum(?:\s+of)?|"
+_VALUE_WORD = r"(?:value|cost|costing|worth|amount|fees?|price)"
+_VALUE_REQ = re.compile(_VALUE_WORD + r"[^.;]{0,60}?(?:not\s+less\s+than|at\s*least|atleast|minimum(?:\s+of)?|"
                         r"more\s+than|above|≥|>=)\s*(?:Rs\.?|INR|₹)?\s*([\d,.]+)\s*(crores?|cr\b|lakhs?|lacs?)?", re.I)
+# 'of value Rs. 2 crore or more', 'project fee INR 200 lakh and above'
+_VALUE_REQ_AFTER = re.compile(_VALUE_WORD + r"\b[^.;]{0,40}?(?:Rs\.?|INR|₹)\s*([\d,.]+)\s*(crores?|cr\b|lakhs?|lacs?)?"
+                              r"\s*(?:/-\s*)?(?:or|and)\s+(?:more|above)\b", re.I)
 _AMOUNT = re.compile(r"(?:Rs\.?|INR|₹)\s*([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(crores?|cr\b|lakhs?|lacs?)?|"
                      r"([\d,]+(?:\.\d+)?)\s*(crores?|lakhs?|lacs?)\b", re.I)
 _UNIT = {"crore": 1e7, "crores": 1e7, "cr": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5}
 
 
 def value_threshold(text: str) -> float | None:
-    """'each of value not less than Rs.250 Lakhs' -> 25,000,000 (INR)."""
-    m = _VALUE_REQ.search(text or "")
+    """'each of value not less than Rs.250 Lakhs' -> 25,000,000 (INR); also 'project fee at least INR 2 Crores' and
+    'of value Rs. 2 crore or more'."""
+    m = _VALUE_REQ.search(text or "") or _VALUE_REQ_AFTER.search(text or "")
     if not m:
         return None
     try:
-        n = float(m.group(1).replace(",", ""))
+        n = float(m.group(1).replace(",", "").rstrip("."))
     except ValueError:
         return None
     return n * _UNIT.get((m.group(2) or "").lower(), 1.0)
@@ -884,6 +900,26 @@ _COUNT_AFTER = re.compile(_COUNT_NOUN + r"[^.;\d]{0,40}?(?:at\s+least|atleast|mi
 _NOT_A_COUNT = re.compile(r"\b(?:marks?|points?|scores?|per|each|years?|months?|days?|lakhs?|lacs?|crores?|cr|rs|inr|"
                           r"employees?|staff|persons?|personnel|manpower|engineers?|professionals?|resources?|members?|"
                           r"workers?|percent|times|sites?|locations?|users?|seats?|beds?)\b|%", re.I)
+
+
+def project_value(bag_items: list[dict], ids: list[str], pid: str | None) -> tuple[float, str | None]:
+    """The project's value for a minimum-value condition: the LARGEST rupee amount in a verified quote of that
+    project (amount, evidence id). Read from the quotes the judge cited for it and from every other verified,
+    LLM-extracted quote on an award document (LoI / work order / purchase order / contract / agreement) filed under
+    the same PMS project, so a later, smaller renewal / O&M / AMC contract never stands in for the original award.
+    Every amount is still a verbatim quote on a PMS page; a PMS record value is never used."""
+    by_id = {e["id"]: e for e in bag_items}
+    pool = [i for i in ids if i in by_id]
+    if pid:
+        pool += [e["id"] for e in bag_items if e["id"] not in pool and e.get("extracted_by") == "llm"
+                 and (e.get("values") or {}).get("project_id") == pid and e.get("document_type") in AWARD_DOCS
+                 and not flagged(e)]
+    best, eid = 0.0, None
+    for i in pool:
+        for v in quoted_amounts([by_id[i]["quote"]]):
+            if v > best:
+                best, eid = v, i
+    return best, eid
 
 
 def _num(word: str) -> int | None:
@@ -1090,13 +1126,17 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             if chosen:
                 shows.add(alt_attr["n"])
         threshold = min(o["value"] for o in cinfo["options"]) if cinfo["options"] else value_threshold(text)
-        best_amount = max(quoted_amounts(quotes), default=0.0)
+        # the largest quote-backed amount of the project (its award, not a later renewal / O&M contract)
+        best_amount, value_eid = project_value(bag.items, ids, pid)
+        value_ids: list[str] = []
         under_value = False
         if threshold:  # a minimum contract value is checked in code against amounts quoted on the project's pages
-            amounts = quoted_amounts(quotes)
-            value_attrs = {a["n"] for a in attrs if re.search(r"value|cost|amount|worth|Rs\.?|₹|lakh|crore", a["text"], re.I)}
-            best = max(amounts, default=0.0)
+            value_attrs = {a["n"] for a in attrs
+                           if re.search(r"value|cost|amount|worth|fees?\b|price|Rs\.?|₹|lakh|crore", a["text"], re.I)}
+            best = best_amount
             if best >= threshold:
+                if value_eid and value_eid not in ids:  # the award amount the judge did not cite is cited here
+                    value_ids.append(value_eid)
                 shows |= value_attrs
             else:  # whatever the judge read: no quoted amount reaches the minimum -> the project cannot count
                 shows -= value_attrs
@@ -1175,7 +1215,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         assessed.append({"set_shown": sorted(set_shown), "project": str(jp.get("project") or ""), "project_id": pid,
                          "status": status,
                          "kind": work_type, "work_type": work_type, "client_type": client_type,
-                         "evidence_ids": ids, "date_evidence_ids": date_ids,
+                         "evidence_ids": ids, "date_evidence_ids": date_ids, "value_evidence_ids": value_ids,
+                         "value_evidence_id": value_eid if threshold else None,
                          "dates": [(d.isoformat(), r) for d, _, r in dates], "shows": sorted(shows), "missing": missing,
                          "alternatives_shown": [c["option"] for c in chosen],
                          "alternatives_quoted": chosen, "caveats": why, "excluded_attr": excluded_attr,
@@ -1375,7 +1416,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         fixable.append("completion or client certificates for the projects above")
     deciding_projects = matches if verdict_value == MEETS else used_projects
     used_ids = list(dict.fromkeys(
-        [i for a in deciding_projects for i in a["evidence_ids"] + a["date_evidence_ids"]]
+        [i for a in deciding_projects for i in a["evidence_ids"] + a["date_evidence_ids"] + a["value_evidence_ids"]]
         + ((duration or {}).get("evidence_ids") or [])))
     not_used = {}
     if verdict_value == MEETS:

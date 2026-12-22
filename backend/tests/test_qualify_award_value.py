@@ -1,0 +1,169 @@
+"""A minimum project value is judged against the project's largest quote-backed award amount: a later, smaller
+renewal / O&M / AMC contract of the same project never stands in for the original award, and nothing is resolved
+upward without a verbatim quote."""
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from backend.app.qualify.context import EvidenceBag
+from backend.app.qualify.experience import VALUE_JUDGE_NOTE, assess, project_value, value_threshold
+from backend.app.qualify.policy import MEETS, UTV
+
+BID = date(2026, 12, 2)
+ATTRS = [{"n": 1, "text": "Development and implementation of a software solution", "core": True},
+         {"n": 2, "text": "Client: government department", "core": True},
+         {"n": 3, "text": "Project value at least INR 2 Crores", "core": True}]
+
+
+@pytest.mark.parametrize("text, want", [
+    ("similar work for a government agency having a project fee at least INR 2 Crores in the last 5 years", 2e7),
+    ("one project with an order value of not less than Rs. 200 Lakhs", 2e7),
+    ("contract price minimum ₹2 crore for a state department", 2e7),
+    ("each assignment of value Rs. 2 Cr or more", 2e7),
+    ("project fees of at least INR 2,00,00,000/- for a PSU", 2e7),
+    ("software work worth Rs.150 lakh and above", 1.5e7),
+])
+def test_minimum_value_phrasings(text, want):
+    assert value_threshold(text) == want
+
+
+@pytest.mark.parametrize("text", [
+    "experience of 5 years in software development for government clients",
+    "the bidder shall pay a tender fee of Rs. 5,000 and EMD",  # no 'at least' / 'or more': not a minimum value
+])
+def test_no_minimum_value(text):
+    assert value_threshold(text) is None
+
+
+def _bag(docs):
+    """docs: (pid, doc type, file, page text, quote). Every quote is verified against its page."""
+    bag, ids = EvidenceBag("PQ-X"), {}
+    for pid, dtype, fname, page, quote in docs:
+        meta = {"_id": f"d-{fname}", "file_name": fname, "document_type": dtype}
+        ids[fname] = bag.add_quote(meta, {1: page}, quote, fact=quote, supports="value", extracted_by="llm", page=1,
+                                   values={"project_id": pid})
+        assert ids[fname], fname
+    return bag, ids
+
+
+DEV = ("Completion Certificate", "cc.pdf",
+       "This certifies the design, development and implementation of the integrated portal for the State Board",
+       "the design, development and implementation of the integrated portal for the State Board")
+AWARD = ("LOI", "loi.pdf", "Letter of Intent. Grand Total 4,62,78,299/- 84,21,714/- 5,47,00,013/- as per rates",
+         "Grand Total 4,62,78,299/- 84,21,714/- 5,47,00,013/-")
+RENEWAL = ("Agreement", "om.pdf", "Operation and maintenance. Total Charges for two year = Rs.1,13,70,516.00/- + GST",
+           "Total Charges for two year = Rs.1,13,70,516.00/- + GST")
+
+
+def _reading(*groups):
+    return {"attributes": ATTRS, "summary": "s",
+            "projects": [{"project": n, "evidence_ids": e, "work_type": "same", "client_type": "govt",
+                          "shows": shows, "options_shown": {}, "reason": "r"} for n, e, shows in groups]}
+
+
+def _run(text, reading, bag):
+    return assess(text, reading, bag, window=None, bid_date=BID, years_n=None, proof=None, alts=None)
+
+
+REQ = "development of a software solution for a government department having a project fee at least INR 2 Crores"
+
+
+def test_renewal_cited_award_uncited_uses_award():
+    # the judge cites the completion certificate and the smaller O&M contract, and reads the O&M figure as the value
+    bag, ids = _bag([("p1", *DEV), ("p1", *AWARD), ("p1", *RENEWAL)])
+    res = _run(REQ, _reading(("Portal", [ids["cc.pdf"], ids["om.pdf"]], [1, 2])), bag)
+    a = res["assessments"][0]
+    assert res["verdict"] == MEETS and 3 in a["shows"] and a["best_amount"] == 54_700_013
+    assert a["value_evidence_id"] == ids["loi.pdf"] and ids["loi.pdf"] in res["evidence_ids"]
+
+
+def test_award_and_renewal_both_cited_largest_wins():
+    bag, ids = _bag([("p1", *DEV), ("p1", *AWARD), ("p1", *RENEWAL)])
+    res = _run(REQ.replace("project fee at least INR 2 Crores", "order value not less than Rs. 200 lakhs"),
+               _reading(("Portal", [ids["cc.pdf"], ids["om.pdf"], ids["loi.pdf"]], [1, 2])), bag)
+    assert res["verdict"] == MEETS and res["assessments"][0]["best_amount"] == 54_700_013
+
+
+def test_work_order_reworded_award_and_amc():
+    wo = ("Work Order", "wo.pdf", "Work order. Total order value Rs. 2.4 crore inclusive of all taxes",
+          "Total order value Rs. 2.4 crore inclusive of all taxes")
+    amc = ("Contract", "amc.pdf", "Annual maintenance contract value Rs. 30 lakh per annum", "value Rs. 30 lakh per annum")
+    bag, ids = _bag([("p2", *DEV), ("p2", *wo), ("p2", *amc)])
+    res = _run("software development for a government department, contract value of Rs. 2 Cr or more",
+               _reading(("System", [ids["cc.pdf"], ids["amc.pdf"]], [1, 2])), bag)
+    assert res["verdict"] == MEETS and res["assessments"][0]["best_amount"] == 2.4e7
+
+
+def test_only_award_below_threshold_stays_failing():
+    # must NOT change: the project's only award is genuinely below the minimum
+    small = ("LOI", "loi.pdf", "Letter of Intent. Total contract value Rs. 1.5 crore", "Total contract value Rs. 1.5 crore")
+    bag, ids = _bag([("p1", *DEV), ("p1", *small), ("p1", *RENEWAL)])
+    res = _run(REQ, _reading(("Portal", [ids["cc.pdf"], ids["loi.pdf"]], [1, 2, 3])), bag)
+    a = res["assessments"][0]
+    assert res["verdict"] == UTV and a["status"] == "related" and 3 not in a["shows"]
+    assert "no quoted amount reaches ₹200 lakh" in " ".join(a["caveats"])
+
+
+def test_no_quoted_amount_never_resolves_upward():
+    # the judge claims the value attribute but no quote of the project states an amount: not shown
+    bag, ids = _bag([("p1", *DEV)])
+    res = _run(REQ, _reading(("Portal", [ids["cc.pdf"]], [1, 2, 3])), bag)
+    assert res["verdict"] == UTV and 3 not in res["assessments"][0]["shows"]
+
+
+def test_another_projects_award_is_not_borrowed():
+    # an award amount filed under a different PMS project is not this project's value
+    bag, ids = _bag([("p1", *DEV), ("p9", *AWARD), ("p1", *RENEWAL)])
+    res = _run(REQ, _reading(("Portal", [ids["cc.pdf"], ids["om.pdf"]], [1, 2])), bag)
+    assert res["verdict"] == UTV and res["assessments"][0]["best_amount"] == 11_370_516
+
+
+def test_renewal_as_its_own_project_still_fails_alone():
+    # the renewal contract judged as its own project keeps its own (smaller) value
+    bag, ids = _bag([("p1", *DEV), ("p1", *AWARD), ("p2", *RENEWAL)])
+    res = _run(REQ, _reading(("Portal", [ids["cc.pdf"]], [1, 2]), ("O&M", [ids["om.pdf"]], [1, 2, 3])), bag)
+    by = {a["project"]: a for a in res["assessments"]}
+    assert by["Portal"]["status"] == "match" and by["O&M"]["status"] == "related"
+    assert res["verdict"] == MEETS
+
+
+def test_project_value_and_prompt():
+    bag, ids = _bag([("p1", *DEV), ("p1", *AWARD), ("p1", *RENEWAL)])
+    assert project_value(bag.items, [ids["om.pdf"]], "p1") == (54_700_013, ids["loi.pdf"])
+    assert project_value(bag.items, [ids["om.pdf"]], None) == (11_370_516, ids["om.pdf"])
+    assert "renewal" in VALUE_JUDGE_NOTE and "never replaces" in VALUE_JUDGE_NOTE
+
+
+def test_under_consideration_is_not_a_value():
+    assert value_threshold("credit limit sanctioned for the specific contract under consideration) of not less than "
+                           "₹1,92,85,200") is None
+
+
+class _LLM:
+    judge_model = "m"
+
+    def __init__(self):
+        self.sent = []
+
+    def json_call(self, kind, system, user, **kw):
+        self.sent.append(user)
+        return {}
+
+
+class _Ctx:
+    tender = {}
+
+    def __init__(self):
+        self.llm = _LLM()
+
+
+def test_judge_message_carries_value_note_only_for_value_rows():
+    from backend.app.qualify.experience import _judge
+    bag, ids = _bag([("p1", *DEV)])
+    ctx = _Ctx()
+    _judge(ctx, {"id": "PQ-X"}, REQ, bag, [ids["cc.pdf"]], {"options": ["State Government", "PSU"]})
+    _judge(ctx, {"id": "PQ-X"}, "software development for a government department", bag, [ids["cc.pdf"]], None)
+    assert "MINIMUM VALUE" in ctx.llm.sent[0] and "ALTERNATIVES" in ctx.llm.sent[0]
+    assert "MINIMUM VALUE" not in ctx.llm.sent[1]
