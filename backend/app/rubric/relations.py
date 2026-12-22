@@ -282,7 +282,9 @@ _EXPERIENCE = frozenset({"experience_similar_works", "technical_capacity"})
 
 def adds_something(text: str, others: str) -> bool:
     """The text holds a prohibition, a named standard or an amount that none of the other rows states."""
-    if _FORBIDS.search(text) and not _FORBIDS.search(others):
+    from .harvest import _JV_SIZE, _ONE_BID  # noqa: PLC0415
+
+    if any(rx.search(text) and not rx.search(others) for rx in (_FORBIDS, _JV_SIZE, _ONE_BID)):
         return True
     if standards(text) - standards(others):
         return True
@@ -401,6 +403,11 @@ def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[s
         return False
     file, page = _file_page(row)
     nums = [int(x) for x in re.findall(r"\d+", page)]
+    for q in tq_rows:  # printed on the page of the scoring row it repeats
+        q_file, q_page = _file_page(q)
+        if (not file or not q_file or q_file == file) and set(re.findall(r"\d+", q_page)) & {str(n) for n in nums} \
+                and len(words & _content(f"{q.get('title') or ''} {q.get('description') or ''} {q.get('source_quote') or ''}")) >= 0.8 * len(words):
+            return True
     on_page = [t for (f, p), t in page_texts.items() if p in nums and (not file or f == file)]
     if any(re.search(r"(?i)\b\d{1,3}\s*(?:points|marks)\b", t) for t in on_page):  # the table goes on from the page before
         on_page += [t for (f, p), t in page_texts.items() if p + 1 in nums and p not in nums and (not file or f == file)]
@@ -454,7 +461,7 @@ def is_form_field(row: dict) -> bool:
     return len(text.split()) <= 45 and bool(_FIELD.search(text)) and not _ASKS.search(text)
 
 
-_PREFERENCE = re.compile(r"(?i)\bpreference\s+(?:will|shall|may|would)\s+be\s+given|\b(?:will|shall|would)\s+be\s+preferred\b|\b(?:is|are)\s+(?:preferred|preferable|desirable)\b|"
+_PREFERENCE = re.compile(r"(?i)\bpreference\s+(?:will|shall|may|would|can)\s+be\s+given|\b(?:will|shall|would)\s+be\s+preferred\b|\b(?:is|are)\s+(?:preferred|preferable|desirable)\b|"
                          r"\badded\s+advantage\b|\b(?:gets?|has|have)\s+(?:a\s+)?preference\b|\bgiven\s+(?:a\s+)?(?:purchase\s+)?preference\b")
 
 
@@ -491,12 +498,18 @@ def general_acceptance(row: dict) -> bool:
     return len(req.split()) <= 25 and bool(_ACCEPTS.search(req)) and not quantities(req) and not standards(req)
 
 
+_DEMAND = re.compile(r"(?i)\b(?:bidders?|firm|company|agency|tenderers?)\s+(?:must|shall|should)\s+(?:have|be|possess|hold)\b")
+
+
 def only_a_preference(row: dict) -> bool:
     """'Preference will be given to ...': an advantage, not something a bidder is rejected for."""
     req = str(row.get("requirement") or "")
     if not _PREFERENCE.search(req):
         return False
-    rest = " ".join(x for x in re.split(r"(?<=[.;])\s+", req) if not _PREFERENCE.search(x))
+    # what is asked apart from the preference: a list without a full stop may run straight into "Preference may be given ..."
+    m = _PREFERENCE.search(req)
+    head = re.split(r"(?<=[.;:])\s+", req[:m.start()])
+    rest = " ".join(head if _DEMAND.search(head[-1]) else head[:-1]) + " " + (re.split(r"(?<=[.;])\s+", req[m.end():], maxsplit=1) + [""])[1]
     return not re.search(r"(?i)\b(?:must|minimum|at\s+least|not\s+less\s+than|mandatory|(?:bidders?|firm|company|agency|tenderers?)\s+(?:shall|should)\s+(?:have|be|possess|hold))\b", rest)
 
 

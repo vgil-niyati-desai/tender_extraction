@@ -585,6 +585,13 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     if spec_cands:
         clauses.extend(spec_cands)
         cands.extend(spec_cands)
+    # the letters and forms left out as samples still hold what the bidder declares about itself
+    forms = [p for p in pages if (p.get('file', ''), p.get('page', 0)) in form_keys]
+    declared = [Clause(c.id, c.file, c.pages, c.text, c.heading, group_id=200000 + k) for k, c in enumerate(segment(forms))
+                if len(c.text) <= MAX_CLAUSE_CHARS and _DECLARED_FACT.search(c.text) and re.search(r"(?i)\b(?:i\s*/\s*we|we|i)\b", c.text)
+                and not re.search(r"(?i)\b(?:guarantor|surety|the\s+bank)\b", c.text)]
+    clauses.extend(declared)
+    cands.extend(declared)
     cands = [u for c in cands for u in units(c) if len(u.text) >= 25 and _OBLIGATION.search(u.text)]
     h.candidates = len(cands)
     budget = [MAX_HARVEST_CALLS]
@@ -695,6 +702,8 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         ids = {c.id for c in group}
         for r in rows:
             r["harvested"] = True
+            if not str(r.get("title") or "").strip():
+                r["title"] = first_sentences(str(r.get("start") or r.get("requirement") or ""), 70)
             if str(r.get("rfp_sl_no") or "") not in ids and len(group) == 1:
                 r["rfp_sl_no"] = group[0].id
             passage, src = _passage(r, group, [str(x['start']) for x in rows if x is not r and x.get('start') and x['start'] != r.get('start')])

@@ -96,6 +96,7 @@ def test_a_line_of_a_document_list_is_no_version_of_the_condition_it_proves(pape
     ("The data centre shall comply with ISO 27001", "The data centre shall comply with SOC 1, SOC 2 and PCI DSS", 2),
     ("Turnover certificate from a CA", "The turnover must be Rs 12 crore", 2),
     ("Consortium is not allowed", "No joint venture will be allowed for this work", 1),
+    ("The bidder shall be a company or a consortium subject to clause 2", "A consortium of not more than three members may participate", 2),
     ("The data centre shall comply with ISO 27001 and PCI DSS", "Data centre compliance with PCI DSS is needed", 1)])
 def test_same_is_not_believed_when_the_text_adds_a_rule_standard_or_amount(old, new, rows):
     out, _ = relate_rows([row("PQ-1", old)], [row("PQ-H2", new)], Relate({new[:20]: ("same", old[:15], None)}), None)
@@ -462,6 +463,31 @@ def test_a_row_read_from_the_scoring_table_is_not_a_bid_condition(page_text):
     assert scored_not_required(r, TQ, {("f.pdf", 27): page_text})
 
 
+def test_a_row_printed_on_the_page_of_the_scoring_row_it_repeats():
+    tq = [dict(TQ[0], rfp_page="p.29")]
+    text = "The bidder should have successfully implemented at least 2 ERP projects in the dairy industry"
+    assert scored_not_required(row("PQ-H1", text, "p.29"), tq, {("f.pdf", 29): "Pre-qualification and evaluation"})
+    assert not scored_not_required(row("PQ-H1", text, "p.24"), tq, {("f.pdf", 24): "Pre-qualification criteria"})
+
+
+def test_what_the_bidder_declares_in_a_sample_letter_is_read():
+    letter = ("Letter comprising the Technical Bid\nTo be filled in by the Bidder\n9. I/We further certify that no investigation by a regulatory authority is "
+              "pending against us.\n10. I/We understand that you may cancel the process at any time.\n")
+    pages = [{"file": "f.pdf", "page": 1, "text": "1.1 The office is open.\n1.2 The town has two rivers."}, {"file": "f.pdf", "page": 2, "text": letter}]
+
+    class GW:
+        def chat(self, **kw):
+            user = kw["messages"][1]["content"]
+            if kw["purpose"] == "rubric_harvest_classify":
+                return SimpleNamespace(content='{"submission": ["C1"]}', finish_reason="stop")
+            assert "cancel the process" not in user.split("CLAUSES:")[1]
+            return SimpleNamespace(content=json.dumps({"pq_criteria": [{"rfp_sl_no": "9", "title": "", "start": "I/We further certify that no investigation",
+                                                                       "end": "pending against us", "stage": "bid"}]}), finish_reason="stop")
+
+    h = harvest(pages, GW(), None)
+    assert [(r["stage"], r["rfp_page"], bool(r["title"])) for r in h.rows] == [("bid", "p.2", True)]
+
+
 def test_the_form_that_repeats_the_scoring_table_in_other_words():
     r = row("PQ-H1", "Implemented ERP projects in the dairy industry. Enclose the completion certificate from the concerned client", "f.pdf p.60")
     assert scored_not_required(r, TQ, {("f.pdf", 60): "Annexure-5 Technical Score Matrix Table"})
@@ -532,7 +558,8 @@ def test_a_blank_of_a_particulars_form_is_no_condition(text, field):
     ("Purchase preference shall be given to MSEs. If L-1 is not an MSE, the MSE may match the price.", True), ("CMMI level 5 is desirable.", True),
     ("The bidders who have developed such a system will get preference in the technical evaluation.", True),
     ("The bidder should have a development centre in India and preferably an office in Kolkata", False),
-    ("The bidder must have ISO 9001. Preference will be given to CMMI level 5 firms.", False)])
+    ("The bidder must have ISO 9001. Preference will be given to CMMI level 5 firms.", False),
+    ("The bidder should have experience in one of these areas: (i) AI (ii) Cloud (iii) Digital projects Preference may be given to bidders with an innovation hub.", False)])
 def test_an_optional_preference_is_no_condition(text, pref):
     assert only_a_preference(row("PQ-1", text)) is pref
 
