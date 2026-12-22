@@ -55,3 +55,23 @@ PMS client, `Ctx`, `EvidenceBag`, quote and fact checks, template check, period 
 * **Staff and technical-resource counts** are not covered (they need payroll per category of qualification).
 * **Unusual slab shapes** (marks for sub-criteria inside one item, ranges written only in prose) are "not read":
   no marks, the tender wording is shown.
+
+### Found at and after the freeze (frozen code `7f77b9a`; not fixed)
+* **A CMMI "Certificate of Compliance" from a certification body counts like a CMMI appraisal** (errs towards
+  Meets). The PQ certificate check reads the level and validity; it does not check who issued it. Example: 6 marks
+  for "CMMI L3 or above" proven on such a certificate. Check: the CMMI Institute's published appraisal results.
+* **The judge can accept integration work that is not what the item asks** (errs towards Meets). Example: an item for
+  "API integration with existing Government applications" proven by APIs to a private bank and weighing scales on a
+  government project; a repeat run read it differently (one reading disagreed), so the 15 marks moved to possible.
+  Proven experience marks always carry needs_review for this reason.
+* **Corrigenda are not applied**: the slabs come from the extracted rubric; if a corrigendum changed them (e.g. "Two
+  or more projects in <the buyer's state>" instead of "two or more states"), the marks follow the superseded wording.
+  Check: the tender's corrigenda for every scored item.
+* **"two (02) mark per experience/project" is not read** (the per-unit and marks-in-text patterns expect "2 marks");
+  such items get no marks (flagged "not read").
+* **Slabs in years of experience are read as counts of projects** ("20+ years – 5 marks"): no marks were given in the
+  case seen (no project counts reached the slab), but the reading is wrong. Check: any item whose slabs are years.
+* **A turnover segment such as "from India Operations" is treated like an industry segment**: when the certificate
+  does not state it, the marks are possible, not proven (cautious; correct when the company also earns abroad).
+* **`verify` recompute ignores the segment rule**: it reports "proven 0 but recomputed N" for turnover items whose
+  marks were moved to possible because the segment is not stated. The run's own result (possible) is the intended one.
