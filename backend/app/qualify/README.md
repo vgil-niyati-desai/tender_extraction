@@ -18,6 +18,9 @@ citations, gaps and fixes.
 
 # self-check: re-fetch every cited page (GET only), confirm file/type/page/quote, facts within quotes, verdict text
 .venv/bin/python -m backend.app.qualify_cli verify RUN
+
+# is a run still valid for this (possibly re-extracted) rubric? files only: no PMS, no LLM
+.venv/bin/python -m backend.app.qualify_cli check-link RUN --rubric RUBRIC.json [--json]
 ```
 
 Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestamp>-<mode>/` with
@@ -158,13 +161,16 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
 
 The bid date (`tender_meta.final_submission_date`, DD/MM/YYYY) is the reference for validity and look-back windows.
 
-## `verdicts.json` (schema `qualify/1`)
+## `verdicts.json` (schema `qualify/2`)
 
 ```text
 {
-  schema_version: "qualify/1",
+  schema_version: "qualify/2",                                 # qualify/1 runs have no extraction block
   mode: "hybrid" | "rules_only",
   generated_at, tender: {title, authority, reference_no, rubric, bid_date, bid_date_source},
+  extraction: {rubric_sha256, rubric_path, tender_id, tender_id_source: "flag"|"path"|null, matcher_commit,
+               matcher_dirty, fingerprint_scheme, tender_values, excluded_criterion_fields, tender_fingerprint,
+               criteria_filter},                                # see "Extraction link" below
   company: {gstin, pan, cin, cin_current?, incorporated},      # canonical IDs from issuing-authority documents
   id_crosscheck: [str],                                         # ID mismatches found on company documents
   summary: {<verdict>: count},
@@ -193,7 +199,7 @@ The bid date (`tender_meta.final_submission_date`, DD/MM/YYYY) is the reference 
     gaps: [str], fixable: [str], actions: [str], flags: [str], pms_findings: [str],
     trace: {retrieval: {queries, alternatives, candidates, fact_check, date_documents_fetched},
             rejected_quotes: [...], parts: [{part, judge_summary, judge_raw}]},
-    seconds, error?
+    seconds, error?, criterion_fingerprint
   }]
 }
 ```
@@ -201,6 +207,53 @@ The bid date (`tender_meta.final_submission_date`, DD/MM/YYYY) is the reference 
 `metrics.json`: `mode`, `total_seconds`, `needs_review`, `consistency_forced`, `fact_check`, `considered_not_used`, `stages_seconds` (identity, classify, retrieve, retrieve+rules, extract,
 judge), `per_criterion_seconds`, `llm` (calls, by_purpose, by_model, tokens, seconds, errors), `pms` (network_calls,
 cache_hits, replayed, errors, seconds, by_command), `evidence_items`, `rejected_quotes`.
+
+## Extraction link (`link.py`, `check-link`)
+
+Criterion ids (PQ-1, PQ-H16) can change when a tender is re-extracted, so every run records which extraction it
+judged, in `verdicts.json` → `extraction` (and one line in `report.md`):
+
+* `rubric_sha256`: SHA-256 of the exact `rubric.json` bytes that were parsed (the file is read once; the same bytes
+  are hashed and parsed).
+* `tender_id`: the app's tender/job id. From `run --tender-id <id>`, or from the path only when the rubric sits in
+  the app's `jobs/rubric/<uuid>/rubric.json` layout; otherwise null. Never guessed; a flag that contradicts the
+  path's id stops the run.
+* `matcher_commit` / `matcher_dirty`: git commit of the matcher code (null when git is unavailable).
+* `tender_fingerprint` and, on each judged criterion, `criterion_fingerprint`: SHA-256 of canonical JSON (sorted
+  keys, no whitespace, UTF-8), so key order and layout never matter.
+
+**What is fingerprinted.** Fields the matcher code reads (checked by grep at `e3060a0`):
+
+* criterion row: `id` (the match key; compared separately, not inside the fingerprint), `title`, `requirement`,
+  `evidence_required`, `rfp_page`, `category`, `numeric_rule`, `certifications`, `personnel`, `search_keywords`,
+  `applies_if`, `clause_text` (government-exclusion phrase), `stage` and `status` (which rows are judged),
+  `check_types` (if present). The fingerprint covers the **whole row** minus `id` and
+  `EXCLUDED_CRITERION_FIELDS`, so fields read later (e.g. by new verdict rules) are already covered.
+* excluded (extraction bookkeeping that no matcher code mentions; a test fails if one starts being read):
+  `evidence_status`, `verification_status`, `source_spans`, `harvested`, `quote_by_model`, `page_cited_by_model`,
+  `context_window`. `confidence` and `needs_review` stay in, since those names are also verdict output keys and the
+  guard test could not tell a read apart.
+* tender level (`TENDER_FIELDS`): `tender_meta.final_submission_date` and `original_submission_date` (the bid date
+  for validity and look-back), `title` and `executive_brief` (the experience judge's tender context). `authority`
+  and `reference_no` only label the report and are left out. Any other rubric section is not read.
+
+To extend: when the matcher starts reading another `tender_meta` field, add it to `TENDER_FIELDS`; to fingerprint an
+excluded criterion field, remove it from `EXCLUDED_CRITERION_FIELDS`. Bump `FINGERPRINT_SCHEME` either way (older
+runs then report `unknown` against a different rubric instead of a false match).
+
+**`check-link RUN --rubric RUBRIC.json`** compares a run with a rubric file (read only) and prints:
+
+* `current`: same SHA-256; every verdict applies (exit 0);
+* `equivalent`: different bytes, but the tender fingerprint and every judged criterion's id + fingerprint are
+  identical (re-formatted file, or only excluded/unread fields changed) (exit 0);
+* `outdated` (exit 1), with per criterion `unchanged`, `changed` (same id, different content; or tender-level fields
+  changed, which outdates every criterion), `missing` (judged id no longer a bid-stage active row; a pointer when the
+  same content now has another id), `new` (bid-stage row not judged) or `not_judged` (outside the run's
+  `--criteria` filter, informational);
+* `unknown` (exit 2): a run without the extraction block (qualify/1), or a different fingerprint scheme.
+
+The same id with different content is never `unchanged`; the same content under another id is never `unchanged`
+either. `compare` and `verify` read qualify/1 and qualify/2 runs alike.
 
 ## `--no-llm` (diagnostic)
 

@@ -32,11 +32,21 @@ def _ev_line(i: str, e: dict[str, Any]) -> str:
     return f"  - [{i}] {_cell(e.get('fact'), 220)} — “{_cell(e.get('quote'), 300)}” — {_cite(e)} {tag}"
 
 
+def _extraction_line(v: dict[str, Any]) -> str:
+    e = v.get("extraction") or {}
+    if not e:
+        return "- Extraction: not recorded (run written before qualify/2)"
+    commit = (e.get("matcher_commit") or "")[:10] or "unknown"
+    return (f"- Extraction: rubric sha256 `{(e.get('rubric_sha256') or '')[:12]}` · tender id "
+            f"{e.get('tender_id') or 'not known'} · matcher {commit}{' (modified)' if e.get('matcher_dirty') else ''}")
+
+
 def render_report(v: dict[str, Any], m: dict[str, Any]) -> str:
     t = v["tender"]
     out = [f"# Evidence matching: {t.get('title')}", "",
            f"- Authority: {t.get('authority')} · Ref {t.get('reference_no')}",
            f"- Bid date (reference for validity and look-back): {t.get('bid_date')} (from '{t.get('bid_date_source')}')",
+           _extraction_line(v),
            f"- Mode: **{v['mode']}**{' (diagnostic: no LLMThing calls)' if v['mode'] == 'rules_only' else ''} · "
            f"generated {v['generated_at']}",
            f"- Run time {m['total_seconds']} s · LLMThing calls {m['llm']['calls']} · PMS network calls "

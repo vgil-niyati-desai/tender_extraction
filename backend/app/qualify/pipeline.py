@@ -6,13 +6,12 @@ policy, schema and report, with every LLMThing call returning nothing.
 """
 from __future__ import annotations
 
-import json
 import time
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks
+from . import checks, link
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience
 from .llm import QualifyLLM
@@ -22,7 +21,7 @@ from .pms_client import PMSError, ReadOnlyPMS
 from .policy import UTV, finalize
 from .report import write_outputs
 
-SCHEMA_VERSION = "qualify/1"
+SCHEMA_VERSION = "qualify/2"  # /2 adds the "extraction" block and criterion_fingerprint (link.py)
 
 
 def load_criteria(rubric: dict[str, Any], only: list[str] | None = None) -> list[dict[str, Any]]:
@@ -139,10 +138,11 @@ def _fact_counts(results: list[dict[str, Any]]) -> dict[str, int]:
 
 def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[str] | None = None,
         replay_dirs: list[Path] | None = None, offline: bool = False, pms: ReadOnlyPMS | None = None,
-        llm: QualifyLLM | None = None) -> dict[str, Any]:
+        llm: QualifyLLM | None = None, tender_id: str | None = None) -> dict[str, Any]:
     t0 = time.monotonic()
+    tender_id, tender_id_source = link.resolve_tender_id(rubric_path, tender_id)
     out_dir.mkdir(parents=True, exist_ok=True)
-    rubric = json.loads(Path(rubric_path).read_text(encoding="utf-8"))
+    raw, rubric = link.read_rubric(rubric_path)  # hashed and parsed from the same bytes
     meta = rubric.get("tender_meta") or {}
     bid_text = meta.get("final_submission_date") or meta.get("original_submission_date") or ""
     bid_date = parse_bid_date(bid_text)
@@ -157,6 +157,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
             ctx.id_flags = [f"ID cross-check failed: {error}"]
     results = []
     for crit in criteria:
+        fingerprint = link.criterion_fingerprint(crit)  # of the row as extracted, before anything reads it
         try:
             results.append(evaluate(ctx, crit))
         except Exception as error:  # noqa: BLE001 - one criterion failing is reported, never turned into a verdict
@@ -164,6 +165,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
                                                 f"evaluation failed: {type(error).__name__}: {error}",
                                                 decided_by="none", gaps=["evaluation error"])], []))
             results[-1]["error"] = f"{type(error).__name__}: {error}"
+        results[-1]["criterion_fingerprint"] = fingerprint
     with ctx.stage("identity"):  # rerun over every company document read during the run
         flags = checks.id_crosscheck(ctx)
     for r in results:
@@ -183,6 +185,8 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
         "tender": {"title": meta.get("title"), "authority": meta.get("authority"),
                    "reference_no": meta.get("reference_no"), "rubric": str(rubric_path),
                    "bid_date": bid_date.isoformat() if bid_date else None, "bid_date_source": bid_text},
+        "extraction": link.extraction_block(raw, rubric, rubric_path, tender_id=tender_id,
+                                            tender_id_source=tender_id_source, only=only),
         "company": identity,
         "id_crosscheck": flags,
         "summary": summary,
