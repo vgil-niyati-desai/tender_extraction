@@ -1,0 +1,200 @@
+"""Evidence-matching run: rubric -> classify -> retrieve (PMS) -> extract (patterns, LLM) -> judge (rules, LLM)
+-> policy -> verdicts.json / report.md / metrics.json.
+
+One pipeline for both modes. ``use_llm=False`` (``--no-llm``) is a diagnostic switch: the same retrieval, rules,
+policy, schema and report, with every LLMThing call returning nothing.
+"""
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from . import checks
+from .context import Ctx, EvidenceBag, part
+from .experience import check_experience
+from .llm import QualifyLLM
+from .patterns import parse_bid_date
+from .pms_client import PMSError, ReadOnlyPMS
+from .policy import UTV, finalize
+from .report import write_outputs
+
+SCHEMA_VERSION = "qualify/1"
+
+
+def load_criteria(rubric: dict[str, Any], only: list[str] | None = None) -> list[dict[str, Any]]:
+    """Bid-stage eligibility criteria (``pq_criteria`` with stage 'bid', active)."""
+    rows = [c for c in rubric.get("pq_criteria") or []
+            if (c.get("stage") or "bid") == "bid" and (c.get("status") or "active") == "active"]
+    if only:
+        wanted = [x.strip() for x in only if x.strip()]
+        rows = [c for c in rows if c["id"] in wanted]
+    return rows
+
+
+def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
+    """(parts, basis, pms findings, retrieval info) for one check type."""
+    if t in ("similar_experience", "compliance_experience"):
+        got, retrieval = check_experience(ctx, crit, bag, t)
+        return got, None, [], retrieval
+    with ctx.stage("retrieve+rules"):
+        if t == "legal_entity":
+            return [checks.check_legal_entity(ctx, crit, bag)], None, [], {}
+        if t == "years_in_business":
+            return [checks.check_years_in_business(ctx, crit, bag)], None, [], {}
+        if t == "turnover":
+            return checks.check_turnover(ctx, crit, bag), None, [], {}
+        if t == "net_worth":
+            return checks.check_net_worth(ctx, crit, bag), None, [], {}
+        if t == "financial_documents":
+            return checks.check_financial_documents(ctx, crit, bag), None, [], {}
+        if t == "certification":
+            return checks.check_certification(ctx, crit, bag), None, [], {}
+        if t == "tax_registration":
+            return checks.check_tax_registration(ctx, crit, bag), None, [], {}
+        if t == "local_presence":
+            return [checks.check_local_presence(ctx, crit, bag)], None, [], {}
+        if t == "personnel":
+            return checks.check_personnel(ctx, crit, bag), None, [], {}
+        if t == "declaration":
+            got, notes = checks.check_declaration(ctx, crit, bag)
+            return got, "declaration", notes, {}
+    return [part(crit.get("title") or "Requirement", "other", UTV, "no automatic check exists for this kind of "
+                 "criterion, so PMS was not searched for it; review by hand", decided_by="none",
+                 gaps=["not checked automatically"])], None, [], {}
+
+
+def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
+    started = time.monotonic()
+    bag = EvidenceBag(crit["id"])
+    with ctx.stage("classify"):
+        types, how = checks.classify(crit, ctx)
+    crit = {**crit, "check_types": types}
+    parts: list[dict[str, Any]] = []
+    basis, actions, notes = None, [], []
+    retrieval: dict[str, Any] = {}
+    for t in types:
+        try:
+            got, basis_t, notes_t, retrieval_t = _run_check(ctx, crit, bag, t)
+        except PMSError as error:  # PMS unavailable for this check: that part only is Unable to Verify
+            got, basis_t, notes_t, retrieval_t = [part(crit.get("title") or "Requirement", t, UTV,
+                                                       f"PMS data not available: {error}", decided_by="none",
+                                                       gaps=["PMS read failed"])], None, [], {}
+        parts += got
+        basis = basis_t or basis
+        notes += notes_t
+        retrieval = retrieval_t or retrieval
+    flags = []
+    if set(types) & {"legal_entity", "tax_registration", "local_presence"}:
+        flags = ctx.id_flags  # filled by the identity cross-check before the criteria run
+    with ctx.stage("template_check"):
+        cited = {i for p in parts for i in p.get("evidence_ids", [])}
+        ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
+    verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
+    verdict["template_checks"] = [
+        {"pms_doc_id": d, "file_name": r.get("file_name"), "level": r["level"], "note": r["note"],
+         "signals": r["signals"], "pages_scanned": r["pages_scanned"]}
+        for d, r in sorted(ctx._templates.items())
+        if r["level"] != "clean" and d in {e.get("pms_doc_id") for e in bag.items}]
+    verdict["classified_by"] = how
+    verdict["pms_findings"] = notes
+    # documents read for this criterion that gave no verified evidence at all
+    with_evidence = {e.get("pms_doc_id") for e in bag.items}
+    for c in retrieval.get("candidates") or []:
+        if c.get("pms_doc_id") not in with_evidence:
+            verdict["considered_not_used"].append({
+                "pms_doc_id": c.get("pms_doc_id"), "file_name": c.get("file_name"),
+                "document_type": c.get("document_type"), "project_title": c.get("project"),
+                "reason": "candidate read; no verified fact relevant to the requirement"})
+    verdict["trace"] = {"retrieval": retrieval, "rejected_quotes": bag.rejected,
+                        "parts": [{"part": p["part"], **p.pop("trace", {})} for p in verdict["parts"]]}
+    verdict["seconds"] = round(time.monotonic() - started, 2)
+    if flags and verdict["verdict"] != UTV:
+        verdict["explanation"] += " ID mismatches on company documents are flagged below; the issuing authority's " \
+                                  "certificate is used."
+    return verdict
+
+
+def _fact_counts(results: list[dict[str, Any]]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for r in results:
+        for e in (r.get("evidence") or []) + (r.get("considered_not_used") or []):
+            st = (e.get("fact_check") or {}).get("status")
+            if st:
+                out[st] = out.get(st, 0) + 1
+    return out
+
+
+def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[str] | None = None,
+        replay_dirs: list[Path] | None = None, offline: bool = False, pms: ReadOnlyPMS | None = None,
+        llm: QualifyLLM | None = None) -> dict[str, Any]:
+    t0 = time.monotonic()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rubric = json.loads(Path(rubric_path).read_text(encoding="utf-8"))
+    meta = rubric.get("tender_meta") or {}
+    bid_text = meta.get("final_submission_date") or meta.get("original_submission_date") or ""
+    bid_date = parse_bid_date(bid_text)
+    pms = pms or ReadOnlyPMS(out_dir / "pms_cache", offline=offline, replay_dirs=replay_dirs)
+    llm = llm or QualifyLLM(enabled=use_llm)
+    ctx = Ctx(pms, llm, bid_date, meta)
+    criteria = load_criteria(rubric, only)
+    with ctx.stage("identity"):
+        try:
+            checks.id_crosscheck(ctx)
+        except Exception as error:  # noqa: BLE001 - a cross-check failure must not stop the run
+            ctx.id_flags = [f"ID cross-check failed: {error}"]
+    results = []
+    for crit in criteria:
+        try:
+            results.append(evaluate(ctx, crit))
+        except Exception as error:  # noqa: BLE001 - one criterion failing is reported, never turned into a verdict
+            results.append(finalize(crit, [part(crit.get("title") or "Requirement", "other", UTV,
+                                                f"evaluation failed: {type(error).__name__}: {error}",
+                                                decided_by="none", gaps=["evaluation error"])], []))
+            results[-1]["error"] = f"{type(error).__name__}: {error}"
+    with ctx.stage("identity"):  # rerun over every company document read during the run
+        flags = checks.id_crosscheck(ctx)
+    for r in results:
+        if set(r.get("check_types") or []) & {"legal_entity", "tax_registration", "local_presence"}:
+            r["flags"] = flags
+    summary: dict[str, int] = {}
+    for r in results:
+        summary[r["verdict"]] = summary.get(r["verdict"], 0) + 1
+    formalities = sum(1 for r in results if r.get("basis") == "declaration")
+    if formalities:  # declarations/formalities are Unable to Verify by policy; count them apart from evidence gaps
+        summary["of which declarations/formalities"] = formalities
+    identity = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in ctx.identity.items()}
+    verdicts = {
+        "schema_version": SCHEMA_VERSION,
+        "mode": "hybrid" if llm.enabled else "rules_only",
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "tender": {"title": meta.get("title"), "authority": meta.get("authority"),
+                   "reference_no": meta.get("reference_no"), "rubric": str(rubric_path),
+                   "bid_date": bid_date.isoformat() if bid_date else None, "bid_date_source": bid_text},
+        "company": identity,
+        "id_crosscheck": flags,
+        "summary": summary,
+        "criteria": results,
+    }
+    pms.close()
+    llm.close()
+    metrics = {
+        "mode": verdicts["mode"],
+        "total_seconds": round(time.monotonic() - t0, 2),
+        "stages_seconds": {k: round(v, 2) for k, v in ctx.stage_seconds.items()},
+        "per_criterion_seconds": {r["id"]: r.get("seconds") for r in results},
+        "llm": llm.metrics(),
+        "pms": {**pms.stats, "seconds": round(pms.stats["seconds"], 2)},
+        "evidence_items": sum(len(r.get("evidence") or []) for r in results),
+        "rejected_quotes": sum(len((r.get("trace") or {}).get("rejected_quotes") or []) for r in results),
+        "considered_not_used": sum(len(r.get("considered_not_used") or []) for r in results),
+        "needs_review": [r["id"] for r in results if r.get("needs_review")],
+        "consistency_forced": sum(1 for r in results for p in r.get("parts") or [] if p.get("consistency") == "forced"),
+        "template_flags": {lvl: sorted({t["file_name"] for r in results for t in r.get("template_checks") or []
+                                        if t["level"] == lvl}) for lvl in ("template", "warning")},
+        "fact_check": _fact_counts(results),
+    }
+    write_outputs(out_dir, verdicts, metrics)
+    return {"verdicts": verdicts, "metrics": metrics, "out_dir": str(out_dir)}
