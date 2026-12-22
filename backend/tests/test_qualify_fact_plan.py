@@ -111,6 +111,13 @@ def test_one_alternative_is_enough_and_none_shown_is_not():
     assert verdict(F.apply(c, s, [entity(DNM), shop(UTV)])) == UTV
 
 
+def test_disagreement_with_the_rules_is_flagged():
+    c = crit("The applicant shall have been in operation for 12 years.")
+    s = settle(c, [fact("in operation for 12 years", "years_in_business")], ["similar_experience"])
+    p = F.apply(c, s, [part("Years", "years_in_business", MEETS, "", ["X1/E1"])])
+    assert "similar experience only in the rules" in p[0]["needs_review"][0] and verdict(p) == MEETS
+
+
 def test_facility_is_not_an_office():
     c = crit("The applicant shall run a warehouse located in Assam.")
     s = settle(c, [fact("run a warehouse located in Assam", "local_presence")], ["local_presence"])

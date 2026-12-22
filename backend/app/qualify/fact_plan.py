@@ -36,17 +36,20 @@ KINDS: dict[str, tuple[str, str | None]] = {
     "certification": ("one named certificate, appraisal level or empanelment that is held (its standard, version, level, "
                       "validity and certified scope). It does NOT verify a listing on a registry web site",
                       "certification"),
-    "local_presence": ("the bidder has an office or branch in a named place. It knows NOTHING about data centres, operations "
-                       "centres, plants, warehouses or other facilities: use none for those", "local_presence"),
+    "local_presence": ("the bidder has an office, branch, support or development centre in a named place. It knows NOTHING "
+                       "about data centres, recovery sites, security operations centres, plants or warehouses: use "
+                       "none for those", "local_presence"),
     "headcount": ("the number of employees in total or per job role. It does NOT know at which office people work, what "
                   "they studied, or facts about them as persons", "personnel"),
     "experience": ("past projects and clients: kind of work, kind of client, value, number of projects, years of "
                    "experience in a field, look-back period, completion, a service or facility run or managed for "
                    "clients. ALL these properties of the projects belong in "
                    "ONE fact", "similar_experience"),
-    "product_ownership": ("the bidder itself makes, owns or developed the product (is its OEM)", "product_ownership"),
+    "product_ownership": ("the bidder itself makes, owns or developed the product (is its OEM), with the copyright, patent or "
+                          "IPR papers that show it", "product_ownership"),
     "oem_authorisation": ("an authorisation letter from the maker of the product", "oem_authorisation"),
-    "authorisation_document": ("power of attorney or board resolution", "authorisation_document"),
+    "authorisation_document": ("power of attorney or board resolution for the signatory: a fact to prove even when the row only asks "
+                               "for the paper", "authorisation_document"),
     "none": ("a fact the bidder must PROVE that none of the checks above verifies", None),
 }
 HOLDERS = ("bidder", "each_member", "consortium", "oem", "cloud_provider", "subcontractor")
@@ -83,7 +86,8 @@ For every fact:
 - words: the words of the requirement that state it, copied exactly, one continuous passage.
 - nature: "prove" = a fact about the company, its people, work, papers or partners that documents can show. "declare" = \
 a rule, promise, acceptance, fee, form, consent, or a clean-record statement (not blacklisted, no conflict of interest, \
-no court case): the bidder only states or does it. "paperwork" = how papers are to be handed in, or which paper shows a \
+no court case), or a feature of the offered product or of the service to be delivered: the bidder only states or does \
+it. "paperwork" = how papers are to be handed in, or which paper shows a \
 fact already listed.
 - kind: the check that could verify it:
 {kinds}
@@ -155,6 +159,8 @@ _PAPER_SENTENCE = re.compile(r"\b(?:cop(?:y|ies)|certificates?|documents?|proof|
                              r"enclose[ds]?|submit(?:ted)?|attach(?:ed)?|upload(?:ed)?|furnish(?:ed)?)\b", re.I)
 _CONDITION_WORD = re.compile(r"\b(?:must|should|shall|minimum|at\s+least|not\s+less|required|mandatory|need(?:s|ed)?|only|"
                              r"each|every)\b|\d", re.I)
+# '.' ends a sentence only before a capital, digit or bullet ('i.e. a firm', 'Rs. 5' do not end one)
+_SENTENCE_END = re.compile(r"(?<!\bRs)(?<!\bNo)(?<!\bi\.e)(?<!\be\.g)\.\s+(?=[A-Z0-9(\u2022])|[;\n]\s*")
 _LEAD_IN = re.compile(r"\b(?:as\s+under|as\s+below|as\s+follows|(?:the\s+)?following|given\s+below|mentioned\s+below)\b"
                       r"[^\w]*(?:\w{1,3}\W*)?$", re.I)   # 'must hold the following: i' only introduces the list
 MIN_UNCOVERED = 4   # content words in a row that no fact covers
@@ -209,12 +215,12 @@ def verify_plan(crit: dict[str, Any], facts: list[dict[str, Any]]) -> dict[str, 
             if not any(abs(s - x) <= 1e-6 * max(1.0, abs(x)) for s in stated for x in (v, v * _UNIT[n["unit"]])):
                 bad_numbers.append(f"{n['value']:g} {n['unit']}")
     uncovered = []
-    for sent in re.finditer(r"[^.;\n]+(?:\.(?=\d)[^.;\n]+)*", req):
-        s = sent.group(0)
-        if not _CONDITION_WORD.search(s):
+    cuts = [0] + [m.end() for m in _SENTENCE_END.finditer(req)] + [len(req)]
+    for start, end in zip(cuts, cuts[1:]):
+        if not _CONDITION_WORD.search(req[start:end]):
             continue
         run: list[int] = []
-        idx = [i for i, t in enumerate(hay) if sent.start() <= t[1] < sent.end()]
+        idx = [i for i, t in enumerate(hay) if start <= t[1] < end]
         for i in idx + [-1]:
             if i != -1 and i not in covered:
                 run.append(i)
@@ -396,6 +402,11 @@ def apply(crit: dict[str, Any], settled: dict[str, Any], parts: list[dict[str, A
             p["formality"] = True
             p["actions"] = [f"declare or accept: {_short(words)}"]
             out.append(p)
+    if settled["differs"] and out:   # two readings of the row disagree: the plan is used, a person is told
+        out[0].setdefault("needs_review", []).append(
+            "the plan and the wording rules read this row differently (" + ", ".join(
+                f"{t.replace('_', ' ')} only in the {'plan' if t in settled['types'] else 'rules'}"
+                for t in settled["differs"]) + ")")
     return out
 
 
