@@ -263,6 +263,37 @@ def fold_version(into: dict, row: dict, row_is_stricter: bool, difference: str) 
         into["stage"] = "bid"
 
 
+_PAPER = re.compile(r"(?i)\b(?:certificates?|statements?|cop(?:y|ies)|work\s*orders?|purchase\s*orders?|proof|reports?|balance\s+sheets?|returns?|documents?|evidence)\b")
+
+
+def proof_only(row: dict) -> bool:
+    """A line of a document list ('Audited Financial Statement of 3 years'): names papers, asks no value."""
+    req = str(row.get("requirement") or "")
+    return bool(_PAPER.search(req)) and not _ASKS.search(req) and not quantities(req) & {"money", "percent", "count"} and not places(req)
+
+
+def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference: str) -> tuple[str, bool, str]:
+    """The model's answer about ``row`` against ``into``, corrected by what code can tell:
+    - 'same', but limited to one State the other text does not name -> a version;
+    - 'version', but a mere list of papers or two words ('Not permitted.') -> the same;
+    - which version is harder: code's answer (``harder``) before the model's;
+    - 'version', but the text that would govern lacks a kind of threshold only the other states -> different rows."""
+    req, other = str(row.get("requirement") or ""), str(into.get("requirement") or "")
+    if relation == "same" and category(row) == category(into) and places(req) - places(other) \
+            and len(_content(req) & _content(other)) >= 0.6 * len(_content(other)):
+        relation, difference = "version", "limited to " + ", ".join(sorted(places(req))).title()
+    if relation != "version":
+        return relation, False, difference
+    if proof_only(row) or len(_content(req)) < 4 and not numbers(req):
+        return "same", False, ""
+    h = harder(req, other)
+    row_stricter = h == "a" if h else row_stricter
+    governing, loser = (req, other) if row_stricter else (other, req)
+    if quantities(loser) - quantities(governing):
+        return "different", False, difference
+    return "version", row_stricter, difference
+
+
 def relate_rows(fixed: list[dict], new: list[dict], gw: Gateway, cfg: Settings, model: str = RUBRIC_STRONG_MODEL
                 ) -> tuple[list[dict], dict[str, Any]]:
     """The rows with every new row placed: folded as a restatement, kept as another version, or a row of its own."""
@@ -301,25 +332,16 @@ def relate_rows(fixed: list[dict], new: list[dict], gw: Gateway, cfg: Settings, 
             continue
         of = resolve(a["of"])
         row, into = rows[k], rows[of]
-        if a["relation"] == "same" and category(row) == category(into) and places(row.get("requirement")) - places(into.get("requirement")) \
-                and len(_content(row.get("requirement")) & _content(into.get("requirement"))) >= 0.6 * len(_content(into.get("requirement"))):
-            a = {**a, "relation": "version", "difference": "limited to " + ", ".join(sorted(places(row.get("requirement")))).title()}
-        if a["relation"] == "version":  # what code can tell about strictness wins over the model's answer
-            h = harder(str(row.get("requirement") or ""), str(into.get("requirement") or ""))
-            a = {**a, "stricter": k if h == "a" else a["of"] if h == "b" else a["stricter"]}
-        if a["relation"] == "version" and len(_content(row.get("requirement"))) < 4 and not numbers(row.get("requirement")):
-            a = {**a, "relation": "same"}  # 'Not permitted.' in a data sheet: the rule repeated, no version of it
-        if a["relation"] == "version":  # the text that governs must not lose a kind of threshold only the other one states
-            governing, other = (row, into) if a["stricter"] == k else (into, row)
-            if quantities(other.get("requirement")) - quantities(governing.get("requirement")):
-                stats["kept_apart"] = stats.get("kept_apart", 0) + 1
-                continue
+        a["relation"], row_stricter, a["difference"] = settle(row, into, a["relation"], a["stricter"] == k, a["difference"])
+        if a["relation"] == "different":
+            stats["kept_apart"] = stats.get("kept_apart", 0) + 1
+            continue
         stats["log"].append({"row": f"{row.get('rfp_page')} {row.get('rfp_sl_no')}: {row.get('title')}", "relation": a["relation"],
                              "of": f"{into.get('rfp_page')} {into.get('rfp_sl_no')}: {into.get('title')}", "difference": a["difference"]})
         if a["relation"] == "same":
             fold_same(into, row)
         else:
-            fold_version(into, row, a["stricter"] == k, a["difference"])
+            fold_version(into, row, row_stricter, a["difference"])
         target[k] = of
         keep.discard(k)
     return [rows[k] for k in sorted(keep)], stats

@@ -14,7 +14,7 @@ from typing import Any
 
 from ..settings import RUBRIC_STRONG_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
-from .relations import ask_relations, fold_version, restates
+from .relations import ask_relations, fold_version, restates, settle
 
 OTHER_FILTER_SYSTEM = "You filter harvested tender clauses categorized as 'other'. Return STRICT JSON only."
 
@@ -279,8 +279,9 @@ def consolidate_bid_rows(
         # condition is kept as a version, a different condition stays a row
         if not restates(str(s.get("requirement") or ""), into):
             rel = ask_relations([into, s], [1], gw).get(1) or {"relation": "different"}
+            rel["relation"], s_stricter, diff = settle(s, into, rel["relation"], rel.get("stricter") == 1, rel.get("difference") or "")
             if rel["relation"] == "version":
-                fold_version(into, s, rel.get("stricter") == 1, rel.get("difference") or "")
+                fold_version(into, s, s_stricter, diff)
                 dropped.add(fid)
                 redir[fid] = tid_
                 merges_done.append({"from": fid, "into": tid_, "as": "version"})

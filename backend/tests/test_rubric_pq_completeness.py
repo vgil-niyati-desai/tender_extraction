@@ -84,6 +84,13 @@ def test_what_code_can_tell_about_strictness(a, b, want):
     assert harder(a, b) == want
 
 
+@pytest.mark.parametrize("paper", ["Audited Financial Statement of 3 years", "Copy of the VAPT Certificate", "Work Orders and client certificates", "Not permitted."])
+def test_a_line_of_a_document_list_is_no_version_of_the_condition_it_proves(paper):
+    out, _ = relate_rows([row("PQ-6", "Average annual turnover of Rs 10 crore in the last three years")], [row("PQ-H2", paper, "portal.html p.1")],
+                         Relate({paper[:12]: ("version", "Average annual", "old")}), None)
+    assert len(out) == 1 and "variants" not in out[0] and "needs_review" not in out[0]
+
+
 def test_a_state_limit_called_the_same_by_the_model_is_still_a_version_and_governs():
     out, _ = relate_rows([row("PQ-1", ENTITY.format(""), cat="legal_entity")], [row("PQ-H2", ENTITY.format("Karnataka, "), "portal.html p.1", cat="legal_entity")],
                          Relate({"Karnataka": ("same", "registered company in India", None)}), None)
@@ -144,7 +151,7 @@ def test_a_looser_version_does_not_change_the_requirement():
 
 
 @pytest.mark.parametrize("old,new,rows", [
-    ("Source code review within the past 12 months", "CERT-In empanelled VAPT and code review certificates", 2),  # recency would be lost
+    ("Source code review within the past 12 months", "The provider must give CERT-In empanelled VAPT and code review certificates", 2),  # recency would be lost
     ("Turnover of Rs 5 crore", "Bidder must be profitable with audited turnover statements", 2),
     ("Turnover of Rs 5 crore in any one year of the last 3 years", "Average turnover of Rs 5 crore in the last 3 years", 1),
     ("A registered company in India operating for five years", "A registered company in Karnataka operating for five years", 1),
