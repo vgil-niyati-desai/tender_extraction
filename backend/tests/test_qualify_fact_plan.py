@@ -129,3 +129,46 @@ def test_undertaking_beside_a_fact_is_an_action_only():
     s = settle(c, [fact("hold ISO 45001", "certification"), fact("accept the penalty clause", nature="declare")])
     parts = F.apply(c, s, [part("ISO 45001", "certification", MEETS, "", ["X1/E1"])])
     assert verdict(parts) == MEETS and any(p.get("actions") for p in parts)
+
+
+# ---------------------------------------------------------------- the hook in the pipeline
+
+class NoPMS:
+    def get(self, *a, **k):
+        return {}
+
+
+def _evaluate(monkeypatch, c, plan):
+    from backend.app.qualify import pipeline as PL
+    from backend.app.qualify.context import Ctx
+    from backend.app.qualify.llm import QualifyLLM
+    ctx = Ctx(NoPMS(), QualifyLLM(enabled=False), None, {})
+    if plan is not None:
+        ctx.fact_plans[c["id"]] = plan
+    ran = []
+
+    def check(ctx, crit, bag, t):
+        ran.append(t)
+        ev = bag.add_record("staff", "register", fact="72 divers", supports="staff")
+        return [part("Staff", "personnel", MEETS, "72 on the register", [ev])], None, [], {}
+    monkeypatch.setattr(PL, "_run_check", check)
+    return PL.evaluate(ctx, c), ran
+
+
+def test_pipeline_plan_blocks_meets_and_is_recorded(monkeypatch):
+    c = crit("The applicant shall employ at least 60 divers at its Goa base.", category="personnel")
+    plan = {"facts": [fact("shall employ at least 60 divers", "headcount"), fact("at its Goa base")], "ok": True,
+            "problems": [], "attempts": 1}
+    out, ran = _evaluate(monkeypatch, c, plan)
+    assert ran == ["personnel"] and out["verdict"] == PARTIAL and out["needs_review"]
+    assert out["fact_plan"]["source"] == "plan" and out["classified_by"] == "plan"
+
+
+def test_pipeline_without_a_plan_is_the_rules_and_a_failed_plan_is_flagged(monkeypatch):
+    c = crit("The applicant shall employ at least 60 divers.", category="personnel")
+    out, _ = _evaluate(monkeypatch, c, None)
+    assert out["verdict"] == MEETS and out["fact_plan"] == {"source": "rules"} and not out["needs_review"]
+    failed = {"facts": [], "ok": False, "problems": ["no reply from the planner"], "attempts": 2}
+    out, ran = _evaluate(monkeypatch, c, failed)
+    assert ran == ["personnel"] and out["verdict"] == MEETS and out["needs_review"]
+    assert out["fact_plan"]["source"] == "rules"

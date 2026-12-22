@@ -47,6 +47,17 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
    prescribed format") or a formality category (consortium, bid security/EMD, land border, integrity pact ...) is a
    declaration whatever its category. Net worth, audited statements/ITRs, headcount and statutory registrations
    have checks of their own. The LLM is asked only when the category maps to nothing.
+   * **Fact plan** (`fact_plan.py`, hybrid mode): before the checks run, one `qwen3.8-27b` call per row (JSON schema,
+     temperature 0, three at a time) lists the separate facts the row asks for: verbatim words, the check that could
+     prove each one or `none`, whose condition it is, numbers, period, qualifiers, accepted proof, either/or, and
+     whether it is a fact to prove, a declaration or paperwork. The planner sees no company document and gives no
+     verdict. Code verifies that the words and numbers are in the row and that no substantial passage is left out;
+     otherwise it asks once more, then the rules above stand and the row is flagged. A verified plan replaces the rule
+     types; named financial proofs are still added by rule. Guards: a fact no check verifies, or one every member must
+     satisfy alone, is an Unable to Verify part, so the row cannot be Meets; a third party's fact never gives Does Not
+     Meet; a row of rules and undertakings only is a declaration; one satisfied side of "A or B" is enough. The plan
+     and its difference from the rules are in `verdicts.json` -> `criteria[].fact_plan`. `run --no-plan` switches it
+     off.
 2. **Retrieve** per check type: `company full=1` documents (GST, PAN, incorporation, CA certificates, financial
    statements, ISO/CMMI, MoA, EPF returns), `staff` / `staff_stats`, and for experience: `projects` (all), `search`
    (deterministic keywords + synonyms, plus up to 4 LLM queries), an LLM shortlist over the project list, and
