@@ -236,6 +236,23 @@ def test_a_bid_clause_without_a_row_is_read_once_more_and_every_row_is_verbatim(
     assert all(r["requirement"] in text for r in h.rows)
 
 
+def test_submission_rules_are_only_named_and_keep_their_own_text():
+    text = "\n".join(f"3.{i} The bidder shall sign page {i} of the bid with a digital signature and upload it on the portal, "
+                     f"in the format given for the purpose in the tender document." for i in range(1, 61))
+
+    class GW:
+        def chat(self, **kw):
+            user = kw["messages"][1]["content"]
+            if kw["purpose"] == "rubric_harvest_classify":
+                return SimpleNamespace(content=json.dumps({"submission": list(range(1, 29))}), finish_reason="stop")
+            assert kw["purpose"] == "rubric_harvest_name"  # no extraction question for rules nobody judges
+            n = len(re.findall(r"(?m)^\d+\. ", user))
+            return SimpleNamespace(content=json.dumps({"titles": {str(k): "Digital signature" for k in range(1, n)}}), finish_reason="stop")
+
+    h = harvest([{"file": "f.pdf", "page": 1, "text": text}], GW(), None)
+    assert len(h.rows) == 57 and all(r["stage"] == "submission" and r["requirement"] in text.replace("\n", " ") for r in h.rows)
+
+
 def test_stage_answers_in_both_forms():
     assert stage_answers({"bid": [1, "3"], "none": [2, 3, 99]}, 3) == {1: "bid", 2: "none", 3: "bid"}
     assert stage_answers({"clauses": [{"n": 1, "stage": "post_award"}, {"n": "x", "stage": "bid"}]}, 2) == {1: "post_award"}

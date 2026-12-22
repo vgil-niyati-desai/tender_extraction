@@ -335,6 +335,11 @@ def stage_answers(ans: dict, n: int) -> dict[int, str]:
     return out
 
 
+NAME_RULES = (
+    "Each numbered text below is a clause of a tender about how to submit, sign or price a bid. Give every clause that tells bidders "
+    "something to do, submit or avoid a short title of 3 to 7 words naming that rule; leave out a clause that has none (a heading, a "
+    'date, information). Return compact JSON {"titles": {"<number>": "<title>"}}.\n\nCLAUSES:\n'
+)
 EXTRACT_RULES = (
     "Below are clauses copied from the tender (id, page, verbatim text). Turn each clause that imposes a requirement on "
     "bidders into pq_criteria rows. Go through the clauses one by one in the order given, to the last one: every "
@@ -558,10 +563,11 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             size += len(c.text)
         return out
 
-    # bid conditions are read apart from submission / price rules, so a batch of formalities never drowns one
-    # (a short tender whose clauses fit one question stays one question)
-    groups = grouped(chosen) if sum(len(c.text) for c in chosen) <= EXTRACT_BATCH_CHARS else \
-        grouped([c for c in chosen if c.stage == "bid"]) + grouped([c for c in chosen if c.stage != "bid"])
+    # bid conditions are read apart from submission / price rules, so a batch of formalities never drowns one. A short
+    # tender whose clauses fit one question stays one question; otherwise the rules only need a name (``name_rules``)
+    short = sum(len(c.text) for c in chosen) <= EXTRACT_BATCH_CHARS
+    groups = grouped(chosen if short else [c for c in chosen if c.stage == "bid"])
+    rules = [] if short else [c for c in chosen if c.stage != "bid"]
     read_from: set[int] = set()  # clauses a row came from
     covered: dict[int, list[str]] = {}  # the passages taken from each clause
 
@@ -619,6 +625,27 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 r["rfp_page"] = label
         return _combine_parts([r for r in rows if str(r.get("requirement") or "").strip()])
 
+    def name_rules(batch: list[Clause]) -> list[dict]:
+        """Submission / price / later-stage rules: nothing in them is judged, so the clause itself is the row and the
+        model only names it (or says that it holds no rule for bidders)."""
+        listing = "\n".join(f"{k + 1}. {('(' + c.heading[:80] + ') ') if c.heading else ''}{_one_line(c.text)[:400]}" for k, c in enumerate(batch))
+        ans = (_call(gw, cfg, "rubric_harvest_name", CLASSIFY_SYSTEM, NAME_RULES + listing, 1500) or {}) if take() else {}
+        names = ans.get("titles") if isinstance(ans.get("titles"), dict) else {}
+        out = []
+        for k, c in enumerate(batch):
+            title = _one_line(names.get(str(k + 1)))
+            text = strip_signature(c.text).strip()
+            if (names and not title) or len(text) < 25:
+                continue
+            r = {"rfp_sl_no": c.id, "title": title or first_sentences(text, 70), "requirement": _one_line(text)[:1500],
+                 "source_quote": first_sentences(text), "stage": c.stage, "category": "other", "harvested": True}
+            r["clause_text"], pgs = full_clause(c)
+            r["rfp_page"] = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
+            if c.file not in base_files:
+                r["rfp_page"], r["source_file"] = f"{c.file} {r['rfp_page']}", c.file
+            out.append(r)
+        return out
+
     with cf.ThreadPoolExecutor(4) as ex:
         for rows in ex.map(extract, groups):
             h.rows.extend(rows)
@@ -628,6 +655,8 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                     for c in chosen if c.stage == "bid" and id(c) in covered for gap in left_out(c.text, covered[id(c)])]
         h.asked_again = len(skipped)
         for rows in ex.map(lambda g: extract(g, retry=False), [skipped[i:i + 5] for i in range(0, len(skipped), 5)]):
+            h.rows.extend(rows)
+        for rows in ex.map(name_rules, [rules[i:i + CLASSIFY_BATCH] for i in range(0, len(rules), CLASSIFY_BATCH)]):
             h.rows.extend(rows)
     return h
 
