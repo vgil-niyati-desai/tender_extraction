@@ -344,6 +344,8 @@ def test_two_forms_with_the_same_wording_give_a_row_each_with_their_own_list():
     ("Undertaking on Support", "Annexure C\nUndertaking on Support\nWe hereby undertake that spares are available for seven years from supply.", True),
     ("", "Form 7 - Declaration of Local Office\nTo the Director\nI/We declare that our office in the district is open on all working days.", True),
     ("Cover Letter", "Form 1 - Bid Letter and Declaration\nWe declare that we have read the tender and offer to supply the goods described in it.", False),
+    ("Undertaking for MSE benefits", "Form 5\nUndertaking for MSE benefits\nWe hereby undertake and confirm that we claim the benefits given to small enterprises.", False),
+    ("Undertaking of MSE status", "Form 5\nUndertaking of MSE status\nWe hereby undertake that the goods are made in our own registered small enterprise.", True),
     ("Proof", "4.2 Proof\nThe bidder shall submit a certificate from its auditor stating the turnover of the last three years.", False),
     ("", "6. We hereby submit this undertaking and certify that the link between both sites is kept up all year.", False),
     ("Bank guarantee", "Form 9 - Bank Guarantee Certificate\nWe hereby undertake that the guarantor pays the amount on first demand of the buyer.", False),
@@ -1037,3 +1039,30 @@ def test_the_portals_own_prequalification_field_is_a_condition_when_filled_in(la
 def test_the_bid_letter_is_a_formality_only_when_its_facts_have_rows(letter, others, formality):
     from backend.app.rubric.relations import whole_bid_letter
     assert whole_bid_letter(row("PQ-H9", letter), [row(f"PQ-{i}", t) for i, t in enumerate(others)]) is formality
+
+
+@pytest.mark.parametrize("text,rows", [
+    ("Note: Consortium is not allowed. If the OEM is participating in the bid process, then the bids from its authorized partners shall be rejected.", 2),
+    ("Each bidder shall submit only one bid. Where the parent company also bids, the bid of the subsidiary shall not be considered.", 2),
+    ("If the OEM is participating, then the bids from its authorized dealers shall be rejected.", 1),
+    ("Joint venture is not permitted. The bidder shall be solely responsible for the work.", 1),
+])
+def test_two_rules_about_two_things_are_two_rows(text, rows):
+    from backend.app.rubric.harvest import split_rules
+    out = split_rules([row("", text)])
+    assert len(out) == rows and " ".join(r["requirement"] for r in out) == text
+    assert all(r["source_quote"] in text for r in out) or rows == 1
+
+
+def test_a_split_rule_is_not_folded_back_into_the_consortium_row():
+    new = [row("PQ-H1", "Consortium is not allowed.", "p.3", "Note"),
+           row("PQ-H2", "If the OEM is participating, then the bids from its authorized partners shall be rejected.", "p.3", "Note")]
+    out, _ = relate_rows([row("PQ-1", "Consortium or joint venture is not allowed")], new,
+                         Relate({"If the OEM": ("same", "Consortium or", "same"), "Consortium is": ("same", "Consortium or", "same")}), None)
+    assert any("authorized partners" in r["requirement"] for r in out)
+
+
+def test_a_form_is_named_by_its_first_line_with_a_word():
+    from backend.app.rubric.harvest import named_line
+    assert named_line("9.5\nManufacturer's Authorization Form\nTo") == "Manufacturer's Authorization Form"
+    assert named_line("Annexure 3\nX") == "Annexure 3" and named_line("12") == "12"

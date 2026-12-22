@@ -477,6 +477,7 @@ _CERTIFIES = re.compile(r"(?i)\b(?:this\s+is\s+to\s+certify|(?:i\s*/\s*we|we|i)\
 
 _FORM_NAME = re.compile(r"(?i)\b(?:undertaking|declaration|certificate|affidavit|self-?\s?certif\w+|authori[sz]ation|certification)\b")
 _NOT_A_CERTIFICATE = re.compile(r"(?i)\bcover(?:ing)?\s+letter\b|\bbid\s+letter\b|\b(?:letter|form)\s+of\s+(?:bid|tender)\b|\bbank\s+guarantee\b|\bguarantor\b|\bsurety\b|"
+                                r"\b(?:msmes?|mses?|start-?\s?ups?)\s+(?:benefits?|exemptions?|concessions?|relaxations?)\b|\bexemption\s+from\b|"  # a claim, not a condition
                                 r"\bnon-?\s?disclosure\b|\bnot\s+applicable\b|\bagreement\s+is\s+made\b|\bpower\s+of\s+attorney\b")
 _CERTIFICATE_KINDS = (("blacklisting_debarment", r"black-?\s?list|debar"), ("land_border_restriction", r"land\s+border"), ("conflict_of_interest", r"conflict\s+of\s+interest|relative"),
                       ("manpower_strength", r"employees|manpower|pay-?roll"), ("turnover", r"turnover"), ("net_worth", r"net\s*-?\s*worth"),
@@ -569,6 +570,28 @@ def sentence_start(text: str, at: int) -> int:
     if cut is None:
         return lo if lo == 0 else at
     return lo + cut
+
+
+def named_line(text: str) -> str:
+    """The first printed line that has a word in it ('9.5' alone on a line is a number, the form's name follows)."""
+    lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
+    return next((ln for ln in lines if re.search(r"[A-Za-z]{3}", ln)), lines[0] if lines else "")
+
+
+def split_rules(rows: list[dict]) -> list[dict]:
+    """'Consortium is not allowed. If the OEM bids, bids of its partners are rejected.' - two rules about two things read as
+    one row: the sentence that rejects a party's bid gets a row of its own. A row with one such rule stays whole."""
+    out: list[dict] = []
+    for r in rows:
+        sents = _SENTENCE.split(str(r.get("requirement") or ""))
+        own = [x for x in sents if _PARTY_REJECTED.search(x)]
+        rest = " ".join(x for x in sents if x not in own)
+        if r.get("stage") != "bid" or not own or not (_NOT_ALLOWED.search(rest) or _ONE_BID.search(rest)):
+            out.append(r)
+            continue
+        out.append(dict(r, requirement=rest, source_quote=first_sentences(rest)))
+        out += [dict(r, title="Bids of related parties", requirement=x, source_quote=first_sentences(x)) for x in own]
+    return out
 
 
 def one_row_per_list(rows: list[dict], group: list[Clause]) -> list[dict]:
@@ -980,7 +1003,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             if re.search(r"(?i)\bnot\s+applicable\b", c.text.strip()[:160]) or whole_text[:400] in got or len(_one_line(body)) < 40 or not (_STRONG.search(body) or _CERTIFIES.search(body) or _BID_CUE.search(body)):
                 continue
             label = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
-            row = {"rfp_sl_no": c.id, "title": first_sentences(c.heading if c.heading and _CERTIFIES.match(re.sub(r"^\W*\d*\W*", "", c.text)) else c.text.strip().splitlines()[0], 80), "requirement": _one_line(body)[:1500],
+            row = {"rfp_sl_no": c.id, "title": first_sentences(c.heading if c.heading and _CERTIFIES.match(re.sub(r"^\W*\d*\W*", "", c.text)) else named_line(c.text), 80), "requirement": _one_line(body)[:1500],
                    "source_quote": first_sentences(body), "stage": "bid", "category": "other", "harvested": True, "clause_text": whole_text}
             if c.heading:
                 row["section_heading"] = c.heading[:110]
@@ -990,6 +1013,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             h.from_text += 1
         for rows in ex.map(name_rules, [rules[i:i + CLASSIFY_BATCH] for i in range(0, len(rules), CLASSIFY_BATCH)]):
             h.rows.extend(rows)
+    h.rows = split_rules(h.rows)
     return h
 
 
