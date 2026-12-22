@@ -107,6 +107,10 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
             got, basis_t, notes_t, retrieval_t = [part(crit.get("title") or "Requirement", t, UTV,
                                                        f"PMS data not available: {error}", decided_by="none",
                                                        gaps=["PMS read failed"])], None, [], {}
+        if t == "declaration" and len(types) > 1:  # an undertaking that also encloses proof: the undertaking is an
+            for p in got:                            # action for the bidder, the proof parts decide
+                p["formality"] = True
+            basis_t = None
         parts += got
         basis = basis_t or basis
         notes += notes_t

@@ -120,6 +120,7 @@ def routed_types(crit: dict[str, Any], types: list[str]) -> list[str]:
     (years in business), GST / PAN / income-tax returns (registrations). Only the requirement's own sentence is read,
     not the list of documents to submit."""
     req = condition_text(crit)
+    full_req = crit.get("requirement") or ""
     out = list(types)
     if types and types[0] == "personnel" and "tax_registration" not in out and \
             re.search(r"\b(?:E?PF|ESIC?)\b[^.;]{0,30}(?:registration|registered|code)|(?:registration|registered)[^.;]{0,30}"
@@ -132,6 +133,9 @@ def routed_types(crit: dict[str, Any], types: list[str]) -> list[str]:
                                   "profit", "declaration") and "tax_registration" not in out and \
             _ITR_CONDITION.search(req):
         out.append("tax_registration")  # 'should have valid income tax returns for last 5 years' is a fact of its own
+    if types and types[0] == "declaration" and "certification" not in out and _NAMED_STANDARD.search(full_req) and \
+            _EVIDENCE_ENCLOSED.search(full_req):
+        out.append("certification")  # an undertaking that also encloses certificates: the certificates are checked
     if types and types[0] == "legal_entity":
         if "years_in_business" not in out and _YEARS_OLD.search(req):
             out.append("years_in_business")
@@ -144,6 +148,12 @@ def routed_types(crit: dict[str, Any], types: list[str]) -> list[str]:
 # for last 5 years', 'must have filed ITRs for the last three assessment years'
 _ITR_CONDITION = re.compile(r"\b(?:have|has|having|filed|file|submitted)\b[^.;]{0,40}(?:income\s*-?\s*tax\s+returns?|"
                            r"\bITRs?\b)", re.I)
+
+
+_NAMED_STANDARD = re.compile(r"\bISO(?:/IEC)?\s*[:\-]?\s*\d{4,5}|\bCMMI\b|\bPCI[\s-]?DSS\b|\bSOC\s*[12]\b", re.I)
+_EVIDENCE_ENCLOSED = re.compile(r"(?:documentary\s+evidence|certificates?|cop(?:y|ies))[^.;]{0,60}\b(?:enclosed|attached|"
+                                r"submitted|annexed)|(?:enclose|attach|submit)\w*\s+(?:the\s+)?(?:documentary\s+evidence|"
+                                r"certificates?|cop(?:y|ies))", re.I)
 
 
 _PROOF_DOC = re.compile(r"\bI\.?\s?T\.?\s?Rs?\b|income\s*-?\s*tax\s+returns?|audited\s+(?:financial\s+statements?|"
@@ -230,6 +240,16 @@ def _NOT_A_CONDITION_ROW(req: str) -> bool:
     return bool(sents) and all(_RULE_ONLY.search(x) for x in sents)
 
 
+# the entity's own registration ('registered as a Firm/Company under the ... Act', 'a company registered under the
+# Companies Act'), not a tax / labour registration
+_ENTITY_REGISTRATION = re.compile(r"registered\s+as\s+(?:an?\s+)?(?:firm|company|partnership|proprietor\w*|society|trust|"
+                                  r"LLP|legal\s+entity|(?:private|public)\s+limited)|\b(?:firm|company|partnership|"
+                                  r"society|LLP)\s+(?:duly\s+)?(?:registered|incorporated)\s+under", re.I)
+# '15 years experience in software development', 'experience of 5 years in e-governance': a kind of work is named
+_EXPERIENCE_OF_WORK = re.compile(r"experience\s+(?:of\s+\d+\s*years?\s+)?(?:in|of|on|with|for)\s+(?!\d)(?!the\s+"
+                                 r"(?:company|firm|bidder))\w+", re.I)
+
+
 def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[str], str]:
     """(check types, how): deterministic mapping first; the LLM only when the category says nothing."""
     cat = str(criterion.get("category") or "").lower()
@@ -267,6 +287,8 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
         types = ["compliance_experience"]
     elif cat in CATEGORY_MAP:
         types = [CATEGORY_MAP[cat]]
+        if types == ["tax_registration"] and _ENTITY_REGISTRATION.search(req):
+            types = ["legal_entity"]  # 'registered as a Firm/Company under ... Act': the entity's registration
         if types == ["turnover"] and _NET_WORTH.search(req) and not re.search(r"turnover", req, re.I):
             types = ["net_worth"]
         elif types == ["turnover"] and _FIN_DOCS.search(req) and \
@@ -287,10 +309,16 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
             types.append("profit")
     if types and types[0] in ("legal_entity",) and re.search(r"\d+\s*years?\s+(?:of\s+)?experience|experience of \d+",
                                                              text, re.I):
-        types.append("similar_experience")
-    if types and types[0] == "legal_entity" and re.search(r"in (?:existence|business|operation) for|since "
-                                                          r"incorporation|years? (?:old|of existence)|"
-                                                          r"\d+\s*years?\s+of\s+existence", text, re.I):
+        # 'Having 15 years experience' with no kind of work named is the company's age; 'experience in <work>' is
+        # project experience
+        if _EXPERIENCE_OF_WORK.search(text):
+            types.append("similar_experience")
+        elif "years_in_business" not in types:
+            types.append("years_in_business")
+    if types and types[0] == "legal_entity" and "years_in_business" not in types and \
+            re.search(r"in (?:existence|business|operation) for|since incorporation|years? (?:old|of existence)|"
+                      r"\d+\s*years?\s+of\s+(?:existence|establishment|operations?|incorporation|standing)|"
+                      r"(?:established|incorporated|existing|operating)\s+(?:for|since)\b", text, re.I):
         types.append("years_in_business")
     if types and types[0] in ("similar_experience", "compliance_experience") and \
             re.search(r"\d[\d,]*\s+(?:employees|staff|personnel|workers)\s+on\s+(?:its|the|their)\s+(?:payroll|rolls?)",
@@ -1565,7 +1593,24 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
     for label, rx, types in REGISTRATIONS:
         if re.search(rx, text, re.I):
             parts.append(_document_part(ctx, bag, label, types, None, fix=f"{label} certificate"))
+    if parts:  # other papers the same list asks for are facts of their own, never covered by the registrations
+        if _BANK_PROOF.search(text):
+            parts.append(_document_part(ctx, bag, "Bank account proof (cancelled cheque / bank letter)",
+                                        ("Cancelled Cheque", "Bank Letter", "Bank Mandate", "Bank Account"), None,
+                                        fix="a cancelled cheque or the bank's letter on the account"))
+        if _PROFILE_DOC.search(text):
+            p = part("Company / organisational profile", "declaration", UTV, "a document the bidder prepares (company "
+                     "profile); PMS cannot prove it", decided_by="rule")
+            p["formality"] = True
+            p["actions"] = ["attach the company / organisational profile"]
+            parts.append(p)
     return parts or [part("Tax registration", "tax_registration", UTV, "tax registration type not recognised")]
+
+
+# a proof document of the bank account (not 'bank account details', which the bidder only fills in)
+_BANK_PROOF = re.compile(r"bank\s+account\s+(?:document|proof)|cancell?ed\s+cheque|bank(?:'s)?\s+(?:letter|mandate|"
+                         r"certificate)", re.I)
+_PROFILE_DOC = re.compile(r"\b(?:company|organi[sz]ational|organi[sz]ation|corporate|firm'?s?|bidder'?s?)\s+profile\b", re.I)
 
 
 def _document_part(ctx: Ctx, bag: EvidenceBag, label: str, types: tuple[str, ...], text_rx: str | None,
