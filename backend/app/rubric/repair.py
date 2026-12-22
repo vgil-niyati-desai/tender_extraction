@@ -69,7 +69,7 @@ def _span(pages: list[Page], base: list[Page]) -> list[Page]:
 
 
 def _row_areas(rubric: dict, rows: list[dict], base: list[Page]) -> list[tuple[list[Page], list[dict]]]:
-    """The areas the rows were read from: per file, neighbouring cited pages (and the page after), with the rows citing
+    """The areas the rows were read from: per file, neighbouring cited pages (and the page before and after), with the rows citing
     them. A row cited 80 pages away is another area, not one span over everything between."""
     info = {r["id"]: r for r in (rubric.get("validation") or {}).get("rows", [])}
     files = list(dict.fromkeys(p.file for p in base))
@@ -89,7 +89,7 @@ def _row_areas(rubric: dict, rows: list[dict], base: list[Page]) -> list[tuple[l
             groups[-1].append(n) if n - groups[-1][-1] <= 2 else groups.append([n])
         for g in groups:
             members = list({id(r): r for n in g for r in by_page[n]}.values())
-            out.append(([p for p in base if p.file == file and g[0] <= p.page <= g[-1] + 1], members))
+            out.append(([p for p in base if p.file == file and g[0] - 1 <= p.page <= g[-1] + 1], members))
     return out
 
 
@@ -151,6 +151,10 @@ def clause_runs(pages: list[Page]) -> list[list[str]]:
     return [r for runs in families.values() for r in runs]
 
 
+_CONDITION = re.compile(r"(?i)\b(?:shall|must|should|minimum|at\s+least|not\s+less\s+than|valid|certificat\w*|registration|registered|experience|"
+                        r"turnover|net\s*-?\s*worth|required|eligib\w*|undertaking|declaration)\b")
+
+
 def _numbered_lists(pages: list[Page]) -> list[list[tuple[str, int, str]]]:
     """Printed numbered lists as (label, page, first text of the item): one numbering family (1, 2 ... / 5.1, 5.2 ... /
     (1), (2) ...), in order, on the same or the next page. A skipped number (a list printed 4, 6) does not end a list."""
@@ -179,10 +183,11 @@ def _numbered_lists(pages: list[Page]) -> list[list[tuple[str, int, str]]]:
     return [r for runs in lists.values() for r in runs]
 
 
-def missing_clause_numbers(rows: list[dict], pages: list[Page]) -> list[str]:
+def missing_clause_numbers(rows: list[dict], pages: list[Page], wanted: re.Pattern | None = None) -> list[str]:
     """Numbers of the lists the rows were read from that no row carries. A list counts as "the rows' list" only when at
     least two rows AND at least 40 % of its items match it: an unrelated numbered list on the same pages never does.
-    Every such list is checked, not only the best one."""
+    Every such list is checked, not only the best one. ``wanted``: when fewer than 60 % of
+    a list's items are rows, a missing item is reported only if its text matches."""
     have: set[str] = set()
     for r in rows:
         for v in [r.get("rfp_sl_no") or r.get("id")] + [x.get("clause") for x in r.get("variants") or [] if isinstance(x, dict)] \
@@ -200,7 +205,8 @@ def missing_clause_numbers(rows: list[dict], pages: list[Page]) -> list[str]:
         labels = [lab for lab, _, _ in items]
         hits = [lab for lab in labels if matches(lab)]
         if len(hits) >= 2 and len(hits) >= 0.4 * len(labels):
-            out += [lab for lab in labels if lab not in hits and lab not in out]
+            out += [lab for lab, _, text in items if lab not in hits and lab not in out
+                    and (wanted is None or len(hits) >= 0.6 * len(labels) or wanted.search(text))]
     return out
 
 
@@ -222,8 +228,10 @@ def validation_gaps(rubric: dict, sources: Sources) -> dict[str, list[str]]:
         rows = rubric.get(key) or []
         if not rows:
             continue
+        if kind == "pq":  # a list of submission instructions with a condition or two in it is not the eligibility list
+            rows = [r for r in rows if str(r.get("stage") or "bid") == "bid"]
         for span, group in _row_areas(rubric, rows, sources.base):
-            missing = missing_clause_numbers(group, span)
+            missing = missing_clause_numbers(group, span, _CONDITION if kind == "pq" else None)
             if missing:
                 gaps.setdefault(kind, []).append(
                     f"the {label} table on {sources.label(span)} has numbered clause(s) {', '.join(missing)} that the "

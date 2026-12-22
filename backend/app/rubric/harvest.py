@@ -45,7 +45,7 @@ MAX_CLAUSE_CHARS = 3500
 FULL_CLAUSE_CHARS = 12000  # the clause text a harvested row carries (all pieces of a long clause)
 CLASSIFY_BATCH = 28
 EXTRACT_BATCH_CHARS = 6500
-MAX_HARVEST_CALLS = 64
+MAX_HARVEST_CALLS = 96
 
 
 @dataclass
@@ -67,6 +67,7 @@ class Harvest:
     by_stage: dict[str, int] = field(default_factory=dict)
     calls: int = 0
     skipped_for_budget: int = 0
+    asked_again: int = 0
 
 
 # R-C2b: sub-items of a clause at the start of a line - (a) / a) / (i) / (A) / A. - become clauses of their own
@@ -461,14 +462,23 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     bds_entries = extract_bds_entries(clean_pages or pages)
     if bds_entries:
         enrich_clauses(chosen, bds_entries)
-    groups: list[list[Clause]] = []
-    size = 0
-    for c in chosen:
-        if not groups or size + len(c.text) > EXTRACT_BATCH_CHARS:
-            groups.append([])
-            size = 0
-        groups[-1].append(c)
-        size += len(c.text)
+
+    def grouped(items: list[Clause]) -> list[list[Clause]]:
+        out: list[list[Clause]] = []
+        size = 0
+        for c in items:
+            if not out or size + len(c.text) > EXTRACT_BATCH_CHARS:
+                out.append([])
+                size = 0
+            out[-1].append(c)
+            size += len(c.text)
+        return out
+
+    # bid conditions are read apart from submission / price rules, so a batch of formalities never drowns one
+    # (a short tender whose clauses fit one question stays one question)
+    groups = grouped(chosen) if sum(len(c.text) for c in chosen) <= EXTRACT_BATCH_CHARS else \
+        grouped([c for c in chosen if c.stage == "bid"]) + grouped([c for c in chosen if c.stage != "bid"])
+    read_from: set[int] = set()  # clauses a row came from
 
     base_files = {p["file"] for p in pages if p.get("doc_role") != "notice"}
     whole: dict[tuple[str, int], list[Clause]] = {}  # contiguous pieces of ONE clause instance (never cross-section)
@@ -501,6 +511,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 r["rfp_sl_no"] = group[0].id
             src = _source_clause(r, group)
             if src is not None:  # the verbatim clause the row was read from (all its pieces), as evidence
+                read_from.add(id(src))
                 r["clause_text"], pgs = full_clause(src)
                 # W3-C: cite pgs[0] alone if the clause spans 2 pages only because a short tail wrapped
                 if len(pgs) == 2 and len(src.pages) == 1:
@@ -514,6 +525,10 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
 
     with cf.ThreadPoolExecutor(4) as ex:
         for rows in ex.map(extract, groups):
+            h.rows.extend(rows)
+        skipped = [c for c in chosen if c.stage == "bid" and id(c) not in read_from]
+        h.asked_again = len(skipped)  # a bid clause that gave no row is read once more, among fewer clauses
+        for rows in ex.map(lambda g: extract(g, retry=False), [skipped[i:i + 5] for i in range(0, len(skipped), 5)]):
             h.rows.extend(rows)
     return h
 
