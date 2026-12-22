@@ -207,3 +207,25 @@ def test_ocr_spacing_match_does_not_start_inside_a_longer_word():
 def test_scope_terms_never_name_the_tenders_client():
     got = X.scope_terms({"title": "Blockchain platform for the Tribal Research and Training Institute"})
     assert not {"university", "college", "institute"} & {t.lower() for t in got}
+
+
+def test_a_single_option_attribute_can_be_the_set_condition():
+    # the judge often lists the attribute itself as its only "option": that is no alternative
+    text = ("The agency should have experience of working on cross platforms and must have experience of developing "
+            "web/mobile applications for at least 2 government/Private clients during last 5 years.")
+    bag, ids = _bag([("a", "Completion Certificate", "Developed the web portal for the Alpha Board", "2024-01-10"),
+                     ("b", "Completion Certificate", "Developed the mobile app for the Bravo Nigam", "2025-01-10")])
+    attrs = [{"n": 1, "text": "Developing web/mobile applications", "core": True, "options": []},
+             {"n": 2, "text": "Cross platforms", "core": True, "options": ["cross platforms"]}]
+    proj = [{"project": "Alpha Board portal", "evidence_ids": [ids["a"]], "work_type": "same", "shows": [1],
+             "options_shown": {}, "reason": "r", "client_type": "govt"},
+            {"project": "Bravo Nigam app", "evidence_ids": [ids["b"]], "work_type": "same", "shows": [1],
+             "options_shown": {}, "reason": "r", "client_type": "govt_company"}]
+    r = assess(text, {"attributes": attrs, "projects": proj, "summary": ""}, bag, window=date(2021, 3, 11),
+               bid_date=BID, years_n=None, proof="Completion certificate/work order", alts=None)
+    assert r["verdict"] == PARTIAL  # was Unable to Verify: every project had to show 'cross platforms'
+    # an attribute with real alternatives is never taken as the set condition
+    attrs2 = [attrs[0], {"n": 2, "text": "Cross platforms", "core": True, "options": ["Android", "iOS"]}]
+    r2 = assess(text, {"attributes": attrs2, "projects": proj, "summary": ""}, bag, window=date(2021, 3, 11),
+                bid_date=BID, years_n=None, proof="Completion certificate/work order", alts=None)
+    assert r2["verdict"] == UTV

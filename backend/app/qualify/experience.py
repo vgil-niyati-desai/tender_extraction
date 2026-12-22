@@ -1236,7 +1236,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         alt_attr["core"] = True
     client_attr = bool(options) and sum(bool(_CLIENT_OPTION.search(o)) for o in options) * 2 >= len(options)
     set_text = set_condition(text)
-    set_attrs = {a["n"] for a in attrs if set_text and not a["options"] and _overlap(a["text"], set_text) >= 0.6}
+    # an attribute with a single 'option' (the attribute itself) has no alternatives: it can be the set condition
+    set_attrs = {a["n"] for a in attrs if set_text and len(a["options"] or []) <= 1 and
+                 _overlap(a["text"], set_text) >= 0.6}
     for a in attrs:
         if a["n"] in set_attrs:
             a["core"] = False
