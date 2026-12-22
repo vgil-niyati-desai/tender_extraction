@@ -505,7 +505,7 @@ def is_form_field(row: dict) -> bool:
     """A blank of a bidder-particulars form ('PAN No. of the Agency', 'Has the Applicant been blacklisted? Yes/No'): asks for
     a value, sets no condition."""
     text = str(row.get("requirement") or "")
-    if _QUESTION.search(text) and not re.search(r"(?i)\b(?:must|shall|should)\b", text) or re.match(r"(?i)\W*curriculum\s+vitae\b", text):
+    if re.match(r"(?i)\W*whether\b[^.;]{0,120}\b(?:enclosed|attached|submitted|uploaded)\W*(?:yes|no|$)", text) or _QUESTION.search(text) and not re.search(r"(?i)\b(?:must|shall|should)\b", text) or re.match(r"(?i)\W*curriculum\s+vitae\b", text):
         return True
     return len(text.split()) <= 45 and bool(_FIELD.search(text)) and not _ASKS.search(text)
 
@@ -600,6 +600,22 @@ def only_a_preference(row: dict) -> bool:
 _SPEAKS_OF_BIDDER = re.compile(r"(?i)\b(?:bidders?|tenderers?|vendors?|firm|company|agency|applicants?|contractors?|suppliers?|we)\b")
 
 
+_SPEC_PAGE = re.compile(r"(?i)\btechnical\s+specifications?\b|\bspecifications?\s+(?:for|of)\s+(?:the\s+)?\w+|\bminimum\s+technical\s+requirements?\b")
+_HOLDS = re.compile(r"(?i)\b(?:bidders?|tenderers?|vendors?|firm|company|agency|applicants?|csp|oem|manufacturer)\s+(?:must|shall|should)\s+(?:have|be|possess|hold|own)\b|\bcertificate\b")
+_COMMITMENT = re.compile(r"(?i)\b(?:undertak\w+|declar\w+|certif(?:y|ies))\b")
+
+
+def _around(row: dict, page_texts: dict[tuple[str, int], str], reach: int) -> list[str]:
+    file, page = _file_page(row)
+    nums = [int(x) for x in re.findall(r"\d+", page)]
+    return [t for (f, p), t in page_texts.items() if (not file or f == file) and any(abs(p - n) <= reach for n in nums)]
+
+
+def _on_spec_page(row: dict, page_texts: dict[tuple[str, int], str]) -> bool:
+    near = _around(row, page_texts, 2)
+    return any(_SPEC_PAGE.search(t) for t in near) and not any(_ELIGIBILITY_PAGE.search(t) for t in _around(row, page_texts, 1))
+
+
 def spec_line(row: dict, page_texts: dict[tuple[str, int], str]) -> bool:
     """A line of an equipment / software specification outside every eligibility list ('Each server should have redundant fans'):
     met by the offered model, answered in the compliance sheet, not by the bidder's record. A named standard, a certificate or a
@@ -607,6 +623,9 @@ def spec_line(row: dict, page_texts: dict[tuple[str, int], str]) -> bool:
     from .harvest import _KEY_SENTENCE  # noqa: PLC0415
 
     req = str(row.get("requirement") or "")
+    if _on_spec_page(row, page_texts) and category(row) in ("spec_compliance", "technical_capacity", "equipment", "certification") \
+            and not (_HOLDS.search(req) or standards(req) or _COMMITMENT.search(req)):
+        return True  # 'the bidder shall provision the servers with ...' in the specification: delivery, not qualification
     if category(row) not in ("spec_compliance", "technical_capacity", "equipment", "other", "") or _SPEAKS_OF_BIDDER.search(req) \
             or standards(req) or _KEY_SENTENCE.search(req) or re.search(r"(?i)\bcertifi(?:ed|cate|cation)\b.{0,60}\b(?:submit|enclos|attach|valid)", req) \
             or _ELIGIBILITY_PAGE.search(str(row.get("section_heading") or "")):

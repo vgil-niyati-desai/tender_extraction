@@ -462,12 +462,16 @@ _LIST_ITEM = re.compile(r"^\s*(?:\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]|[-\u2022\u2
 _ANNOUNCES = re.compile(r"(?i)\b(?:following|as\s+(?:under|below|follows)|below\s+mentioned|listed\s+below)\b|:\s*-?\s*$")
 
 
+_OWN_CONDITION = re.compile(r"(?i)\b(?:turnover|experience|crores?|lakhs?|years?|net\s*-?\s*worth|must|shall|should|minimum|at\s*least|projects?)\b")
+
+
 def with_its_list(passage: str, text: str, taken: list[str] | None = None) -> str:
     """'... complies with the following certifications ... enclosed herewith.' + the list printed right after it: a passage
     that announces a list and stops before it is completed with the list (up to the signature block or another row)."""
     at = text.find(passage)
-    if at < 0 or not _ANNOUNCES.search(passage) or any(_LIST_ITEM.match(ln) for ln in passage.splitlines()[1:]):
+    if at < 0 or not _ANNOUNCES.search(passage):
         return passage
+    begun = any(_LIST_ITEM.match(ln) for ln in passage.splitlines()[1:])  # it stops after the first items
     rest = text[at + len(passage):]
     items, end, pos, blanks = 0, 0, 0, 0
     for line in rest.splitlines(keepends=True):
@@ -485,9 +489,27 @@ def with_its_list(passage: str, text: str, taken: list[str] | None = None) -> st
         blanks = 0
         end = pos
     added = rest[:end].rstrip()
-    if items < 2 or len(added) > 1500 or any(t and t in added for t in taken or []):
+    if items < (1 if begun else 2) or len(added) > 1500 or any(
+            t and t in added and (len(t) > 45 or _OWN_CONDITION.search(added[added.index(t):][:80])) for t in taken or []):
         return passage
     return passage + added
+
+
+def one_row_per_list(rows: list[dict], group: list[Clause]) -> list[dict]:
+    """Items of ONE announced list given as rows of their own ('complies with the following certifications: 1. ISO 27001 ...'
+    four times): a row whose passage lies inside the completed passage of another row of the clause says nothing new."""
+    found = []
+    for r in rows:
+        text, src = _passage(r, group, [str(x["start"]) for x in rows if x is not r and x.get("start") and x["start"] != r.get("start")])
+        found.append((with_its_list(text, src.text, []) if text and src else None, src))
+    drop: set[int] = set()
+    for i, (a, sa) in enumerate(found):
+        for j, (b, sb) in enumerate(found):
+            if i != j and j not in drop and a and b and sa is sb and _ANNOUNCES.search(b) and a in b and (len(a) < len(b) or i > j) \
+                    and (rows[i].get("start") == rows[j].get("start") or len(a) <= 90 and not _OWN_CONDITION.search(a)):
+                drop.add(i)
+                break
+    return [r for k, r in enumerate(rows) if k not in drop]
 
 
 def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = None, strict: bool = False) -> str | None:
@@ -763,6 +785,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 return extract(group[:half], retry=False) + extract(group[half:], retry=False)
             return []
         rows = [r for r in ans.get("pq_criteria") or [] if isinstance(r, dict)]
+        rows = one_row_per_list(rows, group)
         ids = {c.id for c in group}
         for r in rows:
             r["harvested"] = True
@@ -1271,7 +1294,7 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
     for r in ask:  # a prohibition, a threshold or a stated commitment is no matter of how the bid is handed in
         req, st = str(r.get("requirement") or ""), r.get("verified_stage")
         around = f"{r.get('section_heading') or ''} {str(r.get('clause_text') or '')[:200]}"
-        if st not in (None, "bid") and (_NOT_ALLOWED.search(req) or bid_by_wording(req)) or st == "submission" and states_a_rule(r) \
+        if st not in (None, "bid") and (_NOT_ALLOWED.search(req) or bid_by_wording(req)) or st in ("submission", "later_stage") and states_a_rule(r) \
                 or st == "later_stage" and _DEMANDS.search(req) and re.search(r"(?i)\beligib|\bpre-?\s?qualif", around):
             r["verified_stage"] = "bid"
     out = []

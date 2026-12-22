@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from backend.app.rubric.fact_enrich import own_facts
-from backend.app.rubric.harvest import (Clause, _combine_parts, bid_by_wording, candidates, verify_new_rows, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
+from backend.app.rubric.harvest import (Clause, _combine_parts, _passage, one_row_per_list, bid_by_wording, candidates, verify_new_rows, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
                                         needs_second_look, printed_on, states_a_rule,                                        segment, stage_answers, strip_signature, units, with_its_list)
 from backend.app.rubric.relations import (asks_nothing, fee_handling, fix_polarity_titles, fold_version, harder, join_declarations, mark_who_applies, buyer_or_letter_talk, name_the_conduct, places, subject, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
                                           scored_not_required)
@@ -120,8 +120,12 @@ def test_two_projects_to_prove_are_not_versions_of_one(a, b, apart):
     ("The storage shall support RAID 6", "other", "Storage requirements", True),
     ("Router should be IPv6 ready", "spec_compliance", "Router and SD-WAN", True),
     ("The solution must be capable of two-factor authentication", "spec_compliance", "5. Eligibility criteria", False),
-    ("The bidder should offer servers of one OEM", "spec_compliance", "Technical specification", False),
+    ("The bidder should offer servers of one OEM", "spec_compliance", "Technical specification", True),
     ("The storage shall be ISO 27001 compliant", "spec_compliance", "Technical specification", False),
+    ("The vendor shall provision the database servers on certified hardware and mention the IOPS", "spec_compliance", "3.2 Technical Specifications for storage", True),
+    ("The following licences needs to be provided with the storage", "certification", "Technical Specification - storage", True),
+    ("The bidder shall have ten certified engineers", "technical_capacity", "Technical Specification - storage", False),
+    ("The bidder shall provision servers", "spec_compliance", "Eligibility criteria and technical specification", False),
     ("Average turnover of Rs 5 crore", "turnover", "Annexure", False)])
 def test_equipment_specification_lines_are_not_bid_conditions(req, cat, page, spec):
     assert spec_line(row("PQ-H1", req, "f.pdf p.64", cat=cat), {("f.pdf", 63): "x", ("f.pdf", 64): page}) is spec
@@ -509,6 +513,20 @@ def test_a_passage_that_announces_a_list_carries_the_list(lead, items, tail):
     assert got.endswith(items.splitlines()[-1].strip()) and all(i.strip() in got for i in items.splitlines()) and "Signatory" not in got and "Note" not in got
 
 
+def test_one_announced_list_is_one_row_however_the_model_splits_it():
+    lead = "We certify that the data centre complies with the following certifications."
+    c = Clause("Annexure-A", "f", [1], f"Annexure-A\n{lead}\n1. ISO 27001:2022\n2. ISO 27017:2015\n3. ISO 27018:2019\n4. ISO 20000\n\nAuthorized Signatory", stage="bid")
+    rows = [{"title": t, "start": "We certify that the data centre", "end": e} for t, e in (("A", "1. ISO 27001:2022"), ("B", "2. ISO 27017:2015"), ("C", "3. ISO 27018:2019"))]
+    rows.append({"title": "D", "start": "ISO 20000", "end": "ISO 20000"})
+    out = one_row_per_list(rows, [c])
+    assert len(out) == 1
+    text, src = _passage(out[0], [c])
+    assert all(x in with_its_list(text, src.text) for x in ("27001", "27017", "27018", "ISO 20000"))
+    table = Clause("4", "f", [1], "The bidder must meet the following:\n1. The bidder must have GST.\n2. The bidder must have PAN.")
+    apart = [{"start": "The bidder must have GST", "end": "have GST"}, {"start": "The bidder must have PAN", "end": "have PAN"}]
+    assert one_row_per_list(apart, [table]) == apart
+
+
 def test_no_list_is_added_where_none_belongs():
     plain = "The bidder must have GST registration."
     assert with_its_list(plain, plain + "\n1. Scope\n2. Terms") == plain  # announces nothing
@@ -518,7 +536,7 @@ def test_no_list_is_added_where_none_belongs():
 
 
 def test_of_two_clauses_with_the_same_opening_the_one_with_the_end_words_is_meant():
-    from backend.app.rubric.harvest import _passage
+    from backend.app.rubric.harvest import _passage  # noqa: F811
 
     a = Clause("1", "f", [1], "Years of Past Experience required for same service\nYes")
     b = Clause("2", "f", [4], "2. Years of Past Experience required: The bidder must have experience of services to any PSU.")
@@ -708,7 +726,7 @@ def test_bid_validity_is_a_formality_but_the_validity_of_a_certificate_is_not(ti
     ("PAN No. of the Agency GST No. of the Agency", True), ("Registration number of the firm. (as per Shops and Establishments Act.). Photocopies to be attached.", True),
     ("9 Details of Registration of Firm (Provide Ref e.g. Roc Ref#)", True), ("Name and address of the bidder", True),
     ("Has the Applicant been blacklisted by any Government Yes/No Department in the last five years", True),
-    ("(iv) Is the firm under litigation?", True), ("Curriculum Vitae (CV) of Key Personnel 1. Proposed Position:", True),
+    ("(iv) Is the firm under litigation?", True), ("Whether Service Tax Certificate is enclosed", True), ("Curriculum Vitae (CV) of Key Personnel 1. Proposed Position:", True),
     ("Whether Main Bidder must be a registered company in Karnataka Yes : No", False),
     ("GST registration number of the firm must be valid on the bid date", False), ("Number of employees of the company at least 100", False),
     ("Valid PAN and GST registration", False)])
