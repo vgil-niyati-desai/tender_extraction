@@ -896,15 +896,17 @@ def test_financial_patterns_on_real_documents():
 
 
 def test_turnover_segment_and_certificate_scope_are_read_from_the_requirement():
-    from backend.app.qualify.checks import _required_certs, _required_cmmi, required_scope, turnover_segment
+    from backend.app.qualify.checks import _required_certs, _required_cmmi, turnover_segment
+    from backend.app.qualify.scope import required_scopes
 
     assert turnover_segment("average annual turnover of at least ₹ 50 lacs during the last three financial years "
                             "(2022–23 to 2024–25) from IT/Software services.") == "IT/Software"
     assert turnover_segment("Average Annual financial turnover of related services during the last three years "
                             "should be at least Rs. 3 cr.") == "related services"
     assert turnover_segment("minimum annual average turnover of Rs. 5 Crores in the last three years") is None
-    assert required_scope("ISO 9001:2015, or latest updated version of the Certification in providing quality "
-                          "Housekeeping Facility Services.") == ["Housekeeping"]
+    req = required_scopes("ISO 9001:2015, or latest updated version of the Certification in providing quality "
+                          "Housekeeping Facility Services.")
+    assert [(r["certificate"], r["scope"]) for r in req] == [("ISO 9001:2015", "quality Housekeeping Facility Services")]
     ap9 = {"requirement": "Valid ISO 9001:2015 and ISO/IEC 27001:2022 certificates. And should be minimum of CMMI "
                           "level 3 Company.",
            "certifications": [{"type": "ISO", "standard": "ISO 9001:2015"}, {"type": "ISO", "standard": "ISO/IEC 27001:2022"},
@@ -1229,8 +1231,193 @@ def test_certificate_held_but_scope_not_covering_the_work_is_unable_to_verify_na
               "certifications": [{"type": "ISO", "standard": "ISO 9001:2015"}]}
     p = check_certification(ctx, scoped, EvidenceBag("PQ-3"))[0]
     assert p["verdict"] == UTV and p["evidence_ids"]  # the held certificate is cited
-    assert "9001:2015 valid until 2027-10-25" in p["explanation"] and "does not cover Housekeeping" in p["explanation"]
+    assert "9001:2015 valid until 2027-10-25" in p["explanation"]
+    assert p["scope_check"]["result"] in ("not_covered", "unclear")  # no LLM here: differing wording is unclear
+    assert "in providing quality Housekeeping Facility Services" in p["explanation"]  # required scope quoted
+    assert "Software Product Development" in p["explanation"]  # actual scope quoted
     # the same certificate without a scope condition meets
     plain = {"id": "PQ-6", "requirement": "valid ISO 9001:2015 certificate",
              "certifications": [{"type": "ISO", "standard": "ISO 9001:2015"}]}
     assert check_certification(ctx, plain, EvidenceBag("PQ-6"))[0]["verdict"] == MEETS
+
+
+# ---------------------------------------------------------------- certificate scope (scope.py): matching and mismatching
+
+from backend.app.qualify import scope as SC  # noqa: E402
+
+
+def _cert_page(holder, address, standard, scope, extra=""):
+    return {1: f"CERTIFICATE\nThis is to certify that\n{holder}\n{address}\nhas been found to conform to\n{standard}\n"
+               f"This certificate is valid for the following scope of operations:\n{scope}\n"
+               f"Certificate No : QX-1234\nDate of this Certificate 01 March 2026\n{extra}"}
+
+
+class _ScopeLLM:
+    enabled = True
+
+    def __init__(self, answers):
+        self.answers, self.calls = answers, 0
+
+    def json_call(self, *a, **k):
+        self.calls += 1
+        return {"elements": [{"element": e, "status": st, "certificate_words": w} for e, (st, w) in self.answers.items()]}
+
+
+def _outcome(requirement, page, llm=None, holder="Asha Facility Services Pvt Ltd"):
+    req = SC.required_scopes(requirement)
+    assert req, "the requirement should carry a scope condition"
+    return SC.scope_outcome(req[0], {"file_name": "cert.pdf", "pages": page, "holder_expected": holder}, llm)
+
+
+def test_scope_exact_and_synonym_and_broader_matches():
+    page = _cert_page("ASHA FACILITY SERVICES PVT LTD", "12, MG Road, Pune 411001, India", "ISO 9001:2015",
+                      "Housekeeping and sanitation services for hospitals and hotels")
+    out = _outcome("The bidder shall hold ISO 9001:2015 for housekeeping services.", page)
+    assert out["result"] == "covered" and out["scope_check"]["method"] == "rule"
+    # same meaning, different words: decided by the LLM, words checked in the scope
+    page2 = _cert_page("ASHA FACILITY SERVICES PVT LTD", "12, MG Road, Pune 411001, India", "ISO 14001:2015",
+                       "Collection, segregation and scientific disposal of municipal solid waste")
+    llm = _ScopeLLM({"garbage removal": ("covered", "Collection, segregation and scientific disposal of municipal solid waste")})
+    out2 = _outcome("ISO 14001:2015 certificate in the field of garbage removal.", page2, llm)
+    assert out2["result"] == "covered" and out2["scope_check"]["method"] == "llm" and llm.calls == 1
+    # a broader certificate scope that genuinely includes the need
+    page3 = _cert_page("SWIFT MOVERS LOGISTICS LIMITED", "Plot 4, Sector 9, Navi Mumbai 400703, India", "ISO 9001:2015",
+                       "Integrated logistics: road, rail and air freight forwarding and warehousing")
+    llm3 = _ScopeLLM({"goods transport by truck": ("covered", "road, rail and air freight forwarding")})
+    assert _outcome("ISO 9001:2015 with scope covering goods transport by truck.", page3, llm3,
+                    "Swift Movers Logistics Ltd")["result"] == "covered"
+
+
+def test_scope_mismatches_never_pass_on_shared_or_identity_words():
+    # narrower certificate does not cover a broader ask (two activities, one covered) -> partly
+    page = _cert_page("NIMBUS DATA SYSTEMS LIMITED", "5, Park Street, Kolkata 700016, India", "ISO/IEC 27001:2022",
+                      "Design of data centre facilities")
+    llm = _ScopeLLM({"data centre design": ("covered", "Design of data centre facilities"),
+                     "data centre operations": ("not_covered", "")})
+    out = _outcome("ISO/IEC 27001:2022 with scope covering data centre design, data centre operations.", page, llm,
+                   "Nimbus Data Systems Ltd")
+    assert out["result"] == "partly"
+    # unrelated scope
+    page2 = _cert_page("NIMBUS DATA SYSTEMS LIMITED", "5, Park Street, Kolkata 700016, India", "ISO 9001:2015",
+                       "Software product development and IT managed services")
+    llm2 = _ScopeLLM({"housekeeping facility management": ("not_covered", "")})
+    assert _outcome("ISO 9001:2015 for housekeeping facility management.", page2, llm2,
+                    "Nimbus Data Systems Ltd")["result"] == "not_covered"
+    # only generic words shared ('facility management services'): never decided by overlap; no LLM -> unclear
+    page3 = _cert_page("NIMBUS DATA SYSTEMS LIMITED", "5, Park Street, Kolkata 700016, India", "ISO 9001:2015",
+                       "IT facility management services")
+    out3 = _outcome("ISO 9001:2015 for facility management services.", page3, None, "Nimbus Data Systems Ltd")
+    assert out3["result"] == "unclear"
+    # the required words appear only in the company name and address, never in the scope
+    page4 = _cert_page("CIVIL CONSTRUCTION TRADERS PVT LTD", "Civil Lines, Construction Nagar, Indore 452001, India",
+                       "ISO 14001:2015", "Trading of cement, steel and building materials")
+    llm4 = _ScopeLLM({"civil construction": ("covered", "CIVIL CONSTRUCTION TRADERS")})  # cites the name: rejected
+    out4 = _outcome("ISO 14001:2015 in the field of civil construction.", page4, llm4, "Civil Construction Traders")
+    assert out4["result"] == "not_covered" and "civil" not in out4["scope_check"]["actual"]["text"].lower()
+
+
+def test_scope_unreadable_holder_site_cmmi_model_and_no_scope():
+    no_scope = {1: "CERTIFICATE\nThis is to certify that\nNIMBUS DATA SYSTEMS LIMITED\n5, Park Street, Kolkata 700016\n"
+                   "conforms to ISO/IEC 27001:2022\nCertificate No : QX-77\nPage 1 of 2 (scope in appendix)"}
+    out = _outcome("ISO/IEC 27001:2022 with scope covering cloud hosting.", no_scope, None, "Nimbus Data Systems Ltd")
+    assert out["result"] == "unreadable"
+    other = _cert_page("NIMBUS CLOUD LLP", "5, Park Street, Kolkata 700016, India", "ISO 9001:2015", "Cloud hosting")
+    assert _outcome("ISO 9001:2015 for cloud hosting.", other, None, "Nimbus Data Systems Ltd")["result"] == "holder_mismatch"
+    site_page = _cert_page("NIMBUS DATA SYSTEMS LIMITED", "Tower B, Sector 62, Noida 201301, India", "ISO 22301:2019",
+                           "Business continuity of the data centre at Noida")
+    req = SC.required_scopes("ISO 22301:2019 for business continuity for its facility at Hyderabad.")
+    out_site = SC.scope_outcome(req[0], {"file_name": "c.pdf", "pages": site_page, "holder_expected": "Nimbus Data Systems"})
+    assert any(e["element"].startswith("site: Hyderabad") and e["status"] == "not_covered"
+               for e in out_site["scope_check"]["elements"])
+    cmmi = {1: "Certificate\nThis is to certify that\nNIMBUS DATA SYSTEMS LIMITED\nhas been appraised at\n"
+               "CMMI-SVC Maturity Level 3\nScope: infrastructure support services"}
+    req_c = [r for r in SC.required_scopes("The bidder should be appraised at CMMI-DEV Level 3 or above.")
+             if r.get("cmmi_model")]
+    assert SC.scope_outcome(req_c[0], {"file_name": "c.pdf", "pages": cmmi, "holder_expected": "Nimbus Data Systems"}
+                            )["result"] == "not_covered"
+    # no scope named -> no scope condition at all; standard titles and validity words are not scope
+    assert SC.required_scopes("Valid ISO 9001:2015 (Quality) and ISO 27001:2013 (Information Security) certificates.") == []
+    assert SC.required_scopes("ISO 9001:2015 certificate in the name of the bidder from an accredited body.") == []
+    assert SC.required_scopes("ISO 9001:2015 for similar scope as this tender.") == []
+    assert SC.scope_notes("ISO 9001:2015 for similar scope as this tender.")
+
+
+def test_scope_attaches_to_the_certificate_it_follows():
+    req = SC.required_scopes("Valid ISO 9001:2015, ISO/IEC 27001:2022 and ISO/IEC 20000-1:2018 for IT service "
+                             "management of data centre operations.")
+    assert [r["certificate"] for r in req] == ["ISO/IEC 20000-1:2018"]
+    assert SC.required_scopes("Empanelment with CERT-In for web application security audit, mobile application "
+                              "audit.")[0]["certificate"] == "CERT-In"
+
+
+def _cert_ctx(tmp_path, docs, pages):
+    def handler(request):
+        if request.url.path.endswith("/company"):
+            return httpx.Response(200, json={"company_documents": docs})
+        k = request.url.params["id"]
+        return httpx.Response(200, json={"document": {"file_name": f"{k}.pdf", "document_type": "ISO Certificate",
+                                                      "_id": k}, "pages_available": [1], "pages": {"1": pages[k][1]}})
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
+    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    ctx.identity["legal_name"] = "ASHA FACILITY SERVICES PVT LTD"
+    return ctx
+
+
+def _iso_doc(k, number):
+    return {"id": k, "document_type": "ISO Certificate", "category": "Certifications", "file_name": f"{k} 9001.pdf",
+            "certificate_number": number}
+
+
+def test_scope_in_certificate_checks_best_valid_fit_expiry_and_no_scope(tmp_path):
+    from backend.app.qualify.checks import check_certification
+
+    table = "Date of initial registration\\nDate of this Certificate\\nRecertification Due\\n{a}\\n{b}\\n{c}"
+    older = _cert_page("ASHA FACILITY SERVICES PVT LTD", "12, MG Road, Pune 411001, India", "ISO 9001:2015",
+                       "Housekeeping and sanitation services",
+                       table.format(a="01 March 2024", b="01 March 2025", c="28 February 2028").replace("\\n", "\n"))
+    newer = _cert_page("ASHA FACILITY SERVICES PVT LTD", "12, MG Road, Pune 411001, India", "ISO 9001:2015",
+                       "Security guarding services",
+                       table.format(a="01 June 2025", b="01 June 2026", c="31 May 2029").replace("\\n", "\n"))
+    ctx = _cert_ctx(tmp_path, [_iso_doc("older", "IN1"), _iso_doc("newer", "IN2")], {"older": older, "newer": newer})
+    crit = {"id": "Q", "requirement": "The bidder shall hold a valid ISO 9001:2015 certificate for housekeeping services.",
+            "certifications": [{"type": "ISO", "standard": "ISO 9001:2015"}]}
+    p = check_certification(ctx, crit, EvidenceBag("Q"))[0]
+    assert p["verdict"] == MEETS and p["scope_check"]["certificate"] == "older.pdf"  # the older valid one fits
+    assert p["scope_check"]["actual"]["evidence_id"] in p["evidence_ids"]
+    # no scope asked: unchanged (the newest valid certificate, Meets)
+    plain = check_certification(ctx, {**crit, "requirement": "valid ISO 9001:2015 certificate"}, EvidenceBag("R"))[0]
+    assert plain["verdict"] == MEETS and "scope_check" not in plain
+    # expired certificate with a matching scope stays Does Not Meet (expiry handling unchanged)
+    expired = _cert_page("ASHA FACILITY SERVICES PVT LTD", "12, MG Road, Pune 411001, India", "ISO 9001:2015",
+                         "Housekeeping and sanitation services",
+                         table.format(a="01 March 2020", b="01 March 2021", c="28 February 2023").replace("\\n", "\n"))
+    ctx2 = _cert_ctx(tmp_path / "x", [_iso_doc("exp", "IN3")], {"exp": expired})
+    assert check_certification(ctx2, crit, EvidenceBag("S"))[0]["verdict"] == DNM
+
+
+def test_named_certificates_go_through_the_same_generic_path(tmp_path):
+    from backend.app.qualify.checks import _named_certificates, check_certification
+
+    assert _named_certificates({"requirement": "Empanelment with CERT-In for web application audit."}) == ["CERT-In"]
+    page = {1: "Government of India\nCERT-In\nThis is to certify that\nASHA FACILITY SERVICES PVT LTD\n12, MG Road, Pune "
+               "411001, India\nis empanelled as an information security auditing organisation\nScope: web application "
+               "security audit, network penetration testing\nValid until 31 December 2027"}
+
+    def handler(request):
+        if request.url.path.endswith("/company"):
+            return httpx.Response(200, json={"company_documents": [
+                {"id": "ci", "document_type": "CERT-In Empanelment", "category": "Certifications",
+                 "file_name": "CERT-In empanelment letter.pdf"}]})
+        return httpx.Response(200, json={"document": {"file_name": "CERT-In empanelment letter.pdf",
+                                                      "document_type": "CERT-In Empanelment", "_id": "ci"},
+                                         "pages_available": [1], "pages": {"1": page[1]}})
+
+    pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
+    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    ctx.identity["legal_name"] = "ASHA FACILITY SERVICES PVT LTD"
+    crit = {"id": "C", "requirement": "Empanelment with CERT-In for web application security audit, mobile application "
+                                      "security audit."}
+    p = check_certification(ctx, crit, EvidenceBag("C"))[-1]
+    assert p["part"] == "CERT-In certificate" and p["scope_check"]["result"] in ("partly", "unclear")
+    assert p["verdict"] in (PARTIAL, UTV) and p["verdict"] != MEETS

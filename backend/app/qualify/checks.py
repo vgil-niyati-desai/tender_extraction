@@ -9,6 +9,7 @@ from typing import Any
 from . import patterns as P
 from .context import Ctx, EvidenceBag, part
 from .policy import DNM, MEETS, PARTIAL, UTV
+from . import scope as S
 from .rules import certificate_verdict, gstin_pan_consistent, id_variants, turnover_verdict, years_in_business
 
 CHECK_TYPES = ("legal_entity", "years_in_business", "turnover", "net_worth", "financial_documents", "certification",
@@ -456,19 +457,6 @@ def _required_certs(crit: dict[str, Any]) -> list[tuple[str, str | None, str]]:
     return uniq
 
 
-_SCOPE = re.compile(r"\bin\s+(?:providing|the\s+field\s+of|respect\s+of)\s+([^.;]{3,80})", re.I)
-_SCOPE_GENERIC = {"quality", "services", "service", "providing", "management", "system", "systems", "facility",
-                  "facilities", "work", "works", "the", "and", "for", "of"}
-
-
-def required_scope(requirement: str) -> list[str]:
-    """Scope words a certificate must cover ('ISO 9001 ... in providing quality Housekeeping Facility Services')."""
-    m = _SCOPE.search(requirement or "")
-    if not m:
-        return []
-    return [w for w in re.findall(r"[A-Za-z]{4,}", m.group(1)) if w.lower() not in _SCOPE_GENERIC]
-
-
 def _required_cmmi(crit: dict[str, Any]) -> int | None:
     texts = [f"{c.get('type') or ''} {c.get('standard') or ''}" for c in crit.get("certifications") or []
              if re.search(r"CMMI", f"{c.get('type')} {c.get('standard')}", re.I)]
@@ -497,6 +485,7 @@ def check_cmmi(ctx: Ctx, required_level: int, bag: EvidenceBag) -> dict[str, Any
     valid = [h for h in held if h[0].get("valid_until") and h[0]["valid_until"] >= bid]
     best = max(valid or held, key=lambda h: (h[0]["level"], h[0].get("valid_until") or date.min))
     f, meta, pages, n = best
+    full_meta, full_pages = ctx.doc(meta.get("_id") or meta.get("id"), max_chars=60000)
     ids = [bag.add_quote(meta, pages, f["quote"], page=n, extracted_by="pattern", fact=f"CMMI level {f['level']}",
                          supports=label)]
     if f.get("valid_until_quote"):
@@ -514,8 +503,10 @@ def check_cmmi(ctx: Ctx, required_level: int, bag: EvidenceBag) -> dict[str, Any
         return part(label, "certification", PARTIAL, f"CMMI level {f['level']} held; validity on the bid date not shown",
                     ids)
     if f["level"] >= required_level:
-        return part(label, "certification", MEETS, f"CMMI level {f['level']} (>= {required_level}), valid until "
-                    f"{f['valid_until'].isoformat()} (bid date {bid.isoformat()})", ids)
+        p = part(label, "certification", MEETS, f"CMMI level {f['level']} (>= {required_level}), valid until "
+                 f"{f['valid_until'].isoformat()} (bid date {bid.isoformat()})", ids)
+        p["_cert"] = (full_meta, full_pages)
+        return p
     return part(label, "certification", DNM, f"highest valid CMMI level held is {f['level']} (< {required_level})", ids,
                 noncompliance=ids)
 
@@ -523,9 +514,9 @@ def check_cmmi(ctx: Ctx, required_level: int, bag: EvidenceBag) -> dict[str, Any
 def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     required = _required_certs(crit)
     cmmi = _required_cmmi(crit)
-    if not required and cmmi:
-        return [check_cmmi(ctx, cmmi, bag)]
-    if not required:
+    if not required and (cmmi or _named_certificates(crit)):
+        held = []
+    elif not required:
         return [part("Certification", "certification", UTV, "the required certificate could not be read from the "
                      "requirement")]
     held: list[dict[str, Any]] = []
@@ -551,8 +542,14 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
                              "page": n, "std_quote": std["quote"], "facts": facts, "doc": d})
             break
     parts = []
+    scope_reqs = S.required_scopes(crit.get("requirement") or "", crit.get("evidence_required") or "")
+    scope_info = S.scope_notes(crit.get("requirement") or "")
     for fam, ver, label in required:
         res = certificate_verdict(fam, ver, held, ctx.bid_date or date.today())
+        req_scope = next((r for r in scope_reqs if re.search(rf"\b{re.escape(fam.split('-')[0])}\b", r["certificate"])), None)
+        scope_res = None
+        if req_scope:
+            res, scope_res = _best_scope(ctx, fam, ver, held, res, req_scope, crit)
         ids, nc = [], []
         chosen = res["chosen"]
         if chosen:
@@ -565,22 +562,161 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
             fixable.append(f"upload the current {label} certificate to PMS")
         if res["verdict"] == DNM:
             fixable.append(f"renewed {label} certificate valid on the bid date")
-        scope = required_scope(crit.get("requirement") or "")
-        if scope and chosen and res["verdict"] in (MEETS, PARTIAL):
-            page_text = chosen["pages"].get(chosen["page"], "")
-            covered = [w for w in scope if re.search(rf"\b{re.escape(w)}", page_text, re.I)]
-            if not covered:
-                scope_txt = " ".join(scope)
-                res = {**res, "verdict": UTV, "explanation": f"{res['explanation']}; but the certificate's scope "
-                       f"does not cover {scope_txt}, which the requirement names; no {label} certificate with that "
-                       "scope is in PMS"}
-                gaps.append(f"{label} certificate covering {scope_txt} not in PMS")
-                fixable.append(f"{label} certificate whose scope covers {scope_txt}, if held")
-        parts.append(part(label, "certification", res["verdict"], res["explanation"], ids, gaps=gaps, fixable=fixable,
-                          noncompliance=nc, notes=res["notes"]))
+        p = part(label, "certification", res["verdict"], res["explanation"], ids, gaps=gaps, fixable=fixable,
+                 noncompliance=nc, notes=res["notes"])
+        if scope_res:
+            _apply_scope(p, scope_res, chosen, bag, label)
+        parts.append(p)
     if cmmi:
-        parts.append(check_cmmi(ctx, cmmi, bag))
+        cp = check_cmmi(ctx, cmmi, bag)
+        req_scope = next((r for r in scope_reqs if "CMMI" in r["certificate"].upper()), None)
+        if req_scope and cp.get("_cert"):
+            meta, pages = cp["_cert"]
+            out = S.scope_outcome(req_scope, {"file_name": meta.get("file_name"), "pages": pages,
+                                              "holder_expected": ctx.identity.get("legal_name")}, ctx.llm, crit.get("id"))
+            _apply_scope(cp, out, {"meta": meta, "pages": pages}, bag, cp["part"])
+        cp.pop("_cert", None)
+        parts.append(cp)
+    for name in _named_certificates(crit):
+        parts.append(check_named_certificate(ctx, crit, name, scope_reqs, bag))
+    if scope_info and parts:
+        parts[0]["notes"].extend(scope_info)
     return parts
+
+
+def _best_scope(ctx: Ctx, fam: str, ver: str | None, held: list[dict], res: dict, req_scope: dict, crit: dict):
+    """Every held certificate of the family that passes validity/version is scope-checked on its own; the best scope
+    result wins (scopes are never combined across certificates)."""
+    bid = ctx.bid_date or date.today()
+    best = None
+    for h in [h for h in held if h.get("family") == fam]:
+        own = certificate_verdict(fam, ver, [h], bid)
+        if own["verdict"] not in (MEETS, PARTIAL):
+            continue
+        meta, pages = ctx.doc(h["doc"]["id"], max_chars=60000)
+        out = S.scope_outcome(req_scope, {"file_name": meta.get("file_name"), "pages": pages,
+                                          "holder_expected": ctx.identity.get("legal_name")}, ctx.llm, crit.get("id"))
+        key = (S.RANK[out["result"]], own["verdict"] != MEETS)
+        if best is None or key < best[0]:
+            best = (key, own, out, h, meta, pages)
+    if best is None:
+        return res, None
+    _, own, out, h, meta, pages = best
+    own = {**own, "chosen": {**h, "meta": meta, "pages": pages}}
+    return own, out
+
+
+def _apply_scope(p: dict[str, Any], out: dict[str, Any], chosen: dict | None, bag: EvidenceBag, label: str) -> None:
+    """Map a scope outcome onto a certificate part (never Does Not Meet on scope)."""
+    check = out["scope_check"]
+    p["scope_check"] = check
+    actual = check.get("actual") or {}
+    if chosen and actual.get("quote"):
+        ev = bag.add_quote(chosen["meta"], chosen["pages"], actual["quote"], page=actual.get("page"),
+                           extracted_by="pattern", fact=f"certificate scope ({actual.get('label')})",
+                           supports=f"{label} scope")
+        if ev:
+            p["evidence_ids"].append(ev)
+            check["actual"]["evidence_id"] = ev
+    req = check["required"]
+    side = (f"Required scope: '{req['quote']}'" + (f" ({req['source']})" if req["source"] != "requirement" else "") +
+            (f"; certificate scope ({check['certificate']} p.{actual.get('page')}): '{actual.get('text', '')[:220]}'"
+             if actual else ""))
+    result = out["result"]
+    if result == "covered":
+        p["notes"].append(f"scope covered: {out['explanation']}. {side}")
+        return
+    if p["verdict"] == DNM:  # expiry / wrong version keeps its own verdict
+        return
+    reason = {"not_covered": "the certificate's scope is different from the scope required",
+              "unreadable": "the scope could not be read on the certificate",
+              "holder_mismatch": out["explanation"],
+              "unclear": "whether the certificate's scope covers the scope required could not be decided",
+              "partly": "the certificate's scope covers only some of the activities required"}[result]
+    p["verdict"] = PARTIAL if result == "partly" else UTV
+    p["noncompliance_evidence_ids"] = []
+    p["explanation"] = f"{p['explanation']}; but {reason} ({out['explanation']}). {side}"
+    p["gaps"].append(f"{label}: {reason}")
+    p["fixable"].append(f"{label} certificate whose scope covers '{req['scope']}', if held")
+    if result in ("unclear", "unreadable"):
+        p["needs_review"] = (p.get("needs_review") or []) + [f"{label}: {reason}"]
+
+
+_NAMED_SKIP = {"iso", "cmmi", "gst", "pan", "incorporation", "registration", "completion", "experience", "turnover",
+               "solvency", "udyam", "msme", "work", "valid", "quality", "copies", "copy", "the", "such", "required",
+               "relevant", "necessary", "performance", "go-live", "client", "ca", "auditor", "self"}
+
+
+def _named_certificates(crit: dict[str, Any]) -> list[str]:
+    """Certificates the requirement names that are neither ISO nor CMMI (STQC, CERT-In, any other): each goes
+    through the same generic check, never an error or a silent pass."""
+    text = f"{crit.get('requirement') or ''} " + " ".join(f"{c.get('type') or ''} {c.get('standard') or ''}"
+                                                         for c in crit.get("certifications") or [])
+    names = []
+    for m in re.finditer(r"\b(STQC|CERT-?In)\b", text, re.I):
+        names.append(m.group(1))
+    for m in S.NAMED_CERT.finditer(text):
+        name = m.group(1).strip()
+        if name.split()[0].lower() in _NAMED_SKIP or re.search(r"\bISO\b|CMMI|STQC|CERT-?In", name, re.I):
+            continue
+        names.append(name)
+    seen, out = set(), []
+    for n in names:
+        if n.lower() not in seen:
+            seen.add(n.lower())
+            out.append(n)
+    return out
+
+
+def check_named_certificate(ctx: Ctx, crit: dict, name: str, scope_reqs: list[dict], bag: EvidenceBag) -> dict:
+    label = f"{name} certificate"
+    key = re.sub(r"[^a-z0-9]", "", name.lower())
+    docs = [d for d in ctx.company_docs() if key and key in re.sub(r"[^a-z0-9]", "", f"{d.get('document_type')} "
+                                                                     f"{d.get('file_name')} {d.get('title') or ''}".lower())]
+    if not docs:
+        return part(label, "certification", UTV, f"no {name} certificate in PMS", gaps=[f"{label} not in PMS"],
+                    fixable=[f"upload the {label}"])
+    bid = ctx.bid_date or date.today()
+    best = None
+    for d in docs:
+        meta, pages = ctx.doc(d["id"], max_chars=60000)
+        page_n, text = min(pages.items()) if pages else (1, "")
+        facts = P.certificate_facts(text)
+        end = (facts["dates"].get("recertification_due") or facts["dates"].get("expiry") or {}).get("date")
+        if not end and d.get("expiry_date"):
+            end = None  # a PMS record date alone does not show validity
+        valid = None if end is None else end >= bid
+        rank = (0 if valid else 1 if valid is None else 2)
+        if best is None or rank < best[0]:
+            best = (rank, d, meta, pages, page_n, facts, end, valid)
+    _, d, meta, pages, page_n, facts, end, valid = best
+    ids = []
+    name_line = re.search(rf"[^\n]*{re.escape(name)}[^\n]*", pages.get(page_n, ""), re.I)
+    if name_line:
+        ids.append(bag.add_quote(meta, pages, name_line.group(0).strip(), page=page_n, extracted_by="pattern",
+                                 fact=f"{name} certificate", supports=label))
+    for k in ("recertification_due", "expiry"):
+        dd = facts["dates"].get(k)
+        if dd and dd.get("date"):
+            ids.append(bag.add_quote(meta, pages, dd["date_quote"], page=page_n, extracted_by="pattern",
+                                     fact=f"'{' '.join(dd['label_quote'].split())}' = {dd['date'].isoformat()}",
+                                     supports=label))
+            break
+    ids = [i for i in ids if i]
+    if valid is False:
+        p = part(label, "certification", DNM, f"{name} certificate expired on {end.isoformat()} (bid date "
+                 f"{bid.isoformat()})", ids, noncompliance=ids, fixable=[f"renewed {label}"])
+    elif valid is None:
+        p = part(label, "certification", PARTIAL if ids else UTV, f"{name} certificate held ({d.get('file_name')}); "
+                 "its validity on the bid date is not shown on the page", ids)
+    else:
+        p = part(label, "certification", MEETS, f"{name} certificate valid until {end.isoformat()}", ids)
+    req_scope = next((r for r in scope_reqs if re.search(re.escape(name), r["certificate"], re.I)), None)
+    if req_scope:
+        out = S.scope_outcome(req_scope, {"file_name": meta.get("file_name"), "pages": pages,
+                                          "holder_expected": ctx.identity.get("legal_name")}, ctx.llm, crit.get("id"))
+        _apply_scope(p, out, {"meta": meta, "pages": pages}, bag, label)
+    return p
 
 
 def _cert_evidence(h: dict[str, Any], bag: EvidenceBag, label: str) -> list[str]:
@@ -797,10 +933,12 @@ def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> di
 
 def id_crosscheck(ctx: Ctx) -> list[str]:
     """GSTIN / CIN printed on company documents vs the issuing authority's certificate; GSTIN vs PAN."""
-    if "gstin" not in ctx.identity:
+    if "gstin" not in ctx.identity or "legal_name" not in ctx.identity:
         got = _gst_cert(ctx)
         if got:
             ctx.identity["gstin"] = got[3]["gstin"]
+            if got[3].get("legal_name"):
+                ctx.identity["legal_name"] = got[3]["legal_name"]
     if "pan" not in ctx.identity:
         for meta, pages in _identity_docs(ctx)["pan"]:
             for text in pages.values():

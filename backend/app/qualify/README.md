@@ -113,6 +113,19 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
      contract value is checked in code against amounts quoted on the project's pages (an LoI/work order is read too
      when a value matters); "work order & go-live certificate" needs both; a judge reason that contradicts its own
      "match" is flagged for review; "with N employees on its payroll" becomes a headcount part.
+   * **certificate scope** (`scope.py`), one shared evaluation for every certificate check (any ISO standard, CMMI,
+     STQC, CERT-In or any other named certificate through the same generic path): the required scope is taken only
+     from the criterion's own wording ("for X", "in the field of X", "in providing X", "with scope covering X",
+     "scope of certification shall include X", a required site, a CMMI model), quoted, and attached to the
+     certificate it follows; a tender that names no scope has no scope test (nothing is inferred from its subject;
+     "valid", "accredited", "in the name of the bidder" are not scope). The actual scope is the certificate's own
+     scope statement (company name, address, issuer and the standard's title are not scope), quoted with page; the
+     holder must be the bidder. Rules decide clear cases (every non-filler word found, at least one non-generic);
+     LLMThing decides differing wording and must cite certificate words that code finds in the scope. Covered ->
+     the certificate verdict stands; not covered -> Unable to Verify naming both scopes; partly (several activities,
+     some covered) -> Partially Meets listing which; unclear / unreadable / no LLM -> Unable to Verify with
+     needs_review; never Does Not Meet on scope. Several certificates of one type: each valid one is checked on its
+     own and the best fit is used. `scope_check` in verdicts.json and report.md; `verify` re-checks both quotes.
    * **template check** (`template.py`): every quoted document is scanned in full for signs of an unfilled
      template. Strong signs: an issuing instruction ("(To be issued on Client's Letterhead)"), a placeholder
      ("[insert name]", "<date>", "XXXX"). Medium: an unresolved status choice ("Completed / Ongoing", "Yes / No"
