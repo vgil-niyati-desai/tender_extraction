@@ -40,6 +40,7 @@ CONFIG = Path(os.path.expanduser("~")) / ".config" / "pms" / "cli.json"
 USER_AGENT = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 "
               "pms-cli/2")
 _ARG = re.compile(r"^[a-z_]{1,20}$")
+MAX_429_ATTEMPTS = 8
 
 
 class PMSError(RuntimeError):
@@ -139,10 +140,16 @@ class ReadOnlyPMS:
                 self._sleep(wait)
             self._last = time.monotonic()
         client = self._client()
-        for attempt in range(4):
+        for attempt in range(MAX_429_ATTEMPTS):
             response = client.get(f"/agent/{command}", params=args)
-            if response.status_code == 429 and attempt < 3:
-                self._sleep(min(float(response.headers.get("retry-after") or 10), 60.0))
+            if response.status_code == 429 and attempt < MAX_429_ATTEMPTS - 1:
+                # shared token, rate-limited per minute: honour Retry-After, else back off 15 s, 30 s, 60 s, ...
+                try:
+                    wait = float(response.headers.get("retry-after") or 0)
+                except ValueError:
+                    wait = 0.0
+                self.stats["rate_limited"] = self.stats.get("rate_limited", 0) + 1
+                self._sleep(min(max(wait, 15.0 * (2 ** min(attempt, 2))), 90.0))
                 continue
             break
         if response.status_code == 401:

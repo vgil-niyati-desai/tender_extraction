@@ -1015,3 +1015,17 @@ def test_conjunctive_proof_value_threshold_and_payroll_part():
     jk2 = {"category": "experience_similar_works", "requirement": "operational experience of facility management "
            "services for not less than 3 years ... with not less than 300 employees on its payroll."}
     assert classify(jk2)[0] == ["similar_experience", "personnel"]
+
+
+def test_pms_client_waits_out_rate_limits(tmp_path):
+    answers = [httpx.Response(429, json={"detail": "Too many requests"})] * 3 + [httpx.Response(200, json={"ok": 1})]
+    seen, slept = [], []
+
+    def handler(request):
+        seen.append(request.method)
+        return answers[len(seen) - 1]
+
+    pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0,
+                      sleep=slept.append)
+    assert pms.get("overview") == {"ok": 1}
+    assert seen == ["GET"] * 4 and slept == [15.0, 30.0, 60.0] and pms.stats["rate_limited"] == 3
