@@ -43,6 +43,78 @@ export function cleanExplanation(text) {
     .replace(/\s{2,}/g, ' ').trim()
 }
 
+const IN2 = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 })
+const crore = (rupees) => `₹${IN2.format(Math.round((rupees / 1e7) * 100) / 100)} crore`
+
+/**
+ * Readable engine wording (display only; quotes are never passed through this):
+ * amounts of 100 lakh or more in crore, ">=" as "at least", "<" as "below", engine notes like
+ * "('as on 31st March 2026' in the requirement)" dropped, sentences start with a capital.
+ */
+export function readable(text) {
+  let t = str(text)
+  if (!t) return ''
+  // drop engine notes: innermost "( … in the requirement)" first, then any parentheses left empty
+  for (let i = 0; i < 3; i += 1) t = t.replace(/\s*\((?:[^()]*?)\bin the requirement\b(?:[^()]*?)\)/gi, '')
+  t = t.replace(/\(\s*\)/g, '')
+  // ₹12,122.13 lakh -> ₹121.22 crore (only from 100 lakh up)
+  t = t.replace(/₹\s?(\d[\d,]*(?:\.\d+)?)\s*lakhs?\b/gi, (m, n) => {
+    const lakh = Number(n.replace(/,/g, ''))
+    return Number.isFinite(lakh) && lakh >= 100 ? crore(lakh * 1e5) : m
+  })
+  // plain rupees ₹1,201,435,081 or ₹1,20,14,35,081 -> ₹120.14 crore (from ₹1 crore up)
+  t = t.replace(/₹\s?(\d{1,3}(?:,\d{2,3})+|\d{8,})(\.\d+)?(?!\s*(?:lakh|crore|cr\b|%|\d))/gi, (m, n, dec) => {
+    const rupees = Number(`${n.replace(/,/g, '')}${dec || ''}`)
+    return Number.isFinite(rupees) && rupees >= 1e7 ? crore(rupees) : m
+  })
+  t = t.replace(/\s*(?:>=|≥)\s*/g, ' at least ').replace(/\s*(?:<=|≤)\s*/g, ' at most ')
+    .replace(/\s+<\s*(?=[₹\d])/g, ' below ').replace(/\s+>\s*(?=[₹\d])/g, ' above ')
+  t = t.replace(/\s{2,}/g, ' ').replace(/\s+([,.;:)])/g, '$1').replace(/\(\s+/g, '(').trim()
+  t = t.replace(/(^|[.!?]\s+)([a-z])/g, (m, pre, ch) => pre + ch.toUpperCase())
+  return t
+}
+
+/** "2026-08-07" -> "7 Aug 2026"; anything else unchanged. */
+export function readableDate(value) {
+  const m = str(value).match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (!m) return str(value)
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const mi = Number(m[2]) - 1
+  return mi >= 0 && mi < 12 ? `${Number(m[3])} ${months[mi]} ${m[1]}` : str(value)
+}
+
+const squashText = (x) => str(x).toLowerCase().replace(/[^a-z0-9₹]+/g, '')
+
+/** True when the fact line only restates the quote. */
+export function factRepeatsQuote(fact, quote) {
+  const f = squashText(fact)
+  const q = squashText(quote)
+  if (!f || (q && (q.includes(f) || f.includes(q)))) return true
+  // "GST registration: constitution of business is Public Limited Company" restates its quote plus a label
+  const words = (x) => str(x).toLowerCase().split(/[^a-z0-9₹]+/).filter(Boolean)
+  const quoteWords = new Set(words(quote))
+  const extra = words(fact).filter((w) => !quoteWords.has(w))
+  return quoteWords.size > 0 && extra.length <= 3 && words(fact).length - extra.length >= 3
+}
+
+/** Proof grouped by document and page: one heading, then its quotes. */
+export function groupProof(evidence) {
+  const groups = []
+  const byKey = new Map()
+  for (const e of evidence || []) {
+    const key = `${e.file}|${e.page ?? ''}`
+    let g = byKey.get(key)
+    if (!g) {
+      g = { key, file: e.file, type: e.type, page: e.page, date: readableDate(e.date), project: e.project, client: e.client, template: '', items: [] }
+      byKey.set(key, g)
+      groups.push(g)
+    }
+    if (e.template === 'template') g.template = 'template'
+    g.items.push({ id: e.id, quote: e.quote, fact: e.fact && !factRepeatsQuote(e.fact, e.quote) ? readable(e.fact) : '' })
+  }
+  return groups
+}
+
 function normCriterion(raw) {
   const c = asObject(raw)
   const shown = Boolean(c.shown)
@@ -53,21 +125,21 @@ function normCriterion(raw) {
     verdict: str(c.verdict),
     basis: str(c.basis),
     needs_review: Boolean(c.needs_review),
-    review_reasons: asArray(c.review_reasons).map(str).filter(Boolean),
-    explanation: cleanExplanation(c.explanation),
+    review_reasons: asArray(c.review_reasons).map(readable).filter(Boolean),
+    explanation: readable(cleanExplanation(c.explanation)),
     parts: asArray(c.parts).filter((p) => p && typeof p === 'object').map((p) => ({
-      part: str(p.part), verdict: str(p.verdict), explanation: cleanExplanation(p.explanation),
-      gaps: asArray(p.gaps).map(str).filter(Boolean), fixable: asArray(p.fixable).map(str).filter(Boolean),
-      needs_review: asArray(p.needs_review).map(str).filter(Boolean), evidence_ids: asArray(p.evidence_ids).map(str),
+      part: readable(p.part), verdict: str(p.verdict), explanation: readable(cleanExplanation(p.explanation)),
+      gaps: asArray(p.gaps).map(readable).filter(Boolean), fixable: asArray(p.fixable).map(readable).filter(Boolean),
+      needs_review: asArray(p.needs_review).map(readable).filter(Boolean), evidence_ids: asArray(p.evidence_ids).map(str),
     })),
     evidence: asArray(c.evidence).filter((e) => e && typeof e === 'object').map((e) => ({
       id: str(e.id), file: str(e.file_name), type: str(e.document_type), date: str(e.document_date),
       project: str(e.project_title), client: str(e.client), page: e.page ?? null, quote: str(e.quote),
       fact: str(e.fact), template: str(e.template_level),
     })),
-    gaps: asArray(c.gaps).map(str).filter(Boolean),
-    fixable: asArray(c.fixable).map(str).filter(Boolean),
-    actions: asArray(c.actions).map(str).filter(Boolean),
+    gaps: asArray(c.gaps).map(readable).filter(Boolean),
+    fixable: asArray(c.fixable).map(readable).filter(Boolean),
+    actions: asArray(c.actions).map(readable).filter(Boolean),
     error: Boolean(c.error),
   }
 }

@@ -195,6 +195,8 @@ function Detail({ row, points, summary, evidence }) {
           <p className="prose">{current || <span className="muted">Not stated</span>}</p>
         </div>
 
+        {evidence && <EvidenceDetail ev={evidence} row={row} />}
+
         {row.partsActive?.length > 0 && (
           <div>
             <span className="field-label pq-label">Parts of this requirement ({row.partsActive.length})</span>
@@ -283,8 +285,6 @@ function Detail({ row, points, summary, evidence }) {
             )}
           </div>
         )}
-
-        {evidence && <EvidenceDetail ev={evidence} row={row} />}
 
         <div className="pq-source">
           <span className="field-label pq-label">Where it is in the tender</span>

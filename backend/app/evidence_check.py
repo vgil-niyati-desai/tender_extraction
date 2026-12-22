@@ -19,6 +19,7 @@ is logged on the server only, the browser gets plain words.
 from __future__ import annotations
 
 import json
+import re
 import logging
 import threading
 from datetime import datetime, timedelta, timezone
@@ -45,6 +46,26 @@ SUPPORTED_SCHEMAS = ("qualify/2",)
 MSG_PMS = "Company documents could not be reached. The previous result is kept."
 MSG_LLM = "The checking service is not available right now. The previous result is kept."
 MSG_GENERIC = "The check could not finish. The previous result is kept."
+MSG_PMS_PARTIAL = "Some company documents could not be read. Check again. The previous result is kept."
+MSG_LLM_PARTIAL = "The checking service did not answer for some requirements. Check again. The previous result is kept."
+# The engine's marks for a PMS read that failed inside one criterion (pipeline.evaluate): never a real "no proof".
+PMS_FAILED_GAP = "PMS read failed"
+PMS_FAILED_PREFIX = "PMS data not available"
+_PMS_RAW = re.compile(r"PMS data not available:[^;\n]*", re.I)
+
+
+def _pms_failed(c: dict[str, Any]) -> bool:
+    for p in c.get("parts") or []:
+        if not isinstance(p, dict):
+            continue
+        if PMS_FAILED_GAP in _strs(p.get("gaps")) or str(p.get("explanation") or "").startswith(PMS_FAILED_PREFIX):
+            return True
+    return PMS_FAILED_GAP in _strs(c.get("gaps")) or PMS_FAILED_PREFIX in str(c.get("explanation") or "")
+
+
+def _scrub(text: Any) -> str:
+    """Engine prose may carry a raw PMS error; it never reaches the browser."""
+    return _PMS_RAW.sub("company documents could not be read", str(text or ""))
 MSG_INTERRUPTED = "The check stopped when the app restarted. Check again."
 MSG_NO_PMS = "Company documents are not connected on this server."
 MSG_NO_RUBRIC = "The rubric of this job is not ready."
@@ -176,10 +197,17 @@ def _judge_output(out_dir: Path) -> tuple[str, str, str]:
     if criteria and all(c.get("error") for c in criteria):
         pms_only = all(str(c.get("error")).startswith(("PMSError", "PMSWriteRefused")) for c in criteria)
         return "failed", MSG_PMS if pms_only else MSG_GENERIC, "every criterion errored"
+    if any(_pms_failed(c) for c in criteria):  # those parts would read "no proof found yet", which is untrue
+        return "failed", MSG_PMS_PARTIAL, "a PMS read failed inside a criterion"
     try:
-        pms = (json.loads((out_dir / "metrics.json").read_text(encoding="utf-8")).get("pms") or {})
-    except (OSError, ValueError, AttributeError):
-        pms = {}
+        metrics = json.loads((out_dir / "metrics.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        metrics = {}
+    metrics = metrics if isinstance(metrics, dict) else {}
+    pms = metrics.get("pms") if isinstance(metrics.get("pms"), dict) else {}
+    llm = metrics.get("llm") if isinstance(metrics.get("llm"), dict) else {}
+    if llm.get("errors"):  # qualify/llm.py records every failed LLMThing call (gateway error or unusable JSON)
+        return "failed", MSG_LLM_PARTIAL, f"{len(llm['errors'])} LLMThing call(s) failed"
     if pms.get("errors") and not (pms.get("network_calls") or pms.get("cache_hits") or pms.get("replayed")):
         return "failed", MSG_PMS, "no PMS read succeeded"
     return "done", "", ""
@@ -259,9 +287,9 @@ def _shape_criterion(c: dict[str, Any]) -> dict[str, Any]:
         return {"verdict": c.get("verdict") or "Unable to Verify", "basis": c.get("basis") or "no_evidence",
                 "needs_review": True, "review_reasons": [], "explanation": ERROR_EXPLANATION, "parts": [],
                 "evidence": [], "gaps": [], "fixable": [], "actions": [], "error": True}
-    parts = [{"part": p.get("part"), "verdict": p.get("verdict"), "explanation": p.get("explanation") or "",
-              "gaps": _strs(p.get("gaps")), "fixable": _strs(p.get("fixable")),
-              "needs_review": _strs(p.get("needs_review")), "evidence_ids": _strs(p.get("evidence_ids"))}
+    parts = [{"part": p.get("part"), "verdict": p.get("verdict"), "explanation": _scrub(p.get("explanation")),
+              "gaps": [_scrub(g) for g in _strs(p.get("gaps"))], "fixable": _strs(p.get("fixable")),
+              "needs_review": [_scrub(r) for r in _strs(p.get("needs_review"))], "evidence_ids": _strs(p.get("evidence_ids"))}
              for p in c.get("parts") or [] if isinstance(p, dict)]
     evidence = []
     for e in c.get("evidence") or []:
@@ -273,7 +301,7 @@ def _shape_criterion(c: dict[str, Any]) -> dict[str, Any]:
                                                "client", "page", "quote", "fact")}
                         | {"template_level": level if level in ("clean", "warning", "template") else None})
     return {"verdict": c.get("verdict"), "basis": c.get("basis"), "needs_review": bool(c.get("needs_review")),
-            "review_reasons": _strs(c.get("review_reasons")), "explanation": c.get("explanation") or "",
+            "review_reasons": [_scrub(r) for r in _strs(c.get("review_reasons"))], "explanation": _scrub(c.get("explanation")),
             "parts": parts, "evidence": evidence, "gaps": _strs(c.get("gaps")), "fixable": _strs(c.get("fixable")),
             "actions": _strs(c.get("actions")), "error": False}
 

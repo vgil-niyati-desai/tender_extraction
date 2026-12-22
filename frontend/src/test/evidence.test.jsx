@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { cleanExplanation, needsCheck, normaliseEvidence, readableFile, suggestionOf } from '../lib/evidence.js'
+import { cleanExplanation, groupProof, needsCheck, normaliseEvidence, readable, readableDate, readableFile, suggestionOf } from '../lib/evidence.js'
 import { EvidenceDetail, EvidenceSummary, EvidenceTag } from '../sections/EvidenceCheck.jsx'
 
 const crit = (over = {}) => ({ link: 'unchanged', shown: true, verdict: 'Meets', basis: 'evidence', needs_review: false, review_reasons: [],
@@ -53,5 +53,36 @@ describe('evidence suggestions', () => {
     const html = renderToStaticMarkup(<EvidenceSummary ev={ev(failed)} />)
     expect(html).toContain('could not be reached')
     expect(html).toContain('Check again')
+  })
+})
+
+describe('readable engine wording (display only)', () => {
+  it('converts amounts of 100 lakh or more to crore without changing their value', () => {
+    expect(readable('average ₹12,122.13 lakh < ₹20,000.00 lakh')).toBe('Average ₹121.22 crore below ₹200 crore')
+    expect(readable('turnover FY 2024-25: ₹1,201,435,081')).toBe('Turnover FY 2024-25: ₹120.14 crore')
+    expect(readable('₹1,20,14,35,081 in total')).toBe('₹120.14 crore in total')
+    expect(readable('₹50 lakh and ₹99.5 lakh stay')).toBe('₹50 lakh and ₹99.5 lakh stay')
+    expect(readable('₹100 lakh')).toBe('₹1 crore')
+    expect(readable('₹5,00,000 stays')).toBe('₹5,00,000 stays')
+  })
+
+  it('says at least / below, drops engine notes and capitalises sentences', () => {
+    expect(readable('Average turnover >= ₹500 lakh, FY 2023-24 (the last 3 financial years ending 31.03.2026 (\'as on 31st March 2026\' in the requirement))'))
+      .toBe('Average turnover at least ₹5 crore, FY 2023-24 (the last 3 financial years ending 31.03.2026)')
+    expect(readable('net worth ≥ ₹0. profit < 5%')).toBe('Net worth at least ₹0. Profit below 5%')
+    expect(readable('29.3 years (>= 3)')).toBe('29.3 years (at least 3)')
+  })
+
+  it('groups proof by document page, keeps quotes verbatim and drops a fact that repeats its quote', () => {
+    const groups = groupProof([
+      { id: 'E1', file: 'CA.pdf', type: 'CA Certificate', page: 1, date: '2026-08-07', quote: '2023-2024 61,46,39,455', fact: 'turnover FY 2023-24: ₹614,639,455' },
+      { id: 'E2', file: 'CA.pdf', type: 'CA Certificate', page: 1, date: '2026-08-07', quote: 'Constitution of Business Public Limited Company', fact: 'GST registration: constitution of business is Public Limited Company' },
+      { id: 'E3', file: 'GST.pdf', type: 'GST', page: 2, date: '', quote: 'GSTIN 27AAA', fact: '' },
+    ])
+    expect(groups).toHaveLength(2)
+    expect(groups[0]).toMatchObject({ date: '7 Aug 2026', page: 1 })
+    expect(groups[0].items[0]).toEqual({ id: 'E1', quote: '2023-2024 61,46,39,455', fact: 'Turnover FY 2023-24: ₹61.46 crore' })
+    expect(groups[0].items[1].fact).toBe('')
+    expect(readableDate('2026-08-07')).toBe('7 Aug 2026')
   })
 })

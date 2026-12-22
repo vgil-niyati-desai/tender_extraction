@@ -41,7 +41,8 @@ FORBIDDEN = ("trace", "pms_cache", "pms_doc_id", "considered_not_used", "pms_fin
 
 
 def fake_runner(*, gate: threading.Event | None = None, raise_exc: BaseException | None = None,
-                error_all: bool = False, errors: tuple[str, ...] = (), calls: list | None = None):
+                error_all: bool = False, errors: tuple[str, ...] = (), calls: list | None = None,
+                pms_partial: tuple[str, ...] = (), llm_errors: int = 0):
     def run(rubric_path: Path, out_dir: Path, *, tender_id: str | None = None):
         if calls is not None:
             calls.append((Path(rubric_path), Path(out_dir), tender_id))
@@ -72,6 +73,12 @@ def fake_runner(*, gate: threading.Event | None = None, raise_exc: BaseException
                 c["error"] = "TypeError: SECRET-RAW-ERROR"
                 c["explanation"] = "evaluation failed: TypeError: SECRET-RAW-ERROR"
                 c["parts"][0]["explanation"] = "evaluation failed: TypeError: SECRET-RAW-ERROR"
+            if row["id"] in pms_partial:  # what pipeline.evaluate records when one PMS read fails inside a check
+                c["verdict"], c["basis"] = "Unable to Verify", "no_evidence"
+                c["explanation"] = "[Turnover] Unable to Verify: PMS data not available: SECRET-RAW-ERROR 502"
+                c["parts"] = [{"part": row.get("title"), "check_type": "turnover", "verdict": "Unable to Verify",
+                               "explanation": "PMS data not available: SECRET-RAW-ERROR 502", "decided_by": "none",
+                               "gaps": ["PMS read failed"], "fixable": [], "needs_review": [], "evidence_ids": []}]
             criteria.append(c)
         verdicts = {"schema_version": "qualify/2", "mode": "hybrid", "generated_at": "2026-12-22T10:00:00",
                     "extraction": link.extraction_block(raw, rubric, Path(rubric_path), tender_id=tender_id,
@@ -79,7 +86,9 @@ def fake_runner(*, gate: threading.Event | None = None, raise_exc: BaseException
                     "criteria": criteria}
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "verdicts.json").write_text(json.dumps(verdicts), encoding="utf-8")
-        (out_dir / "metrics.json").write_text(json.dumps({"pms": {"network_calls": 3, "errors": 0}}), encoding="utf-8")
+        llm = {"calls": 4, "errors": [{"purpose": "judge", "code": "TIMEOUT", "message": "SECRET-RAW-ERROR"}] * llm_errors}
+        (out_dir / "metrics.json").write_text(json.dumps({"pms": {"network_calls": 3, "errors": 0}, "llm": llm}),
+                                              encoding="utf-8")
         return {"verdicts": verdicts}
     return run
 
@@ -238,6 +247,8 @@ def test_restart_marks_a_running_attempt_interrupted(client):
     (fake_runner(raise_exc=LLMThingError("LLMTHING_DOWN", "SECRET-RAW-ERROR")), evidence_check.MSG_LLM),
     (fake_runner(raise_exc=ValueError("SECRET-RAW-ERROR")), evidence_check.MSG_GENERIC),
     (fake_runner(error_all=True), evidence_check.MSG_GENERIC),
+    (fake_runner(pms_partial=("PQ-2",)), evidence_check.MSG_PMS_PARTIAL),   # one PMS read failed: not "no proof"
+    (fake_runner(llm_errors=1), evidence_check.MSG_LLM_PARTIAL),            # an LLMThing call failed
 ])
 def test_failure_keeps_the_previous_result(client, monkeypatch, runner, message):
     job = _job(client)
@@ -394,3 +405,13 @@ def test_desk_is_untouched(client):
     other = _job(client)
     _check(client, other)
     assert not (jobs.job_dir(other) / "desk.json").exists()
+
+
+def test_raw_pms_errors_never_reach_the_browser():
+    c = {"verdict": "Unable to Verify", "basis": "no_evidence", "explanation": "[Turnover] Unable to Verify: PMS data not available: SECRET-RAW-ERROR",
+         "review_reasons": ["PMS data not available: SECRET-RAW-ERROR"],
+         "parts": [{"part": "Turnover", "verdict": "Unable to Verify", "explanation": "PMS data not available: SECRET-RAW-ERROR",
+                    "gaps": ["PMS data not available: SECRET-RAW-ERROR"], "needs_review": ["PMS data not available: x SECRET-RAW-ERROR"]}]}
+    shaped = evidence_check._shape_criterion(c)
+    assert "SECRET-RAW-ERROR" not in json.dumps(shaped)
+    assert "company documents could not be read" in shaped["explanation"]

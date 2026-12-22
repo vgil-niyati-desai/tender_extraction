@@ -1,6 +1,6 @@
 // Suggested results from VGIL's own documents, shown beside (never instead of) the team's marking.
 import { formatTimestamp } from '../lib/desk.js'
-import { SUGGESTION, elapsedText, needsCheck, readableFile, suggestionOf } from '../lib/evidence.js'
+import { SUGGESTION, elapsedText, groupProof, needsCheck, readableFile, suggestionOf } from '../lib/evidence.js'
 import { Icon } from '../components/ui.jsx'
 
 const COUNT_ORDER = [
@@ -84,18 +84,23 @@ export function EvidenceTag({ ev, row }) {
   )
 }
 
-function Proof({ e }) {
-  const where = [e.type, e.page ? `page ${e.page}` : '', e.date].filter(Boolean).join(' · ')
+/** One document page: its name, type, page and date once, then each quote (verbatim) with any extra fact. */
+function ProofGroup({ g }) {
+  const where = [g.type, g.page ? `page ${g.page}` : '', g.date].filter(Boolean).join(' · ')
   return (
     <li className="ev-proof">
       <div className="ev-proof-head">
-        <span className="ev-file" title={e.file}><Icon name="doc" size={13} />{readableFile(e.file)}</span>
+        <span className="ev-file" title={g.file}><Icon name="doc" size={13} />{readableFile(g.file)}</span>
         {where && <span className="ev-proof-meta">{where}</span>}
       </div>
-      {(e.project || e.client) && <p className="ev-proof-meta">{[e.project, e.client].filter(Boolean).join(' · ')}</p>}
-      {e.quote && <blockquote className="ev-quote">{e.quote}</blockquote>}
-      {e.fact && <p className="ev-fact">{e.fact}</p>}
-      {e.template === 'template' && <p className="ev-proof-warn">Looks like an unfilled template; a signed copy is not confirmed.</p>}
+      {(g.project || g.client) && <p className="ev-proof-meta">{[g.project, g.client].filter(Boolean).join(' · ')}</p>}
+      {g.items.map((it, i) => (
+        <div key={it.id || i} className="ev-proof-item">
+          {it.quote && <blockquote className="ev-quote">{it.quote}</blockquote>}
+          {it.fact && <p className="ev-fact">{it.fact}</p>}
+        </div>
+      ))}
+      {g.template === 'template' && <p className="ev-proof-warn">Looks like an unfilled template; a signed copy is not confirmed.</p>}
     </li>
   )
 }
@@ -129,6 +134,7 @@ export function EvidenceDetail({ ev, row }) {
   const s = suggestionOf(c)
   const declaration = c.basis === 'declaration'
   const evidence = c.evidence
+  const groups = groupProof(evidence)
   const multi = c.parts.length > 1
   const reasons = [...new Set([...c.review_reasons, ...c.parts.flatMap((p) => p.needs_review)])]
 
@@ -172,8 +178,8 @@ export function EvidenceDetail({ ev, row }) {
           )}
           {evidence.length > 0 && (
             <div className="ev-block">
-              <span className="field-label">Proof ({evidence.length})</span>
-              <ul className="ev-proofs">{evidence.map((e) => <Proof key={e.id || `${e.file}-${e.page}`} e={e} />)}</ul>
+              <span className="field-label">Proof ({groups.length === 1 ? '1 document page' : `${groups.length} document pages`})</span>
+              <ul className="ev-proofs">{groups.map((g) => <ProofGroup key={g.key} g={g} />)}</ul>
             </div>
           )}
           <List label="What is missing" items={c.gaps} />

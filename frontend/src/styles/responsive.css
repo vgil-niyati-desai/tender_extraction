@@ -40,7 +40,10 @@
   .main { --page-pad: 16px; }
   .topbar { flex-wrap: wrap; padding-top: 16px; }
   .topbar.is-stacked { display: flex; }
-  .topbar.is-stacked .topbar-title { display: grid; }
+  .topbar.is-stacked .topbar-title { display: grid; flex: 1 1 0; min-width: 0; }
+  /* the desktop grid-area names don't exist inside this grid: without resetting them, the title lands on the eyebrow */
+  .topbar.is-stacked .eyebrow-line, .topbar.is-stacked .page-title { grid-area: auto; }
+  .topbar.is-stacked .topbar-right { flex: 1 1 100%; max-width: 100%; flex-wrap: wrap; min-width: 0; justify-content: flex-start; }
   .section-tabs { overflow-x: auto; scrollbar-width: none; }
   .report-cards, .decision-choices { grid-template-columns: 1fr; }
   .tender-grid { grid-template-columns: 1fr; }
