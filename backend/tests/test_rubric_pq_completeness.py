@@ -33,7 +33,7 @@ class Relate:
         user = kw["messages"][1]["content"]
         self.calls.append(kw["purpose"])
         if kw["purpose"] != "rubric_relate":
-            ns = re.findall(r"(?m)^(\d+)\. \[clause", user)
+            ns = re.findall(r"(?m)^R(\d+): \[clause", user)
             return SimpleNamespace(content=json.dumps({"rows": [{"n": int(n), "stage": self.stage} for n in ns]}), finish_reason="stop")
         lines = dict(re.findall(r"(?m)^(\d+)\. (\[.*)$", user.split("\n\n")[0]))
         out = []
@@ -114,7 +114,7 @@ def test_two_new_rows_can_be_versions_of_each_other_and_an_unanswered_row_stays(
             return SimpleNamespace(content="not json", finish_reason="stop")
 
     out, stats = relate_rows([], new, Broken(), None)
-    assert len(out) == 2 and stats["unanswered"] == 1  # a failed question never loses a condition
+    assert len(out) == 2 and stats["unanswered"] == 1  # a failed (asked again in halves) question never loses a condition
 
 
 def test_place_harvested_keeps_a_bid_condition_out_of_a_submission_form_and_keeps_ids_unique():
@@ -234,7 +234,7 @@ def test_a_bid_clause_without_a_row_is_read_once_more_and_every_row_is_verbatim(
         def chat(self, **kw):
             user = kw["messages"][1]["content"]
             if kw["purpose"] == "rubric_harvest_classify":
-                n = len(re.findall(r"(?m)^\d+\. \[", user))
+                n = len(re.findall(r"(?m)^C\d+: ", user))
                 return SimpleNamespace(content=json.dumps({"bid": list(range(1, n))}), finish_reason="stop")  # the last number is skipped
             ids = re.findall(r"(?m)^\[(4\.\d+) \|", user)
             seen.append(ids)
@@ -245,6 +245,21 @@ def test_a_bid_clause_without_a_row_is_read_once_more_and_every_row_is_verbatim(
     h = harvest([{"file": "f.pdf", "page": 1, "text": text}], GW(), None)
     assert sorted(int(r["rfp_sl_no"][2:]) for r in h.rows if r["rfp_sl_no"] == "4.2") == [2] and ["4.2"] in seen
     assert all(r["requirement"] in text for r in h.rows)
+
+
+def test_a_clause_no_answer_covers_is_not_lost():
+    text = "4.1 The bidder must have a turnover of Rs 5 crore.\n4.2 The office is open from ten to five and must be entered by the main gate."
+
+    class GW:
+        def chat(self, **kw):
+            if kw["purpose"] == "rubric_harvest_classify":
+                return SimpleNamespace(content='{"bid": []}', finish_reason="stop")
+            assert "[4.1 |" in kw["messages"][1]["content"] and "[4.2 |" not in kw["messages"][1]["content"]
+            return SimpleNamespace(content=json.dumps({"pq_criteria": [{"rfp_sl_no": "4.1", "title": "Turnover", "start": "The bidder must have a turnover",
+                                                                       "end": "Rs 5 crore", "stage": "bid"}]}), finish_reason="stop")
+
+    h = harvest([{"file": "f.pdf", "page": 1, "text": text}], GW(), None)
+    assert h.unanswered == 2 and [r["requirement"] for r in h.rows] == ["The bidder must have a turnover of Rs 5 crore."]
 
 
 def test_submission_rules_are_only_named_and_keep_their_own_text():
@@ -266,6 +281,8 @@ def test_submission_rules_are_only_named_and_keep_their_own_text():
 
 def test_stage_answers_in_both_forms():
     assert stage_answers({"bid": [1, "3"], "none": [2, 3, 99]}, 3) == {1: "bid", 2: "none", 3: "bid"}
+    ids = ["5.1", "5.2", "2", "2", "4.5(a)"]  # tags, and the clause's own number when it names one clause only
+    assert stage_answers({"bid": ["C1", "5.2", "4.5(A)"], "none": ["C3", "2"]}, 5, ids) == {1: "bid", 2: "bid", 5: "bid", 3: "none"}
     assert stage_answers({"clauses": [{"n": 1, "stage": "post_award"}, {"n": "x", "stage": "bid"}]}, 2) == {1: "post_award"}
 
 

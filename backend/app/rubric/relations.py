@@ -103,7 +103,7 @@ RELATE_RULES = (
     "- version: an earlier row is about the SAME condition (same subject and same kind of proof) but states it "
     "differently: another amount, count, period, date, place, list of allowed entities or certificates, or the opposite "
     "rule (allowed / not allowed). Give in `stricter` the number of the row that is harder to satisfy, and in "
-    "`difference` the two values in a few words.\n"
+    "`difference` the two values in at most 12 words, no reasoning.\n"
     "- different: everything else. Two conditions a bidder must prove separately are different even when they share many "
     "words: another certificate or standard, another kind of experience or past project, projects or clients of another description, "
     "staff and turnover, an undertaking about another subject. Also different: each row has a condition the other lacks.\n"
@@ -125,7 +125,7 @@ def ask_relations(rows: list[dict], ask: list[int], gw: Gateway, model: str = RU
     listing = "ROWS\n" + "\n".join(_one_line(r, k + 1) for k, r in enumerate(rows))
     batches = [ask[i:i + RELATE_BATCH] for i in range(0, len(ask), RELATE_BATCH)]
 
-    def run(batch: list[int]) -> dict[int, dict]:
+    def run(batch: list[int], retry: bool = True) -> dict[int, dict]:
         user = f"{listing}\n\n{RELATE_RULES}\nROWS ASKED: {', '.join(str(k + 1) for k in batch)}"
         try:
             res = gw.chat(purpose="rubric_relate", section="harvest", model=model, max_tokens=2200, temperature=0.0,
@@ -133,9 +133,12 @@ def ask_relations(rows: list[dict], ask: list[int], gw: Gateway, model: str = RU
                                                                  {"role": "user", "content": user}])
             ans = parse_json_lenient(res.content) if res.finish_reason != "length" else {}
         except (GatewayError, ValueError):
-            return {}
-        if not isinstance(ans.get("rows"), list):
-            return {}
+            ans = {}
+        if not isinstance(ans.get("rows"), list):  # cut off (a rambling difference) or not JSON: once more in two halves
+            if not retry:
+                return {}
+            half = (len(batch) + 1) // 2
+            return {**run(batch[:half], False), **(run(batch[half:], False) if batch[half:] else {})}
         out: dict[int, dict] = {k: {"relation": "different", "of": None, "stricter": None, "difference": ""} for k in batch}
         for x in ans["rows"]:
             if not isinstance(x, dict):

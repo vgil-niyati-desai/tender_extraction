@@ -68,6 +68,7 @@ class Harvest:
     calls: int = 0
     skipped_for_budget: int = 0
     asked_again: int = 0
+    unanswered: int = 0  # clauses no classification answer covered
     second_look: int = 0  # clauses called bid only on the second look
 
 
@@ -327,20 +328,28 @@ CLASSIFY_RULES = (
     "bidder has to provide an undertaking or certificate. A condition may be stated about the offered solution, "
     "system, data centre, goods or their maker instead of the bidder: in a list of eligibility conditions it is bid.\n"
     "How the bid is prepared, signed, paged, formatted, sealed or uploaded is submission, never bid.\n"
-    "Return one compact JSON object that lists the clause numbers under their stage, every clause number exactly once: "
-    '{"bid": [..], "submission": [..], "price_bid": [..], "later_stage": [..], "post_award": [..], "none": [..]}'
+    "Return one compact JSON object that lists the tags (C1, C2 ... - never the clause's own number) under their stage, every tag "
+    'exactly once: {"bid": ["C1", ..], "submission": [..], "price_bid": [..], "later_stage": [..], "post_award": [..], "none": [..]}'
     "\n\nCLAUSES:\n"
 )
 
 
-def stage_answers(ans: dict, n: int) -> dict[int, str]:
-    """{position: stage} from {"bid": [1, 4], ...} (a number under two stages: the stage of the bid wins), or from the
-    longer {"clauses" | "rows": [{"n", "stage"}]} form."""
+def stage_answers(ans: dict, n: int, ids: list[str] | None = None) -> dict[int, str]:
+    """{position: stage} from {"bid": ["C1", "C4"], ...} (under two stages the stage of the bid wins), or from the longer
+    {"clauses" | "rows": [{"n", "stage"}]} form. An answer that gives the clause's own number ('5.2') instead of its tag is
+    accepted when only one listed clause has that number."""
+    own: dict[str, int] = {}
+    for k, cid in enumerate(ids or [], 1):
+        key = _sl(cid)
+        own[key] = 0 if key in own else k  # 0 = not unique
     out: dict[int, str] = {}
     for st in reversed(STAGES):
         for x in ans.get(st) if isinstance(ans.get(st), list) else []:
-            if str(x).strip().isdigit() and 1 <= int(str(x).strip()) <= n:
-                out[int(str(x).strip())] = st
+            m = re.fullmatch(r"\s*([A-Za-z]?)(\d+)\s*", str(x))
+            if m and (m.group(1) or not ids or str(x).strip() not in own) and 1 <= int(m.group(2)) <= n:
+                out[int(m.group(2))] = st
+            elif own.get(_sl(x)):
+                out[own[_sl(x)]] = st
     for x in (ans.get("clauses") or []) + (ans.get("rows") or []):
         if isinstance(x, dict) and str(x.get("n") or "").strip().isdigit() and 1 <= int(str(x["n"]).strip()) <= n:
             st = str(x.get("stage") or "").strip().lower()
@@ -545,10 +554,10 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             return
         # clauses are numbered by position: a clause id such as '3.10' read back as the JSON number 3.1, or two
         # sections both numbering a clause '2.1', would otherwise lose the answer
-        listing = "\n".join(f"{k + 1}. [{c.id}] {('(' + c.heading + ') ') if c.heading else ''}"
+        listing = "\n".join(f"C{k + 1}: {('(' + c.heading + ') ') if c.heading else ''}"
                             f"{_one_line(c.text)[:UNIT_CHARS + 100]}" for k, c in enumerate(batch))
         ans = _call(gw, cfg, "rubric_harvest_classify", CLASSIFY_SYSTEM, CLASSIFY_RULES + listing, 2500) or {}
-        for n, st in stage_answers(ans, len(batch)).items():
+        for n, st in stage_answers(ans, len(batch), [c.id for c in batch]).items():
             batch[n - 1].stage = st
         missed = [c for c in batch if not c.stage]
         if retry and missed:  # numbers left out of the answer are asked again, once; a failed call in two smaller questions
@@ -572,7 +581,11 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             h.second_look += 1
         else:
             c.stage = first[id(c)] or c.stage
-    for c in cands:
+    for c in cands:  # never lost silently: a clause no answer covered is read as a bid condition when it has bid wording
+        if not c.stage:  # (the stage check that follows decides)
+            h.unanswered += 1
+            if _BID_CUE.search(c.text) or _KEY_SENTENCE.search(c.text):
+                c.stage = "bid"
         h.by_stage[c.stage or "unclassified"] = h.by_stage.get(c.stage or "unclassified", 0) + 1
     chosen = join_units([c for c in cands if c.stage in EXTRACT_STAGES])
     bds_entries = extract_bds_entries(clean_pages or pages)
@@ -869,8 +882,8 @@ VERIFY_RULES = (
     "A row under an eligibility / qualification heading is 'bid' also when it is about the offered product or an office in the State. "
     "A clause that says the bidder has to give such an undertaking or certificate is judged the same way. "
     "A paper the tender itself calls a qualifying requirement (only bidders who signed it are eligible) is 'bid'.\n"
-    "Return one compact JSON object that lists the row numbers under their stage, every row number exactly once: "
-    '{"bid": [..], "submission": [..], "later_stage": [..], "post_award": [..], "none": [..]}\n\nROWS:\n'
+    "Return one compact JSON object that lists the tags (R1, R2 ... - never the clause number) under their stage, every tag exactly "
+    'once: {"bid": ["R1", ..], "submission": [..], "later_stage": [..], "post_award": [..], "none": [..]}\n\nROWS:\n'
 )
 
 
@@ -1053,12 +1066,12 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
     batches = [ask[i:i + VERIFY_BATCH] for i in range(0, len(ask), VERIFY_BATCH)]
 
     def run(batch: list[dict]) -> None:
-        listing = "\n".join(f"{k + 1}. [clause {r.get('rfp_sl_no') or '?'}{' | under: ' + r['section_heading'] if r.get('section_heading') else ''}] "
+        listing = "\n".join(f"R{k + 1}: [clause {r.get('rfp_sl_no') or '?'}{' | under: ' + r['section_heading'] if r.get('section_heading') else ''}] "
                             f"{r.get('title') or ''}: "
                             f"{_one_line(r.get('requirement'))[:700]}" for k, r in enumerate(batch))
         v_think = os.environ.get("RUBRIC_VERIFY_THINK", "0") == "1"
         ans = _call(gw, cfg, "rubric_harvest_verify", CLASSIFY_SYSTEM, VERIFY_RULES + listing, 3500 if v_think else 1500, think=v_think) or {}
-        for n, st in stage_answers(ans, len(batch)).items():
+        for n, st in stage_answers(ans, len(batch), [str(r.get("rfp_sl_no") or "") for r in batch]).items():
             batch[n - 1]["verified_stage"] = st
 
     with cf.ThreadPoolExecutor(4) as ex:

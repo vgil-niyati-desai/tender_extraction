@@ -73,7 +73,7 @@ def test_c3_harvest_classifies_then_structures_only_the_given_clauses():
         user = body["messages"][1]["content"]
         if body["messages"][0]["content"].startswith("You classify"):
             stages = {"1.3.1": "bid", "1.3.2": "bid", "3.5.1": "submission", "5.1.1": "none", "7.1": "post_award"}
-            listed = re.findall(r"(?m)^(\d+)\. \[([^\]]+)\]", user)  # answers name clauses by position
+            listed = re.findall(r"(?m)^C(\d+): (?:\([^)]*\) )?([\d.]*\d)", user)  # answers name clauses by position
             return completion(json.dumps({"clauses": [{"n": int(n), "stage": stages[cid]} for n, cid in listed
                                                       if cid in stages]}))
         assert "[1.3.1 | sbd.pdf p.8 | stage: bid]" in user and "7.1" not in user.split("CLAUSES:")[1]
@@ -353,7 +353,7 @@ def test_c3_a_row_from_a_long_clause_carries_the_whole_clause():
     def script(body, i):
         user = body["messages"][1]["content"]
         if body["messages"][0]["content"].startswith("You classify"):
-            listed = re.findall(r"(?m)^(\d+)\. \[([^\]]+)\]", user)
+            listed = re.findall(r"(?m)^C(\d+): (?:\([^)]*\) )?([\d.]*\d)", user)
             return completion(json.dumps({"clauses": [{"n": int(n), "stage": "bid"} for n, _ in listed]}))
         return completion(json.dumps({"pq_criteria": [
             {"rfp_sl_no": "2.1 (cont. 2)", "category": "net_worth", "stage": "bid",
@@ -504,7 +504,7 @@ def test_rc2_notice_clauses_are_harvested_and_cite_their_own_file():
     def script(body, i):
         user = body["messages"][1]["content"]
         if body["messages"][0]["content"].startswith("You classify"):
-            listed = re.findall(r"(?m)^(\d+)\. \[([^\]]+)\]", user)
+            listed = re.findall(r"(?m)^C(\d+): (?:\([^)]*\) )?([\d.]*\d)", user)
             return completion(json.dumps({"clauses": [{"n": int(n), "stage": "bid" if cid == "4" else "none"}
                                                       for n, cid in listed]}))
         return completion(json.dumps({"pq_criteria": [{"rfp_sl_no": "4", "category": "registration_class", "stage": "bid",
@@ -553,7 +553,7 @@ def test_rc2_a_failed_classification_batch_is_asked_again_in_two_halves():
     def script(body, i):
         user = body["messages"][1]["content"]
         if body["messages"][0]["content"].startswith("You classify"):
-            listed = re.findall(r"(?m)^(\d+)\. \[([^\]]+)\]", user)
+            listed = re.findall(r"(?m)^C(\d+): (?:\([^)]*\) )?([\d.]*\d)", user)
             calls.append(len(listed))
             if len(calls) == 1:
                 return completion("not json at all")  # the first, full batch fails
