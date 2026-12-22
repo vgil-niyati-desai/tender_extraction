@@ -383,3 +383,41 @@ def test_unable_to_verify_names_the_closest_project_and_never_denies_work_that_w
     none = assess(text, {"attributes": attrs, "projects": [], "summary": ""}, bag, window=None, bid_date=EXP_BID,
                   years_n=None, proof=None, alts=None)
     assert none["explanation"].startswith("No past work in PMS shows")
+
+
+# ---------------------------------------------------------------- step 4 (R4): retrieval for counted rows
+
+def test_counted_rows_read_more_candidates_and_others_keep_the_usual_bound():
+    from backend.app.qualify.experience import DET_CANDIDATES, MAX_COUNT_CANDIDATES, count_bound
+
+    assert count_bound("Go-live certificates from at least ten (10) clients") == MAX_COUNT_CANDIDATES
+    assert count_bound("at least 3 Urban Co-operative Banks") == max(DET_CANDIDATES, 10)
+    assert count_bound("experience of software development for a Government client") is None
+    assert count_bound("at least one (1) similar project") is None
+
+
+def test_unlinked_completion_certificate_is_attached_by_the_clients_name(tmp_path):
+    from backend.app.qualify import experience as X
+
+    cfg = tmp_path / "cli.json"
+    cfg.write_text(json.dumps({"url": "http://127.0.0.1:9/api", "token": "pms-test-token-not-real"}))
+    results = [{"id": "cc1", "document_type": "Completion Certificate", "client": "The Bhandara District Central "
+                "Co-operative Bank Ltd, Bhandara", "file_name": "Completion Certificate - Bhandara DCCB.pdf",
+                "project_id": "other"},
+               {"id": "cc2", "document_type": "Completion Certificate", "client": "The Gondia District Central "
+                "Co-operative Bank Ltd", "file_name": "Completion Certificate - Gondia.pdf", "project_id": "x"},
+               {"id": "bid", "document_type": "Submitted Bid", "client": "Bhandara", "file_name": "bid.pdf"}]
+
+    def handler(request):
+        q = dict(request.url.params).get("q", "")
+        return httpx.Response(200, json={"results": [r for r in results if q.split()[0] in r["client"].lower()]})
+
+    pms = ReadOnlyPMS(tmp_path / "c", config_path=cfg, transport=httpx.MockTransport(handler), min_interval=0)
+    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    projects = [{"id": "p1", "client": "The Bhandara District Central Co-operative Bank Ltd"},
+                {"id": "p2", "client": "Jalna Merchants Bank"}]
+    targets = [({"id": "po1", "document_type": "Purchase Order"}, projects[0])]
+    got = X._unlinked_completion(ctx, projects, targets)
+    assert [(d["id"], p["id"]) for d, p in got] == [("cc1", "p1")]  # Gondia's and the bid are not attached
+    done = [({"id": "cc9", "document_type": "Completion Certificate"}, projects[0])]
+    assert X._unlinked_completion(ctx, projects[:1], done) == []  # a project with its own completion proof

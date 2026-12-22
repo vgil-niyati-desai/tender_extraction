@@ -183,8 +183,8 @@ def _record_value(p: dict) -> float:
         return 0.0
 
 
-def structured_candidates(text: str, projects: list[dict], *, window: date | None, terms: list[str]) -> list[
-        tuple[str, list[str]]]:
+def structured_candidates(text: str, projects: list[dict], *, window: date | None, terms: list[str],
+                          cap: int = DET_CANDIDATES) -> list[tuple[str, list[str]]]:
     """A deterministic candidate set from the PMS project records and the requirement's own conditions: work words
     (in the title, client or document names), client type, record value against the minimum, and record dates
     against the look-back window. Retrieval only (the record fields choose what to READ; the verdict uses quotes).
@@ -221,7 +221,19 @@ def structured_candidates(text: str, projects: list[dict], *, window: date | Non
             continue
         rows.append((len(why), work, -proof, value, p["id"], why))
     rows.sort(key=lambda r: (-r[0], -r[1], -r[2], -r[3], r[4]))
-    return [(r[4], r[5]) for r in rows[:DET_CANDIDATES]]
+    return [(r[4], r[5]) for r in rows[:cap]]
+
+
+MAX_COUNT_CANDIDATES = 24  # 'at least N clients': read every plausible project, within this bound
+
+
+def count_bound(text: str) -> int | None:
+    """For a requirement that counts projects / clients ('at least 10 clients'), how many candidates to read: all
+    plausible ones (twice the number asked plus a margin), never fewer than the usual set, at most the bound."""
+    n = project_count(text)["n"] or max((o["n"] for o in count_options(text)), default=0)
+    if not n or n < 2:
+        return None
+    return min(MAX_COUNT_CANDIDATES, max(DET_CANDIDATES, 2 * n + 4))
 
 
 def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = None) -> dict[str, Any]:
@@ -242,7 +254,8 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
     def note(pid: str, why: str) -> None:
         reasons.setdefault(pid, []).append(why)
 
-    structured = structured_candidates(text, projects, window=window, terms=terms)
+    bound = count_bound(text)
+    structured = structured_candidates(text, projects, window=window, terms=terms, cap=bound or DET_CANDIDATES)
     for pid, why in structured:
         note(pid, "structured: " + "; ".join(why))
     for pid, why in _llm_shortlist(ctx, crit, text, projects) if ctx.llm.enabled else []:
@@ -279,10 +292,44 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
     for pid in det + keyword_top + llm_first + rest:  # the deterministic set is never displaced
         if pid not in chosen:
             chosen.append(pid)
-    chosen = chosen[:max(len(det), MAX_PROJECTS + KEYWORD_ALWAYS + VALUE_CANDIDATES)]
+    chosen = chosen[:max(len(det), MAX_PROJECTS + KEYWORD_ALWAYS + VALUE_CANDIDATES, bound or 0)]
     return {"terms": terms, "queries": queries, "projects": [by_id[pid] for pid in chosen],
             "reasons": {pid: reasons[pid] for pid in chosen}, "structured": det,
             "loose_docs": list(loose_docs.values())[:MAX_LOOSE_DOCS]}
+
+
+_CLIENT_STOP = {"the", "ltd", "limited", "pvt", "private", "bank", "co", "op", "operative", "cooperative", "and", "of",
+                "sahakari", "society", "district", "central", "urban", "state"}
+
+
+def _client_key(name: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]{3,}", (name or "").lower()) if w not in _CLIENT_STOP}
+
+
+def _unlinked_completion(ctx: Ctx, projects: list[dict], targets: list[tuple[dict, dict | None]]) -> list[tuple[dict, dict]]:
+    """For a project read only through award documents: a completion / go-live / client certificate in PMS for the
+    same client that is filed under another project record (or none). Matched by the client's distinctive name words
+    (all of them); the certificate's own text still has to show the work."""
+    have = {d["id"] for d, _ in targets}
+    done_for = {(p or {}).get("id") for d, p in targets if PROOF_RANK.get(d.get("document_type"), 5) <= 1}
+    out = []
+    for p in projects:
+        if p["id"] in done_for:
+            continue
+        key = _client_key(p.get("client") or "")
+        if not key:
+            continue
+        res = ctx.pms.get("search", q=" ".join(sorted(key))[:60], limit=10)
+        for r in res.get("results") or []:
+            if r["id"] in have or r.get("document_type") not in DONE_DOCS or r.get("tender_id") or \
+                    r.get("category") == "Tender":
+                continue
+            if key <= _client_key(f"{r.get('client') or ''} {r.get('file_name') or ''}"):
+                out.append(({**r, "why": f"completion-type document of the same client ({r.get('client')}) filed "
+                                         "under another PMS record"}, p))
+                have.add(r["id"])
+                break
+    return out
 
 
 def _proof_docs(ctx: Ctx, project: dict[str, Any], want_value: bool = False) -> tuple[dict, list[dict]]:
@@ -1223,6 +1270,8 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
             detail, docs = _proof_docs(ctx, p, want_value=bool(value_threshold(text)))
             details[p["id"]] = detail
             targets += [(d, p) for d in docs]
+        if count_bound(text):
+            targets += _unlinked_completion(ctx, found["projects"], targets)
         targets += [(d, None) for d in found["loose_docs"]]
     candidates = [{"project_id": (p or {}).get("id"), "project": (p or {}).get("title"), "client": (p or {}).get("client"),
                    "pms_doc_id": d["id"], "file_name": d.get("file_name"), "document_type": d.get("document_type"),
