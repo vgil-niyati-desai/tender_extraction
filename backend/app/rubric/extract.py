@@ -152,6 +152,29 @@ def score_pages(pages: list[dict], anchors: list[tuple[str, int]] | None = None,
     return scores
 
 
+# A marks-column header ("Max Marks", "Maximum Marks", "Max. Marks"), also when the PDF text breaks it over lines
+# ("Max.\nMark\ns"), which the plain keyword match misses.
+MARKS_HEADER = re.compile(r"(?i)\bmax(?:imum)?\s*\.?\s*marks?\b")
+
+
+def marks_table_keys(pages: list[dict]) -> set[tuple]:
+    """tq: the pages of a marks table - a page with a marks-column header and the next 1-4 pages (its continuation).
+    Ranked ahead of every other page, so a tight budget never drops the scoring table for higher-scoring prose."""
+    by_key = {(p.get("file"), p["page"]): p for p in pages}
+    toc_keys, form_keys = non_rule_page_keys(pages)
+    skip = toc_keys | form_keys
+    keys: set[tuple] = set()
+    for key, p in by_key.items():
+        if key in skip or not MARKS_HEADER.search(p.get("text") or ""):
+            continue
+        keys.add(key)
+        for offset in (1, 2, 3, 4):
+            nk = (key[0], key[1] + offset)
+            if nk in by_key and nk not in skip:
+                keys.add(nk)
+    return keys
+
+
 MAX_TQ_IMAGES = 4  # the LLMThing gateway accepts at most 4 images per prompt for gemma-4-26b-a4b
 IMAGE_MAX_SIDE = 1600
 IMAGE_NOTE = ("\n\nIMAGES: pictures of the technical-evaluation pages listed below are attached, each after its "
@@ -159,14 +182,21 @@ IMAGE_NOTE = ("\n\nIMAGES: pictures of the technical-evaluation pages listed bel
               "picture is authoritative.")
 
 
-def tq_page_images(base_pages: list[dict], limit: int = MAX_TQ_IMAGES) -> list[tuple[str, str]]:
-    """(label, JPEG data URL) for the highest-scoring technical-table pages (same scoring), in page order."""
+def tq_page_images(base_pages: list[dict], limit: int = MAX_TQ_IMAGES,
+                   table_first: bool = False) -> list[tuple[str, str]]:
+    """(label, JPEG data URL) for the highest-scoring technical-table pages (same scoring), in page order.
+    ``table_first`` (tq sent as key pages): the marks-table pages (``marks_table_keys``) come first."""
     import base64
 
     import pymupdf
 
-    scores = score_pages([p for p in base_pages if p.get("path")], SECTION_ANCHORS["tq"], front_bonus=False)
-    top = sorted(sorted(scores.items(), key=lambda x: (-x[1], str(x[0][0]), x[0][1]))[:limit], key=lambda x: (str(x[0][0]), x[0][1]))
+    with_path = [p for p in base_pages if p.get("path")]
+    scores = score_pages(with_path, SECTION_ANCHORS["tq"], front_bonus=False)
+    first = marks_table_keys(with_path) if table_first else set()
+    for k in first:
+        scores.setdefault(k, 0)
+    top = sorted(sorted(scores.items(), key=lambda x: (x[0] not in first, -x[1], str(x[0][0]), x[0][1]))[:limit],
+                 key=lambda x: (str(x[0][0]), x[0][1]))
     by_key = {(p.get("file"), p["page"]): p for p in base_pages}
     out = []
     for (fname, pno), _ in top:
@@ -183,11 +213,16 @@ def tq_page_images(base_pages: list[dict], limit: int = MAX_TQ_IMAGES) -> list[t
 
 
 def select_rfp_key_pages(pages: list[dict], max_chars: int = 58000, anchors: list[tuple[str, int]] | None = None,
-                         front_bonus: bool = True, boost: re.Pattern | None = None) -> str:
-    """iTES ``_select_rfp_key_pages``: the highest-signal pages AND contiguous table continuation pages."""
+                         front_bonus: bool = True, boost: re.Pattern | None = None,
+                         first: set[tuple] | None = None) -> str:
+    """iTES ``_select_rfp_key_pages``: the highest-signal pages AND contiguous table continuation pages.
+    Pages in ``first`` (tq: the marks table, ``marks_table_keys``) are taken before all others."""
     by_key = {(p.get("file"), p["page"]): p for p in pages}
     scores = score_pages(pages, anchors, front_bonus, boost)
-    ranked = sorted(scores.items(), key=lambda x: (-x[1], str(x[0][0]), x[0][1]))
+    first = first or set()
+    for k in first:
+        scores.setdefault(k, 0)
+    ranked = sorted(scores.items(), key=lambda x: (x[0] not in first, -x[1], str(x[0][0]), x[0][1]))
     chosen, used = [], 0
     for key, _ in ranked:
         p = by_key[key]
@@ -314,7 +349,8 @@ def build_section_context(base_pages: list[dict], amendments: list[tuple[str, li
         return Context(user, user, "full_text", estimate_tokens(SYSTEM, user), budget, len(base_pages), len(base_pages))
     room = max(10_000, budget_chars - fixed)
     key = select_rfp_key_pages(base_pages, max_chars=room, anchors=SECTION_ANCHORS[section],
-                               front_bonus=section == "details", boost=DETAILS_MUST if section == "details" else None)
+                               front_bonus=section == "details", boost=DETAILS_MUST if section == "details" else None,
+                               first=marks_table_keys(base_pages) if section == "tq" else None)
     user = build_user(key, corr) + instr
     return Context(user, build_user(full_rfp[:room], corr) + instr, "key_pages", estimate_tokens(SYSTEM, user), budget,
                    len(base_pages), key.count("\n=== ["))
@@ -382,7 +418,7 @@ def build_section_contexts(base_pages: list[dict], amendments: list[tuple[str, l
         ctxs[s].build_seconds = round(time.perf_counter() - t0, 3)
     if cfg.rubric_tq_images:
         t0 = time.perf_counter()
-        ctxs["tq"].images = tq_page_images(base_pages)
+        ctxs["tq"].images = tq_page_images(base_pages, table_first=ctxs["tq"].mode == "key_pages")
         ctxs["tq"].build_seconds = round(ctxs["tq"].build_seconds + time.perf_counter() - t0, 3)
     return ctxs
 
