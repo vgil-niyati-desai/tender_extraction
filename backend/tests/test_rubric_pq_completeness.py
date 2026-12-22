@@ -12,7 +12,7 @@ import pytest
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import (Clause, _combine_parts, bid_by_wording, candidates, verify_new_rows, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
                                         needs_second_look, printed_on, states_a_rule,                                        segment, stage_answers, strip_signature, units)
-from backend.app.rubric.relations import (asks_nothing, fee_handling, fix_polarity_titles, fold_version, harder, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
+from backend.app.rubric.relations import (asks_nothing, fee_handling, fix_polarity_titles, fold_version, harder, join_declarations, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
 from backend.app.rubric.validate import Page, Sources, validate
@@ -140,7 +140,8 @@ def test_the_clauses_of_an_integrity_pact_are_not_conditions_but_signing_it_is()
     ("The bidder must satisfy all the above eligibility criteria.", True),
     ("The use of term Lead Member in the Tender means the Lead Bidder who will be the leading party", True),
     ("The bidder must meet the following criteria: turnover of Rs 5 crore", False), ("The bidder must meet the requirements of ISO 27001", False),
-    ("Similar work means at least one ERP project of Rs 2 crore", False), ("The solution must meet the Tier IV criteria", False)])
+    ("Similar work means at least one ERP project of Rs 2 crore", False), ("The solution must meet the Tier IV criteria", False),
+    ("We hereby declare that we qualify and fulfil all the eligibility criteria mentioned in the EoI.", True)])
 def test_a_pointer_or_a_definition_is_no_condition(text, empty):
     assert says_nothing_itself(row("PQ-H1", text)) is empty
 
@@ -158,6 +159,26 @@ def test_a_passage_cites_the_page_it_is_printed_on():
     ("Experience of 20 banks", False), ("Office in Kerala", False), ("Experience in atleast two cities", False)])
 def test_a_topic_without_a_demand_is_no_condition(text, nothing):
     assert asks_nothing(row("PQ-H1", text)) is nothing
+
+
+def test_the_facts_declared_in_one_letter_are_one_row_that_lists_them_all():
+    def dec(i, t, page="rfp.pdf p.35", **k):
+        return dict(row(f"PQ-H{i}", t, page, f"6.4.{i}"), harvested=True, **k)
+    rows = [row("PQ-1", "The bidder must not be blacklisted"), dec(1, "We have not been convicted of any offence under the Prevention of Corruption Act."),
+            dec(2, "I/We certify that no investigation by a regulatory authority is pending against us.", "rfp.pdf p.36"),
+            dec(3, "We have more than 100 employees on our rolls."), dec(4, "We certify that the data centre complies with SOC 1."),
+            dec(5, "We have not been declared bankrupt in the last three years.", "other.pdf p.36"),
+            dec(6, "The bidder shall have an office in the city.")]
+    out, joined = join_declarations(rows)
+    assert joined == 1 and [r["id"] for r in out] == ["PQ-1", "PQ-H1", "PQ-H3", "PQ-H4", "PQ-H5", "PQ-H6"]
+    assert "convicted" in out[1]["requirement"] and "no investigation" in out[1]["requirement"] and out[1]["parts"][0]["rfp_page"] == "rfp.pdf p.36"
+
+
+def test_ligature_characters_are_read_as_their_letters():
+    from backend.app.rubric.doc_extract import fix_glyphs
+
+    assert fix_glyphs("disquali\u03d0ication of Corpora\u019fon, a\u01a9ached \ufb01le, o\ufb03ce") == "disqualification of Corporation, attached file, office"
+    assert fix_glyphs("\u03d0 = 45\u00b0 and \u019f") == "\u03d0 = 45\u00b0 and \u019f" and fix_glyphs("") == "" and fix_glyphs(None) is None
 
 
 def test_a_state_limit_called_the_same_by_the_model_is_still_a_version_and_governs():
@@ -547,6 +568,9 @@ def test_bid_validity_is_a_formality_but_the_validity_of_a_certificate_is_not(ti
 @pytest.mark.parametrize("text,field", [
     ("PAN No. of the Agency GST No. of the Agency", True), ("Registration number of the firm. (as per Shops and Establishments Act.). Photocopies to be attached.", True),
     ("9 Details of Registration of Firm (Provide Ref e.g. Roc Ref#)", True), ("Name and address of the bidder", True),
+    ("Has the Applicant been blacklisted by any Government Yes/No Department in the last five years", True),
+    ("(iv) Is the firm under litigation?", True), ("Curriculum Vitae (CV) of Key Personnel 1. Proposed Position:", True),
+    ("Whether Main Bidder must be a registered company in Karnataka Yes : No", False),
     ("GST registration number of the firm must be valid on the bid date", False), ("Number of employees of the company at least 100", False),
     ("Valid PAN and GST registration", False)])
 def test_a_blank_of_a_particulars_form_is_no_condition(text, field):
@@ -587,7 +611,8 @@ def test_declared_facts_and_disqualifying_conduct_are_bid_conditions(text, bid):
     ("The Bidder shall submit only one Proposal.", True), ("Each firm may submit only one bid, either alone or as a partner.", True),
     ("If a bidder submits more than one bid all of them shall be rejected.", True),
     ("Consortium/Joint Venture (JV) of not more than three (3) members, including the Lead Member.", True),
-    ("A consortium should not consist of more than two firms.", True), ("The bid shall be one PDF file of at most 20 MB.", False),
+    ("A consortium should not consist of more than two firms.", True),
+    ("No Applicant or its Associate shall submit more than one Application for the Consultancy.", True), ("The bid shall be one PDF file of at most 20 MB.", False),
     ("The consortium agreement shall be on stamp paper of Rs 100.", False)])
 def test_one_bid_per_bidder_and_the_size_of_a_consortium_are_rules(text, rule):
     assert states_a_rule(row("PQ-H1", text)) is rule

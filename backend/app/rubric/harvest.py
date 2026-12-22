@@ -1139,9 +1139,9 @@ _ONLY_THOSE = re.compile(r"(?i)\bonly\s+(?:those\s+)?(?:bidders?|tenderers?|firm
                          r"\bis\s+a\s+(?:basic\s+|mandatory\s+|essential\s+)?(?:pre-?\s?)?qualif\w+\s+(?:requirement|condition|criteri)")
 
 
-_ONE_BID = re.compile(r"(?i)\b(?:only\s+)?(?:one|single|1)\s+(?:bid|proposal|offer|tender|quotation)\s*(?:only)?\b[^.;]{0,60}\b(?:each|every|per|by\s+(?:a|any)|bidder)|"
-                      r"\b(?:each|every|a|the|any)\s+(?:bidder|tenderer|firm|agency)\b[^.;]{0,60}\bonly\s+(?:one|a\s+single|1)\s+(?:bid|proposal|offer|tender)\b|"
-                      r"\bmore\s+than\s+one\s+(?:bid|proposal|offer|tender)\b")
+_ONE_BID = re.compile(r"(?i)\b(?:only\s+)?(?:one|single|1)\s+(?:bid|proposal|offer|tender|quotation|application|response)\s*(?:only)?\b[^.;]{0,60}\b(?:each|every|per|by\s+(?:a|any)|bidder)|"
+                      r"\b(?:each|every|a|the|any)\s+(?:bidder|tenderer|firm|agency|applicant)\b[^.;]{0,60}\bonly\s+(?:one|a\s+single|1)\s+(?:bid|proposal|offer|tender|application|response)\b|"
+                      r"\bmore\s+than\s+one\s+(?:bid|proposal|offer|tender|application|response)\b")
 _JV_SIZE = re.compile(r"(?i)\b(?:consorti\w+|joint\s+venture|jv)\b[^.;]{0,90}?\b(?:not\s+(?:more|exceed\w*)|maximum|max\.?|up\s*to|at\s+most|limited\s+to|not\s+consist)\b"
                       r"[^.;]{0,40}\b(?:two|three|four|five|[2-5])\b")
 _DEMANDS = re.compile(r"(?i)\b(?:bidders?|tenderers?|firm|company|agency|applicant)\s+(?:should|must|shall)\s+(?:have|possess|be|hold|own)\b")

@@ -454,10 +454,15 @@ def asks_nothing(row: dict) -> bool:
     return not (_ASKS.search(req) or _SAYS_SOMETHING.search(req) or standards(req) or quantities(req) or places(req))
 
 
+_QUESTION = re.compile(r"(?is)^\W*(?:\d{1,2}[.)]?\s*|\(?[ivx]{1,4}\)\s*)?(?:has|have|is|are|does|do|did|was|were)\b.{5,260}?(?:\byes\s*/\s*no\b|\?)")
+
+
 def is_form_field(row: dict) -> bool:
-    """A blank of a bidder-particulars form ('PAN No. of the Agency', 'Details of registration of firm'): asks for a value,
-    sets no condition."""
+    """A blank of a bidder-particulars form ('PAN No. of the Agency', 'Has the Applicant been blacklisted? Yes/No'): asks for
+    a value, sets no condition."""
     text = str(row.get("requirement") or "")
+    if _QUESTION.search(text) and not re.search(r"(?i)\b(?:must|shall|should)\b", text) or re.match(r"(?i)\W*curriculum\s+vitae\b", text):
+        return True
     return len(text.split()) <= 45 and bool(_FIELD.search(text)) and not _ASKS.search(text)
 
 
@@ -487,6 +492,8 @@ def says_nothing_itself(row: dict) -> bool:
     """'Bidder should fulfil the following minimum requirements', 'The term Lead Member means ...': points to conditions
     or defines a word, asks nothing of its own."""
     req = re.sub(r"\s+", " ", str(row.get("requirement") or "")).strip()
+    if re.search(r"(?i)\b(?:qualify|fulfil\w*|meet|satisfy)\b[^.;]{0,40}\ball\s+(?:the\s+)?(?:eligibility|qualification)\s+criteria", req) and not quantities(req):
+        return True
     if _DEFINES.search(req):
         return not re.search(r"(?i)\b(?:must|minimum|at\s+least|not\s+less)\b", req)
     return bool(_WRAPPER.search(req[:220])) and not quantities(req) and not standards(req) and not _FORBIDS.search(req)
@@ -558,6 +565,41 @@ def only_bid_validity(row: dict) -> bool:
         and bool(_VALIDITY.search(f"{title}. {req}"))
 
 
+def join_declarations(rows: list[dict]) -> tuple[list[dict], int]:
+    """What the bidder declares about itself in ONE signed letter or form (no conviction, no pending investigation, no
+    withheld deposit ...) is proved by that one paper: one row whose requirement lists every declared fact. Rows with a
+    threshold, a version or a standard of their own stay apart, and so does a declaration that is alone in its form."""
+    from .harvest import _DECLARED_FACT  # noqa: PLC0415
+
+    groups: list[list[dict]] = []
+    for r in rows:
+        req = str(r.get("requirement") or "")
+        if not (r.get("harvested") and is_bid(r)) or r.get("variants") or standards(req) or quantities(req) & {"money", "percent", "count"} \
+                or not re.search(r"\b(?:I\s*/\s*[Ww]e|We|I|[Oo]ur)\b", req) or not (_DECLARED_FACT.search(req) or re.match(r"\W*(?:I\s*/\s*)?(?:We|we|I)\s+(?:have|are|hereby|further|certify|declare)\b", req)):
+            continue
+        file, page = _file_page(r)
+        nums = [int(x) for x in re.findall(r"\d+", page)]
+        last = groups[-1][-1] if groups else None
+        if last is not None and nums:
+            l_file, l_page = _file_page(last)
+            l_nums = [int(x) for x in re.findall(r"\d+", l_page)]
+            if l_file == file and l_nums and abs(nums[0] - l_nums[-1]) <= 1:
+                groups[-1].append(r)
+                continue
+        groups.append([r])
+    gone: set[int] = set()
+    for g in groups:
+        if len(g) < 2:
+            continue
+        head = g[0]
+        head["requirement"] = " ".join(re.sub(r"\s+", " ", str(r["requirement"])).strip().rstrip(".") + "." for r in g)[:3000]
+        head["title"] = "Declarations in the bid letter / form"
+        head.setdefault("parts", []).extend({"title": r.get("title"), "rfp_sl_no": r.get("rfp_sl_no"), "requirement": r["requirement"],
+                                             "rfp_page": r.get("rfp_page")} for r in g[1:])
+        gone |= {id(r) for r in g[1:]}
+    return [r for r in rows if id(r) not in gone], len(gone)
+
+
 def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: Settings, tq_rows: list[dict] | None = None,
                     pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
@@ -597,6 +639,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
         else:
             placed.append(r)
     rows, stats = relate_rows(fixed, placed, gw, cfg)
+    rows, stats["declarations_joined"] = join_declarations(rows)
     rows, dup = merge_rows(rows, other)
     used: set[str] = {str(r.get("id") or "") for r in rows}
     seen: set[str] = set()

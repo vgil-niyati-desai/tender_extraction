@@ -258,7 +258,28 @@ def extract_pdf_pages(
     return pages
 
 
+# Letter pairs that Word's PDF export maps to one odd character: "disquali\u03d0ication", "Corpora\u019fon", "a\u01a9ached"
+_GLYPHS = {"\u03d0": "f", "\u019f": "ti", "\u01a9": "tt", "\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl"}
+_GLYPH = re.compile("(?<=[A-Za-z])[\u03d0\u019f\u01a9\ufb00-\ufb04]|[\u03d0\u019f\u01a9\ufb00-\ufb04](?=[a-z])")
+
+
+def fix_glyphs(text: str | None) -> str | None:
+    """Words as printed: ligature characters inside or at the start of a Latin word become their letters."""
+    return _GLYPH.sub(lambda m: _GLYPHS[m.group(0)], text) if text else text
+
+
 def read_document(path: Path, cache: PageCache | None, gateway_factory: Callable[[], Gateway] | None,
+                  max_workers: int = 1, on_page: Callable[[dict[str, Any]], None] | None = None,
+                  reader: Callable[..., dict] = page_reader.read_page) -> list[dict[str, Any]]:
+    pages = _read_document(path, cache, gateway_factory, max_workers, on_page, reader)
+    for p in pages:
+        for k in ("text", "typed", "sorted"):
+            if p.get(k):
+                p[k] = fix_glyphs(p[k])
+    return pages
+
+
+def _read_document(path: Path, cache: PageCache | None, gateway_factory: Callable[[], Gateway] | None,
                   max_workers: int = 1, on_page: Callable[[dict[str, Any]], None] | None = None,
                   reader: Callable[..., dict] = page_reader.read_page) -> list[dict[str, Any]]:
     if path.suffix.lower() == ".pdf":
