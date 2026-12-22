@@ -84,19 +84,20 @@ RELATE_RULES = (
     "portal page). A bidder will be judged on every row separately, so a row may only be folded into another row when "
     "nothing is lost. For each row number asked below, compare it with every EARLIER row (a lower number) and answer:\n"
     "- same: an earlier row already states this condition completely - same subject, same values, or the row only repeats "
-    "it, names the documents / form that prove it, or leaves blanks to fill in for it. Everything a bidder could fail in "
-    "this row is already in the earlier row(s).\n"
+    "it, names the documents / form that prove it, or leaves blanks to fill in for it. Also same: a summary row whose "
+    "conditions are all in several earlier rows (give the closest), and how the bid security is paid when a bid-security row exists.\n"
     "- version: an earlier row is about the SAME condition (same subject and same kind of proof) but states it "
     "differently: another amount, count, period, date, place, list of allowed entities or certificates, or the opposite "
     "rule (allowed / not allowed). Give in `stricter` the number of the row that is harder to satisfy, and in "
     "`difference` the two values in a few words.\n"
     "- different: everything else. Two conditions a bidder must prove separately are different even when they share many "
-    "words: another certificate or standard, another kind of experience or past project, another count of another thing, "
+    "words: another certificate or standard, another kind of experience or past project, projects or clients of another description, "
     "staff and turnover, an undertaking about another subject. Also different: each row has a condition the other lacks.\n"
     "The same serial number in two files means nothing. When unsure between same and version, answer version; when unsure "
     "between version and different, answer different.\n"
-    'Return {"rows": [{"n": <row asked>, "relation": "same|version|different", "of": <earlier row number or null>, '
-    '"stricter": <row number or null>, "difference": "..."}]} with one entry for every row asked.\n'
+    "Return compact JSON with an entry only for the rows asked that are same or version (a row left out is different): "
+    '{"rows": [{"n": <row asked>, "relation": "same", "of": <earlier row number>}, {"n": <row asked>, "relation": "version", '
+    '"of": <earlier row number>, "stricter": <row number>, "difference": "..."}]}\n'
 )
 
 
@@ -119,8 +120,10 @@ def ask_relations(rows: list[dict], ask: list[int], gw: Gateway, model: str = RU
             ans = parse_json_lenient(res.content) if res.finish_reason != "length" else {}
         except (GatewayError, ValueError):
             return {}
-        out: dict[int, dict] = {}
-        for x in ans.get("rows") or []:
+        if not isinstance(ans.get("rows"), list):
+            return {}
+        out: dict[int, dict] = {k: {"relation": "different", "of": None, "stricter": None, "difference": ""} for k in batch}
+        for x in ans["rows"]:
             if not isinstance(x, dict):
                 continue
             n, of, st = (_int(x.get(k)) for k in ("n", "of", "stricter"))

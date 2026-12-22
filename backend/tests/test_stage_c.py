@@ -595,7 +595,7 @@ def test_m0_extract_retries_by_splitting_on_none(tmp_path):
     def handler(body, i):
         calls.append(body)
         user = body["messages"][-1]["content"]
-        if "CLAUSES:" in user and "bid|submission" in user:
+        if body["messages"][0]["content"].startswith("You classify"):
             return completion('{"clauses": [{"n": 1, "stage": "bid"}, {"n": 2, "stage": "bid"}]}')
         # First extract call with both clauses fails (empty/cut off); split retries succeed
         if "4.1" in user and "4.2" in user:

@@ -33,7 +33,9 @@ _OBLIGATION = re.compile(r"(?i)\b(shall|must|should|required?|requirement|eligib
                          r"at\s+least|turnover|experience|certificat\w*|registration|registered|licen[cs]e|bid\s+security|"
                          r"earnest|emd|net\s*-?\s*worth|solvency|bid\s+capacity|personnel|equipment|machinery|"
                          r"joint\s+venture|consortium|blacklist\w*|debar\w*|affidavit|undertaking|authori[sz]ation|"
-                         r"iso\s*\d|bis\b|cdsco|gst|pan\b|land\s+border|class\s+[a-z0-9]{1,3}\b|validity|not\s+eligible)\b")
+                         r"iso\s*\d|bis\b|cdsco|gst|pan\b|land\s+border|class\s+[a-z0-9]{1,3}\b|validity|not\s+eligible|"
+                         r"declar(?:e|es|ation)|undertakes?|certif(?:y|ies)|confirms?|compl(?:y|ies|iant|iance)|ineligib\w*|"
+                         r"has\s+to|have\s+to)\b")
 _PARTY = re.compile(r"(?i)\b(bidders?|tenderers?|contractors?|firms?|applicants?|agenc(?:y|ies)|suppliers?|manufacturers?|"
                     r"consultants?|vendors?|compan(?:y|ies)|jv|consortium|partners?|offerors?|participants?|"
                     r"bids?|offers?|proposals?|tenders?|applications?|he|she|they|it\s+shall)\b")
@@ -88,6 +90,14 @@ def _sub_label(m: re.Match, last_letter: str) -> tuple[str, bool] | None:
     return lab, roman
 
 
+_LIST_LEAD = re.compile(r"(?i)\b(?:must|shall|should|required|requirements?|mandatory|has\s+to|have\s+to|need)\b[^\n]*(?:\n[^\n]*){0,2}:\s*$")
+
+
+def _own_text(c: Clause) -> str:
+    """The clause up to its first sub-item: the sentence that introduces the list."""
+    return re.split(rf"\n\s*{re.escape(c.id)}\.\d", c.text, maxsplit=1)[0].strip()
+
+
 def segment(pages: list[dict]) -> list[Clause]:
     """Numbered clauses of the base document(s), across pages, and their (a) / (i) / A. sub-items; a clause too long
     for one question is split."""
@@ -136,6 +146,9 @@ def segment(pages: list[dict]) -> list[Clause]:
             is_label = bool(m) and ("." in label or re.search(r"[A-Za-z]", label) or len(m.group(2).strip()) >= 3)
             if is_label and re.match(r"\s*[a-z(,;]", m.group(2)) and not re.search(r"[A-Za-z]", label):
                 is_label = False  # '2.1.11 above.' - a wrapped cross-reference, not a new clause
+            if is_label and cur is not None and base_id and label.startswith(base_id + ".") and _LIST_LEAD.search(_own_text(cur)) \
+                    and len(cur.text) < MAX_CLAUSE_CHARS // 2:
+                is_label = False  # '5.15 The bidder must be an OEM for:' - 5.15.1, 5.15.2 ... are the parts of that condition
             if is_label and not re.fullmatch(r"\d{4}", label):  # a year is not a clause number
                 if cur:
                     out.append(cur)
@@ -196,6 +209,17 @@ _ITEM_START = re.compile(r"(?i)^\s*(?:\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]\s|\d{1
                          r"notes?\b|condition\s+\d|s\.?\s*no)")
 
 
+# a sentence that is a condition of its own wherever it stands (scope text, the note under a table): a paper the bidder has
+# to give, or what does not count towards a qualification
+_KEY_SENTENCE = re.compile(
+    r"(?i)\b(?:bidders?|tenderers?|vendors?|contractors?|suppliers?|agency|firm|applicants?|implementer|integrator|\(?si\)?)\b[^.;]{0,60}?"
+    r"\b(?:shall|must|should|will|has\s+to|have\s+to|needs?\s+to|is\s+required\s+to)\b[^.;]{0,40}?\b(?:provide|submit|furnish|give|enclose)\b"
+    r"[^.;]{0,40}?\b(?:undertaking|declaration|certificate|affidavit|self-?\s?certif\w+|authori[sz]ation)\b"
+    r"|\b(?:credentials?|experience|turnover|projects?|works?|manpower|net\s*-?\s*worth)\b[^.;]{0,160}?\b(?:shall|will|would)\s+not\s+be\s+"
+    r"(?:considered|counted|accepted|eligible|taken\s+into)")
+_SENTENCE = re.compile(r"(?<=[.;:])\s+(?=[A-Z(•▪-])|\n\s*\n")
+
+
 def units(c: Clause) -> list[Clause]:
     """A long clause (a table, a portal page, a form) cut into readable pieces at item / sentence boundaries, so that each
     piece is classified by its own words. A short clause is one unit (itself)."""
@@ -207,16 +231,26 @@ def units(c: Clause) -> list[Clause]:
         for i in range(0, max(1, len(line)), UNIT_CHARS):  # a paragraph printed as one long line
             part = line[i:i + UNIT_CHARS]
             prev = pieces[-1][-1].rstrip() if pieces[-1] else ""
-            boundary = bool(_ITEM_START.match(part)) or prev.endswith((".", ";", ":", "?"))
+            boundary = bool(_ITEM_START.match(part)) or prev.endswith((".", ";", "?"))
             if pieces[-1] and (size + len(part) > UNIT_CHARS + 100 or (size >= UNIT_CHARS // 2 and boundary)):
                 pieces.append([])
                 size = 0
             pieces[-1].append(part)
             size += len(part) + 1
     lead = re.sub(r"\s+", " ", c.text.strip())[:110]
+    texts: list[str] = []
+    for lines in pieces:
+        rest: list[str] = []
+        for sent in _SENTENCE.split("\n".join(lines).strip()):
+            if len(sent) >= 60 and _KEY_SENTENCE.search(sent):
+                texts += [" ".join(rest), sent]
+                rest = []
+            else:
+                rest.append(sent)
+        texts.append(" ".join(rest))
     out = []
-    for k, lines in enumerate(pieces):
-        text = "\n".join(lines).strip()
+    for k, text in enumerate(texts):
+        text = text.strip()
         if text:
             out.append(Clause(c.id, c.file, c.pages, text, c.heading if k == 0 else f"{c.heading + ' / ' if c.heading else ''}{lead}",
                               group_id=c.group_id))
@@ -264,9 +298,28 @@ CLASSIFY_RULES = (
     "bidder has to provide an undertaking or certificate. A condition may be stated about the offered solution, "
     "system, data centre, goods or their maker instead of the bidder: in a list of eligibility conditions it is bid.\n"
     "How the bid is prepared, signed, paged, formatted, sealed or uploaded is submission, never bid.\n"
-    'Return {"clauses": [{"n": <clause number>, "stage": "bid|submission|price_bid|later_stage|post_award|none"}]} '
-    "with one entry per clause.\n\nCLAUSES:\n"
+    "Return one compact JSON object that lists the clause numbers under their stage, every clause number exactly once: "
+    '{"bid": [..], "submission": [..], "price_bid": [..], "later_stage": [..], "post_award": [..], "none": [..]}'
+    "\n\nCLAUSES:\n"
 )
+
+
+def stage_answers(ans: dict, n: int) -> dict[int, str]:
+    """{position: stage} from {"bid": [1, 4], ...} (a number under two stages: the stage of the bid wins), or from the
+    longer {"clauses" | "rows": [{"n", "stage"}]} form."""
+    out: dict[int, str] = {}
+    for st in reversed(STAGES):
+        for x in ans.get(st) if isinstance(ans.get(st), list) else []:
+            if str(x).strip().isdigit() and 1 <= int(str(x).strip()) <= n:
+                out[int(str(x).strip())] = st
+    for x in (ans.get("clauses") or []) + (ans.get("rows") or []):
+        if isinstance(x, dict) and str(x.get("n") or "").strip().isdigit() and 1 <= int(str(x["n"]).strip()) <= n:
+            st = str(x.get("stage") or "").strip().lower()
+            if st in STAGES:
+                out[int(str(x["n"]).strip())] = st
+    return out
+
+
 EXTRACT_RULES = (
     "Below are clauses copied from the tender (id, page, verbatim text). Turn each clause that imposes a requirement on "
     "bidders into pq_criteria rows. Rules: rfp_sl_no = the clause id given; requirement = the clause text as printed "
@@ -274,8 +327,8 @@ EXTRACT_RULES = (
     "given; stage = the stage given unless the clause clearly says otherwise; one row per separately assessable "
     "requirement; a requirement and the sentence naming its proof are ONE row - never a row for the proof alone; a certificate or "
     "undertaking form gives a row with what it certifies (every listed item); a note under a table that adds a condition is a row of its "
-    "own; skip a clause that imposes none. Use only these clauses - add nothing that is not in them; leave a "
-    "field empty when the clause does not state it.\n\n"
+    "own; skip a clause that imposes none. Use only these clauses - add nothing that is not in them; leave "
+    "OUT every field the clause does not state (no null, no empty value) and write compact JSON.\n\n"
     "Each row: {\"id\", \"rfp_sl_no\", \"title\", \"requirement\", \"evidence_required\", \"rfp_page\", \"source_quote\", "
     "\"stage\", \"category\", \"applies_to_bidder_type\", \"applies_to_lot\", \"applies_if\", \"status\", "
     "\"numeric_rule\" (with \"alternatives\", \"years\", \"period_years\" when stated), \"formula\", \"updation_rule\", "
@@ -391,15 +444,14 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         listing = "\n".join(f"{k + 1}. [{c.id}] {('(' + c.heading + ') ') if c.heading else ''}"
                             f"{_one_line(c.text)[:UNIT_CHARS + 100]}" for k, c in enumerate(batch))
         ans = _call(gw, cfg, "rubric_harvest_classify", CLASSIFY_SYSTEM, CLASSIFY_RULES + listing, 2500) or {}
-        for x in ans.get("clauses") or []:
-            if isinstance(x, dict) and str(x.get("n") or "").strip().isdigit() and 1 <= int(str(x["n"]).strip()) <= len(batch):
-                st = str(x.get("stage") or "").strip().lower()
-                batch[int(str(x["n"]).strip()) - 1].stage = st if st in STAGES else ""
+        for n, st in stage_answers(ans, len(batch)).items():
+            batch[n - 1].stage = st
         missed = [c for c in batch if not c.stage]
-        if retry and len(missed) > len(batch) / 2 and len(batch) > 4:  # the call failed (cut off / not JSON)
-            half = len(missed) // 2
-            for part in (missed[:half], missed[half:]):  # once, in two smaller questions
-                classify(part, retry=False)
+        if retry and missed:  # numbers left out of the answer are asked again, once; a failed call in two smaller questions
+            half = len(missed) // 2 if len(missed) > len(batch) / 2 and len(batch) > 4 else len(missed)
+            for part in (missed[:half], missed[half:]):
+                if part:
+                    classify(part, retry=False)
 
     with cf.ThreadPoolExecutor(4) as ex:
         list(ex.map(classify, batches))
@@ -636,8 +688,8 @@ VERIFY_RULES = (
     "award procedure like 'Employer will award to lowest responsive bidder' or 'Responsiveness determination', "
     "generic boilerplate like 'comply with bidding documents' or 'no conditional bid', information, a definition, "
     "or text of a sample form / proforma / bank guarantee / surety bond / affidavit template).\n"
-    'Return {"rows": [{"n": <row number>, "stage": "bid|submission|later_stage|post_award|none"}]} with one entry per '
-    "row.\n\nROWS:\n"
+    "Return one compact JSON object that lists the row numbers under their stage, every row number exactly once: "
+    '{"bid": [..], "submission": [..], "later_stage": [..], "post_award": [..], "none": [..]}\n\nROWS:\n'
 )
 
 
@@ -792,11 +844,8 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
                             f"{_one_line(r.get('requirement'))[:700]}" for k, r in enumerate(batch))
         v_think = os.environ.get("RUBRIC_VERIFY_THINK", "0") == "1"
         ans = _call(gw, cfg, "rubric_harvest_verify", CLASSIFY_SYSTEM, VERIFY_RULES + listing, 3500 if v_think else 1500, think=v_think) or {}
-        for x in ans.get("rows") or []:
-            n = str(x.get("n") or "").strip() if isinstance(x, dict) else ""
-            st = str(x.get("stage") or "").strip().lower() if isinstance(x, dict) else ""
-            if n.isdigit() and 1 <= int(n) <= len(batch) and st in STAGES:
-                batch[int(n) - 1]["verified_stage"] = st
+        for n, st in stage_answers(ans, len(batch)).items():
+            batch[n - 1]["verified_stage"] = st
 
     with cf.ThreadPoolExecutor(4) as ex:
         list(ex.map(run, batches))
