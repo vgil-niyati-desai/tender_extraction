@@ -11,8 +11,8 @@ import pytest
 
 from backend.app.rubric.fact_enrich import own_facts
 from backend.app.rubric.harvest import (Clause, _combine_parts, candidates, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
-                                        needs_second_look, states_a_rule,                                        segment, stage_answers, strip_signature, units)
-from backend.app.rubric.relations import (fee_handling, fix_polarity_titles, fold_version, harder, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, spec_line, relate_rows, restates,
+                                        needs_second_look, printed_on, states_a_rule,                                        segment, stage_answers, strip_signature, units)
+from backend.app.rubric.relations import (fee_handling, fix_polarity_titles, fold_version, harder, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
                                           scored_not_required)
 from backend.app.rubric.repair import missing_clause_numbers, scale_groups, validation_gaps
 from backend.app.rubric.validate import Page, Sources, validate
@@ -131,6 +131,24 @@ def test_the_clauses_of_an_integrity_pact_are_not_conditions_but_signing_it_is()
     assert not pact_text(row("PQ-H1", "Only those Bidders who have entered into Integrity Pact shall be eligible to participate", "ip.pdf p.2"), pages)
     assert states_a_rule(row("PQ-H1", "Only those Bidders who have entered into Integrity Pact shall be eligible to participate."))
     assert states_a_rule(row("PQ-H1", "Entering into Integrity Pact is a basic qualifying requirement."))
+
+
+@pytest.mark.parametrize("text,empty", [
+    ("Bidder should fulfill the following Minimum Qualifying Requirement for this tender: Sr. No. Criteria", True),
+    ("Bidder shall submit only the relevant credentials against the Technical Evaluation Criteria", True),
+    ("The bidder must satisfy all the above eligibility criteria.", True),
+    ("The use of term Lead Member in the Tender means the Lead Bidder who will be the leading party", True),
+    ("The bidder must meet the following criteria: turnover of Rs 5 crore", False), ("The bidder must meet the requirements of ISO 27001", False),
+    ("Similar work means at least one ERP project of Rs 2 crore", False), ("The solution must meet the Tier IV criteria", False)])
+def test_a_pointer_or_a_definition_is_no_condition(text, empty):
+    assert says_nothing_itself(row("PQ-H1", text)) is empty
+
+
+def test_a_passage_cites_the_page_it_is_printed_on():
+    pages = {("f.pdf", 7): "Functional list a b c", ("f.pdf", 8): "Router should have a 20 Mbps\nlicense and must be", ("f.pdf", 9): "delivered with support for IPv6."}
+    assert printed_on("Router should have a 20 Mbps license", "f.pdf", [7, 8, 9], pages) == [8]
+    assert printed_on("Router should have a 20 Mbps license and must be delivered with support for IPv6", "f.pdf", [7, 8, 9], pages) == [8, 9]
+    assert printed_on("nothing like that is printed", "f.pdf", [7, 8, 9], pages) == []
 
 
 def test_a_state_limit_called_the_same_by_the_model_is_still_a_version_and_governs():

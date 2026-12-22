@@ -443,6 +443,18 @@ def cut_text(text: str, start: Any, end: Any) -> str | None:
 _STRONG = re.compile(r"(?i)\b(?:must|shall|should|minimum|at\s+least|not\s+less\s+than|has\s+to|have\s+to|valid|not\s+be(?:en)?)\b")
 
 
+def printed_on(passage: str, file: str, pages: list[int], page_text: dict[tuple[str, int], str]) -> list[int]:
+    """The page(s) of the clause where the opening and the end of a passage are printed; [] when not found."""
+    flat = lambda t: re.sub(r"[^a-z0-9]+", "", str(t).lower())  # noqa: E731
+    whole = flat(passage)
+    head, tail = whole[:30], whole[-30:]
+    first = next((n for n in pages if head and head in flat(page_text.get((file, n), ""))), None)
+    if first is None:
+        return []
+    last = next((n for n in pages if n >= first and tail in flat(page_text.get((file, n), ""))), first)
+    return list(range(first, last + 1)) if last - first <= 1 else [first]
+
+
 def left_out(text: str, passages: list[str]) -> list[str]:
     """The stretches of a clause that no row took and that still state a condition (60+ characters with an obligation)."""
     rest = [text]
@@ -630,6 +642,8 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     for c in clauses:
         whole.setdefault((c.file, c.group_id), []).append(c)
 
+    page_text = {(p["file"], p["page"]): p.get("text") or "" for p in pages}
+
     def full_clause(c: Clause) -> tuple[str, list[int]]:
         parts = whole.get((c.file, c.group_id)) or [c]
         pages = sorted({pg for x in parts for pg in x.pages})
@@ -674,6 +688,8 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 # W3-C: cite pgs[0] alone if the clause spans 2 pages only because a short tail wrapped
                 if len(pgs) == 2 and len(src.pages) == 1:
                     pgs = [src.pages[0]]
+                if len(pgs) > 1 and passage:  # the page the passage itself is printed on, not the span of its clause
+                    pgs = printed_on(passage, src.file, pgs, page_text) or pgs
                 label = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
                 if src.file not in base_files or len(base_files) > 1:  # page 1 of which file? a notice cites its own
                     label = f"{src.file} {label}"

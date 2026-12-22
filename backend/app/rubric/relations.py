@@ -402,9 +402,11 @@ def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[s
     file, page = _file_page(row)
     nums = [int(x) for x in re.findall(r"\d+", page)]
     on_page = [t for (f, p), t in page_texts.items() if p in nums and (not file or f == file)]
+    if any(re.search(r"(?i)\b\d{1,3}\s*(?:points|marks)\b", t) for t in on_page):  # the table goes on from the page before
+        on_page += [t for (f, p), t in page_texts.items() if p + 1 in nums and p not in nums and (not file or f == file)]
     if not any(_SCORING_PAGE.search(t) for t in on_page):  # e.g. the criteria titles a portal repeats: nothing asked, same words
         return not _ASKS.search(str(row.get("requirement") or "")) and any(
-            len(words & _content(f"{q.get('title') or ''} {q.get('description') or ''}")) >= 0.8 * len(words) for q in tq_rows)
+            len(words & _content(f"{q.get('title') or ''} {q.get('description') or ''}")) >= 0.6 * len(words) for q in tq_rows)
     # a page that holds only scoring: half of the words are enough (the form shortens and adds "enclose certificate")
     mixed = any(_ELIGIBILITY_PAGE.search(t) for t in on_page)
     if not mixed and not _ASKS.search(str(row.get("requirement") or "")):
@@ -459,6 +461,20 @@ def fee_handling(row: dict) -> bool:
 _ACCEPTS = re.compile(r"(?i)\b(?:accept\w*|agree\w*|abide\w*|compl(?:y|iance))\b[^.;]{0,60}\b(?:all\s+)?(?:the\s+)?(?:\w+\s+){0,3}terms\b|\bno[\s-]+deviation\s+(?:certificate|statement)")
 
 
+_WRAPPER = re.compile(r"(?i)\b(?:fulfil\w*|meet\w*|satisf\w+|comply\w*|submit)\b[^.;:]{0,30}\b(?:the|all|only)\b[^.;:]{0,40}\b(?:following|above|below|relevant|minimum|mentioned|laid)\b"
+                      r"[^.;:]{0,60}\b(?:criteri\w+|requirements?|conditions?|credentials)\b")
+_DEFINES = re.compile(r"(?i)^\W*(?:the\s+)?(?:use\s+of\s+)?(?:the\s+)?(?:term|word|expression)\b|^[^.;]{3,80}?\b(?:shall\s+mean|means|refers\s+to)\b")
+
+
+def says_nothing_itself(row: dict) -> bool:
+    """'Bidder should fulfil the following minimum requirements', 'The term Lead Member means ...': points to conditions
+    or defines a word, asks nothing of its own."""
+    req = re.sub(r"\s+", " ", str(row.get("requirement") or "")).strip()
+    if _DEFINES.search(req):
+        return not re.search(r"(?i)\b(?:must|minimum|at\s+least|not\s+less)\b", req)
+    return bool(_WRAPPER.search(req[:220])) and not quantities(req) and not standards(req) and not _FORBIDS.search(req)
+
+
 def general_acceptance(row: dict) -> bool:
     """'Unconditional acceptance of all tender terms' and nothing else."""
     req = str(row.get("requirement") or "")
@@ -474,7 +490,7 @@ def only_a_preference(row: dict) -> bool:
     return not re.search(r"(?i)\b(?:must|minimum|at\s+least|not\s+less\s+than|mandatory|(?:bidders?|firm|company|agency|tenderers?)\s+(?:shall|should)\s+(?:have|be|possess|hold))\b", rest)
 
 
-_SPEAKS_OF_BIDDER = re.compile(r"(?i)\b(?:bidders?|tenderers?|vendors?|firm|company|agency|applicants?|contractors?|suppliers?|manufacturers?|oem|we|i)\b")
+_SPEAKS_OF_BIDDER = re.compile(r"(?i)\b(?:bidders?|tenderers?|vendors?|firm|company|agency|applicants?|contractors?|suppliers?|we)\b")
 
 
 def spec_line(row: dict, page_texts: dict[tuple[str, int], str]) -> bool:
@@ -543,7 +559,8 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     bid, topics = combine_topics([r for r in bid if is_bid(r)], FORMALITY_TOPICS, by_words=False)
     fixed = [dict(r) for r in table]
     for r in fixed + bid:
-        if is_bid(r) and (only_bid_validity(r) or general_acceptance(r) or r.get("harvested") and fee_handling(r)):
+        if is_bid(r) and (only_bid_validity(r) or general_acceptance(r) or r.get("harvested") and (
+                fee_handling(r) or says_nothing_itself(r))):
             r["stage"] = "submission"
         elif is_bid(r) and only_a_preference(r):
             r["stage"] = "later_stage"
