@@ -323,6 +323,8 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
             r["stage"] = "later_stage"
             scored += 1
     bid, verdicts = verify_new_rows(bid, gw, cfg)
+    for r in bid + other:
+        r.pop("section_heading", None)
     other += [r for r in bid if not is_bid(r)]
     bid, topics = combine_topics([r for r in bid if is_bid(r)], FORMALITY_TOPICS, by_words=False)
     fixed = [dict(r) for r in table]

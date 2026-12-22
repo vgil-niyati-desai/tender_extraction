@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from backend.app.rubric.fact_enrich import own_facts
-from backend.app.rubric.harvest import (Clause, _combine_parts, candidates, cut_text, first_sentences, harvest, join_units, left_out,
+from backend.app.rubric.harvest import (Clause, _combine_parts, candidates, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
                                         segment, stage_answers, strip_signature, units)
 from backend.app.rubric.relations import (fix_polarity_titles, fold_version, names_a_document, only_bid_validity, place_harvested, relate_rows, restates,
                                           scored_not_required)
@@ -291,6 +291,18 @@ def test_the_name_of_a_document_is_not_a_condition(text, is_name):
     ("Validity of ISO certificate", "ISO 9001 certificate valid on the bid due date", False)])
 def test_bid_validity_is_a_formality_but_the_validity_of_a_certificate_is_not(title, req, formality):
     assert only_bid_validity(row("PQ-1", req, title=title)) is formality
+
+
+def test_an_item_of_an_eligibility_list_stays_with_its_list():
+    def items(stages, parent="5"):
+        return [dict(row(f"PQ-H{i}", "x", "rfp.pdf p.35", f"{parent}.{i}"), verified_stage=s) for i, s in enumerate(stages, 1)]
+    a = items(["bid", "bid", "later_stage", "bid", "post_award", "bid", "submission", "bid", "bid"])
+    keep_with_list(a)
+    assert [r["verified_stage"] for r in a] == ["bid"] * 6 + ["submission"] + ["bid"] * 2
+    for mixed in (["bid", "post_award", "post_award", "bid"], ["bid", "bid", "later_stage"]):  # no bid list, or too short
+        b = items(mixed, "8.1")
+        keep_with_list(b)
+        assert [r["verified_stage"] for r in b] == mixed
 
 
 # M10 - facts of another row never leak in ------------------------------------------------------------------------------

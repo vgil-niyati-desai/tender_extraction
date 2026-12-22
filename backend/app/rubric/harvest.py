@@ -230,6 +230,7 @@ _KEY_SENTENCE = re.compile(
     r"(?i)\b(?:bidders?|tenderers?|vendors?|contractors?|suppliers?|agency|firm|applicants?|implementer|integrator|\(?si\)?)\b[^.;]{0,60}?"
     r"\b(?:shall|must|should|will|has\s+to|have\s+to|needs?\s+to|is\s+required\s+to)\b[^.;]{0,40}?\b(?:provide|submit|furnish|give|enclose)\b"
     r"[^.;]{0,40}?\b(?:undertaking|declaration|certificate|affidavit|self-?\s?certif\w+|authori[sz]ation)\b"
+    r"|\b(?:consorti\w+|joint\s+ventures?|jv)\b[^.;]{0,120}?\b(?:not\s+(?:be\s+)?)?(?:allowed|permitted|permissible|accepted|entertained|eligible)\b"
     r"|\b(?:credentials?|experience|turnover|projects?|works?|manpower|net\s*-?\s*worth)\b[^.;]{0,160}?\b(?:shall|will|would)\s+not\s+be\s+"
     r"(?:considered|counted|accepted|eligible|taken\s+into)")
 _SENTENCE = re.compile(r"(?<=[.;:])\s+(?=[A-Z(•▪-])|\n\s*\n")
@@ -614,12 +615,14 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 r["source_quote"] = first_sentences(src.text)
             if src is not None:  # the verbatim clause the row was read from (all its pieces), as evidence
                 read_from.add(id(src))
+                if src.heading:
+                    r["section_heading"] = src.heading[:110]
                 r["clause_text"], pgs = full_clause(src)
                 # W3-C: cite pgs[0] alone if the clause spans 2 pages only because a short tail wrapped
                 if len(pgs) == 2 and len(src.pages) == 1:
                     pgs = [src.pages[0]]
                 label = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
-                if src.file not in base_files:  # a notice's clause cites its own file
+                if src.file not in base_files or len(base_files) > 1:  # page 1 of which file? a notice cites its own
                     label = f"{src.file} {label}"
                     r["source_file"] = src.file
                 r["rfp_page"] = label
@@ -641,7 +644,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                  "source_quote": first_sentences(text), "stage": c.stage, "category": "other", "harvested": True}
             r["clause_text"], pgs = full_clause(c)
             r["rfp_page"] = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
-            if c.file not in base_files:
+            if c.file not in base_files or len(base_files) > 1:
                 r["rfp_page"], r["source_file"] = f"{c.file} {r['rfp_page']}", c.file
             out.append(r)
         return out
@@ -837,6 +840,8 @@ VERIFY_RULES = (
     "a fact or commitment about the bidder, its product, data centre, staff, projects, compliance, responsibility, "
     "intellectual property, service levels or support is 'bid', even when the promise covers the contract period. A general "
     "acceptance of the tender's terms, a no-deviation statement, a covering letter or a non-disclosure agreement is 'submission'. "
+    "A row under an eligibility / qualification heading is 'bid' also when it is about the offered product or an office in the State. "
+    "A clause that says the bidder has to give such an undertaking or certificate is judged the same way. "
     "A paper the tender itself calls a qualifying requirement (only bidders who signed it are eligible) is 'bid'.\n"
     "Return one compact JSON object that lists the row numbers under their stage, every row number exactly once: "
     '{"bid": [..], "submission": [..], "later_stage": [..], "post_award": [..], "none": [..]}\n\nROWS:\n'
@@ -992,6 +997,26 @@ def _source_clause(row: dict, group: list[Clause]) -> Clause | None:
     return pool[scored[0][1]] if scored and scored[0][0] >= 0.5 else None
 
 
+def keep_with_list(rows: list[dict]) -> int:
+    """5.1 ... 5.20 is one list: when at least three quarters (and three) of the other items of a numbered list are bid
+    conditions, an item the check put after the bid (later_stage / post_award) is one too. Formalities keep their stage."""
+    lists: dict[tuple[str, str], list[dict]] = {}
+    for r in rows:
+        m = re.match(r"^\D{0,4}(\d{1,2}(?:\.\d{1,2}){0,2})\.\d{1,2}$", str(r.get("rfp_sl_no") or "").strip())
+        if m:
+            lists.setdefault((str(r.get("rfp_page") or "").split(" p.")[0] if " p." in str(r.get("rfp_page")) else "", m.group(1)), []).append(r)
+    kept = 0
+    for items in lists.values():
+        for r in items:
+            if r.get("verified_stage") in ("later_stage", "post_award"):
+                others = [x for x in items if x is not r and x.get("rfp_sl_no") != r.get("rfp_sl_no")]
+                bid = sum(1 for x in others if x.get("verified_stage", "bid") == "bid")
+                if bid >= 3 and bid >= 0.75 * len(others):
+                    r["verified_stage"] = "bid"
+                    kept += 1
+    return kept
+
+
 def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[dict], dict[str, int]]:
     """C3 precision: a focused question re-checks every NEW harvested bid row (rows the eligibility table already has
     are not asked). A row answered with another stage takes that stage; 'none' drops it. Unanswered rows stay."""
@@ -1002,7 +1027,8 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
     batches = [ask[i:i + VERIFY_BATCH] for i in range(0, len(ask), VERIFY_BATCH)]
 
     def run(batch: list[dict]) -> None:
-        listing = "\n".join(f"{k + 1}. [clause {r.get('rfp_sl_no') or '?'}] {r.get('title') or ''}: "
+        listing = "\n".join(f"{k + 1}. [clause {r.get('rfp_sl_no') or '?'}{' | under: ' + r['section_heading'] if r.get('section_heading') else ''}] "
+                            f"{r.get('title') or ''}: "
                             f"{_one_line(r.get('requirement'))[:700]}" for k, r in enumerate(batch))
         v_think = os.environ.get("RUBRIC_VERIFY_THINK", "0") == "1"
         ans = _call(gw, cfg, "rubric_harvest_verify", CLASSIFY_SYSTEM, VERIFY_RULES + listing, 3500 if v_think else 1500, think=v_think) or {}
@@ -1011,6 +1037,7 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
 
     with cf.ThreadPoolExecutor(4) as ex:
         list(ex.map(run, batches))
+    keep_with_list(ask)
     out = []
     changed = []
     for r in rows:
