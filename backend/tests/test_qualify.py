@@ -570,10 +570,12 @@ def test_years_run_from_the_earliest_quoted_start_of_a_matching_project_to_the_b
     facts = P.date_facts(upb)
     assert ("2018-12-24", "start") in [(f["date"].isoformat(), f["role"]) for f in facts]
     mcdc = P.date_facts(_pages("mcdc_work_execution.json")[1])
-    assert {(f["date"].isoformat(), f["role"]) for f in mcdc} == {("2020-10-12", "document"), ("2020-04-19", "referenced")}
+    # the certificate's own date is a document date; the 'Ref: your letter / email dated' lines are reference dates
+    assert {(f["date"].isoformat(), f["role"]) for f in mcdc} == {("2020-10-12", "document"), ("2020-04-19", "reference"),
+                                                                 ("2020-10-12", "reference")}
     # PQ-2 shape: UP Beej (same, quoted start 24.12.2018), MCDC 2020, MAGNET LoI 2022 -> 7.9 years since the first
     bag, ids = _project_bag(("upb", "Client Testimonial", [("2018-12-24", "start")]),
-                            ("mcdc", "Completion Certificate", [("2020-04-19", "referenced")]),
+                            ("mcdc", "Completion Certificate", [("2020-10-12", "document")]),
                             ("magnet", "LOI", [("2022-05-09", "award")]))
     text = "With minimum 5 years of experience in Website Design"
     res = assess(text, _reading(("UP Beej e-commerce portal", ids["upb"], "same", [1], None),
@@ -582,9 +584,11 @@ def test_years_run_from_the_earliest_quoted_start_of_a_matching_project_to_the_b
                  bag, window=None, bid_date=BID, years_n=5, proof=None, alts=None)
     d = res["duration"]
     assert res["verdict"] == MEETS and d["first_date"] == "2018-12-24" and d["years_since_first"] == 7.9
-    assert d["dated_work_span_years"] == 3.4  # shown for transparency, does not decide
+    assert d["dated_work_span_years"] == 1.8  # shown for transparency, does not decide; LoI-only MAGNET is not deciding
     assert "7.9 years since the first proven project on 2018-12-24" in res["explanation"]
-    assert "dated work 2018-12-24 to 2022-05-09 (3.4 years)" in res["explanation"] and not res["gaps"]
+    assert "dated work 2018-12-24 to 2020-10-12 (1.8 years)" in res["explanation"] and not res["gaps"]
+    magnet = next(a for a in res["assessments"] if a["project"] == "MAGNET portal")
+    assert magnet["status"] == "close" and any("award is shown, completed work is not" in c for c in magnet["caveats"])
     assert set(d["evidence_ids"]) <= set(res["evidence_ids"])
     # a matching project that starts too late -> Partially Meets
     late = assess(text, _reading(("MAGNET", ids["magnet"], "same", [1], None)), bag, window=None, bid_date=BID,
@@ -594,7 +598,7 @@ def test_years_run_from_the_earliest_quoted_start_of_a_matching_project_to_the_b
     anchored_close = assess(text, _reading(("UP Beej", ids["upb"], "close", [1], None),
                                            ("MAGNET", ids["magnet"], "same", [1], None)),
                             bag, window=None, bid_date=BID, years_n=5, proof=None, alts=None)
-    assert anchored_close["verdict"] == PARTIAL and anchored_close["duration"]["anchored_on"] == "match"
+    assert anchored_close["verdict"] == PARTIAL  # both close now (the LoI-only one proves award only): no Meets
     only_close = assess(text, _reading(("UP Beej", ids["upb"], "close", [1], None)), bag, window=None, bid_date=BID,
                         years_n=5, proof=None, alts=None)
     assert only_close["verdict"] == PARTIAL and only_close["duration"]["anchored_on"] == "close"
@@ -695,7 +699,7 @@ def test_personnel_explanation_carries_the_epf_caveat(tmp_path):
     ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
     parts = check_personnel(ctx, {"id": "PQ-7", "personnel": [{"role": "software developers"}]}, EvidenceBag("PQ-7"))
     assert parts[0]["verdict"] == MEETS
-    assert "EPF ECR return lists 103 members vs 484 VGIL staff" in parts[0]["explanation"]
+    assert "EPF ECR return (wage month not stated) lists 103 members vs 484 VGIL staff" in parts[0]["explanation"]
 
 
 
@@ -795,11 +799,11 @@ def test_template_dates_cannot_anchor_meets_and_template_only_projects_are_cappe
     assert "unsigned" not in res["explanation"]
     # an independent unflagged matching document that reaches 5 years keeps the Meets
     bag2, ids2 = _project_bag(("upb", "Client Testimonial", [("2018-12-24", "start")]),
-                              ("mcdc", "Completion Certificate", [("2020-04-19", "referenced")]))
+                              ("mcdc", "Completion Certificate", [("2020-10-12", "document")]))
     _flag(bag2, "upb")
     res2 = assess(text, _reading(("UP Beej", ids2["upb"], "same", [1], None), ("MCDC", ids2["mcdc"], "same", [1], None)),
                   bag2, window=None, bid_date=BID, years_n=5, proof=None, alts=None)
-    assert res2["verdict"] == MEETS and res2["duration"]["first_date"] == "2020-04-19"
+    assert res2["verdict"] == MEETS and res2["duration"]["first_date"] == "2020-10-12"  # done-by date of the certificate
 
 
 def test_policy_caps_a_meets_that_rests_only_on_template_documents():
@@ -1049,3 +1053,184 @@ def test_fix_round_regressions_amounts_alternatives_and_scope_context():
     ctx = Ctx(None, QualifyLLM(enabled=False), BID, {"title": "AP public libraries AI platform"})
     assert _tender_context(ctx, "Minimum eight (8) years of experience in software development") == ""
     assert "AP public libraries" in _tender_context(ctx, "similar services completed in the last three years")
+
+
+
+# ---------------------------------------------------------------- accuracy round: similar work and staff counts
+# (each loosening has a guard: a wrong neighbour must still fail)
+
+def test_development_needs_development_not_hosting_amc_or_supply():
+    from backend.app.qualify.experience import service_only
+
+    req = "experience in software development / design and implementation of web portals"
+    assert service_only(req, ["providing cloud server / hosting services for the portal for 3 years"])
+    assert service_only(req, ["Comprehensive Annual Maintenance Contract (CMC) of the software at the hospital"])
+    assert service_only(req, ["Supply of 50 user licences of the accounting package (resale)"])
+    assert not service_only(req, ["design, development, implementation and hosting of the web portal"])
+    assert not service_only("experience in data-centre hosting services", ["cloud server hosting for 3 years"])
+    bag, ids = _project_bag(("host", "Work Order", [("2024-01-10", "award")]))
+    bag.items[0]["quote"] = "Work Order for providing cloud server / hosting services for the portal"
+    res = assess("design and development of websites", _reading(("Hosting order", ids["host"], "same", [1], None)),
+                 bag, window=None, bid_date=BID, years_n=None, proof="work orders / LOIs", alts=None)
+    assert res["verdict"] == UTV and res["assessments"][0]["work_type"] == "different"
+
+
+def test_neighbouring_systems_and_other_fields_do_not_count_as_the_named_type():
+    bag, ids = _project_bag(("auction", "Completion Certificate", []), ("it", "Completion Certificate", []))
+    # an e-auction portal judged 'close' for an institutional-website requirement stays Partially Meets
+    close = assess("websites for institutions", _reading(("E-auction portal", ids["auction"], "close", [1], None)),
+                   bag, window=None, bid_date=BID, years_n=None, proof=None, alts=None)
+    assert close["verdict"] == PARTIAL
+    # IT work for a housekeeping requirement is 'different': never counts
+    other = assess("housekeeping and sanitation services", _reading(("IT system", ids["it"], "different", [1], None)),
+                   bag, window=None, bid_date=BID, years_n=None, proof=None, alts=None)
+    assert other["verdict"] == UTV
+
+
+def test_award_documents_prove_award_not_completed_work():
+    from backend.app.qualify.experience import needs_completion_proof
+
+    assert needs_completion_proof(None) and needs_completion_proof("")  # experience = work done, by default
+    assert not needs_completion_proof("Copies of work orders/ LOIs/ completion certificates.")  # tender accepts awards
+    assert needs_completion_proof("work order & certificate for go-live")
+    bag, ids = _project_bag(("loi", "LOI", [("2022-05-09", "award")]), ("cc", "Completion Certificate", []))
+    loi = assess("web portal development", _reading(("LoI project", ids["loi"], "same", [1], None)), bag, window=None,
+                 bid_date=BID, years_n=None, proof=None, alts=None)
+    assert loi["verdict"] == PARTIAL
+    accepted = assess("web portal development", _reading(("LoI project", ids["loi"], "same", [1], None)), bag,
+                      window=None, bid_date=BID, years_n=None, proof="Copies of work orders/ LOIs/ completion certificates",
+                      alts=None)
+    assert accepted["verdict"] == MEETS
+
+
+def test_letter_email_tender_and_reference_dates_never_anchor_experience():
+    page = ("Date: 15.03.2023\nRef: 1) your letter dated: 01.02.2015\n2) our e-mail dated 03.02.2015\n"
+            "Tender No. 12/2014 dated 10.12.2014\nWork Order No. 44 dated 20.06.2016\nThis is to certify that the "
+            "portal was completed.")
+    roles = {(f["date"].isoformat(), f["role"]) for f in P.date_facts(page)}
+    assert ("2015-02-01", "reference") in roles and ("2015-02-03", "reference") in roles
+    assert ("2014-12-10", "reference") in roles and ("2016-06-20", "award") in roles
+    assert ("2023-03-15", "document") in roles
+    text = "minimum 5 years of experience in website development"
+    bag, ids = _project_bag(("p", "Completion Certificate", [("2015-02-01", "reference")]))
+    res = assess(text, _reading(("p", ids["p"], "same", [1], None)), bag, window=None, bid_date=BID, years_n=5,
+                 proof=None, alts=None)
+    assert res["verdict"] == PARTIAL and res["duration"]["first_date"] is None  # a reference date is not a start
+    # without a stated start, the certificate's own date is the date by which the work is proven done
+    bag2, ids2 = _project_bag(("p", "Completion Certificate", [("2020-10-12", "document")]))
+    res2 = assess(text, _reading(("p", ids2["p"], "same", [1], None)), bag2, window=None, bid_date=BID, years_n=5,
+                  proof=None, alts=None)
+    assert res2["verdict"] == MEETS and res2["duration"]["first_date"] == "2020-10-12"
+    bag3, ids3 = _project_bag(("p", "Completion Certificate", [("2023-03-15", "document")]))
+    res3 = assess(text, _reading(("p", ids3["p"], "same", [1], None)), bag3, window=None, bid_date=BID, years_n=5,
+                  proof=None, alts=None)
+    assert res3["verdict"] == PARTIAL  # proven done only by 2023: under 5 years before the bid date
+
+
+def test_value_candidates_choose_what_to_read_by_value_and_client_type():
+    from backend.app.qualify.experience import value_candidates
+
+    projects = [
+        {"id": "board", "client": "State Labour Welfare Board", "contract_value": "54700013"},
+        {"id": "dept", "client": "Department of Public Works", "contract_value": "30000000"},
+        {"id": "bank", "client": "District Central Co-operative Bank Ltd", "contract_value": "90000000"},
+        {"id": "small", "client": "Municipal Council", "contract_value": "2000000"},
+        {"id": "pvt", "client": "Acme Retail Pvt Ltd", "contract_value": "80000000"}]
+    text = ("At least one project for any Central/State Government, PSU, University or Statutory Body, each of value not "
+            "less than Rs.250 Lakhs")
+    assert value_candidates(text, projects) == ["board", "dept"]
+    assert value_candidates("At least one website project", projects) == []
+
+
+def _staff_pms(tmp_path, docs, by_company=(("VGIL", 484),)):
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/staff_stats"):
+            return httpx.Response(200, json={"by_company": [list(x) for x in by_company]})
+        if path.endswith("/staff"):
+            return httpx.Response(200, json={"count": 0, "staff": []})
+        return httpx.Response(200, json={"company_documents": docs})
+    return ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
+
+
+ECR_DOCS = [{"id": "mar", "document_type": "PF Return (ECR)", "issue_date": "2026-04-14",
+             "file_name": "EPF ECR return, wage month Mar 2026 (102 members).pdf"},
+            {"id": "apr", "document_type": "PF Return (ECR)", "issue_date": "2026-05-06",
+             "file_name": "EPF ECR return, wage month Apr 2026 (103 members).pdf"}]
+
+
+def test_headcount_uses_the_payroll_proof_for_the_period_asked_and_reports_the_shortfall(tmp_path):
+    from backend.app.qualify.checks import check_personnel
+
+    ctx = Ctx(_staff_pms(tmp_path, ECR_DOCS), QualifyLLM(enabled=False), BID, {})
+    req = ("Minimum of 250 employees on the rolls in India, as on 31.03.2026. Certificate from HR, supported by EPFO "
+           "ECR/challan for March 2026 for employees in India.")
+    p = check_personnel(ctx, {"id": "PQ-4", "requirement": req}, EvidenceBag("PQ-4"))[0]
+    assert p["verdict"] == PARTIAL  # mapping unchanged: never Does Not Meet from this check
+    assert p["shortfall"] == {"required": 250, "shown": 102, "source": "EPF ECR return, wage month Mar 2026 (102 members).pdf",
+                              "period": "wage month Mar 2026", "measure": "the EPF ECR return"}
+    assert p["explanation"].startswith("Shortfall: the EPF ECR return shows 102 against 250 required")
+    assert p["gaps"][0].startswith("Shortfall:") and any("policy decision" in r for r in p["needs_review"])
+    # a period not in PMS: the latest is used and the gap is said
+    req2 = "Minimum of 250 employees on the rolls, supported by EPFO ECR for June 2026."
+    p2 = check_personnel(ctx, {"id": "X", "requirement": req2}, EvidenceBag("X"))[0]
+    assert p2["shortfall"]["period"] == "wage month Apr 2026" and any("not in PMS" in n for n in p2["notes"])
+
+
+def test_generic_headcount_roles_and_role_without_designation_show_the_payroll_count(tmp_path):
+    from backend.app.qualify.checks import check_personnel
+
+    ctx = Ctx(_staff_pms(tmp_path, ECR_DOCS), QualifyLLM(enabled=False), BID, {})
+    # 'Employees' is a headcount, not a job title
+    p = check_personnel(ctx, {"id": "PQ-2", "requirement": "with not less than 300 employees on its payroll",
+                              "personnel": [{"role": "Employees", "count": 300}]}, EvidenceBag("PQ-2"))[0]
+    assert p["part"].startswith("At least 300 employees") and p["verdict"] == PARTIAL and p["shortfall"]["shown"] == 103
+    # a specific role the register does not hold still surfaces the payroll proof and the shortfall
+    q = check_personnel(ctx, {"id": "PQ-10", "requirement": "latest EPF and ESIC challans of 300 housekeeping workers",
+                              "personnel": [{"role": "Housekeeping Workers", "count": 300}]}, EvidenceBag("PQ-10"))[0]
+    assert q["verdict"] == UTV and q["shortfall"]["required"] == 300 and q["shortfall"]["shown"] == 103
+    assert "lists 103 members in all" in q["explanation"] and q["evidence_ids"]
+
+
+def test_qualification_and_institute_conditions_are_recognised(tmp_path):
+    from backend.app.qualify.checks import check_personnel
+
+    ctx = Ctx(_staff_pms(tmp_path, ECR_DOCS), QualifyLLM(enabled=False), BID, {})
+    req = ("The bidder must have on its roll at least 15 technically qualified professionals from Premier Institutes. "
+           "'Premier Institutes' shall mean institutions ranked among the Top 100 in the NIRF Engineering Ranking.")
+    p = check_personnel(ctx, {"id": "PQ-3", "requirement": req,
+                              "personnel": [{"role": "Technically qualified professional", "count": 15}]},
+                        EvidenceBag("PQ-3"))[0]
+    assert p["verdict"] == UTV and "records degrees but not the institute" in p["explanation"]
+    assert "no designation" not in p["explanation"]
+    # a plain role count without an institute condition is not caught by this rule
+    r = check_personnel(ctx, {"id": "Y", "requirement": "at least 5 software developers on the rolls",
+                              "personnel": [{"role": "software developers", "count": 5}]}, EvidenceBag("Y"))[0]
+    assert "institute" not in r["explanation"]
+
+
+def test_certificate_held_but_scope_not_covering_the_work_is_unable_to_verify_naming_both(tmp_path):
+    from backend.app.qualify.checks import check_certification
+
+    iso = _pages("iso9001_jpg.json")  # a genuine ISO 9001:2015 certificate whose scope is software / IT
+
+    def handler(request):
+        if request.url.path.endswith("/company"):
+            return httpx.Response(200, json={"company_documents": [
+                {"id": "iso", "document_type": "ISO Certificate", "category": "Certifications",
+                 "file_name": "ISO 9001.jpg", "certificate_number": "IN58347A"}]})
+        return httpx.Response(200, json={"document": {"file_name": "ISO 9001.jpg", "document_type": "ISO Certificate"},
+                                         "pages_available": [1], "pages": {"1": iso[1]}})
+
+    pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
+    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    scoped = {"id": "PQ-3", "requirement": "The bidder should possess ISO 9001:2015, or latest updated version of the "
+              "Certification in providing quality Housekeeping Facility Services.",
+              "certifications": [{"type": "ISO", "standard": "ISO 9001:2015"}]}
+    p = check_certification(ctx, scoped, EvidenceBag("PQ-3"))[0]
+    assert p["verdict"] == UTV and p["evidence_ids"]  # the held certificate is cited
+    assert "9001:2015 valid until 2027-10-25" in p["explanation"] and "does not cover Housekeeping" in p["explanation"]
+    # the same certificate without a scope condition meets
+    plain = {"id": "PQ-6", "requirement": "valid ISO 9001:2015 certificate",
+             "certifications": [{"type": "ISO", "standard": "ISO 9001:2015"}]}
+    assert check_certification(ctx, plain, EvidenceBag("PQ-6"))[0]["verdict"] == MEETS

@@ -59,7 +59,14 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
    an explicit supersession table, validity on the bid date, surveillance audit), GST/PAN, staff counts. For
    experience criteria the LLM judge (`experience.py`) only *reads*: per project, the kind of work (same/different),
    which requirement attributes its quotes show, and which alternative it shows. Code computes the rest:
-   * project status: the judge classifies each project's **work type** as `same` (the type of work or system the
+   * **work done**: experience is completed work. A project shown only by award documents (LoI, work order,
+     contract) is at most close, unless the tender's own proof list accepts work orders / LOIs. A project whose
+     quotes show only supply, licences, hosting or maintenance is not development work (`different`) for a
+     development requirement. When a minimum contract value is set, projects whose PMS record value reaches it and
+     whose client fits the listed client types are also read (the record only chooses what to read).
+   * project status: the judge classifies each project's **work type**, comparing at the requirement's level of
+     generality (any genuine member of a broad category such as "software development" is `same`; a neighbour of a
+     specific system type is `close`) as `same` (the type of work or system the
      requirement names), `close` (a related but different system, e.g. an e-auction / financial-inclusion portal for
      an "institutional website" requirement) or `different`. `different` never counts; every attribute shown with
      work type `same` -> match; every core attribute shown -> close; work type `close` caps the project at close
@@ -75,8 +82,10 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
      explicit exclusion ("other than Govt. sector", `applies_if`), code drops govt / PSU / government-company
      clients from the client alternatives and says so; without such an exclusion any company (PSUs included) counts.
    * **dates** (`patterns.date_facts`): the look-back window and years of experience use only dates printed on a
-     page with a role label (contract period from/to, order/reference "Dated", "letter dated", the page's own "Date:"
-     for award/completion documents; a testimonial's issue date is not an activity date). A date that exists only in
+     page with a role label: a stated start (contract period from, "commenced on", "w.e.f."), an award (work order /
+     LoI / agreement "dated", or an award document's own date) or an end; without a stated start, a completion-type
+     document's own date is the date by which it proves the work was done. Dates of letters, e-mails, tenders or
+     references ("Ref ... dated", "your letter dated") are `reference` dates and never place a project in time. A date that exists only in
      a PMS record field is shown as "unverified" with a needs-review flag and never lifts the verdict; the code first
      reads the project's other documents (those named in the record's notes first) to find a quoted date.
    * **years of experience** ("minimum N years of experience in X"): measured from the EARLIEST quote-backed start
@@ -91,7 +100,11 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
    * other rules: net worth per FY or "as on" date (CA net-worth certificates, certificate tables), audited
      statements with UDIN and ITR acknowledgements per FY, every registration a requirement lists (GST, PAN, ITR,
      GST returns, incorporation, EPF, ESI, TAN, shop & establishment, labour licence) as a part of its own, headcount
-     ("250 employees on the rolls") from the staff register vs the EPF return, CMMI level and validity, a
+     ("250 employees on the rolls", or a generic role such as "Employees") from the whole staff register vs the EPF
+     return for the period the requirement asks for (else the latest, said so); a payroll proof showing fewer people
+     than required gets a structured `shortfall` entry, a first line in the explanation and the gaps, and
+     needs_review (its verdict mapping is unchanged); conditions on where staff studied ("Premier Institutes",
+     "NIRF") are recognised as qualification conditions the register cannot answer, CMMI level and validity, a
      certificate's scope when the requirement names one ("ISO 9001 ... in providing housekeeping services"), the
      segment a turnover must come from ("of related services"), a criterion's own reference date ("as on
      31.03.2026"), an "or undertaking" alternative as an action. A formality inside a substantive criterion is an

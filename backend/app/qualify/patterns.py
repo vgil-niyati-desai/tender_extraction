@@ -353,9 +353,12 @@ _ROLE_BEFORE = [  # label immediately before the date -> role
     ("start", re.compile(r"\b(?:commenc\w*|start(?:ed|ing)?|since|w\.e\.f\.?)\s*(?:on|from|date)?\s*[:\-]?\s*$", re.I)),
     ("end", re.compile(r"\bFrom\s*[_\s]*\S+[_\s]*To\s*[_\s:]*$", re.I)),
     ("end", re.compile(r"\b(?:completed|completion|till|until|up\s*to|ended)\s*(?:on|date)?\s*[:\-]?\s*$", re.I)),
-    ("award", re.compile(r"(?:Ref(?:erence)?\.?\s*No\.?|Order\s*No\.?|Work\s*Order|LO[Il]|Letter of Intent|Agreement)"
-                         r"[^\n]{0,40}?\bDated?\s*[-:]?\s*$", re.I)),
-    ("referenced", re.compile(r"\bletter\s+dated\s*[:\-]?\s*$", re.I)),
+    # dates of letters, e-mails, tenders and references are 'reference' dates: shown, never an experience anchor
+    ("reference", re.compile(r"(?:\bRef(?:erence)?\.?\s*(?:No\.?)?|\b(?:your|our)\s+(?:letter|e-?mail)|\b(?:letter|e-?mail|"
+                             r"tender(?:\s+notice)?|RFP|NIT|bid|proposal|quotation)\b)[^\n]{0,40}?\bdated\s*[:\-]?\s*$",
+                             re.I)),
+    ("award", re.compile(r"(?:Order\s*No\.?|Work\s*Order|Purchase\s*Order|LO[Il]|Letter of (?:Intent|Award)|"
+                         r"Agreement|Contract)[^\n]{0,40}?\bDated?\s*[-:]?\s*$", re.I)),
     ("document", re.compile(r"(?:^|\n)\s*Dated?\s*[:\-]?\s*$", re.I)),
 ]
 
@@ -368,9 +371,10 @@ def _token_date(m: re.Match) -> date | None:
 
 
 def date_facts(text: str) -> list[dict[str, Any]]:
-    """Dates printed on a page with the label that gives them a role: start / end (contract period), award (order
-    or reference 'Dated'), referenced (a letter dated ...), document (the page's own 'Date:'). Each comes with the
-    exact page substring (label + date) to quote. Unlabelled dates are not returned."""
+    """Dates printed on a page with the label that gives them a role: start / end (contract period, 'commenced on'),
+    award (work order / LoI / agreement 'dated'), reference (a letter, e-mail, tender or 'Ref' dated ... — never an
+    experience anchor), document (the page's own 'Date:'). Each comes with the exact page substring (label + date)
+    to quote. Unlabelled dates are not returned."""
     out = []
     for m in DATE_TOKEN.finditer(text):
         value = _token_date(m)

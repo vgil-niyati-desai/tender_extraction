@@ -133,6 +133,35 @@ def _llm_shortlist(ctx: Ctx, crit: dict, text: str, projects: list[dict]) -> lis
             if isinstance(x, dict) and x.get("id") in ids][:MAX_PROJECTS]
 
 
+VALUE_CANDIDATES = 4
+_CLIENT_WORDS = {
+    "government": r"government|govt|department|directorate|ministry|commission|state\b|municipal|nagar|zilla|district",
+    "statutory": r"board|authority|commission|council|statutory|corporation\b(?!.*bank)",
+    "psu": r"\b(?:psu|undertaking|nigam|corporation)\b",
+    "university": r"universit|college|institute",
+}
+
+
+def value_candidates(text: str, projects: list[dict]) -> list[str]:
+    """Projects to READ when the requirement sets a minimum contract value: PMS record value at or above it and a
+    client whose name fits the client types the requirement lists. The record value only chooses what to read; the
+    verdict uses amounts quoted on the pages."""
+    threshold = value_threshold(text)
+    if not threshold:
+        return []
+    kinds = [k for k, rx in _CLIENT_WORDS.items() if re.search(k[:5], text, re.I)]
+    def value(p):
+        try:
+            return float(str(p.get("contract_value") or 0))
+        except ValueError:
+            return 0.0
+    hits = [p for p in projects if value(p) >= threshold and (not kinds or any(
+        re.search(_CLIENT_WORDS[k], str(p.get("client") or ""), re.I) for k in kinds))
+        and not re.search(r"co-?operative|sahakari|saccos|\bbank\b", str(p.get("client") or ""), re.I)]
+    hits.sort(key=lambda p: -value(p))
+    return [p["id"] for p in hits[:VALUE_CANDIDATES]]
+
+
 def retrieve(ctx: Ctx, crit: dict[str, Any], text: str) -> dict[str, Any]:
     terms = keyword_terms(crit, text)
     queries = list(terms[:5])
@@ -168,7 +197,10 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str) -> dict[str, Any]:
     for p, sc in scored[:MAX_PROJECTS]:
         if sc > 0:
             note(p["id"], f"title keywords (score {sc})")
-    llm_first = [pid for pid in reasons if any(r.startswith("LLM") for r in reasons[pid])][:MAX_PROJECTS]
+    for pid in value_candidates(text, projects):
+        note(pid, "PMS record value reaches the requirement's minimum and the client type fits (retrieval only)")
+    llm_first = [pid for pid in reasons if any(r.startswith("LLM") or r.startswith("PMS record value") for r in reasons[pid])]
+    llm_first = llm_first[:MAX_PROJECTS + VALUE_CANDIDATES]
     keyword_top = [p["id"] for p, sc in scored[:KEYWORD_ALWAYS] if sc > 0]  # never crowded out by the shortlist
     rest = sorted((pid for pid in reasons if pid not in llm_first and pid not in keyword_top),
                   key=lambda pid: (-len(reasons[pid]), -_score(by_id[pid].get("title") or "", terms)))
@@ -176,7 +208,7 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str) -> dict[str, Any]:
     for pid in llm_first + keyword_top + rest:
         if pid not in chosen:
             chosen.append(pid)
-    chosen = chosen[:MAX_PROJECTS + KEYWORD_ALWAYS]
+    chosen = chosen[:MAX_PROJECTS + KEYWORD_ALWAYS + VALUE_CANDIDATES]
     return {"terms": terms, "queries": queries, "projects": [by_id[pid] for pid in chosen],
             "reasons": {pid: reasons[pid] for pid in chosen},
             "loose_docs": list(loose_docs.values())[:MAX_LOOSE_DOCS]}
@@ -213,9 +245,13 @@ EXTRACT_SYSTEM = (
     "migration, WCAG, GIGW, SEO, security, SSO, payment gateway, ERP integration). Reply with JSON "
     '{"relevant": true|false, "facts": [{"fact": "<one sentence>", "quote": "<verbatim>", "page": <n>, '
     '"aspect": "<which part of the requirement it bears on>"}]} with at most 6 facts.')
-ACTIVITY_ROLES = {"start", "award", "end", "referenced"}
-AWARD_OR_COMPLETION = {"Completion Certificate", "Work Order", "LOI", "Contract", "Agreement", "Purchase Order",
-                       "Acceptance of Tender-cum-Order", "Acceptance of Quotation-cum-Order", "Go-live Certificate"}
+# roles that place a project in time; 'reference' dates (letters, e-mails, tenders, 'Ref ... dated') never do
+ACTIVITY_ROLES = {"start", "award", "end"}
+AWARD_DOCS = {"Work Order", "LOI", "Contract", "Agreement", "Purchase Order", "Acceptance of Tender-cum-Order",
+              "Acceptance of Quotation-cum-Order", "Addendum"}
+# a completion-type document's own date is the date by which it proves the work was done
+DONE_DOCS = {"Completion Certificate", "Go-live Certificate", "Client Testimonial"}
+AWARD_OR_COMPLETION = AWARD_DOCS | DONE_DOCS
 MAX_DATE_DOCS = 2
 
 
@@ -273,11 +309,14 @@ JUDGE_SYSTEM = (
     "the look-back period or the proof format: code checks those from quote-backed dates and document types. If "
     "the message lists ALTERNATIVES, list them as ONE attribute with an 'options' array (any one option satisfies "
     "it). Then group the verified evidence by project and, for EACH project, give:\n"
-    "- 'work_type': 'same' if the project IS the type of work or system the requirement names (for website "
-    "requirements: any website or portal people use in a browser, e.g. a web portal, e-commerce portal or service/"
-    "information portal, is a website); 'close' if it is a related but different system (e.g. an e-auction or "
-    "financial-inclusion system for an 'institutional website' requirement, an ERP for a 'website' requirement that "
-    "has a web front end); 'different' for other work (core banking, switches, mobile apps, hosting only).\n"
+    "- 'work_type': compare at the level of generality the requirement uses. If it names a BROAD category (e.g. "
+    "'software development', 'IT systems'), any genuine member of it is 'same' (an ERP, core-banking, portal or app "
+    "the bidder designed and built is software development). If it names a SPECIFIC system type (e.g. "
+    "'institutional website', 'building-plan scrutiny system'), only that type is 'same' and a neighbouring system "
+    "is 'close' (an e-auction or financial-inclusion portal for an 'institutional website'; an ERP with a web front "
+    "end for a 'website'). For website requirements any website or portal people use in a browser is a website. "
+    "Supply, licence resale, hosting or AMC/maintenance alone is NOT development: 'different' for a development "
+    "requirement. Work outside the requirement's field (e.g. IT work for a housekeeping requirement) is 'different'.\n"
     "- 'client_type': one of govt (ministry, department, government project unit), psu (public sector undertaking), "
     "govt_company (company owned by a government, e.g. a state 'Nigam Ltd' or 'Corporation Ltd'), private, "
     "cooperative, educational, ngo, international, unknown.\n"
@@ -332,12 +371,16 @@ _PROOF_COMPLETION = re.compile(r"completion|client certificate|testimonial|go-?\
 _YEARS = re.compile(r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)"
                     r"\s*(?:\(\s*\d+\s*\))?\s+years?\s+(?:of\s+)?experience", re.I)
 def needs_completion_proof(proof: str | None) -> bool:
-    """The tender asks for completion-type proof (completion / go-live / client certificate). 'work orders / LOIs /
-    completion certificates' lists alternatives (an award suffices); 'work order & certificate for go-live' asks for
-    both."""
+    """Must a project show completed work (completion / go-live / client certificate)? Yes by default: experience is
+    work done, and an LoI or work order proves award only. No when the tender's proof list accepts award documents
+    ('work orders / LOIs / completion certificates' are alternatives). 'work order & certificate for go-live' asks
+    for both."""
     proof = proof or ""
+    award = re.search(r"work\s+orders?|\bLOIs?\b|letters?\s+of\s+(?:intent|award)|contracts?|purchase\s+orders?", proof, re.I)
     if not _PROOF_COMPLETION.search(proof):
-        return False
+        # experience means work done: an LoI / work order proves award, not completion, unless the tender's own proof
+        # list accepts award documents
+        return not award
     award = re.search(r"work\s+orders?|\bLOIs?\b|letters?\s+of\s+(?:intent|award)|contracts?", proof, re.I)
     if not award:
         return True
@@ -406,8 +449,12 @@ def _activity_dates(bag: EvidenceBag, pid: str | None, unflagged_only: bool = Fa
         if unflagged_only and flagged(e):
             continue
         role = v.get("role")
-        if role in ACTIVITY_ROLES or (role == "document" and v.get("document_type") in AWARD_OR_COMPLETION):
+        if role in ACTIVITY_ROLES:
             out.append((date.fromisoformat(v["date"]), e["id"], role))
+        elif role == "document" and v.get("document_type") in AWARD_DOCS:
+            out.append((date.fromisoformat(v["date"]), e["id"], "award"))
+        elif role == "document" and v.get("document_type") in DONE_DOCS:
+            out.append((date.fromisoformat(v["date"]), e["id"], "done_by"))
     return sorted(out)
 
 
@@ -417,7 +464,7 @@ def _why_not(a: dict, attr_list) -> str:
         bits.append("a different kind of work")
     elif a.get("work_type") == "close":
         bits.append("a related but different kind of system")
-    bits += [c for c in a.get("caveats") or [] if "excluded by" in c]
+    bits += [c for c in a.get("caveats") or [] if "excluded by" in c or "not development" in c]
     missing = [n for n in a["missing"] if n != a.get("excluded_attr")]
     if missing:
         bits.append("does not show " + attr_list(missing))
@@ -541,6 +588,24 @@ def quoted_amounts(quotes: list[str]) -> list[float]:
     return out
 
 
+_DEV_REQ = re.compile(r"\b(?:design|develop|build|creat|implement|customi[sz])\w*", re.I)
+_DEV_DONE = re.compile(r"\b(?:design(?:ed|ing)?|develop(?:ed|ing|ment)?|buil[dt]|customi[sz]\w*|programm\w*|coding|"
+                       r"implement(?:ed|ing|ation)?|creat(?:ed|ion))\b", re.I)
+_SERVICE_ONLY = re.compile(r"\b(?:hosting|cloud\s+server|co-?location|data\s*cent(?:re|er)\s+(?:services|rental)|"
+                           r"annual\s+maintenance|AMC|CMC|maintenance\s+contract|O\s*&\s*M|operations?\s+(?:and|&)\s+"
+                           r"maintenance|support\s+(?:and|&)\s+maintenance|supply|licen[cs]es?|resale|subscription|"
+                           r"rental|manpower\s+supply)\b", re.I)
+
+
+def service_only(requirement: str, quotes: list[str]) -> bool:
+    """The requirement asks for development-type work but the project's quotes show only supply, licences, hosting
+    or maintenance (no design / development / implementation of their own)."""
+    if not _DEV_REQ.search(requirement or ""):
+        return False
+    joined = " ".join(quotes)
+    return bool(_SERVICE_ONLY.search(joined)) and not _DEV_DONE.search(joined)
+
+
 def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, bid_date: date | None,
            years_n: int | None, proof: str | None, alts: dict | None,
            pms_dates: dict[str, str | None] | None = None, exclusion: str | None = None) -> dict[str, Any]:
@@ -598,8 +663,13 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         shows = {int(x) for x in jp.get("shows") or [] if str(x).strip().isdigit()} & valid
         work_type = str(jp.get("work_type") or jp.get("kind") or "").lower()
         work_type = work_type if work_type in ("same", "close", "different") else "different"
+        if work_type != "different" and service_only(text, quotes):
+            work_type, rule_applied = "different", True
+            why_pre = ["its quotes show only supply / hosting / maintenance, not development"]
+        else:
+            why_pre = []
         client_type = str(jp.get("client_type") or "unknown").lower()
-        why = []
+        why = list(why_pre)
         excluded_attr = None
         chosen: list[dict[str, str]] = []
         if alt_attr is not None:
@@ -646,7 +716,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         if status == "match" and needs_completion and not any(
                 PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1 for i in ids):
             status, rule_applied = "close", True
-            why.append("only award documents (no completion/client certificate)")
+            why.append("only award documents (LoI / work order / contract): award is shown, completed work is not")
         if status == "match" and ids and all(flagged(by_id[i]) for i in ids):
             status, rule_applied = "close", True
             refs = sorted({template_ref(by_id[i]) for i in ids})

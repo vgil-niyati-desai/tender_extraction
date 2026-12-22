@@ -852,50 +852,135 @@ _HEADCOUNT = re.compile(r"(\d[\d,]*)\s+(?:employees|staff|personnel|manpower|per
                         r"(?P<rest>[^.;,]{0,40})", re.I)
 
 
-def _latest_ecr(ctx: Ctx) -> tuple[dict, int] | None:
-    payroll = []
+_MONTH_NAMES = ("january february march april may june july august september october november december").split()
+_MONTH_RX = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_GENERIC_ROLE = re.compile(r"^\s*(?:total\s+|all\s+)?(?:employees|staff|personnel|manpower|workforce|persons|people|"
+                           r"workers|headcount)\s*$", re.I)
+# conditions on WHERE people studied or which credential they hold: the staff register cannot answer them
+_QUALIFIER = re.compile(r"premier\s+institut|\bNIRF\b|QS\s+World|Times\s+Higher|World\s+University\s+Rank|\bIITs?\b|"
+                        r"\bNITs?\b|institut\w*\s+of\s+(?:national\s+)?importance|(?:graduat\w*|degree|qualified)\s+from\s+"
+                        r"(?:a\s+)?(?:recogni[sz]ed|reputed|premier|top)|ranked\s+(?:among|within|in)", re.I)
+
+
+def _ecr_docs(ctx: Ctx) -> list[tuple[dict, int, tuple[int, int] | None]]:
+    """EPF ECR returns in PMS: (document, members, (year, month) of the wage month) from the document record."""
+    out = []
     for d in ctx.company_docs_of("PF Return", "ECR"):
-        m = re.search(r"\((\d+)\s+members\)", str(d.get("file_name") or ""))
-        if m:
-            payroll.append((d, int(m.group(1))))
-    return max(payroll, key=lambda x: str(x[0].get("issue_date") or "")) if payroll else None
+        name = f"{d.get('file_name') or ''} {d.get('title') or ''}"
+        m = re.search(r"\((\d+)\s+members\)", name)
+        if not m:
+            continue
+        w = re.search(rf"wage\s+month\s+{_MONTH_RX}\s*,?\s*(20\d{{2}})", name, re.I)
+        period = (int(w.group(2)), _MONTH_NAMES.index(next(n for n in _MONTH_NAMES if n.startswith(w.group(1).lower())))
+                  + 1) if w else None
+        out.append((d, int(m.group(1)), period))
+    return out
+
+
+def payroll_period(text: str) -> tuple[int, int] | None:
+    """The month a requirement asks the payroll proof for ('EPFO ECR/challan for March 2026'; else 'as on
+    31.03.2026')."""
+    m = re.search(rf"(?:ECR|challan|return|payroll|wage|EPF)[^.;]{{0,60}}?\b(?:for|of)\s+(?:the\s+month\s+of\s+)?"
+                  rf"{_MONTH_RX}\s*[,'-]?\s*(20\d{{2}})", text or "", re.I)
+    if m:
+        return int(m.group(2)), _MONTH_NAMES.index(next(n for n in _MONTH_NAMES if n.startswith(m.group(1).lower()))) + 1
+    ref, how = P.reference_date(text, None)
+    return (ref.year, ref.month) if ref else None
+
+
+def pick_ecr(ctx: Ctx, text: str) -> dict[str, Any] | None:
+    """The EPF return for the period the requirement asks for; else the latest, saying so."""
+    docs = _ecr_docs(ctx)
+    if not docs:
+        return None
+    target = payroll_period(text)
+    label = lambda p: f"wage month {_MONTH_NAMES[p[1] - 1].title()[:3]} {p[0]}" if p else "wage month not stated"  # noqa: E731
+    exact = [x for x in docs if target and x[2] == target]
+    if exact:
+        d, members, period = exact[0]
+        note = ""
+    else:
+        d, members, period = max(docs, key=lambda x: (x[2] or (0, 0), str(x[0].get("issue_date") or "")))
+        note = (f"the requirement asks for {label(target)}, which is not in PMS; the latest available is used"
+                if target else "")
+    return {"doc": d, "members": members, "period": label(period), "note": note}
+
+
+def _record_ecr(bag: EvidenceBag, ecr: dict, supports: str) -> str:
+    d = ecr["doc"]
+    return bag.add_record("company", f"{d['file_name']} (issued {d.get('issue_date')})",
+                          fact=f"EPF ECR return ({ecr['period']}) lists {ecr['members']} members", supports=supports,
+                          meta={**d, "_id": d["id"]}, values={"epf_members": ecr["members"], "period": ecr["period"]})
+
+
+def mark_shortfall(p: dict[str, Any], required: int, shown: int, source: str, period: str, measure: str) -> dict:
+    """A payroll proof that shows fewer people than required: a structured entry, a plain first line in the
+    explanation and the gaps, and needs_review. The verdict mapping is not changed here (policy decision open)."""
+    p["shortfall"] = {"required": required, "shown": shown, "source": source, "period": period, "measure": measure}
+    line = f"Shortfall: {measure} shows {shown} against {required} required ({source}, {period})."
+    p["explanation"] = line + " " + str(p.get("explanation") or "")
+    p["gaps"] = [line] + [g for g in p.get("gaps") or [] if g != line]
+    p["needs_review"] = (p.get("needs_review") or []) + [
+        f"payroll proof shows {shown} against {required} required; whether that is Does Not Meet is a policy decision"]
+    return p
 
 
 def _headcount_parts(ctx: Ctx, crit: dict, bag: EvidenceBag, counts: list[tuple[int, str]], company: str | None,
                      by_company: dict) -> list[dict[str, Any]]:
-    """'Minimum of 250 employees on the rolls in India and 500 overall': staff register total vs EPF ECR members.
+    """'Minimum of 250 employees on the rolls': the total staff register vs the EPF return for the period asked.
     The register is PMS's own record (it can support but not refute: it may be incomplete); the EPF return is the
     payroll proof tenders ask for."""
+    req = f"{crit.get('requirement') or ''} {crit.get('evidence_required') or ''}"
     register = by_company.get(company) if company else None
-    ecr = _latest_ecr(ctx)
+    ecr = pick_ecr(ctx, req)
     reg_ev = bag.add_record("staff_stats", f"PMS staff register: {register} {company or ''} people", fact=f"{register} "
                             f"people on the PMS staff register ({company})", supports="headcount",
                             values={"count": register}) if register else None
-    ecr_ev = bag.add_record("company", f"{ecr[0]['file_name']} (issued {ecr[0].get('issue_date')})",
-                            fact=f"EPF ECR return lists {ecr[1]} members", supports="headcount",
-                            meta={**ecr[0], "_id": ecr[0]["id"]}, values={"epf_members": ecr[1]}) if ecr else None
+    ecr_ev = _record_ecr(bag, ecr, "headcount") if ecr else None
     parts = []
     for n, scope in counts:
         label = f"At least {n} employees{(' ' + scope.strip()) if scope.strip() else ''}"
         ids = [i for i in (reg_ev, ecr_ev) if i]
+        members = ecr["members"] if ecr else None
         if register is None and not ecr:
-            parts.append(part(label, "personnel", UTV, "no staff register or EPF return in PMS"))
-        elif ecr and ecr[1] >= n and (register or 0) >= n:
-            parts.append(part(label, "personnel", MEETS, f"{register} on the staff register; EPF ECR return lists "
-                              f"{ecr[1]} members", ids))
+            p = part(label, "personnel", UTV, "no staff register or EPF return in PMS")
+        elif ecr and members >= n and (register or 0) >= n:
+            p = part(label, "personnel", MEETS, f"{register} on the staff register; the EPF ECR return "
+                     f"({ecr['period']}) lists {members} members", ids)
         elif (register or 0) >= n:
             p = part(label, "personnel", PARTIAL, f"{register} on the staff register, but the EPF ECR return "
-                     f"(the payroll proof) lists {ecr[1] if ecr else 'no'} members", ids,
-                     gaps=[f"payroll proof for {n} employees not shown"],
+                     f"(the payroll proof, {ecr['period'] if ecr else 'none'}) lists {members if ecr else 'no'} members",
+                     ids, gaps=[f"payroll proof for {n} employees not shown"],
                      fixable=["EPF ECR / payroll records covering all employees on the rolls"])
             p["needs_review"] = ["staff register and EPF return disagree"]
-            parts.append(p)
         else:
-            parts.append(part(label, "personnel", UTV, f"only {register or 0} on the staff register and "
-                              f"{ecr[1] if ecr else 'no'} EPF members: {n} not shown (the register may be incomplete)",
-                              ids, gaps=[f"{n} employees not shown"],
-                              fixable=["HR/CA certificate of employee strength with EPF records"]))
+            p = part(label, "personnel", UTV, f"only {register or 0} on the staff register and "
+                     f"{members if ecr else 'no'} EPF members: {n} not shown (the register may be incomplete)",
+                     ids, gaps=[f"{n} employees not shown"],
+                     fixable=["HR/CA certificate of employee strength with EPF records"])
+        if ecr and members < n:
+            mark_shortfall(p, n, members, ecr["doc"]["file_name"], ecr["period"], "the EPF ECR return")
+        if ecr and ecr["note"]:
+            p["notes"].append(ecr["note"])
+        parts.append(p)
     return parts
+
+
+def _qualification_part(ctx: Ctx, crit: dict, role: str, count: Any, bag: EvidenceBag) -> dict[str, Any]:
+    """A condition on where staff studied or which credential they hold ('from Premier Institutes', 'NIRF top
+    100'): the PMS staff register records degrees, not institutes, so it cannot be shown from PMS."""
+    req = crit.get("requirement") or ""
+    cond = _QUALIFIER.search(req)
+    certificate = [d for d in ctx.company_docs() if re.search(r"(?:HR|human\s+resource|director)[^.]{0,40}certificate|"
+                                                              r"manpower\s+certificate|employee\s+strength",
+                                                              f"{d.get('document_type')} {d.get('file_name')}", re.I)]
+    need = f"{int(count)} " if isinstance(count, (int, float)) and count else ""
+    expl = (f"the requirement counts {need}{role} by a qualification condition ('{cond.group(0)}'); the PMS staff "
+            "register records degrees but not the institute, and "
+            + ("a staff certificate is listed in PMS but does not state institutes"
+               if certificate else "no Director/HR certificate of such staff is in PMS"))
+    return part(role, "personnel", UTV, expl, gaps=[f"{role}: institute/qualification condition not recorded in PMS"],
+                fixable=["Director/HR certificate listing the qualified staff with their institutes"])
 
 
 def check_personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
@@ -904,18 +989,34 @@ def check_personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
     by_company = dict((c, n) for c, n in stats.get("by_company") or [])
     company = "VGIL" if "VGIL" in by_company else None
     req = crit.get("requirement") or ""
-    if not roles:
-        counts = [(int(m.group(1).replace(",", "")), m.group("rest")) for m in _HEADCOUNT.finditer(req)]
+    text_counts = [(int(m.group(1).replace(",", "")), m.group("rest")) for m in _HEADCOUNT.finditer(req)]
+    if _QUALIFIER.search(req):
+        return [_qualification_part(ctx, crit, role, count, bag) for role, count in roles] or \
+            [_qualification_part(ctx, crit, "qualified staff", text_counts[0][0] if text_counts else None, bag)]
+    generic = [(r, c) for r, c in roles if _GENERIC_ROLE.search(r)]
+    if not roles or (generic and len(generic) == len(roles)):
+        # total headcount ('300 employees on its payroll'): the whole register and the payroll proof, not a title
+        counts = [(int(c), "") for _, c in generic if isinstance(c, (int, float)) and c] or text_counts
         if counts:
             return _headcount_parts(ctx, crit, bag, counts, company, by_company)
         return [part("Personnel", "personnel", UTV, "the requirement names no roles or headcount the staff register "
                      "can answer")]
     parts = []
+    ecr = pick_ecr(ctx, f"{req} {crit.get('evidence_required') or ''}")
     for role, count in roles:
         kws = next((k for rx, k in ROLE_KEYWORDS if re.search(rx, role, re.I)), None)
         if not kws:
-            parts.append(part(role, "personnel", UTV, f"the PMS staff register has no designation for '{role}'",
-                              gaps=[f"{role}: not on the staff register"]))
+            need = int(count) if isinstance(count, (int, float)) and count else None
+            expl = f"the PMS staff register has no designation for '{role}'"
+            ids = []
+            if ecr and need:  # the payroll proof the tender asks for still shows how many people are on the payroll
+                ids = [_record_ecr(bag, ecr, role)]
+                expl += f"; the EPF ECR return ({ecr['period']}) lists {ecr['members']} members in all"
+            p = part(role, "personnel", UTV, expl, ids, gaps=[f"{role}: not on the staff register"])
+            if ecr and need and ecr["members"] < need:
+                mark_shortfall(p, need, ecr["members"], ecr["doc"]["file_name"], ecr["period"],
+                               "the EPF ECR return (all members, any role)")
+            parts.append(p)
             continue
         total, sample = 0, []
         for kw in kws:
@@ -934,26 +1035,20 @@ def check_personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
             parts.append(part(role, "personnel", UTV if total == 0 else PARTIAL,
                               f"only {total} found on the staff register (needed {need})", [ev] if total else [],
                               gaps=[f"{role}: staff register shows {total}"]))
-    payroll = []
-    for d in ctx.company_docs_of("PF Return", "ECR"):
-        m = re.search(r"\((\d+)\s+members\)", str(d.get("file_name") or ""))
-        if m:
-            payroll.append((d, int(m.group(1))))
-    if payroll:
-        d, members = max(payroll, key=lambda x: str(x[0].get("issue_date") or ""))
-        ev = bag.add_record("company", f"{d['file_name']} (issued {d.get('issue_date')})",
-                            fact=f"EPF ECR return lists {members} members", supports="staff on payroll",
-                            meta={**d, "_id": d["id"]}, values={"epf_members": members})
+    if ecr:
+        ev = _record_ecr(bag, ecr, "staff on payroll")
         staff_total = by_company.get(company) if company else None
-        note = (f"EPF ECR shows {members} members against {staff_total} {company} people on the PMS staff register: "
-                "the payroll list to submit must reconcile the two") if staff_total and staff_total > members * 1.5 else None
+        members = ecr["members"]
+        note = (f"EPF ECR ({ecr['period']}) shows {members} members against {staff_total} {company} people on the PMS "
+                "staff register: the payroll list to submit must reconcile the two") \
+            if staff_total and staff_total > members * 1.5 else None
         for p in parts:
             if p["verdict"] == MEETS:
                 p["evidence_ids"].append(ev)
                 if note:
                     p["notes"].append(note)
-                    p["explanation"] += f"; caveat: EPF ECR return lists {members} members vs {staff_total} {company} " \
-                                        "staff on the register (the payroll list must reconcile them)"
+                    p["explanation"] += f"; caveat: EPF ECR return ({ecr['period']}) lists {members} members vs " \
+                                        f"{staff_total} {company} staff on the register (the payroll list must reconcile them)"
     return parts
 
 
