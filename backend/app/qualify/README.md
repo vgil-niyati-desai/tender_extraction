@@ -39,8 +39,11 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
 ## Pipeline
 
 1. **Classify** each criterion by its rubric `category` (deterministic table; keywords for declarations; a criterion
-   such as "legal entity ... with minimum 5 years of experience in X" gets two check types). The LLM is asked only
-   when the category maps to nothing.
+   such as "legal entity ... with minimum 5 years of experience in X" gets two check types). A requirement that IS
+   a self-declaration ("I/We ... hereby confirm"), a form to fill ("separate sheets to be provided", "in the
+   prescribed format") or a formality category (consortium, bid security/EMD, land border, integrity pact ...) is a
+   declaration whatever its category. Net worth, audited statements/ITRs, headcount and statutory registrations
+   have checks of their own. The LLM is asked only when the category maps to nothing.
 2. **Retrieve** per check type: `company full=1` documents (GST, PAN, incorporation, CA certificates, financial
    statements, ISO/CMMI, MoA, EPF returns), `staff` / `staff_stats`, and for experience: `projects` (all), `search`
    (deterministic keywords + synonyms, plus up to 4 LLM queries), an LLM shortlist over the project list, and
@@ -85,6 +88,18 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
    * **facts** (`facts.py`): every LLM-written fact must stay within its quote (claim terms and numbers must be in
      the quote; uncertain ones get one batched LLMThing entailment/rewrite call). Unsupported facts are rewritten or
      replaced by a neutral restatement of the quote; composite quotes (fragments joined with "…") are marked.
+   * other rules: net worth per FY or "as on" date (CA net-worth certificates, certificate tables), audited
+     statements with UDIN and ITR acknowledgements per FY, every registration a requirement lists (GST, PAN, ITR,
+     GST returns, incorporation, EPF, ESI, TAN, shop & establishment, labour licence) as a part of its own, headcount
+     ("250 employees on the rolls") from the staff register vs the EPF return, CMMI level and validity, a
+     certificate's scope when the requirement names one ("ISO 9001 ... in providing housekeeping services"), the
+     segment a turnover must come from ("of related services"), a criterion's own reference date ("as on
+     31.03.2026"), an "or undertaking" alternative as an action. A formality inside a substantive criterion is an
+     action and never lowers the evidence verdict.
+   * experience extras: the judge is told what the tender is for ("similar" = similar to this tender); a minimum
+     contract value is checked in code against amounts quoted on the project's pages (an LoI/work order is read too
+     when a value matters); "work order & go-live certificate" needs both; a judge reason that contradicts its own
+     "match" is flagged for review; "with N employees on its payroll" becomes a headcount part.
    * **template check** (`template.py`): every quoted document is scanned in full for signs of an unfilled
      template. Strong signs: an issuing instruction ("(To be issued on Client's Letterhead)"), a placeholder
      ("[insert name]", "<date>", "XXXX"). Medium: an unresolved status choice ("Completed / Ongoing", "Yes / No"

@@ -24,8 +24,9 @@ from typing import Any
 from . import facts as F
 from .alternatives import match_option, split_alternatives
 from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, part
+from . import patterns as P
 from .patterns import date_facts
-from .policy import MEETS, PARTIAL, UTV
+from .policy import MEETS, NEGATIVE, PARTIAL, UTV
 
 SYNONYMS = {
     "website": ["website", "web portal", "portal", "web application", "web solution"],
@@ -48,7 +49,8 @@ SYNONYMS = {
 _STOP = set("the a an of and or in on for to with by from as at be is are any other its their this that shall should "
             "must have has having experience minimum during last years year five three two one bidder".split())
 WINDOW_RX = re.compile(r"(?:last|past|preceding)\s+(\w+)\s+years", re.I)
-NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "ten": 10}
+NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+             "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20}
 MAX_PROJECTS = 10
 MAX_LOOSE_DOCS = 3
 KEYWORD_ALWAYS = 6
@@ -56,8 +58,12 @@ PROJECT_PROOF = {k: v for k, v in PROOF_RANK.items() if k != "CA Certificate"}
 
 
 def experience_text(crit: dict[str, Any]) -> str:
-    """For a mixed criterion (entity + 'minimum 5 years of experience in X'), the experience sentence only."""
+    """The whole requirement for an experience criterion; for a mixed criterion (entity + 'minimum 5 years of
+    experience in X') only its experience sentence."""
     req = crit.get("requirement") or ""
+    types = set(crit.get("check_types") or [])
+    if not types or types <= {"similar_experience", "compliance_experience"}:
+        return req
     sentences = re.split(r"(?<=[.])\s+|\.\s*(?=With\b)|(?<=\S)\s+(?=With minimum)", req)
     exp = [s for s in sentences if re.search(r"\bexperience\b", s, re.I)]
     return " ".join(exp).strip() or req
@@ -176,8 +182,9 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str) -> dict[str, Any]:
             "loose_docs": list(loose_docs.values())[:MAX_LOOSE_DOCS]}
 
 
-def _proof_docs(ctx: Ctx, project: dict[str, Any]) -> tuple[dict, list[dict]]:
-    """The project's PMS record and its strongest own proof: one completion-type and one award-type document."""
+def _proof_docs(ctx: Ctx, project: dict[str, Any], want_value: bool = False) -> tuple[dict, list[dict]]:
+    """The project's PMS record and its strongest own proof: one completion-type and one award-type document (and,
+    when a contract value matters, one more award document: the LoI / work order usually states the value)."""
     detail = ctx.pms.get("project", id=project["id"])
     docs = [d for d in detail.get("documents") or [] if d.get("document_type") not in EXCLUDED_TYPES]
     docs.sort(key=lambda d: (PROOF_RANK.get(d.get("document_type"), 5), str(d.get("document_date") or "")))
@@ -187,6 +194,12 @@ def _proof_docs(ctx: Ctx, project: dict[str, Any]) -> tuple[dict, list[dict]]:
         if k not in kinds:
             kinds.add(k)
             picked.append(d)
+    if want_value:
+        extra = [d for d in docs if d not in picked and d.get("document_type") in ("LOI", "Work Order", "Purchase Order",
+                                                                                 "Contract", "Agreement")]
+        extra.sort(key=lambda d: ("LOI", "Work Order", "Purchase Order", "Contract", "Agreement").index(d["document_type"]))
+        picked += extra[:1]
+        return detail, picked[:3]
     return detail, picked[:2]
 
 
@@ -219,7 +232,7 @@ def _extract(ctx: Ctx, crit: dict, text: str, doc: dict, project: dict | None, b
     body = "\n\n".join(f"=== Page {n} ===\n{t}" for n, t in sorted(pages.items()))[:24000]
     got = ctx.llm.json_call(
         "extract", EXTRACT_SYSTEM,
-        f"Tender requirement: {text}\n\nDocument: {meta.get('file_name')} ({meta.get('document_type')}, client "
+        f"{_tender_context(ctx)}Tender requirement: {text}\n\nDocument: {meta.get('file_name')} ({meta.get('document_type')}, client "
         f"{meta.get('client_name')}, project {meta.get('project_title')})\n\n{body}",
         max_tokens=1500, section=crit.get("id"))
     ids = []
@@ -281,6 +294,16 @@ JUDGE_SYSTEM = (
     "\"quoted_as\": \"...\"}]}, \"reason\": \"...\"}], \"summary\": \"<2 sentences>\"}")
 
 
+def _tender_context(ctx: Ctx) -> str:
+    """What the tender is for, so that 'similar services' means similar to THIS tender's work."""
+    t = ctx.tender or {}
+    title, brief = t.get("title") or "", t.get("executive_brief") or ""
+    if not title and not brief:
+        return ""
+    return (f"This tender is for: {title}. {brief[:400]}\n'Similar' / 'related' work in the requirement means work "
+            "similar to THIS tender's scope, not to the bidder's own line of business.\n\n")
+
+
 def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], alts: dict | None) -> dict | None:
     items = [e for e in bag.items if e["id"] in ids]
     items.sort(key=lambda e: (str(e.get("project_title") or e.get("file_name")), e["id"]))
@@ -292,13 +315,29 @@ def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], al
     if alts and alts.get("options"):
         alt_line = "ALTERNATIVES (any one satisfies): " + " | ".join(alts["options"]) + "\n"
     return ctx.llm.json_call(
-        "judge", JUDGE_SYSTEM, f"Requirement: {text}\n{alt_line}\nVerified evidence:\n{listing}",
+        "judge", JUDGE_SYSTEM, f"{_tender_context(ctx)}Requirement: {text}\n{alt_line}\nVerified evidence:\n{listing}",
         # the answer grows with projects x options: a fixed 3000-token cap cut a 60-item answer off mid-JSON
         model=ctx.llm.judge_model, max_tokens=min(8000, 2500 + 60 * len(items)), section=crit.get("id"))
 
 
-_PROOF_COMPLETION = re.compile(r"completion|client certificate|testimonial", re.I)
-_YEARS = re.compile(r"(\d+|one|two|three|four|five|six|seven|ten)\s+years?\s+(?:of\s+)?experience", re.I)
+_PROOF_COMPLETION = re.compile(r"completion|client certificate|testimonial|go-?\s*live|performance certificate|"
+                               r"satisfactory\s+(?:completion|performance)", re.I)
+_YEARS = re.compile(r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)"
+                    r"\s*(?:\(\s*\d+\s*\))?\s+years?\s+(?:of\s+)?experience", re.I)
+def needs_completion_proof(proof: str | None) -> bool:
+    """The tender asks for completion-type proof (completion / go-live / client certificate). 'work orders / LOIs /
+    completion certificates' lists alternatives (an award suffices); 'work order & certificate for go-live' asks for
+    both."""
+    proof = proof or ""
+    if not _PROOF_COMPLETION.search(proof):
+        return False
+    award = re.search(r"work\s+orders?|\bLOIs?\b|letters?\s+of\s+(?:intent|award)|contracts?", proof, re.I)
+    if not award:
+        return True
+    return bool(re.search(r"(?:work\s+orders?|\bLOIs?\b|contracts?)\s*(?:&|and|along\s+with|with)\s*(?:the\s+|a\s+)?"
+                          r"(?:completion|certificate|go-?\s*live|client|performance)", proof, re.I))
+
+
 _FILLER = re.compile(r"not (?:specified|stated|mentioned)|\(any\)|^\W*(?:n/?a|none|any)\W*$", re.I)
 # years of experience, the look-back period and the proof format are checked in code, never per project
 _CODE_CHECKED = re.compile(r"\byears?\b[^.]{0,30}\bexperience\b|\bexperience\b[^.]{0,30}\byears?\b|look-?back|"
@@ -456,6 +495,38 @@ def validate_options(entries: Any, options: list[str], quotes: list[str], client
     return uniq
 
 
+_VALUE_REQ = re.compile(r"(?:value|cost|costing|worth|amount)[^.;]{0,60}?(?:not\s+less\s+than|at\s+least|minimum(?:\s+of)?|"
+                        r"more\s+than|above|≥|>=)\s*(?:Rs\.?|INR|₹)?\s*([\d,.]+)\s*(crores?|cr\b|lakhs?|lacs?)?", re.I)
+_AMOUNT = re.compile(r"(?:Rs\.?|INR|₹)\s*([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(crores?|cr\b|lakhs?|lacs?)?|"
+                     r"([\d,]+(?:\.\d+)?)\s*(crores?|lakhs?|lacs?)\b", re.I)
+_UNIT = {"crore": 1e7, "crores": 1e7, "cr": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5}
+
+
+def value_threshold(text: str) -> float | None:
+    """'each of value not less than Rs.250 Lakhs' -> 25,000,000 (INR)."""
+    m = _VALUE_REQ.search(text or "")
+    if not m:
+        return None
+    try:
+        n = float(m.group(1).replace(",", ""))
+    except ValueError:
+        return None
+    return n * _UNIT.get((m.group(2) or "").lower(), 1.0)
+
+
+def quoted_amounts(quotes: list[str]) -> list[float]:
+    out = []
+    for q in quotes:
+        for m in _AMOUNT.finditer(q):
+            raw, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+            try:
+                v = float(raw.replace(",", ""))
+            except (ValueError, AttributeError):
+                continue
+            out.append(round(v * _UNIT.get((unit or "").lower(), 1.0), 2))
+    return out
+
+
 def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, bid_date: date | None,
            years_n: int | None, proof: str | None, alts: dict | None,
            pms_dates: dict[str, str | None] | None = None, exclusion: str | None = None) -> dict[str, Any]:
@@ -479,7 +550,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     """
     pms_dates = pms_dates or {}
     by_id = {e["id"]: e for e in bag.items}
-    needs_completion = bool(_PROOF_COMPLETION.search(proof or "") and not re.search(r"work orders?|LOI", proof or "", re.I))
+    needs_completion = needs_completion_proof(proof)
     attrs = parse_attributes(verdict.get("attributes"))
     options = (alts or {}).get("options") or []
     alt_attr = None
@@ -527,6 +598,18 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             shows.discard(alt_attr["n"])
             if chosen:
                 shows.add(alt_attr["n"])
+        threshold = value_threshold(text)
+        if threshold:  # a minimum contract value is checked in code against amounts quoted on the project's pages
+            amounts = quoted_amounts(quotes)
+            value_attrs = {a["n"] for a in attrs if re.search(r"value|cost|amount|worth|Rs\.?|₹|lakh|crore", a["text"], re.I)}
+            best = max(amounts, default=0.0)
+            if best >= threshold:
+                shows |= value_attrs
+            elif value_attrs & shows:
+                shows -= value_attrs
+                rule_applied = True
+                why.append(f"no quoted amount reaches ₹{threshold / 1e5:,.0f} lakh"
+                           + (f" (largest quoted ₹{best / 1e5:,.2f} lakh)" if best else ""))
         missing = sorted(valid - shows)
         if not ids or work_type == "different" or not valid:
             status = "related"
@@ -574,6 +657,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 if pms_dates.get(pid) and pms_dates[pid] >= window.isoformat():
                     review.append(f"{jp.get('project')}: PMS record date {pms_dates[pid]} (unverified) would place it "
                                   "in the look-back period; it is not used")
+        if status == "match" and NEGATIVE.search(str(jp.get("reason") or "")):
+            review.append(f"{jp.get('project')}: the judge's own reason says '{NEGATIVE.search(str(jp.get('reason'))).group(0)}' "
+                          "for a project it rated as fully matching")
         assessed.append({"project": str(jp.get("project") or ""), "project_id": pid, "status": status,
                          "kind": work_type, "work_type": work_type, "client_type": client_type,
                          "evidence_ids": ids, "date_evidence_ids": date_ids,
@@ -735,7 +821,7 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         targets: list[tuple[dict, dict | None]] = []
         details: dict[str, dict] = {}
         for p in found["projects"]:
-            detail, docs = _proof_docs(ctx, p)
+            detail, docs = _proof_docs(ctx, p, want_value=bool(value_threshold(text)))
             details[p["id"]] = detail
             targets += [(d, p) for d in docs]
         targets += [(d, None) for d in found["loose_docs"]]
@@ -773,7 +859,8 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     exclusion = govt_exclusion(crit)
     with ctx.stage("template_check"):
         ctx.annotate_templates(bag.items)
-    res = assess(text, verdict, bag, window=window, bid_date=ctx.bid_date, years_n=years_n, proof=proof, alts=alts,
+    ref_date, _ = P.reference_date(text, ctx.bid_date)
+    res = assess(text, verdict, bag, window=window, bid_date=ref_date, years_n=years_n, proof=proof, alts=alts,
                  pms_dates=pms_dates, exclusion=exclusion)
     # Dates that would decide the verdict but are only in a PMS record: fetch more of the project's own documents
     # (those named in the record's notes first, then the earliest) and quote their dates.
@@ -801,7 +888,7 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     if fetched:
         with ctx.stage("template_check"):
             ctx.annotate_templates(bag.items)
-        res = assess(text, verdict, bag, window=window, bid_date=ctx.bid_date, years_n=years_n, proof=proof,
+        res = assess(text, verdict, bag, window=window, bid_date=ref_date, years_n=years_n, proof=proof,
                      alts=alts, pms_dates=pms_dates, exclusion=exclusion)
     info["date_documents_fetched"] = fetched
     p = part(text, check_type, res["verdict"], res["explanation"], res["evidence_ids"], decided_by=res["decided_by"],

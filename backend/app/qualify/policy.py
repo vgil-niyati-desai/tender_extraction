@@ -8,7 +8,9 @@
   it names the verified evidence items that show the non-compliance.
 * **Unable to Verify**: no or insufficient verified evidence. Missing evidence is never converted into Does Not Meet.
 * **Declaration items** (non-blacklisting, bid validity, undertakings): Unable to Verify with ``basis: declaration``
-  and the action "bidder self-declaration/affidavit required".
+  and the action "bidder self-declaration/affidavit required". A formality inside a substantive criterion (e.g. "or
+  an undertaking to open an office", "not under insolvency") becomes an action and does not lower the verdict of
+  the evidence parts.
 
 Two guards keep a Meets honest:
 
@@ -151,6 +153,15 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
     flags = list(flags or [])
     actions = list(actions or [])
     parts = [enforce_part(dict(p), evidence) for p in parts]
+    # a formality inside a substantive criterion (an undertaking it accepts, a declaration it adds) is an action for
+    # the bidder, never an evidence failure: it does not lower the verdict of the evidence parts
+    for p in parts:
+        for a in p.get("actions") or []:
+            if a not in actions:
+                actions.append(a)
+    substantive = [p for p in parts if not p.get("formality")]
+    if basis != "declaration" and parts and not substantive:
+        basis = "declaration"
     if basis == "declaration":
         verdict = UTV
         for p in parts:
@@ -158,7 +169,7 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
         if DECLARATION_ACTION not in actions:
             actions.insert(0, DECLARATION_ACTION)
     else:
-        verdict = combine(parts)
+        verdict = combine(substantive)
         if basis is None:
             basis = "evidence" if any(p.get("evidence_ids") for p in parts) else "no_evidence"
     gaps = [g for p in parts for g in p.get("gaps", [])]

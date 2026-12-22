@@ -46,6 +46,10 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             return [checks.check_years_in_business(ctx, crit, bag)], None, [], {}
         if t == "turnover":
             return checks.check_turnover(ctx, crit, bag), None, [], {}
+        if t == "net_worth":
+            return checks.check_net_worth(ctx, crit, bag), None, [], {}
+        if t == "financial_documents":
+            return checks.check_financial_documents(ctx, crit, bag), None, [], {}
         if t == "certification":
             return checks.check_certification(ctx, crit, bag), None, [], {}
         if t == "tax_registration":
@@ -57,8 +61,9 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
         if t == "declaration":
             got, notes = checks.check_declaration(ctx, crit, bag)
             return got, "declaration", notes, {}
-    return [part(crit.get("title") or "Requirement", "other", UTV, "no automatic check for this criterion type; "
-                 "review by hand", decided_by="none", gaps=["not checked automatically"])], None, [], {}
+    return [part(crit.get("title") or "Requirement", "other", UTV, "no automatic check exists for this kind of "
+                 "criterion, so PMS was not searched for it; review by hand", decided_by="none",
+                 gaps=["not checked automatically"])], None, [], {}
 
 
 def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
@@ -157,6 +162,9 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     summary: dict[str, int] = {}
     for r in results:
         summary[r["verdict"]] = summary.get(r["verdict"], 0) + 1
+    formalities = sum(1 for r in results if r.get("basis") == "declaration")
+    if formalities:  # declarations/formalities are Unable to Verify by policy; count them apart from evidence gaps
+        summary["of which declarations/formalities"] = formalities
     identity = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in ctx.identity.items()}
     verdicts = {
         "schema_version": SCHEMA_VERSION,

@@ -838,3 +838,180 @@ def test_verify_catches_a_missing_template_cap(tmp_path):
     assert any("template level clean in the run, template on re-check" in p for p in problems)
     assert any("Meets rests only on template-looking documents" in p for p in problems)
     assert any("Meets anchored on a template-looking document" in p for p in problems)
+
+
+# ---------------------------------------------------------------- round 4: general fixes found on three more tenders
+
+def test_classification_of_undertakings_forms_and_formality_categories():
+    ipr = {"category": "legal_entity", "requirement": "I/We …………………hereby confirm that our Company has not violated / "
+           "infringed on any Indian or foreign trademark, patent or other intellectual property rights."}
+    assert classify(ipr)[0] == ["declaration"]
+    form = {"category": "experience_similar_works", "requirement": "Separate sheets to be provided for each project "
+            "being submitted by the Bidder. Name of Project, Name of the client, Start Date, Date of Go-Live."}
+    assert classify(form)[0] == ["declaration"]
+    for cat in ("jv_consortium", "bid_security", "land_border_restriction"):
+        assert classify({"category": cat, "requirement": "Allowed Not allowed"})[0] == ["declaration"]
+    assert classify({"category": "net_worth", "requirement": "Positive net worth as on 31.03.2026"})[0] == ["net_worth"]
+    assert classify({"category": "financial_strength", "requirement": "audited copies of Income Tax Return; Balance "
+                     "Sheet and Profit & Loss Account for the last three financial years with UDIN"})[0] == \
+        ["financial_documents"]
+    assert classify({"category": "manpower_strength", "requirement": "Minimum of 250 employees"})[0] == ["personnel"]
+    # a substantive criterion that also asks for an affidavit keeps its check type
+    assert classify({"category": "personnel", "requirement": "EPF challans of 300 housekeeping workers; affidavit "
+                     "that the workers are only for housekeeping"})[0] == ["personnel"]
+    assert classify({"category": "legal_entity", "requirement": "must have completed at least 3 years of existence"
+                     })[0] == ["legal_entity", "years_in_business"]
+
+
+def test_entity_types_and_reference_dates():
+    from backend.app.qualify.checks import _allowed_entities, entity_allowed
+
+    ap = _allowed_entities("Company registered under the Companies Act, 1956/2013, or LLP under the LLP Act, 2008.")
+    assert "Company" in ap and "Limited Liability Partnership" in ap
+    assert entity_allowed("Public Limited Company", ap)
+    jk = _allowed_entities("Any Sole Proprietorship Firm, Partnership Firm, Public Limited Company or Private Limited "
+                           "Company having an office in India can bid")
+    assert "Company" not in jk and entity_allowed("Public Limited Company", jk)
+    assert not entity_allowed("Public Limited Company", ["Limited Liability Partnership"])
+    assert P.reference_date("8 years of experience as on 31.03.2026.", BID) == (date(2026, 3, 31),
+                                                                                "'as on 31.03.2026' in the requirement")
+    assert P.reference_date("3 years of existence as on Bid Due Date", BID)[0] == BID
+    assert required_years("Minimum eight (8) years of experience in software development") == 8
+
+
+def test_financial_patterns_on_real_documents():
+    nw = P.net_worth_facts(_pages("networth_certificate.json")[1])
+    assert {(f["fy"], f["amount"]) for f in nw} == {("2025-26", 2184547266.0)}  # not the share capital row
+    cols = P.net_worth_facts(_pages("ca_turnover_columns.json")[1])
+    assert [(f["fy"], f["amount"]) for f in cols] == [("2022-23", 275169753.0), ("2023-24", 435683937.0),
+                                                      ("2024-25", 931913633.0)]
+    assert [f["fy"] for f in P.itr_facts(_pages("itr_ack_ay2024_25.json")[1])] == ["2023-24"]
+    cm = P.cmmi_facts(_pages("cmmi_ml5.json")[1])
+    assert cm["level"] == 5 and cm["valid_until"] == date(2029, 9, 16)
+    assert P.UDIN.search(_pages("networth_certificate.json")[1]).group(1) == "26608681SPOBNS8789"
+
+
+def test_turnover_segment_and_certificate_scope_are_read_from_the_requirement():
+    from backend.app.qualify.checks import _required_certs, _required_cmmi, required_scope, turnover_segment
+
+    assert turnover_segment("average annual turnover of at least ₹ 50 lacs during the last three financial years "
+                            "(2022–23 to 2024–25) from IT/Software services.") == "IT/Software"
+    assert turnover_segment("Average Annual financial turnover of related services during the last three years "
+                            "should be at least Rs. 3 cr.") == "related services"
+    assert turnover_segment("minimum annual average turnover of Rs. 5 Crores in the last three years") is None
+    assert required_scope("ISO 9001:2015, or latest updated version of the Certification in providing quality "
+                          "Housekeeping Facility Services.") == ["Housekeeping"]
+    ap9 = {"requirement": "Valid ISO 9001:2015 and ISO/IEC 27001:2022 certificates. And should be minimum of CMMI "
+                          "level 3 Company.",
+           "certifications": [{"type": "ISO", "standard": "ISO 9001:2015"}, {"type": "ISO", "standard": "ISO/IEC 27001:2022"},
+                              {"type": "CMMI", "standard": "Level 3"}]}
+    assert [(f, v) for f, v, _ in _required_certs(ap9)] == [("9001", "2015"), ("27001", "2022")]
+    assert _required_cmmi(ap9) == 3
+
+
+def test_headcount_uses_register_and_payroll_proof(tmp_path):
+    from backend.app.qualify.checks import check_personnel
+
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/staff_stats"):
+            return httpx.Response(200, json={"by_company": [["VGIL", 484], ["Fintech", 38]]})
+        return httpx.Response(200, json={"company_documents": [
+            {"id": "ecr", "document_type": "PF Return (ECR)", "file_name": "EPF ECR return (103 members).pdf",
+             "issue_date": "2026-05-06"}]})
+
+    pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
+    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    req = ("Minimum of 250 employees on the rolls in India and a minimum of 500 employees overall, as on 31.03.2026. "
+           "Certificate from the Head of HR, supported by EPFO ECR/challan.")
+    parts = check_personnel(ctx, {"id": "PQ-4", "requirement": req}, EvidenceBag("PQ-4"))
+    assert [p["verdict"] for p in parts] == [PARTIAL, UTV]  # 484 >= 250 but EPF shows 103; 484 < 500
+    assert "103 members" in parts[0]["explanation"] and parts[0]["needs_review"]
+    assert all("SUPPORT" not in str(p) for p in parts)  # 'supported by' is not a role
+    out = finalize({"id": "PQ-4"}, parts, [])
+    assert out["verdict"] != MEETS
+
+
+def test_registrations_are_each_a_part(tmp_path):
+    from backend.app.qualify.checks import check_tax_registration
+
+    gst, pan = _pages("gst_reg06.json"), _pages("pan_card.json")
+    docs = {"gst": ("GST Registration Certificate", "27AAACV5098G1Z1", gst),
+            "pan": ("PAN Card", "AAACV5098G", pan),
+            "pf": ("PF Registration", "NGNAG0064041000", {1: "PROVIDENT FUND CODE NUMBER INTIMATION\nCode Number : "
+                                                             "NGNAG0064041000"}),
+            "itr": ("Income Tax Return", "789237111301224", _pages("itr_ack_ay2024_25.json"))}
+
+    def handler(request):
+        if request.url.path.endswith("/company"):
+            return httpx.Response(200, json={"company_documents": [
+                {"id": k, "document_type": t, "file_name": f"{k}.pdf", "certificate_number": n, "category": "x"}
+                for k, (t, n, _) in docs.items()]})
+        k = request.url.params["id"]
+        t, n, pages = docs[k]
+        return httpx.Response(200, json={"document": {"file_name": f"{k}.pdf", "document_type": t},
+                                         "pages_available": list(pages), "pages": {str(a): b for a, b in pages.items()}})
+
+    pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
+    ctx = Ctx(pms, QualifyLLM(enabled=False), date(2025, 1, 10), {})
+    req = ("registrations towards incorporation of the firm, EPF, ESI registration, GST registration etc. The bidder "
+           "shall also possess PAN; Income Tax Returns filed for FY 2023-24")
+    parts = {p["part"]: p["verdict"] for p in check_tax_registration(ctx, {"id": "PQ-9", "requirement": req},
+                                                                       EvidenceBag("PQ-9"))}
+    assert parts["GST registration"] == MEETS and parts["PAN"] == MEETS and parts["EPF registration"] == MEETS
+    assert parts["ESI registration"] == UTV and parts["Certificate of incorporation"] == UTV
+    assert parts["Income-tax returns for FY 2023-24"] == MEETS
+
+
+def test_formality_parts_become_actions_not_evidence_failures():
+    ev = [{"id": "E1", "quote_verified": True, "extracted_by": "pattern", "template": {"level": "clean"}}]
+    formal = {"part": "Not under insolvency", "check_type": "declaration", "verdict": UTV, "evidence_ids": [],
+              "formality": True, "actions": ["declaration that the company is not under insolvency"]}
+    out = finalize({"id": "PQ-6"}, [{"part": "net worth", "verdict": MEETS, "evidence_ids": ["E1"],
+                                     "explanation": "net worth 2025-26: ₹218.45 Cr"}, formal], ev)
+    assert out["verdict"] == MEETS and "declaration that the company is not under insolvency" in out["actions"]
+    only = finalize({"id": "PQ-11"}, [formal], ev)
+    assert only["verdict"] == UTV and only["basis"] == "declaration"
+
+
+def test_pure_experience_criteria_send_the_whole_requirement_and_the_tender_scope():
+    from backend.app.qualify.experience import _tender_context, experience_text
+
+    req = ("The Bidder should have successfully designed, developed, and implemented at least one similar project "
+           "involving an AI-powered building plan scrutiny system. The Bidder shall furnish documentary evidence of "
+           "such experience.")
+    assert experience_text({"requirement": req, "check_types": ["similar_experience"]}) == req
+    mixed = experience_text({"requirement": "The bidder shall be a Private Limited Company. With minimum 5 years of "
+                                            "experience in Website Design", "check_types": ["legal_entity", "similar_experience"]})
+    assert mixed.startswith("With minimum 5 years")
+    ctx = Ctx(None, QualifyLLM(enabled=False), BID, {"title": "Housekeeping manpower for the Shrine Board"})
+    assert "Housekeeping manpower" in _tender_context(ctx) and "THIS tender" in _tender_context(ctx)
+
+
+def test_go_live_certificates_count_as_completion_proof():
+    bag, ids = _project_bag(("loi", "LOI", [("2022-05-09", "award")]))
+    res = assess("AI-powered building plan scrutiny system", _reading(("portal", ids["loi"], "same", [1], None)), bag,
+                 window=None, bid_date=BID, years_n=None, proof="work order & certificate for GO-live of the project",
+                 alts=None)
+    assert res["verdict"] == PARTIAL and any("award documents" in c for a in res["assessments"] for c in a["caveats"])
+
+
+def test_conjunctive_proof_value_threshold_and_payroll_part():
+    from backend.app.qualify.experience import needs_completion_proof, quoted_amounts, value_threshold
+
+    assert needs_completion_proof("work order & certificate for GO-live of the project")
+    assert not needs_completion_proof("Copies of work orders/ LOIs/ completion certificates.")
+    assert needs_completion_proof("Separate lists ... with the completion certificates.")
+    assert value_threshold("each of value not less than Rs.250 Lakhs, involving design") == 25_000_000
+    assert max(quoted_amounts(["The final cost of the assigned work is Rs.5,47,00,000/- (Rupees Five Crore)"])) == 54_700_000
+    assert max(quoted_amounts(["contract value Rs. 1.13 Cr"])) == 11_300_000
+    bag, ids = _project_bag(("mlwb", "Agreement", []))
+    attrs = [{"n": 1, "text": "Type of work: workflow application", "core": True},
+             {"n": 2, "text": "Project value not less than Rs.250 Lakhs", "core": True}]
+    res = assess("At least one project ... each of value not less than Rs.250 Lakhs",
+                 _reading(("MLWB", ids["mlwb"], "same", [1, 2], None), attrs=attrs), bag, window=None, bid_date=BID,
+                 years_n=None, proof=None, alts=None)
+    assert res["verdict"] == UTV and "no quoted amount reaches ₹250 lakh" in str(res["assessments"][0]["caveats"])
+    jk2 = {"category": "experience_similar_works", "requirement": "operational experience of facility management "
+           "services for not less than 3 years ... with not less than 300 employees on its payroll."}
+    assert classify(jk2)[0] == ["similar_experience", "personnel"]

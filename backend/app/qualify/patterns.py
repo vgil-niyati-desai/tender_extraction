@@ -385,3 +385,104 @@ def date_facts(text: str) -> list[dict[str, Any]]:
                 out.append({"date": value, "role": role, "quote": quote})
                 break
     return out
+
+
+# ---------------------------------------------------------------- round-4 patterns (net worth, ITR, statements, CMMI)
+
+def value_table(text: str, label: str) -> list[dict[str, Any]]:
+    """Like turnover_table, for any labelled financial row (e.g. 'Net Worth'): years as columns or as rows."""
+    flat = re.sub(r"[ \t]*\n[ \t]*", "\n", text)
+    fys = [(m, s) for m in FY.finditer(flat) if (s := fy_start(m.group(1), m.group(2)))]
+    out: list[dict[str, Any]] = []
+    if len(fys) >= 2:
+        header: list = []
+        for m, s in fys:
+            if header and re.fullmatch(r"[\s|:]*(?:Year)?[\s|:]*", flat[header[-1][0].end():m.start()], re.I):
+                header.append((m, s))
+            elif len(header) < 2:
+                header = [(m, s)]
+        if len(header) >= 2:
+            starts = [s for _, s in header]
+            tail = flat[header[-1][0].end():]
+            row = re.search(label + r"(?:\s*\[[^\]\n]{0,20}\])?[^\n\d]{0,40}\n?((?:[\s|]*-?" + INR_AMOUNT +
+                            r"(?:/-)?){%d})" % len(starts), tail, re.I)
+            if row:
+                amounts = [parse_inr(a) for a in re.findall(INR_AMOUNT, row.group(1))]
+                if len(amounts) == len(starts) and None not in amounts:
+                    return [{"fy": fy_label(s), "amount": a, "quote": row.group(0).strip()} for s, a in
+                            zip(starts, amounts)]
+    return out
+
+
+# the amount must follow the date directly ('Net-worth as on 31st March, 2026 \n 2,18,45,47,266') or as '... is Rs. X'
+# in the same sentence; a heading such as 'Computation of net-worth ... as on 31 March 2026' followed by other rows
+# (Share Capital ...) is not a net-worth figure
+_NET_WORTH_AT = re.compile(
+    r"Net[\s-]*worth[^\n]{0,120}?(?:as\s+(?:at|on)\s+)?31\s*\S{0,3}\s*March,?\s+(20\d{2})"
+    r"(?:[\s:|]*|[^\n]{0,120}?(?:\n[^\n]{0,120}?)?\bis\s+(?:Rs\.?|INR|₹)\s*)"
+    r"(-?\s*\(?\d{1,3}(?:,\d{2})*,\d{3}(?:\.\d+)?\)?)", re.I)
+
+
+def net_worth_facts(text: str) -> list[dict[str, Any]]:
+    """[{fy, amount, quote}] from a net-worth certificate ('Net-worth as on 31st March, 2026 2,18,45,47,266') or a
+    table row labelled Net Worth with years as columns."""
+    out = [{"fy": fy_label(int(m.group(1)) - 1), "amount": -parse_inr(re.sub(r"[()\s-]", "", m.group(2)))
+            if re.search(r"[(-]", m.group(2)) else parse_inr(m.group(2)), "quote": " ".join(m.group(0).split())[:300],
+            "raw_quote": m.group(0)}
+           for m in _NET_WORTH_AT.finditer(text)]
+    out = [o for o in out if o["amount"] is not None]
+    if not out:
+        out = value_table(text, r"Net[\s-]*Worth")
+    return out
+
+
+def itr_facts(text: str) -> list[dict[str, Any]]:
+    """Income-tax return acknowledgements: [{fy, ay, quote}] (FY = assessment year - 1)."""
+    out = []
+    for m in re.finditer(r"Assessment\s*Year\s*[:\-]?\s*(20\d{2})\s*[-–]\s*(\d{2})", text, re.I):
+        start = fy_start(m.group(1), m.group(2))
+        if start:
+            out.append({"fy": fy_label(start - 1), "ay": fy_label(start), "quote": m.group(0)})
+    return out
+
+
+def statement_year(text: str) -> dict[str, Any] | None:
+    """The financial year an audited statement covers, from its own text."""
+    m = re.search(r"(?:year|period)\s+ended\s+(?:on\s+|as\s+(?:at|on)\s+)?31\s*\S{0,3}\s*March,?\s+(20\d{2})", text, re.I) \
+        or re.search(r"(?:FROM\s+)?01\s*\S{0,3}\s*APRIL,?\s+(?:20\d{2})\s+TO\s+31\s*\S{0,3}\s*MARCH,?\s+(20\d{2})", text, re.I) \
+        or re.search(r"as\s+(?:at|on)\s+31\s*\S{0,3}\s*March,?\s+(20\d{2})", text, re.I)
+    if not m:
+        return None
+    return {"fy": fy_label(int(m.group(1)) - 1), "quote": " ".join(m.group(0).split())}
+
+
+UDIN = re.compile(r"UDIN\s*[:\-–—]*\s*([0-9]{8}[A-Z]{6}[0-9]{4})")
+CMMI_LEVEL = re.compile(r"CMMI\s*(?:-?\s*(?:DEV|SVC)\s*)?(?:Maturity\s+)?(?:Level|ML)\s*[-:]?\s*(\d)", re.I)
+
+
+def cmmi_facts(text: str) -> dict[str, Any] | None:
+    m = CMMI_LEVEL.search(text)
+    if not m:
+        return None
+    out: dict[str, Any] = {"level": int(m.group(1)), "quote": m.group(0)}
+    exp = re.search(r"(?:Certificate\s+Expiry|Expiry\s+Date|Valid\s+(?:until|upto|up\s+to|till))", text, re.I)
+    if exp:
+        d = _DATE_ANY.search(text, exp.end(), exp.end() + 200)
+        if d:
+            out["valid_until"] = parse_date(d.group(0))
+            out["valid_until_quote"] = d.group(0)
+            out["valid_until_label"] = exp.group(0)
+    cert = re.search(r"Certificate\s*(?:No\.?|Number)\s*[:\-]?\s*([A-Z0-9][A-Z0-9 \-/]{4,})", text)
+    if cert:
+        out["certificate_number_quote"] = cert.group(0).strip()
+    return out
+
+
+def reference_date(text: str, bid_date: date | None) -> tuple[date | None, str]:
+    """A criterion's own reference date ('as on 31.03.2026'), else the bid date."""
+    m = re.search(r"as\s+on\s+(\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+,?\s+\d{4})", text or "", re.I)
+    if m:
+        d = parse_date(m.group(1))
+        if d:
+            return d, f"'as on {m.group(1)}' in the requirement"
+    return bid_date, "bid date"
