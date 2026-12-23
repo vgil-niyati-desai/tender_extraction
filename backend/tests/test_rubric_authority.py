@@ -199,3 +199,30 @@ def test_a_declared_fact_the_reader_skips_twice_still_gets_its_row():
 
     h = harvest([{"file": "f.pdf", "page": 1, "text": form}], GW(), None)
     assert any("paid all taxes" in r["requirement"] for r in h.rows)
+
+
+HEAD = ["Sr No", "Section", "Details", "Clarification Required", "Remarks by Committee"]
+
+
+@pytest.mark.parametrize("cells,want", [
+    (["7", "3.1", EXPERIENCE, "We request you to allow IT/ERP related projects", "Accepted", "", ""], "yes"),  # spare empty columns
+    (["7", "3.1", EXPERIENCE, "We request you to allow IT/ERP related projects", "", "", ""], "no"),  # nothing after the query
+    (["7", "3.1", EXPERIENCE, "We request you to allow IT/ERP related projects", "Kindly refer the RFP document", ""], "no"),
+    (["7", "", "3.1", EXPERIENCE, "We request you to allow IT/ERP related projects", "", "As per RFP"], "no"),
+    (["7", "3.1", EXPERIENCE, "We request you to allow IT/ERP related projects", "Revised"], "yes"),
+])
+@pytest.mark.parametrize("header", [HEAD, None])
+def test_the_reply_is_found_whatever_empty_columns_the_table_has(cells, want, header):
+    from backend.app.rubric.authority import row_verdict
+    assert row_verdict(cells, header, "ERP related", "IT/ERP related") == want
+
+
+def test_the_original_date_is_found_in_the_amendment_when_the_uploaded_rfp_is_the_revised_one():
+    c = {"clause_ref": "Submission deadline", "before": None, "after": "06-10-2025, 5:00 PM"}
+    r = {"tender_meta": {"original_submission_date": "06-10-2025", "final_submission_date": "06-10-2025"}, "corrigenda_changes": [{"impact": "date", "source_file": "C1.pdf", **c}]}
+    apply_dates(r, ["C1.pdf", "C2.pdf"], {"submission": []}, {"submission": [D("25-09-2025"), D("06-10-2025")]})
+    assert r["tender_meta"]["original_submission_date"] == "25.09.2025" and r["tender_meta"]["final_submission_date"] == "06-10-2025"
+    # two older dates: which one it was is not decided
+    r["tender_meta"]["original_submission_date"] = "06-10-2025"
+    apply_dates(r, ["C1.pdf"], {"submission": []}, {"submission": [D("25-09-2025"), D("20-09-2025")]})
+    assert r["tender_meta"]["original_submission_date"] == "06-10-2025"

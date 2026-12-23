@@ -1305,7 +1305,11 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
     if sources.amendments:
         from .amend import apply_dates  # noqa: PLC0415
 
-        for note in apply_dates(rubric, amend_names, sched_base):
+        quoted: dict[str, list] = {}
+        for _, pgs in sources.amendments:
+            for kind_, ds in schedule("\n".join(p.text for p in pgs)).items():
+                quoted.setdefault(kind_, []).extend(ds)
+        for note in apply_dates(rubric, amend_names, sched_base, quoted):
             corrections["dates_from_accepted_changes"] += 1
             rep.add("final_dates", note, severity="info")
     key_dates: dict[str, Any] = {}

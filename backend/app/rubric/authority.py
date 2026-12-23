@@ -73,21 +73,33 @@ def _header(cells: list[str]) -> tuple[int | None, int | None] | None:
     return (q, r) if r is not None and (q is not None or old) else None
 
 
+def _reply_cell(cells: list[str], header: list[str] | None) -> tuple[str | None, bool]:
+    """(the authority's reply, whether the row holds a query). Table readers add empty columns, so the reply is the filled cell
+    under the reply heading or, failing that, after the query; '' when nothing follows the query; None when it cannot be told."""
+    cols = _header(header) if header else None
+    filled = [i for i, c in enumerate(cells) if c.strip()]
+    asks = [i for i in filled if _ASKS.search(cells[i]) and not _KEEPS.search(cells[i]) and len(cells[i]) > 15]
+    if cols:
+        q, r = cols
+        if len(cells) == len(header or []):
+            return cells[r], q is not None
+        if q is not None or asks:  # other column count: what is printed after the query
+            at = max(asks) if asks else q
+            later = [cells[i] for i in filled if i > (at or 0)]
+            return (later[-1] if later else ""), True
+        return (cells[filled[-1]] if filled else None), False
+    if asks:
+        later = [cells[i] for i in filled if i > max(asks)]
+        return (later[-1] if later else ""), True
+    return (cells[filled[-1]] if len(filled) >= 3 else None), False
+
+
 def row_verdict(cells: list[str], header: list[str] | None, before: Any, after: Any) -> str:
     """The verdict for a change read from one table row."""
-    cols = _header(header) if header else None
-    filled = [i for i, c in enumerate(cells) if c]
-    if not filled:
-        return "unclear"
-    asks = any(_ASKS.search(c) for i, c in enumerate(cells[:-1]) if len(c) > 15)
-    if cols and cols[1] is not None and (len(cells) == len(header or [])):
-        reply = cells[cols[1]]
-        is_query = cols[0] is not None
-    else:
-        reply, is_query = cells[-1], asks  # an empty last cell is an empty reply
-        if not cols and not asks and len(filled) < 3:
-            return "unclear" if not _SETS.search(reply) else "yes"
-    if is_query or asks:
+    reply, is_query = _reply_cell(cells, header)
+    if reply is None:
+        return "yes" if cells and _SETS.search(" ".join(cells)) and not any(_ASKS.search(c) for c in cells) else "unclear"
+    if is_query:
         return reply_verdict(reply, before, after)
     if _EMPTY.match(reply) or _KEEPS.search(reply) and not _SETS.search(reply):
         return "no"

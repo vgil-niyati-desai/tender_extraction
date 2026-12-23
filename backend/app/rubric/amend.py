@@ -356,9 +356,10 @@ _DATE_KINDS = (
 _OTHER_DATE = re.compile(r"(?i)\bpre-?\s?bid|\bclarif|\bquer(?:y|ies)|\bpublish|\bpublication|\bvalid|\bdownload|\bstart|\bsale\b|\bpresentation|\bwebsite|\bcompletion|\bdemonstration|\bfinancial\s+bid\s+open|\bprice\s+bid\s+open")
 
 
-def apply_dates(rubric: dict, names: list[str], base: dict[str, list]) -> list[str]:
+def apply_dates(rubric: dict, names: list[str], base: dict[str, list], quoted: dict[str, list] | None = None) -> list[str]:
     """The final date = the last amendment that moves it; the original = the date the first one replaces, as the RFP prints it.
-    Only accepted changes count, and a date is only moved later."""
+    Only accepted changes count, and a date is only moved later. ``quoted``: the dates the amendment files themselves print as this
+    deadline - when the uploaded RFP is the revised one, the date it had before is printed only there."""
     from .validate import dates_in  # noqa: PLC0415
 
     meta = rubric.setdefault("tender_meta", {})
@@ -406,6 +407,9 @@ def apply_dates(rubric: dict, names: list[str], base: dict[str, list]) -> list[s
             said.append(f"tender_meta.{final_field} set to {meta[final_field]!r}: the last amendment that moves it (was {meta[f'{final_field}_by_model']!r})")
         printed = base.get(kind) or []
         first = steps[0][0] if steps[0][0] and (steps[0][0] in printed or not printed) else printed[0] if len(printed) == 1 else steps[0][0]
+        if first is None and final not in printed:
+            older = sorted({d for d in (quoted or {}).get(kind) or [] if d < steps[0][1]})
+            first = older[0] if len(older) == 1 else None
         have = dates_in(meta.get(first_field))
         if first and have[:1] != [first] and have and have[0] in {n for _, n, _ in steps} and have[0] not in printed:  # an amended date is no original
             meta[f"{first_field}_by_model"] = meta.get(first_field)
