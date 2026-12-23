@@ -10,6 +10,13 @@ from backend.app.qualify_tq import match as M
 from backend.app.qualify_tq import stand
 from backend.app.qualify_tq import whole_row as W
 
+@pytest.fixture(autouse=True)
+def _own_guard(monkeypatch):
+    """These tests are about the rows, not about who has the last word: our own guard, whatever the setting in the code."""
+    from backend.app.qualify_tq import stand as last
+    monkeypatch.setattr(last, "MODE", "own"), monkeypatch.setattr(last, "WINNER", None)
+
+
 
 def item(title, description, marks=10, **kw):
     return {"id": "TQ-1", "title": title, "description": description, "max_marks": marks, "evidence_required": None, **kw}

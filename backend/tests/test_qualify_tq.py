@@ -19,6 +19,13 @@ from backend.app.qualify_tq import reading as R
 from backend.app.qualify_tq import scheme as S
 from backend.app.qualify_tq import verify as V
 
+@pytest.fixture(autouse=True)
+def _own_guard(monkeypatch):
+    """These tests are about the rows, not about who has the last word: our own guard, whatever the setting in the code."""
+    from backend.app.qualify_tq import stand as last
+    monkeypatch.setattr(last, "MODE", "own"), monkeypatch.setattr(last, "WINNER", None)
+
+
 ROWS = json.loads((Path(__file__).parent / "data" / "tq_wordings.json").read_text(encoding="utf-8"))
 KINDS = {"count": {"bands", "base_increment"}, "value": {"bands"}, "per_unit": {"per_unit"}, "compound": {"compound"},
          "named": {"named"}, "all_or_nothing": {"all_or_nothing"}, "proportional": {"proportional"}, "person": {"person"}}
