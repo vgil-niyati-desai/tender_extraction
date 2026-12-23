@@ -309,9 +309,16 @@ _DECLARED_FACT = re.compile(
     # the same fact put the other way round: 'No legal or regulatory action is pending against us'
     r"|\bno\b[^.;]{0,80}\b(?:actions?|proceedings?|cases?|litigations?|investigations?|enquir(?:y|ies)|inquir(?:y|ies)|suits?|prosecutions?)\b[^.;]{0,60}"
     r"\b(?:pending|initiated|instituted|under\s*way|contemplated|filed)\b[^.;]{0,40}\bagainst\s+(?:us|me|our|my|(?:the\s+)?(?:bidder|firm|company|agency|tenderer|applicant))\b")
+_CONDUCT = (r"(?:corrupt\w*|fraud\w*|collusi\w+|coerci\w+|brib\w+|bid-?\s?rigging|cartel\w*|(?:prohibited|undesirable|restrictive|obstructive|unethical|unfair|illegal)\s+(?:trade\s+)?(?:practices?|means|conduct|activit\w+))")
 _DISQUALIFIES = re.compile(
     r"(?is)\b(?:canvass\w*|influenc\w+|corrupt|fraudulent|collusi\w+|coerci\w+|bribe\w*|misrepresent\w*)\b.{0,260}?\b(?:disqualif\w*|reject\w*|not\s+be\s+considered|debar\w*)\b"
-    r"|\b(?:disqualif\w*|reject\w*)\b.{0,160}?\b(?:canvass\w*|influenc\w+|corrupt|fraudulent|collusi\w+|coerci\w+|bribe\w*|misrepresent\w*)\b")
+    r"|\b(?:disqualif\w*|reject\w*)\b.{0,160}?\b(?:canvass\w*|influenc\w+|corrupt|fraudulent|collusi\w+|coerci\w+|bribe\w*|misrepresent\w*)\b"
+    # the parties and agents a legal text lists between the two may take several lines: anywhere in the same sentence
+    rf"|\b(?:bids?|proposals?|applications?|tenders?|offers?)\b[^.;]{{0,120}}\breject\w*[^.;]{{0,800}}?\b{_CONDUCT}"
+    rf"|\breject\w*\s+(?:a|an|any|the)\s+(?:bids?|proposals?|applications?|tenders?|offers?)\b[^.;]{{0,800}}?\b{_CONDUCT}"
+    rf"|\b(?:bidders?|tenderers?|applicants?|bids?|proposals?)\b[^.;]{{0,120}}\bdisqualif\w*[^.;]{{0,800}}?\b{_CONDUCT}"
+    # forbidden outright, without naming what follows from it
+    rf"|\b(?:bidders?|tenderers?|applicants?|participants?)\b[^.;]{{0,300}}?\b(?:shall|must|should|will)\s+(?:not|refrain\s+from|abstain\s+from|never)\b[^.;]{{0,120}}?\b(?:engag|indulg|resort|involv|commit|practi[sc]|adopt)\w*\b[^.;]{{0,160}}?\b{_CONDUCT}")
 
 
 def bid_by_wording(text: str) -> bool:

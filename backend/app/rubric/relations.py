@@ -309,7 +309,8 @@ _EXPERIENCE = frozenset({"experience_similar_works", "technical_capacity"})
 
 # facts about the bidder's past that 'not blacklisted' does not cover: each is proved, or broken, on its own
 _FACT_KINDS = (re.compile(r"(?i)\blitigations?\b|\blegal\b[^.;]{0,30}\b(?:actions?|proceedings?|cases?)\b|\b(?:actions?|proceedings?|cases?|suits?)\b[^.;]{0,40}\b(?:pending|initiated|instituted)\b"),
-               re.compile(r"(?i)\bconvict\w*|\bcriminal\b"), re.compile(r"(?i)\binsolven\w*|\bbankrupt\w*|\bliquidation\b|\bwinding[-\s]up\b"))
+               re.compile(r"(?i)\bconvict\w*|\bcriminal\b"), re.compile(r"(?i)\binsolven\w*|\bbankrupt\w*|\bliquidation\b|\bwinding[-\s]up\b"),
+               re.compile(r"(?i)\bcorrupt\w*|\bfraudulent\b|\bcoercive\b|\bcollusive\b|\bbrib\w+|\b(?:prohibited|undesirable|restrictive)\s+practices?\b"))
 
 
 def adds_something(text: str, others: str, into: str | None = None) -> bool:

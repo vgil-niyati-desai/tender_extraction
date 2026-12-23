@@ -25,7 +25,7 @@ from .bds_join import enrich_rubric_rows
 from .consolidate import consolidate_bid_rows, filter_other_noise
 from .fact_enrich import enrich_missing_facts
 from .derive import derive_thresholds
-from .qa import apply_changes
+from .amend import apply_changes
 from .second import second_opinion
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
 from .repair import find_gaps, marks_conflict, recheck_marks, scale_groups, validation_gaps
@@ -144,7 +144,7 @@ def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple
     """Validation and the code-owned fields of a normalised rubric (also used by ``rubric_cli --revalidate``)."""
     rubric["tender_meta"]["base_rfp_files"] = base_names
     rubric["tender_meta"]["corrigendum_files"] = [name for name, _ in amendments]
-    n_applied = apply_changes(rubric)  # C4: code applies criteria changes to the rows they name (replayed by revalidate)
+    n_applied = apply_changes(rubric, amendments)  # C4: code applies criteria changes to the rows they name (replayed by revalidate)
     _fix_core_bid_stages(rubric)
     n_bds = enrich_rubric_rows(rubric, base_pages + [pg for _, pgs in amendments for pg in pgs])
     n_derived = derive_thresholds(rubric)  # R-C2a: '20% of the estimated cost' -> the rupee figure, computed in code

@@ -2,8 +2,7 @@
 
 The rows are split in code (PyMuPDF table detection on typed pages; <tr>/<td> rows of an OCR reading). A focused
 Gemma question per batch classifies each row: no_change / clarification / amendment (with clause, before, after,
-impact). Only amendment rows become corrigenda_changes. ``apply_changes`` then applies a change to the one row its
-clause number names (the model lists 'clause X -> new text'; code applies it).
+impact). Only amendment rows become corrigenda_changes; ``amend.apply_changes`` then applies them to the rows they name.
 """
 from __future__ import annotations
 
@@ -109,32 +108,3 @@ def classify_rows(name: str, rows: list[dict], gw: Gateway, cfg: Settings) -> QA
                                         "after": x.get("after"), "impact": x.get("impact") or "other",
                                         "page": f"p.{page}" if page else None, "extracted_by": "qa_rows"})
     return res
-
-
-def _labels(ref: str) -> set[str]:
-    return {re.sub(r"\s+", "", x) for x in re.findall(r"\d{1,2}(?:\.\d{1,2}){0,3}(?:\s*\(\w{1,4}\))?", ref or "")}
-
-
-def apply_changes(rubric: dict) -> int:
-    """A criteria change naming exactly one existing row by its clause number is applied to that row: the row records
-    the amendment, and a full new text (>= 40 characters) replaces its requirement (the old text is kept)."""
-    applied = 0
-    rows = (rubric.get("pq_criteria") or []) + (rubric.get("tq_criteria") or [])
-    for c in rubric.get("corrigenda_changes") or []:
-        impact = str(c.get("impact") or "").lower()
-        if impact not in ("eligibility", "technical", "pq", "tq", "criteria") or not c.get("after"):
-            continue
-        labels = _labels(str(c.get("clause_ref") or ""))
-        targets = [r for r in rows if re.sub(r"\s+", "", str(r.get("rfp_sl_no") or "").strip(".")) in labels]
-        if len(targets) != 1:
-            continue
-        t = targets[0]
-        t["amendment_text"] = c.get("after")
-        if len(str(c["after"])) >= 40 and "requirement" in t:
-            # the row now reads as amended: amended_by makes validation look for its text in that amendment
-            t["amended_by"] = c.get("source_file")
-            t.setdefault("requirement_before", t.get("requirement"))
-            t["requirement"] = c["after"]
-            t["source_quote"] = c["after"]
-        applied += 1
-    return applied

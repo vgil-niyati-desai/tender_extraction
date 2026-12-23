@@ -208,6 +208,11 @@ Telemetry records each call's `purpose` and `section` (`all`, `details`, `pq`, `
      `cloud_service_provider`, `oem`; empty or `all` = every bidder. A rule against consortia binds every bidder.
    - A paragraph of running text that states several bidder conditions gives one row for each (`separate.py`), each quoting its own
      words; `extraction.harvest.separated` counts the rows added. A numbered table item stays one row, except for a prohibition in it.
+   - `pq_criteria[].deleted_by` `{"file", "page", "quote"}`: a corrigendum deletes this clause. The row stays in the list with
+     `status: "deleted"` and its `stage` unchanged; a live bid condition is stage `bid` AND status `active`. The deletion must be printed in
+     the corrigendum. `deleted_text` (a list of the same objects) = only a part was taken out of the `requirement`.
+   - An amended row's `requirement` states the new value; `requirement_before`, `amended_by` and `amendment_text` keep the change. A
+     change that could not be placed leaves the text alone and sets `needs_review` with a reason (`amend.py`).
    - The EMD / bid security is a row of its own at stage `submission`: a formality, never a judged bid condition.
    - `pq_criteria[].parts` holds only restatements for display: nothing in it needs a verdict of its own.
    - `tq_criteria[].raw_max_marks` and `marks_scale` (`{"raw_total", "scaled_to", "factor"}`): a section scored out of A and scaled to

@@ -160,7 +160,7 @@ def test_c4_only_amendment_rows_become_changes():
 
 
 def test_c4_apply_changes_only_to_one_named_row():
-    from backend.app.rubric.qa import apply_changes
+    from backend.app.rubric.amend import apply_changes
 
     long_after = "The bidder shall have an average annual turnover of Rs 8 crore in the last three financial years."
     rubric = {"pq_criteria": [{"rfp_sl_no": "5.3", "requirement": "Turnover Rs 10 crore"},
@@ -175,7 +175,8 @@ def test_c4_apply_changes_only_to_one_named_row():
     r53, r54, a, b = rubric["pq_criteria"]
     assert r53["requirement"] == long_after and r53["requirement_before"] == "Turnover Rs 10 crore"
     assert r53["amended_by"] == "C1.pdf"
-    assert r54["requirement"] == "Experience" and r54["amendment_text"] == "5 years" and "amended_by" not in r54
+    assert r54["requirement"] == "Experience. [Amended by C1.pdf: 5 years]" and r54["amendment_text"] == "5 years"  # the judged text has it
+    assert r54["needs_review"] and r54["requirement_before"] == "Experience"
     assert "amendment_text" not in a and "amendment_text" not in b  # ambiguous target: left alone
 
 
