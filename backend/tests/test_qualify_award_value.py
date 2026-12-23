@@ -233,3 +233,78 @@ def test_two_values_that_cannot_be_told_apart_cap_at_partial():
     res = _run(REQ, _reading(("Portal", [ids["cc.pdf"], ids["contract.pdf"]], [1, 2])), bag)
     a = res["assessments"][0]
     assert res["verdict"] == PARTIAL and any("cannot tell" in c for c in a["caveats"])
+
+
+# ---------------------------------------------------------------- look-back without a date; this tender's own award
+
+def _dated_bag(docs):
+    bag, ids = EvidenceBag("PQ-D"), {}
+    for pid, dtype, fname, page, quote in docs:
+        meta = {"_id": f"d-{fname}", "file_name": fname, "document_type": dtype}
+        ids[fname] = bag.add_quote(meta, {1: page}, quote, fact=quote, supports="work", extracted_by="llm", page=1,
+                                   values={"project_id": pid})
+    return bag, ids
+
+
+SOFT = ("Completion Certificate", "cc.pdf", "Certified: design and development of the web portal for the Board",
+        "design and development of the web portal for the Board")
+
+
+@pytest.mark.parametrize("text", [
+    "web portal development for a government department in the last 5 years",
+    "similar work completed during the last three financial years for a State department",
+])
+def test_no_quote_backed_date_never_counts_in_a_look_back_row(text):
+    bag, ids = _dated_bag([("p1", *SOFT)])
+    reading = {"attributes": [{"n": 1, "text": "web portal development", "core": True}], "summary": "s",
+               "projects": [{"project": "Portal", "evidence_ids": [ids["cc.pdf"]], "work_type": "same",
+                             "client_type": "govt", "shows": [1], "options_shown": {}, "reason": "r"}]}
+    r = assess(text, reading, bag, window=date(2021, 4, 1), bid_date=BID, years_n=None, proof=None, alts=None)
+    assert r["verdict"] == UTV
+    assert "date not shown in the documents" in " ".join(r["assessments"][0]["caveats"])
+
+
+@pytest.mark.parametrize("text", [
+    "web portal development for a government department",  # no look-back window: the date is not needed
+    "experience of web portal development for any government client",
+])
+def test_no_date_needed_without_a_look_back_window(text):
+    bag, ids = _dated_bag([("p1", *SOFT)])
+    reading = {"attributes": [{"n": 1, "text": "web portal development", "core": True}], "summary": "s",
+               "projects": [{"project": "Portal", "evidence_ids": [ids["cc.pdf"]], "work_type": "same",
+                             "client_type": "govt", "shows": [1], "options_shown": {}, "reason": "r"}]}
+    assert assess(text, reading, bag, window=None, bid_date=BID, years_n=None, proof=None, alts=None)["verdict"] == MEETS
+
+
+@pytest.mark.parametrize("ref, fname", [
+    ("IN-PCMU-SMART-488279-CS-QCBS", "Contract_2026-02-10_REF-IN-PCMU-SMART-488279-CS-QCBS.pdf"),
+    ("RFP/IT/2025/0457 dated 12.03.2025", "Work order RFP-IT-2025-0457 dated 12.03.2025.pdf"),
+])
+def test_the_award_of_this_tender_never_counts_for_it(ref, fname):
+    bag, ids = _dated_bag([("p1", "Contract", fname, "Contract for web solutions. Total contract value Rs. 3.5 crore",
+                            "Total contract value Rs. 3.5 crore")])
+    reading = {"attributes": [{"n": 1, "text": "web solutions", "core": True}], "summary": "s",
+               "projects": [{"project": "Web solutions", "evidence_ids": [ids[fname]], "work_type": "same",
+                             "client_type": "govt", "shows": [1], "options_shown": {}, "reason": "r"}]}
+    r = assess("web solutions for a government department", reading, bag, window=None, bid_date=BID, years_n=None,
+               proof=None, alts=None, own_ref=ref)
+    assert r["verdict"] == UTV and "award of this tender itself" in " ".join(r["assessments"][0]["caveats"])
+
+
+@pytest.mark.parametrize("ref", [
+    "IN-PCMU-SMART-501122-CS-QCBS",  # another tender of the same programme: a genuine past award
+    "RFP/12",                         # too short to be distinctive: never used
+])
+def test_another_tenders_award_still_counts(ref):
+    fname = "Contract_2024_REF-IN-PCMU-SMART-488279-CS-QCBS.pdf"
+    bag, ids = _dated_bag([("p1", "Contract", fname, "Contract for web solutions. Total contract value Rs. 3.5 crore",
+                            "Total contract value Rs. 3.5 crore")])
+    reading = {"attributes": [{"n": 1, "text": "web solutions", "core": True}], "summary": "s",
+               "projects": [{"project": "Web solutions", "evidence_ids": [ids[fname]], "work_type": "same",
+                             "client_type": "govt", "shows": [1], "options_shown": {}, "reason": "r"}]}
+    r = assess("web solutions for a government department", reading, bag, window=None, bid_date=BID, years_n=None,
+               proof=None, alts=None, own_ref=ref)
+    base = assess("web solutions for a government department", reading, bag, window=None, bid_date=BID, years_n=None,
+                  proof=None, alts=None)
+    assert r["verdict"] == base["verdict"] != UTV  # award-only: Partially Meets, exactly as without the reference
+    assert "award of this tender itself" not in " ".join(r["assessments"][0]["caveats"])
