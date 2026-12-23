@@ -140,6 +140,17 @@ def strip_marking(text: str) -> str:
     return re.sub(r"\s+", " ", "".join(keep)).strip(" ;.")
 
 
+_PERIOD_OF_WORKS = re.compile(r"\b(?:(?:in|during|within|over|for)\s+)?(?:any\s+of\s+)?(?:the\s+)?(?:last|past|previous|preceding)\s+(?:\(?\w+\)?\s+){1,3}?years?\b|"
+                              r"\b(?:operation|operational|live|running|use|maintained|working)\b[^.;]{0,25}?\b(?:since|for|from)\b[^.;]{0,20}?\byears?\b", re.I)
+_DID_WORKS = re.compile(r"\b(?:constructed|supplied|installed|implemented|developed|printed|executed|completed|delivered|built|laid|commissioned|carried\s+out|undertaken|provided|rolled\s+out)\b", re.I)
+
+
+def _years_of_the_firm(text: str) -> bool:
+    """The years counted are the firm's own, not the period in which works were done or how long a system has been live."""
+    rest = _PERIOD_OF_WORKS.sub(" ", text)
+    return bool(re.search(r"\b(?:years?|yrs?)\b", rest, re.I)) or not _DID_WORKS.search(text)
+
+
 def row_type(item: dict[str, Any], scheme: dict[str, Any] | None = None) -> dict[str, Any]:
     """{type, sure, why}. `why` is shown to the user; for 'person' it is the reason a person must score the row."""
     scheme = scheme or S.read(item)
@@ -182,9 +193,11 @@ def row_type(item: dict[str, Any], scheme: dict[str, Any] | None = None) -> dict
         return got(TURNOVER, "turnover from CA certificates / audited statements")
     if _OTHER_FIN.search(title) or (_OTHER_FIN.search(scored) and _FIN_PROOF.search(proof) and not _WORK.search(title)):
         return got(OTHER_FIN, "net worth / profit / solvency from the company's financial papers")
+    if measure == "years" and not _years_of_the_firm(whole):  # 'one RCC bridge during the last ten years': the years are the period of the works
+        measure = None
     if measure == "years" and scheme["kind"] in ("bands", "per_unit", "base_increment", "all_or_nothing", "proportional"):
         return got(YEARS, "years the firm has worked")
-    if _YEARS_OF_FIRM.search(scored) and not _WORK_PROOF.search(proof) and measure in (None, "years"):
+    if _YEARS_OF_FIRM.search(scored) and _years_of_the_firm(whole) and not _WORK_PROOF.search(proof) and measure in (None, "years"):
         return got(YEARS, "years the firm has worked", sure=measure == "years")
     if measure == "centres" or (_OFFICE.search(title) and not work_proof) or _OFFICE_PROOF.search(proof):
         return got(PRESENCE, "an office or support centre at a place")

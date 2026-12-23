@@ -22,7 +22,7 @@ _MARKS_TALK = [re.compile(p, re.I) for p in (
     rf"(?:[:=\-]\s*)?{_N}\s*(?:\([^()]*\)\s*)?{_MK}(?:\s+each)?",
     rf"\b(?:full|partial|nil|zero|no|additional|extra|remaining|half)\s+{_MK}",
     rf"\b(?:{_MK})?\s*(?:shall|will|would|may|to)\s+be\s+(?:awarded|given|allotted|allocated|considered|counted|evaluated)\b(?:\s+to\s+(?:the\s+)?(?:bidders?|firms?|agenc(?:y|ies)|compan(?:y|ies)|those))?(?:\s+(?:who|which|that|having))?(?:\s+(?:have|has|is|are))?",
-    r"\b(?:otherwise|else)\b.*$", r"\bbasis\s+of\s+marking\b|\bmarking\s+(?:scheme|criteria|system)\b|\bslabs?\b\s*:?",
+    r"\b(?:otherwise|else)\b[^.;|\n\])]*", r"\bbasis\s+of\s+marking\b|\bmarking\s+(?:scheme|criteria|system)\b|\bslabs?\b\s*:?",
     rf"\b{_MK}", r"^\W*(?:for\s+)?(?:per|each|every)\s+(?:project|assignment|order|work|contract|client)\b(?=\s+(?:successfully\s+)?\w+ed\b|\W*$)",
     r"^\W*(?:(?:for|per|if)\b\s*)?(?:each|every|per|any|for\s+each|for\s+every|if|when|for)\b")]
 # 'any 1', '3 or more', 'up to 2', '>5 and <7' in front of what is counted
@@ -106,23 +106,63 @@ def from_marks(item: dict[str, Any], said: str) -> str:
         best = min((x for x in short if {w for w in limits(x) if not w.isdigit()} == shared), key=len, default="")
         if best and shared - have:
             out.append(best)
+    return _with_the_rest(item, said, out)
+
+
+def _with_the_rest(item: dict[str, Any], said: str, out: list[str]) -> str:
+    """The lines whose words are still in neither: a bracket behind the slabs, a cell behind '|', a half sentence after 'marks for every university where ...'. Slabs that each name something
+    else stay out: they are the marking scheme's, and what no check looks at is named by unasked()."""
+    have = limits(" ".join([said, *out]))
+    lines = [(line, [_bare(x) for x, m in S.pairs(line) if m > 0]) for line in _lines(item)]
+    slabs = [x for _, labels in lines for x in labels]
+    for line, labels in lines:
+        if labels and len(slabs) > 1:  # behind or between the slabs: what is in no label
+            rest = _bare(re.sub(r"\s+", " ", _without(line, [x for x, _ in S.pairs(line)])))
+        else:
+            rest = _bare(line)
+        new = {w for w in limits(rest) if not w[0].isdigit()} - have - (limits(" ".join(slabs)) if len(slabs) > 1 else set())
+        if new:
+            out.append(rest[:400])
+            have |= limits(rest)
     return ". ".join(x[:1].upper() + x[1:] for x in out)
 
 
-def unasked(item: dict[str, Any], asked: list[str]) -> list[str]:
-    """Printed words and figures that restrict something and stand in nothing that was asked or measured (``asked``). The figures of slabs are the marking scheme's."""
-    from . import items as I
-    body = str(item.get("description") or item.get("source_quote") or "")
-    plain = f"{item.get('title') or ''}. {I.strip_marking(_NOTE.sub(' ', body))}. {item.get('_parent_text') or ''}"
-    marks = [x for _, g in _marks_clauses(body) for x in g]
-    have = limits(" ".join(asked))
-    words = lambda t: re.findall(r"\bsystem\s+integrators?\b|\bco-?\s?op\b|[A-Za-z][A-Za-z'\u2019\-]*[A-Za-z]|\d[\d,.]*", t, re.I)  # noqa: E731
-    out = []
-    for text, slab in [(plain, False)] + [(x, True) for x in marks]:
-        for w in words(text):
-            c = limits(w)
-            if not c or c <= have or (w[0].isdigit() and slab):
-                continue
-            out.append(w)
-    return list(dict.fromkeys(out))
+def _without(line: str, labels: list[str]) -> str:
+    line = S.normalise(line)
+    for x in sorted(labels, key=len, reverse=True):
+        line = line.replace(x, " ", 1)
+    return line
 
+
+def _lines(item: dict[str, Any]) -> list[str]:
+    body = _NOTE.sub(" ", S.normalise(str(item.get("description") or item.get("source_quote") or "")))
+    return [x.strip() for x in re.split(r"[\n|;\[\]]|(?<!Rs)(?<!No)(?<!Nos)(?<!Cr)(?<!cr)(?<!viz)\.\s+(?=[A-Z0-9(])|\((?=[^()]{30,}\))", body) if x.strip()]
+
+
+# a size that is no count of projects and no money: '300 beds', '1,000 buses', '3 lakh meters'
+_SIZE = re.compile(r"(?<![\d.,])(\d[\d,.]*)\s*(?:(?:lakhs?|crores?|thousand|million)\s+)?(?!(?:lakhs?|crores?|cr|or|and|to|each|marks?|points?|pts|nos?|years?|yrs?|months?|projects?|works?|orders?|contracts?|assignments?|"
+                   r"clients?|customers?|systems?|installations?|implementations?|sites?|states?|modules?|certificates?|certifications?|employees?|persons?|people|staff|in|of|for|per|above|below|more|less|upto|such|other|similar|"
+                   r"banks?|ucbs?|dccbs?|societ(?:y|ies)|unions?|institut\w+|universit(?:y|ies)|colleges?|municipal\w*|corporations?|departments?|organi[sz]ations?|hospitals?|agenc(?:y|ies)|bodies|offices?|cent(?:re|er)s?|audits?|reports?|"
+                   r"completed|valid|live|number|operational|and|with|by|from|the|a|is|are|was|were|will|shall|ka|x)\b)([A-Za-z]{4,})", re.I)
+
+
+def unasked(item: dict[str, Any], asked: list[str], tested: list[str] = ()) -> list[str]:
+    """Printed words and figures that restrict something and stand in nothing that was asked or measured (``asked``). The row's whole text is read, with only the marks and their figures taken
+    out, so nothing is lost by the way a table was flattened. The figures of slabs are the marking scheme's, unless they are a size ('300 beds'):
+    ``tested`` holds the figures the scheme tests, which say nothing about beds."""
+    from . import items as I
+    body = _NOTE.sub(" ", S.normalise(str(item.get("description") or item.get("source_quote") or "")))
+    whole = " . ".join([str(item.get("title") or ""), *[_bare(x) for x in _lines(item)], str(item.get("_parent_text") or "")])
+    plain = f"{item.get('title') or ''}. {I.strip_marking(body)}"
+    have, figures = limits(" ".join(asked)), {w.strip(".,").replace(",", "") for w in re.findall(r"\d[\d,.]*", " ".join(asked))}
+    out = []
+    for w in re.findall(r"\bsystem\s+integrators?\b|\bco-?\s?op\b|[A-Za-z][A-Za-z'\u2019\-]*[A-Za-z]", whole, re.I):
+        c = limits(w)
+        if c and not c <= have:
+            out.append(w)
+    sizes = [m.group(1) for m in _SIZE.finditer(whole)]
+    for w, known in [(w, figures | set(tested)) for w in re.findall(r"(?<![\d.,])\d[\d,.]*", plain)] + [(w, figures) for w in sizes]:
+        n = w.strip(".,").replace(",", "")
+        if re.fullmatch(r"\d+(?:\.\d+)?", n) and n not in known and f"{float(n):g}" not in known:
+            out.append(w.strip(".,"))
+    return list(dict.fromkeys(out))

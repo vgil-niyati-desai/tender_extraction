@@ -505,12 +505,15 @@ _STAFF_FIGURE = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{1,5})\b(?!\s*(?:y
                            r"(?:employees?|staff|persons?|people|personnel|professionals?|engineers?|manpower|\w+(?:ers|ors|ists|ians|ants|ees)\b))", re.I)
 
 
+_STAFF_AFTER = re.compile(r"\b(?:employees?|staff|manpower|personnel|persons)\b[^.;\d]{0,40}?(?:minimum|min\.?|at\s*least|not\s+less\s+than|>=)\s*(\d{1,5})\b", re.I)  # 'Full time staff - minimum 75'
+
+
 def headcount(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     text = I.strip_marking(f"{item.get('title') or ''}. {item.get('description') or ''}")
     kind = _QUALIFIED_STAFF.search(text)
     cap = (f"the staff register and the EPF return do not say who is '{kind.group(0)}'; an HR certificate that lists them is "
            "needed") if kind else None
-    printed = [int(m.group(1).replace(",", "")) for m in _STAFF_FIGURE.finditer(text)]
+    printed = [int(m.group(1).replace(",", "")) for rx in (_STAFF_FIGURE, _STAFF_AFTER) for m in rx.finditer(text)]
     asked: list[int] = []
 
     def ask(v: float | None) -> str:
@@ -630,13 +633,15 @@ def _nothing_unasked(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any
     """A word or figure of the row that restricts something and stood in no question was not checked: then nothing in the row is proven, and the words are named."""
     if not any(u["status"] == E.PROVEN for u in r.units) and not r.proven_marks:
         return
-    r.measured += [f"{n:g}" for n in _scheme_figures(s) for n in ({n, n / CR, n / 1e5} if n >= 1e5 else {n})]  # tested against by the marking scheme
+    tested = [f"{n:g}" for n in _scheme_figures(s) for n in ({n, n / CR, n / 1e5} if n >= 1e5 else {n})]  # tested against by the marking scheme
     asked = [_MEASURED.get(kind, "")] + [str(u["unit"]) for u in r.units] + r.measured
-    left = whole_row.unasked(item, asked)
+    left = whole_row.unasked(item, asked, tested)
     if left and ctx.llm.enabled:  # the list of things asked says which of them ask something; without a whole list all of them do
         got = checklist(ctx.llm, str(item.get("title") or ""), str(item.get("description") or item.get("source_quote") or ""), str(item.get("_parent_text") or ""), section=item["id"])
         if got["ok"]:
-            said = whole_row.limits(" ".join(a["words"] for a in got["asked"]))
+            # a heading names the subject; only where it goes into the question anyway (past work) can it restrict something
+            title = whole_row.limits(str(item.get("title") or ""))
+            said = whole_row.limits(" ".join(a["words"] for a in got["asked"] if not (a["kind"] == "unclear" and kind != I.EXPERIENCE and whole_row.limits(a["words"]) <= title)))
             left = [w for w in left if whole_row.limits(w) & said]
     if not left:
         return
