@@ -173,3 +173,16 @@ def test_a_slash_list_of_certificates_is_any_one_of_them(tmp_path):
     crit = {"id": "K", "requirement": "Team", "personnel": [
         {"role": "Security Analyst", "count": 1, "qualification": "CISA/ CEH/ CISSP/ CISM/ CRISC"}]}
     assert [p["verdict"] for p in C.check_personnel(_ctx(tmp_path, [], staff), crit, EvidenceBag("K"))] == [MEETS]
+
+
+@pytest.mark.parametrize("text, counts", [
+    ("One project of the stated value. PQ 5 Manpower Strength", []),
+    ("Sr. No. 5 Staff details to be given in Form 3", []),
+    ("Clause 7 personnel requirements apply", []),
+    ("PQ 5 Manpower: the bidder must have at least 50 employees", ["50"]),
+    ("The bidder should have a minimum of 120 employees and 30 engineers", ["120"]),
+    ("Work order No. 14 with 25 employees on site", ["25"]),
+])
+def test_a_row_label_is_no_number_of_staff(text, counts):
+    from backend.app.qualify.checks import _headcounts
+    assert [m.group(1) for m in _headcounts(text)][:max(1, len(counts))] == counts

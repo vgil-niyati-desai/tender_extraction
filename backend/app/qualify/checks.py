@@ -2751,6 +2751,23 @@ _HEAD_NOUN = (r"(?:employees|staff|personnel|manpower|persons|people|workers|pro
               r"resources|team\s+members|headcount)")
 _HEADCOUNT = re.compile(rf"(\d[\d,]*)(?:\s*(?:-|–|to)\s*\d[\d,]*)?\s*\)?\s+(?:{_HEAD_ADJ}\s+){{0,3}}{_HEAD_NOUN}\b"
                         r"(?P<rest>[^.;,]{0,40})", re.I)
+# 'PQ 5 Manpower Strength', 'Sr. No. 5 Staff', 'Clause 7 Personnel': the number is the row's label, not a count
+_ROW_LABEL = re.compile(r"(?:\b(?:[PT]Q|EC|Sr|Sl|S|No|Nos|Clause|Cl|Section|Sec|Para|Point|Item|Row|Annexure|Table|Page|Form|"
+                        r"Criteri(?:on|a))\b\s*[.:\-]*\s*(?:No\b\.?\s*:?\s*)?|\d\.)$", re.I)
+
+
+def _headcounts(text: str) -> list[re.Match]:
+    """Each 'N employees' of the text, without numbers that only label a row or clause."""
+    out, at = [], 0
+    while m := _HEADCOUNT.search(text or "", at):
+        if _ROW_LABEL.search(text[max(0, m.start() - 24):m.start()]):
+            at = m.end(1)  # the count may stand right after the label ('PQ 5 Manpower: at least 50 employees')
+        else:
+            out.append(m)
+            at = max(m.end(), m.start() + 1)
+    return out
+
+
 # 'N employees, including technical, implementation and support personnel': the roles describe the total
 _TOTAL_INCLUDING = re.compile(r"\b(?:employees|staff|personnel|manpower)\b[^.;]{0,30}?\b(?:including|incl\.?|comprising|"
                               r"consisting\s+of|covering)\b", re.I)
@@ -3151,7 +3168,7 @@ def _certified_counts(crit: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[
     left = req
     for s, e in sorted(spans, reverse=True):
         left = left[:s] + " " + left[e:]
-    if rest_roles or _HEADCOUNT.search(left) or _ON_PAYROLL.search(left):
+    if rest_roles or _headcounts(left) or _ON_PAYROLL.search(left):
         return asks, {**crit, "personnel": rest_roles, "requirement": left}
     return asks, None
 
@@ -3285,7 +3302,7 @@ def _role_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
     by_company = dict((c, n) for c, n in stats.get("by_company") or [])
     company = "VGIL" if "VGIL" in by_company else None
     req = crit.get("requirement") or ""
-    text_counts = [(int(m.group(1).replace(",", "")), m.group("rest")) for m in _HEADCOUNT.finditer(req)] or \
+    text_counts = [(int(m.group(1).replace(",", "")), m.group("rest")) for m in _headcounts(req)] or \
         [(int(m.group(1).replace(",", "")), "") for m in _ON_PAYROLL.finditer(req)]
     if _QUALIFIER.search(req):
         return [_qualification_part(ctx, crit, role, count, bag) for role, count in roles] or \
@@ -3432,7 +3449,7 @@ def personnel_mode(crit: dict[str, Any]) -> tuple[str, list]:
         return ("certified", [a["role"] for a in asks]) if rest is None else ("mixed", [a["role"] for a in asks])
     roles = [(p.get("role"), p.get("count")) for p in crit.get("personnel") or [] if p.get("role")]
     req = crit.get("requirement") or ""
-    text_counts = [int(m.group(1).replace(",", "")) for m in _HEADCOUNT.finditer(req)] or \
+    text_counts = [int(m.group(1).replace(",", "")) for m in _headcounts(req)] or \
         [int(m.group(1).replace(",", "")) for m in _ON_PAYROLL.finditer(req)]
     if _QUALIFIER.search(req):
         return "qualifier", [r for r, _ in roles]

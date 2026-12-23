@@ -20,7 +20,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from ..rubric.validate import norm
-from .garbled import contradicts
+from .garbled import _real_words, contradicts
 
 # claim stems: a fact may only use them when the quote does (groups are accepted as equivalent wording)
 CLAIM_GROUPS = [
@@ -30,7 +30,7 @@ CLAIM_GROUPS = [
     ("award",), ("website", "web site", "web portal", "web-portal", "portal", "web"), ("portal", "web portal"),
     ("cms", "content management"), ("wcag", "accessib"), ("gigw",), ("seo", "search engine"),
     ("harden",), ("security", "secur"), ("payment gateway", "payment-gateway"), ("sso", "single sign"),
-    ("erp",), ("admission",), ("examination",), ("recruit",), ("responsive",), ("migration",),
+    ("erp",), ("admission",), ("examination",), ("recruit",), ("responsive",),
     ("university",), ("college",), ("school",), ("institut",), ("education",), ("compan",), ("private",),
     ("autonomous",), ("mobile",), ("e-commerce", "ecommerce", "e commerce"), ("redesign",), ("upgrad",),
 ]
@@ -50,18 +50,26 @@ def _words(s: str) -> list[str]:
 
 
 def _has(term: str, q: str, q_words: list[str]) -> bool:
-    """Term in the quote: exact prefix match, or each word OCR-close to a quote word ('ponal' ~ 'portal')."""
+    """Term in the quote: exact prefix match, or each word close to a quote word the scan misread ('ponal' ~ 'portal').
+    A real word is never a misreading of another ('cost' is not 'host', 'co-operative' is not 'operate')."""
     if re.search(rf"\b{re.escape(term)}", q):
         return True
     parts = term.split()
-    return all(any(len(w) >= 4 and (qw.startswith(w) or (len(qw) >= 4 and SequenceMatcher(None, w, qw[:len(w) + 2])
-                                                          .ratio() >= 0.7)) for qw in q_words) for w in parts)
+    return all(any(len(w) >= 4 and (qw.startswith(w) or (len(qw) >= 4 and _misread(qw) and
+                                                          SequenceMatcher(None, w, qw[:len(w) + 2]).ratio() >= 0.7))
+                   for qw in q_words) for w in parts)
+
+
+def _misread(word: str) -> bool:
+    real = _real_words()
+    return word not in real and not all(p in real for p in word.split("-")) and word.replace("-", "") not in real
 
 
 def check_fact(fact: str, quote: str, meta_text: str = "") -> dict[str, Any]:
     """{status: supported|uncertain|unsupported, missing_terms, missing_numbers, coverage}."""
-    f = norm(fact)
+    f = re.sub(r"\bco[\s-]+operati", "cooperati", norm(fact))  # 'co-operative' says nothing of operating
     q = re.sub(r"\s*…\s*", " ", norm(quote))  # a composite quote's gap is not a word
+    q = re.sub(r"\bco[\s-]+operati", "cooperati", q)
     q_words = re.findall(r"[a-z][a-z\-]+", q)
     q_digits = re.sub(r"\D", " ", re.sub(r"(?<=\d)[,./-](?=\d)", "", q))
     missing_numbers = [d for d in _digits(f) if d not in q_digits.split() and d not in re.sub(r"\D", "", q)]
