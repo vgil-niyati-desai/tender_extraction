@@ -95,11 +95,11 @@ _FYONE = r"(?:(?:and |for )*(?:fy|f\.y\.?|financial year|ay|a\.y\.?|assessment y
 _FYLIST = (r"(?:(?:i\.? ?e\.?|namely|viz\.?|that is|being)[ ,:]*)?(?:(?:for|of|in|during|as per) )?(?:the )?(?:last )?(?P<w>(?:financial years?|fiscal years?|assessment years?|fys?|f\.y\.?s?|ays?|a\.y\.?s?)?)[ .:,(\[]*"
            rf"(?P<list>{_FYONE}(?:[ ,&/]*(?:and|to|till|&|,|/| )[ ,&]*{_FYONE})*)")
 _BID = (r"(?:the )?(?:last |due |closing |final )?(?:date (?:and time )?)?(?:of |for )?(?:the )?(?:submission of (?:the |this |its |their )?(?:bids?|tenders?|proposals?|rfp|offers?)|(?:bid|tender|proposal)s? (?:submission|due|closing)(?: date)?|"
-        r"receipt of (?:the )?bids|bidding|(?:the )?bids?|(?:the )?tender)")
+        r"receipt of (?:the )?bids|submission|bidding|(?:the )?bids?|(?:the )?tender)")
 _ISSUE = r"(?:the )?(?:date of )?(?:the )?(?:issue|publication|floating) of (?:the |this )?(?:rfp|tender|nit|bid|eoi)(?: document)?|(?:the )?date of (?:the |this )?(?:rfp|nit|eoi)"
 _MON = "|".join(sorted((m for m in MONTHS), key=len, reverse=True))
 _DAY = rf"(?:\d{{1,2}}[./-]\d{{1,2}}[./-]\d{{4}}|\d{{1,2}} ?(?:st|nd|rd|th)?(?: day of)?[ ,.'-]*(?:{_MON})[ ,.'-]*\d{{4}}|(?:{_MON}) \d{{1,2}}(?:st|nd|rd|th)?[ ,]+\d{{4}})"
-_ASON = rf"(?:as on|as at|as of|at the time of|ending(?: on| in| with)?|ended(?: on| in)?|on)(?: the)? (?:(?P<day>{_DAY})|(?P<my>(?:{_MON})[ ,.'-]*\d{{4}})|(?P<issue>{_ISSUE})|(?P<bid>{_BID})|(?P<today>date\b))"
+_ASON = rf"(?:as on(?: the)? (?:financial year|fy) (?:ending|ended)(?: on)?|as on|as at|as of|at the time of|ending(?: on| in| with)?|ended(?: on| in)?|on)(?: the)? (?:(?P<day>{_DAY})|(?P<my>(?:{_MON})[ ,.'-]*\d{{4}})|(?P<issue>{_ISSUE})|(?P<bid>{_BID})|(?P<today>date\b))"
 
 # where money comes from: only words that name a line of business; the phrase is compared word for word with what the app checked
 _TRADE = (r"(?:it|ites|information|technology|software|hardware|erp|services?|solutions?|business|operations?|indian?|development|implementation|application|applications|maintenance|support|and|or|its|the|their|"
@@ -107,7 +107,7 @@ _TRADE = (r"(?:it|ites|information|technology|software|hardware|erp|services?|so
 _SCOPE = rf"(?:(?:exclusively|only|solely|generated|derived|earned|arising) )*(?:from|out of|by way of) (?P<scope>{_TRADE}(?:[ ,/&]+{_TRADE})*)"
 
 _SUBJECT = (r"(?:(?:the|a|an|any|our) )?(?:(?:sole|prime|interested|prospective|participating|eligible) )?(?:bidder|tenderer|applicant|agency|company or firm|firm|firms|company|vendor|service provider|bidders|bidding entity|supplier|contractor)"
-            r"(?: ?(?:/|or) ?(?:the )?(?:consortium partners?|firm|company|agency|tenderer))?(?:'s?)?(?! (?:should|shall|must) not have been)")
+            r"(?: ?(?:/|or) ?(?:the )?(?:consortium partners?|firm|company|agency|tenderer|(?:oem|original (?:solution|software) developer)(?: ?\( ?osd ?\))?))?(?:'s?)?(?! (?:should|shall|must) not have been)")
 _GLUE = r"(?:should|shall|must|has to|needs? to|is required to|also|necessarily|mandatorily|have|has|having|possess(?:es|ing)?|be|is|are|been|a|an|the|of|with|and be|to be|own|show|achieved|for)"
 
 _words: dict[str, re.Pattern] = {}
@@ -320,8 +320,15 @@ def _turnover_head(r: _Reader, i: int) -> tuple[int, str, Any] | None:
 
 _net_worth_head = _simple("head", r"(?:minimum )?net[ -]?worth")
 _positive = _simple("positive", r"positive|not (?:be )?negative")
+
+
+def _none_negative(r: _Reader, i: int) -> tuple[int, str, Any] | None:
+    m = r.at(rf"not be negative in any of (?:the )?{_LAST} {_COUNT} (?P<q>{_Q}){_YEARS}", i)
+    return (m.end(), "years", {"n": n, "audited": "audited" in m.group("q"), "ay": False, "positive": True}) if m and (n := _count(m)) else None
+
+
 _turnover = _money("turnover", _turnover_head, [_simple("mode", r"\(?average of", "average")], lambda s: "amount" in s and (s.get("years") or {"n": 1}).get("n", 1) is not None or "amount" in s and "fys" in s)
-_net_worth = _money("net_worth", _net_worth_head, [_positive], lambda s: ("positive" in s or "amount" in s) and ("dir" not in s or "amount" in s))
+_net_worth = _money("net_worth", _net_worth_head, [_none_negative, _positive], lambda s: ("positive" in s or (s.get("years") or {}).get("positive") or "amount" in s) and ("dir" not in s or "amount" in s))
 _profit_head = _simple("head", r"profit[ -]?making(?: (?:company|entity|firm|organi[sz]ation))?|profitable(?: (?:company|entity))?|(?:(?:made|earned|make|making|positive) )?(?:a )?(?:net )?profits?(?: after tax(?:es)?(?: ?\( ?pat ?\))?)?")
 _no_loss = _simple("head", r"not (?:have )?(?:incurred|made|suffered)(?: any)?(?: net)? loss(?:es)?", "no loss")
 _profit = _money("profit", _profit_head, [_no_loss], lambda s: "dir" not in s or "amount" in s)
@@ -374,7 +381,9 @@ def _company_act(text: str) -> bool:
 
 def _entity(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
     j = i
-    while m := (r.at(_SUBJECT, j) or r.at(r"(?:should|shall|must|has to|needs to|also|either|be|is|are)", j)):
+    if m := r.at(_SUBJECT + r"(?= (?:should|shall|must|has to|needs to|is|are)\b)", i):
+        j = _GAP.match(r.t, m.end()).end()
+    while m := r.at(r"(?:should|shall|must|has to|needs to|also|either|be|is|are)", j):
         j = _GAP.match(r.t, m.end()).end()
 
     def more(k: int, got: list[dict[str, Any]]) -> Iterator[tuple[int, list[dict[str, Any]]]]:
@@ -474,7 +483,7 @@ _STD = r"(?P<std>\d{4,5}(?:-\d)?)(?: ?: ?(?P<v>\d{4})(?P<vs>(?: ?/ ?(?:iso ?)?(?
 _CERT_NAMES = (r"(?:-? ?\(?(?:(?:it|information technology) service management(?: system)?|information security management(?: system)?|quality management(?: system)?|quality)\)?)?")
 _ISO = rf"(?:iso(?: ?/ ?iec)?|is ?/ ?iso) ?-? ?{_STD}{_CERT_NAMES}(?: or (?:latest|higher|later|above)(?: version)?)?"
 _CMMI = (r"(?:sei )?(?:capability maturity (?:model integration )?)?(?:cmmi?|level \d ?\( ?cmmi)(?: ?-? ?(?:dev(?:elopment)?))?(?: maturity)?,? ?-?(?:level)? ?-? ?(?P<l>[1-5]|iii|iv|v)(?: ?\((?:capability maturity model integration)\))?"
-         r"(?: certifi\w+)?(?: ?(?:or|and|&) ?(?:above|higher))?")
+         r"(?: certifi\w+)?(?: ?\(?(?:or|and|&) ?(?:above|higher)\)?)?")
 _CERT_WORD = r"(?:certifications?|certificates?|certified|appraisal|accreditation)(?: registrations?)?"
 
 
@@ -492,11 +501,13 @@ def _certs(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
             ones.append((m.end(), {"iso": m.group("std"), "versions": years}))
         if m := r.at(_CMMI, k):
             ones.append((m.end(), {"cmmi": {"iii": 3, "iv": 4, "v": 5}.get(m.group("l")) or int(m.group("l"))}))
+        if not ones and (m := r.at(rf"(?:international organi[sz]ation for standardi[sz]ation ?\(? ?\"?iso\"?\)?|iso) (?:{_CERT_WORD})", k)):
+            ones.append((m.end(), {"iso": None, "versions": []}))
         for end, one in ones:
             tail = end
             if q := r.at(rf" ?{_CERT_WORD}", tail):
                 tail = q.end()
-            if q := r.at(r" ?(?:or|/) (?:(?:its |any )?equivalent|equal)(?: quality)?(?: certifications?| certificates?)?(?: registrations?)?", tail):  # one more way to meet it: it only widens
+            if q := r.at(r" ?(?:or|/) ?(?:(?:its |any )?equivalent|equal)(?: quality)?(?: certifications?| certificates?)?(?: registrations?)?", tail):  # one more way to meet it: it only widens
                 tail = q.end()
             new = [*got, one]
             sep = re.compile(r"[\s,;/&().:-]*(?:(?:and|or|\d{1,2}[.)]|i{1,3}[.)]|[a-e][.)]|quality|security|cmmi(?= ?:))[\s,:.]*)*").match(r.t, tail)
@@ -552,28 +563,36 @@ def _staff(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
 # ---------------------------------------------------------------- the papers a row names
 
 PAPERS = [  # (kind, wording)
-    ("incorporation", r"certificates? of (?:incorporation|registration)(?: ?/ ?(?:registration|incorporation))?|(?:company )?(?:registration|incorporation) certificates?|proof of indian registration"),
+    ("incorporation", r"certificates? of (?:incorporation|registration)(?: ?/ ?(?:registration|incorporation))?|(?:company registration|incorporation) certificates?|proof of indian registration"),
     ("other form", r"partnership deeds?|(?:llp|partnership) agreements?|firm takeover agreement|instrument of partnership"),
+    ("client", r"work orders?|client certificates?|completion certificates?"),
     ("articles", r"memorandum of associations?|articles of associations?|moa|aoa"),
-    ("accounts", r"(?:audited (?:and certified )?)?(?:annual )?(?:balance sheets?|profit (?:and|&) loss (?:statements?|accounts?)|p ?& ?l(?: statements?| accounts?)?|financial statements?|annual reports?)"),
-    ("ca", r"(?:turnover |net ?worth )?certificates? (?:duly )?(?:signed |certified |issued |obtained )?(?:from|by|of)(?: a| the| an)?(?: practi[sc]ing| independent)? (?:statutory auditors?|chartered accountants?|ca)|(?:ca|chartered accountant|statutory auditor)(?:'s)? certificates?"),
+    ("accounts", r"(?:audited (?:and certified )?)?(?:annual )?(?:balance sheets?|profit (?:and|&) loss(?: statements?| accounts?)?|p ?& ?l(?: statements?| accounts?)?|financial statements?|annual reports?)"),
+    ("ca", r"(?:turnover |net ?worth )?certificates? (?:duly )?(?:signed |certified |issued |obtained )?(?:from|by|of)(?: a| the| an)?(?: practi[sc]ing| independent)? (?:statutory auditors?|chartered accountants?|ca)|(?:ca|chartered accountant|statutory auditor)(?:'s)? certificates?|the same (?:shall|should|must) be (?:duly )?certified by (?:a |the )?(?:chartered accountants?|statutory auditors?|ca)"),
     ("gst", r"gst(?: registration)?(?: certificates?)?|gstin"), ("pan", r"pan(?: ?cards?)?"),
-    ("held", r"(?:valid |relevant )*(?:iso|cmmi)(?: level [1-5])? certificates?|(?:valid |relevant |each |these |all |registration )*(?:certificates?|certifications?|certification documents?)(?: of registration)?"),
+    ("held", r"(?:any |other |relevant )*(?:documentary evidence|documents? to prove that the bidder is a legal entity)|assessment certificates?|(?:valid |relevant )*(?:iso|cmmi)(?: level [1-5])? certificates?|(?:valid |relevant |each |these |all |registration )*(?:certificates?|certifications?|certification documents?)(?: of registration)?"),
     ("bidder", r"self[- ]declarations?|declarations?|undertakings?|(?:company )?letter ?heads?|company profile"),
 ]
-_PAPER_WORDS = (r"(?:ca's|a|an|the|of|or|and|&|/|if any|if applicable|copy|copies|valid|self[- ]attested|attested|certified|duly|signed|by|from|on|in|(?:is )?to be (?=submitted|enclosed|attached|provided|furnished|uploaded)|(?:should|shall|must) be (?=submitted|enclosed|attached|provided|furnished|uploaded|supported)|submitted|enclosed|attached|submit|enclose|attach|"
+_PAPER_WORDS = (r"(?:in support thereof|certificate number|validity period|registration number|(?:or )?equivalent quality certification|or equivalent|year of execution of the work|ca's|a|an|the|of|or|and|&|/|if any|if applicable|copy|copies|valid|self[- ]attested|attested|certified|duly|signed|by|from|on|in|(?:(?:is )?to be|(?:should|shall|must) be)(?= (?:submitted|enclosed|attached|provided|furnished|uploaded|supported))|which (?:is|are) valid|independent|authenticated|self[- ]certified|like|such as|etc\.?|any|other|certification|auditing agency|copy|practi[sc]ing|submitted|enclosed|attached|submit|enclose|attach|"
                 r"evidence|supported|issued|certifying body|certificate number|validity period|legible|"
                 r"provided|furnished|uploaded|chartered accountants?|ca|\(ca\)|statutory auditors?|auditors?|company secretary|authori[sz]ed signatory|bidder|company|clearly|mentions?|mentioning|stating|certifying|showing|the turnover|annual turnover|"
-                r"turnover|net ?worth|net profit|average annual turnover|respective|relevant|supporting|as|for|each|year|years|said|with|registration number|seal|signature|audited|proof|as per|published)")
+                r"turnover|net[ -]?worth|net profit|average annual turnover|respective|relevant|supporting|as|for|each|year|years|said|with|registration number|seal|signature|audited|proof|as per|published)")
 
 
 def _papers(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
     """'Copy of Certificate of Incorporation / Partnership deed', 'Certificate from a CA with UDIN': which papers, and what must stand on them."""
-    j, kinds, marks, fys = i, [], set(), None
+    j, kinds, marks, fys, certs = i, [], set(), None, []
     ends = []
     while j < len(r.t):
         j = _GAP.match(r.t, j).end()
-        for k, p in PAPERS:
+        cert = r.at(_ISO, j) or r.at(_CMMI, j)
+        if cert:  # a certificate named by its standard: it is looked up like one the condition itself asks
+            certs.append({"iso": cert.group("std"), "versions": [int(cert.group("v"))] if cert.group("v") else []} if "std" in cert.groupdict() else {"cmmi": {"iii": 3, "iv": 4, "v": 5}.get(cert.group("l")) or int(cert.group("l"))})
+            j = cert.end()
+            ends.append(j)
+            continue
+        long = r.at(r"certificate number|(?:or )?equivalent quality certification|registration(?= self)", j)
+        for k, p in [] if long else PAPERS:
             if m := r.at(p, j):
                 kinds.append(k)
                 break
@@ -585,11 +604,11 @@ def _papers(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
                 j = got[0]
                 ends.append(j)
                 continue
-            elif (got := _years(r, j)) or (got := _as_on(r, j)) and got[2] == "bid":
+            elif (got := _years(r, j)) or (got := _as_on(r, j)) and (got[2] == "bid" or isinstance(got[2], date) and (got[2].month, got[2].day) == (3, 31)):
                 j, m = got[0], None
                 ends.append(j)
                 continue
-            elif m := r.at(_PAPER_WORDS, j):
+            elif m := long or r.at(_PAPER_WORDS, j):
                 pass
             else:
                 n = re.match(r"[/&]", r.t[j:])
@@ -601,9 +620,9 @@ def _papers(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
         ends.append(j)
         if re.match(r"\s*[.;](?!\d)", r.t[j:]):
             break
-    if kinds and ends:
+    if (kinds or certs) and ends:
         said = r.t[i:ends[-1]]
-        yield ends[-1], Form("papers", {"kinds": list(dict.fromkeys(kinds)), "any": bool(re.search(r"\bor\b|/", said)), "marks": marks, "fys": fys}, said)
+        yield ends[-1], Form("papers", {"kinds": list(dict.fromkeys(kinds)), "any": bool(re.search(r"\bor\b|/", said)), "marks": marks, "fys": fys, "certs": certs}, said)
 
 
 def _filler(r: _Reader, i: int) -> Iterator[tuple[int, None]]:
@@ -613,6 +632,8 @@ def _filler(r: _Reader, i: int) -> Iterator[tuple[int, None]]:
 
 
 def _office(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
+    if m := r.at(rf"(?:{_SUBJECT} )?(?:(?:should|shall|must|have|has|having|who|with) )*(?:an?|its|their|the) (?:registered )?offices? (?:in|at) (?:the state of )?(?P<p>[a-z]+(?:,? (?:state of )?[a-z]+){{0,3}}?)(?= *(?:[.;]|$))", i):
+        yield m.end(), Form("office", {"place": m.group("p")}, m.group(0))
     if m := r.at(rf"(?:{_SUBJECT} )?(?:(?:should|shall|must|have|has|having|who|with) )*(?:its|their|a|the) registered offices? in india", i):
         yield m.end(), Form("office", {"place": "india"}, m.group(0))
 
@@ -641,7 +662,7 @@ def _walk(r: _Reader, i: int, forms: list[Form], items: list[Callable]) -> list[
     apart = len(starts) > 1 or not forms or bool(re.search(r"[.,;:()\d]", r.t[max(0, before - 1):i]))
     for s in starts:
         for item in items:
-            if s == i and not apart and item is not _registered_since and not r.at(_SUBJECT, i):
+            if s == i and not apart and item not in (_registered_since, _certs_lead) and not r.at(_SUBJECT, i):
                 continue  # two conditions with nothing between them: one of them was cut short
             if item is _age and forms and forms[-1].kind != "entity" and not r.at(_SUBJECT, s):
                 continue  # '... certificates should be at least 3 years old': not the company's age
@@ -693,13 +714,26 @@ class Answer:
 
 
 Papers = Callable[[str], dict[int, str] | None]
-_FACT = {"turnover": r"turnover FY", "net_worth": r"net worth FY", "profit": r"net profit"}
 # the figure's own label on the paper: the nearest of these words before the figure must be the thing asked
 _LABELS = {"turnover": r"turn\s*-?\s*over|revenue\s+from\s+operations|gross\s+receipts", "net_worth": r"net\s*-?\s*worth", "profit": r"profits?\b|\bPAT\b",
            "": r"total\s+assets|orders?\s+(?:in\s+hand|book)|liabilit\w+|paid[\s-]*up|receivables?|expenditure|\bexports?\b|bids?\s+quoted"}
 _NOT_FINAL = re.compile(r"\bprovisional\b|\bun-?\s?audited\b|\bprojected\b|\bestimated\s+(?:turnover|figures?)", re.I)
 _NOT_ALONE = re.compile(r"\bconsolidated\s+(?:group\s+)?(?:turnover|net\s*-?worth|revenue)|\bgroup\s+(?:turnover|net\s*-?worth)|\band\s+its\s+subsidiar", re.I)
+_RUPEES = re.compile(r"\bturnover\s*(?:\|\s*)?\(?\s*(?:amount\s+)?in\s+(?:INR|Rs|rupees|₹)|\(\s*(?:amount\s+)?in\s+(?:INR|Rs|rupees|₹)|\bamount\s+in\s+(?:INR|Rs|rupees)", re.I)
 _ABROAD = re.compile(r"\b(?:USD|EUR|GBP|AED|SGD|NPR)\b|US\s*\$|[$€£]|\bNRs\b", re.I)
+
+
+def _said(e: dict[str, Any]) -> dict[str, Any]:
+    """What an evidence item states, taken from its own words: {fy, amount} of a yearly figure, {cin, type, incorporated} of the company."""
+    fact, out = str(e.get("fact") or ""), {}
+    if m := re.match(r"(turnover|net worth|net profit)\D*?FY (\d{4})-\d\d: (-?)\s*₹\s*(-?)([\d,]+(?:\.\d+)?)", fact, re.I):
+        out = {"what": {"net worth": "net_worth", "net profit": "profit"}.get(m.group(1).lower(), "turnover"), "fy": int(m.group(2)),
+               "amount": float(m.group(5).replace(",", "")) * (-1 if m.group(3) or m.group(4) else 1)}
+    if m := re.search(r"CIN ([LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6})\s*\(([^,)]+)", fact):
+        out.update(cin=m.group(1), type=m.group(2).strip())
+    if m := re.search(r"incorporated (?:on )?(\d{4}-\d\d-\d\d)", fact):
+        out["incorporated"] = m.group(1)
+    return out
 
 
 class _Row:
@@ -748,6 +782,8 @@ class _Row:
             return f"that the figures of {name} are {what.replace('_', ' ')} figures"
         head = page[:at + len(quote) + 400] if at >= 0 else page
         for rx, said in ((_NOT_FINAL, "final, audited"), (_NOT_ALONE, "the bidder's alone"), (_ABROAD, "in rupees")):
+            if rx is _ABROAD and _RUPEES.search(head):
+                continue
             if (e.get("document_type") or "") != "Financial Statement" and (m := rx.search(head if rx is not _NOT_FINAL else page)):
                 return f"that the figures of {name} are {said} ('{' '.join(m.group(0).split())}')"
         return None
@@ -802,14 +838,13 @@ def _check_money(row: _Row, f: Form) -> list[str]:
     bad: list[str] = []
     for p in row.of(what):
         for e in row.cited(p):
-            v = e.get("values") or {}
-            if not re.match(_FACT[what], str(e.get("fact") or ""), re.I) or not isinstance(v.get("amount_inr"), (int, float)) or not re.fullmatch(r"\d{4}-\d\d", str(v.get("fy") or "")):
+            v = _said(e)
+            if v.get("what") != what:
                 continue
             if w := row.money(e, what):
                 bad.append(w)
                 continue
-            start = int(v["fy"][:4])
-            values[start] = min(values.get(start, v["amount_inr"]), v["amount_inr"])
+            values[v["fy"]] = min(values.get(v["fy"], v["amount"]), v["amount"])
     window = next((w for w in windows if all(y in values for y in w)), None)
     if window is None:
         return [f"{name}: {b}" for b in dict.fromkeys(bad)] or [f"{name} for {', '.join(map(_label, windows[0]))}"]
@@ -863,7 +898,7 @@ def _identity(row: _Row) -> tuple[dict[str, Any], list[str]]:
     out: dict[str, Any] = {}
     bad = []
     for e in row.ev.values():
-        v = e.get("values") or {}
+        v = _said(e)
         if e.get("document_type") == "Incorporation Certificate" and (v.get("cin") or v.get("incorporated")):
             if w := row.paper(e):
                 bad.append(w)
@@ -937,6 +972,9 @@ def _check_cert(row: _Row, one: dict[str, Any]) -> list[str]:
     if "cmmi" in one:
         name, got = f"CMMI level {one['cmmi']}", row.of("certification", r"\bCMMI\b")
         good = [p for p in got if (m := re.search(r"CMMI level (\d)", p.get("explanation") or "")) and int(m.group(1)) >= one["cmmi"]]
+    elif one["iso"] is None:
+        name, got = "an ISO certificate", row.of("certification", r"\bISO\b")
+        good = [p for p in got if re.search(r"\b\d{4,5}(?:-\d)?:\d{4} valid until", p.get("explanation") or "")]
     else:
         name, got = f"ISO {one['iso']}", row.of("certification", rf"\b{one['iso']}(?!\d|-\d)")
         good = [p for p in got if (m := re.search(rf"\b{one['iso']}:(\d{{4}})", p.get("explanation") or "")) and (not one["versions"] or int(m.group(1)) >= min(one["versions"]))]
@@ -965,6 +1003,17 @@ def _check_staff(row: _Row, f: Form) -> list[str]:
     return [f"{f['count']} employees on the register and on the provident fund return"]
 
 
+def _check_office(row: _Row, f: Form) -> list[str]:
+    """Every word of the place stands in the bidder's own address on its GST, incorporation or ISO paper."""
+    want = _bag(f["place"]) - {"state"}
+    for e in row.ev.values():
+        if e.get("document_type") in ("GST Registration Certificate", "Incorporation Certificate", "ISO Certificate", "CA Certificate") and re.search(r"address|office|place of business", str(e.get("fact")), re.I) and not row.paper(e):
+            address = str(e.get("quote")) + " " + (" india" if re.search(r"incorporation|gst", str(e.get("document_type")), re.I) else "")
+            if want <= _bag(address):
+                return []
+    return [f"an office in {f['place']}"]
+
+
 def _check_papers(row: _Row, f: Form) -> list[str]:
     """The papers named are among those the decision rests on; those only another kind of bidder has, and those the bidder writes for the bid,
     cannot fail here."""
@@ -973,11 +1022,14 @@ def _check_papers(row: _Row, f: Form) -> list[str]:
     listed = " ".join(str(p.get("explanation")) for p in row.v.get("parts") or [] if p.get("report") or p.get("formality"))
     have = {"incorporation": "Incorporation Certificate" in types, "articles": bool(re.search(r"on file:.*(?:memorandum|articles) of association", listed, re.I)),
             "accounts": "Financial Statement" in types, "ca": "CA Certificate" in types, "gst": bool(re.search(r"\bGST", names)), "pan": bool(re.search(r"\bPAN\b", names)),
-            "held": bool(row.parts), "bidder": True, "other form": True}
+            "client": any(re.search(r"work order|completion|testimonial|contract|agreement", str(t), re.I) for t in types), "held": bool(row.parts), "bidder": True, "other form": True}
     missing = [k for k in f["kinds"] if not have[k]]
     if missing and f["any"] and any(have[k] for k in f["kinds"] if k not in ("other form", "bidder")):
         missing = []
     out = [f"the paper named: {f.text[:90]}"] if missing else []
+    if f["certs"]:
+        opens = [_check_cert(row, one) for one in f["certs"]]
+        out += [] if f["any"] and any(not o for o in opens) else [x for o in opens for x in o]
     if "accounts" in f["kinds"] and f["fys"] and not missing:
         label = " ".join(str(p.get("part")) for p in row.of("financial_documents")) or names
         out += [f"accounts for FY {_label(y)}" for y in f["fys"] if _label(y) not in label] if not f["any"] else []
@@ -989,7 +1041,7 @@ def _check_papers(row: _Row, f: Form) -> list[str]:
 _CHECKS: dict[str, Callable[[_Row, Form], list[str]]] = {
     "turnover": _check_money, "net_worth": _check_money, "profit": _check_money, "solvency": _check_solvency, "entity": _check_entity, "age": _check_age,
     "tax": _check_tax, "returns": _check_returns, "certificates": _check_certs, "validity": lambda row, f: [], "staff": _check_staff, "papers": _check_papers,
-    "office": lambda row, f: [] if _identity(row)[0].get("cin") else ["a registered office in India"],
+    "office": _check_office,
     "not blacklisted": lambda row, f: ["that the bidder is not blacklisted (its own declaration, no paper proves it)"],
 }
 _MONEY = ("turnover", "net_worth", "profit")
@@ -1033,3 +1085,22 @@ def may_stand(crit: dict[str, Any], verdict: dict[str, Any], *, bid_date: date |
             return Answer(False, False, got.kinds, f"papers asked: {named.left}")
         opens += [x for f in named.forms for x in _check_papers(row, f)]
     return Answer(not opens and verdict.get("verdict") == MEETS, True, got.kinds, "", list(dict.fromkeys(opens)))
+
+
+# ---------------------------------------------------------------- the same question on one self-contained case
+
+_CHECK_OF = [("solvency", r"solvency"), ("financial_documents", r"^audited balance sheet"), ("turnover", r"turnover"), ("net_worth", r"net worth"), ("profit", r"net profit"), ("legal_entity", r"^legal entity"),
+             ("years_in_business", r"^years in"), ("certification", r"\bISO\b|\bCMMI\b"), ("tax_registration", r"^(?:GST|PAN|TAN|EPF|ESI|income-?\s?tax returns)"), ("personnel", r"^at least [\d,]+ ")]
+
+
+def judge_case(case: dict[str, Any]) -> dict[str, Any]:
+    """A case with the condition, the finished row, the evidence and the pages of the cited papers -> {stands, understood, kinds, left, open, why}."""
+    evidence = [{**e, "file_name": e.get("paper"), "document_type": e.get("type"), "document_date": e.get("date"), "pms_doc_id": e.get("paper")} for e in case.get("evidence") or []]
+    row = case.get("row") or {}
+    parts = [{**p, "evidence_ids": p.get("evidence") or [], "check_type": next((k for k, rx in _CHECK_OF if re.search(rx, p.get("part") or "", re.I)), None)} for p in row.get("parts") or []]
+    who = case.get("bidder") or {}
+    names = [n.strip(" ()") for n in re.split(r"\(?\s*(?:earlier|formerly)\s*:?", str(who.get("name") or "")) if n.strip(" ()")]
+    pages = case.get("pages") or {}
+    answer = may_stand({"requirement": case.get("condition"), "evidence_required": case.get("proof_asked")}, {"verdict": row.get("verdict"), "parts": parts, "evidence": evidence},
+                       bid_date=parse_date(str(case.get("bid_date") or "")), bidder={"names": names, "pan": who.get("pan"), "cin": who.get("cin")}, papers=pages.get)
+    return {"stands": answer.stands, "understood": answer.understood, "kinds": answer.kinds, "left": answer.left, "open": answer.open, "why": answer.why}
