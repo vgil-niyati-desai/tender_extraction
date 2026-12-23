@@ -35,6 +35,17 @@ def test_a_faulty_file_is_named_by_row_and_field_and_never_quoted(tmp_path):
     assert "row 1: needs bid_date; row 2: needs requirement; row 3: needs its company" in str(error.value) and "SECRET" not in str(error.value)
 
 
+def test_whole_tenders_beside_the_rows(tmp_path):
+    t = {"tender_meta": {"title": "T", "final_submission_date": "20/11/2026"}, "pq_criteria": [{"id": "PQ-1", "stage": "bid", "requirement": "GST"}, {"id": "PQ-2", "stage": "bid"}]}
+    f = tmp_path / "a.json"
+    f.write_text(json.dumps({"format": S.FORMAT, "tenders": {"T": t}, "rows": [{"tender": "T", "row": "PQ-1"}]}))
+    got = R.load(f)["T"]
+    assert got["rubric"]["pq_criteria"] == t["pq_criteria"] and got["papers"] is None
+    f.write_text(json.dumps({"format": S.FORMAT, "tenders": {"T": t}, "rows": [{"tender": "T", "row": "PQ-2"}, {"tender": "T", "row": "PQ-9"}]}))
+    with pytest.raises(S.AnswerError, match="row 1: its tender has no such condition with a text; row 2"):
+        R.load(f)
+
+
 def _run():
     part = {"part": "Turnover", "check_type": "turnover", "verdict": "Meets", "explanation": "average Rs 63 crore <b> (PMS look-up for reusable text failed: SECRET {'q': 1} (x))", "evidence_ids": ["E1"]}
     ev = {"id": "E1", "file_name": "CA & Co.pdf", "page": 2, "quote": "63 crore", "fact": "average 63 crore"}

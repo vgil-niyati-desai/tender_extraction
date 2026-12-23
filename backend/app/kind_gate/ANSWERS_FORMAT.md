@@ -38,3 +38,7 @@ A row the app never read from a tender also needs its text, so that the runner c
 `companies` stands beside `rows`: `{"Zen": {"papers": [{"file_name": "CA.pdf", "document_type": "CA Certificate", "issue_date": "2026-08-01", "text": "..."}], "staff": 120}}`;
 `pages` (`{"1": "...", "2": "..."}`) may replace `text`. Rows of one `tender` share the bid date and the company; otherwise use another tender name.
 A complete made-up file: `example_unseen.json`.
+
+Several conditions of one tender can instead stand under `tenders`, beside `rows`, as the reading writes them:
+`{"tenders": {"my-tender": {"tender_meta": {"title": "...", "final_submission_date": "..."}, "pq_criteria": [{"id": "PQ-1", "stage": "bid", "requirement": "...", ...}]}}}`.
+The rows then need only `tender` and `row`.

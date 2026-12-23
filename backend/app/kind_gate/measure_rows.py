@@ -45,7 +45,18 @@ def load(path: Path) -> dict[str, dict[str, Any]]:
     if data.get("format") != FORMAT:
         raise AnswerError(f"format is not {FORMAT!r}")
     companies, out, bad = data.get("companies") or {}, {}, []
+    whole = data.get("tenders") or {}  # tenders written as the reading would give them: {name: {"tender_meta": ..., "pq_criteria": [...]}}
+    ids = {t: {str(q.get("id")) for q in w.get("pq_criteria") or [] if q.get("requirement")} for t, w in whole.items()}
     for n, r in enumerate(data.get("rows") or [], 1):
+        if r.get("tender") in whole and not r.get("requirement") and not r.get("condition"):
+            if str(r.get("row")) not in ids[r["tender"]]:
+                bad.append(f"row {n}: its tender has no such condition with a text")
+            elif not (whole[r["tender"]].get("tender_meta") or {}).get("final_submission_date"):
+                bad.append(f"row {n}: its tender needs final_submission_date")
+            else:
+                out.setdefault(str(r["tender"]), {"company": r.get("company"), "bid_date": None, "rubric": {
+                    "tq_criteria": [], "evaluation_method": {}, "ambiguities": [], "corrigenda_changes": [], **whole[r["tender"]]}})
+            continue
         c = {**{k: r[k] for k in (*CONDITION, "bid_date", "tender_title") if k in r}, **(r.get("condition") or {})}
         missing = [k for k in ("tender", "row") if not r.get(k)] + [k for k in ("requirement", "bid_date") if not c.get(k)]
         if r.get("side", "eligibility") != "eligibility":
