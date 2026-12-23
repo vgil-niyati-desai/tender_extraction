@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from backend.app.qualify.context import EvidenceBag
-from backend.app.qualify.experience import asks_work_done, assess
+from backend.app.qualify.experience import assess, completion_needed, work_state
 
 BID = date(2024, 9, 12)
 REQ = "The bidder should have implemented a leak control centre for a water board. Copy of contract document"
@@ -41,17 +41,55 @@ def test_a_contract_copy_shows_the_award_only():
     assert run(("p", "Completion Certificate", "2023-02-02", "document"))["verdict"] == "Meets"
 
 
-@pytest.mark.parametrize("text, done", [
-    ("The bidder should have implemented a control centre", True), ("must have successfully executed one ERP project", True),
-    ("Experience of successful completion of two works", True), ("The bidder should have received at least two orders for software", False),
-    ("should have executed or be executing on-going works", False), ("The bidder should have experience of hosting for a government body", True), ("Bidder must show expertise in web portals", True),
-    ("Bidder should have experience, with two orders received or on-going", False), ("Copies of two agreements", False),
+@pytest.mark.parametrize("text, proof, needed", [
+    # no paper named: experience means work done, unless the condition accepts unfinished work
+    ("The bidder should have implemented a control centre", "", True), ("Bidder must show expertise in web portals", None, True),
+    ("The bidder should have experience of hosting for a government body", "", True),
+    ("The bidder should have received at least two orders for software", "", False),
+    ("should have executed or be executing on-going works", "", False),
+    # the papers the tender names govern
+    ("The bidder should have experience of hosting for a government body", "Copies of work orders", False),
+    ("The bidder should have experience of hosting for a government body", "Work order along with completion certificate", True),
+    ("The bidder should have experience of hosting", "Any one of: (i) purchase order, (ii) completion certificate", False),
+    ("The bidder should have experience of hosting", "Purchase orders and completion certificates against each", True),
+    # ... unless its own words ask for finished work
+    ("must have successfully executed one ERP project", "Copies of work orders", True),
+    ("Experience of three branches in the last three completed financial years", "Copies of work orders", False),
 ])
-def test_which_conditions_ask_for_work_done(text, done):
-    assert asks_work_done(text) is done
+def test_when_a_completion_paper_is_needed(text, proof, needed):
+    assert completion_needed(text, proof) is needed
+
+
+class _LLM:
+    enabled = True
+
+    def __init__(self, **got):
+        self.got = got
+
+    def json_call(self, *a, **k):
+        return self.got
+
+
+@pytest.mark.parametrize("got, state", [
+    ({"state": "unfinished_accepted", "words": "is presently engaged"}, "unfinished_accepted"),
+    ({"state": "unfinished_accepted", "words": "ongoing works are accepted"}, "not_said"),  # not the condition's words
+    ({"state": "finished", "words": "experience of supplying"}, "not_said"),  # says nothing about finished work
+    ({"state": "finished", "words": "has supplied"}, "finished"), ({"state": "maybe"}, "not_said"), ({}, "not_said"),
+    ({"state": "unfinished_accepted", "words": "is presently engaged by a school"}, "unfinished_accepted")])
+def test_the_models_reading_counts_only_with_the_conditions_own_words(got, state):
+    from types import SimpleNamespace
+
+    from backend.app.qualify.experience import ask_work_state
+    text = "Bidder with experience of supplying desks has supplied or is presently engaged by a school"
+    assert ask_work_state(SimpleNamespace(llm=_LLM(**got)), {"id": "X"}, text) == state
 
 
 def test_an_order_plus_a_certificate_asks_for_both():
     from backend.app.qualify.experience import needs_completion_proof
     assert needs_completion_proof("1. Work Order + Work Completion Certificates from the client OR 2. Work Order + Certificate by CA")
     assert not needs_completion_proof("Work orders / completion certificates")
+
+
+def test_an_installation_certificate_and_a_panel_letter_are_read_but_prove_no_completed_work():
+    assert run(("p", "Installation Certificate", "2023-02-02", "document"))["verdict"] == "Partially Meets"
+    assert run(("p", "Empanelment Letter", "2023-02-02", "document"))["verdict"] == "Unable to Verify"

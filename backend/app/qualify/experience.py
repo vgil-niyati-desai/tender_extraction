@@ -1123,15 +1123,19 @@ def needs_completion_proof(proof: str | None) -> bool:
     ('work orders / LOIs / completion certificates' are alternatives). 'work order & certificate for go-live' asks
     for both."""
     proof = proof or ""
-    award = re.search(r"work\s+orders?|\bLOIs?\b|letters?\s+of\s+(?:intent|award)|contracts?|purchase\s+orders?", proof, re.I)
+    award = re.search(r"work\s+orders?|\bLOIs?\b|letters?\s+of\s+(?:intent|award)|contracts?|purchase\s+orders?|agreements?", proof, re.I)
     if not _PROOF_COMPLETION.search(proof):
         # experience means work done: an LoI / work order proves award, not completion, unless the tender's own proof
         # list accepts award documents
         return not award
-    award = re.search(r"work\s+orders?|\bLOIs?\b|letters?\s+of\s+(?:intent|award)|contracts?", proof, re.I)
+    award = re.search(r"work\s+orders?|\bLOIs?\b|letters?\s+of\s+(?:intent|award)|contracts?|purchase\s+orders?|agreements?", proof, re.I)
     if not award:
         return True
-    return bool(re.search(r"(?:work\s+orders?|\bLOIs?\b|contracts?)\s*(?:&|\+|\bplus\b|and|along\s+with|with)\s*(?:the\s+|a\s+)?(?:work\s+)?"
+    if re.search(r"\bany\s+(?:one|1)\s+of\b|\beither\b", proof, re.I):
+        return False
+    return bool(re.search(r"(?:orders?|\bLOIs?\b|contracts?|agreements?)\s*(?:&|\+|\bplus\b|and|along\s+with|with|against)\s*(?:\w+\s+){0,2}?(?:work\s+)?"
+                          r"(?:completion|certificate|go-?\s*live|client|performance)|\b(?:completion|go-?\s*live)[^.;]{0,30}(?:&|\+|\bplus\b|\band\b|along\s+with)"
+                          r"[^.;]{0,20}(?:orders?|contracts?|agreements?)|\border\s+alone\b|(?:work\s+orders?|\bLOIs?\b|contracts?)\s*(?:&|\+|\bplus\b|and|along\s+with|with)\s*(?:the\s+|a\s+)?(?:work\s+)?"
                           r"(?:completion|certificate|go-?\s*live|client|performance)", proof, re.I))
 
 
@@ -1142,10 +1146,56 @@ _ORDER_ENOUGH = re.compile(r"\b(?:received|awarded|been\s+awarded|secured|obtain
                            r"\bin\s+progress\b|\bunder\s+(?:execution|implementation)\b", re.I)
 
 
-def asks_work_done(text: str) -> bool:
-    """The condition asks for work that WAS done ('should have implemented ...', 'experience of hosting ...'). A contract copy the
-    tender accepts as proof still shows the award only; conditions about orders received or ongoing work are met by the order."""
-    return bool(_WORK_DONE.search(text or "") or re.search(r"\bexperienced?\b|\bexpertise\b|\btrack\s+record\b", text or "", re.I)) and not _ORDER_ENOUGH.search(text or "")
+WORK_STATE_SYSTEM = (
+    "You read one condition of a tender about a bidder's past work. Decide which state of that work it asks for. \"finished\": its words say "
+    "the work must have been done (completed, implemented, executed, supplied, successfully delivered ...), or it says that ongoing work or "
+    "orders in hand do not count. \"unfinished_accepted\": its words accept work that is still going on or in hand, or it asks only that an "
+    "order or contract was received or awarded. \"not_said\": it only asks for experience of some work. Words about the age of the company, "
+    "financial years, registrations, certificates, or the client still using or supporting the finished system do not decide. Copy the words "
+    "that decide exactly from the condition. Reply with JSON {\"state\": \"finished\"|\"unfinished_accepted\"|\"not_said\", \"words\": \"...\"}.")
+
+
+def work_state(text: str) -> str:
+    """'unfinished_accepted' | 'finished' | 'not_said', by the usual wordings."""
+    text = _YEARS_DONE.sub("", text or "")
+    if _ORDER_ENOUGH.search(text):
+        return "unfinished_accepted"
+    return "finished" if _WORK_DONE.search(text) else "not_said"
+
+
+# 'in the last completed financial year', 'having completed five years': about time, not about the work
+_YEARS_DONE = re.compile(r"\bcompleted\s+(?=(?:[\w()]+\s+){0,3}(?:years?|FYs?)\b)", re.I)
+_DONE_FORM = re.compile(r"\b(?:\w{2,}ed|done|built|sold|set\s*-?\s*up|undertaken|run|completion|not|nor|only|excluding|excluded)\b", re.I)
+
+
+def ask_work_state(ctx: Ctx, crit: dict, text: str) -> str | None:
+    """Does the condition accept unfinished work? The fast model reads it and copies the deciding words, which must be the condition's
+    own. Without a usable answer the stricter reading holds: unfinished work is not taken as accepted."""
+    if not ctx.llm.enabled or needs_completion_proof(crit.get("evidence_required")) and (crit.get("evidence_required") or "").strip():
+        return None  # the papers the tender names settle it
+    text = _YEARS_DONE.sub("", text or "")
+    strict = "finished" if _WORK_DONE.search(text) else "not_said"
+    got = ctx.llm.json_call("work_state", WORK_STATE_SYSTEM, f"Condition: {text}", max_tokens=160, section=crit.get("id")) or {}
+    state, words = got.get("state"), " ".join(str(got.get("words") or "").split()).strip(" .\"'")
+    if state == "not_said":
+        return state
+    if state not in ("finished", "unfinished_accepted") or len(words) < 4 or words.lower() not in " ".join((text or "").split()).lower():
+        return strict
+    if state == "unfinished_accepted" and re.search(r"\b(?:not\s+be\s+(?:counted|considered)|excluded|excluding)\b", words, re.I):
+        return "finished"  # it names unfinished work to leave it out
+    if state == "finished" and not _DONE_FORM.search(words):
+        return "not_said"  # 'experience of supplying ...' says nothing about finished work
+    return state
+
+
+def completion_needed(text: str, proof: str | None, state: str | None = None) -> bool:
+    """Must a counted project show finished work? The papers the tender names govern: a completion paper asked is needed, and where orders
+    or agreements are accepted the award is enough unless the condition's own words ask for finished work. Without named papers
+    experience means work done, unless the condition accepts unfinished work."""
+    state = state or work_state(text)
+    if not (proof or "").strip() or not re.search(r"[A-Za-z]{4}", proof or ""):
+        return state != "unfinished_accepted"
+    return needs_completion_proof(proof) or state == "finished"
 
 
 _FILLER = re.compile(r"not (?:specified|stated|mentioned)|\(any\)|^\W*(?:n/?a|none|any)\W*$", re.I)
@@ -2059,7 +2109,7 @@ def tie_lists(attrs: list[dict], lists: list[dict], taken: set[int] | None = Non
 def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, bid_date: date | None,
            years_n: int | None, proof: str | None, alts: dict | None,
            pms_dates: dict[str, str | None] | None = None, exclusion: str | None = None,
-           own_ref: str | None = None) -> dict[str, Any]:
+           own_ref: str | None = None, state: str | None = None) -> dict[str, Any]:
     """Compute the experience verdict in code from the judge's structured reading and quote-backed dates, then write
     the explanation, gaps and fixes from that verdict. Pure function (no PMS, no LLM).
 
@@ -2080,7 +2130,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     """
     pms_dates = pms_dates or {}
     by_id = {e["id"]: e for e in bag.items}
-    needs_completion = needs_completion_proof(proof) or asks_work_done(text)
+    needs_completion = completion_needed(text, proof, state)
     attrs = parse_attributes(verdict.get("attributes"))
     cinfo = project_count(text)
     if cinfo["n"] or cinfo["options"]:  # the number of projects is counted in code, not read per project
@@ -2337,6 +2387,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 template_fixes.extend(f"get the signed copy of {by_id[i].get('file_name')}" for i in template_done)
             else:
                 why.append("only award documents (LoI / work order / contract): award is shown, completed work is not")
+        if status in ("match", "close") and ids and all(by_id[i].get("document_type") == "Empanelment Letter" for i in ids):
+            status, rule_applied = "related", True
+            why.append("only a panel letter: it shows neither an order nor work done")
         if status == "match" and ids and all(flagged(by_id[i]) for i in ids):
             status, rule_applied = "close", True
             refs = sorted({template_ref(by_id[i]) for i in ids})
@@ -2867,10 +2920,12 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     with ctx.stage("template_check"):
         ctx.annotate_templates(bag.items)
     ref_date, _ = P.reference_date(text, ctx.bid_date)
+    state = ask_work_state(ctx, crit if proof == crit.get("evidence_required") else {**crit, "evidence_required": proof}, text)
+    info["work_state"] = state or f"{work_state(text)} (by the usual wordings)"
 
     def one(r: dict) -> dict:
         return assess(text, r, bag, window=window, bid_date=ref_date, years_n=years_n, proof=proof, alts=alts,
-                      pms_dates=pms_dates, exclusion=exclusion, own_ref=(ctx.tender or {}).get("reference_no"))
+                      pms_dates=pms_dates, exclusion=exclusion, own_ref=(ctx.tender or {}).get("reference_no"), state=state)
 
     duties: dict[str, set[int]] = {}
 

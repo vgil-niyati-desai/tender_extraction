@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import date
 from typing import Any
 
+from . import second_text
 from .llm import QualifyLLM
 from .pms_client import ReadOnlyPMS, pages_of
 from .quotes import verify_quote
@@ -15,6 +16,8 @@ PROOF_RANK = {  # VGIL's own proof of work, strongest first
     "Completion Certificate": 0, "Client Testimonial": 1, "Go-live Certificate": 1, "Work Order": 2, "Contract": 3,
     "Agreement": 3, "LOI": 4, "Purchase Order": 4, "Acceptance of Tender-cum-Order": 4,
     "Acceptance of Quotation-cum-Order": 4, "Addendum": 6, "CA Certificate": 2,
+    # a client's paper that shows delivery, not completed work; a panel letter shows neither an order nor work
+    "Installation Certificate": 3, "Empanelment Letter": 6,
 }
 EXCLUDED_TYPES = {"Tender Document", "Technical Proposal", "Submitted Bid", "Resume", "CV", "Resume CV",
                   "Financial Proposal", "Corrigendum", "Pre-bid Reply"}
@@ -72,7 +75,10 @@ class Ctx:
             meta = dict(data.get("document") or {})
             meta.setdefault("_id", doc_id)
             meta["_pages_available"] = data.get("pages_available") or []
-            self._docs[key] = (meta, pages_of(data))
+            pages, doubtful = second_text.overlay(doc_id, pages_of(data))
+            if doubtful:
+                meta[second_text.KEY] = doubtful
+            self._docs[key] = (meta, pages)
         return self._docs[key]
 
     def template_scan(self, doc_id: str) -> dict[str, Any]:
@@ -140,7 +146,11 @@ class EvidenceBag:
         check = verify_quote(quote, pages, meta.get("file_name") or "", page, allow_garbled=extracted_by == "llm")
         ref = doc_ref(meta)
         with self._lock:
-            return self._keep(ref, check, quote, page, fact, supports, extracted_by, values)
+            kept = self._keep(ref, check, quote, page, fact, supports, extracted_by, values)
+            unsure = second_text.doubtful_in(check.get("text") or "", (meta.get(second_text.KEY) or {}).get(check.get("page")) or [])
+            if kept and unsure:  # a figure no second reading confirms
+                next(e for e in self.items if e["id"] == kept)["doubtful"] = unsure
+            return kept
 
     def _keep(self, ref, check, quote, page, fact, supports, extracted_by, values) -> str | None:
         if not check["verified"]:

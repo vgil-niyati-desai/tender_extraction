@@ -58,6 +58,21 @@ def _review(part: dict[str, Any], text: str) -> None:
         part["needs_review"].append(text)
 
 
+def doubtful_deciding(part: dict[str, Any], cited: list[dict[str, Any]]) -> list[str]:
+    """The scanned figures a Meets rests on that no second reading confirms: one the explanation itself uses, or any
+    when every quoted paper has one. A figure beside the point, or one that another paper backs, is no matter."""
+    quoted = [e for e in cited if e.get("extracted_by") != "pms_record"]
+    unsure = [(e, v) for e in quoted for v in e.get("doubtful") or []]
+    if not unsure:
+        return []
+    said = re.sub(r"[,\s]", "", str(part.get("explanation") or ""))
+    alone = all(e.get("doubtful") for e in quoted)
+    hits = [f"'{v['value']}' on {e.get('file_name')} p.{e.get('page')}"
+            + (f" (another reading: '{v['other']}')" if v.get("other") else "") for e, v in unsure
+            if alone or (len(re.sub(r"\D", "", str(v["value"]))) >= 4 and re.sub(r"[,\s]", "", str(v["value"])) in said)]
+    return list(dict.fromkeys(hits))[:4]
+
+
 def enforce_part(part: dict[str, Any], evidence: list[dict[str, Any]]) -> dict[str, Any]:
     """Apply the policy to one part of a requirement. Returns the (possibly corrected) part."""
     by_id = {e["id"]: e for e in evidence}
@@ -99,6 +114,10 @@ def enforce_part(part: dict[str, Any], evidence: list[dict[str, Any]]) -> dict[s
             _review(part, "Meets would rest only on " + "; ".join(sorted({f"{by_id[i].get('file_name')}, {doubt(by_id[i])}"
                                                                           for i in cited if flagged(by_id[i])})))
             part.setdefault("fixable", []).extend(f"get the signed copy of {f}" for f in files)
+        elif unsure := doubtful_deciding(part, [by_id[i] for i in cited]):
+            verdict = UTV
+            _review(part, "read the page: " + "; ".join(unsure))
+            part["explanation"] = "Not confirmed: " + "; ".join(unsure) + ". " + str(part.get("explanation") or "")
         elif part.get("check_type") not in RECORD_OK_TYPES and cited and \
                 all(by_id[i].get("extracted_by") == "pms_record" for i in cited):
             verdict = PARTIAL
