@@ -214,6 +214,9 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     r = Result()
     title, body = str(item.get("title") or ""), str(item.get("description") or "")
     whole = f"{title}. {body}"
+    if re.search(r"\bCMMI?\b", whole) and s["kind"] == "all_or_nothing" and s.get("target") and \
+            str(int(s["target"])) in re.findall(r"\bLev\w*\.?\s*[-:]?\s*(\d)", whole, re.I):
+        s = {**s, "target": None, "measure": None}  # 'Level 3' is a grade, not three certificates
     if s["kind"] == "named":
         r.units = [E.cert_unit(ctx, item, b["label"], n, b["marks"]) for n, b in enumerate(s["bands"], 1)]
     elif s.get("measure") == "certificates" and s["kind"] in ("bands", "per_unit", "proportional", "base_increment") or \

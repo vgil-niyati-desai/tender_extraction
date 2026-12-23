@@ -694,3 +694,12 @@ def test_an_abbreviation_of_the_asked_thing_stands_in_the_paper(thing, paper, th
 @pytest.mark.parametrize("thing, state", [("Live/Operational status", True), ("Successfully completed", True), ("ATM switch live", False), ("Reconciliation module", False)])
 def test_a_state_is_no_thing(thing, state):
     assert E._is_state(thing) is state
+
+
+@pytest.mark.parametrize("text", ["CMMI Leve 3 or above = 10 Marks.", "CMMI Level-5: 10 marks", "Valid CMMI Lev. 4 certificate = 10 marks"])
+def test_a_level_read_as_a_count_still_earns_the_marks(monkeypatch, text):
+    ask(monkeypatch, cert("Meets"))
+    ctx = SimpleNamespace(**{**CTX.__dict__, "doc": lambda *a, **k: ({}, {1: "Lead Appraiser: X"})})
+    n = float(__import__("re").search(r"\d", text).group(0))
+    r = M.certification(ctx, item("CMMI maturity level", text, 10), {**S.read(item("x", "Full marks if held.", 10)), "kind": "all_or_nothing", "measure": "certificates", "target": n})
+    assert (r.evidence_verdict, r.proven_marks) == (I.MEETS, 10.0)
