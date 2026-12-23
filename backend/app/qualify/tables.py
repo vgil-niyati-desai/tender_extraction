@@ -186,6 +186,7 @@ def _rows(flat: str, years: list, thing: str) -> list[dict[str, Any]]:
     cut = max([m.end() for m in re.finditer(r"[.:–](?=\s*\n)|\bunder\b|\bfollow\w*\b", head)] or [0])
     columns = [k for k in named if k[1] >= cut]
     width = max(len(r[3]) for r in rows)
+    columns = columns[-width:] if len(columns) > width > 1 else columns  # the title names the figure once more before the headings
     if len(columns) >= 2 and len({c[0] for c in columns}) >= 2 and width >= len(columns):
         place = next((i for i, c in enumerate(columns) if c[0] == thing), None)
         if place is None:

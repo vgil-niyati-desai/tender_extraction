@@ -24,6 +24,13 @@ def unread_parts(crit: dict[str, Any], types: list[str], parts: list[dict[str, A
     out: list[str] = []
     if types and not set(types) & _READS_TIME:
         out += [w for w in periods.limits(text) if w not in aged and not _said(w, shown)]
+    past = {"similar_experience", "compliance_experience"} & set(types)
+    if past:  # a company figure asked in a row about past work ('... and an average annual turnover of Rs 100 crore'), when the judge does not list it
+        seen = " ".join([shown, *(a.get("text", "") for p in parts for a in p.get("attributes") or [] if isinstance(a, dict))]).lower()
+        for a in amounts.read_amounts(text):
+            if a.about in ("turnover", "net_worth", "profit", "solvency") and _CHECK_OF[a.about] not in types and a.text.lower() not in seen and \
+                    not re.search(r"\b(?:client|customer|organi[sz]ation|bank|society|company|companies)\w*\b[^.;]{0,60}\b(?:having|with|whose)\b[^.;]{0,60}$", text[:a.start], re.I):
+                out.append(f"{a.about.replace('_', ' ')} {a.text}")
     if types and not set(types) & _READS_MONEY:
         for a in amounts.read_amounts(text):
             check = _CHECK_OF.get(a.about or "", "none")

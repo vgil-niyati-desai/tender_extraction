@@ -24,12 +24,12 @@ _ANY_ONE = re.compile(r"\bany\s+(?:one|1|single|of\s+the)\b(?!\s+of\s+(?:the\s+f
 
 @dataclass(frozen=True)
 class Mode:
-    way: str            # 'average', 'each', 'total', 'some' (N of the years) or 'plain' (the text does not say)
+    way: str            # 'average', 'each', 'total', 'some' (N of the years), or not said: 'annual' (each year or an average), 'plain' (or a total)
     n: int = 0          # for 'some'
 
     @property
     def said(self) -> str:
-        return {"average": "average", "each": "in each year", "total": "total over the years", "some": f"in at least {self.n} of the years", "plain": "per year"}[self.way]
+        return {"average": "average", "each": "in each year", "total": "total over the years", "some": f"in at least {self.n} of the years", "annual": "per year", "plain": "per year"}[self.way]
 
 
 def mode_of(text: str | None) -> Mode:
@@ -49,7 +49,7 @@ def mode_of(text: str | None) -> Mode:
         return Mode("each")
     if _TOTAL_WEAK.search(t) and not _ANNUAL.search(t):
         return Mode("total")
-    return Mode("plain")
+    return Mode("annual" if _ANNUAL.search(t) else "plain")
 
 
 _SPLIT = re.compile(r"[,;]|\b(?:with|and|having|subject\s+to|provided)\b|\.\s", re.I)
@@ -70,7 +70,7 @@ def tests(text: str, ask: Asked) -> list[tuple[Amount, Mode]]:
         if i + 1 < len(spans) and (cut := _SPLIT.search(right)):
             right = right[:cut.start()]
         own = mode_of(left + " # " + right)
-        out.append((a, whole if own.way == "plain" else own))
+        out.append((a, whole if own.way in ("plain", "annual") else own))
     return out
 
 
@@ -101,16 +101,16 @@ def one_test(window: list[str], need: Amount, mode: Mode, certs: list[dict[str, 
             out.update(verdict=PARTIAL if good else UTV, explanation=f"{len(good)} of the {mode.n} years needed are {word} {_lakh(need.inr)} ({shown}); FY {', '.join(missing)} open")
         return out
     total = sum(values.values())
-    if mode.way == "plain" and need.limit == "min":
+    if mode.way in ("plain", "annual") and need.limit == "min":
         # the text does not say 'each', 'average' or 'total': refused only when the figures fail in every reading
-        if base["verdict"] == DNM and not missing and total >= need.inr:
-            avg = total / len(window)
-            out.update(verdict=UTV, explanation=f"the condition does not say whether {_lakh(need.inr)} is asked in each year, as an average or in total: not every year reaches it, the average is {_lakh(avg)}, "
-                       f"the total {_lakh(total)} ({shown})")
+        avg = total / len(window)
+        if base["verdict"] == DNM and not missing and (total if mode.way == "plain" else avg) >= need.inr:
+            ways, sums = ("in each year, as an average or in total", f", the total {_lakh(total)}") if mode.way == "plain" else ("in each year or as an average", "")
+            out.update(verdict=UTV, explanation=f"the condition does not say whether {_lakh(need.inr)} is asked {ways}: not every year reaches it, the average is {_lakh(avg)}{sums} ({shown})")
             out["ask"] = "ask the authority how the turnover is counted"
             return out
         return base
-    if mode.way in ("total", "average") or need.limit == "max" and mode.way == "plain":
+    if mode.way in ("total", "average") or need.limit == "max" and mode.way in ("plain", "annual"):
         n = 1 if mode.way == "total" else len(window)
         figure, name = total / n, "total" if mode.way == "total" else "average"
         if missing:

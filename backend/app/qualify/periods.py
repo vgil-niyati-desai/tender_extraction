@@ -97,7 +97,7 @@ _TO_BID = (r"(?:the\s+)?(?:\w+\s+){0,4}?(?:bids?|tenders?|submission|due|closing
 _REVERSED = (
     re.compile(rf"\b{_YEARS}\s+(?:period\s+)?(?:immediately\s+|just\s+)?(?:preceding|prior\s+to|previous\s+to|before|up\s*to)\s+{_TO_BID}", re.I),
     re.compile(rf"\bnot\s+(?:be\s+)?(?:older|earlier)\s+than\s+(?:the\s+)?(?:last\s+)?{_YEARS}", re.I),
-    re.compile(rf"\bwithin\s+(?:a\s+period\s+of\s+)?(?:the\s+)?{_YEARS}\s+(?:of|from|before|prior\s+to|preceding)\s+(?:the\s+)?(?:bid|tender|last\s+date|due\s+date|date\s+of\s+(?:bid|submission|issue))", re.I))
+    re.compile(rf"\bwithin\s+(?:a\s+period\s+of\s+)?(?:the\s+)?{_YEARS}\s+(?:(?<=years\s)(?:of|from)|before|prior\s+to|preceding)\s+(?:the\s+)?(?:bid|tender|last\s+date|due\s+date|date\s+of\s+(?:bid|submission|issue))", re.I))  # 'within six months from the last date' looks ahead
 _ENDING = re.compile(rf"\b{_YEARS}\s+(?:period\s+)?(?:ending|ended)\b", re.I)
 _BEFORE_FY = re.compile(rf"\b{_YEARS}\s+(?:immediately\s+)?(?:prior\s+to|preceding|before|previous\s+to)\s+(?:the\s+)?(?:FY|AY|financial\s+year|assessment\s+year|year)?\s*$", re.I)
 # '3 years before the bid date' of the company itself is its age, not a window for its projects
@@ -372,7 +372,7 @@ def limits(text: str | None) -> list[str]:
     out = []
     for m in _SPAN.finditer(said):
         near = re.split(r"[.;]\s", said[max(0, m.start() - 70):m.start()])[-1]
-        later = re.match(r"\s*(?:from|of|after)\s+(?:the\s+)?(?:date\s+of\s+)?(?:the\s+)?(?:award|work\s*order|LO[IA]|receipt|signing|agreement|contract|issue\s+of\s+(?:the\s+)?(?:work|LO))", said[m.end():], re.I)
+        later = re.match(r"\s*(?:from|of|after)\s+(?:the\s+)?(?:date\s+of\s+)?(?:the\s+)?(?:award|work\s*order|LO[IA]|receipt|signing|agreement|contract|issue)", said[m.end():], re.I)
         if not later and not _OF_CONTRACT.search(re.split(r"\band\b", near)[-1]) and not _OF_CONTRACT.search(said[m.end():m.end() + 30]):  # 'within one month from the award' is no condition at the bid
             lead = re.search(rf"(?:\b(?:in\s+each\s+of\s+|for\s+|during\s+)?(?:the\s+)?{_LAST}\s+|\bat\s+least\s+)+$", said[max(0, m.start() - 40):m.start()], re.I)
             out.append(" ".join(((lead.group(0) if lead else "") + m.group(0)).split()))

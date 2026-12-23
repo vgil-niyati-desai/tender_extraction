@@ -104,10 +104,10 @@ def _amount(m: re.Match, value: float | None, pre: str | None, text: str) -> Amo
         return None
     indian = word is not None and UNITS[word] in (1e5, 1e7) or bool(_INDIAN.fullmatch(m.group("num")))
     if not (rupees or foreign or indian):
-        if word and re.search(r"turn\s*over|worth|value|cost|solven|profit", text[max(0, m.start() - 80):m.start()], re.I) and not _THINGS.match(text, m.end()):
-            foreign = ""  # '50 million' with no currency: money, but not known to be rupees
-        elif word in ("thousand", "thousands"):
+        if word in ("thousand", "thousands"):
             foreign, rupees, cur = None, False, "?"  # only the tail of '... Lakhs Fifty Thousand' (_raw)
+        elif word and re.search(r"turn\s*over|worth|value|cost|solven|profit", text[max(0, m.start() - 80):m.start()], re.I) and not _THINGS.match(text, m.end()):
+            foreign = ""  # '50 million' with no currency: money, but not known to be rupees
         else:
             return None
     if not (rupees or foreign) and foreign is None and _THINGS.match(text, m.end()):

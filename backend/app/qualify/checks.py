@@ -1023,7 +1023,7 @@ def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
         got = yearly.verdict(requirement, years, ask, in_time)
         if late and got["verdict"] not in (MEETS, DNM):  # a paper dated after the bid shows the figure, but could not be in the bid
             more = yearly.verdict(requirement, years, ask, certs)
-            if more["verdict"] in (MEETS, DNM, PARTIAL):
+            if more["verdict"] in (MEETS, DNM, PARTIAL) or more["evidence_ids"] and not got["evidence_ids"]:
                 names = "; ".join(f"{c['name']} (dated {c['issued'].isoformat()})" for c in late if set(c["ev"].values()) & set(more["evidence_ids"]))
                 got = {**more, "verdict": PARTIAL if more["verdict"] == MEETS else more["verdict"]}
                 if names and more["verdict"] != DNM:

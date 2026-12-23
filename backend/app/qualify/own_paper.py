@@ -27,13 +27,15 @@ def words(name: str | None) -> list[str]:
 
 
 def _squeeze(text: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", text.lower())
+    """Letters and digits only, with the letters a scan mixes up written one way (vv = w, rn = m, 0 = o, 1 = l = i)."""
+    flat = re.sub(r"[^a-z0-9]", "", text.lower()).replace("vv", "w").replace("rn", "m")
+    return flat.translate(str.maketrans("01l", "oii"))
 
 
 def names(text: str, name: str) -> bool:
     """``name`` stands in ``text``: every word of it, one after the other, line breaks and marks between letters aside, with one word in
     the scan's spelling ('IN:FOTECH', 'Galaxv')."""
-    ws = words(name)
+    ws = [_squeeze(w) for w in words(name)]
     if not ws:
         return False
     flat, whole = _squeeze(text), "".join(ws)
@@ -71,7 +73,7 @@ _ISSUER = re.compile(r"\bbank\b|chartered\s+accountant|&\s*(?:associates|co\b)|a
 _COMPANY = r"[A-Z][A-Za-z0-9&.,()'’\- ]{2,90}?(?:Private\s+Limited|Pvt\.?\s*Ltd\b\.?|PRIVATE\s+LIMITED|Limited|LIMITED|Ltd\b\.?|LTD\b\.?|LLP)"
 _PERSON = r"(?:(?:Mr|Mrs|Ms|Shri|Smt|Dr)\b\.?\s*[A-Z][A-Za-z.]*(?:\s+[A-Z][A-Za-z.]*){0,3})"
 # where a paper says whom it is about
-_HOLDER = [re.compile(rx + r"\s*[:\-–]?\s*(?:(?-i:M\s*/\s*[Ss])\.?\s*)?(?P<h>(?-i:" + _COMPANY + "|" + _PERSON + r"))", re.I) for rx in (
+_HOLDER = [re.compile(rx + r"\s*[:\-–]?\s*(?:(?-i:M\s*/\s*[Ss])\.?\s*)?(?P<h>(?-i:" + _PERSON + "|" + _COMPANY + r"))", re.I) for rx in (
     r"certif(?:y|ies|ied)\s+that\s+(?:the\s+)?(?:\w+\s+){0,6}?(?:of\s+)?", r"(?:turnover|net\s*-?\s*worth|solvency|revenue|profits?|accounts?|balance\s+sheet|records?|assets?)\s+(?:certificate\s+)?(?:of|for)\s+",
     r"\b(?:issued|awarded|granted|presented)\s+to\s+", r"\bname\s+of\s+(?:the\s+)?(?:assessee|company|firm|tax\s*payer|establishment|enterprise|entity|client|contractor|bidder|organi[sz]ation)\s*",
     r"\blegal\s+name\s*(?:of\s+business)?\s*", r"\bM\s*/\s*[Ss]\.?\s+")]
@@ -131,6 +133,9 @@ def look(text: str, bidder: dict[str, Any], bid: date | None) -> tuple[str, str]
             return "other", f"it is made out to {others[0]}; the bidder is named only in passing"
         return "own", ""
     if others:
+        near = max(SequenceMatcher(None, "".join(words(others[0])), "".join(words(n))).ratio() for n in bidder["names"])
+        if near >= 0.88:  # one name in two spellings, or two firms of nearly the same name: for a person to see
+            return "doubt", f"it is made out to '{others[0]}': confirm that this is {bidder['names'][0]}"
         return "other", f"it is made out to {others[0]}, not to {bidder['names'][0]}"
     if bidder.get("pan") and pans:
         return "other", f"it carries the PAN {sorted(pans)[0]}, the bidder's is {bidder['pan']}"
