@@ -439,6 +439,89 @@ def earlier_contracts(all_projects: list[dict], found: list[dict], window: date 
     return out[:MAX_EARLIER_CONTRACTS]
 
 
+MAX_CONTINUING = 4
+
+
+def _when(value: Any) -> date | None:
+    """A PMS record date ('2024-08-01', or a bare year '2019' read as its last day); None when unreadable."""
+    s = str(value or "").strip()[:10]
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        return date(int(s), 12, 31) if re.fullmatch(r"(?:19|20)\d\d", s) else None
+
+
+def _record_span(p: dict, cutoff: date | None = None) -> tuple[date | None, date | None]:
+    """Earliest and latest date of a PMS project record (its award / completion documents, start and end dates; an
+    ongoing record runs to the reference date). Retrieval only: it chooses what to read."""
+    ds = [_when(d.get("document_date")) for d in p.get("documents") or [] if d.get("document_type") in AWARD_OR_COMPLETION]
+    ds += [_when(p.get("start_date")), _when(p.get("end_date"))]
+    if cutoff and str(p.get("status") or "").lower() == "ongoing":
+        ds.append(cutoff)
+    ds = [d for d in ds if d]
+    return (min(ds), max(ds)) if ds else (None, None)
+
+
+def _name_words(text: str, client: str = "") -> set[str]:
+    """Distinctive words of a project title, without generic work / organisation words and the client's own name."""
+    def words(t):
+        return {w for w in re.findall(r"[a-z0-9&]{3,}", (t or "").lower()) if w not in _TITLE_STOP
+                and w not in _GENERIC_ORG and w not in _STOP}
+    return words(text) - words(client)
+
+
+def continuing_orders(all_projects: list[dict], found: list[dict], window: date | None,
+                      cutoff: date | None) -> list[tuple[dict, dict, str]]:
+    """A project whose PMS record ends before the look-back start, and a later order of the SAME project filed as
+    another record (same client, an O&M / maintenance / AMC / renewal / extension title, at least two distinctive
+    title words in common) whose record reaches into the window: [(project, continuing record, why)], one per
+    project, bounded. Retrieval only: the continuing order's own pages must name the project and give the dates."""
+    if not window:
+        return []
+    out = []
+    for p in found:
+        _, last = _record_span(p, cutoff)
+        key = client_identity(p.get("client") or "")
+        if not last or last >= window or not key:
+            continue
+        words = _name_words(p.get("title") or "", p.get("client") or "")
+        best = None
+        for q in all_projects:
+            if q["id"] == p["id"] or client_identity(q.get("client") or "") != key:
+                continue
+            names = " ".join([str(q.get("title") or "")] + [str(d.get("file_name") or "") for d in q.get("documents") or []])
+            first_q, last_q = _record_span(q, cutoff)
+            shared = words & _name_words(q.get("title") or "", q.get("client") or "")
+            if not _SEPARATE_AWARD.search(names) or len(shared) < 2 or not last_q or last_q < window or \
+                    (cutoff and first_q and first_q > cutoff):
+                continue
+            rank = (len(shared), last_q)
+            if best is None or rank > best[0]:
+                best = (rank, q)
+        if best:
+            q = best[1]
+            out.append((p, q, f"continuing order of the same project ({q.get('title')}): its record runs to "
+                              f"{best[0][1].isoformat()}; '{p.get('title')}' ends before the look-back start"))
+    return out[:MAX_CONTINUING]
+
+
+def continuation_link(pages: dict[int, str], title: str, client: str = "") -> tuple[int, str] | None:
+    """(page, passage) where a continuing order's own text names the project it continues: a passage of up to three
+    lines holding most (at least 60%, at least two) of the project title's distinctive words. None when no passage
+    does: a PMS record link alone never joins two orders."""
+    words = _name_words(title, client)
+    if len(words) < 2:
+        return None
+    need = max(2, -(-len(words) * 3 // 5))
+    for n, text in sorted(pages.items()):
+        lines = (text or "").split("\n")
+        for i in range(len(lines)):
+            span = "\n".join(lines[i:i + 3]).strip()
+            if len(words & set(re.findall(r"[a-z0-9&]{3,}", span.lower()))) >= need:
+                return n, span[:400]
+    return None
+
+
 def _proof_docs(ctx: Ctx, project: dict[str, Any], want_value: bool = False, window: date | None = None,
                 cutoff: date | None = None) -> tuple[dict, list[dict]]:
     """The project's PMS record and its strongest own proof: one completion-type and one award-type document (and,
@@ -526,8 +609,9 @@ def _extract(ctx: Ctx, crit: dict, text: str, doc: dict, project: dict | None, b
     return ids
 
 
-def _dates(ctx: Ctx, doc: dict, project: dict | None, bag: EvidenceBag) -> list[str]:
-    """Quote-backed, role-labelled dates printed on a document (patterns only)."""
+def _dates(ctx: Ctx, doc: dict, project: dict | None, bag: EvidenceBag, continues: str | None = None) -> list[str]:
+    """Quote-backed, role-labelled dates printed on a document (patterns only). ``continues``: the project this
+    document's order continues (a later O&M / maintenance / extension order of it)."""
     meta, pages = _read(ctx, doc["id"])
     meta.setdefault("project_title", (project or {}).get("title"))
     meta.setdefault("client_name", (project or {}).get("client"))
@@ -537,7 +621,8 @@ def _dates(ctx: Ctx, doc: dict, project: dict | None, bag: EvidenceBag) -> list[
             eid = bag.add_quote(meta, pages, d["quote"], page=n, extracted_by="pattern",
                                 fact=f"{d['role']} date {d['date'].isoformat()}", supports="dates",
                                 values={"project_id": (project or {}).get("id"), "date": d["date"].isoformat(),
-                                        "role": d["role"], "document_type": meta.get("document_type")})
+                                        "role": d["role"], "document_type": meta.get("document_type"),
+                                        **({"continues": continues} if continues else {})})
             if eid:
                 ids.append(eid)
     return ids
@@ -1258,6 +1343,46 @@ def award_window(text: str) -> bool:
     return bool(_AWARD_WINDOW.search(text or ""))
 
 
+# 'completed in the last 5 years': the window is on completion, which a later O&M / maintenance order never shows
+# (within one sentence: a '.' ends it only before a capital, so 'Rs. 50 Lakhs' does not; 'completion certificate' is
+# a proof document, not the window)
+_IN_SENTENCE = r"(?:(?!\.\s+[A-Z])[^;]){0,160}?"
+_COMPLETION_WINDOW = re.compile(
+    r"\bcomplet(?:ed|ion)\b(?!\s+certificates?)" + _IN_SENTENCE + r"\b(?:in|during|within|over)\s+(?:the\s+)?"
+    r"(?:last|past|preceding|previous)\b|"
+    r"\b(?:last|past|preceding|previous)\s+\w+\s*(?:\(\s*\w+\s*\)\s*)?(?:financial\s+|fiscal\s+|calendar\s+)?years?"
+    r"[^.;]{0,30}?\bcomplet(?:ed|ion)\b(?!\s+certificates?)", re.I)
+
+
+def continuing_window(text: str) -> bool:
+    """The look-back window is on work done or ongoing work ('executed ... in the last three years'), so a continuing
+    order of the same project (O&M / maintenance / extension) may supply the date that places it in the window. Not
+    when the window is on the award date (the same award must give date and value: same_award_value) or on
+    completion."""
+    return not award_window(text) and not _COMPLETION_WINDOW.search(text or "")
+
+
+def continuing_dates(bag: EvidenceBag, pid: str | None) -> list[tuple[date, str, str, str]]:
+    """(date, evidence id, role, link evidence id) printed on the continuing orders of this project: start / award /
+    end dates, or an award document's own date, on a continuing order whose own text names the project
+    (continuation_link, the link quote). [] when no continuing order names it."""
+    if not pid:
+        return []
+    links = {e.get("pms_doc_id"): e["id"] for e in bag.items
+             if (e.get("values") or {}).get("continues") == pid and (e.get("values") or {}).get("link")}
+    out = []
+    for e in bag.items:
+        v = e.get("values") or {}
+        if v.get("continues") != pid or not v.get("date") or e.get("extracted_by") != "pattern" or \
+                e.get("pms_doc_id") not in links:
+            continue
+        role = v.get("role") if v.get("role") in ACTIVITY_ROLES else \
+            "award" if v.get("role") == "document" and v.get("document_type") in AWARD_DOCS else None
+        if role:
+            out.append((date.fromisoformat(v["date"]), e["id"], role, links[e.get("pms_doc_id")]))
+    return sorted(out)
+
+
 def same_award_value(award_values: list[tuple[float, str]], dates: list[tuple[date, str, str]],
                      by_id: dict[str, dict], threshold: float, window: date) -> dict[str, Any]:
     """With the window on the award date, the SAME award document must give both a value reaching the minimum and
@@ -1739,10 +1864,24 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 why.append(f"its only look-back date is on {template_ref(by_id[inside[-1][1]])}, which looks like an "
                            "unfilled template; signed copy not confirmed")
                 template_fixes.append(f"get the signed copy of {by_id[inside[-1][1]].get('file_name')}")
+            cont = continuing_dates(bag, pid) if not inside and continuing_window(text) else []
+            cont_in = [d for d in cont if d[0] >= window and (not cutoff or d[0] <= cutoff)]
+            # an order that began by the reference date and runs past it: the work is ongoing in the window
+            ongoing = [d for d in cont if cutoff and d[0] > cutoff] if any(
+                cutoff and d[0] <= cutoff and d[2] in ("award", "start") for d in cont) else []
             if paired_date:  # the date of the very award that gives the value
                 date_ids.append(paired_date)
             elif inside:
                 date_ids.append((clean_inside or inside)[-1][1])
+            elif cont_in or ongoing:  # a continuing order of the same project places the work in the window
+                use = (cont_in or ongoing)[-1]
+                date_ids += [use[1], use[3]]
+                rule_applied = True
+                own = (f"its own latest quote-backed date {dates[-1][0].isoformat()} is before the look-back start"
+                       if dates else "its own documents carry no quote-backed date")
+                why.append(f"continuing order of the same project ({by_id[use[3]].get('file_name')}, which names it) "
+                           f"dated to {use[0].isoformat()} places the work in the look-back window (from "
+                           f"{window.isoformat()}); {own}")
             elif dates:  # proven outside the window: whatever the judge read, the project cannot count
                 status, rule_applied = "related", True
                 why.append(f"latest quote-backed date {dates[-1][0].isoformat()} is before the look-back start "
@@ -1935,7 +2074,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         gaps.append(f"client kind: {kind_line}")
     for a in matches:
         lines.append(f"Match: {a['project']} shows {attr_list(a['shows'])}"
-                     + (f" (alternative: {alt_txt(a)})" if a["alternatives_quoted"] else "") + ".")
+                     + (f" (alternative: {alt_txt(a)})" if a["alternatives_quoted"] else "")
+                     + "".join(f"; {c}" for c in a["caveats"] if c.startswith("continuing order")) + ".")
     shown_closes = closes if verdict_value != MEETS else []
     for a in shown_closes:
         missing_txt = attr_list(a["missing"])
@@ -2026,6 +2166,34 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             "not_used": not_used, "judge_summary": verdict.get("summary"), "exclusion": exclusion}
 
 
+def _read_continuing(ctx: Ctx, found: list[dict], window: date, cutoff: date | None, bag: EvidenceBag) -> list[dict]:
+    """Read the continuing orders of projects that end before the look-back start (continuing_orders): on each of
+    its award documents (up to MAX_DATE_DOCS, in-window first) whose own text names the project, the naming passage
+    and the printed dates are kept as quotes, marked as continuing that project."""
+    out = []
+    for p, q, why in continuing_orders(ctx.projects(), found, window, cutoff):
+        detail = ctx.pms.get("project", id=q["id"])
+        docs = [d for d in detail.get("documents") or [] if d.get("document_type") in AWARD_DOCS]
+        docs.sort(key=lambda d: (_out_of_range(d, window, cutoff), str(d.get("document_date") or "")))
+        record = {"id": q["id"], "title": detail.get("title") or q.get("title"),
+                  "client": detail.get("client") or q.get("client")}
+        for d in docs[:MAX_DATE_DOCS]:
+            meta, pages = _read(ctx, d["id"])
+            link = continuation_link(pages, p.get("title") or "", p.get("client") or "")
+            if not link:
+                continue
+            meta.setdefault("project_title", record["title"])
+            meta.setdefault("client_name", record["client"])
+            eid = bag.add_quote(meta, pages, link[1], page=link[0], extracted_by="pattern",
+                                fact=f"continuing order of '{p.get('title')}'", supports="continuation",
+                                values={"project_id": q["id"], "continues": p["id"], "link": True})
+            if eid:
+                _dates(ctx, d, record, bag, continues=p["id"])
+                out.append({"project_id": p["id"], "continuing_record": q["id"], "pms_doc_id": d["id"],
+                            "file_name": d.get("file_name"), "why": why})
+    return out
+
+
 def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_type: str) -> tuple[list[dict], dict]:
     text = experience_text(crit)
     per = lookback(text, ctx.bid_date)
@@ -2067,6 +2235,8 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
             results = list(pool.map(lambda t: _extract(ctx, crit, text, t[0], t[1], bag), targets))
         for d, p in targets:
             _dates(ctx, d, p, bag)
+        if window and continuing_window(text):
+            info["continuing_orders"] = _read_continuing(ctx, found["projects"], window, cutoff, bag)
         fact_counts = F.check_items(bag.items, ctx.llm, crit.get("id"))
     ids = [i for r in results for i in r]
     with ctx.stage("judge"):
