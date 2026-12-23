@@ -22,7 +22,7 @@ _LEAD = re.compile(
     rf"|\b{_HANDED_IN}\s+(?:\w+\s+){{0,4}}(?:following|below)\b[^.;]{{0,40}}{_DOCS}"
     rf"|\b(?:bidders?|tenderers?|applicants?|firms?|agenc(?:y|ies)|vendors?)\s+(?:\w+\s+){{0,3}}?(?:submit|upload|enclose|attach|furnish)\w*\s+(?:\w+\s+){{0,3}}?(?:following|below)\b[^.;]{{0,60}}:")
 # lists for another purpose: joining the portal, claiming an exemption, the price bid, what the winner brings
-_OTHER_LIST = re.compile(r"(?i)\bregistration\s+process|\b(?:enrol|vendor\s+registration|portal\s+registration)|\bafter\s+(?:the\s+)?award|\b(?:successful|selected)\s+(?:bidder|agency|vendor|firm|tenderer)|\binvoices?\b|\bpayments?\b|"
+_OTHER_LIST = re.compile(r"(?i)\bregistration\s+process|\bparticulars\b|\b(?:bidder|company)\s+information|\b(?:enrol|vendor\s+registration|portal\s+registration)|\bafter\s+(?:the\s+)?award|\b(?:successful|selected)\s+(?:bidder|agency|vendor|firm|tenderer)|\binvoices?\b|\bpayments?\b|"
                          r"\bbills?\b|\bexemptions?\b|\brefund|\b(?:price|financial|commercial)\s+(?:bid|proposal|part|cover|envelope)|\bagreement\b|\bmarks?\b|\bscor(?:e|ing)\b|\bhand-?\s?over|\btraining\b|\bdeliver(?:y|ables)\b|\bwarranty\b")
 _ITEM = re.compile(r"^\s*(?:\(?(?P<n>\d{1,2}(?:\.\d{1,2}){1,3}|\d{1,2}|[a-z]|[A-Z]|[ivx]{1,4})[.)]\s*(?!\d)|(?P<d>\d{1,2}(?:\.\d{1,2}){1,3})\s+(?=[A-Z])|(?P<b>[\u2022\u25aa\u25cf\u27a2\uf000-\uf0ff\u2713\u2714*\u2013-]|o(?=\s+[A-Z]))\s*|"
                    r"(?P<t>\d{1,2})\s+(?=[A-Z])|(?P<alone>\d{1,2}|[a-z])\s*$)(?P<rest>.*)$")

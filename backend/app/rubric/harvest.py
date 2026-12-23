@@ -268,7 +268,7 @@ _CERT_OR_STATUTORY = re.compile(
 def candidates(clauses: list[Clause]) -> list[Clause]:
     """Clauses that read like a requirement (code pre-filter): an obligation word is enough. The subject need not be the
     bidder - 'the solution must be capable of ...' inside an eligibility list is a condition too; the model decides."""
-    return [c for c in clauses if len(c.text) >= 25 and (_OBLIGATION.search(c.text) or _DECLARED_FACT.search(c.text) or linked_to_consultant(c.text) or clean_record(c.text) or refused_for_record(f"{c.heading} {c.text}"))
+    return [c for c in clauses if len(c.text) >= 12 and refused_under(c.heading, c.text) or len(c.text) >= 25 and (_OBLIGATION.search(c.text) or _DECLARED_FACT.search(c.text) or linked_to_consultant(c.text) or clean_record(c.text) or refused_under(c.heading, c.text))
             and (not is_template_clause(c.text) or _DECLARED_FACT.search(c.text)) and not is_employer_procedure_clause(c.text)]
 
 
@@ -373,12 +373,26 @@ _IN_THE_CONTRACT = re.compile(r"(?i)\b(?:successful|selected)\s+(?:bidder|tender
 def refused_for_record(text: str) -> bool:
     """A bidder with a record of poor performance, abandoned or terminated work is refused: a condition about its past."""
     t = re.sub(r"\s+", " ", text)
-    if re.search(r"(?i)\byes\s*/\s*no\b", t) or not re.search(r"(?i)\b(?:bidders?|tenderers?|applicants?|firms?|agenc(?:y|ies)|compan(?:y|ies)|vendors?|they)\b|\btrack\s+record\b", t):
+    if re.search(r"(?i)\byes\s*/\s*no\b", t) or not re.search(r"(?i)\b(?:bidders?|tenderers?|applicants?|firms?|agenc(?:y|ies)|compan(?:y|ies)|vendors?|they|bids?|proposals?)\b|\btrack\s+record\b", t):
         return False
     if _NONE_ABANDONED.search(t):
         return True
     m = _REFUSED_FOR_RECORD.search(t)
-    return bool(m) and bool(re.search(rf"(?i){_OF_THE_PAST}", m.group(0) + t[max(0, m.start() - 160):m.start()])) and not _IN_THE_CONTRACT.search(m.group(0))
+    return bool(m) and bool(re.search(rf"(?i){_OF_THE_PAST}", t[max(0, m.start() - 160):m.end() + 80])) and not _IN_THE_CONTRACT.search(m.group(0))
+
+
+_PAST = re.compile(r"(?i)\b(?:black-?\s?list|debar|convict|insolven|bankrupt|liquidation|litigation|litigious)")
+
+
+def refused_under(lead: str, item: str) -> bool:
+    """An item of a list read with the sentence that announces it: '(c) Fraudulent practice' under 'Bids will be rejected on the
+    following grounds:', '(b) record of poor performance' under '... disqualified if they have:'."""
+    if not lead:
+        return False
+    if refused_for_record(f"{lead} {item}"):
+        return True
+    return lead.rstrip().endswith(":") and bool(re.search(rf"(?i){_REFUSED}|\bdisqualif", lead)) and not _IN_THE_CONTRACT.search(lead) \
+        and bool(re.search(rf"(?i)\b(?:{_POOR}|{_CONDUCT})|\bcanvass|\binfluenc", item) or _PAST.search(item))
 
 
 def clean_record(text: str) -> bool:
@@ -675,13 +689,48 @@ def with_its_lead(row: dict) -> dict:
     'they are subject to be disqualified if they have:': the sentence that announces the list goes before the item."""
     lead = _one_line(row.pop("_lead", "") or "").strip()
     req = _one_line(str(row.get("requirement") or ""))
-    if lead and not clean_record(req) and refused_for_record(f"{lead} {req}") and lead.lower() not in req.lower():
+    if lead and not clean_record(req) and refused_for_record(f"{lead} {req}") and re.search(rf"(?i)\b{_POOR}", req) and lead.lower() not in req.lower():
         row["requirement"] = f"{lead} {req}"
         row["title"] = "No record of poor performance or abandoned work"
         row["stage"] = "bid"
-    elif lead and lead.endswith(":") and _DISQUALIFIES.search(f"{lead} {req}") and not _DISQUALIFIES.search(req) and lead.lower() not in req.lower():
+    elif lead and lead.endswith(":") and (_DISQUALIFIES.search(f"{lead} {req}") or refused_under(lead, req)) and not _DISQUALIFIES.search(req) and lead.lower() not in req.lower():
         row["requirement"], row["stage"] = f"{lead} {req}", "bid"  # '(a) made misleading or false representations ...'
     return row
+
+
+_BULLET = re.compile(r"\s*(?:[\u2022\u25aa\u25cf\u27a2\uf000-\uf0ff]|(?<=[\s;:])\(?(?:[a-h]|[ivx]{1,4}|\d{1,2})[.)])\s+(?=[A-Za-z])")
+def split_grounds(rows: list[dict]) -> list[dict]:
+    """'... disqualify bidders in the following circumstances: incomplete proposals; collusion among bidders; previous history of poor
+    performance; being blacklisted': every ground about the bidder's past or conduct is a condition of its own, the others (how the
+    bid is handed in) stay together as they were."""
+    out: list[dict] = []
+    for r in rows:
+        req = _one_line(str(r.get("requirement") or ""))
+        m = re.match(r"(.{15,300}?(?:circumstances|grounds|reasons|cases|conditions|events?|following|if\s+(?:they|it|the\s+bidder)(?:\s+(?:has|have|is|are))?)[^:]{0,40}:)\s*(.+)$", req)
+        items = [x.strip(" ;,.") for x in _BULLET.split(m.group(2)) if x and x.strip(" ;,.")] if m else []
+        if not m or len(items) < 2 or not re.search(rf"(?i){_REFUSED}|\bdisqualif", m.group(1)):
+            out.append(r)
+            continue
+        lead = m.group(1)
+        named: list[tuple[str, str, str]] = []
+        rest: list[str] = []
+        for x in items:
+            if re.search(rf"(?i)\b{_POOR}", x):
+                named.append((x, "No record of poor performance or abandoned work", "blacklisting_debarment"))
+            elif _CONDUCT_RX.search(x) or re.search(r"(?i)\bcanvass|\binfluenc", x):
+                named.append((x, "No corrupt or fraudulent practice", "other"))
+            elif _PAST.search(x):
+                named.append((x, "Not blacklisted, insolvent or convicted", "blacklisting_debarment"))
+            else:
+                rest.append(x)
+        if not named:
+            out.append(r)
+            continue
+        if rest:
+            out.append(dict(r, requirement=f"{lead} {'; '.join(rest)}", source_quote=rest[0]))
+        for x, title, cat in named:
+            out.append(dict(r, title=title, requirement=f"{lead} {x}", source_quote=x, category=cat, stage="bid"))
+    return out
 
 
 def split_rules(rows: list[dict]) -> list[dict]:
@@ -894,7 +943,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 and not re.search(r"(?i)\b(?:guarantor|surety|the\s+bank)\b", c.text)]
     clauses.extend(declared)
     cands.extend(declared)
-    cands = [u for c in cands for u in units(c) if len(u.text) >= 25 and (_OBLIGATION.search(u.text) or _DECLARED_FACT.search(u.text) or linked_to_consultant(u.text) or clean_record(u.text) or refused_for_record(f"{u.heading} {u.text}"))]
+    cands = [u for c in cands for u in units(c) if len(u.text) >= 12 and refused_under(u.heading, u.text) or len(u.text) >= 25 and (_OBLIGATION.search(u.text) or _DECLARED_FACT.search(u.text) or linked_to_consultant(u.text) or clean_record(u.text) or refused_under(u.heading, u.text))]
     h.candidates = len(cands)
     budget = [MAX_HARVEST_CALLS]
     budget_lock = threading.Lock()
@@ -943,7 +992,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         else:
             c.stage = first[id(c)] or c.stage
     for c in cands:  # wording that by the stage definition is a bid condition (a wrong declaration / such conduct rejects the bid)
-        if c.stage in ("submission", "none", "later_stage", "") and (bid_by_wording(c.text) or refused_for_record(f"{c.heading} {c.text}")):
+        if c.stage in ("submission", "none", "later_stage", "") and (bid_by_wording(c.text) or refused_under(c.heading, c.text)):
             c.stage = "bid"
     for c in cands:  # never lost silently: a clause no answer covered is read as a bid condition when it has bid wording
         if not c.stage:  # (the stage check that follows decides)
@@ -1108,7 +1157,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         for c in skipped:  # a fact the bidder declares, left out of its clause's rows twice: its own sentence is the row
             if id(c) in read_from or any(c is x for x in chosen):
                 continue
-            by_lead = not clean_record(c.text) and refused_for_record(f"{c.heading} {c.text}")
+            by_lead = not clean_record(c.text) and refused_under(c.heading, c.text)
             announced = [re.sub(r"^\W*(?:and\s*/?\s*or|and|or)?[\s;,]*", "", c.text)] if by_lead or refused_for_record(c.text) else []
             for fact in announced or [x for x in _SENTENCE.split(c.text) if (_DECLARED_FACT.search(x) or clean_record(x)) and len(_one_line(x)) >= 25]:
                 if re.sub(r"\W+", " ", fact).lower().strip() in taken:
@@ -1125,7 +1174,10 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 continue
             body = certified_text(c.text)
             whole_text, pgs = full_clause(c)
-            record = clean_record(c.text) or refused_for_record(f"{c.heading} {c.text}")
+            record = clean_record(c.text) or refused_under(c.heading, c.text)
+            worded = [x for x in _SENTENCE.split(c.text) if _DISQUALIFIES.search(x) or _PARTY_REJECTED.search(x) or linked_to_consultant(x)]
+            if worded and not record and not _CERTIFIES.search(c.text):
+                body = " ".join(worded)  # the sentence that decides who is refused, not the paragraph it stands in
             if not (record or _CERTIFIES.search(c.text) or _KEY_SENTENCE.search(c.text) or _PARTY.search(c.text)) or \
                     re.search(r"(?i)\bcompliance\s*\(?\s*(?:yes|y)\s*/\s*(?:no|n)\b|\bspecification\s+item\b", c.text):
                 continue  # a line of a product specification
@@ -1134,7 +1186,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             if re.search(r"(?i)\bcover(?:ing)?\s+letter\b|\bbid\s+letter\b|\b(?:letter|form)\s+of\s+(?:bid|tender)\b", c.text.strip()[:160]) and \
                     not bid_by_wording(c.text):
                 continue  # the covering letter: a formality
-            if re.search(r"(?i)\bnot\s+applicable\b", c.text.strip()[:160]) or whole_text[:400] in got or len(_one_line(body)) < 40 or not (record or _STRONG.search(body) or _CERTIFIES.search(body) or _BID_CUE.search(body)):
+            if re.search(r"(?i)\bnot\s+applicable\b", c.text.strip()[:160]) or whole_text[:400] in got or len(_one_line(body)) < 40 and not record or not (record or worded or _STRONG.search(body) or _CERTIFIES.search(body) or _BID_CUE.search(body)):
                 continue
             label = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
             row = {"rfp_sl_no": c.id, "title": first_sentences(c.heading if c.heading and _CERTIFIES.match(re.sub(r"^\W*\d*\W*", "", c.text)) else named_line(c.text), 80), "requirement": _one_line(body)[:1500],
@@ -1147,7 +1199,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             h.from_text += 1
         for rows in ex.map(name_rules, [rules[i:i + CLASSIFY_BATCH] for i in range(0, len(rules), CLASSIFY_BATCH)]):
             h.rows.extend(rows)
-    h.rows = split_rules([with_its_lead(r) for r in h.rows])
+    h.rows = split_rules(split_grounds([with_its_lead(r) for r in h.rows]))
     return h
 
 

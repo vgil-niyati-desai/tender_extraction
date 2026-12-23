@@ -310,7 +310,7 @@ _EXPERIENCE = frozenset({"experience_similar_works", "technical_capacity"})
 # facts about the bidder's past that 'not blacklisted' does not cover: each is proved, or broken, on its own
 _FACT_KINDS = (re.compile(r"(?i)\blitigations?\b|\blegal\b[^.;]{0,30}\b(?:actions?|proceedings?|cases?)\b|\b(?:actions?|proceedings?|cases?|suits?)\b[^.;]{0,40}\b(?:pending|initiated|instituted)\b"),
                re.compile(r"(?i)\bconvict\w*|\bcriminal\b"), re.compile(r"(?i)\binsolven\w*|\bbankrupt\w*|\bliquidation\b|\bwinding[-\s]up\b"),
-               re.compile(r"(?i)\bcorrupt\w*|\bfraudulent\b|\bcoercive\b|\bcollusive\b|\bbrib\w+|\b(?:prohibited|undesirable|restrictive)\s+practices?\b"),
+               re.compile(r"(?i)\bcorrupt\w*|\bfraudulent\b|\bcoerci\w+|\bcollusi\w+|\bcanvass\w*|\binfluenc\w*|\bbrib\w+|\b(?:prohibited|undesirable|restrictive)\s+practices?\b"),
                re.compile(r"(?i)\bconsultants?\b[^.;]{0,120}\b(?:prepar\w*|design\w*|specification\w*|tender|bid|project)\b"),
                # one by one: 'not disqualified for poor performance' says nothing about a work it abandoned
                re.compile(r"(?i)\b(?:poor|unsatisfactory)\s+(?:past\s+)?(?:performance|record)\b|\bnon-?\s?performance\b|\bpenali[sz]ed\b"),
@@ -534,10 +534,10 @@ def asks_nothing(row: dict) -> bool:
     """A topic without a demand ('Experience of the System Integrator and local presence'): no verb, no threshold, no named
     standard, no place."""
     req = str(row.get("requirement") or "")
-    from .harvest import _DISQUALIFIES  # noqa: PLC0415
+    from .harvest import bid_by_wording  # noqa: PLC0415
 
-    if _DISQUALIFIES.search(req):
-        return False  # 'any attempt to influence the evaluation may result in rejection'
+    if bid_by_wording(req):
+        return False  # 'any attempt to influence the evaluation may result in rejection': a ground for refusal needs no 'shall'
     if signatory_authority(row):
         return False  # 'Authorised signatory: power of attorney or board resolution'
     return not (_ASKS.search(req) or _SAYS_SOMETHING.search(req) or standards(req) or quantities(req) or places(req))
@@ -748,12 +748,23 @@ _WRAPPER = re.compile(r"(?i)\b(?:fulfil\w*|meet\w*|satisf\w+|comply\w*|submit)\b
 _DEFINES = re.compile(r"(?i)^\W*(?:the\s+)?(?:use\s+of\s+)?(?:the\s+)?(?:term|word|expression)\b|^[^.;]{3,80}?\b(?:shall\s+mean|means|refers\s+to)\b")
 
 
+_ALL_OF_THEM = re.compile(r"(?i)\b(?:meet|fulfil\w*|satisfy|comply\s+with)\b\s+(?:all\s+)(?:of\s+)?(?:the\s+)?(?:\w+\s+){0,2}?(?:mandatory|minimum|eligibility|qualification|compliance|tender|rfp)\b[^.;:]{0,30}\b(?:requirements?|criteria|conditions)\b")
+_AWARD_PROMISE = re.compile(r"(?i)\b(?:in\s+case|if|when|upon|on)\b[^.;]{0,60}\b(?:award\w*|accepted|selected)\b[^.;]{0,120}\b(?:we|i)\s+(?:shall|will|undertake\s+to)\b[^.;]{0,60}\b(?:performance\s+(?:bank\s+)?(?:guarantee|security)|sign\w*|execut\w*|enter)")
+_CVS = re.compile(r"(?i)^\W*(?:the\s+)?(?:curricul(?:a|um)\s+vitae|cvs?\b|resumes?)\b[^.;]{0,260}\b(?:attached|submitted|enclosed|furnished|provided)\b")
+
+
 def says_nothing_itself(row: dict) -> bool:
     """'Bidder should fulfil the following minimum requirements', 'The term Lead Member means ...': points to conditions
     or defines a word, asks nothing of its own."""
     req = re.sub(r"\s+", " ", str(row.get("requirement") or "")).strip()
     if re.search(r"(?i)\b(?:qualify|fulfil\w*|meet|satisfy)\b[^.;]{0,40}\ball\s+(?:the\s+)?(?:eligibility|qualification)\s+criteria", req) and not quantities(req):
         return True
+    if _ALL_OF_THEM.search(req) and not quantities(req) and not standards(req) and len(req) <= 320:
+        return True
+    if _AWARD_PROMISE.search(req) and len(req) <= 400:
+        return True  # 'in case the contract is awarded to us, we shall submit the performance guarantee'
+    if _CVS.search(req) and not re.search(r"(?i)\b(?:minimum|at\s+least|not\s+less)\b", req):
+        return True  # the paper is asked for; what the persons must have is stated elsewhere
     if _DEFINES.search(req):
         return not re.search(r"(?i)\b(?:must|minimum|at\s+least|not\s+less)\b", req)
     return bool(_WRAPPER.search(req[:220])) and not quantities(req) and not standards(req) and not _FORBIDS.search(req)
@@ -976,7 +987,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     table, cut_t = separate_rows(table)  # a paragraph that states several conditions: a row for each
     harvested, cut_h = separate_rows(conduct_out_of_price(harvested))
     # called a formality by the reader, a conduct rule would be merged into the conflict-of-interest row and never be judged
-    harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and (conduct_rule(str(r.get("requirement") or "")) or linked_to_consultant(str(r.get("requirement") or "")))
+    harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and (conduct_rule(str(r.get("requirement") or "")) or clean_record(str(r.get("requirement") or "")) or linked_to_consultant(str(r.get("requirement") or "")))
                  else r for r in harvested]
     # the authority of the person who signs, asked as an item of the eligibility list, is one of its conditions whatever the paper
     lists = table + harvested
