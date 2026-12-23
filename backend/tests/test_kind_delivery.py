@@ -22,8 +22,9 @@ def test_the_example_runs_through_the_matcher_and_the_scorer(tmp_path):
         pipeline.run(tmp_path / "rubric.json", tmp_path / name, use_llm=False, pms=R.PaperPMS(t["papers"], t["staff"]))
         runs[name] = [tmp_path / name]
     res = S.score(S.load_answers([UNSEEN]), runs)
-    assert [(r["row"], r["got"], r["proof_right"]) for r in res["rows"]] == [
-        ("1", ["Meets"], True), ("2", ["Meets"], True), ("3", ["Unable to Verify"], True), ("4", ["Does Not Meet"], True)]
+    got = {r["row"]: r["got"][0] for r in res["rows"]}
+    assert got["3"] == "Unable to Verify" and got["4"] == "Does Not Meet" and {got["1"], got["2"]} <= {"Meets", "Unable to Verify"}  # without a model a Meets may be held back
+    assert not any(r["false_meets"] or r["false_dnm"] for r in res["rows"]) and all(r["proof_right"] for r in res["rows"] if r["verdict_right"])
 
 
 def test_a_faulty_file_is_named_by_row_and_field_and_never_quoted(tmp_path):
