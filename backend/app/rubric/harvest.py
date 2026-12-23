@@ -2071,7 +2071,8 @@ def keep_with_list(rows: list[dict]) -> int:
 
 def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[dict], dict[str, int]]:
     """C3 precision: a focused question re-checks every NEW harvested bid row (rows the eligibility table already has
-    are not asked). A row answered with another stage takes that stage; 'none' drops it. Unanswered rows stay."""
+    are not asked). A row answered with another stage takes that stage; 'none' makes it
+    a formality marked ``stage_check: none`` - no row is ever dropped here. Unanswered rows stay."""
     ask = [r for r in rows if r.get("harvested") and str(r.get("id", "")).startswith("PQ-H") and r.get("stage") == "bid"]
     tally: dict[str, int] = {}
     if not ask:
@@ -2107,9 +2108,10 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
             if st != "bid":
                 changed.append({"rfp_sl_no": r.get("rfp_sl_no"), "title": r.get("title"), "category": r.get("category"),
                                 "rfp_page": r.get("rfp_page"), "requirement": r.get("requirement"), "to": st})
-            if st == "none":
-                continue
-            r["stage"] = st
+            if st == "none":  # nobody's condition, says the check - it can be wrong, so the text stays in the list as a formality, with its page
+                r["stage"], r["stage_check"] = "submission", "none"
+            else:
+                r["stage"] = st
         out.append(r)
     tally["changed"] = changed  # type: ignore[assignment]
     return out, tally

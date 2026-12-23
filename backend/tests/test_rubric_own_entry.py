@@ -1,5 +1,8 @@
 """Conditions that were read but did not end as one complete entry: cut at a repeated phrase, hidden in another row, without the value
 they point at, without the sentence that announces them, or with text of a neighbour, a form or a page footer in them."""
+import json
+from types import SimpleNamespace
+
 import pytest
 
 from backend.app.rubric import extract as X
@@ -10,7 +13,7 @@ from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_
 from backend.app.rubric.marks import minimum_in_each
 from backend.app.rubric.pointers import fields, follow_pointers
 from backend.app.settings import settings
-from backend.app.rubric.relations import bare_paper, completes, contract_representation, earns_marks, hidden_thresholds, in_eligibility_list, lift_conditions, nothing_lost, only_who_signs, relate_rows, other_subject, same_matter, settle, signatory_authority, split_records, subject, vanishing_thresholds, withdrawing_this_bid, years_beside_works
+from backend.app.rubric.relations import bare_paper, completes, contract_representation, earns_marks, hidden_thresholds, in_eligibility_list, lift_conditions, nothing_lost, only_who_signs, relate_rows, other_subject, place_harvested, same_matter, settle, signatory_authority, split_records, subject, vanishing_thresholds, withdrawing_this_bid, years_beside_works
 
 
 def row(rid, text, **k):
@@ -747,3 +750,58 @@ def test_who_may_not_bid_is_kept_when_the_reader_skips_the_clause(monkeypatch):
 def test_a_signed_commitment_is_put_to_the_stage_check():
     assert H.signed_commitment(row("PQ-H1", "We, M/s ____, hereby undertake and certify that all repairs shall be done by the bidder or its authorised workshop."))
     assert not H.signed_commitment(row("PQ-H1", "We confirm that we have read and understood the terms and conditions."))
+
+
+@pytest.mark.parametrize("answer", ["none", "submission"])
+def test_a_text_the_stage_check_answers_none_to_stays_as_a_formality(answer):
+    class Says:
+        def chat(self, **k):
+            text = json.dumps({answer: ["R1"]}) if "verify" in k.get("purpose", "") else '{"rows": []}'
+            return SimpleNamespace(content=text, reasoning="", finish_reason="stop", telemetry={}, usage={})
+
+    texts = ["We, M/s ____, hereby undertake and certify that all spare parts shall be supplied by us or by our authorised workshop.",
+             "Offers that do not meet every one of the qualifying points will be set aside without further notice.",
+             "The office will open the covers in the presence of those who attend."]
+    pages = [{"file": "t.pdf", "page": n, "doc_role": "rfp", "text": t} for n, t in enumerate(texts, 1)]
+    found = [row(f"PQ-H{n}", t, rfp_page=f"p.{n}", source_file="t.pdf", harvested=True) for n, t in enumerate(texts, 1)]
+    rows, _ = place_harvested([], found, Says(), settings, [], pages)
+    rows, _ = nothing_lost(rows)
+    rows.sort(key=lambda r: r["rfp_page"])
+    assert [(r["requirement"], r["rfp_page"]) for r in rows] == [(t, f"p.{n}") for n, t in enumerate(texts, 1)]  # words and page
+    assert rows[0]["stage"] == ("submission" if answer == "none" else "bid")  # called a formality, a commitment in writing is still judged
+    assert (rows[0].get("stage_check") == "none") == (answer == "none")
+
+
+def test_two_grounds_of_one_clause_both_stay_when_the_check_answers_none(monkeypatch):
+    from backend.app.rubric import harvest
+
+    monkeypatch.setattr(harvest, "verify_new_rows", lambda rows, gw, cfg: ([dict(r, stage="submission", stage_check="none") for r in rows], {}))
+    texts = ["Offers of bidders not complying with the general terms and conditions stated in the tender documents.",
+             "Offers of bidders not complying with the technical terms and conditions stated in the tender documents.",
+             "Offers of bidders not complying with the technical terms and conditions stated in the tender documents."]
+    found = [row(f"PQ-H{n}", t, rfp_page="p.4", rfp_sl_no="4.2(b)", category="other", harvested=True) for n, t in enumerate(texts, 1)]
+    rows, _ = place_harvested([], found, None, settings, [], [{"file": "t.pdf", "page": 4, "doc_role": "rfp", "text": " ".join(texts[:2])}])
+    assert sorted(r["requirement"] for r in rows) == sorted(texts[:2])  # like texts are not the same text; a repeat is
+    assert len({r["id"] for r in rows}) == 2
+
+
+def test_a_text_kept_only_for_the_reader_takes_no_fact_from_a_judged_row():
+    page = "4.2 The agency shall run a data centre with: 4.2.1 two power feeds 4.2.2 a fire alarm in every hall 4.3 The agency shall own a depot."
+    r = row("PQ-1", "The agency shall run a data centre with: 4.2.1 two power feeds", rfp_sl_no="4.2")
+    kept = row("PQ-H2", "4.2.2 a fire alarm in every hall", stage_check="none")
+    assert place_facts("4.2.2 a fire alarm in every hall", r, [r, kept], page)[0] == "4.2.2 a fire alarm in every hall"
+
+
+def test_a_text_of_the_notice_answered_none_is_not_removed_by_the_validation():
+    from backend.app.rubric.validate import Sources, validate
+
+    words = "Bids without the payment receipt of the portal charge will be put aside on the opening day."
+    notice = {"file": "notice.html", "page": 1, "doc_role": "notice", "text": words}
+    base = {"file": "t.pdf", "page": 1, "doc_role": "rfp", "text": "The bidder shall have an office in the State."}
+    keep = dict(source_quote=words, rfp_page="notice.html p.1", source_file="notice.html", stage="submission", harvested=True)
+    rubric = {"tender_meta": {}, "evaluation_method": {}, "tq_criteria": [], "pq_criteria": [
+        row("PQ-1", base["text"], source_quote=base["text"], rfp_page="p.1"),
+        dict(row("PQ-H2", words), **keep, stage_check="none"), dict(row("PQ-H3", words), **keep)]}
+    report = validate(rubric, Sources([base], [("notice.html", [notice])]))
+    assert [r["id"] for r in rubric["pq_criteria"]] == ["PQ-1", "PQ-H2"]
+    assert [d["id"] for d in report["dropped_rows"]] == ["PQ-H3"]  # another formality of a notice: removed as before, and reported

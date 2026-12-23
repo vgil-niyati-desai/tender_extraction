@@ -96,7 +96,7 @@ def place_facts(add: str, row: dict, rows: list[dict], excerpt: str) -> tuple[st
     page, req = re.sub(r"\s+", " ", excerpt), re.sub(r"\s+", " ", str(row.get("requirement") or "")).strip()
     clause = _flat(row.get("clause_text"))
     others = [_flat(" ".join([str(o.get(k) or "") for k in ("requirement", "source_quote")] + [str(x.get("text") or x.get("requirement") or "") for f in ("variants", "parts") for x in o.get(f) or [] if isinstance(x, dict)]))
-              for o in rows if o is not row and o.get("id") != row.get("id")]
+              for o in rows if o is not row and o.get("id") != row.get("id") and o.get("stage_check") != "none"]  # a text judged nowhere takes no fact from a judged row
     text: list[str] = []
     proof: list[str] = []
     dropped: list[str] = []

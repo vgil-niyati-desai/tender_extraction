@@ -1319,7 +1319,8 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     rows, stats = relate_rows(fixed, placed, gw, cfg)
     rows, stats["declarations_joined"] = join_declarations(rows)
     rows, stats["counting_rules"] = place_counting_rules(rows)
-    rows, dup = merge_rows(rows, other)
+    aside = [r for r in other if r.get("stage_check") == "none"]
+    rows, dup = merge_rows(rows, [r for r in other if r.get("stage_check") != "none"])
     used: set[str] = {str(r.get("id") or "") for r in rows}
     seen: set[str] = set()
     n = len(rows)
@@ -1330,6 +1331,12 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
             r["id"] = f"PQ-H{n}"
             used.add(r["id"])
         seen.add(str(r["id"]))
+    for r in aside:  # last, so no other row changes: folded into nothing, only a text that stands in another row word for word needs no row
+        if not any(flat(r.get("requirement")) in flat(x.get("requirement")) for x in rows):
+            while f"PQ-H{n}" in used:
+                n += 1
+            used.add(f"PQ-H{n}")
+            rows.append(dict(r, id=f"PQ-H{n}"))
     return rows, {"merged_as_duplicates": dup, "merged": list(MERGE_NOTES.get()), "verify": verdicts, "topics_combined": topics,
                   "scored_not_required": scored, "separated": cut_t + cut_h, "table_headings": len(heads), "relations": stats}
 

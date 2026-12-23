@@ -226,6 +226,8 @@ Telemetry records each call's `purpose` and `section` (`all`, `details`, `pq`, `
      did not add (another clause, letterhead ...) is listed in `extraction.fact_enrich.left_off`.
    - `extraction.harvest.restored`: texts that were folded into other rows step by step and whose threshold or rule was then judged nowhere;
      they are rows again (`nothing_lost`). `consolidated` and `other_gate` list what the clean-up steps merged and relabelled.
+   - `stage_check: "none"` on a row (optional): the stage check called the text nobody's condition. The row is never dropped: it stays a
+     `submission` row (a formality, not judged) with its words and page, is folded into nothing and changes no judged row.
    - When the value a condition points at is not found with certainty, its `requirement` ends with "[value not found in the tender documents: ...]"
      and the row has `needs_review` with a reason.
    - A condition that points at a field of the bid details ("as indicated above") carries that field's label and value at the end of its
