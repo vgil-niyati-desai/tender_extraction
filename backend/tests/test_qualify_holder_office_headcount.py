@@ -5,7 +5,9 @@ from __future__ import annotations
 import pytest
 
 from backend.app.qualify import checks as C
-from backend.app.qualify.policy import DNM, MEETS, UTV
+from backend.app.qualify.context import EvidenceBag
+from backend.app.qualify.policy import DNM, MEETS, PARTIAL, UTV
+from backend.tests.test_qualify_pq_fixes import IDENTITY_DOCS, IDENTITY_PAGES, _ctx
 
 
 # ---------------------------------------------------------------- the bidder as one of the allowed holders
@@ -60,3 +62,60 @@ def test_own_turnover_shortfall_can_be_does_not_meet_when_bidder_may_hold_it():
     sole = {"applies_to_bidder_type": ["CSP"], "requirement": "Average cloud turnover of Rs 100 crore."}
     dnm2 = C.part("Turnover", "turnover", DNM, "average Rs 54 crore < Rs 100 crore", ["E1"], noncompliance=["E1"])
     assert C.third_party_parts(sole, [dnm2], C.condition_holder(sole))[0]["verdict"] == UTV
+
+
+# ---------------------------------------------------------------- an office at a named place
+
+_SHOP_NAGPUR = {"id": "se", "document_type": "Shop and Establishment Registration", "file_name": "Shop and Establishment "
+                "intimation receipt.pdf", "issuing_organisation": "Nagpur Municipal Corporation"}
+_LEASE_PUNE = {"id": "ls", "document_type": "Lease Agreement", "file_name": "Office lease deed.pdf"}
+
+
+@pytest.mark.parametrize("req", [
+    "The bidder must have an office in Mumbai/ Mumbai Suburban district. Address proof: Shop & Establishment licence.",
+    "Bidder should have a functional office at Mumbai. Shop and Establishment certificate to be submitted.",
+    "The agency shall have its local office within Greater Mumbai; copy of Shop & Establishment registration.",
+])
+def test_proof_with_another_citys_address_proves_nothing(tmp_path, req):
+    ctx = _ctx(tmp_path, [_SHOP_NAGPUR], {"se": {1: "Form G intimation receipt. Place: Nagpur. 9 workers."}})
+    parts = C.presence_proof_parts(ctx, {"requirement": req}, EvidenceBag("A"))
+    assert parts and all(p["verdict"] == UTV for p in parts)
+    assert "Mumbai" in parts[0]["explanation"] and "Nagpur" in parts[0]["explanation"]
+
+
+def test_receipt_that_says_it_is_no_proof_of_business_place_proves_nothing(tmp_path):
+    shop = {**_SHOP_NAGPUR, "issuing_organisation": "Municipal Corporation of Greater Mumbai"}
+    ctx = _ctx(tmp_path, [shop], {"se": {1: "Intimation receipt, Mumbai. This receipt is not a proof of place of "
+                                            "business."}})
+    req = "The bidder must have an office in Mumbai. Shop & Establishment licence to be submitted."
+    p = C.presence_proof_parts(ctx, {"requirement": req}, EvidenceBag("A"))[0]
+    assert p["verdict"] == UTV and "not proof of a place of business" in p["explanation"]
+
+
+def test_proof_at_the_asked_place_and_rows_with_no_place_keep_their_reading(tmp_path):
+    ctx = _ctx(tmp_path, [_LEASE_PUNE], {"ls": {1: "Lease deed for office premises at Baner, Pune 411045."}})
+    at = {"requirement": "The bidder should have an office in Pune. Lease agreement to be enclosed."}
+    assert C.presence_proof_parts(ctx, at, EvidenceBag("A"))[0]["verdict"] == PARTIAL
+    india = {"requirement": "The bidder should have an office in India. Lease agreement to be enclosed."}
+    assert C.presence_proof_parts(ctx, india, EvidenceBag("B"))[0]["verdict"] == PARTIAL
+    plain = {"requirement": "Copy of the lease agreement of the support office to be submitted."}
+    assert C.presence_proof_parts(ctx, plain, EvidenceBag("C"))[0]["verdict"] == PARTIAL
+
+
+@pytest.mark.parametrize("req", [
+    "The bidder must have an office in Mumbai. Those bidders who do not have an existing office in Mumbai shall "
+    "establish one within one month of the work order.",
+    "Bidder should have an office at Pune. Self-certified undertaking on company letterhead, signed by the authorised "
+    "signatory, confirming that the bidder will establish an office in Pune within 30 days of award.",
+])
+def test_office_at_a_named_city_offers_the_undertaking_the_tender_accepts(tmp_path, req):
+    ctx = _ctx(tmp_path, IDENTITY_DOCS, IDENTITY_PAGES)
+    p = C.check_local_presence(ctx, {"requirement": req}, EvidenceBag("A"))
+    assert p["verdict"] == UTV and p.get("formality") and p["actions"]
+    assert "undertaking" in p["actions"][0]
+
+
+def test_office_at_a_city_with_no_undertaking_is_not_a_formality(tmp_path):
+    ctx = _ctx(tmp_path, IDENTITY_DOCS, IDENTITY_PAGES)
+    p = C.check_local_presence(ctx, {"requirement": "The bidder must have an office in Bhopal."}, EvidenceBag("A"))
+    assert p["verdict"] == UTV and not p.get("formality") and "Bhopal" in p["explanation"]

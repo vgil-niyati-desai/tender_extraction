@@ -2169,10 +2169,45 @@ _PRESENCE_PROOF = re.compile(r"trade\s+licen[cs]e|rent(?:al)?\s+agreement|lease\
                              r"municipal\s+licen[cs]e", re.I)
 
 
+# 'must have an office in Mumbai / Mumbai Suburban district', 'local office at Pune': the place the office is asked at
+_OFFICE_AT = re.compile(r"\b(?i:offices?)\b[^.;]{0,40}?\b(?:in|at|within)\s+(?:the\s+)?(?:city\s+of\s+)?([A-Z][^.;()]{2,80})")
+# where the list of places ends: 'Mumbai, or an undertaking to ...', 'Pune within one month'
+_PLACES_END = re.compile(r",?\s*\b(?:or|else|otherwise|and|within|from|for|to)\b\s+(?:an?\s+|the\s+)?(?:undertak|commit|"
+                         r"bidders?|shall|will|establish|\d|one|two|three|days?|months?|date|award|commensurate)", re.I)
+_NOT_PROOF = re.compile(r"\bnot\s+(?:a\s+|an\s+|to\s+be\s+(?:treated|construed|considered)\s+as\s+(?:a\s+)?)?(?:valid\s+)?"
+                        r"proof\s+of\s+(?:the\s+)?(?:place|address|premises|business|office|location)", re.I)
+
+
+def office_places(crit: dict[str, Any]) -> list[str]:
+    """The named places an office is asked at (India itself is no place: any Indian address is in it)."""
+    req = _PREFERENCE.sub(" ", crit.get("requirement") or "")
+    m = _OFFICE_AT.search(req)
+    if not m:
+        return []
+    listing = _PLACES_END.split(m.group(1), maxsplit=1)[0]
+    return [p for p in _asked_places(listing) if p.lower() != "india"]
+
+
+def _doc_address_text(ctx: Ctx, d: dict[str, Any]) -> str:
+    """What PMS says about where a document is from: its record (issuer, notes, key lines, dated contexts) and, when
+    it can be read, its own text."""
+    bits = [str(d.get(k) or "") for k in ("issuing_organisation", "notes", "file_name")]
+    bits += [str(x) for x in d.get("key_lines") or []]
+    bits += [str(x.get("context") or "") for x in d.get("dates_found") or [] if isinstance(x, dict)]
+    try:
+        bits += list(ctx.doc(d["id"])[1].values())
+    except Exception:  # noqa: BLE001 - the record alone is read when the text cannot be fetched
+        pass
+    return " ".join(" ".join(bits).split())
+
+
 def presence_proof_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """The specific proof of an office the row names ('Trade License copy to be submitted'): that document, looked up
-    by its name among the company documents."""
+    by its name among the company documents. When the office is asked at a named place, the document proves it only
+    with an address AT that place: one from another city, or one that says it is no proof of a place of business,
+    proves nothing (Unable to Verify)."""
     text = f"{crit.get('requirement') or ''} {crit.get('evidence_required') or ''}"
+    places = office_places(crit)
     out = []
     for m in {x.group(0).lower(): x for x in _PRESENCE_PROOF.finditer(text)}.values():
         name = " ".join(m.group(0).split())
@@ -2187,6 +2222,25 @@ def presence_proof_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> li
         d = docs[0]
         ev = bag.add_record("company", f"{d.get('file_name')}", fact=f"{d.get('document_type')} listed in PMS",
                             supports=label, meta={**d, "_id": d["id"]})
+        if places:
+            where = _doc_address_text(ctx, d)
+            hit = [pl for pl in places if re.search(rf"\b{re.escape(pl)}\b", where, re.I)]
+            issuer = f", issued by {d.get('issuing_organisation')}" if d.get("issuing_organisation") else ""
+            if _NOT_PROOF.search(where) or not hit:
+                why = ("the document itself says it is not proof of a place of business" if _NOT_PROOF.search(where)
+                       else f"no address in {' / '.join(places)} is shown on it")
+                p = part(label, "local_presence", UTV, f"{d.get('document_type')} in PMS ({d.get('file_name')}"
+                         f"{issuer}), but {why}: it does not prove an office in {' / '.join(places)}",
+                         gaps=[f"proof of an office in {' / '.join(places)} not in PMS"],
+                         fixable=[f"{name} of the office in {' / '.join(places)}"])
+                if ev:
+                    bag.not_used[ev] = why
+                out.append(p)
+                continue
+            out.append(part(label, "local_presence", PARTIAL, f"{d.get('document_type')} in PMS ({d.get('file_name')}"
+                            f"{issuer}) names {', '.join(hit)}; its full address and validity are not read "
+                            "automatically", [ev]))
+            continue
         out.append(part(label, "local_presence", PARTIAL, f"{d.get('document_type')} in PMS ({d.get('file_name')}); "
                         "its address and validity are not read automatically", [ev]))
     return out
@@ -2326,11 +2380,15 @@ def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> di
         where_ok = ", ".join(hit) if hit else f"{', '.join(sorted(found_states))} (India)"
         return part("Office within the required area", "local_presence", MEETS,
                     f"registered office / principal place of business in {where_ok}", ids, notes=pref_note)
-    undertaking = re.search(r"\bor\s+(?:an?\s+)?undertaking\b[^.;]{0,160}|\bundertak(?:e|ing)\s+(?:to|for)\s+(?:the\s+)?"
+    undertaking = re.search(r"\bundertaking\b[^.;]{0,200}?\b(?:will|shall)\s+(?:establish|open|set\s*up)[^.;]{0,160}|"
+                            r"\bwho\s+do\s+not\s+have\b[^.;]{0,120}?\b(?:shall|will|must)\s+(?:establish|open|set\s*up)"
+                            r"[^.;]{0,160}|\bor\s+(?:an?\s+)?undertaking\b[^.;]{0,160}|\bundertak(?:e|ing)\s+(?:to|for)\s+(?:the\s+)?"
                             r"(?:establish|open|set\s*(?:ting)?\s*up)"
                             r"[^.;]{0,160}|\b(?:or|else|otherwise)\b[^.;]{0,40}?\b(?:commit\w*\s+to\s+|shall\s+|will\s+)"
                             r"(?:establish\w*|open\w*|set\s*(?:ting)?\s*up)[^.;]{0,160}", requirement, re.I)
     where = ", ".join(sorted(found_states)) or "no state found"
+    if not states and office_places(crit):
+        states = [" / ".join(office_places(crit))]  # a named city: a state-level address does not place the office
     if undertaking:
         p = part("Office within the required area", "local_presence", UTV,
                  f"office found in {where}, not in {', '.join(states) or 'the required area'}; the requirement accepts "
