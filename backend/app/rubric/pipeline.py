@@ -19,7 +19,7 @@ from .extract import (Context, RubricError, amendment_contexts, build_context, b
                       extract_rubric)
 from .metrics import Metrics
 from .harvest import file_roles, harvest
-from .relations import fix_polarity_titles, mark_not_applicable, mark_who_applies, place_harvested
+from .relations import fix_polarity_titles, mark_not_applicable, mark_who_applies, only_who_signs, place_harvested
 from .confidence import apply_opinions
 from .bds_join import enrich_rubric_rows
 from .consolidate import consolidate_bid_rows, filter_other_noise
@@ -126,8 +126,8 @@ def _fix_core_bid_stages(rubric: dict) -> int:
         if cat_s not in _CORE_BID_CATS:
             continue
         blob = f"{row.get('title') or ''} {str(row.get('requirement') or '')[:220]}"
-        if _PURE_SUBMISSION_RE.search(blob):
-            continue
+        if _PURE_SUBMISSION_RE.search(blob) or only_who_signs(row):
+            continue  # who signs: decided by its place in ``place_harvested``
         row["stage"] = "bid"
         fixed += 1
     for row in rubric.get("pq_criteria") or []:

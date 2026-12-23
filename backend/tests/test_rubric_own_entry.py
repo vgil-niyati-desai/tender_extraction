@@ -511,3 +511,12 @@ def test_a_lead_that_begins_on_the_numbered_line_is_read_whole():
 def test_the_present_quote_not_withdrawn_is_no_condition_of_its_own():
     r = row("PQ-1", "We declare that we are not blacklisted by any State. We have not withdrawn our quote after its submission.")
     assert H.split_backed_out([r]) == [r]
+
+
+def test_the_decided_place_of_who_signs_is_not_undone_later():
+    from backend.app.rubric.pipeline import _fix_core_bid_stages
+
+    rows = [row("PQ-1", "Offers lacking a board resolution or letter of authority for the authorised signatory.", stage="submission", category="legal_entity"),
+            row("PQ-2", "The firm shall submit its registration certificate.", stage="submission", category="legal_entity")]
+    _fix_core_bid_stages({"pq_criteria": rows})
+    assert [r["stage"] for r in rows] == ["submission", "bid"]
