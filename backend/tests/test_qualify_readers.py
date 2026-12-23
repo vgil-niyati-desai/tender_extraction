@@ -30,7 +30,7 @@ def verdict(text, category="turnover", pms=None, **k):
 
 @pytest.mark.parametrize("c", PHRASES, ids=lambda c: c["text"][:70])
 def test_tender_phrase(c):
-    v = verdict(c["text"], c["cat"])
+    v = verdict(c["text"], c["cat"], K.PMS(K.COMPANY + [BRANCH]) if c["set"] in ("dev4", "held4", "dev5") else None)
     assert SHORT[v["verdict"]] in c["ok"], v["explanation"]
 
 

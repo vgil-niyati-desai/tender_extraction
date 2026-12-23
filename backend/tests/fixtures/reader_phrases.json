@@ -1,5 +1,5 @@
 {
- "note": "Made-up tender phrases (23 Dec 2026) with the verdicts right for the made-up company of readers_company.py: M meets, P partly, U unable, D does not meet. 'held' and 'held2' were set aside before the readers were written and run once at the end: 64 of 65 right, no false Meets, no wrong refusal (ec31317: 38 of 65, 15 false Meets, 4 wrong refusals). The one miss was fixed afterwards. 'after' was written when the held sets were spent: 41 of 45 at first (one false Meets, 'Rs 100 crore for Group B works'), then fixed.",
+ "note": "Made-up tender phrases (23 Dec 2026) with the verdicts right for the made-up company of readers_company.py: M meets, P partly, U unable, D does not meet. 'held' and 'held2' were set aside before the readers were written and run once at the end: 64 of 65 right, no false Meets, no wrong refusal (ec31317: 38 of 65, 15 false Meets, 4 wrong refusals). The one miss was fixed afterwards. 'after' was written when the held sets were spent: 41 of 45 at first (one false Meets, 'Rs 100 crore for Group B works'), then fixed. 'dev4', 'held4' (set aside, first look 31 of 31; c80306c 19 of 31) and 'dev5' (after it: 26 of 32 at first, four false Meets, then fixed) are about places and choices of certificates, for the company with a branch in Bengaluru.",
  "phrases": [
   {
    "cat": "financial",
@@ -1569,6 +1569,819 @@
     "P"
    ],
    "set": "after"
+  },
+  {
+   "cat": "certification",
+   "text": "The bidder should hold either ISO 14001 or ISO 22301 certification.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "certification",
+   "text": "Bidder should have at least three of the following: ISO 9001, ISO 14001, ISO 45001, CMMI Level 3.",
+   "ok": [
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "certification",
+   "text": "The bidder must have ISO 14001 and either ISO 9001 or ISO 27001.",
+   "ok": [
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "certification",
+   "text": "Any 2 of the below: ISO 14001:2015, CMMI Level 5, SOC 2 Type II, PCI DSS.",
+   "ok": [
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "certification",
+   "text": "Bidder should have any two of the following certifications: ISO 9001:2015, ISO 14001:2015, ISO 27001:2022.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "certification",
+   "text": "The bidder should have one of the following valid certificates: STQC, ISO 27001, SOC 2.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "certification",
+   "text": "The bidder must have ISO 9001 and either ISO 14001 or ISO 27001.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "certification",
+   "text": "Minimum 3 (three) out of the following 5 certifications: ISO 9001, ISO 27001, ISO 20000, ISO 22301, CMMI Level 3 or above.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "certification",
+   "text": "Bidder should possess any one of these certificates: (a) ISO 14001 (b) ISO 20000-1 (c) ISO 22301.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The registered office of the bidder should be in Bengaluru.",
+   "ok": [
+    "D",
+    "U",
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The firm must have a branch office in Tamil Nadu.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office at Navi Mumbai.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The company should be registered and have its registered office in the State of Goa.",
+   "ok": [
+    "D",
+    "U",
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office in the National Capital Region (Delhi, Noida, Gurugram).",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder shall have an office in Belagavi district, Karnataka.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have offices in Maharashtra and Gujarat.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The agency should have an office in Nagpur district of Maharashtra.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office in Pune.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "Bidder must have its office in Pune, Maharashtra.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder must have a corporate / regional / branch office at Bengaluru, Karnataka.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder's registered office must be located in Pune.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office anywhere in India.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder must have a Registered Office in Mumbai / Navi Mumbai / Pune.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have its registered office in the State of Maharashtra.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder must have its head office or a branch office in Maharashtra.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The agency should have an office in Pune district.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "Bidder should possess a service centre in Pune.",
+   "ok": [
+    "U",
+    "P",
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office in the State of Maharashtra.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "net_worth",
+   "text": "Net worth of at least Rs. 24 crore for the FY ended March 2025.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "turnover",
+   "text": "Minimum turnover of Rs. 65 crore in the financial year ending 31st March 2025.",
+   "ok": [
+    "D",
+    "U",
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "turnover",
+   "text": "Annual turnover of at least Rs. 50 crore in each of FY 2024 (ending 31.03.2024), FY 2025 (ending 31.03.2025) and FY 2026 (ending 31.03.2026).",
+   "ok": [
+    "M",
+    "U",
+    "P"
+   ],
+   "set": "dev4"
+  },
+  {
+   "cat": "certification",
+   "text": "The bidder should hold ISO 9001, ISO 27001 and ISO 14001 certifications.",
+   "ok": [
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "certification",
+   "text": "Any four of ISO 9001, ISO 27001, ISO 20000-1, ISO 22301, ISO 14001 shall be held by the bidder.",
+   "ok": [
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "certification",
+   "text": "The bidder should hold all of the following: ISO 9001, ISO 27001, ISO 14001.",
+   "ok": [
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "certification",
+   "text": "Bidder should possess any one of these certificates: (a) ISO 14001 (b) ISO 45001 (c) ISO 22301.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "certification",
+   "text": "The bidder should hold ISO 14001:2015 or CMMI Level 3.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "certification",
+   "text": "Any 2 of the below: ISO 9001:2015, CMMI Level 5, SOC 2 Type II, PCI DSS.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "certification",
+   "text": "Bidder should be certified for ISO 9001 or above and ISO 27001.",
+   "ok": [
+    "M",
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "certification",
+   "text": "Bidder must have at least two valid certifications from ISO 9001 / ISO 20000 / ISO 27001 / CMMI Level 3.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "certification",
+   "text": "The bidder should hold CMMI Level 5 or ISO 14001:2015 certification.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have offices in both Mumbai and Pune.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office in Nashik.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder must have an office within the State of Kerala.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder must have a Registered Office in Mumbai / Navi Mumbai / Thane.",
+   "ok": [
+    "D",
+    "U",
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office in Mumbai, Maharashtra.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have its registered office in Karnataka.",
+   "ok": [
+    "D",
+    "U",
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office in Delhi NCR.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The firm must have a branch office in Karnataka State.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have a local office at Bangalore.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "Bidder should have a registered office in India.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "Bidder should have a branch office or registered office in Bengaluru.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office in Maharashtra or Gujarat.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have offices in Pune and Bengaluru.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder's office should be at Poona.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office in Mumbai or Pune.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder must have an office within the State of Karnataka.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office in the city of Pune.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "Bidder should have at least one office in Western Maharashtra.",
+   "ok": [
+    "U",
+    "P",
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "net_worth",
+   "text": "Net worth of at least Rs. 26 crore for the FY ended March 2025.",
+   "ok": [
+    "D",
+    "U",
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "turnover",
+   "text": "Average annual turnover of Rs. 60 crore in FY 2024, FY 2025 and FY 2026.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "turnover",
+   "text": "Minimum turnover of Rs. 65 crore in the year ended 31.03.2025.",
+   "ok": [
+    "D",
+    "U",
+    "P"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "turnover",
+   "text": "Minimum turnover of Rs. 45 crore in the financial year ending 31st March 2025.",
+   "ok": [
+    "M"
+   ],
+   "set": "held4"
+  },
+  {
+   "cat": "local_presence",
+   "text": "Bidder must be having its Registered/Head/Branch office in Pune city.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder shall have at least one fully operational office located in Pune (Maharashtra).",
+   "ok": [
+    "M"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have its own office in Pune for the last three years.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have a presence in Karnataka with an office in Mysore.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have offices in at least two States.",
+   "ok": [
+    "M",
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "Head office of the bidder shall be in Karnataka.",
+   "ok": [
+    "D",
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The corporate office of the bidder should be in Bengaluru.",
+   "ok": [
+    "D",
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office within 50 km of Pune.",
+   "ok": [
+    "M",
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office in Pune, Mumbai and Nagpur.",
+   "ok": [
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office in Pune / Mumbai / Nagpur.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should not have its registered office outside Maharashtra.",
+   "ok": [
+    "M",
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder shall set up an office in Jaipur within 30 days of award of work.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder must have an office in Rajasthan or shall submit an undertaking to open one in Jaipur within 30 days.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have its registered office in Baner, Pune.",
+   "ok": [
+    "M",
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "Registered Office of the bidder must be in India.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder's registered office or place of business should be in Karnataka.",
+   "ok": [
+    "M",
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have a sales & support office in South India.",
+   "ok": [
+    "M",
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "Should have an office in New Delhi.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "An office in UP is mandatory.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have an office in Maharashtra, Karnataka or Kerala.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "local_presence",
+   "text": "The bidder should have offices in all the districts of Maharashtra.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "certification",
+   "text": "Bidder shall hold a minimum of two certifications among ISO 9001:2015, ISO 27001:2013/2022 and ISO 45001:2018.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "certification",
+   "text": "Bidder shall hold ISO 9001:2015 and any one of ISO 14001:2015, ISO 45001:2018.",
+   "ok": [
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "certification",
+   "text": "Bidder shall hold ISO 9001:2015 and any one of ISO 27001, ISO 45001:2018.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "certification",
+   "text": "CMMI Level 5 certified or ISO 27001:2022 and ISO 9001:2015 certified.",
+   "ok": [
+    "M",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "certification",
+   "text": "The bidder must be certified in at least 4 of the following: ISO 9001, ISO 14001, ISO 20000-1, ISO 27001, CMMI L3.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "certification",
+   "text": "The bidder must be certified in all 4 of the following: ISO 9001, ISO 14001, ISO 20000-1, ISO 27001.",
+   "ok": [
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "certification",
+   "text": "Valid ISO 14001 / ISO 45001 certificate, whichever is applicable.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "certification",
+   "text": "The bidder should have ISO 27001 certification or should be STQC certified.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "certification",
+   "text": "The bidder should have two or more of the certifications ISO 9001, ISO 14001, ISO 22301.",
+   "ok": [
+    "P"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "certification",
+   "text": "The bidder shall possess ISO 9001 along with ISO 27001 or higher.",
+   "ok": [
+    "M"
+   ],
+   "set": "dev5"
+  },
+  {
+   "cat": "certification",
+   "text": "One among ISO 22301, ISO 14001 or SOC 2 Type 2.",
+   "ok": [
+    "U",
+    "P"
+   ],
+   "set": "dev5"
   }
  ]
 }

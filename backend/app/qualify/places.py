@@ -104,6 +104,7 @@ class Asked:
     every: bool                   # each of them ('offices in Pune and Mumbai'), else any one
     label: str
     registered: bool = False      # the registered office itself is asked there: a branch does not show it
+    head: bool = False            # the head or corporate office: no branch either; the registered address shows it, with a remark
 
     def __bool__(self) -> bool:
         return bool(self.places)
@@ -120,16 +121,38 @@ _LIST_END = re.compile(r",?\s*\b(?:or|else|otherwise|and|within|from|for|to|with
 _OTHER_OFFICE = re.compile(r"\b(?:branch|local|regional|corporate|head|zonal|project|support|operational|sales|any|an)\b(?=[^.;]{0,30}\boffice|\s*/|\s+or\b)|\boffice\s*(?:/|\bor\b|and/or)", re.I)
 
 
+_ALTERNATIVE = re.compile(r"\b(?:or|else|otherwise|undertak\w*|establish\w*|open|set\s*up|commit\w*)\b", re.I)
+
+
 def asked(text: str | None) -> Asked:
+    """The places an office is asked at; a finer place in a second clause ('a presence in Karnataka with an office in Mysuru') is the one asked."""
+    text, got = text or "", None
+    end, pos = 0, 0
+    while m := _WHERE.search(text, pos):
+        pos = m.start("list")  # the next clause may stand inside this one's words
+        here = _asked(text, m)
+        if not here:
+            continue
+        if got is None:
+            got, end = here, m.start("list")
+            continue
+        states = {p.name for p in got.places if p.level == "state"}
+        if _ALTERNATIVE.search(text, end, m.start("list")) or not all(p.level != "state" and p.state in states for p in here.places):
+            break
+        got = here
+    return got or Asked((), False, "")
+
+
+def _asked(text: str, m: re.Match) -> Asked:
     """The places an office is asked at. 'Pune, Maharashtra' is one place, 'Maharashtra or Gujarat' any of two, 'Pune and Mumbai' both."""
-    text = text or ""
-    for m in _WHERE.finditer(text):
+    if m:
         listing = _LIST_END.split(m.group("list"), maxsplit=1)[0]
         how = text[max(0, m.start() - 40):m.start("list")]
         own = bool(re.search(r"\bregistered\s+(?:and\s+\w+\s+)?office", how, re.I)) and not _OTHER_OFFICE.search(how)
+        head = bool(re.search(r"\b(?:head|corporate)\s+(?:office|quarters?)|\bheadquarters?\b", how, re.I)) and not re.search(r"\b(?:registered|branch|local|regional|zonal|project|support|any)\b|/|\bor\b", how, re.I)
         for region, rx in _REGION_RX:
             if re.search(rx, listing, re.I):
-                return Asked(tuple(Place(n, "town") for n in _REGIONS[region]), False, region, own)
+                return Asked(tuple(Place(n, "town") for n in _REGIONS[region]), False, region, own, head)
         found = named(listing)
         kept: list[Place] = []
         for i, p in enumerate(found):  # the state behind a town only says where the town is
@@ -145,7 +168,7 @@ def asked(text: str | None) -> Asked:
         if kept:
             both = bool(re.search(r"\band\b|&|\bboth\b|\bas\s+well\s+as\b", listing, re.I)) and not re.search(r"\bor\b|\bany\b|\beither\b|/", listing, re.I)
             names = list(dict.fromkeys(p.name + (" district" if p.level == "district" and p.name in TOWN else "") for p in kept))
-            return Asked(tuple(kept), both and len(names) > 1, (", " if both else " / ").join(names), own)
+            return Asked(tuple(kept), both and len(names) > 1, (", " if both else " / ").join(names), own, head)
     return Asked((), False, "")
 
 

@@ -11,7 +11,8 @@ _ANY_N = re.compile(rf"\b(?:any|at\s*-?\s*least|atleast|minimum(?:\s+of)?|min\.?
 _CERT = re.compile(r"\bISO(?:\s*/\s*IEC)?\s*[:\-]?\s*\d{4,5}(?:-\d(?!\d))?(?:\s*[:\-]\s*(?:19|20)\d{2})?|\bCMMI[^,;/()]{0,25}?(?:level|ML)?\s*[-:]?\s*(?:[1-5]|V|IV|III|II)\b|\bCMMI\b|\bSTQC\b|\bCERT-?In\b|\bPCI[\s-]?DSS\b|\bSOC\s*[123](?:\s+Type\s*(?:II|I|1|2))?", re.I)
 # 'CMMI Level 3 or above', 'ISO 9001 or latest version': a grade, no other certificate
 _OR = re.compile(r"[\s,/]*\bor\b\s*(?:an?\s+)?(?!(?:above|higher|better|later|latest|newer|more|equivalent|similar|its|any\s+(?:later|higher|equivalent|other\s+equivalent))\b)", re.I)
-_LINK = re.compile(r"\s*(?:certif\w+|standards?|compliant|accredit\w+|or\s+(?:above|higher|later|better)|\([^()]{0,40}\)|valid|for\s+[\w ]{3,40})*\s*", re.I)
+# words between two certificates that say nothing on whether one of them is enough
+_LINK = re.compile(r"\b(?:certif\w+|standards?|compliant|accredit\w+|or\s+(?:above|higher|later|better)|valid|for\s+[\w ]{3,40}|(?:it\s+)?(?:should|must|shall)\s+(?:be|have|hold|possess))\b|\([^()]{0,40}\)", re.I)
 
 
 def choice(text: str | None) -> tuple[int, str] | None:
@@ -26,7 +27,7 @@ def choice(text: str | None) -> tuple[int, str] | None:
     certs = list(_CERT.finditer(text))
     for i in range(len(certs) - 1):  # 'A / B or C': the run of certificates that an 'or' closes
         gap = text[certs[i].end():certs[i + 1].start()]
-        if not _OR.fullmatch(_LINK.sub(" ", gap).strip() + " ") and not _OR.fullmatch(gap):
+        if not _OR.fullmatch(_LINK.sub(" ", gap)):
             continue
         first = i
         while first and re.fullmatch(r"[\s,/]*", _LINK.sub(" ", text[certs[first - 1].end():certs[first].start()])) and re.search(r"[,/]", text[certs[first - 1].end():certs[first].start()]):

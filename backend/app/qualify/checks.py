@@ -1674,7 +1674,7 @@ def _required_cmmi(crit: dict[str, Any]) -> int | None:
     for t in texts + [crit.get("requirement") or ""]:
         t = re.sub(r"\b((?:level|ML)\s*[-:–]?\s*)(V|IV|III|II)\b", lambda m: m.group(1) + {"V": "5", "IV": "4", "III": "3", "II": "2"}[m.group(2).upper()],
                    t, flags=re.I)  # 'CMMI Level V'
-        m = re.search(r"CMMI[^.\n]{0,40}?(?:level|ML)\s*[-:]?\s*(\d)|(?:level|ML)\s*(\d)[^.\n]{0,20}CMMI", t, re.I) or \
+        m = re.search(r"CMMI[^.\n]{0,40}?(?:level|ML|\bL)\s*[-:]?\s*(\d)|(?:level|ML)\s*(\d)[^.\n]{0,20}CMMI", t, re.I) or \
             (re.search(r"Level\s*(\d)", t, re.I) if re.search(r"CMMI", t, re.I) else None)
         if m:
             return int(next(g for g in m.groups() if g))
@@ -2811,7 +2811,7 @@ def office_not_shown(requirement: str) -> str | None:
     facility = _ASKED_FACILITY.search(requirement)
     if facility and not _OFFICE_WORD.search(requirement):
         return f"the {' '.join(facility.group(0).split())} asked for"
-    if m := _PLACES_COUNT.search(requirement):
+    if m := re.search(r"\b(?:all|every|each)\s+(?:of\s+)?(?:the\s+)?(?:districts?|states?|cit(?:y|ies)|divisions?|talukas?|blocks?|zones?)\b", requirement, re.I) or _PLACES_COUNT.search(requirement):
         return f"'{' '.join(m.group(0).split())}'"
     return None
 
@@ -2860,7 +2860,7 @@ def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> di
                                          supports="office location"))
                 found_states.add(sm["state"])
     own = places.of_bidder(ctx)
-    if ask.registered:  # a branch or a place of business elsewhere never shows the registered office
+    if ask.registered or ask.head:  # a branch or a place of business elsewhere never shows the registered office
         own, found_states = [a for a in own if a.kind == "registered"], set()
     shown = {p: next((a for a in own if a.shows(p)), None) or (p.level == "state" and p.name in found_states) for p in ask.places}
     for a in dict.fromkeys(id(a) for a in shown.values() if a and a is not True):
@@ -2880,8 +2880,11 @@ def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> di
                      f"not shown: {lacking}", ids, notes=pref_note, gaps=[f"not shown: {lacking}"], fixable=[f"a paper that shows {lacking}"])
             p["needs_review"] = [f"not checked: {lacking}; the company's address alone does not show it"]
             return p
-        return part("Office within the required area", "local_presence", MEETS,
+        done = part("Office within the required area", "local_presence", MEETS,
                     f"registered office / principal place of business in {where_ok}", ids, notes=pref_note)
+        if ask.head:
+            done["needs_review"] = ["the papers show the registered office there; confirm that it is also the head / corporate office"]
+        return done
     undertaking = re.search(r"\bundertaking\b[^.;]{0,200}?\b(?:will|shall)\s+(?:establish|open|set\s*up)[^.;]{0,160}|"
                             r"\bwho\s+do\s+not\s+have\b[^.;]{0,120}?\b(?:shall|will|must)\s+(?:establish|open|set\s*up)"
                             r"[^.;]{0,160}|\bor\s+(?:an?\s+)?undertaking\b[^.;]{0,160}|\bundertak(?:e|ing)\s+(?:to|for)\s+(?:the\s+)?"
