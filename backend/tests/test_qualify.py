@@ -930,7 +930,7 @@ def test_headcount_uses_register_and_payroll_proof(tmp_path):
             return httpx.Response(200, json={"by_company": [["VGIL", 484], ["Fintech", 38]]})
         return httpx.Response(200, json={"company_documents": [
             {"id": "ecr", "document_type": "PF Return (ECR)", "file_name": "EPF ECR return (103 members).pdf",
-             "issue_date": "2026-05-06"}]})
+             "issue_date": "2026-03-20"}]})  # filed before the row's 31.03.2026
 
     pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
     ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
