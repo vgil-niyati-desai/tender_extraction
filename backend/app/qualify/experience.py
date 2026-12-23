@@ -609,6 +609,40 @@ def _extract(ctx: Ctx, crit: dict, text: str, doc: dict, project: dict | None, b
     return ids
 
 
+# the order's own date printed next to its number on the order itself: 'PO No. 4500012345 Dt. 05.01.2024', 'Work Order
+# No. WO/12/2024 Dtd. 12-03-2024', 'LoI No. 7, dated 3rd March 2025'; or labelled 'Order Date: 12.03.2024'. An offer,
+# quotation or reference date ('Offer Dated 04-02-2025', 'Date. : 04/02/2025' under 'Party Ref') is not the order's.
+_ORDER_NOUN = (r"(?:P\.?\s*O\.?|W\.?\s*O\.?|Work\s*Order|Purchase\s*Order|Supply\s*Order|Service\s*Order|LO[IA]|"
+               r"Letter\s+of\s+(?:Intent|Award|Acceptance)|Agreement|Contract)")
+_ORDER_NO_DATED = re.compile(_ORDER_NOUN + r"\s*(?:No|N0|Number|#)\.?\s*[:.\-]?\s*[A-Za-z0-9/().\-_ ]{1,40}?[,;]?\s*"
+                             r"(?:Dt|Dtd|Dated|Date)\b\.?\s*[:.\-]?\s*$", re.I)
+# 'Dt.12-03-2024': a date glued to the abbreviation (the general date token wants a space or line start before it)
+_GLUED_DATE = re.compile(r"(?:(?<=Dt\.)|(?<=Dtd\.)|(?<=DT\.)|(?<=DTD\.))\d{1,2}[./-]\d{1,2}[./-](?:19|20)\d{2}(?![\d/.-])")
+_ORDER_DATE_LABEL = re.compile(r"\b(?:" + _ORDER_NOUN + r"|Order)\s+Date\s*[:.\-]?\s*$", re.I)
+
+
+def order_date_facts(text: str) -> list[dict[str, Any]]:
+    """[{date, role: 'award', quote}] for an order's own date printed on it next to its number ('PO No. ... Dt. ...')
+    or under an 'Order Date' label: formats the general date labels (patterns.date_facts) do not read. The quote is
+    the exact page substring (label, number and date)."""
+    out = []
+    tokens = [(m, P._token_date(m)) for m in P.DATE_TOKEN.finditer(text or "")]
+    tokens += [(m, P.parse_date(m.group(0))) for m in _GLUED_DATE.finditer(text or "")]
+    for m, value in sorted(tokens, key=lambda t: t[0].start()):
+        if not value:
+            continue
+        line = text[max(0, m.start() - 90):m.start()].split("\n")[-1]
+        label = _ORDER_NO_DATED.search(line)
+        if not label:
+            before = text[max(0, m.start() - 40):m.start()]
+            label = _ORDER_DATE_LABEL.search(before)
+            line = before
+        if label:
+            start = m.start() - (len(line) - label.start())
+            out.append({"date": value, "role": "award", "quote": text[start:m.end()].strip()})
+    return out
+
+
 def _dates(ctx: Ctx, doc: dict, project: dict | None, bag: EvidenceBag, continues: str | None = None) -> list[str]:
     """Quote-backed, role-labelled dates printed on a document (patterns only). ``continues``: the project this
     document's order continues (a later O&M / maintenance / extension order of it)."""
@@ -617,7 +651,12 @@ def _dates(ctx: Ctx, doc: dict, project: dict | None, bag: EvidenceBag, continue
     meta.setdefault("client_name", (project or {}).get("client"))
     ids = []
     for n, t in sorted(pages.items()):
-        for d in date_facts(t):
+        found = date_facts(t)
+        if meta.get("document_type") in AWARD_DOCS:  # the order's own date next to its number ('PO No. ... Dt. ...')
+            have = {(d["date"], d["role"]) for d in found}
+            found += [d for d in order_date_facts(t) if (d["date"], "award") not in have
+                      and (d["date"], "document") not in have]
+        for d in found:
             eid = bag.add_quote(meta, pages, d["quote"], page=n, extracted_by="pattern",
                                 fact=f"{d['role']} date {d['date'].isoformat()}", supports="dates",
                                 values={"project_id": (project or {}).get("id"), "date": d["date"].isoformat(),
@@ -988,7 +1027,7 @@ def _why_not(a: dict, attr_list) -> str:
     elif a.get("work_type") == "close":
         bits.append("a related but different kind of system")
     bits += [c for c in a.get("caveats") or [] if "excluded by" in c or "not development" in c
-             or "another kind of client" in c
+             or "another kind of client" in c or c.startswith("date not shown")
              or "look-back start" in c or "no quoted amount" in c]
     missing = [n for n in a["missing"] if n != a.get("excluded_attr")]
     if missing:
@@ -1851,6 +1890,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                        "not confirmed")
             template_fixes.extend(f"get the signed copy of {by_id[i].get('file_name')}" for i in ids)
         date_ids: list[str] = []
+        undated_status = None  # the status it would have if a quote-backed date placed it in the window
         cutoff = status_date(text) or bid_date
         if cutoff and dates and status in ("match", "close") and min(d for d, _, _ in dates) > cutoff:
             status, rule_applied = "related", True  # every quote-backed date of the work is after the reference date
@@ -1888,6 +1928,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                            f"{window.isoformat()}")
             else:  # a look-back window and no quote-backed date: the project cannot count
                 if status in ("match", "close"):
+                    undated_status = status
                     status, rule_applied = "related", True
                 why.append("date not shown in the documents (no quote-backed date to place it in the look-back period)")
                 if pms_dates.get(pid) and pms_dates[pid] >= window.isoformat():
@@ -1895,6 +1936,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                                   "in the look-back period; it is not used")
         own = own_award(own_ref, [by_id[i] for i in ids])
         if own:  # the award of the very tender being judged is never past experience for it
+            undated_status = None
             if status in ("match", "close"):
                 status, rule_applied = "related", True
             why.append(f"it is the award of this tender itself (reference {own_ref} on {own}); never past experience")
@@ -1906,7 +1948,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                          "kind": work_type, "work_type": work_type, "client_type": client_type,
                          "evidence_ids": ids, "date_evidence_ids": date_ids, "value_evidence_ids": value_ids,
                          "value_evidence_id": value_eid if threshold else None,
-                         "dates": [(d.isoformat(), r) for d, _, r in dates], "shows": sorted(shows), "missing": missing,
+                         "dates": [(d.isoformat(), r) for d, _, r in dates], "undated_status": undated_status,
+                         "shows": sorted(shows), "missing": missing,
                          "alternatives_shown": [c["option"] for c in chosen],
                          "alternatives_quoted": chosen, "caveats": why, "excluded_attr": excluded_attr,
                          "judge_reason": str(jp.get("reason") or ""), "best_amount": best_amount})
@@ -2292,8 +2335,10 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         quoted = min((d for d, _ in a["dates"]), default=None)
         return not quoted or bool(record and record < quoted)
 
-    need = [a for a in res["assessments"] if a["status"] in ("match", "close") and (years_n or window)
-            and a["project_id"] and needs_dates(a)]
+    # a project that would count but shows no quote-backed date ('date not shown in the documents') is read further:
+    # its own orders (PO / work order / LoI / agreement) state their date
+    need = [a for a in res["assessments"] if (a["status"] in ("match", "close") or a.get("undated_status"))
+            and (years_n or window) and a["project_id"] and needs_dates(a)]
     fetched = 0
     with ctx.stage("retrieve"):
         for a in need:
@@ -2303,7 +2348,8 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
             notes = str(detail.get("notes") or "")
             extra = [d for d in detail.get("documents") or [] if d["id"] not in read
                      and d.get("document_type") not in EXCLUDED_TYPES]
-            extra.sort(key=lambda d: (str(d.get("file_name") or "")[:6] not in notes, str(d.get("document_date") or "9")))
+            extra.sort(key=lambda d: (d.get("document_type") not in AWARD_DOCS, str(d.get("file_name") or "")[:6] not in notes,
+                                      str(d.get("document_date") or "9")))
             for d in extra[:MAX_DATE_DOCS]:
                 _dates(ctx, d, {"id": pid, "title": detail.get("title"), "client": detail.get("client")}, bag)
                 targets.append((d, {"id": pid}))
