@@ -2761,6 +2761,26 @@ def later_ecr(ctx: Ctx, text: str) -> tuple[str, int, str] | None:
             f"{_ecr_label(period)}, {members} members); a later return is not used for the count on that date", members, _ecr_label(period))
 
 
+# how many months after the date asked an EPF return still supports (never proves) the count on that date
+_LATER_ECR_MONTHS = 12
+
+
+def later_ecr_support(ctx: Ctx, text: str, need: int) -> dict[str, Any] | None:
+    """The earliest EPF return after the date asked, when it lists at least ``need`` members within a year of it: the
+    payroll proof exists for the wrong month (Partially Meets), as a turnover certificate for a wrong window does."""
+    docs = _ecr_docs(ctx)
+    _, cutoff, what = _payroll_cutoff(ctx, text)
+    if not docs or not cutoff or pick_ecr(ctx, text):
+        return None
+    d, members, period = min(docs, key=lambda x: _ecr_month(x[0], x[2]) or (9999, 12))
+    month = _ecr_month(d, period)
+    if not month or members < need:
+        return None
+    gap = (month[0] - cutoff[0]) * 12 + month[1] - cutoff[1]
+    return {"doc": d, "members": members, "period": _ecr_label(period), "months": gap, "what": what} \
+        if 0 < gap <= _LATER_ECR_MONTHS else None
+
+
 def later_ecr_note(ctx: Ctx, text: str) -> str | None:
     later = later_ecr(ctx, text)
     return later[0] if later else None
@@ -2818,7 +2838,21 @@ def _headcount_parts(ctx: Ctx, crit: dict, bag: EvidenceBag, counts: list[tuple[
         label = f"At least {n} employees{(' ' + scope.strip()) if scope.strip() else ''}"
         ids = [i for i in (reg_ev, ecr_ev) if i]
         members = ecr["members"] if ecr else None
-        if later:
+        support = later_ecr_support(ctx, req, n) if later and (register or 0) >= n else None
+        if support:
+            m = support["months"]
+            p = part(label, "personnel", PARTIAL, f"the earliest EPF ECR return on file ({support['period']}, {m} month"
+                     f"{'s' if m > 1 else ''} after {support['what']}) lists {support['members']} members, at least the {n} "
+                     f"asked, and the staff register (undated) holds {register}; the count on the date itself is still to be "
+                     "shown", [i for i in (_record_ecr(bag, support, label), reg_ev) if i],
+                     gaps=[f"payroll proof for {n} employees on the date asked"],
+                     fixable=["EPF ECR return for the last wage month on or before the bid date"])
+            p["needs_review"] = ["the payroll proof on file is for a later month than the date the count is asked for"]
+            if re.search(r"qualif|technical|\bIT\b|software|professional", f"{crit.get('title')} {scope} "
+                         f"{crit.get('requirement') or ''}", re.I):
+                p["notes"].append("the EPF return counts every member; the qualified staff are to be named in the HR letter")
+            epf_gap_review(p, support["members"], register, support["period"])
+        elif later:
             p = part(label, "personnel", UTV, f"{register or 'no'} on the staff register (an undated record); {later}",
                      ids, gaps=[f"payroll proof for {n} employees on or before the date asked not shown"],
                      fixable=["EPF ECR / payroll records for a month on or before the bid date"])
