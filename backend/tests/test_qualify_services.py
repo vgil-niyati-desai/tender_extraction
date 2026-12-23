@@ -100,3 +100,11 @@ def test_must_not_apply_to_an_offered_site_or_centres_of_its_own(req):
     pms = PMS(("Agreement", "2025-10-10", "DC on Tier IV Data Center at North Park"))
     ctx = Ctx(pms, QualifyLLM(enabled=False), date(2026, 3, 11), {})
     assert SV.graded_hosting_parts(ctx, {"id": "A", "requirement": req}, EvidenceBag("A")) == []
+
+
+@pytest.mark.parametrize("req, names", [
+    ("The bidder must host from a certified Tier IV Data Centre. Valid Tier IV certification documents", ["Tier IV"]),
+    ("The site must hold a Tier III Certification", ["Tier III"]),
+])
+def test_the_place_is_no_part_of_the_certificates_name(req, names):
+    assert C._named_certificates({"requirement": req}) == names

@@ -1984,6 +1984,9 @@ _NAMED_SKIP = {"iso", "cmmi", "gst", "pan", "incorporation", "registration", "co
                "relevant", "necessary", "performance", "go-live", "client", "ca", "auditor", "self"}
 
 
+_FACILITY_WORDS = {"data", "centre", "center", "centres", "centers", "facility", "facilities", "site", "sites", "dc", "dr"}
+
+
 def _named_certificates(crit: dict[str, Any]) -> list[str]:
     """Certificates the requirement names that are neither ISO nor CMMI (STQC, CERT-In, any other): each goes
     through the same generic check, never an error or a silent pass."""
@@ -2001,6 +2004,8 @@ def _named_certificates(crit: dict[str, Any]) -> list[str]:
             words = name.split()
             while words and words[0].lower() in _NAMED_SKIP | {"a", "an", "of", "and", "or", "by", "for", "in"}:
                 words = words[1:]
+            while len(words) > 1 and words[-1].lower() in _FACILITY_WORDS:  # 'certified Tier IV Data Centre'
+                words = words[:-1]
             name = " ".join(words)
             if not name or re.search(r"\bISO\b|CMMI|STQC|CERT-?In|PCI|\bSOC\b", name, re.I):
                 continue
