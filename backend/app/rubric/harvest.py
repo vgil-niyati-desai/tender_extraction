@@ -291,7 +291,7 @@ _KEY_SENTENCE = re.compile(
     r"|\b(?:consorti\w+|joint\s+ventures?|jv)\b[^.;]{0,120}?\b(?:not\s+(?:be\s+)?)?(?:allowed|permitted|permissible|accepted|entertained|eligible)\b"
     r"|\b(?:credentials?|experience|turnover|projects?|works?|manpower|net\s*-?\s*worth)\b[^.;]{0,160}?\b(?:shall|will|would)\s+not\s+be\s+"
     r"(?:considered|counted|accepted|eligible|taken\s+into)")
-_SENTENCE = re.compile(r"(?<=[.;:])\s+(?=[A-Z(•▪-])|\n\s*\n")
+_SENTENCE = re.compile(r"(?<=[.;:])(?<!\bGovt\.)(?<!\bDept\.)(?<!\bPvt\.)(?<!\bRs\.)(?<!\bNo\.)(?<!\bM/s\.)\s+(?=[A-Z(•▪-])|\n\s*\n")
 
 
 # wording that usually decides who may bid; a clause with it that was not called bid is looked at a second time
@@ -716,11 +716,15 @@ def sentence_start(text: str, at: int) -> int:
 _DANGLING = re.compile(r"(?i)\b(?:not|no|is|are|be|been|was|were|shall|must|should|will|may|can|cannot|has|have|had|the|a|an|of|and|or|to|by|with|at|than|from|under|which|who|its|their)$")
 
 
+_OF_WHAT = re.compile(r"\)?[ \t]*\n?[ \t]*(?:of|in|for|from|per|during|within)\s[^.;:\n]{2,80}(?:\n[^.;:\n]{2,60})?(?=[.;])")
+
+
 def sentence_end(text: str, end: int) -> int:
     """A passage given to end on a word no sentence ends with ('sub-contracting of the work is not' + 'permitted.' on the next
     line) runs to the end of that sentence: the word left out can turn the rule round."""
     if not _DANGLING.search(text[max(0, end - 20):end]) or re.match(r"\s*[.;:]", text[end:]):
-        return end
+        rest = _OF_WHAT.match(text, end)  # '... equal to 80% (eighty percent)' + 'of the estimated cost.': of what, is part of the value
+        return rest.end() if rest and re.search(r"(?i)(?:[%)\d]|per\s?cent)$", text[max(0, end - 12):end]) else end
     m = re.search(r"[.;](?=\s|$)|\n\s*\n", text[end:end + 400])
     if m:
         return end + m.start()

@@ -10,7 +10,7 @@ from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_
 from backend.app.rubric.marks import minimum_in_each
 from backend.app.rubric.pointers import fields, follow_pointers
 from backend.app.settings import settings
-from backend.app.rubric.relations import bare_paper, completes, contract_representation, relate_rows, lift_conditions, other_subject, same_matter, settle, subject
+from backend.app.rubric.relations import bare_paper, completes, contract_representation, relate_rows, lift_conditions, other_subject, same_matter, settle, subject, years_beside_works
 
 
 def row(rid, text, **k):
@@ -320,3 +320,25 @@ def test_a_sentence_read_to_its_end_completes_the_row_instead_of_adding_one():
 def test_standards_and_lists_of_forms_are_no_rows_of_a_table():
     assert H.row_marks("The firm shall hold:\nISO 9001\nISO 27001\nSOC 1\nSOC 2\nSOC 3\nForm 1 letter\nForm 2 bid\nForm 3 price") == []
     assert len(H.row_marks(TABLE.format(p="TQ"))) == 4
+
+
+# found in the fresh runs -------------------------------------------------------------------------------------------------
+
+
+def test_years_of_experience_are_not_the_works_done_in_years():
+    years = "The tenderer must have experience for number of years as shown above of the same type of service. Years of Experience Required: 4 Year (s)"
+    works = "The tenderer should have finished in the last four years: a) One (01) similar work of value not less than Rs. 9 crore or b) two works of 5 crore each"
+    a, b = row("PQ-H1", years, category="experience_similar_works"), row("PQ-2", works, category="experience_similar_works")
+    assert years_beside_works(years, works) and settle(a, b, "same", False, "")[0] == "different"
+    assert not years_beside_works("Minimum 6 years of experience in running depots", "At least six years experience of depots")
+
+
+def test_a_share_is_read_with_what_it_is_a_share_of():
+    text = "The firm shall have done one work of 60% (sixty percent) of the tender\nvalue. The firm shall own a depot."
+    assert cut_text(text, "The firm shall have done", "60% (sixty percent)").endswith("of the tender\nvalue.")
+    assert cut_text("Turnover of Rs. 9 crore (nine)\nAuditor's certificate.", "Turnover of", "crore (nine)") == "Turnover of Rs. 9 crore (nine)"
+
+
+def test_an_abbreviation_does_not_end_the_declared_fact():
+    r = row("PQ-H1", "We shall keep the papers confidential. We confirm that we have not been blacklisted by any Govt. Department or by any bank.", harvested=True)
+    assert [x["requirement"] for x in lift_conditions([r])] == ["We confirm that we have not been blacklisted by any Govt. Department or by any bank."]

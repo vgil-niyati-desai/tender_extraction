@@ -89,6 +89,17 @@ def subject(text: Any) -> str | None:
     return min(named)[1] if named else None
 
 
+_YEARS_OF_EXPERIENCE = re.compile(r"(?i)\b(?:number\s+of\s+years|years?(?:\s*\(s\))?(?:['\u2019])?\s+(?:of\s+)?(?:\w+\s+){0,2}experience)\b|\bexperience\s+(?:of|for)\s+(?:at\s*least\s+|a\s+minimum\s+(?:of\s+)?|minimum\s+)?(?:\w+\s*)?(?:\(?\d{1,2}\)?\s*)years\b")
+_WORKS_DONE = re.compile(r"(?i)\b(?:one|two|three|four|five|\d{1,2})\b\s*(?:\(\w+\)\s*)?(?:\w+\s+){0,3}(?:works?|services?|projects?|orders?|contracts?|implementations?)\b[^.]{0,120}?\b(?:cost\w*|value|worth|not\s+less\s+than)\b")
+
+
+def years_beside_works(a: str, b: str) -> bool:
+    """'Experience for 7 years' and 'three works of a value in the last seven years': how long the bidder has done it, and what it
+    has done. A bidder can meet one and miss the other."""
+    ya, yb, wa, wb = (bool(rx.search(t)) for rx in (_YEARS_OF_EXPERIENCE, _WORKS_DONE) for t in (a, b))
+    return ya and not wa and wb and not yb or yb and not wb and wa and not ya
+
+
 def other_subject(a: Any, b: Any) -> bool:
     x, y = subject(a), subject(b)
     return x is not None and y is not None and x != y
@@ -109,7 +120,7 @@ def restates(text: str, row: dict) -> bool:
         return True
     if numbers(text) - numbers(own) or standards(text) - standards(own):
         return False
-    if category(row) in _EXPERIENCE and other_subject(text, row.get("requirement")):
+    if category(row) in _EXPERIENCE and (other_subject(text, row.get("requirement")) or years_beside_works(text, str(row.get("requirement") or ""))):
         return False  # the bidder's own experience and the product's record are two things to prove
     if bool(_NEG.search(text)) != bool(_NEG.search(own)):
         return False
@@ -434,7 +445,7 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
         return "different", False, difference  # its own threshold on another matter: '51 % of the team' is not '51 % of the work'
     if relation == "same" and is_bid(row) and adds_something(req, others if others is not None else full_text(into), full_text(into)):
         relation = "different"
-    if relation != "different" and category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and other_subject(req, other):
+    if relation != "different" and category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and (other_subject(req, other) or years_beside_works(req, other)):
         return "different", False, difference
     if relation != "version":
         return relation, False, difference
