@@ -29,6 +29,8 @@ from typing import Any, Callable
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from .kind_gate.gate import at_reading
+from .kind_gate.run import run_pq
 from .llmthing import LLMThingError
 from .qualify import link, pipeline, pms_client
 from .rubric import jobs
@@ -83,7 +85,7 @@ def _run_pipeline(rubric_path: Path, out_dir: Path, job_id: str) -> Any:
     return RUNNER(rubric_path, out_dir, tender_id=job_id)
 
 
-RUNNER: Callable[..., Any] = pipeline.run
+RUNNER: Callable[..., Any] = run_pq  # the matcher with the kind gate behind it (DECISIONS 13)
 
 
 def pms_configured() -> bool:
@@ -311,6 +313,8 @@ def _shape_criterion(c: dict[str, Any]) -> dict[str, Any]:
             "review_reasons": [_scrub(r) for r in _strs(c.get("review_reasons"))], "explanation": _scrub(c.get("explanation")),
             "parts": parts, "evidence": evidence, "gaps": _strs(c.get("gaps")), "fixable": _strs(c.get("fixable")),
             "actions": _strs(c.get("actions")), "error": False, "not_checked": [_scrub(w) for w in _strs(c.get("not_checked"))],
+            **({"person_decides": True, "also_read": [{k: d.get(k) for k in ("file_name", "page", "shows")} for d in c.get("documents_found") or []
+                                                         if d.get("use") == "also read"]} if c.get("person_decides") else {}),
             "not_done": [_scrub(w) for w in _strs(c.get("not_done"))],  # a technical fault: the row is to be run again
             "similar_work": bool((set(_strs(c.get("check_types"))) | {str(p.get("check_type")) for p in c.get("parts") or []
                                                                    if isinstance(p, dict)}) & SIMILAR_WORK_TYPES)}
@@ -330,6 +334,7 @@ def shape_result(directory: Path, state: dict[str, Any]) -> dict[str, Any] | Non
         verdicts = json.loads((run_dir / VERDICTS).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         verdicts = {}
+    verdicts = at_reading(verdicts)
     out = {"run_id": run_id, "checked_at": attempt.get("finished_at") or verdicts.get("generated_at"),
            "by": attempt.get("by"), "freshness": "unknown", "counts": _empty_counts(), "criteria": {}, "new_ids": []}
     judged = [c for c in verdicts.get("criteria") or [] if isinstance(c, dict) and c.get("id")]
@@ -349,9 +354,9 @@ def shape_result(directory: Path, state: dict[str, Any]) -> dict[str, Any] | Non
         entry: dict[str, Any] = {"link": status, "shown": shown}
         if shown:
             entry.update(_shape_criterion(c))
-            bucket = "declaration" if c.get("basis") == "declaration" else VERDICT_COUNT.get(c.get("verdict"))
+            bucket = "declaration" if c.get("basis") == "declaration" else "person" if c.get("person_decides") else VERDICT_COUNT.get(c.get("verdict"))
             if bucket:
-                out["counts"][bucket] += 1
+                out["counts"][bucket] = out["counts"].get(bucket, 0) + 1
         out["criteria"][cid] = entry
     for cid, status in rows.items():
         if status == "not_judged" and cid not in out["criteria"]:

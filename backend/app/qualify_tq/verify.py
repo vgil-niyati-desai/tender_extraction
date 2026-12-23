@@ -8,6 +8,7 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
+from backend.app.kind_gate.gate import app_view
 from backend.app.qualify.facts import check_fact
 from backend.app.qualify.pms_client import ReadOnlyPMS, pages_of
 from backend.app.qualify.quotes import verify_quote
@@ -78,7 +79,7 @@ def recompute(row: dict[str, Any]) -> float | None:
 
 
 def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
-    data = json.loads((run_dir / "tq_verdicts.json").read_text(encoding="utf-8"))
+    data = app_view(json.loads((run_dir / "tq_verdicts.json").read_text(encoding="utf-8")))
     pms = pms or ReadOnlyPMS(run_dir / "verify_cache", replay_dirs=[run_dir / "pms_cache"])
     problems: list[str] = []
     counts = {"items": 0, "quotes_checked": 0, "facts_checked": 0, "marks_recomputed": 0}

@@ -99,6 +99,7 @@ def _isolated(monkeypatch):
     monkeypatch.setattr(evidence_check, "_THREAD", None)
     monkeypatch.setattr(evidence_check, "PMS_CHECK", lambda: True)
     monkeypatch.setattr(evidence_check, "RUNNER", fake_runner())
+    monkeypatch.setattr(evidence_check, "at_reading", lambda v: v)  # the kind gate has tests of its own (test_kind_gate.py)
     evidence_check._LINK_CACHE.clear()
     yield
     evidence_check.wait_idle(10)

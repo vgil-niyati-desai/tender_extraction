@@ -32,6 +32,18 @@ describe('evidence suggestions', () => {
     expect(cleanExplanation(`[${'The Bidder must have prior experience '.repeat(6)}] Meets: Match: MSP`)).toBe('Match: MSP')
   })
 
+  it('a kind the app may not decide yet reads A person decides, with its documents and what is missing', () => {
+    const c = crit({ verdict: 'Unable to Verify', person_decides: true, needs_review: true, review_reasons: ['A person decides: Turnover.'],
+      explanation: 'A person decides: Turnover.\nWhat was found: average 80 crore', parts: [{ part: 'Turnover', verdict: 'Unable to Verify', explanation: 'average 80 crore' }],
+      gaps: ['FY 2024-25 missing'], also_read: [{ file_name: 'Accounts.pdf', page: 3, shows: 'accounts of 2023' }] })
+    const e = ev(payload({ 'PQ-1': c }))
+    const html = renderToStaticMarkup(<EvidenceDetail ev={e} row={{ id: 'PQ-1', stage: 'bid' }} />)
+    for (const t of ['A person decides', 'average 80 crore', 'Tax - GST', 'FY 2024-25 missing', 'Accounts, page 3: accounts of 2023']) expect(html).toContain(t)
+    expect(html).not.toContain('No proof was found')
+    expect(renderToStaticMarkup(<EvidenceTag ev={e} row={{ id: 'PQ-1', stage: 'bid' }} />)).toContain('A person decides')
+    expect(suggestionOf(normaliseEvidence(payload({ 'PQ-1': { ...c, basis: 'declaration' } })).result.criteria['PQ-1']).label).toBe('You declare this')
+  })
+
   it('never shows a verdict for a changed criterion, and says Not checked outside the bid stage', () => {
     const e = ev(payload({ 'PQ-2': { link: 'changed', shown: false } }))
     const changed = renderToStaticMarkup(<EvidenceTag ev={e} row={{ id: 'PQ-2', stage: 'bid' }} />)

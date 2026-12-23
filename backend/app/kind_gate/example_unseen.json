@@ -1,0 +1,17 @@
+{
+ "format": "kind_answers/1",
+ "set": "made-up example of unseen conditions, no real tender and no real company",
+ "source": "unseen",
+ "companies": {
+  "Zenvara": {"staff": 120, "papers": [
+   {"file_name": "CA Turnover Certificate.pdf", "document_type": "CA Certificate", "issue_date": "2026-08-01", "text": "TO WHOM IT MAY CONCERN\nWe certify the annual turnover of ZENVARA SOFTWARE LIMITED as under:\nFinancial Year | Turnover (Rs.)\n2023-24 | 58,00,00,000\n2024-25 | 61,00,00,000\n2025-26 | 70,00,00,000\nUDIN: 26123456ABCDEF1234\n"},
+   {"file_name": "GST.pdf", "document_type": "GST Registration Certificate", "issue_date": "2024-02-01", "text": "Form GST REG-06\nRegistration Certificate\nRegistration Number : 27AABCZ1234F1Z5\nLegal Name ZENVARA SOFTWARE LIMITED\nConstitution of Business Public Limited Company\nState : Maharashtra\nDate of Validity From 01/07/2017 To Not Applicable\nType of Registration Regular\n"},
+   {"file_name": "Incorporation.pdf", "document_type": "Incorporation Certificate", "text": "Certificate of Incorporation\nCorporate Identity Number : U72200MH2008PLC123456\nZENVARA SOFTWARE LIMITED\nDate of Incorporation: 14/02/2008\nRegistered office: Plot 4, Baner Road, Pune 411045, Maharashtra\n"}]}
+ },
+ "rows": [
+  {"tender": "example-a", "row": "1", "company": "Zenvara", "bid_date": "20/11/2026", "kind": "turnover", "category": "turnover", "title": "Annual turnover", "requirement": "The bidder should have an average annual turnover of at least Rs. 50 crore in the last three financial years (2023-24, 2024-25 and 2025-26).", "evidence_required": "CA certificate", "accepted": ["Meets"], "proof": [["CA Turnover Certificate.pdf"]]},
+  {"tender": "example-a", "row": "2", "company": "Zenvara", "bid_date": "20/11/2026", "kind": "registration", "category": "tax_registration", "title": "GST", "requirement": "The bidder should have a valid GST registration.", "accepted": ["Meets"], "proof": [["GST.pdf"]]},
+  {"tender": "example-a", "row": "3", "company": "Zenvara", "bid_date": "20/11/2026", "kind": "solvency_credit", "category": "other", "title": "Solvency", "requirement": "The bidder should submit a bank solvency certificate of at least Rs. 10 crore.", "accepted": ["Unable to Verify"], "proof": []},
+  {"tender": "example-a", "row": "4", "company": "Zenvara", "bid_date": "20/11/2026", "kind": "company_age", "category": "legal_entity", "title": "Age", "requirement": "The bidder should be in business for at least 25 years as on the date of bid submission.", "accepted": ["Does Not Meet"], "proof": [["Incorporation.pdf"]]}
+ ]
+}

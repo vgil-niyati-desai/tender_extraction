@@ -9,6 +9,7 @@ const COUNT_ORDER = [
   ['not_met', SUGGESTION['Does Not Meet']],
   ['unverified', SUGGESTION['Unable to Verify']],
   ['declaration', SUGGESTION.declaration],
+  ['person', SUGGESTION.person],
 ]
 
 function Dot({ tone }) {
@@ -163,7 +164,7 @@ export function EvidenceDetail({ ev, row }) {
           {needsCheck(c) && (
             <p className="verify-note ev-note"><strong>Check this.</strong> {checkCue(c, reasons)}</p>
           )}
-          {c.verdict === 'Unable to Verify' && !declaration && (
+          {c.verdict === 'Unable to Verify' && !declaration && !c.personDecides && (
             <p className="ev-hint">No proof was found in the company documents yet. That is not a failure: add or point to the document, or mark it yourself.</p>
           )}
           {multi && (
@@ -190,6 +191,7 @@ export function EvidenceDetail({ ev, row }) {
               {groups.some((g) => g.link) && <p className="ev-proof-meta">Opens in PMS. Sign in there first.</p>}
             </div>
           )}
+          <List label="Also read" items={c.alsoRead} />
           <List label="What is missing" items={c.gaps} />
           <List label="What to do" items={[...c.fixable, ...c.actions, ...c.parts.flatMap((p) => p.actions)].filter((t, i, a) => a.indexOf(t) === i)} />
         </>

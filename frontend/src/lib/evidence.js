@@ -11,6 +11,7 @@ export const SUGGESTION = {
   'Does Not Meet': { label: 'Does not meet', tone: 'bad', short: 'Does not meet' },
   'Unable to Verify': { label: 'No proof found yet', tone: 'muted', short: 'No proof yet' },
   declaration: { label: 'You declare this', tone: 'info', short: 'You declare this' },
+  person: { label: 'A person decides', tone: 'warn', short: 'A person decides' },
   error: { label: 'Could not be checked', tone: 'muted', short: 'Not checked' },
   changed: { label: 'Tender changed, check again', tone: 'muted', short: 'Check again' },
   unchecked: { label: 'Not checked: confirm this yourself', tone: 'warn', short: 'Not checked: confirm this yourself' },
@@ -21,6 +22,7 @@ export function suggestionOf(c) {
   if (!c) return null
   if (c.error) return SUGGESTION.error
   if (c.basis === 'declaration') return SUGGESTION.declaration
+  if (c.personDecides) return SUGGESTION.person
   return SUGGESTION[c.verdict] || SUGGESTION['Unable to Verify']
 }
 
@@ -175,6 +177,9 @@ function normCriterion(raw) {
     actions: asArray(c.actions).map(readable).filter(Boolean),
     error: Boolean(c.error),
     similarWork: Boolean(c.similar_work),
+    // the app may not decide this kind of condition yet: the documents are shown, a person decides
+    personDecides: Boolean(c.person_decides),
+    alsoRead: asArray(c.also_read).filter((d) => d && typeof d === 'object').map((d) => `${readableFile(d.file_name)}${d.page ? `, page ${d.page}` : ''}: ${str(d.shows)}`),
   }
 }
 
@@ -193,7 +198,7 @@ export function normaliseEvidence(raw) {
     result: r ? {
       checkedAt: str(r.checked_at), by: str(r.by),
       freshness: ['current', 'equivalent', 'outdated', 'unknown'].includes(r.freshness) ? r.freshness : 'unknown',
-      counts: { meets: 0, partial: 0, not_met: 0, unverified: 0, declaration: 0, ...asObject(r.counts) },
+      counts: { meets: 0, partial: 0, not_met: 0, unverified: 0, declaration: 0, person: 0, ...asObject(r.counts) },
       criteria, newIds: asArray(r.new_ids).map(str),
     } : null,
   }
