@@ -23,6 +23,7 @@ from .relations import fix_polarity_titles, mark_not_applicable, mark_who_applie
 from .confidence import apply_opinions
 from .bds_join import enrich_rubric_rows
 from .consolidate import consolidate_bid_rows, filter_other_noise
+from .documents import use_listed_documents
 from .fact_enrich import enrich_missing_facts
 from .derive import derive_thresholds
 from .amend import apply_changes
@@ -303,6 +304,7 @@ def run_pipeline(
             merged_rows, other_stats = filter_other_noise(merged_rows, gateway(), cfg)
         with m.stage("consolidate_bid_rows"):
             merged_rows, consol_stats = consolidate_bid_rows(merged_rows, gateway(), cfg)
+        merged_rows, placing["documents"] = use_listed_documents(merged_rows, base_pages + notice_pages)
         ex.rubric["pq_criteria"] = merged_rows
         if ex.raw_first is not None:  # the raw answer carries the same rows (and stages) as the merged rubric
             ex.raw_first["pq_criteria"] = copy.deepcopy(merged_rows)
