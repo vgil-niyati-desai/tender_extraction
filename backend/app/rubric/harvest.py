@@ -555,7 +555,7 @@ _WORD = re.compile(r"[^\W_]+", re.UNICODE)
 
 
 _SIGNATURE = re.compile(r"(?is)(?:\b(?:date|place|name|designation|signature|seal)\s*[:\-]?\s*[\u2026._]{4,}|\(\s*(?:name|signature)\s*(?:&|and|of)\b|"
-                        r"\byours\s+(?:faithfully|sincerely|truly)|\bthanking\s+you\b|\bauthori[sz]ed\s+signator(?:y|ies)\s*(?:name|signature|:|/[\w\s]{2,30}:)|"
+                        r"\byours\s+(?:faithfully|sincerely|truly)|\bthanking\s+you\b|\bauthori[sz]ed\s+signator(?:y|ies)(?:['\u2019]s)?\s*(?:name|signature|:|/[\w\s]{2,30}:)|\bplace\s*:\s*date\s*:|"
                         r"\bfor\s+and\s+on\s+behalf\s+of\b|\bcompany\s+seal\b).*$")
 
 
@@ -596,6 +596,14 @@ def without_furniture(text: str, furniture: set[str] | None) -> str:
         if ln is not None:
             out.append(ln)
     return "\n".join(out)
+
+
+def without_running_lines(text: str, furniture: set[str] | None) -> str:
+    """The same for a text already on one line: only what cannot be part of a sentence, a page count or a long header."""
+    for ln in sorted(furniture or (), key=len, reverse=True):
+        if len(ln) >= 45 or _PAGE_NO.search(ln.replace("#", "1")):
+            text = re.sub(r"(?i)\s*(?<![^\W_])" + r"\s+".join(re.escape(w).replace(r"\#", r"\d+") for w in ln.split()) + r"(?![^\W_])\s*", " ", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
 
 
 def strip_signature(text: str) -> str:
@@ -1288,6 +1296,10 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             h.from_text += 1
         for rows in ex.map(name_rules, [rules[i:i + CLASSIFY_BATCH] for i in range(0, len(rules), CLASSIFY_BATCH)]):
             h.rows.extend(rows)
+    everywhere = set().union(*furniture.values()) if furniture else set()
+    for r in h.rows:  # also the rows whose text is the clause itself, which runs over the page break
+        lines = furniture.get(str(r.get("source_file") or ""), everywhere)
+        r["requirement"] = without_running_lines(str(r.get("requirement") or ""), lines)
     h.rows = split_rules(split_grounds([with_its_lead(r) for r in h.rows]))
     return h
 

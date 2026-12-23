@@ -338,6 +338,7 @@ def run_pipeline(
             enriched_pq, enrich_stats = enrich_missing_facts(
                 rubric.get("pq_criteria") or [], base_pages + notice_pages, gateway(), cfg
             )
+        m.sections["fact_enrich"] = enrich_stats
         if enrich_stats.get("enriched"):
             # Sync enriched fields back into raw_used and ex.rubric, then re-run fast validation + derive_thresholds
             enr_by_id = {str(r.get("id")): r for r in enriched_pq if isinstance(r, dict) and r.get("id")}
@@ -400,7 +401,7 @@ def run_pipeline(
                          "rfp_pages_sent": c.rfp_pages_sent} for s, c in ctxs.items()},
         "calls": ex.session.calls if ex.session else ex.calls,
         "gaps_found": rubric["validation"].get("gaps", {}), "repairs": repairs,
-        "file_roles": roles, "harvest": m.sections.get("harvest"), "qa_tables": m.sections.get("qa_tables"),
+        "file_roles": roles, "harvest": m.sections.get("harvest"), "fact_enrich": m.sections.get("fact_enrich"), "qa_tables": m.sections.get("qa_tables"),
         "changes_applied_to_rows": m.sections.get("changes_applied_to_rows"),
         "second_opinion": m.sections.get("second_opinion"),
         "files": [{"name": f.name, "role": f.role, "classified_by": f.classified_by} for f in files],

@@ -5,10 +5,10 @@ import pytest
 from backend.app.rubric import extract as X
 from backend.app.rubric.fact_enrich import place_facts
 from backend.app.rubric.gateway import RETRYABLE, GatewayError
-from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_furniture, strip_signature, with_its_lead, without_furniture
+from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_furniture, strip_signature, with_its_lead, without_furniture, without_running_lines
 from backend.app.rubric.marks import minimum_in_each
 from backend.app.rubric.pointers import fields, follow_pointers
-from backend.app.rubric.relations import other_subject, subject
+from backend.app.rubric.relations import contract_representation, lift_conditions, other_subject, same_matter, settle, subject
 
 
 def row(rid, text, **k):
@@ -111,6 +111,7 @@ def test_a_short_running_line_can_be_the_end_of_a_sentence():
 
 def test_a_signature_line_with_a_department_is_a_signature():
     assert strip_signature("We have more than 40 drivers on our rolls. Authorised Signatory/Personnel branch: Name of").strip() == "We have more than 40 drivers on our rolls."
+    assert strip_signature("Our meters follow the State code Place: Date: Authorised Signatory\u2019s Name and Seal").strip() == "Our meters follow the State code"
 
 
 # whose experience -------------------------------------------------------------------------------------------------------
@@ -189,3 +190,55 @@ def test_a_text_too_long_for_the_strong_model_goes_to_the_other():
             return type("R", (), {"content": "{}", "reasoning": "", "finish_reason": "stop", "telemetry": {}})()
     X.Session(GW(), None, 6).call("rubric_extract", "pq", False, 10, "text")
     assert asked == [X.RUBRIC_STRONG_MODEL, X.RUBRIC_MODEL]
+
+
+# stages that changed from run to run --------------------------------------------------------------------------------------
+
+
+def test_what_the_draft_contract_makes_the_winner_say_is_no_bid_condition():
+    text = ("12. Warranties. The Operator represents and warrants to the Board that: (a) it has the means to run the depots under this Agreement; (b) it is "
+            "skilled in running depots; (c) this Agreement binds it. This Agreement is governed by the laws of India.")
+    pages = {("t.pdf", 70): text, ("t.pdf", 9): "The bidder shall be skilled in running depots."}
+    r = row("PQ-H1", "it is skilled in running depots;", rfp_page="t.pdf p.70", source_file="t.pdf")
+    assert contract_representation(r, pages)
+    assert not contract_representation(dict(r, rfp_page="t.pdf p.9"), pages)
+    assert not contract_representation(dict(r, requirement="The bidder is skilled in running depots."), pages)
+
+
+def test_a_conduct_rule_inside_a_formality_becomes_a_condition():
+    r = row("PQ-H1", "Disputes shall go to the courts of the State. Any fraudulent practice shall lead to disqualification of the bidder.", stage="submission", harvested=True)
+    a, b = lift_conditions([r])
+    assert a["stage"] == "submission" and a["requirement"] == "Disputes shall go to the courts of the State."
+    assert b["stage"] == "bid" and b["requirement"].startswith("Any fraudulent practice")
+    alone = row("PQ-H2", "Disputes shall go to the courts of the State. The bid shall be typed.", stage="submission", harvested=True)
+    assert lift_conditions([alone]) == [alone]
+
+
+def test_two_lists_of_certificates_are_two_conditions():
+    a = row("PQ-H1", "Licences to hold: ISO 22301 and SOC 2", category="certification")
+    b = row("PQ-2", "The firm must hold ISO 9001 or CMMI.", category="certification")
+    assert settle(a, b, "version", False, "")[0] == "different"
+    c = row("PQ-H3", "The firm must hold a valid ISO 9001 or CMMI certificate issued before 2024.", category="certification")
+    assert settle(c, b, "version", True, "")[0] == "version"
+
+
+def test_a_promise_of_secrecy_does_not_hide_the_declared_fact():
+    r = row("PQ-H1", "We shall keep all information confidential. We also confirm that we have not been blacklisted by any State body.", harvested=True)
+    assert [x["requirement"] for x in lift_conditions([r])] == ["We also confirm that we have not been blacklisted by any State body."]
+
+
+@pytest.mark.parametrize("a,b,one", [
+    ("The operator must be licensed by the clearing house and give a leased line to it", "The software should be linked to the clearing house in 4 depots at least", False),
+    ("The bidder must name its closest help desk, with contact persons and response times", "The bidder must open a local office in Goa within a month of the order", False),
+    ("We declare that no Government body has debarred us", "The firm should not be blacklisted by a State or by a public undertaking on the day of the bid", True),
+    ("Average yearly turnover of 4 crore in the last three years", "Turnover certificate: at least 5 crore a year for 2 years", True),
+    ("The software must be running in two banks of class A", "The software must be running in three banks with 9 branches and in two banks of class A", True)])
+def test_what_can_be_a_version_of_what(a, b, one):
+    assert same_matter(a, b) is one
+
+
+def test_a_footer_is_also_left_out_of_a_text_on_one_line():
+    f = {"state board | tender for the supply of forty city buses", "page # of #", "bus depot."}
+    t = "The firm shall have run State Board | Tender for the supply of forty city buses Page 3 of 9 40 buses from a bus depot."
+    assert without_running_lines(t, f) == "The firm shall have run 40 buses from a bus depot."
+    assert without_running_lines("See page 3 of the annexure", f) == "See page 3 of the annexure"

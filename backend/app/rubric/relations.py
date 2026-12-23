@@ -377,12 +377,39 @@ def _matter(text: Any) -> set[str]:
     return {w for w in _content(text) if not re.search(r"\d", w)} - {"not", "less", "least", "more", "than", "minimum", "maximum", "bidder", "bidders", "shall", "must", "should"}
 
 
+# matters a tender states once and repeats in other words: two texts on one of them are versions of each other however they are worded
+_ONE_MATTER = {
+    "debarment": re.compile(r"(?i)\b(?:black-?\s?list|back\s+listed|debar|banned|ineligib)"),
+    "partners": re.compile(r"(?i)\b(?:consorti|joint\s+venture|jv\b)"),
+    "turnover": re.compile(r"(?i)\b(?:turnover|(?:overall|total|annual)\s+revenue)\b"),
+    "net worth": re.compile(r"(?i)\bnet\s*-?\s*worth\b"),
+    "legal form": re.compile(r"(?i)\b(?:companies\s+act|partnerships?|llps?|limited\s+compan(?:y|ies)|legal\s+entity|proprietor\w*)\b"),
+    "office": re.compile(r"(?i)\b(?:local|branch|project|own|liaison|registered|regional)\s+(?:\w+\s+)?offices?\b|\boffices?\b[^.;]{0,40}\b(?:in|at|within)\b"),
+}
+
+
+def _stems(text: str) -> set[str]:
+    return {re.sub(r"(?:ing|ed|es|s|ation|ions?)$", "", w)[:7] for w in _content(text) if not re.fullmatch(r"[\d.%]+", w)}
+
+
+def same_matter(a: str, b: str) -> bool:
+    """Whether two texts can be versions of one condition: they share a good part of their words, or are about a matter a tender
+    has only one condition on. 'Certified by the payments body, with a direct line' is no version of 'integrated in five banks'."""
+    x, y = _stems(a), _stems(b)
+    if len(x & y) >= 0.35 * max(1, min(len(x), len(y))):
+        return True
+    head = 220  # what the text is about stands at its beginning: 'keep the papers secret ... or be blacklisted' is not about debarment
+    return any(rx.search(a[:head]) and rx.search(b[:head]) for rx in _ONE_MATTER.values())
+
+
 def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference: str, others: str | None = None) -> tuple[str, bool, str]:
     """The model's answer about ``row`` against ``into``, corrected by what code can tell:
     - 'same', but limited to one State the other text does not name -> a version;
     - 'version', but a mere list of papers or two words ('Not permitted.') -> the same;
     - 'same', but an amount or share of its own on another matter with hardly a word in common -> different;
     - 'same', but it says how the members of a consortium share a condition the other states for the bidder -> different;
+    - 'version', but hardly a word in common on a matter that can have several conditions -> different rows;
+    - 'version', but each text names a certificate the other does not -> different rows;
     - which version is harder: code's answer (``harder``) before the model's;
     - 'version', but the text that would govern lacks a kind of threshold only the other states -> different rows."""
     req, other = str(row.get("requirement") or ""), str(into.get("requirement") or "")
@@ -405,8 +432,13 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
         return "different", False, difference
     if relation != "version":
         return relation, False, difference
+    if is_bid(row) and not proof_only(row) and not (asks_for_papers(row) and not asks_for_papers(into)) and len(_content(req)) >= 4 and not same_matter(req, other):
+        return "different", False, difference
     if category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and other_project(req, other):
         return "different", False, difference
+    if standards(req) - standards(other) and standards(other) - standards(req) \
+            and category(row) in ("certification", "product_certification", "other") and len(standards(req) | standards(other)) >= 3:
+        return "different", False, difference  # 'ISO 27001 and PCI DSS' is not 'ISO 9001 / ISO 27001 / CMMI': each names a certificate the other does not
     if proof_only(row) or asks_for_papers(row) and not asks_for_papers(into) or len(_content(req)) < 4 and not numbers(req):
         return "same", False, ""
     h = harder(req, other)
@@ -902,6 +934,25 @@ def pact_text(row: dict, page_texts: dict[tuple[str, int], str]) -> bool:
     return bool(_PACT_PAGE.search(near))
 
 
+_WARRANTS = re.compile(r"(?i)\b(?:warrants?\s*(?:and|&|sand)\s*represents?|represents?\s*(?:and|&|sand)\s*warrants?|representations?\s+(?:and\s+warranties\s+)?(?:of|by)\s+the\s+(?!bidder|tenderer))")
+
+
+def contract_representation(row: dict, page_texts: dict[tuple[str, int], str]) -> bool:
+    """'The system integrator represents and warrants to the authority that: iii. it has the financial standing ... under this
+    Agreement': the text of the draft contract, said on signing it. Nobody is asked for it with the bid."""
+    req = str(row.get("requirement") or "")
+    if re.search(r"(?i)\b(?:bidders?|tenderers?|applicants?)\b", req):
+        return False
+    file, page = _file_page(row)
+    nums = [int(x) for x in re.findall(r"\d+", page)]
+    if not nums:
+        return False
+    near = " ".join(re.sub(r"\s+", " ", t) for (f, p), t in sorted(page_texts.items()) if (not file or f == file) and nums[0] - 1 <= p <= nums[-1])
+    lead = _WARRANTS.search(near)
+    at = near.find(re.sub(r"\s+", " ", req)[:40])
+    return bool(lead) and at > lead.start() and len(re.findall(r"(?i)\bthis\s+(?:agreement|contract)\b", near)) >= 3
+
+
 _VALIDITY = re.compile(r"(?i)\b(?:bids?|offers?|tenders?|proposals?|quotations?)\b[^.;]{0,60}?\bvalid(?:ity)?\b|\bvalidity\s+(?:period\s+)?of\s+(?:the\s+)?"
                        r"(?:bids?|offers?|tenders?|proposals?)\b|\bvalid\s+for\b[^.;]{0,60}\b(?:opening|submission)\s+of\b")
 
@@ -966,6 +1017,33 @@ def conduct_out_of_price(rows: list[dict]) -> list[dict]:
     return out
 
 
+_FORMAL_PROMISE = re.compile(r"(?i)\bconfidential|\b(?:abide|agree)\b[^.;]{0,60}\b(?:terms|conditions)\b|\bterms\s+(?:and|&)\s+conditions\b[^.;]{0,60}\baccept|\bnot\s+bound\s+to\s+(?:accept|shortlist)")
+
+
+def lift_conditions(rows: list[dict]) -> list[dict]:
+    """'Disputes go to the courts of the State. Corrupt practices lead to disqualification.' read as one formality: the sentence that
+    says for what conduct or record a bidder is refused is a condition of its own, whatever stands around it."""
+    from .harvest import _CERTIFIES, _DECLARED_FACT, _SENTENCE, clean_record, conduct_rule, first_sentences, linked_to_consultant  # noqa: PLC0415
+
+    out: list[dict] = []
+    for r in rows:
+        req = str(r.get("requirement") or "")
+        sents = [x.strip() for x in _SENTENCE.split(req) if x and x.strip()]
+        own = [x for x in sents if (conduct_rule(x) or clean_record(x) or linked_to_consultant(x)) and not re.search(r"(?i)\bthis\s+agreement\b", x)]
+        rest = " ".join(x for x in sents if x not in own)
+        facts = [x for x in sents if x in own or _DECLARED_FACT.search(x)]
+        if is_bid(r) and facts and len(facts) < len(sents) and all(x in facts or _FORMAL_PROMISE.search(x) for x in sents):
+            out.append(dict(r, requirement=" ".join(facts), source_quote=first_sentences(facts[0]), split_by_code=True))
+            continue  # 'We keep all information secret. We have not been blacklisted.': only the second is a condition
+        if str(r.get("stage") or "bid") not in ("submission", "none") or not own or len(rest) < 25 or _CERTIFIES.search(req) or r.get("signed_form"):
+            out.append(r)
+            continue
+        out.append(dict(r, requirement=rest, source_quote=first_sentences(rest)))
+        out += [dict({k: v for k, v in r.items() if k != "id"}, title="No corrupt or fraudulent practice" if conduct_rule(x) else first_sentences(x, 70), requirement=x,
+                     source_quote=first_sentences(x), category="other", stage="bid", split_by_code=True) for x in own]
+    return out
+
+
 def place_counting_rules(rows: list[dict]) -> tuple[list[dict], int]:
     """A rule on what counts as proof (which projects or papers, whose record, a paper accepted in place of another) goes to the
     rows whose proof it is about: their ``evidence_required``, for experience also ``counting_rules``."""
@@ -1000,7 +1078,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     table, _ = follow_pointers(table, pages)
     harvested, _ = follow_pointers(harvested, pages)
     table, cut_t = separate_rows(table)  # a paragraph that states several conditions: a row for each
-    harvested, cut_h = separate_rows(conduct_out_of_price(harvested))
+    harvested, cut_h = separate_rows(lift_conditions(conduct_out_of_price(harvested)))
     # called a formality by the reader, a conduct rule would be merged into the conflict-of-interest row and never be judged
     harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and (conduct_rule(str(r.get("requirement") or "")) or clean_record(str(r.get("requirement") or "")) or linked_to_consultant(str(r.get("requirement") or "")))
                  else r for r in harvested]
@@ -1021,6 +1099,8 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
             continue
         if names_a_document(r) or component_spec(r) or device_sheet(r) and not in_eligibility_list(r, lists) or optional_claim(r) or garbled(r) or hosting_spec(r, lists) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts):
             r["stage"] = "submission"
+        elif contract_representation(r, page_texts):
+            r["stage"] = "post_award"
         elif price_evaluation(r) or earns_marks(r) or scored_not_required(r, tq_rows or [], page_texts):
             r["stage"] = "later_stage"
             scored += 1
