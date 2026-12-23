@@ -17,8 +17,8 @@ from backend.app.qualify import checks as C
 from backend.app.qualify import patterns as P
 from backend.app.qualify import pipeline
 from backend.app.qualify.context import PROOF_RANK, Ctx
-from backend.app.qualify.experience import (AWARD_DOCS, DONE_DOCS, award_amounts, by_client, distinct_projects, flagged,
-                                            needs_completion_proof, required_counts)
+from backend.app.qualify.experience import (AWARD_DOCS, DONE_DOCS, award_amounts, by_client, distinct_projects, flagged, lookback,
+                                            needs_completion_proof, required_counts, status_date)
 
 from . import items as I
 from . import scheme as S
@@ -159,7 +159,22 @@ _GAP_SYSTEM = (
     "\"condition\": <number>, \"answer\": \"contradicted|not_stated\", \"why\": \"<under 15 words>\"}]}.")
 
 
-def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_id: str) -> None:
+def out_of_time(ctx: Ctx, a: dict[str, Any], requirement: str) -> str | None:
+    """PQ tests a project's dates only once its conditions are shown; a project taken up again here gets the same tests:
+    its earliest date after the date the row is judged at, or its latest before the look-back window, and it cannot count."""
+    dates = sorted(str(d[0]) for d in a.get("dates") or [])
+    if not dates:
+        return None
+    cutoff = status_date(requirement) or P.reference_date(requirement, ctx.bid_date)[0]
+    if cutoff and dates[0] > cutoff.isoformat():
+        return f"its earliest quote-backed date {dates[0]} is after {cutoff.isoformat()}, the date the row is judged at"
+    window = (lookback(requirement, ctx.bid_date) or {}).get("start")
+    if window and dates[-1] < window.isoformat():
+        return f"latest quote-backed date {dates[-1]} is before the look-back start {window.isoformat()}"
+    return None
+
+
+def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_id: str, requirement: str) -> None:
     """PQ sets a project aside when a core condition is not shown, whether its papers contradict it or only do not say it. For
     marks the difference matters: work of the right kind whose papers leave at most MAX_OPEN conditions unsaid is POSSIBLE
     (never proven), and what is unsaid is named. LLMThing says which it is; no answer means contradicted."""
@@ -170,6 +185,12 @@ def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_i
         if a["status"] != "related" or a.get("work_type") not in ("same", "close") or not a.get("evidence_ids") or \
                 _SETTLED.search(caveats) or not a.get("shows") or len(a.get("missing") or []) > MAX_OPEN:
             continue
+        late = out_of_time(ctx, a, requirement)
+        if late:
+            a["caveats"] = list(a.get("caveats") or []) + [late]
+            continue
+        if not a.get("dates") and lookback(requirement, ctx.bid_date) and "date not shown" not in caveats:
+            a["caveats"] = list(a.get("caveats") or []) + ["date not shown in the documents, so it cannot be placed in the look-back period"]
         if not a.get("missing"):  # every condition shown; only its date could not be read
             if "date not shown" in caveats:
                 a.update(status="close", open_conditions=["its date"])
@@ -210,7 +231,7 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
                                                          r"total branches", g)]
     doubted = {r.split(": the judge's own reason")[0] for r in verdict.get("review_reasons") or []
                if ": the judge's own reason" in r}
-    one_step_short(ctx, p, by_id, str(verdict.get("id")))
+    one_step_short(ctx, p, by_id, str(verdict.get("id")), str(verdict.get("requirement") or ""))
     needs_done = needs_completion_proof(verdict.get("evidence_required"))
     counted = [a for a in p["assessments"] if a["status"] in ("match", "close") and a.get("evidence_ids")]
     groups = distinct_projects(counted, by_id)

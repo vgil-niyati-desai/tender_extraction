@@ -239,6 +239,20 @@ def test_a_condition_the_papers_do_not_state_is_possible_a_contradicted_one_is_n
         assert "client turnover of Rs 20 Cr" in row["to_get"][0]
 
 
+@pytest.mark.parametrize("dates, possible", [
+    ([("2026-09-03", "award")], 0.0),  # ordered after the bid date (1 June 2026)
+    ([("2015-01-01", "award"), ("2018-12-14", "done_by")], 0.0),  # finished before the five years
+    ([("2015-01-01", "award"), ("2024-02-01", "done_by")], 8.0), ([], 8.0)])
+def test_a_project_taken_up_again_still_meets_the_dates(monkeypatch, dates, possible):
+    v = short(dates=dates)
+    v["requirement"] = "Experience in licensing portals in the last five years."
+    ask(monkeypatch, v)
+    row = M.evaluate_item(gap_ctx("not_stated"), SLABS)
+    assert (row["proven_marks"], row["possible_marks"]) == (0.0, possible)
+    if not dates:
+        assert any("date not shown" in w for w in row["units"][0]["why"])
+
+
 def test_a_fitting_order_without_a_readable_date_is_possible(monkeypatch):
     ask(monkeypatch, short(missing=[], caveats=[AWARD_ONLY, "date not shown in the documents (no quote-backed date)"]))
     row = M.evaluate_item(CTX, SLABS)
