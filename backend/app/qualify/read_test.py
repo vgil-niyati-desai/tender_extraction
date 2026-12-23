@@ -26,6 +26,7 @@ from typing import Any, Callable
 from .context import Ctx
 from .policy import MEETS
 
+NOT_CHECKED = "Meets, but not checked: "  # the first line of such a row
 _LIGHT = set("a an the of or and in on for to with by from at as is are be been being was were has have had having it its their this that these those which who such any per etc then also if when should "
              "shall must may will would can could bidder bidders tenderer firm company agency vendor least minimum maximum not less more than valid copy possess possessing hold holding maintain submit provide".split()) - {"not"}
 _WORDS = re.compile(r"[a-z]+|\d[\d,.]*", re.I)
@@ -211,6 +212,8 @@ def remark(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any], listed: dict
     left = list(dict.fromkeys(a["words"] for a in unread(ctx, crit, verdict, asked, judge)))
     out = {**verdict, "read_test": {"asked": asked, "problems": []}}
     if left:
-        out["review_reasons"] = [*(verdict.get("review_reasons") or []), "not checked: " + "; ".join(f"'{w}'" for w in left)]
-        out["needs_review"] = True
+        said = "; ".join(f"'{w}'" for w in left)
+        out["not_checked"], out["needs_review"] = left, True  # its own field: the screen shows it first, also where a row shows only its parts
+        out["explanation"] = f"{NOT_CHECKED}{said}.\n{verdict.get('explanation') or ''}"
+        out["review_reasons"] = [f"not checked: {said}", *(verdict.get("review_reasons") or [])]
     return out

@@ -24,7 +24,7 @@ class _Answers:
 
 
 def _said(row):
-    """The remark of a row, '' when it has none; it never touches the verdict or the explanation."""
+    """The remark of a row, '' when it has none; it never touches the verdict or the parts."""
     return " | ".join(x for x in row["review_reasons"] if x.startswith("not checked: "))
 
 
@@ -41,7 +41,9 @@ def _row(tmp_path, text, types, phrases, llm=None, **either):
 def test_a_phrase_no_rule_reads_ends_the_meets_and_is_named(tmp_path):
     text = "The bidder should have valid GST registration in the State of Sikkim."
     before, after, _ = _row(tmp_path, text, ["tax_registration"], ["GST registration", "in the State of Sikkim"])
-    assert before["verdict"] == after["verdict"] == "Meets" and before["explanation"] == after["explanation"]
+    first, rest = after["explanation"].split("\n", 1)
+    assert before["verdict"] == after["verdict"] == "Meets" and rest == before["explanation"] and after["parts"] == before["parts"]
+    assert first == "Meets, but not checked: 'in the State of Sikkim'." and after["not_checked"] == ["in the State of Sikkim"]
     assert _said(after) == "not checked: 'in the State of Sikkim'" and after["needs_review"]
     before, after, _ = _row(tmp_path / "b", "The bidder should have valid GST registration.", ["tax_registration"], ["GST registration"])
     assert after["verdict"] == "Meets" and not _said(after)
@@ -112,3 +114,13 @@ def test_a_phrase_is_cut_from_every_field():
     got = R.without(crit, "trained")
     assert got["requirement"] == "At least 50 divers, divers only" and got["personnel"][0] == {"role": "divers", "count": 50} and got["category"] == "divers"
     assert R.without(crit, "at least 50")["personnel"][0]["count"] is None
+
+
+def test_the_remark_reaches_the_screen_and_the_report(tmp_path):
+    from backend.app.evidence_check import _shape_criterion
+    from backend.app.qualify.report import write_outputs
+
+    _, after, _ = _row(tmp_path, "The bidder should have valid GST registration in the State of Sikkim.", ["tax_registration"], ["in the State of Sikkim"])
+    shaped = _shape_criterion(after)
+    assert shaped["not_checked"] == ["in the State of Sikkim"] and shaped["explanation"].startswith("Meets, but not checked: ")
+    assert _shape_criterion({"verdict": "Meets"})["not_checked"] == [] and callable(write_outputs)
