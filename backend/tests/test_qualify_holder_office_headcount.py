@@ -119,3 +119,54 @@ def test_office_at_a_city_with_no_undertaking_is_not_a_formality(tmp_path):
     ctx = _ctx(tmp_path, IDENTITY_DOCS, IDENTITY_PAGES)
     p = C.check_local_presence(ctx, {"requirement": "The bidder must have an office in Bhopal."}, EvidenceBag("A"))
     assert p["verdict"] == UTV and not p.get("formality") and "Bhopal" in p["explanation"]
+
+
+# ---------------------------------------------------------------- headcount wording
+
+@pytest.mark.parametrize("req, n", [
+    ("The bidder should have at least 50 technically qualified employees on bidder's payroll as on the bid date.", 50),
+    ("The agency must have a team of 50-100 experts in e-governance applications.", 50),
+    ("The bidder / consortium partner must have the strength of at least 200 IT Professionals on their payroll.", 200),
+    ("Minimum 120 full-time qualified software professionals as on 31.03.2025.", 120),
+    ("The firm shall have not less than 75 people on the firm's payroll.", 75),
+])
+def test_a_number_of_staff_is_a_headcount(req, n):
+    mode, counts = C.personnel_mode({"requirement": req})
+    assert mode == "headcount" and counts[0] == n
+
+
+def test_generic_total_beside_named_specialists_is_a_headcount_plus_roles():
+    crit = {"requirement": "At least 200 IT Professionals on payroll; at least 10 of them with 5 years in cloud.",
+            "personnel": [{"role": "IT Professionals", "count": 200},
+                          {"role": "Senior Cloud Professionals", "count": 10, "experience_years": 5}]}
+    assert C.personnel_mode(crit)[0] == "mixed"
+
+
+@pytest.mark.parametrize("crit, mode", [
+    ({"requirement": "The bidder shall deploy 1 Project Manager and 2 Java Developers.",
+      "personnel": [{"role": "Project Manager", "count": 1}, {"role": "Java Developer", "count": 2}]}, "roles"),
+    ({"requirement": "The bidder must have at least 5 certified network engineers.",
+      "personnel": [{"role": "Network Engineer", "count": 5}]}, "roles"),
+    ({"requirement": "The bidder must have experience of 5 projects with 100 users each."}, "none"),
+])
+def test_named_roles_and_non_staff_numbers_are_not_a_headcount(crit, mode):
+    assert C.personnel_mode(crit)[0] == mode
+
+
+def test_headcount_row_is_counted_on_the_register_not_searched_as_a_job_title(tmp_path):
+    ctx = _ctx(tmp_path, [], {})
+    crit = {"requirement": "The bidder should have at least 50 technically qualified employees on bidder's payroll."}
+    parts = C.check_personnel(ctx, crit, EvidenceBag("A"))
+    assert parts[0]["part"].startswith("At least 50 employees")
+    assert "names no roles or headcount" not in parts[0]["explanation"]
+    mixed = {"requirement": "At least 200 IT Professionals on payroll; at least 10 with 5 years in cloud.",
+             "personnel": [{"role": "IT Professionals", "count": 200},
+                           {"role": "Senior Cloud Professionals", "count": 10, "experience_years": 5}]}
+    names = [p["part"] for p in C.check_personnel(ctx, mixed, EvidenceBag("B"))]
+    assert names[0].startswith("At least 200 employees") and "IT Professionals" not in names
+    assert "Senior Cloud Professionals" in names
+    degree = {"requirement": "At least 50 technically qualified professionals with B.E/MCA on its payroll.",
+              "personnel": [{"role": "technically qualified professionals", "count": 50,
+                             "qualification": "B.E/MCA or equivalent"}]}
+    names = [p["part"] for p in C.check_personnel(ctx, degree, EvidenceBag("C"))]
+    assert names[0].startswith("At least 50 employees") and any("conditions not tested" in n for n in names)

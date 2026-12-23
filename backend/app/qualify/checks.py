@@ -2463,8 +2463,13 @@ ROLE_KEYWORDS = [
 ]
 
 
-_HEADCOUNT = re.compile(r"(\d[\d,]*)\s*\)?\s+(?:(?:permanent|full[\s-]?time|regular|on-?roll|technical|qualified|IT|"
-                        r"skilled|professional)\s+){0,2}(?:employees|staff|personnel|manpower|persons|people|workers)\b"
+# a headcount: the number is the requirement ('50 technically qualified employees on payroll', 'a team of 50-100
+# experts', '200 IT professionals'); a range counts from its lower end
+_HEAD_ADJ = (r"(?:permanent|full[\s-]?time|regular|on-?roll|technical(?:ly)?|qualified|IT|ICT|skilled|professional|"
+             r"experienced|certified|trained|domain|software|in-?house|dedicated)")
+_HEAD_NOUN = (r"(?:employees|staff|personnel|manpower|persons|people|workers|professionals|experts|workforce|"
+              r"resources|team\s+members|headcount)")
+_HEADCOUNT = re.compile(rf"(\d[\d,]*)(?:\s*(?:-|–|to)\s*\d[\d,]*)?\s*\)?\s+(?:{_HEAD_ADJ}\s+){{0,3}}{_HEAD_NOUN}\b"
                         r"(?P<rest>[^.;,]{0,40})", re.I)
 # 'N employees, including technical, implementation and support personnel': the roles describe the total
 _TOTAL_INCLUDING = re.compile(r"\b(?:employees|staff|personnel|manpower)\b[^.;]{0,30}?\b(?:including|incl\.?|comprising|"
@@ -2473,8 +2478,7 @@ _TOTAL_INCLUDING = re.compile(r"\b(?:employees|staff|personnel|manpower)\b[^.;]{
 
 _MONTH_NAMES = ("january february march april may june july august september october november december").split()
 _MONTH_RX = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
-_GENERIC_ROLE = re.compile(r"^\s*(?:total\s+|all\s+)?(?:employees|staff|personnel|manpower|workforce|persons|people|"
-                           r"workers|headcount)\s*$", re.I)
+_GENERIC_ROLE = re.compile(rf"^\s*(?:total\s+|all\s+)?(?:{_HEAD_ADJ}\s+){{0,3}}{_HEAD_NOUN}\s*$", re.I)
 # conditions on WHERE people studied or which credential they hold: the staff register cannot answer them
 _QUALIFIER = re.compile(r"premier\s+institut|\bNIRF\b|QS\s+World|Times\s+Higher|World\s+University\s+Rank|\bIITs?\b|"
                         r"\bNITs?\b|institut\w*\s+of\s+(?:national\s+)?importance|(?:graduat\w*|degree|qualified)\s+from\s+"
@@ -2679,8 +2683,8 @@ def _qualification_part(ctx: Ctx, crit: dict, role: str, count: Any, bag: Eviden
 
 
 # 'at least 100 on its payroll', 'minimum 250 persons on rolls': a headcount without the word 'employees'
-_ON_PAYROLL = re.compile(r"(\d[\d,]*)\s*\)?\s+(?:\w+\s+){0,2}?on\s+(?:its\s+|the\s+|their\s+|company'?s?\s+)?"
-                         r"(?:payroll|pay\s+roll|rolls?)\b", re.I)
+_ON_PAYROLL = re.compile(r"(\d[\d,]*)\s*\)?\s+(?:\w+\s+){0,3}?on\s+(?:its\s+|the\s+|their\s+|company'?s?\s+|"
+                         r"(?:the\s+)?(?:bidder|firm|agency|company)['’]?s?\s+)?(?:payroll|pay\s+roll|rolls?)\b", re.I)
 
 
 # staff counted at a named place: 'at their office in <place>', 'based at <place>', 'stationed in <place>'
@@ -2743,18 +2747,25 @@ def _personnel_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[d
         # total headcount ('300 employees on its payroll'): the whole register and the payroll proof, not a title
         counts = [(int(c), "") for _, c in generic if isinstance(c, (int, float)) and c] or text_counts
         if counts:
-            return _headcount_parts(ctx, crit, bag, counts, company, by_company)
+            return _headcount_parts(ctx, crit, bag, counts, company, by_company) + _generic_asks(crit, generic)
         return [part("Personnel", "personnel", UTV, "the requirement names no roles or headcount the staff register "
                      "can answer")]
+    head: list[dict[str, Any]] = []
+    pairs = list(zip(roles, _role_asks(crit)))
+    head_counts = [(int(c), "") for _, c in generic if isinstance(c, (int, float)) and c]
+    if head_counts:
+        # '200 IT professionals, at least 10 of them with 5 years in cloud': the total is a headcount (the whole
+        # register and the payroll proof), the named specialists are roles
+        head = _headcount_parts(ctx, crit, bag, head_counts, company, by_company) + _generic_asks(crit, generic)
+        pairs = [(rc, a) for rc, a in pairs if rc not in generic]
     parts = []
     ecr_text = f"{req} {crit.get('evidence_required') or ''}"
     ecr = pick_ecr(ctx, ecr_text)
-    asks_by_role = _role_asks(crit)
     shared = bool(_ROLES_MAY_SHARE.search(f"{req} {crit.get('evidence_required') or ''}"))
     used_ids: set[str] = set()          # people already counted for an earlier role
     used_by_kws: dict[tuple, int] = {}  # headcount already taken from a designation group
     ref = P.reference_date(req, ctx.bid_date)[0]
-    for (role, count), asks in zip(roles, asks_by_role):
+    for (role, count), asks in pairs:
         kws = next((k for rx, k in ROLE_KEYWORDS if re.search(rx, role, re.I)), None)
         if not kws:
             need = int(count) if isinstance(count, (int, float)) and count else None
@@ -2848,7 +2859,39 @@ def _personnel_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[d
                 if staff_total and members < _EPF_GAP * staff_total:
                     p["needs_review"] = list(p.get("needs_review") or []) + [
                         f"staff register and EPF return far apart ({staff_total} vs {members})"]
-    return parts
+    return head + parts
+
+
+def _generic_asks(crit: dict[str, Any], generic: list[tuple]) -> list[dict[str, Any]]:
+    """What a headcount role asks beyond the number ('50 professionals with B.E / MCA'): not tested by the count."""
+    out = []
+    for (role, count), asks in zip([(p.get("role"), p.get("count")) for p in crit.get("personnel") or []
+                                    if p.get("role")], _role_asks(crit)):
+        if (role, count) in generic and asks:
+            untested = _untested_part(role, asks, set())
+            if untested:
+                out.append(untested)
+    return out
+
+
+def personnel_mode(crit: dict[str, Any]) -> tuple[str, list]:
+    """How a personnel row is read, without PMS: ('headcount', counts), ('roles', role names), ('mixed', both),
+    ('qualifier', ...) or ('none', [])."""
+    roles = [(p.get("role"), p.get("count")) for p in crit.get("personnel") or [] if p.get("role")]
+    req = crit.get("requirement") or ""
+    text_counts = [int(m.group(1).replace(",", "")) for m in _HEADCOUNT.finditer(req)] or \
+        [int(m.group(1).replace(",", "")) for m in _ON_PAYROLL.finditer(req)]
+    if _QUALIFIER.search(req):
+        return "qualifier", [r for r, _ in roles]
+    generic = [(r, c) for r, c in roles if _GENERIC_ROLE.search(r)]
+    if text_counts and _TOTAL_INCLUDING.search(req):
+        return "headcount", text_counts[:1]
+    if not roles or (generic and len(generic) == len(roles)):
+        counts = [int(c) for _, c in generic if isinstance(c, (int, float)) and c] or text_counts
+        return ("headcount", counts) if counts else ("none", [])
+    if any(isinstance(c, (int, float)) and c for _, c in generic):
+        return "mixed", [r for r, _ in roles]
+    return "roles", [r for r, _ in roles]
 
 
 # ---------------------------------------------------------------- key personnel: what each role asks beyond a title
