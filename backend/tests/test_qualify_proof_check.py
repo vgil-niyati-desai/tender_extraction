@@ -109,3 +109,10 @@ def test_nothing_is_written(monkeypatch):
     pc.judge(case(T.format(50)), Model({"asked": [entry("average annual turnover of Rs. 50 crore in the last three financial years", ROWS)]}))
     on[0] = False
     assert written == []
+
+
+@pytest.mark.parametrize("day,stands", [("2022-05-05", True), ("2016-05-05", False)])
+def test_a_date_beside_the_quote_counts_only_when_the_paper_states_it(day, stands):
+    text = f"Work Order dated 05/05/2022\nTo {NAME}\nImplementation of ERP software"
+    m = Model({"asked": [entry("4 years of experience in ERP implementation", [[1, "Implementation of ERP software", day]])]})
+    assert pc.judge(case("The bidder should have 4 years of experience in ERP implementation", text, "Work Order", "Implementation of ERP software", "2022-05-05"), m)["stands"] is stands

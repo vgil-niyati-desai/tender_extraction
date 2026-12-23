@@ -584,6 +584,8 @@ def _proof_dates(proofs: list[dict[str, Any]]) -> dict[str, list[date]]:
     for p in proofs:
         q = p["paper"].text[p["at"][0]:p["at"][1]]
         got = [d for _, _, d in F.dates(q) + F.month_years(q)] + [date(int(m[1]), 12, 31) for m in F.CIN.finditer(q)]
+        stated = {d for _, _, d in F.dates(p["paper"].text)}  # a date the judge names beside the quote counts when the paper states it
+        got += [d for _, _, d in F.dates(str(p.get("of") or "")) if d in stated]
         out.setdefault(_label(p), []).extend(got)
     return out
 
