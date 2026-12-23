@@ -716,6 +716,33 @@ def _slim(e: dict[str, Any]) -> dict[str, Any]:
                                   "extracted_by", "values", "fact_check", "template", "project_title", "client")}
 
 
+STEPS = ("bands", "per_unit", "base_increment", "proportional", "compound")  # a marks table: more earns more
+
+
+def _step(s: dict[str, Any], proven: float, maxm: float) -> dict[str, Any]:
+    """{reached, next, text}: the step the proven marks reach, and what the next one needs, in the tender's own words where it prints steps."""
+    bands = sorted((b for b in s.get("bands") or [] if b.get("marks")), key=lambda b: b["marks"])
+    name = lambda b: " ".join(str(b.get("label") or "").split())[:160]  # noqa: E731
+    here = next((name(b) for b in reversed(bands) if b["marks"] <= proven + 1e-9), None) if proven else None
+    above = next((b for b in bands if b["marks"] > proven + 1e-9), None)
+    unit = {"projects": "project", "clients": "client", "years": "year", "certificates": "certificate", "employees": "employee", "states": "state"}.get(str(s.get("measure")), "unit")
+    if proven >= maxm - 1e-9:
+        more = None
+    elif above:
+        more = f"{name(above)} ({min(above['marks'], maxm):g} marks)"
+    elif s["kind"] == "per_unit":
+        size = float(s.get("step") or 1)
+        more = f"{size:g} more {unit}{'s' if size != 1 else ''} ({min(proven + s['per'], maxm):g} marks)"
+    elif s["kind"] == "base_increment":
+        more = f"{s['base_n']:g} {unit}s ({s['base_marks']:g} marks)" if not proven else f"{s['step']:g} more {unit}{'s' if s['step'] != 1 else ''} ({min(proven + s['inc'], maxm):g} marks)"
+    elif s["kind"] == "proportional":
+        more = f"more than is shown; full marks need {s['target']:g}" if s.get("target") else "more than is shown"
+    else:
+        more = "nothing the tender prints"
+    text = (f"step reached on proven papers: {proven:g} of {maxm:g} marks" + (f" ('{here}')" if here else "") if proven else f"no step is proven (0 of {maxm:g} marks)") + (f"; the next one needs: {more}" if more else "")
+    return {"reached": here, "next": more, "text": text}
+
+
 def _technical_errors(ctx: Ctx, r: Result, before: int) -> str | None:
     """What went wrong while the row was checked (a model that did not answer, a PMS page that could not be read), in words; None when nothing did."""
     said = next((str(p["explanation"])[:160] for v in r.pq for p in v["parts"] if re.search(r"did not answer|gave no answer|(?:was|were) not answered|not available:|\bfailed\b|timed?\s*out", str(p.get("explanation") or ""), re.I)), None)
@@ -745,7 +772,7 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         "covered": covered, "verdict": None, "evidence_verdict": None, "marks_calculated": False, "proven_marks": None,
         "possible_marks": None, "needs_person_marks": 0.0, "not_available_marks": 0.0, "person_reason": None, "basis": None,
         "to_get": [], "to_confirm": [], "needs_review": [], "notes": [], "units": [], "evidence": [], "not_counted": [], "pq": [],
-        "scheme": {k: v for k, v in s.items()}, "parent": item.get("_parent_id"), "condition_kinds": I.condition_kinds(kind["type"], [])}
+        "scheme": {k: v for k, v in s.items()}, "parent": item.get("_parent_id"), "step": None, "condition_kinds": I.condition_kinds(kind["type"], [])}
     if not maxm:
         row["person_reason"] = "deleted by a corrigendum: not scored" if item.get("_deleted") else "carries no marks of its own; its conditions are applied to the rows under it"
         row["seconds"] = round(time.monotonic() - t0, 2)
@@ -797,13 +824,18 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         row["person_reason"] = row["person_reason"] or f"a technical error, no missing paper: {failed}; run this row again"
         row["needs_review"].append(f"technical error: {failed}")
         seen = I.UTV if seen in (I.MEETS, I.DNM) and not proven else seen
+    step = None
+    if calculated and s["kind"] in STEPS:  # DECISIONS 15: one answer, by the marks that are proven, the same for every kind of condition
+        seen = I.MEETS if proven >= maxm - 1e-9 else I.PARTIAL if proven > 0 else I.DNM if r.below_lowest and not possible and not failed else I.UTV
+        step = _step(s, proven, maxm)
+        row["notes"].append(step["text"])
     if not calculated and r.person_reason and seen == I.MEETS:
         seen = I.PARTIAL  # what the marks count is not checked, so the row is not simply met
     row.update(
         marks_calculated=calculated, proven_marks=round(proven, 2), possible_marks=round(possible, 2),
         needs_person_marks=round(person, 2), not_available_marks=round(max(0.0, maxm - proven - possible - person), 2),
         evidence_verdict=seen, basis=r.basis, units=r.units, not_counted=r.rejected[:12], pq=r.pq,
-        verdict=I.verdict(maxm, proven, possible, r.below_lowest) if calculated else seen,
+        verdict=seen if step else I.verdict(maxm, proven, possible, r.below_lowest) if calculated else seen, step=step,
         to_get=list(dict.fromkeys(u["to_get"] for u in r.units if u.get("to_get") and u["status"] != E.PROVEN))[:12],
         to_confirm=list(dict.fromkeys(r.open)))
     row["notes"] += r.notes
@@ -863,9 +895,9 @@ def why_no_marks(rubric: dict[str, Any]) -> str | None:
 
 def without_marks(row: dict[str, Any], why: str) -> dict[str, Any]:
     """The row with its evidence and without any marks: a person decides."""
-    out = {**row, **{k: None for k in MARK_FIELDS}, "marks_calculated": False, "verdict": row.get("evidence_verdict"), "person_reason": f"a person decides: {why}"}
+    out = {**row, **{k: None for k in MARK_FIELDS}, "marks_calculated": False, "step": None, "verdict": row.get("evidence_verdict"), "person_reason": f"a person decides: {why}"}
     out["units"] = [{k: v for k, v in u.items() if k != "marks"} for u in row.get("units") or []]
-    out["notes"] = [n for n in row.get("notes") or [] if not str(n).startswith("the marks need a person")]
+    out["notes"] = [n for n in row.get("notes") or [] if not str(n).startswith(("the marks need a person", "step reached on proven", "no step is proven"))]
     return out
 
 

@@ -1,4 +1,5 @@
 """Nothing a row prints is lost between its text and the question asked. No model."""
+import re
 from datetime import date
 from types import SimpleNamespace
 
@@ -287,3 +288,46 @@ def test_a_tender_with_unreliable_marks_shows_evidence_and_no_marks(monkeypatch,
     else:
         assert all(x[k] is None for x in out["items"] for k in M.MARK_FIELDS) and all(out["totals"][k] is None for k in (*M.MARK_FIELDS, "max_marks", "tender_total")) and not out["heading_minimums"]
         assert "a person decides" in row["person_reason"] and "printed twice" in text and "proven_marks" not in text and " proven," not in text
+
+
+STEP_ROW = "Average annual turnover: Rs. 3 crore to Rs. 5 crore: 5 marks; above Rs. 5 crore: 10 marks"
+
+
+def staff_of(n):
+    def ask(ctx, it, requirement, category, **kw):
+        need = int(re.search(r"at least (\d+)", requirement).group(1)); met = n >= need
+        e = {"id": "e1", "pms_doc_id": "d", "file_name": "epf.pdf", "document_type": "Other", "page": 1, "quote": f"{n} employees", "values": {}}
+        return {"id": "x", "requirement": requirement, "check_types": ["personnel"], "verdict": "Meets" if met else "Unable to Verify", "explanation": "", "evidence": [e] if met else [], "gaps": [], "fixable": [], "review_reasons": [],
+                "parts": [{"part": "staff", "check_type": "personnel", "verdict": "Meets" if met else "Unable to Verify", "explanation": "", "evidence_ids": ["e1"] if met else [], "gaps": []}]}
+    return ask
+
+
+@pytest.mark.parametrize("crore, answer, reached, nxt", [(9, "Meets", "above", None), (4, "Partially Meets", "3 crore", "above"), (1, "Does Not Meet", None, "3 crore")])
+def test_rule_fifteen_turnover_has_one_answer_by_the_proven_marks(monkeypatch, crore, answer, reached, nxt):
+    monkeypatch.setattr(E, "turnover", turnover_of(crore))
+    row = M.evaluate_item(CTX, item("Average annual turnover", STEP_ROW))
+    assert row["evidence_verdict"] == row["verdict"] == answer
+    assert (reached in (row["step"]["reached"] or "").lower()) if reached else row["step"]["reached"] is None
+    assert (nxt in (row["step"]["next"] or "").lower()) if nxt else row["step"]["next"] is None
+
+
+@pytest.mark.parametrize("people, answer, marks", [(120, "Meets", 10.0), (60, "Partially Meets", 5.0), (10, "Unable to Verify", 0.0)])
+def test_rule_fifteen_staff_numbers_answer_like_turnover(monkeypatch, people, answer, marks):
+    monkeypatch.setattr(E, "ask_pq", staff_of(people))
+    row = M.evaluate_item(CTX, item("Employees on payroll", "50 to 99 employees on payroll: 5 marks; 100 or more employees on payroll: 10 marks"))
+    assert row["evidence_verdict"] == row["verdict"] == answer and row["proven_marks"] == marks
+
+
+@pytest.mark.parametrize("year, answer", [(2000, "Meets"), (2019, "Partially Meets"), (2024, "Does Not Meet")])
+def test_rule_fifteen_company_age_answers_like_turnover(monkeypatch, year, answer):
+    e = {"id": "e1", "pms_doc_id": "d", "file_name": "coi.pdf", "document_type": "Certificate of Incorporation", "page": 1, "quote": "incorporated", "values": {}}
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: {"id": "x", "requirement": req, "check_types": ["years_in_business"], "verdict": "Meets", "explanation": "", "evidence": [e], "review_reasons": [],
+                                                                     "parts": [{"part": "age", "check_type": "years_in_business", "verdict": "Meets", "explanation": "", "evidence_ids": ["e1"]}]})
+    row = M.evaluate_item(age_ctx(year), item("Years in existence", "Company in existence for 5 to 10 years: 5 marks; more than 10 years: 10 marks"))
+    assert row["evidence_verdict"] == row["verdict"] == answer
+
+
+def test_a_row_without_steps_keeps_its_answer(monkeypatch):
+    monkeypatch.setattr(E, "cert_unit", unit({"ISO 9001": "proven", "ISO 27001": "possible"}))
+    row = M.evaluate_item(CTX, item("Quality certification", "Bidder holding valid ISO 9001 and ISO 27001 certificates: 10 marks, otherwise nil."))
+    assert row["step"] is None and row["evidence_verdict"] == "Partially Meets"

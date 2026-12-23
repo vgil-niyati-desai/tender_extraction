@@ -248,7 +248,7 @@ def test_only_a_side_condition_may_be_left_unsaid(monkeypatch, kind, possible):
     ask(monkeypatch, short())
     row = M.evaluate_item(gap_ctx("not_stated", kind), SLABS)
     assert (row["proven_marks"], row["possible_marks"]) == (0.0, possible)
-    assert row["evidence_verdict"] == (I.PARTIAL if possible else I.UTV)
+    assert row["evidence_verdict"] == row["verdict"] == I.UTV  # nothing is proven on a row with steps (DECISIONS 15); what is possible stands in the marks
 
 
 @pytest.mark.parametrize("dates, possible", [
@@ -695,7 +695,7 @@ def test_a_proven_part_of_several_things_counts_and_names_the_rest(monkeypatch, 
                              "llm": SimpleNamespace(enabled=True, fast_model="f", judge_model="j", json_call=lambda purpose, *a, **k: {
                                  "answers": [{"paper": 1, "thing": 1, "words": words}]} if purpose == "tq_done" else old(purpose))})
     row = M.evaluate_item(ctx, SLABS)
-    assert row["evidence_verdict"] == (I.PARTIAL if possible else I.UTV) and row["proven_marks"] == 0.0
+    assert row["evidence_verdict"] == I.UTV and row["proven_marks"] == 0.0 and bool(row["possible_marks"]) is possible
     if possible:
         assert "payment reconciliation" in row["to_get"][0]
 
