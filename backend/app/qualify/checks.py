@@ -307,7 +307,8 @@ def uncovered_condition_parts(crit: dict[str, Any], types: list[str]) -> list[di
     if not types or set(types) <= {"declaration"} or "other" in types:
         return []
     sents = [x for x in condition_sentences(condition_text(crit)) if _CONDITION_SENTENCE.search(x)
-             and len(x.split()) > 4 and not _NOT_OWN_CONDITION.search(x) and not _RULE_ONLY.search(x)]
+             and len(x.split()) > 4 and not _NOT_OWN_CONDITION.search(x) and not _RULE_ONLY.search(x)
+             and not _FOREIGN_SUBJECT.match(x)]  # a foreign bidder's duty is not this bidder's condition
     if len(sents) < 2:
         return []
     rx = []
@@ -4318,6 +4319,41 @@ def third_party_parts(crit: dict[str, Any], parts: list[dict[str, Any]], holder:
                                                                     "are needed"]
         out.append(p)
     return out
+
+
+# a duty placed only on a foreign bidder ('A foreign entity shall register in India within six months')
+_FOREIGN = (r"(?:foreign|overseas|non-?\s?(?:indian|resident))\s+(?:entit(?:y|ies)|bidders?|compan(?:y|ies)|firms?|tenderers?|"
+            r"applicants?|vendors?)|(?:entit(?:y|ies)|bidders?|compan(?:y|ies)|firms?|tenderers?)\s+(?:incorporated|registered|"
+            r"established)\s+outside\s+india")
+_FOREIGN_SUBJECT = re.compile(rf"^\W*(?:\(?\w{{1,3}}[.)]\s*)?(?:(?:in\s+(?:the\s+)?case\s+of|if\s+the\s+bidder\s+is|where\s+the\s+"
+                              rf"bidder\s+is|for)\s+)?(?:an?\s+|any\s+|the\s+|all\s+)?(?:{_FOREIGN})\b", re.I)
+_DUTY = re.compile(r"\b(?:shall|must|should|is\s+required|are\s+required|has\s+to|have\s+to|will\s+have\s+to)\b", re.I)
+
+
+def foreign_bidder_duty(crit: dict[str, Any]) -> str | None:
+    """The row's duty sentence when every duty it states is on a foreign bidder, else None. A sentence that also binds
+    an Indian bidder keeps the row a condition of its own."""
+    duties = [x for x in condition_sentences(crit.get("requirement") or "") if _DUTY.search(x)]
+    if not duties or not all(_FOREIGN_SUBJECT.match(x) for x in duties):
+        return None
+    if any(re.search(r"\b(?:both|indian\s+(?:and|or)\s+foreign|foreign\s+(?:and|or)\s+indian)\b", x, re.I) for x in duties):
+        return None
+    return " ".join(duties[0].split())
+
+
+def not_applicable_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]] | None:
+    """A duty of a foreign bidder does not apply to a bidder incorporated in India (its MCA certificate, quoted): shown
+    as not applicable, never as met. None when the row is not such a duty or the bidder's country is not proven."""
+    duty = foreign_bidder_duty(crit)
+    if not duty:
+        return None
+    entity = check_legal_entity(ctx, {**crit, "requirement": "a company registered under the Companies Act"}, bag)
+    ids = [i for i in entity["evidence_ids"] if (next((e for e in bag.items if e["id"] == i), {}).get("values") or {}).get("cin")]
+    if not ids:
+        return None
+    return [part(crit.get("title") or "Duty of a foreign bidder", "other", UTV, "not applicable: this duty is placed on a "
+                 f"foreign bidder only ('{duty[:160]}'); the bidder is incorporated in India (certificate of incorporation), "
+                 "so there is nothing to prove", ids, decided_by="rule")]
 
 
 # certificates asked of a proposed facility ('the proposed Data Centre and DRC comply with ISO 27001 ...'), not of

@@ -101,6 +101,13 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     parts: list[dict[str, Any]] = []
     basis, actions, notes = None, [], []
     retrieval: dict[str, Any] = {}
+    other_bidder = checks.not_applicable_parts(ctx, crit, bag)  # a foreign bidder's duty: not this bidder's condition
+    if other_bidder:
+        verdict = finalize(crit, other_bidder, bag.items, basis="not_applicable", not_used=bag.not_used)
+        verdict.update(classified_by="rule", condition_holder="foreign bidder", template_checks=[], pms_findings=[],
+                       trace={"retrieval": {}, "rejected_quotes": bag.rejected, "parts": []},
+                       seconds=round(time.monotonic() - started, 2))
+        return verdict
     for t in types:
         try:
             got, basis_t, notes_t, retrieval_t = _run_check(ctx, crit, bag, t)
