@@ -195,4 +195,4 @@ def test_the_report_counts_every_answer_names_the_false_ones_and_opens_nothing(t
     assert line == "| Turnover | 2 of 3 (1) | never given | 1 of 1 (1) | never given | 0 |"
     assert "- FALSE MEETS: T PQ-3 (Turnover; unseen), expected Partially Meets" in text and text.count("- FALSE") == 1
     assert "opens nothing" in text and "PASSED" not in text
-    assert "| All parts found, please confirm | 3 | 2 | 0 | 0 | 0 | 0 |" in text and "| An open point, no hint | 1 | 0 | 0 | 0 | 0 | 0 |" in text  # PQ-3 looks complete and is not: that is what the hint is worth
+    assert "| All parts found, please confirm | 3 | 2 | 0 | 0 | 0 | 0 |" in text and "| An open point, please check | 1 | 0 | 0 | 0 | 0 | 0 |" in text  # PQ-3 looks complete and is not: that is what the hint is worth

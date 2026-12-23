@@ -224,7 +224,7 @@ def at_reading(verdicts: dict[str, Any]) -> dict[str, Any]:
 
 # what the hint beside 'A person decides' can say (coordinator, 23 Dec 2026), and what else a closed row can be
 HINTS = {"found": "all parts found, please confirm", "unconfirmed": "papers found, not confirmed by the second check", "not_found": "something was not found",
-         "failed": "could not be checked, run again", "open": "an open point, no hint", "declaration": "the bidder declares this, no hint"}
+         "failed": "could not be checked, run again", "open": "an open point, please check", "declaration": "the bidder declares this, no hint"}
 # what the matcher writes when it looked and did not find; 'turnover from software not separated' or 'not tested' is an open point, nothing that is missing
 _LOOKED = re.compile(r"\bnot (?:found )?in PMS\b|\bnot (?:found|shown)\b|\bno matching\b|\bnone of\b|\bnot on the staff register\b|\bafter the bid date\b|\bonly award documents\b", re.I)
 _NO_ANSWER = re.compile(r"PMS read failed|check not done|PMS data not available", re.I)
@@ -247,16 +247,22 @@ def hint_group(row: dict[str, Any]) -> tuple[str, list[str]]:
     words = _told_all([*(row.get("not_shown") or []), *(row.get("not_checked") or [])])
     if (row.get("not_shown") or row.get("not_checked")) and own and row.get("evidence") and all(p.get("verdict") == "Meets" for p in own):
         return "unconfirmed", [f"'{w}'" for w in words]
-    return "open", []
+    points = [t.rstrip(" .;") for t in _told_all(gaps)]
+    for p in own:
+        if p.get("verdict") != "Meets" and not p.get("gaps"):  # no gap is named: what the part itself says
+            name, why = told(p.get("part")).rstrip(" .:;"), told(p.get("explanation")).rstrip(" .;")
+            points.append(": ".join(x if len(x) <= 160 else x[:160].rsplit(" ", 1)[0] + " …" for x in (name, why) if x))
+    return "open", list(dict.fromkeys(x for x in points if x))
 
 
 def hint(row: dict[str, Any]) -> tuple[str, str]:
     """(group, line) for a CLOSED eligibility row, beside 'A person decides'. It sorts the work and is no answer: never the word of a verdict.
-    ('', '') for a row the gate did not close, a declaration of the bidder and an open point the app cannot name."""
+    ('', '') for a row the gate did not close, and a declaration of the bidder (it has its own line)."""
     if not row.get("person_decides") or not row.get("kinds_not_passed"):
         return "", ""
     group, what = hint_group(_restore(copy.deepcopy(row)))
     named = "; ".join(what[:4]) + (f"; and {len(what) - 4} more" if len(what) > 4 else "")
     line = {"found": "All parts found, please confirm.", "failed": "Could not be checked for a technical reason, run this row again.", "not_found": f"Not found: {named}.",
-            "unconfirmed": f"Papers found; not confirmed by the second check: {named or 'see below'}. Please look at these."}.get(group, "")
+            "unconfirmed": f"Papers found; not confirmed by the second check: {named or 'see below'}. Please look at these.",
+            "open": f"Open point: {named or 'see below'}. Please check."}.get(group, "")
     return (group, line) if line else ("", "")
