@@ -470,6 +470,14 @@ def hidden_thresholds(loser: str, governing: str) -> list[str]:
     return out
 
 
+_CHOICE = re.compile(r"(?i)\bor\b|\bany\s+(?:one|of)\b|\bequivalent\b|\w\s*/\s*(?:iso|cmmi?|soc|pci)")
+
+
+def _certificates(text: str) -> set[str]:
+    """The certificates a text names, without tiers and tax numbers (two tiers for one data centre are versions)."""
+    return {x for x in standards(text) if not re.match(r"tier|gst|pan|epf|esi", x)}
+
+
 def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference: str, others: str | None = None) -> tuple[str, bool, str]:
     """The model's answer about ``row`` against ``into``, corrected by what code can tell:
     - 'same', but limited to one State the other text does not name -> a version;
@@ -478,7 +486,7 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
     - 'same', but it says how the members of a consortium share a condition the other states for the bidder -> different;
     - 'version', but a threshold of the text that would not govern has no counterpart in the governing one -> different rows;
     - 'version', but hardly a word in common on a matter that can have several conditions -> different rows;
-    - 'version', but each text names a certificate the other does not -> different rows;
+    - 'version', but the two name different certificates -> different rows;
     - which version is harder: code's answer (``harder``) before the model's;
     - 'version', but the text that would govern lacks a kind of threshold only the other states -> different rows."""
     req, other = str(row.get("requirement") or ""), str(into.get("requirement") or "")
@@ -499,15 +507,15 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
         relation = "different"
     if relation != "different" and category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and (other_subject(req, other) or years_beside_works(req, other)):
         return "different", False, difference
+    named, others_named = (_certificates(t) for t in (req, other))
+    if relation != "different" and is_bid(row) and not proof_only(row) and not (asks_for_papers(row) and not asks_for_papers(into)) and named and others_named and named != others_named and not (named < others_named and not _CHOICE.search(other)) and category(row) in ("certification", "product_certification", "other"):
+        return "different", False, difference  # 'ISO 27001 is mandatory' is no version of 'ISO 9001 / ISO 27001 / CMMI or equivalent': each is judged by what it names
     if relation != "version":
         return relation, False, difference
     if is_bid(row) and not proof_only(row) and not (asks_for_papers(row) and not asks_for_papers(into)) and len(_content(req)) >= 4 and not same_matter(req, other):
         return "different", False, difference
     if category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and other_project(req, other):
         return "different", False, difference
-    if standards(req) - standards(other) and standards(other) - standards(req) \
-            and category(row) in ("certification", "product_certification", "other") and len(standards(req) | standards(other)) >= 3:
-        return "different", False, difference  # 'ISO 27001 and PCI DSS' is not 'ISO 9001 / ISO 27001 / CMMI': each names a certificate the other does not
     if proof_only(row) or asks_for_papers(row) and not asks_for_papers(into) or len(_content(req)) < 4 and not numbers(req):
         return "same", False, ""
     h = harder(req, other)

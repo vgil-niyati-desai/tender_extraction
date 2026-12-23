@@ -619,3 +619,31 @@ def test_an_undertaking_given_with_the_bid_is_judged_whatever_it_promises(text, 
             return type("R", (), {"content": '{"post_award": ["R1"]}', "reasoning": "", "finish_reason": "stop", "telemetry": {}, "usage": {}})()
     out, _ = H.verify_new_rows([row("PQ-H1", text, harvested=True)], GW(), settings)
     assert out[0]["stage"] == stage
+
+
+# bare names of a list -------------------------------------------------------------------------------------------------------
+
+
+LIST = "7.4 Mandatory licences required:\n7.4.1 ISO/IEC 27001:2022\n7.4.2 PCI DSS (latest version)"
+
+
+def test_a_bare_item_gets_the_sentence_that_asks_for_it():
+    got = H.with_list_lead(row("PQ-H1", "ISO/IEC 27001:2022", clause_text=LIST))
+    assert got["requirement"] == "Mandatory licences required: ISO/IEC 27001:2022"
+    said = row("PQ-H2", "The firm shall hold ISO 9001.", clause_text="7.4 Mandatory licences required:\nThe firm shall hold ISO 9001.")
+    assert H.with_list_lead(said) == said
+
+
+def test_a_bare_choice_gets_the_whole_list():
+    text = "7.5 The firm shall hold any one of the following certificates:\na) ISO 9001\nb) CMMI level 3"
+    got = H.with_list_lead(row("PQ-H1", "ISO 9001", clause_text=text))["requirement"]
+    assert "any one of the following" in got and "CMMI level 3" in got
+
+
+@pytest.mark.parametrize("relation", ["same", "version"])
+def test_a_mandatory_certificate_is_never_hidden_behind_a_choice(relation):
+    must = row("PQ-H1", "Mandatory licences required: ISO/IEC 27001:2022", category="certification")
+    choice = row("PQ-2", "The firm must hold ISO 9001 / ISO 27001 / CMMI or an equivalent certificate.", category="certification")
+    assert settle(must, choice, relation, False, "")[0] == "different"
+    again = row("PQ-H3", "The firm must hold ISO 9001 / ISO 27001 / CMMI level 3 or an equivalent certificate valid on the day of the bid.", category="certification")
+    assert settle(again, choice, relation, True, "")[0] == relation

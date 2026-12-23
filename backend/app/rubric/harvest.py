@@ -823,6 +823,28 @@ def own_lead(row: dict, item: str) -> str:
     return ""
 
 
+_VERBAL = re.compile(r"(?i)\b(?:must|shall|should|will|may|can|has|have|had|having|is|are|was|were|be|been|hold\w*|possess\w*|submit\w*|provid\w*|declar\w*|certif(?:y|ies)|undertak\w*|confirm\w*|compl(?:y|ies)|not|no|required|mandatory|minimum|least)\b")
+
+
+def with_list_lead(row: dict) -> dict:
+    """'ISO/IEC 27001:2022' read as a row of its own from 'Mandatory certifications required: 5.12.1 ISO/IEC 27001:2022 5.12.2 PCI DSS':
+    a bare name does not say that it is asked. It gets the sentence that announces its list; of a list of choices, the whole list."""
+    req = _one_line(str(row.get("requirement") or ""))
+    if not 4 <= len(req) <= 160 or _VERBAL.search(req) or str(row.get("stage") or "bid") != "bid":
+        return row
+    lines = [ln.strip() for ln in str(row.get("clause_text") or "").splitlines()]
+    for n in range(len(lines) - 1, -1, -1):
+        rest = _one_line(" ".join(lines[n + 1:]))
+        if not lines[n].endswith(":") or req[:60] not in rest:
+            continue
+        lead = re.sub(r"^\W*(?:(?:clause|section)\s*)?\d{1,2}(?:\.\d{1,2})*[.:)]?\s+", "", _lead_line(lines, n))
+        if len(lead) < 12 or len(lead) > 400 or not _OBLIGATION.search(lead) or lead.lower() in req.lower():
+            return row
+        choice = _ALTERNATIVES.search(lead) or re.search(r"(?i)[;,]?\s\bor\b\s*(?:\(?\w{1,4}[.)]\s|$)", rest[:rest.index(req[:60]) + len(req) + 12])
+        return dict(row, requirement=f"{lead} {rest[:900] if choice and len(rest) <= 900 else req}")
+    return row
+
+
 def with_its_lead(row: dict) -> dict:
     """'(b) record of poor performance such as abandoning the works ...' says the opposite of what is asked when it is read without
     'they are subject to be disqualified if they have:': the sentence that announces the list goes before the item."""
@@ -1565,7 +1587,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     for r in h.rows:  # also the rows whose text is the clause itself, which runs over the page break
         lines = furniture.get(str(r.get("source_file") or ""), everywhere)
         r["requirement"] = without_running_lines(str(r.get("requirement") or ""), lines)
-    h.rows = split_backed_out(split_rules(split_sentence_of_grounds(split_grounds([with_its_lead(r) for r in h.rows]))))
+    h.rows = split_backed_out(split_rules(split_sentence_of_grounds(split_grounds([with_its_lead(with_list_lead(r)) for r in h.rows]))))
     return h
 
 
