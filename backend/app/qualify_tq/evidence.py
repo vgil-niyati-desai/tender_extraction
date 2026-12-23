@@ -987,9 +987,10 @@ def registered_since(ctx: Ctx, field: str) -> dict[str, Any] | None:
             if not re.search(r"software\s+work", text, re.I):
                 continue
             line = re.search(r"year\s+and\s+country\s+of\s+first(?:(?!\n\W*1[01]\W).){0,400}?\b((?:19|20)\d{2})\s+IN[DI]\w*", text, re.I | re.S)
-            if line and (best is None or int(line.group(1)) < best["year"]):
+            clear = bool(line) and "publication" in line.group(0).lower()  # of two extracts of one year, the one whose line can be read
+            if line and (best is None or (int(line.group(1)), not clear) < (best["year"], not best["clear"])):
                 at = line.start(1)
-                best = {"year": int(line.group(1)), "evidence": {
+                best = {"year": int(line.group(1)), "clear": clear, "evidence": {
                     "id": f"register/{d['id']}/{n}", "pms_doc_id": d["id"], "file_name": d.get("file_name") or meta.get("file_name"),
                     "document_type": d.get("document_type") or meta.get("document_type"), "page": n, "quote": text[at:line.end()].strip(), "extracted_by": "pattern",
                     "fact": f"software work first published in {line.group(1)} (Copyright Register)", "supports_part": "years in the field"}}
