@@ -235,3 +235,14 @@ def test_a_company_paper_that_pms_cannot_deliver_breaks_nothing():
             return super().get(cmd, **a)
     assert verdict(TURNOVER, pms=Patchy())["verdict"] == "Meets"
     assert K.run_exp("The bidder should have completed at least one ERP project in the last five years.", [K.P1], K.A("Implementation of ERP software"))["verdict"] == "Meets"
+
+
+def test_a_second_amount_is_not_shown_by_the_contract_value():
+    text = "The bidder should have completed one ERP implementation of minimum order value Rs. 2 crore in the last five years, with minimum Rs. 1.5 crore towards software development."
+    attrs = K.A("Implementation of ERP software", "Minimum Rs. 1.5 crore towards software development")
+    assert K.run_exp(text, [K.P1], attrs, per_project={"*": {"shows": [1]}})["verdict"] != "Meets"
+
+
+def test_a_duty_after_the_award_is_no_condition_at_the_bid():
+    assert R.limits("should establish an office in Maharashtra within 3 months from the date of empanelment") == []
+    assert R.limits("the certificate must have been obtained within 6 months of the bid submission date") == ["6 months"]

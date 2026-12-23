@@ -2731,7 +2731,10 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         if total_value(text):  # the total is added up below, never asked of this project
             shows |= {a["n"] for a in attrs if _ALL_TOGETHER.search(a["text"]) and amounts.read_amounts(a["text"])}
         if threshold:  # a minimum contract value is checked in code against amounts quoted on the project's pages
-            value_attrs = {a["n"] for a in attrs if a["n"] != client_kind_attr and VALUE_ATTR.search(a["text"])}
+            asked_values = {threshold, *(o["value"] for o in cinfo["options"])}
+            # a line with another amount of its own ('minimum Rs 1.5 crore towards software development') is not shown by the contract value
+            value_attrs = {a["n"] for a in attrs if a["n"] != client_kind_attr and VALUE_ATTR.search(a["text"])
+                           and (not (own := {x.inr for x in amounts.read_amounts(a["text"])}) or own & asked_values)}
             best = best_amount
             if under_value:  # the passing value is on an award outside the window (said above)
                 shows -= value_attrs

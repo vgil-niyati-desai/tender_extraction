@@ -372,7 +372,9 @@ def limits(text: str | None) -> list[str]:
     out = []
     for m in _SPAN.finditer(said):
         near = re.split(r"[.;]\s", said[max(0, m.start() - 70):m.start()])[-1]
-        later = re.match(r"\s*(?:from|of|after)\s+(?:the\s+)?(?:date\s+of\s+)?(?:the\s+)?(?:award|work\s*order|LO[IA]|receipt|signing|agreement|contract|issue)", said[m.end():], re.I)
+        ahead = re.search(r"\bwithin\s+(?:a\s+period\s+of\s+)?$", said[max(0, m.start() - 30):m.start()], re.I) and \
+            re.match(r"\s*(?:from|of|after)\b(?![^.;]{0,40}\b(?:bids?|tender|submission|due\s+date|incorporation|registration)\b)", said[m.end():], re.I)
+        later = ahead or re.match(r"\s*(?:from|of|after)\s+(?:the\s+)?(?:date\s+of\s+)?(?:the\s+)?(?:award|work\s*order|LO[IA]|receipt|signing|agreement|contract|issue)", said[m.end():], re.I)
         if not later and not _OF_CONTRACT.search(re.split(r"\band\b", near)[-1]) and not _OF_CONTRACT.search(said[m.end():m.end() + 30]):  # 'within one month from the award' is no condition at the bid
             lead = re.search(rf"(?:\b(?:in\s+each\s+of\s+|for\s+|during\s+)?(?:the\s+)?{_LAST}\s+|\bat\s+least\s+)+$", said[max(0, m.start() - 40):m.start()], re.I)
             out.append(" ".join(((lead.group(0) if lead else "") + m.group(0)).split()))
