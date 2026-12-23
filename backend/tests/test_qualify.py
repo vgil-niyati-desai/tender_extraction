@@ -209,7 +209,12 @@ def test_certificate_validity_on_the_bid_date():
     nxt = {**first, "valid_until": date(2027, 10, 25), "issued": date(2026, 10, 31)}
     assert certificate_verdict("9001", "2015", [first, nxt], BID)["verdict"] == MEETS
     between = certificate_verdict("9001", "2015", [first, nxt], date(2026, 10, 28))
-    assert between["verdict"] == MEETS and "confirm the audit" in between["notes"][0]
+    assert between["verdict"] == PARTIAL and "audit was passed in time is not shown" in between["explanation"]
+    # the copy issued by the bid date is the one used, though a later one runs longer; a later copy alone says so
+    used = certificate_verdict("9001", "2015", [first, nxt], date(2026, 5, 1))
+    assert used["verdict"] == MEETS and used["chosen"]["issued"] == date(2025, 11, 1) and not used["notes"]
+    only_later = certificate_verdict("9001", "2015", [nxt], date(2026, 5, 1))
+    assert only_later["verdict"] == MEETS and "printed on 2026-10-31" in only_later["notes"][0]
     over = {**first, "cycle_end": date(2026, 11, 1)}
     assert certificate_verdict("9001", "2015", [over], BID)["verdict"] == DNM
 

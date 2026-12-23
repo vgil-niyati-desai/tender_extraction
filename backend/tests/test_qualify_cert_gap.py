@@ -13,7 +13,7 @@ from backend.app.qualify import patterns as P
 from backend.app.qualify.context import Ctx, EvidenceBag
 from backend.app.qualify.llm import QualifyLLM
 from backend.app.qualify.pms_client import ReadOnlyPMS
-from backend.app.qualify.policy import DNM, MEETS, UTV
+from backend.app.qualify.policy import DNM, MEETS, PARTIAL, UTV
 from backend.app.qualify.rules import certificate_gap, certificate_verdict
 
 BID = date(2025, 3, 14)
@@ -96,10 +96,10 @@ def test_certificate_gap_rule():
     # something in between (a certificate in force, or one with unknown dates): not a verified gap
     assert certificate_gap([lapsed, nxt, h(date(2027, 1, 1), date(2025, 1, 1))], bid) is None
     assert certificate_gap([lapsed, nxt, h(None, None)], bid) is None
-    # the new one is a reprint of a cycle running on the bid date: no gap, and it Meets
+    # the new one is a reprint of a cycle running on the bid date: no gap, but whether the audit was passed in time is not shown
     reprint = h(date(2029, 9, 1), date(2026, 9, 2), initial=date(2024, 1, 5))
     assert certificate_gap([lapsed, reprint], bid) is None
-    assert certificate_verdict("27001", "2022", [lapsed, reprint], bid)["verdict"] == MEETS
+    assert certificate_verdict("27001", "2022", [lapsed, reprint], bid)["verdict"] == PARTIAL
 
 
 # ---------------------------------------------------------------- (c) only one of the two -> Unable to Verify

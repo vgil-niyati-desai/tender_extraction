@@ -96,7 +96,12 @@ def certificate_verdict(required_family: str, required_version: str | None, held
             return False
         return bool(h.get("issued") and h["issued"] > bid_date)
 
-    ranked = sorted(same, key=lambda h: (valid(h) is not True, later_edition(h), not acceptable(h)[0],
+    def printed_later(h: dict[str, Any]) -> bool:
+        """This copy did not exist on the bid date: it cannot have been in the bid."""
+        return bool(h.get("issued") and h["issued"] > bid_date)
+
+    # the latest copy issued on or before the bid date comes before every later one, however good the later one looks
+    ranked = sorted(same, key=lambda h: (valid(h) is not True, printed_later(h), later_edition(h), not acceptable(h)[0],
                                          -(h.get("issued") or date.min).toordinal()))
     best = ranked[0]
     gap = certificate_gap(same, bid_date)
@@ -121,12 +126,19 @@ def certificate_verdict(required_family: str, required_version: str | None, held
     is_valid = valid(best)
     notes = [version_note] if version_note else []
     if is_valid:
-        # an edition printed after the bid date shows the audit passed: the one before it must reach the bid date
         before = [h for h in same if h is not best and h.get("certificate_number") == best.get("certificate_number")
                   and h.get("valid_until") and h.get("issued") and h["issued"] <= bid_date]
-        if best.get("issued") and best["issued"] > bid_date and before and max(h["valid_until"] for h in before) < bid_date:
-            notes.append(f"the edition in force before it ran to {max(h['valid_until'] for h in before).isoformat()}; the "
-                         f"next is dated {best['issued'].isoformat()}, after the bid date: confirm the audit was passed in time")
+        if printed_later(best) and before:
+            # PMS holds the copy of the bid date and it had run out; the next was printed after the bid
+            ran = max(h["valid_until"] for h in before)
+            return {"verdict": PARTIAL, "explanation": f"{required_family} certificate {best.get('certificate_number') or ''}: the copy "
+                    f"in force before the bid date ran to {ran.isoformat()}; the next is dated {best['issued'].isoformat()}, after the "
+                    f"bid date {bid_date.isoformat()}: whether the audit was passed in time is not shown", "chosen": best, "notes": notes,
+                    "noncompliance": []}
+        if printed_later(best):
+            notes.append(f"the copy in PMS was printed on {best['issued'].isoformat()}, after the bid date; it states the registration "
+                         f"since {best['initial'].isoformat() if best.get('initial') else 'an earlier date'}: attach the copy that was in force "
+                         "on the bid date")
     if is_valid is False:
         running = [h for h in same if (h.get("cycle_end") or h["valid_until"]) >= bid_date]
         if running:

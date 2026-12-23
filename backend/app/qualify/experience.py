@@ -1171,6 +1171,9 @@ def _overlap(a: str, b: str) -> float:
     return len(ta & tb) / max(1, min(len(ta), len(tb))) if ta and tb else 0.0
 
 
+_AWARD_PAPER = r"work\s+orders?|\bLOIs?\b|letters?\s+of\s+(?:intent|award)|contracts?|purchase\s+orders?|agreements?"
+
+
 def needs_completion_proof(proof: str | None) -> bool:
     """Must a project show completed work (completion / go-live / client certificate)? Yes by default: experience is
     work done, and an LoI or work order proves award only. No when the tender's proof list accepts award documents
@@ -1185,8 +1188,11 @@ def needs_completion_proof(proof: str | None) -> bool:
     award = re.search(r"work\s+orders?|\bLOIs?\b|letters?\s+of\s+(?:intent|award)|contracts?|purchase\s+orders?|agreements?", proof, re.I)
     if not award:
         return True
-    if re.search(r"\bany\s+(?:one|1)\s+of\b|\beither\b", proof, re.I):
-        return False
+    choices = [c for c in re.split(r"\bOR\b|\bor\b(?=\s+(?:\(?\w{1,3}[.)]))|(?:^|[\s:;,])\(?(?:\d{1,2}|[a-hA-H]|[ivx]{1,4})[.)]\s+|;|\n", proof)
+               if c and re.search(_AWARD_PAPER + "|" + _PROOF_COMPLETION.pattern, c, re.I)]
+    if len(choices) > 1 and re.search(r"(?i:\bany\s+(?:one|1)\s+of\b|\beither\b)|\bOR\b", proof):
+        # numbered or 'OR' choices: the award is enough only where one of the choices is an order with no certificate beside it
+        return not any(re.search(_AWARD_PAPER, c, re.I) and not re.search(r"certificat|" + _PROOF_COMPLETION.pattern, c, re.I) for c in choices)
     return bool(re.search(r"(?:orders?|\bLOIs?\b|contracts?|agreements?)\s*(?:&|\+|\bplus\b|and|along\s+with|with|against)\s*(?:\w+\s+){0,2}?(?:work\s+)?"
                           r"(?:completion|certificate|go-?\s*live|client|performance)|\b(?:completion|go-?\s*live)[^.;]{0,30}(?:&|\+|\bplus\b|\band\b|along\s+with)"
                           r"[^.;]{0,20}(?:orders?|contracts?|agreements?)|\border\s+alone\b|(?:work\s+orders?|\bLOIs?\b|contracts?)\s*(?:&|\+|\bplus\b|and|along\s+with|with)\s*(?:the\s+|a\s+)?(?:work\s+)?"
@@ -2510,6 +2516,11 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             why.append(f"no date can be read on its order ({e.get('file_name')}); only the PMS record says {str(e.get('document_date'))[:10]} (unverified)")
             review.append(f"{jp.get('project')}: read the date of the order on {e.get('file_name')}; its other paper is dated after the bid")
             dates = []
+        elif cutoff and dates and status in ("match", "close") and all(r == "end" and d > cutoff for d, _, r in dates):
+            # only the END of the contract is read, and it lies after the bid: when it began is not shown
+            status, rule_applied = "close", True
+            why.append(f"only the end of its contract is dated ({max(d for d, _, _ in dates).isoformat()}); when it began is not shown")
+            review.append(f"{jp.get('project')}: read the start of the contract period on its papers")
         elif cutoff and dates and status in ("match", "close") and min(d for d, _, _ in dates) > cutoff:
             status, rule_applied = "related", True  # every quote-backed date of the work is after the reference date
             why.append(f"its earliest quote-backed date {min(d for d, _, _ in dates).isoformat()} is after "
