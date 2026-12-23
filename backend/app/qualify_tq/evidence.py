@@ -17,7 +17,7 @@ from backend.app.qualify import amounts as A
 from backend.app.qualify import checks as C
 from backend.app.qualify import patterns as P
 from backend.app.qualify import periods as R
-from backend.app.qualify import pipeline
+from backend.app.qualify import kinds, pipeline, single, versions
 from backend.app.qualify.context import PROOF_RANK, Ctx
 from backend.app.qualify.experience import (AWARD_DOCS, award_amounts, by_client, client_identity, completion_proof, distinct_projects, lookback,
                                             needs_completion_proof, required_counts, status_date)
@@ -26,7 +26,7 @@ from backend.app.qualify.quotes import verify_quote
 from . import items as I
 from . import own_words as O
 from . import scheme as S
-from . import whole_row
+from . import stand, whole_row
 
 PROVEN, POSSIBLE = "proven", "possible"
 _EXP = ("similar_experience", "compliance_experience")
@@ -62,7 +62,14 @@ def ask_pq(ctx: Ctx, item: dict[str, Any], requirement: str, category: str, *, p
     crit = {"id": f"{item['id']}{part}", "title": item.get("title"), "requirement": requirement, "category": category,
             "evidence_required": item.get("evidence_required") if proof is None else proof, "stage": "bid",
             "search_keywords": item.get("search_keywords") or [], "rfp_page": item.get("rfp_page")}
-    return pipeline.evaluate(ctx, crit)
+    return pipeline.evaluate(ctx, crit) if not stand.whole_row_decides() else before_last_word(ctx, crit)
+
+
+def before_last_word(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
+    """PQ's answer as pipeline.evaluate gives it, without its last step (qualify/stand.last_word: taking the sentence apart, the winner). Only for a sub-question of a row that has a last word of its
+    own: a Meets from here proves nothing until qualify_tq/stand.last_word let the row stand. A check that could not run still takes the Meets away here."""
+    verdict = versions.judge_versions(ctx, crit, lambda c: pipeline._judge_row(ctx, c))
+    return {**kinds.label(single.could_not_run(ctx, verdict)), "without_last_word": True}
 
 
 def evidence_of(verdict: dict[str, Any]) -> dict[str, dict[str, Any]]:

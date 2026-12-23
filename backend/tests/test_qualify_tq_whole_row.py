@@ -353,7 +353,8 @@ def test_the_first_line_says_what_was_found_and_why_it_is_only_possible(row, beg
     assert line.startswith(begins) and holds in line and never not in line
 
 
-OK, NO = (lambda ctx, x: []), (lambda ctx, x: ["the place is not shown"])
+OK, NO = (lambda ctx, x: []), (lambda ctx, x: ["the place is not shown"])                      # our guard: reasons
+YES_W, NO_W = (lambda ctx, x: {"stands": True, "not_shown": [], "error": None}), (lambda ctx, x: {"stands": False, "not_shown": ["in Norway"], "error": None})  # the winner: PQ's answer form
 
 
 def _boom(ctx, x):
@@ -361,43 +362,43 @@ def _boom(ctx, x):
 
 
 @pytest.mark.parametrize("mode, own, winner, stands", [
-    ("own", OK, None, True), ("own", NO, OK, False),
-    ("replace", NO, OK, True), ("replace", OK, NO, False), ("replace", OK, None, False), ("replace", OK, _boom, False), ("replace", OK, lambda ctx, x: None, False),
-    ("behind", OK, OK, True), ("behind", NO, OK, False), ("behind", OK, NO, False), ("behind", OK, None, False), ("behind", OK, _boom, False), ("something", OK, OK, False)])
+    ("own", OK, None, True), ("own", NO, YES_W, False),
+    ("replace", NO, YES_W, True), ("replace", OK, NO_W, False), ("replace", OK, None, False), ("replace", OK, _boom, False), ("replace", OK, lambda ctx, x: None, False), ("replace", OK, lambda ctx, x: [], False),
+    ("behind", OK, YES_W, True), ("behind", NO, YES_W, False), ("behind", OK, NO_W, False), ("behind", OK, None, False), ("behind", OK, _boom, False), ("something", OK, YES_W, False)])
 def test_one_setting_decides_who_is_asked_and_every_way_fails_closed(monkeypatch, mode, own, winner, stands):
     monkeypatch.setattr(stand, "GUARD", own), monkeypatch.setattr(stand, "WINNER", winner), monkeypatch.setattr(stand, "MODE", mode)
     ctx = SimpleNamespace(**{**CTX.__dict__, "llm": SimpleNamespace(enabled=True)})
     monkeypatch.setattr(stand, "as_case", lambda ctx, row: {})
-    assert (stand.why_not(ctx, {}) == []) is stands
+    got = stand.last_word(ctx, {})
+    assert got["stands"] is stands and bool(got["why"]) is not stands
 
 
 @pytest.mark.parametrize("mode", ["own", "replace", "behind"])
 @pytest.mark.parametrize("llm, unanswered, stands", [(SimpleNamespace(enabled=False), None, False), (SimpleNamespace(enabled=True), "client_papers got no answer", False), (SimpleNamespace(enabled=True), None, True)])
 def test_without_a_model_or_an_answer_nothing_stands_whoever_proved_it(monkeypatch, mode, llm, unanswered, stands):
-    monkeypatch.setattr(stand, "GUARD", OK), monkeypatch.setattr(stand, "WINNER", OK), monkeypatch.setattr(stand, "MODE", mode), monkeypatch.setattr(stand, "as_case", lambda ctx, row: {})
-    why = stand.why_not(SimpleNamespace(llm=llm), {"unanswered": unanswered})
-    assert (why == []) is stands and (stands or "could not be checked" in why[0] and "run this row again" in why[0])
+    monkeypatch.setattr(stand, "GUARD", OK), monkeypatch.setattr(stand, "WINNER", YES_W), monkeypatch.setattr(stand, "MODE", mode), monkeypatch.setattr(stand, "as_case", lambda ctx, row: {})
+    got = stand.last_word(SimpleNamespace(llm=llm), {"unanswered": unanswered})
+    assert got["stands"] is stands and (stands or got["error"] and not got["not_shown"] and "could not be checked" in got["why"][0] and "run this row again" in got["why"][0])
 
 
 def test_our_guard_is_not_followed_by_a_costly_question_when_it_already_says_no(monkeypatch):
     calls = []
-    monkeypatch.setattr(stand, "GUARD", NO), monkeypatch.setattr(stand, "WINNER", lambda ctx, case: calls.append(1) or []), monkeypatch.setattr(stand, "MODE", "behind")
-    assert stand.why_not(CTX, {}) == ["the place is not shown"] and not calls
+    monkeypatch.setattr(stand, "GUARD", NO), monkeypatch.setattr(stand, "WINNER", lambda ctx, case: calls.append(1) or YES_W(ctx, case)), monkeypatch.setattr(stand, "MODE", "behind")
+    assert stand.last_word(CTX, {})["why"] == ["the place is not shown"] and not calls
 
 
 def test_the_winner_sees_a_technical_row_in_the_arenas_format(monkeypatch):
     seen = []
     e = {"id": "e1", "pms_doc_id": "d1", "file_name": "iso.pdf", "document_type": "Certificate", "document_date": "2025-01-01", "page": 2, "quote": "ISO 9001", "extracted_by": "rule", "fact": "valid"}
     monkeypatch.setattr(E, "cert_unit", lambda ctx, it, label, n, marks=None: {"unit": label, "marks": marks, "status": "proven", "evidence_ids": ["e1"], "_evidence": [e], "why": [], "to_get": None})
-    winner = lambda ctx, case: seen.append(case) or ["not issued in Norway"]  # noqa: E731
+    winner = lambda ctx, case: seen.append(case) or {"stands": False, "not_shown": ["issued in Norway"], "error": None}  # noqa: E731
     monkeypatch.setattr(stand, "WINNER", winner), monkeypatch.setattr(stand, "MODE", "replace")
-    winner.needs_no_model = True
     ctx = SimpleNamespace(**{**CTX.__dict__, "identity": {"legal_name": "Alpha Ltd"}, "doc": lambda *a, **k: ({}, {2: "Certificate ISO 9001 for Alpha Ltd"})})
     row = M.evaluate_item(ctx, item("Quality certification", "Valid ISO 9001 certificate issued in Norway: 10 marks."))
     case = seen[0]
     assert set(case) == {"id", "condition", "proof_asked", "bid_date", "tender", "bidder", "row", "evidence", "pages"} and "issued in Norway" in case["condition"]
     assert case["evidence"][0]["paper"] == "iso.pdf" and case["pages"] == {"iso.pdf": {"2": "Certificate ISO 9001 for Alpha Ltd"}} and case["row"]["parts"][0]["evidence"] == ["e1"] and case["row"]["checks"] == ["certification"]
-    assert row["evidence_verdict"] == "Unable to Verify" and "not issued in Norway" in row["to_confirm"]
+    assert row["evidence_verdict"] == "Unable to Verify" and "the cited papers do not show: 'issued in Norway'" in row["to_confirm"] and row["last_word"]["not_shown"] == ["issued in Norway"]
 
 
 @pytest.mark.parametrize("text, reason", [("Marks as decided by the committee.", "prints no rule"), ("Slabs: x marks for A type, y marks for B type 5 marks 7 marks", "could not be read")])
@@ -415,8 +416,7 @@ def by_papers(papers):
     """A stand-in for the winner: every restricting word of the condition it is given must stand in the papers."""
     def winner(ctx, case):
         left = {w for w in W.limits(case["condition"].replace("The step to be shown", "")) if not w[0].isdigit()} - W.limits(papers)
-        return [f"not shown: {', '.join(sorted(left))}"] if left else []
-    winner.needs_no_model = True
+        return {"stands": not left, "not_shown": sorted(left), "error": None}
     return winner
 
 
@@ -572,7 +572,7 @@ def test_no_row_of_any_kind_reads_meets_past_the_one_place(monkeypatch):
     for how in ("no", "crash", "left out", "no model"):
         with monkeypatch.context() as m:
             if how == "no":
-                m.setattr(stand, "why_not", lambda ctx, row: ["not looked at"])
+                m.setattr(stand, "last_word", lambda ctx, row: {"stands": False, "why": ["not looked at"]})
             if how == "crash":
                 m.setattr(stand, "GUARD", _boom)
             if how == "left out":                                                               # somebody takes the call away

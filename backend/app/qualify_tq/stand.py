@@ -1,19 +1,26 @@
-"""May this row's Meets stand? The ONE place where that is asked for technical rows.
+"""May this row's Meets stand? The ONE place where that is asked for technical rows (the eligibility rows have theirs in qualify/stand.py).
 
-``why_not`` gets the whole condition, the questions that were really asked and what they rest on, and returns the reasons why nothing in the row may be called proven; [] lets it stand. It FAILS
-CLOSED: an error, no model, no winner where one is set, or no complete list is a reason, never a pass. ``match`` lowers the row, names the reasons and flags it for a person.
+``last_word`` gets the whole condition, the questions that were really asked and what they rest on, and answers {"stands", "not_shown": [words], "error": str | None, "why": [sentences for the row],
+"enclose": [papers the bidder writes himself]}: the form of qualify/stand.py. ``error`` is anything that kept the question from being answered ('could not be checked, run this row again') and is never mixed
+with ``not_shown``. It FAILS CLOSED: an error, no model, no winner where one is set, an unclear answer or no complete list never lets a row pass. ``match`` lowers the row, names the reasons and flags it.
 
 ONE SETTING, ``MODE``, decides who is asked (coordinator, 23 Dec 2026; the winner comes from the comparison in issue_board/FALSE_MEETS_BAKEOFF.md):
-  "own"      our own guard by words alone: until there is a winner
+  "own"      our own guard by words alone: until there is a winner. Every sub-question keeps PQ's last word
   "replace"  the winner alone: when it leaves no false Meets on the 60 technical cases of the arena
   "behind"   our guard first, then the winner on what our guard lets stand: when it leaves even one. It can then only take a Meets away
-To put the winner in: set ``WINNER`` to a function (ctx, case) -> reasons, [] when the Meets may stand; ``case`` has the arena's format (as_case). Then set ``MODE``.
+With "replace" and "behind" the winner is asked ONCE per row, for the whole row with the step reached, and the sub-questions to PQ run without PQ's last word (``whole_row_decides``, evidence.ask_pq): asking it for
+each of them would cost double and be strict twice. That is safe only because nothing in a row is called proven before this place let it stand (match.evaluate_item).
+To put the winner in: set ``WINNER`` to the function of qualify/stand.WINNER, (ctx, case) -> {"stands": bool, "not_shown": [words], "error": str | None}; ``case`` has the arena's format (as_case). Then set ``MODE``.
 """
 from __future__ import annotations
 
+import re
+import time
 from typing import Any, Callable
 
 from backend.app.qualify import experience as X
+from backend.app.qualify import single
+from backend.app.qualify import stand as pq_stand
 from backend.app.qualify.context import Ctx
 
 from . import items as I
@@ -49,8 +56,13 @@ def choices_asked(entries: list[dict[str, Any]], have: set[str]) -> set[str]:
 
 
 GUARD: Callable[[Any, dict[str, Any]], list[str]] = by_words
-WINNER: Callable[[Any, dict[str, Any]], list[str]] | None = None
+WINNER: Callable[[Any, dict[str, Any]], dict[str, Any]] | None = None
 MODE = "own"  # "own" | "replace" | "behind"
+
+
+def whole_row_decides() -> bool:
+    """The row's own last word is the winner's, so its sub-questions need none. With any other setting, also an unknown one, they keep PQ's."""
+    return MODE in ("replace", "behind")
 
 
 # the arena's (PQ's) names for our kinds of row
@@ -90,55 +102,78 @@ def step_condition(item: dict[str, Any], scheme: dict[str, Any], proven: float |
 
 
 def as_case(ctx: Ctx, row: dict[str, Any]) -> dict[str, Any]:
-    """The row in the arena's format: the whole condition, the row's Meets with its parts, the quotes it rests on and the pages they stand on. The winner sees what it was scored on."""
+    """The row in the arena's format, built by PQ's own function: the whole condition (or the step reached), what is called proven, the quotes it rests on and the text of every cited page. A page
+    that cannot be read is an error there, never an empty page."""
     item, units = row["item"], [u for u in row["units"] if u["status"] == "proven"]
-    quotes, pages = {}, {}
-    for e in (e for u in units for e in u.get("_evidence") or []):
-        name = str(e.get("file_name") or e.get("pms_doc_id") or "?")
-        quotes.setdefault(str(e["id"]), {"id": str(e["id"]), "paper": name, "type": e.get("document_type"), "date": e.get("document_date"), "client": e.get("client"), "project": e.get("project_title"),
-                                         "page": e.get("page"), "quote": e.get("quote"), "read_by": e.get("extracted_by"), "fact": e.get("fact")})
-        if e.get("pms_doc_id") and e.get("page") is not None and str(e["page"]) not in pages.get(name, {}):
-            pages.setdefault(name, {})[str(e["page"])] = str(ctx.doc(e["pms_doc_id"], max_chars=60000)[1].get(e["page"]) or "")
-    tender, who = ctx.tender or {}, ctx.identity or {}
+    evidence = list({str(e["id"]): e for u in units for e in u.get("_evidence") or []}.values())
     parent = str(item.get("_parent_text") or "").strip()
     text = f"{item.get('title') or ''}. {item.get('description') or item.get('source_quote') or ''}"
     step = step_condition(item, row.get("scheme") or {}, row.get("proven_marks"))
-    return {"id": str(item.get("id")), "condition": step or (f"{parent}. {text}" if parent else text), "proof_asked": str(item.get("evidence_required") or ""),
-            "bid_date": ctx.bid_date.isoformat() if ctx.bid_date else None, "tender": {"title": tender.get("title")},
-            "bidder": {"name": who.get("legal_name"), "pan": who.get("pan"), "cin": who.get("cin")},
-            "row": {"verdict": "Meets", "checks": [_CHECK.get(row["kind"], row["kind"])], "explanation": "; ".join(str(u["unit"]) for u in units), "review": [],
-                    "parts": [{"part": str(u["unit"]), "check_type": _CHECK.get(row["kind"], row["kind"]), "verdict": "Meets", "explanation": "; ".join(map(str, u.get("why") or [])),
-                               "evidence": [str(e["id"]) for e in u.get("_evidence") or []], "formality": False} for u in units]},
-            "evidence": list(quotes.values()), "pages": pages}
+    return pq_stand.as_case(
+        ctx, {"id": item.get("id"), "requirement": step or (f"{parent}. {text}" if parent else text), "evidence_required": item.get("evidence_required")},
+        {"evidence": evidence, "check_types": [_CHECK.get(row["kind"], row["kind"])], "explanation": "; ".join(str(u["unit"]) for u in units),
+         "parts": [{"part": str(u["unit"]), "verdict": "Meets", "explanation": "; ".join(map(str, u.get("why") or [])), "evidence_ids": [str(e["id"]) for e in u.get("_evidence") or []]} for u in units]})
 
 
-def _asked(guard: Callable[[], list[str]]) -> list[str]:
+def _said(stands: bool = False, not_shown: list[str] | None = None, error: str | None = None, why: list[str] | None = None, enclose: list[str] | None = None) -> dict[str, Any]:
+    return {"stands": stands, "not_shown": not_shown or [], "error": error, "why": why or [], "enclose": enclose or []}
+
+
+def _failed(what: str) -> dict[str, Any]:
+    return _said(error=what, why=[f"whether the papers show the whole condition could not be checked ({what}): run this row again"])
+
+
+def _guard(ctx: Ctx, row: dict[str, Any]) -> dict[str, Any]:
     try:
-        return [str(x) for x in guard()]
+        why = [str(x) for x in GUARD(ctx, row)]
     except Exception as error:  # noqa: BLE001 - it fails closed
-        return [f"whether everything the row asks was checked could not be established ({type(error).__name__})"]
+        return _said(error=type(error).__name__, why=[f"whether everything the row asks was checked could not be established ({type(error).__name__})"])
+    return _said(stands=not why, why=why)
 
 
-def _winner(ctx: Ctx, row: dict[str, Any]) -> list[str]:
-    if WINNER is None:
-        raise RuntimeError("no winner is put in")
-    got = WINNER(ctx, as_case(ctx, row))
-    if not isinstance(got, list):  # None or a bare yes is no answer
-        raise TypeError("no list of reasons")
-    return got
+_UNDERTAKING = re.compile(r"\bundertakings?\b", re.I)
+_TO_HAND_IN = re.compile(r"(?:\b(?:submit|enclose|attach|provide|furnish|give|upload|produce|signed|self|bidder'?s?|written|notari[sz]ed)\W+(?:(?:an?|the|its|their|duly|signed|written|self)\W+){0,3})$", re.I)
 
 
-def why_not(ctx: Ctx, row: dict[str, Any]) -> list[str]:
+def his_own_paper(words: str, condition: str) -> bool:
+    """Words that are not shown, but name a paper the bidder writes or encloses himself (DECISIONS 16, PQ's list of them). 'undertaking' is also a kind of client ('a State undertaking'): it is only a
+    paper where the condition everywhere asks for it to be handed in."""
+    if not single._SELF_WRITTEN.fullmatch(words):
+        return False
+    return not _UNDERTAKING.search(words) or all(_TO_HAND_IN.search(condition[:m.start()]) for m in _UNDERTAKING.finditer(condition))
+
+
+def _winner(ctx: Ctx, row: dict[str, Any]) -> dict[str, Any]:
+    """The winner's answer, read by PQ's own rule: only a clear yes, or a clear no with its words, is an answer."""
+    try:
+        if WINNER is None:
+            return _failed("no second check is set")
+        case = as_case(ctx, row)
+        _, words, error = pq_stand._answer(WINNER(ctx, case))
+    except Exception as failed:  # noqa: BLE001 - whatever stops the last check, the row was not checked
+        return _failed(f"the check stopped: {type(failed).__name__}")
+    if error:
+        return _failed(error)
+    enclose = [w for w in words if his_own_paper(w, str(case.get("condition") or ""))]  # DECISIONS 16: listed, never a reason against the row
+    words = [w for w in words if w not in enclose]
+    return _said(stands=not words, not_shown=words, why=["the cited papers do not show: " + "; ".join(f"'{w}'" for w in words)] if words else [], enclose=enclose)
+
+
+def last_word(ctx: Ctx, row: dict[str, Any]) -> dict[str, Any]:
     """``row``: item (title, description, _parent_text ...), kind (items.EXPERIENCE ...), asked (every question put and what a check used without one), tested (figures the marking scheme
     tests), units (what is called proven, with evidence and quotes), pq (PQ's verdicts and parts), unanswered (a question of this row that got no answer, in words)."""
+    started = time.monotonic()
     if not getattr(ctx.llm, "enabled", False) and not getattr(ctx.llm, "unguarded", ""):  # whoever proved it: that the WHOLE condition was read is what nobody could check
-        return ["whether the whole condition was read could not be checked without a model: run this row again"]
-    if row.get("unanswered"):
-        return [f"whether the whole condition was read could not be checked ({row['unanswered']}): run this row again"]
-    if MODE == "own":
-        return _asked(lambda: GUARD(ctx, row))
-    if MODE == "replace":
-        return _asked(lambda: _winner(ctx, row))
-    if MODE == "behind":
-        return _asked(lambda: GUARD(ctx, row)) or _asked(lambda: _winner(ctx, row))
-    return [f"whether everything the row asks was checked could not be established (unknown setting '{MODE}')"]
+        got = _said(error="no model available", why=["whether the whole condition was read could not be checked without a model: run this row again"])
+    elif row.get("unanswered"):  # a sub-question failed: the row is not asked about half of what it needs
+        got = _said(error=str(row["unanswered"]), why=[f"whether the whole condition was read could not be checked ({row['unanswered']}): run this row again"])
+    elif MODE == "own":
+        got = _guard(ctx, row)
+    elif MODE == "replace":
+        got = _winner(ctx, row)
+    elif MODE == "behind":
+        got = _guard(ctx, row)
+        got = _winner(ctx, row) if got["stands"] else got
+    else:
+        got = _said(error="unknown setting", why=[f"whether everything the row asks was checked could not be established (unknown setting '{MODE}')"])
+    return {**got, "seconds": round(time.monotonic() - started, 1)}

@@ -65,19 +65,20 @@ class Result:
         self.stood = False  # stand.py looked at the row and lets it stand; without that nothing in it is proven
         self.questions: list[str] = []  # the PQ category of each question asked: the kinds of condition in this row
         self.field = False  # a years row that names a line of work
+        self.word: dict[str, Any] | None = None  # the row's last word as stand.py gave it; None: not asked, nothing was to be proven
         self.measured: list[str] = []  # words and figures of the row a check used without asking PQ
         self.below_lowest = False
         self.person_reason: str | None = None
 
     def ask(self, ctx: Ctx, item: dict[str, Any], requirement: str, category: str, **kw: Any) -> dict[str, Any]:
-        """Put a question to PQ and remember its words: what no question holds was not checked (stand.why_not)."""
+        """Put a question to PQ and remember its words: what no question holds was not checked (stand.by_words)."""
         self.measured.append(requirement)
         self.questions.append(category)
         return E.ask_pq(ctx, item, requirement, category, **kw)
 
     def take(self, v: dict[str, Any]) -> dict[str, Any]:
         """Keep PQ's own verdict and reasons for the reader."""
-        self.pq.append({"id": v["id"], "requirement": v.get("requirement"), "check_types": v.get("check_types"),
+        self.pq.append({**({"without_last_word": True} if v.get("without_last_word") else {}), "id": v["id"], "requirement": v.get("requirement"), "check_types": v.get("check_types"),
                         "verdict": v["verdict"], "parts": [{k: p.get(k) for k in ("part", "check_type", "verdict", "explanation")}
                                                            | ({"attributes": p["attributes"], "assessments": [
                                                                {k: a.get(k) for k in ("project", "status", "work_type", "client_type",
@@ -669,7 +670,7 @@ def _scheme_figures(s: Any, key: str = "") -> list[float]:
 
 
 def _may_stand(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any], r: Result, unanswered: str | None = None) -> None:
-    """Nothing in a row is proven while something it asks was not checked (stand.why_not): the row is then not verified, its marks are possible, and a person is told what is open."""
+    """Nothing in a row is proven while something it asks was not checked (stand.last_word): the row is then not verified, its marks are possible, and a person is told what is open."""
     if not any(u["status"] == E.PROVEN for u in r.units) and not r.proven_marks and r.evidence_verdict != I.MEETS:
         return
     if r.below_lowest or r.evidence_verdict == I.DNM:  # one fact fails: what else the row says cannot lift it
@@ -677,11 +678,12 @@ def _may_stand(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any], r: 
     tested = [f"{n:g}" for n in _scheme_figures(s) for n in ({n, n / CR, n / 1e5} if n >= 1e5 else {n})]  # tested against by the marking scheme
     # of a certificate row only the certificate is asked
     asked = [_MEASURED.get(kind, "")] + [" ".join(m.group(0) for m in E._CERT_TOKEN.finditer(str(u["unit"]))) if kind == I.CERT else str(u["unit"]) for u in r.units] + r.measured
-    why = stand.why_not(ctx, {"item": item, "kind": kind, "asked": asked, "tested": tested, "units": r.units, "pq": r.pq, "scheme": s, "proven_marks": r.proven_marks,
+    r.word = stand.last_word(ctx, {"item": item, "kind": kind, "asked": asked, "tested": tested, "units": r.units, "pq": r.pq, "scheme": s, "proven_marks": r.proven_marks,
                               "unanswered": unanswered})
-    r.stood = not why
-    if why:
-        _lower(r, why)
+    r.stood = r.word.get("stands") is True
+    r.notes += [f"{C.TO_ENCLOSE}{w}" for w in r.word.get("enclose") or []]
+    if not r.stood:
+        _lower(r, r.word.get("why") or ["the last check gave no reason"])
 
 
 def _lower(r: Result, why: list[str]) -> None:
@@ -690,12 +692,20 @@ def _lower(r: Result, why: list[str]) -> None:
     r.review += [f"a person decides: {w}" for w in why]
     for u in r.units:
         if u["status"] == E.PROVEN:
-            u.update(status=E.POSSIBLE, why=list(u.get("why") or []) + why, to_get=u.get("to_get") or f"a paper that settles: {why[0]}"[:200])
+            u.update(status=E.POSSIBLE, why=why + list(u.get("why") or []), to_get=u.get("to_get") or f"a paper that settles: {why[0]}"[:200])
+    _not_let_through(r)
     if r.proven_marks is not None:
         _set(r, 0.0, r.possible_total or 0.0)
     r.below_lowest = False
     if r.evidence_verdict in (I.MEETS, I.PARTIAL):
         r.evidence_verdict = I.UTV if r.evidence_verdict == I.MEETS else I.PARTIAL
+
+
+def _not_let_through(r: Result) -> None:
+    """A sub-question that PQ answered without its last word reads Meets only in a row that stood."""
+    for v in r.pq:
+        if v.get("without_last_word") and v["verdict"] == I.MEETS:
+            v.update(verdict=I.UTV, before_last_word=I.MEETS)
 
 
 CHECKS = {I.REGISTRATION: registration, I.EXPERIENCE: experience, I.YEARS: years, I.TURNOVER: turnover, I.OTHER_FIN: other_financial, I.CERT: certification,
@@ -809,7 +819,7 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         "rfp_page": item.get("rfp_page"), "max_marks": maxm, "type": kind["type"], "type_reason": kind["why"], "reading": how_read,
         "covered": covered, "verdict": None, "evidence_verdict": None, "marks_calculated": False, "proven_marks": None,
         "possible_marks": None, "needs_person_marks": 0.0, "not_available_marks": 0.0, "person_reason": None, "basis": None,
-        "to_get": [], "to_confirm": [], "needs_review": [], "notes": [], "units": [], "evidence": [], "not_counted": [], "pq": [],
+        "last_word": None, "to_get": [], "to_confirm": [], "needs_review": [], "notes": [], "units": [], "evidence": [], "not_counted": [], "pq": [],
         "scheme": {k: v for k, v in s.items()}, "parent": item.get("_parent_id"), "step": None, "condition_kinds": I.condition_kinds(kind["type"], [])}
     if not maxm:
         row["person_reason"] = "deleted by a corrigendum: not scored" if item.get("_deleted") else "carries no marks of its own; its conditions are applied to the rows under it"
@@ -823,6 +833,14 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
     fails = r.below_lowest or r.evidence_verdict == I.DNM  # one proven fact is against the bidder: that is no Meets to be looked at
     if not r.stood and not fails and (r.proven_marks or r.evidence_verdict == I.MEETS or any(u["status"] == E.PROVEN for u in r.units)):  # no other way past stand.py, also not by a later change
         _lower(r, ["the last check, whether the whole condition was read, did not let this stand"])
+    if not r.stood and fails and any(v.get("without_last_word") for v in r.pq):  # it fails anyway, so nobody was asked: then nothing beside the failing fact may read proven either
+        for u in r.units:
+            if u["status"] == E.PROVEN:
+                u.update(status=E.POSSIBLE, why=["the row fails for another reason, so whether this is fully proven was not checked"] + list(u.get("why") or []))
+        if r.proven_marks:
+            _set(r, 0.0, r.possible_total or 0.0)
+        _not_let_through(r)
+    row["last_word"] = r.word
     row["condition_kinds"] = I.condition_kinds(kind["type"], r.questions, r.field)
     row["needs_review"] += [f"marking scheme: {f}" for f in s["flags"]]
     by_person = bool(kind.get("marks_by_person"))
@@ -849,7 +867,7 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
                 row["evidence"].append(_slim(e))
     if calculated and proven and proven >= maxm - float(s.get("unprinted") or 0.0) - 1e-9 and r.evidence_verdict in (I.PARTIAL, I.UTV) and r.open:
         proven, possible = 0.0, proven + possible  # full marks, yet something is still open: then the marks are not certain either
-    failed = _technical_errors(ctx, r, errors_before)
+    failed = _technical_errors(ctx, r, errors_before) or (str(r.word["error"]) if stand.whole_row_decides() and r.word and r.word.get("error") else None)
     if failed:
         person = max(person, maxm - proven - possible)
         row["person_reason"] = row["person_reason"] or f"a technical error, no missing paper: {failed}; run this row again"
