@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.app.qualify import checks as C
+from backend.app.qualify import experience as X
 from backend.app.qualify import link
 from backend.app.qualify import patterns as P
 from backend.app.qualify.context import Ctx
@@ -41,7 +42,7 @@ _THIRD_TOO = re.compile(r"certificates?\s+(?:of|from)\s+(?:the\s+|both\s+)?(?:OE
                         r"(?:integrator|bidder|SI)\s+(?:and|&)\s+(?:the\s+)?OEMs?)\b", re.I)
 _BOTH_PROJECTS = re.compile(r"\b(?:both|two|2)\s+(?:the\s+|of\s+the\s+)?projects?\b", re.I)
 _SUM_VALUE = re.compile(r"\b(?:cumulative|total|aggregate|combined)\s+(?:order\s+|contract\s+|project\s+)?value\b", re.I)
-_QUALIFIED_STAFF = re.compile(r"technical|qualified|certified|\bIT\b|engineer|professional|degree|graduate|PMP|ITIL|\bOCP\b", re.I)
+_QUALIFIED_STAFF = re.compile(r"(?i:technical|qualified|certified|engineer|professional|degree|graduate|PMP|ITIL|\bOCP\b)|\bIT\b")  # 'It is yes/no' is no IT staff
 
 
 class Result:
@@ -452,7 +453,7 @@ def by_threshold(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], category: st
     the highest; the first PQ accepts is proven, the first it accepts in part is possible."""
     r = Result()
     if s["kind"] == "bands" and s.get("bands"):
-        steps = sorted({b["lo"] for b in s["bands"] if b.get("lo") and b["marks"] > 0}, reverse=True)
+        steps = sorted({b["lo"] for b in s["bands"] if b.get("lo") and b["marks"] > 0}, reverse=True) or [need]
     else:
         steps = [S.top_need(s) or need]  # ``need``: the number the row prints when the scheme names none
     proven = possible = 0.0
@@ -618,7 +619,7 @@ def registration(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
 _MEASURED = {  # what a check looks at without a question to PQ, in words
     I.CERT: "certification certificates certified certificate process possess valid validity in force current quality product company maturity level leve lev iso iec cmmi cmm appraisal standard security audit report",
     I.TURNOVER: "annual average cumulative aggregate total consecutive turnover over each any one financial fiscal years last previous preceding three audited statement balance sheet profit loss account chartered accountant statutory auditor ca certificate till",
-    I.YEARS: "years since inception incorporation in business operation operations existence established incorporated registered presence company firm experience domain field industry",
+    I.YEARS: "age years since inception incorporation in business operation operations existence established incorporated registered presence company firm experience domain field industry",
     I.OTHER_FIN: "financial fiscal years last three net worth positive profit after tax pat solvency bank banker certificate audited balance sheet",
     I.HEADCOUNT: "employees staff on payroll rolls manpower strength full time permanent regular",
     I.OWNERSHIP: "owner ownership oem original equipment manufacturer developer proposed software solution product ready made",
@@ -634,19 +635,31 @@ def _scheme_figures(s: Any, key: str = "") -> list[float]:
     return [float(s)] if isinstance(s, (int, float)) and not isinstance(s, bool) and abs(s) < 1e15 else []
 
 
+def _choices_asked(entries: list[dict[str, Any]], have: set[str]) -> set[str]:
+    """The choices ('a' of 'a1', 'a2') of which one whole branch stands in the questions."""
+    branches: dict[str, set[str]] = {}
+    for a in entries:
+        if a.get("either"):
+            branches.setdefault(a["either"], set()).update(whole_row.limits(X.plain_numbers(a["words"])))
+    return {mark[0] for mark, words in branches.items() if words and words <= have}
+
+
 def _nothing_unasked(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any], r: Result) -> None:
     """A word or figure of the row that restricts something and stood in no question was not checked: then nothing in the row is proven, and the words are named."""
     if not any(u["status"] == E.PROVEN for u in r.units) and not r.proven_marks:
         return
     tested = [f"{n:g}" for n in _scheme_figures(s) for n in ({n, n / CR, n / 1e5} if n >= 1e5 else {n})]  # tested against by the marking scheme
     asked = [_MEASURED.get(kind, "")] + [" ".join(m.group(0) for m in E._CERT_TOKEN.finditer(str(u["unit"]))) if kind == I.CERT else str(u["unit"]) for u in r.units] + r.measured  # of a certificate row only the certificate is asked
-    left = whole_row.unasked(item, asked, tested)
+    figures = {**item, **{k: X.plain_numbers(str(item[k])) for k in ("title", "description", "source_quote", "_parent_text") if item.get(k)}}  # 'five hundred employees' is 500
+    left = whole_row.unasked(figures, [X.plain_numbers(q) for q in asked], tested)
     if left and ctx.llm.enabled:  # the list of things asked says which of them ask something; without a whole list all of them do
         got = checklist(ctx.llm, str(item.get("title") or ""), str(item.get("description") or item.get("source_quote") or ""), str(item.get("_parent_text") or ""), section=item["id"])
-        if got["ok"]:
+        if got["ok"]:  # (the list prints the row's own words: numbers in words too)
             # a heading names the subject; only where it goes into the question anyway (past work) can it restrict something
             title = whole_row.limits(str(item.get("title") or ""))
-            said = whole_row.limits(" ".join(a["words"] for a in got["asked"] if not (a["kind"] == "unclear" and kind != I.EXPERIENCE and whole_row.limits(a["words"]) <= title)))
+            have = whole_row.limits(X.plain_numbers(" ".join(asked)))
+            settled = _choices_asked(got["asked"], have)  # 'NABL accreditation or recognition by BIS': one whole branch was looked at, that is enough
+            said = whole_row.limits(X.plain_numbers(" ".join(a["words"] for a in got["asked"] if (a["either"] or " ")[0] not in settled and not (a["kind"] == "unclear" and kind != I.EXPERIENCE and whole_row.limits(a["words"]) <= title))))
             left = [w for w in left if whole_row.limits(w) & said]
     if not left:
         return

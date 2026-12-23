@@ -31,7 +31,14 @@ _COUNT = re.compile(rf"^\W*(?:(?:up\s*to|upto|above|below|more\s+than|less\s+tha
 _AMOUNT = re.compile(rf"(?:\b(?:of\s+)?(?:order\s+|contract\s+|project\s+)?(?:value|worth|cost(?:ing)?|amount(?:ing)?)?\s*(?:of|is|to)?\s*(?:>=|<=|>|<|more\s+than|less\s+than|at\s*least|minimum|not\s+less\s+than|above|below|between|up\s*to)?\s*)"
                      rf"(?:Rs\.?|INR)?\s*{_N}\s*(?:(?:-|to|and)\s*(?:Rs\.?|INR)?\s*{_N}\s*)?(?:crores?|cr\b\.?|lakhs?|lacs?)(?:\s*(?:or\s+more|and\s+above|or\s+above|each))*", re.I)
 # words that restrict nothing: how marks are given, what a paper is, the bidder, plain nouns for a piece of work
-_NOISE = content(
+# the closed class: words that join and point, and never name a thing
+_FUNCTION = ("about above across after afterwards again against along already also although among amongst an and any anyone as at because been before being below besides between beyond both but by can could did do does down "
+             "during each either else ever every few first for from further furthermore had has have having he hence her here hereby herein his how however if in into is it its itself just last later latest least less like "
+             "many may more moreover most much must my neither next no none nor not now of off on once one only onward onwards or other others otherwise our out over own per rather same second shall she should since so some "
+             "still such than that the their them then thence there thereafter thereby therefore therein thereof thereon these they third this those though through throughout thus till to together too toward towards two "
+             "under unless until unto up upon us very via was we were what whatever when where whereas whereby wherein whether which while who whole whom whose why will with within without would yes yet you your "
+             "reach reached reaches reaching satisfy satisfying satisfied satisfies fulfilled fulfils meet meets met comply complies complying desire desires desired call calls called said namely viz")
+_NOISE = content(_FUNCTION + " " +
     "score scores scoring scored slab slabs basis based marking maximum max min full partial nil zero award awarded awarding given give allot allotted allocated carry carries carrying get gets earn earns additional extra "
     "remaining otherwise else proportionate proportionately rata prorata pro complied compliance comply yes count counted counting total criterion criteria sub provided indicate indicated column state states note formula "
     "subject desired evaluation evaluated evaluate considered consider committee respective respectively credential credentials assignment assignments order orders contract contracts client clients customer customers "
@@ -39,7 +46,7 @@ _NOISE = content(
     "proof proofs documentary document documents attach attached enclose enclosed enclosing copy copies supporting supported evidence number nos also shown show shows showing organisation organization per mention "
     "implementation implementations implemented implementing execute executed execution carried undertaken handled handling performed similar nature kind type types category particulars detail details above below agency's possess "
     "possessing possession equal than beyond existence existing established establishment incorporation incorporated none holding hold holds held having hon legible self attested notarised notarized stamped signed sealed letterhead uploaded upload scanned annexure annexures format formats page pages duly furnish furnished "
-    "paper papers date dated ending ended such meeting fulfilling fulfil fulfilment requirement requirements required necessary mandatory capacity strength contractor contractors consultant consultants wise integrator integrators consortium partner partners availability available presence quality strength strengths capability capabilities technical qualification eligibility company's") - {"similar", "natur"}
+    "paper papers date dated ending ended such meeting fulfilling fulfil fulfilment requirement requirements required necessary mandatory capacity strength contractor contractors consultant consultants wise integrator integrators consortium partner partners availability available presence quality strength strengths capability capabilities technical qualification eligibility company's") - {"similar", "natur", "own", "first", "same"}
 
 
 def _bare(text: str) -> str:

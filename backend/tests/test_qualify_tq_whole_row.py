@@ -99,3 +99,19 @@ def test_every_row_carries_the_kinds_of_its_conditions(row_type, questions, fiel
 def test_a_failed_row_and_a_row_for_a_person_carry_a_kind_too():
     assert M._failed(item("x", "y"), ValueError("z"))["condition_kinds"] == ["other"]
     assert M.evaluate_item(CTX, item("Technical presentation", "Presentation before the committee: 10 marks"))["condition_kinds"] == ["person"]
+
+
+def test_of_a_choice_one_whole_branch_is_enough():
+    asked = [{"words": "NABL accreditation", "either": "a1"}, {"words": "recognition by BIS", "either": "a2"}, {"words": "own laboratory", "either": None}]
+    assert M._choices_asked(asked, W.limits("a valid NABL accreditation")) == {"a"} and M._choices_asked(asked, W.limits("a laboratory")) == set()
+
+
+def test_numbers_in_words_and_joining_words_raise_no_alarm(monkeypatch):
+    def ask(ctx, it, requirement, category, **kw):
+        e = {"id": "e1", "pms_doc_id": "d", "file_name": "epf.pdf", "document_type": "Other", "page": 1, "quote": "900 employees", "values": {}}
+        return {"id": "TQ-1", "requirement": requirement, "check_types": ["personnel"], "verdict": "Meets", "explanation": "met", "evidence": [e], "gaps": [], "fixable": [], "review_reasons": [],
+                "parts": [{"part": "staff", "check_type": "personnel", "verdict": "Meets", "explanation": "met", "evidence_ids": ["e1"], "gaps": []}]}
+    monkeypatch.setattr(E, "ask_pq", ask)
+    for text in ("The agency should have at least 500 employees. For having five hundred employees full 10 marks, else nil.", "At least 75 employees on its payroll. It is a yes/no criterion: 10 marks."):
+        row = M.evaluate_item(CTX, item("Manpower strength", text))
+        assert [u["status"] for u in row["units"]] == ["proven"], row["to_confirm"]
