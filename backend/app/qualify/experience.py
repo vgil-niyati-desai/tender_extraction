@@ -2301,6 +2301,20 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             status, rule_applied = "related", True  # every quote-backed date of the work is after the reference date
             why.append(f"its earliest quote-backed date {min(d for d, _, _ in dates).isoformat()} is after "
                        f"{cutoff.isoformat()}, the date the requirement is judged at")
+        # papers the PMS record dates after the reference date could not be submitted with the bid. The record date never
+        # proves a project, but it stops one: a page date that says otherwise is a misread scan or another paper's date
+        late = [i for i in ids if cutoff and (rec := _when(by_id[i].get("document_date"))) and rec > cutoff]
+        if late and status in ("match", "close"):
+            late_papers = "; ".join(sorted({f"{by_id[i].get('file_name')} ({str(by_id[i].get('document_date'))[:10]})" for i in late}))
+            stated = any(d <= cutoff and by_id[eid].get("document_type") in DONE_DOCS for d, eid, _ in dates if eid in by_id)
+            if len(late) < len(ids) or stated:  # earlier papers remain, or a client's later letter states an earlier fact
+                status, rule_applied = "close" if status == "match" else status, True
+                why.append(f"partly shown by papers dated after {cutoff.isoformat()}: {late_papers}")
+            else:
+                status, rule_applied = "related", True
+                why.append(f"its papers are dated after {cutoff.isoformat()}, the date the requirement is judged at: {late_papers}")
+                review.append(f"{jp.get('project')}: not counted, its papers are dated after the bid ({late_papers}); if a date is wrong in "
+                              "PMS, correct it there")
         if window and status in ("match", "close"):
             inside = [d for d in dates if d[0] >= window]
             clean_inside = [d for d in inside if not flagged(by_id.get(d[1]))]

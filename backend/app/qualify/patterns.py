@@ -507,6 +507,8 @@ _ROLE_BEFORE = [  # label immediately before the date -> role
     ("reference", re.compile(r"(?:\bRef(?:erence)?\.?\s*(?:No\.?)?|\b(?:your|our)\s+(?:letter|e-?mail)|\b(?:letter|e-?mail|"
                              r"tender(?:\s+notice)?|RFP|NIT|bid|proposal|quotation)\b)[^\n]{0,40}?\bdated\s*[:\-]?\s*$",
                              re.I)),
+    # the same, its line broken before 'dated' ('Tender Ref. No. AB/12\\n dated 11.11.2025'): not the paper's own date
+    ("reference", re.compile(r"\b(?:Ref(?:erence)?|tender|RFP|NIT|proposal|quotation|letter)\b[^\n]{0,60}\n\s*(?-i:dated)\s*[:\-]?\s*$", re.I)),
     ("award", re.compile(r"(?:Order\s*No\.?|Work\s*Order|Purchase\s*Order|LO[Il]|Letter of (?:Intent|Award)|"
                          r"Agreement|Contract)[^\n]{0,40}?\bDated?\s*[-:]?\s*$", re.I)),
     ("document", re.compile(r"(?:^|\n)\s*Dated?\s*[:\-]?\s*$", re.I)),
