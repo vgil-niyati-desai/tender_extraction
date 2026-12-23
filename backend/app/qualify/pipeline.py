@@ -11,7 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks, link
+from . import checks, link, papers
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience
 from .llm import QualifyLLM
@@ -75,6 +75,9 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             return checks.check_own_or_oem(ctx, crit, bag), None, [], {}
         if t == "oem_authorisation":
             return checks.check_oem_authorisation(ctx, crit, bag), None, [], {}
+        if t == "letter_if_applicable":
+            got, basis, notes = checks.check_letter_if_applicable(ctx, crit, bag)
+            return got, basis, notes, {}
         if t == "authorisation_document":
             return checks.check_authorisation_document(ctx, crit, bag), None, [], {}
         if t == "declaration":
@@ -101,6 +104,13 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     parts: list[dict[str, Any]] = []
     basis, actions, notes = None, [], []
     retrieval: dict[str, Any] = {}
+    other_bidder = checks.not_applicable_parts(ctx, crit, bag)  # a foreign bidder's duty: not this bidder's condition
+    if other_bidder:
+        verdict = finalize(crit, other_bidder, bag.items, basis="not_applicable", not_used=bag.not_used)
+        verdict.update(classified_by="rule", condition_holder="foreign bidder", template_checks=[], pms_findings=[],
+                       trace={"retrieval": {}, "rejected_quotes": bag.rejected, "parts": []},
+                       seconds=round(time.monotonic() - started, 2))
+        return verdict
     for t in types:
         try:
             got, basis_t, notes_t, retrieval_t = _run_check(ctx, crit, bag, t)
@@ -151,6 +161,13 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
                                        f"{date.today().isoformat()} instead")
             if p.get("check_type") == "years_in_business" and not P.as_on_date(crit.get("requirement") or "")[0]:
                 ctx.bid_date_review(p, "years in business need a reference date")
+    paper_lines: list[dict[str, Any]] = []
+    if basis != "declaration" and any(not p.get("formality") for p in parts):
+        try:
+            paper_lines, shown = papers.paper_report(ctx, crit, parts, bag)  # every paper the row names: found or not
+            parts += [shown] if shown else []
+        except PMSError as error:
+            notes.append(f"papers named by the row could not be listed: {error}")
     flags = []
     if set(types) & {"legal_entity", "tax_registration", "local_presence"}:
         flags = ctx.id_flags  # filled by the identity cross-check before the criteria run
@@ -158,6 +175,7 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         cited = {i for p in parts for i in p.get("evidence_ids", [])}
         ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
+    verdict["proof_papers"] = paper_lines
     checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict
     verdict["condition_holder"] = holder or "bidder"
     if crit.get("estimate_note") and "requirement" in verdict:
@@ -210,6 +228,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     llm = llm or QualifyLLM(enabled=use_llm)
     ctx = Ctx(pms, llm, bid_date, meta)
     criteria = load_criteria(rubric, only)
+    ctx.rows = load_criteria(rubric)
     with ctx.stage("identity"):
         try:
             checks.id_crosscheck(ctx)

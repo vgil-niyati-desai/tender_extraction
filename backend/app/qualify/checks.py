@@ -7,21 +7,22 @@ from datetime import date
 from typing import Any
 
 from . import patterns as P
+from .balance import balance_sheet, sheet_gap
 from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, part
 from .pms_client import PMSError
 from .policy import DNM, MEETS, PARTIAL, UTV
 from . import scope as S
-from .rules import certificate_gap, certificate_verdict, gstin_pan_consistent, id_variants, turnover_verdict, years_in_business
+from .rules import same_standard, certificate_gap, certificate_verdict, gstin_pan_consistent, id_variants, turnover_verdict, years_in_business
 
 CHECK_TYPES = ("legal_entity", "years_in_business", "turnover", "net_worth", "profit", "solvency", "financial_documents",
-               "certification", "liquid_assets", "product_ownership", "oem_authorisation", "authorisation_document",
+               "certification", "liquid_assets", "product_ownership", "oem_authorisation", "letter_if_applicable", "authorisation_document",
                "own_or_oem",
                "tax_registration", "local_presence", "personnel", "similar_experience", "compliance_experience",
                "declaration", "other")
 
 # types the LLM classifier may choose; liquid assets, product ownership, OEM letters and authorisation documents are
 # routed by their own wording only (classify), so a row that merely mentions a signatory or an OEM is never sent there
-LLM_TYPES = tuple(t for t in CHECK_TYPES if t not in ("liquid_assets", "product_ownership", "oem_authorisation",
+LLM_TYPES = tuple(t for t in CHECK_TYPES if t not in ("liquid_assets", "product_ownership", "oem_authorisation", "letter_if_applicable",
                                                      "authorisation_document", "own_or_oem"))
 
 CATEGORY_MAP = {
@@ -110,7 +111,8 @@ TYPE_WORDS = {
     "certification": r"certif|\bISO\b|CMMI|accredit|empanel|STQC|CERT-?In",
     "years_in_business": r"years?|existence|incorporat|establish", "personnel": r"employ|staff|personnel|manpower|"
     r"worker|engineer|professional|resource|team", "local_presence": r"office|presence|located|branch|premises",
-    "tax_registration": r"\bGST|\bPAN\b|\bTAN\b|EPF|\bPF\b|ESI|tax|registration|\bITR",
+    "tax_registration": r"\bGST|\bPAN\b|\bTAN\b|EPF|\bPF\b|ESI|tax|registration|\bITR|"
+    r"\bMSM?Es?\b|\budyam\b|(?:micro|small|medium)\b.{0,40}enterprise",
     "liquid_assets": r"liquid\s+assets?|working\s+capital|current\s+assets", "product_ownership": r"OEM|original\s+"
     r"equipment|in-?house|own\s+product|IPR|copyright|proprietary|original\s+software\s+developer|\bOSDs?\b|"
     r"owners?\b|developers?\s+of", "oem_authorisation": r"OEM|authori[sz]",
@@ -175,6 +177,8 @@ def routed_types(crit: dict[str, Any], types: list[str]) -> list[str]:
             re.search(r"\b(?:E?PF|ESIC?)\b[^.;]{0,30}(?:registration|registered|code)|(?:registration|registered)[^.;]{0,30}"
                       r"\b(?:E?PF|ESIC?)\b", req, re.I):
         out.append("tax_registration")  # 'employees with PF and ESI registration': the registrations are parts
+    if types and types[0] == "tax_registration" and "financial_documents" not in out and _AUDITED_ACCOUNTS.search(full_req):
+        out.append("financial_documents")  # 'income tax returns and audited accounts for the last three years'
     if types and types[0] in ("turnover", "net_worth", "profit") and "financial_documents" not in out and \
             _proof_clauses(crit):
         out.append("financial_documents")  # the documents the row names as proof are a part of their own
@@ -205,6 +209,7 @@ _EVIDENCE_ENCLOSED = re.compile(r"(?:documentary\s+evidence|certificates?|cop(?:
                                 r"certificates?|cop(?:y|ies))", re.I)
 
 
+_AUDITED_ACCOUNTS = re.compile(r"audited\s+(?:financial\s+statements?|balance\s+sheets?|accounts?|annual\s+accounts?)", re.I)
 _PROOF_DOC = re.compile(r"\bI\.?\s?T\.?\s?Rs?\b|income\s*-?\s*tax\s+returns?|audited\s+(?:financial\s+statements?|"
                         r"balance\s+sheets?|accounts?|P\s*&\s*L)|(?:P\s*&\s*L|profit\s*(?:&|and)\s*loss)\s+"
                         r"(?:statements?|accounts?)", re.I)
@@ -252,7 +257,7 @@ def unchecked_parts(crit: dict[str, Any], types: list[str]) -> list[dict[str, An
 
 # words that show a sentence's condition is one the row's checks read (per check type)
 _COVER_WORDS = {
-    "oem": r"\bOEMs?\b|authori[sz]|partner|manufacturer|providers?|\bown(?:s|er|ed)?\b|\bIPR\b|copyright|MAF",
+    "oem": r"in-?house|\bOEMs?\b|authori[sz]|partner|manufacturer|providers?|\bown(?:s|er|ed)?\b|\bIPR\b|copyright|MAF",
     "declaration": _FORMALITY_WORDS.pattern,
     "similar_experience": r"experience|implement|projects?|works?\b|orders?|clients?|customers?|executed|completed|"
                           r"engaged|providing|supplied|deliver",
@@ -306,7 +311,8 @@ def uncovered_condition_parts(crit: dict[str, Any], types: list[str]) -> list[di
     if not types or set(types) <= {"declaration"} or "other" in types:
         return []
     sents = [x for x in condition_sentences(condition_text(crit)) if _CONDITION_SENTENCE.search(x)
-             and len(x.split()) > 4 and not _NOT_OWN_CONDITION.search(x) and not _RULE_ONLY.search(x)]
+             and len(x.split()) > 4 and not _NOT_OWN_CONDITION.search(x) and not _RULE_ONLY.search(x)
+             and not _FOREIGN_SUBJECT.match(x)]  # a foreign bidder's duty is not this bidder's condition
     if len(sents) < 2:
         return []
     rx = []
@@ -367,6 +373,10 @@ _IF_APPLICABLE = re.compile(r"\bif\s+applicable\b|\bwhere\s+applicable\b|\bin\s+
                             r"third[\s-]party|\bif\s+(?:the\s+)?(?:bidder\s+)?(?:is\s+not\s+the\s+OEM|offers?\s+a\s+"
                             r"third)", re.I)
 _AUTH_DOC = re.compile(r"power\s+of\s+attorney|board\s+resolution|resolution\s+of\s+the\s+board", re.I)
+# the condition is the signatory's authorisation itself, not a paper merely 'signed by the authorised signatory'
+_SIGNATORY_AUTHORISED = re.compile(r"\b(?:signator(?:y|ies)|person\s+signing|signing\s+the\s+(?:bid|tender|proposal))\b[^.;]{0,120}"
+                                   r"\bauthori[sz]ed\s+by\s+(?:the\s+|its\s+)?(?:board|directors?|partners?|competent|company|"
+                                   r"management)", re.I)
 _PARTICULARS = re.compile(r"\b(?:(?:company|firm|bidder'?s?|organi[sz]ation)\s+name|name\s+of\s+(?:the\s+)?(?:company|firm|"
                           r"bidder|organi[sz]ation|authori[sz]ed\s+signatory)|(?:official|registered|office|postal)\s+"
                           r"address|address\s+of\s+(?:the\s+)?(?:firm|company|bidder|office)|(?:phone|telephone|mobile|"
@@ -463,10 +473,12 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
         # a formality row (consortium, undertaking) that also asks for an authorisation / a solvency proof: the
         # keyword check decides, the declaration stays as an action when the row states a formality of its own
         types = keyword + (["declaration"] if _formality_sentence(criterion) else [])
-    elif keyword == ["declaration"]:  # 'authorisation letter, if applicable' inside a substantive row: the
+    elif keyword == ["letter_if_applicable"] and base != ["oem_authorisation"]:  # inside a substantive row: the
         types = base                  # row's own check decides; nothing to add
     elif keyword[0] == "solvency" and base[0] in ("turnover", "net_worth", "profit", "financial_documents"):
         types = keyword  # a bank solvency certificate is its own document check, never net worth / turnover
+    elif keyword == ["authorisation_document"] and base == ["legal_entity"] and not states_entity_condition(text):
+        types = keyword  # 'the signatory must be authorised by the firm': the firm is named, no entity type is asked
     elif type_matches(base[0], criterion):
         types = base + [t for t in keyword if t not in base]  # both conditions are checked
     else:
@@ -493,7 +505,7 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
 
 
 # checks a row's wording can name whatever its category (see _keyword_types)
-KEYWORD_TYPES = ("solvency", "authorisation_document", "liquid_assets", "own_or_oem", "oem_authorisation",
+KEYWORD_TYPES = ("letter_if_applicable", "solvency", "authorisation_document", "liquid_assets", "own_or_oem", "oem_authorisation",
                  "product_ownership")
 
 
@@ -577,6 +589,8 @@ def _keyword_types(crit: dict[str, Any], req: str, text: str, threshold: bool) -
     if (_AUTH_DOC.search(title) or len(req.split()) <= 30 and _AUTH_DOC.search(req) or _AUTH_DOC.search(req[:120])) \
             and not threshold and not re.search(r"\bOEM\b|manufacturer|vendor", text, re.I):
         return ["authorisation_document"]  # POA / board resolution: proved only by that document
+    if _SIGNATORY_AUTHORISED.search(req) and len(req.split()) <= 60 and not threshold:
+        return ["authorisation_document"]  # 'the signatory should be duly authorised by the Board of Directors'
     if _LIQUID.search(title) or (_LIQUID.search(req) and not _NET_WORTH.search(text)
                                  and not re.search(r"turnover", text, re.I)):
         return ["liquid_assets"]
@@ -584,7 +598,7 @@ def _keyword_types(crit: dict[str, Any], req: str, text: str, threshold: bool) -
     if b["auth"] and b["either"]:
         return ["own_or_oem"]  # 'the OEM or its authorised partner': either one satisfies
     if b["auth"]:
-        return ["declaration"] if _IF_APPLICABLE.search(text) else ["oem_authorisation"]
+        return ["letter_if_applicable"] if _IF_APPLICABLE.search(text) else ["oem_authorisation"]
     if b["own"]:
         return ["product_ownership"]
     return []
@@ -896,7 +910,8 @@ def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
     average = bool(re.search(r"\baverage\b", requirement, re.I))
     parts = []
     if threshold is None:
-        return [part("Turnover", "turnover", UTV, "turnover threshold could not be read from the requirement")]
+        return _turnover_share_of_other_row(ctx, crit, bag) or \
+            [part("Turnover", "turnover", UTV, "turnover threshold could not be read from the requirement")]
     certs = []
     unread = []
     for d in ctx.company_docs_of("CA Certificate", "Financial Statement"):
@@ -970,8 +985,17 @@ _SOFTWARE_SEGMENT = re.compile(r"\b(?:IT|ITeS|software|computer|e-?governance|in
                                r"integration)\b", re.I)
 
 
+# 'exclusively from their Indian operations': total turnover includes work done abroad, so it does not show this alone
+_INDIA_ONLY = re.compile(r"\b(?:exclusively|only|solely)\s+(?:from|through|in)\s+(?:their|its|the|the\s+bidder'?s?)?\s*(?:"
+                         r"(?:Indian|domestic)\s+(?:operations?|business)|operations?\s+(?:in|within)\s+India)|\bturnover\b"
+                         r"[^.;]{0,80}?\bfrom\s+(?:their|its)?\s*(?:Indian\s+operations?|operations?\s+(?:in|within)\s+India)",
+                         re.I)
+
+
 def turnover_segment(requirement: str) -> str | None:
     """The business segment the turnover must come from ('from IT/Software services', 'of related services')."""
+    if _INDIA_ONLY.search(requirement or ""):
+        return "Indian operations"
     m = _SEGMENT.search((requirement or "").strip())
     if m:
         return (m.group(1) or m.group(2) or "").strip()
@@ -985,6 +1009,11 @@ def _turnover_segment(ctx: Ctx, segment: str, bag: EvidenceBag, requirement: str
     tenders name; for any other segment ('related services' of a housekeeping tender, 'civil works' ...) PMS has
     only total turnover, so the part cannot be shown."""
     name = f"Turnover is from {segment}" + ("" if re.search(r"services|works?|business", segment, re.I) else " services")
+    if segment == "Indian operations":
+        return part("Turnover is from Indian operations only", "turnover", UTV, "the CA certificates and audited statements in "
+                    "PMS give total turnover; none of them states how much of it was earned in India",
+                    gaps=["turnover from Indian operations not stated separately"],
+                    fixable=["CA certificate stating the turnover from Indian operations for each year asked"])
     if not _SOFTWARE_SEGMENT.search(segment):
         scope = (ctx.tender or {}).get("title") or "this tender"
         return part(name, "turnover", UTV, f"the CA certificates give total turnover only; no turnover from {segment} "
@@ -1430,7 +1459,8 @@ def check_financial_documents(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) 
         else:
             parts.append(part(label, "financial_documents", MEETS, f"audited statements for FY {', '.join(window)}"
                               f"{' with UDIN' if need_udin else ''}", ids))
-    if re.search(r"income\s*-?\s*tax\s+returns?|\bI\.?\s?T\.?\s?Rs?\b", req, re.I):
+    if "tax_registration" not in (crit.get("check_types") or []) and \
+            re.search(r"income\s*-?\s*tax\s+returns?|\bI\.?\s?T\.?\s?Rs?\b", req, re.I):
         parts.append(_itr_part(ctx, {**crit, "requirement": full if routed else req}, bag))
     return parts or [part("Financial documents", "financial_documents", UTV, "documents asked for not recognised")]
 
@@ -1460,19 +1490,33 @@ def _required_certs(crit: dict[str, Any]) -> list[tuple[str, str | None, str]]:
              if _named_in_row(c, crit)] or [crit.get("requirement") or ""]
     if not any(P.ISO_STD.search(t) or re.search(r"ISO\s*(?:/\s*IEC\s*)?\d{4}", t) for t in texts):
         texts.append(crit.get("requirement") or "")
-    for t in texts:
-        for m in P.ISO_STD.finditer(t):
-            out.append((m.group(1), m.group(2), m.group(0)))
-        if not P.ISO_STD.search(t):
-            m = re.search(r"ISO\s*(?:/\s*IEC\s*)?(\d{4,5}(?:-\d)?)", t)
-            if m:
-                out.append((m.group(1), None, m.group(0)))
+    for t in texts:  # every standard of a list ('1. ISO 9001 2. ISO 27001'), dated or not
+        dated = [(m.start(), m.end(), m.group(1), m.group(2), m.group(0)) for m in P.ISO_STD.finditer(t)]
+        plain = [(m.start(), m.end(), m.group(1), None, m.group(0)) for m in _ISO_UNDATED.finditer(t)
+                 if not any(a <= m.start() < b for a, b, *_ in dated)]
+        out += [(fam, ver, label) for _, _, fam, ver, label in sorted(dated + plain)]
     seen, uniq = set(), []
+    with_year = {fam for fam, ver, _ in out if ver}
     for fam, ver, label in out:
-        if (fam, ver) not in seen:
+        if (fam, ver) not in seen and not (ver is None and fam in with_year):
             seen.add((fam, ver))
             uniq.append((fam, ver, label))
     return uniq
+
+
+_ISO_UNDATED = re.compile(r"\bISO\s*(?:/\s*IEC\s*)?[:\-]?\s*(\d{4,5}(?:-\d(?!\d))?)(?!\d)")
+_ISO_ANY = r"ISO\s*(?:/\s*IEC\s*)?[:\-]?\s*\d{4,5}(?:-\d(?!\d))?(?:\s*[:\-]\s*(?:19|20)\d{2})?"
+# 'ISO 9001 / ISO 27001 / CMMI or equivalent', 'ISO 9001 or ISO 27001': any one of them satisfies. A slash alone
+# ('ISO 9001 / ISO 27001') does not say so; it needs an 'or' that closes the list
+_ISO_ALTERNATIVES = re.compile(rf"{_ISO_ANY}(?:\s*(?:/|,)\s*(?:{_ISO_ANY}|CMMI[^/,.;]{{0,20}}))*\s*(?:/|,)?\s*\bor\b\s*"
+                               rf"(?:{_ISO_ANY}|CMMI\b|(?:an?\s+|any\s+)?(?:other\s+)?(?:equivalent|similar))", re.I)
+
+
+def iso_alternatives(text: str) -> bool:
+    """The ISO standards of the row are alternatives of one list (two or more of them, joined by 'or')."""
+    m = _ISO_ALTERNATIVES.search(text or "")
+    return bool(m) and len({x.split("-")[0] for x in re.findall(r"\d{4,5}(?=\D|$)", re.sub(
+        r"[:\-]\s*(?:19|20)\d{2}\b", " ", m.group(0)))}) >= 2
 
 
 def _required_cmmi(crit: dict[str, Any]) -> int | None:
@@ -1588,8 +1632,8 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
     if not required and (cmmi or _named_certificates(crit)):
         held = []
     elif not required:
-        return [part("Certification", "certification", UTV, "the required certificate could not be read from the "
-                     "requirement")]
+        return _certificates_of_other_rows(ctx, crit, bag) or \
+            [part("Certification", "certification", UTV, "the required certificate could not be read from the requirement")]
     held: list[dict[str, Any]] = _held_iso(ctx, [fam for fam, _, _ in required])
     parts = []
     scope_reqs = S.required_scopes(crit.get("requirement") or "", crit.get("evidence_required") or "")
@@ -1637,6 +1681,12 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         if issuer and issuer["kind"] == "accreditation" and chosen:
             _apply_issuer(p, issuer, [(chosen["meta"], chosen["pages"], chosen["page"])], bag, label)
         parts.append(p)
+    if len(parts) > 1 and iso_alternatives(crit.get("requirement") or ""):
+        order = {MEETS: 0, PARTIAL: 1, UTV: 2, DNM: 3}
+        best = min(parts, key=lambda p: order[p["verdict"]])
+        best["notes"].append("the row accepts any one of these certificates; the others: " + "; ".join(
+            f"{p['part']} ({p['verdict']})" for p in parts if p is not best))
+        parts = [best]
     if cmmi:
         cp = check_cmmi(ctx, cmmi, bag)
         src = cp.pop("_src", None)
@@ -1671,6 +1721,56 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
                                     p.get("part"), "required": {"source": "requirement", "quote": hint, "scope": None},
                                     "actual": None, "elements": []}
     return parts
+
+
+# 'the certifications prescribed in Clause 7.2', 'the turnover requirement specified in Section 3'
+_PRESCRIBED = r"(?:prescribed|specified|stated|listed|mentioned|laid\s+down|set\s+out|required)\s+(?:in|at|under|by)\s+(?:the\s+)?" \
+              r"(?:clause|section|para(?:graph)?|table|annexure|article)\b"
+_CERTS_ELSEWHERE = re.compile(r"\b(?:certifications?|certificates?|accreditations?)\s+" + _PRESCRIBED, re.I)
+_TURNOVER_SHARE = re.compile(r"(?:not\s+less\s+than|at\s+least|minimum(?:\s+of)?)\s+(\d{1,3})\s*%\s+of\s+the\s+(?:average\s+annual\s+)?"
+                             r"turnover\s+requirement", re.I)
+
+
+def _certificates_of_other_rows(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
+    """The row names certificates only by the clause that lists them: the tender's own certificate rows are read, each
+    with its conditions, and said to come from there."""
+    if not _CERTS_ELSEWHERE.search(crit.get("requirement") or ""):
+        return []
+    out = []
+    for row in ctx.rows:
+        if row.get("id") == crit.get("id") or CATEGORY_MAP.get(str(row.get("category") or "").lower()) != "certification" or \
+                _CERTS_ELSEWHERE.search(row.get("requirement") or "") or not (_required_certs(row) or _required_cmmi(row)):
+            continue
+        for p in check_certification(ctx, row, bag) + unchecked_parts(row, ["certification"]):
+            p["notes"].append(f"named by {row.get('id')}, the row this one refers to")
+            p["part"] = f"{p['part']} (as asked in {row.get('id')})"
+            out.append(p)
+    return out
+
+
+def _turnover_share_of_other_row(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
+    """'not less than 75% of the Average Annual Turnover requirement prescribed in Clause 7.2': that share of the
+    amount the tender's own turnover row asks, for that row's years. What else the sentence asks stays unchecked."""
+    req = crit.get("requirement") or ""
+    m = _TURNOVER_SHARE.search(req)
+    rows = [r for r in ctx.rows if r.get("id") != crit.get("id") and not _TURNOVER_SHARE.search(r.get("requirement") or "")
+            and CATEGORY_MAP.get(str(r.get("category") or "").lower()) == "turnover"
+            and re.search(r"turnover", r.get("requirement") or "", re.I)
+            and P.required_amount_inr(r.get("requirement") or "", r.get("numeric_rule"))]
+    if not m or len(rows) != 1:
+        return []
+    row, share = rows[0], int(m.group(1))
+    full = P.required_amount_inr(row.get("requirement") or "", row.get("numeric_rule"))
+    out = check_turnover(ctx, {**row, "numeric_rule": {**(row.get("numeric_rule") or {}), "unit": "INR",
+                                                       "min_value": full * share / 100}}, bag)
+    for p in out:
+        p["part"] = f"{share}% of the turnover asked in {row.get('id')}: {p['part']}"
+    rest = part("Other shares and members named in the row", "turnover", UTV, "not checked automatically: the row also sets "
+                "shares of other requirements or for other members; read by hand", decided_by="none",
+                gaps=["the row's other shares are not checked"])
+    rest.update(formality=True, unchecked_condition=" ".join(req.split())[:160],
+                needs_review=["only the turnover share of this row is checked"])
+    return out + [rest]
 
 
 def _lapse_quotes(res: dict, bag: EvidenceBag, label: str, bid: date) -> tuple[list[str], str] | None:
@@ -1736,7 +1836,7 @@ def _best_scope(ctx: Ctx, fam: str, ver: str | None, held: list[dict], res: dict
     result wins (scopes are never combined across certificates)."""
     bid = ctx.bid_date or date.today()
     best = None
-    for h in [h for h in held if h.get("family") == fam]:
+    for h in [h for h in held if same_standard(h.get("family"), fam)]:
         own = certificate_verdict(fam, ver, [h], bid)
         if own["verdict"] not in (MEETS, PARTIAL):
             continue
@@ -2078,6 +2178,8 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
     for label, rx, types in REGISTRATIONS:
         if re.search(rx, text, re.I):
             parts.append(_document_part(ctx, bag, label, types, None, fix=f"{label} certificate"))
+    if _ENTERPRISE_CLASS.search(crit.get("requirement") or "") or not parts and _ENTERPRISE_CLASS.search(text):
+        parts.append(_enterprise_class_part(ctx, crit, bag))
     if parts:  # other papers the same list asks for are facts of their own, never covered by the registrations
         if _BANK_PROOF.search(text):  # a submission formality: listed to arrange, never lowers the registrations
             bp = _document_part(ctx, bag, "Bank account proof (cancelled cheque / bank letter)",
@@ -2094,6 +2196,72 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
             p["actions"] = ["attach the company / organisational profile"]
             parts.append(p)
     return parts or [part("Tax registration", "tax_registration", UTV, "tax registration type not recognised")]
+
+
+# the bidder's enterprise class (Micro / Small / Medium), proved by the Udyam registration certificate
+_ENTERPRISE_CLASS = re.compile(r"\bMSEs?\b|\bMSMEs?\b|\bUdyam\b|\b(?:micro|small|medium)\b[^.;]{0,40}?\benterprises?\b", re.I)
+_CLASS_ROW = re.compile(r"(20\d{2}\s*-\s*\d{2})\s+(Micro|Small|Medium)\s+(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})", re.I)
+
+
+def classes_asked(text: str) -> set[str]:
+    """The enterprise classes a row accepts: 'MSE' / 'Micro and Small' leave Medium out; 'MSME', a class named on its
+    own, or the Udyam registration alone (any class) are read as written."""
+    t = text or ""
+    named = {c for c in ("micro", "small", "medium") if re.search(rf"\b{c}\b", t, re.I)}
+    if re.search(r"\bMSMEs?\b", t, re.I) or {"micro", "small", "medium"} <= named:
+        return {"micro", "small", "medium"}
+    if re.search(r"\bMSEs?\b", t, re.I):
+        return {"micro", "small"} | named
+    return named or {"micro", "small", "medium"}
+
+
+def udyam_classes(text: str) -> list[dict[str, Any]]:
+    """[{year, cls, date, quote}] from the certificate's 'TYPE OF ENTERPRISE' table, one row per classification year."""
+    return [{"year": re.sub(r"\s", "", m.group(1)), "cls": m.group(2).lower(), "date": P.parse_tender_date(m.group(3)),
+             "quote": m.group(0)} for m in _CLASS_ROW.finditer(text or "")]
+
+
+def _enterprise_class_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
+    """The class in force on the bid date (the latest classification dated on or before it) against the class asked."""
+    req = f"{crit.get('title') or ''}. {crit.get('requirement') or ''}"
+    asked = classes_asked(req)
+    label = "Enterprise class: " + " or ".join(c.title() for c in ("micro", "small", "medium") if c in asked)
+    bid = ctx.bid_date or date.today()
+    docs = ctx.company_docs_of("Udyam", "MSME", "NSIC")
+    for d in docs:
+        meta, pages = ctx.doc(d["id"])
+        for n, t in sorted(pages.items()):
+            rows = [r for r in udyam_classes(t) if r["date"] and r["date"] <= bid]
+            if not rows:
+                continue
+            r = max(rows, key=lambda x: x["date"])
+            number = re.search(r"UDYAM-[A-Z]{2}-\d{2}-\d{5,}", t)
+            ids = [bag.add_quote(meta, pages, r["quote"], page=n, extracted_by="pattern", supports=label,
+                                 fact=f"Udyam classification {r['year']}: {r['cls'].title()} (from {r['date'].isoformat()})",
+                                 values={"class": r["cls"], "year": r["year"]}),
+                   bag.add_quote(meta, pages, number.group(0), page=n, extracted_by="pattern", supports=label,
+                                 fact=f"Udyam registration {number.group(0)}") if number else None]
+            ids = [i for i in ids if i]
+            shown = f"the Udyam certificate classifies the bidder as {r['cls'].title()} for {r['year']} (from " \
+                    f"{r['date'].isoformat()}), its latest entry on or before the bid date"
+            if r["cls"] in asked:
+                p = part(label, "tax_registration", MEETS, shown, ids)
+            else:
+                p = part(label, "tax_registration", DNM, f"{shown}; the row asks for "
+                         f"{' or '.join(sorted(c.title() for c in asked))}", ids, noncompliance=ids,
+                         fixable=["a Udyam certificate showing a class the row accepts, if the bidder was reclassified"])
+                p["needs_review"] = ["enterprise class decides this row: print the current Udyam certificate and confirm "
+                                     "whether the tender makes the class a condition or only a preference"]
+            return ctx.bid_date_review(p, "the class was read for the run date")
+    if docs:
+        ev = bag.add_record("company", f"{docs[0].get('file_name')}", fact="Udyam certificate listed in PMS",
+                            supports=label, meta={**docs[0], "_id": docs[0]["id"]})
+        p = part(label, "tax_registration", UTV, f"a Udyam certificate is in PMS ({docs[0].get('file_name')}); its class "
+                 "on the bid date could not be read", [ev], gaps=["enterprise class on the bid date not read"])
+        p["needs_review"] = ["read the enterprise class on the Udyam certificate"]
+        return p
+    return part(label, "tax_registration", UTV, "no Udyam registration certificate in PMS", gaps=["Udyam certificate not "
+                "in PMS"], fixable=["Udyam registration certificate"])
 
 
 # a proof document of the bank account (not 'bank account details', which the bidder only fills in)
@@ -2204,8 +2372,22 @@ def _itr_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any
                  fixable=[f"ITR acknowledgement for FY {', '.join(missing or sorted(late))}"],
                  notes=late_kw.get("notes", []))
         return p
-    return part(label, "tax_registration", MEETS, f"ITR acknowledgements for FY {', '.join(window)} ({how})",
-                list(found.values()))
+    p = part(label, "tax_registration", MEETS, f"ITR acknowledgements for FY {', '.join(window)} ({how})",
+             list(found.values()))
+    if re.search(r"\bregular(?:ly)?\b", crit.get("requirement") or "", re.I):  # 'regular in filing returns': the acknowledgements say how they were filed
+        late_filed = []
+        for d in ctx.company_docs_of("Income Tax Return"):
+            for _, t in ctx.doc(d["id"])[1].items():
+                m = _FILED_LATE.search(t)
+                late_filed += [f"FY {f['fy']} ({' '.join(m.group(0).split())})" for f in P.itr_facts(t)
+                               if m and f["fy"] in window]
+        if late_filed:
+            p["needs_review"] = ["the row asks for regular filing; the acknowledgements show late or updated returns: "
+                                 + ", ".join(sorted(set(late_filed)))]
+    return p
+
+
+_FILED_LATE = re.compile(r"139\s*\(\s*4\s*\)(?:\s*-?\s*After\s+due\s+date)?|139\s*\(\s*8A\s*\)(?:\s*-?\s*Updated\s+Return)?", re.I)
 
 
 _ITR_FILED = re.compile(r"Date\s+of\s+filing\s*[:\-]?\s*(\d{1,2}[\s\-/.](?:[A-Za-z]{3,9}|\d{1,2})[\s\-/.]\d{4})", re.I)
@@ -2672,6 +2854,26 @@ def later_ecr(ctx: Ctx, text: str) -> tuple[str, int, str] | None:
             f"{_ecr_label(period)}, {members} members); a later return is not used for the count on that date", members, _ecr_label(period))
 
 
+# how many months after the date asked an EPF return still supports (never proves) the count on that date
+_LATER_ECR_MONTHS = 12
+
+
+def later_ecr_support(ctx: Ctx, text: str, need: int) -> dict[str, Any] | None:
+    """The earliest EPF return after the date asked, when it lists at least ``need`` members within a year of it: the
+    payroll proof exists for the wrong month (Partially Meets), as a turnover certificate for a wrong window does."""
+    docs = _ecr_docs(ctx)
+    _, cutoff, what = _payroll_cutoff(ctx, text)
+    if not docs or not cutoff or pick_ecr(ctx, text):
+        return None
+    d, members, period = min(docs, key=lambda x: _ecr_month(x[0], x[2]) or (9999, 12))
+    month = _ecr_month(d, period)
+    if not month or members < need:
+        return None
+    gap = (month[0] - cutoff[0]) * 12 + month[1] - cutoff[1]
+    return {"doc": d, "members": members, "period": _ecr_label(period), "months": gap, "what": what} \
+        if 0 < gap <= _LATER_ECR_MONTHS else None
+
+
 def later_ecr_note(ctx: Ctx, text: str) -> str | None:
     later = later_ecr(ctx, text)
     return later[0] if later else None
@@ -2729,7 +2931,21 @@ def _headcount_parts(ctx: Ctx, crit: dict, bag: EvidenceBag, counts: list[tuple[
         label = f"At least {n} employees{(' ' + scope.strip()) if scope.strip() else ''}"
         ids = [i for i in (reg_ev, ecr_ev) if i]
         members = ecr["members"] if ecr else None
-        if later:
+        support = later_ecr_support(ctx, req, n) if later and (register or 0) >= n else None
+        if support:
+            m = support["months"]
+            p = part(label, "personnel", PARTIAL, f"the earliest EPF ECR return on file ({support['period']}, {m} month"
+                     f"{'s' if m > 1 else ''} after {support['what']}) lists {support['members']} members, at least the {n} "
+                     f"asked, and the staff register (undated) holds {register}; the count on the date itself is still to be "
+                     "shown", [i for i in (_record_ecr(bag, support, label), reg_ev) if i],
+                     gaps=[f"payroll proof for {n} employees on the date asked"],
+                     fixable=["EPF ECR return for the last wage month on or before the bid date"])
+            p["needs_review"] = ["the payroll proof on file is for a later month than the date the count is asked for"]
+            if re.search(r"qualif|technical|\bIT\b|software|professional", f"{crit.get('title')} {scope} "
+                         f"{crit.get('requirement') or ''}", re.I):
+                p["notes"].append("the EPF return counts every member; the qualified staff are to be named in the HR letter")
+            epf_gap_review(p, support["members"], register, support["period"])
+        elif later:
             p = part(label, "personnel", UTV, f"{register or 'no'} on the staff register (an undated record); {later}",
                      ids, gaps=[f"payroll proof for {n} employees on or before the date asked not shown"],
                      fixable=["EPF ECR / payroll records for a month on or before the bid date"])
@@ -3718,16 +3934,23 @@ def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         for n, t in sorted(pages.items()):
             y = P.statement_year(t)
             ca, cl = _section_subtotal(t, "CURRENT ASSETS"), _section_subtotal(t, "CURRENT LIABILITIES")
+            damaged = None
+            if y and not (ca and cl):  # a damaged figure: read it from the section's own lines, if the sheet balances
+                sheet = balance_sheet(t)
+                if sheet:
+                    ca, cl = ((sheet[k]["quote"], [sheet[k]["value"]]) for k in ("current_assets", "current_liabilities"))
+                    damaged = sheet if any(f["how"] != "printed" for f in sheet.values()) else None
             if y and ca and cl:
                 mult, unit = P.amount_unit(t)
                 if best is None or y["fy"] > best[0]:
-                    best = (y["fy"], meta, pages, n, y, ca, cl, mult, unit)
+                    best = (y["fy"], meta, pages, n, y, ca, cl, mult, unit, damaged,
+                            0.0 if damaged else (sheet_gap(t) or 0.0))
                 break
     if not best:
         return [part(label, "liquid_assets", UTV, "current assets and current liabilities could not be read from the "
                      "audited balance sheets in PMS", gaps=["liquid assets not shown"],
                      fixable=["CA certificate of liquid assets (current assets less current liabilities)"])]
-    fy, meta, pages, n, y, ca, cl, mult, unit = best
+    fy, meta, pages, n, y, ca, cl, mult, unit, damaged, gap = best
     ids = [bag.add_quote(meta, pages, y["quote"], page=n, extracted_by="pattern", fact=f"balance sheet FY {fy}",
                        supports=label),
            bag.add_quote(meta, pages, ca[0], page=n, extracted_by="pattern",
@@ -3738,8 +3961,27 @@ def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
     liquid = (ca[1][0] - cl[1][0]) * mult
     shown = f"FY {fy}: current assets {ca[1][0]:,.2f} less current liabilities {cl[1][0]:,.2f} ({unit}) = " \
             f"₹{liquid / 1e5:,.2f} lakh"
+    review = []
+    if damaged:  # say which printed figure was set aside, and what confirms the one used
+        for key, name in (("current_assets", "current assets"), ("current_liabilities", "current liabilities")):
+            f = damaged[key]
+            if f["how"] == "lines":
+                shown += (f"; the scan's {name} sub-total reads {f['printed']:,.2f}" if f["printed"] is not None else
+                          f"; the scan's {name} sub-total is unreadable") + \
+                    f", its lines add up to {f['lines']:,.2f}, and the balance sheet balances only with that figure"
+                review.append(f"{name} sub-total damaged in the scan ({meta.get('file_name')}): check the figure on "
+                              "the signed balance sheet")
+    if gap:  # a figure misread in its line and its sub-total alike: the sheet as a whole shows it
+        shown += f"; the sheet as read is {gap:,.2f} off balance, so one of its figures is misread"
+        review.append(f"the balance sheet as read does not balance ({meta.get('file_name')}, by {gap:,.2f}): check the "
+                      "figures on the signed balance sheet")
     if need is None:
         return [part(label, "liquid_assets", UTV, f"{shown}; the required amount could not be read", ids)]
+    if gap and liquid - gap * mult < need <= liquid:
+        p = part(label, "liquid_assets", UTV, f"{shown}; the amount asked lies inside that difference", ids,
+                 gaps=["liquid assets not certain from the scan"], fixable=["CA certificate of liquid assets"])
+        p["needs_review"] = review
+        return [p]
     if liquid >= need:
         p = part(label, "liquid_assets", MEETS if fy >= asked else PARTIAL, shown + (
             "" if fy >= asked else f"; the year asked (FY {asked}) is not readable in PMS"), ids,
@@ -3748,8 +3990,15 @@ def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         p = part(label, "liquid_assets", UTV, f"{shown}, below the amount; the tender also accepts bank credit "
                  "facilities, not in PMS", ids, gaps=["bank credit-facility certificate not in PMS"])
     else:
-        p = part(label, "liquid_assets", DNM if fy >= asked else UTV, f"{shown}, below the required "
-                 f"₹{need / 1e5:,.2f} lakh", ids, noncompliance=ids if fy >= asked else None)
+        refutes = fy >= asked and not review  # a figure read around a damaged scan never refutes the condition
+        p = part(label, "liquid_assets", DNM if refutes else UTV, f"{shown}, below the required "
+                 f"₹{need / 1e5:,.2f} lakh", ids, noncompliance=ids if refutes else None)
+    if review:
+        p["needs_review"] = list(p.get("needs_review") or []) + review
+    if re.search(r"certificate[^.]{0,160}liquid\s+assets?|liquid\s+assets?[^.]{0,80}certificate|CA\s+certificate\s+for\s+"
+                 r"liquid", f"{req} {crit.get('evidence_required') or ''}", re.I):
+        p["actions"] = [f"obtain the auditor's / CA certificate of liquid assets as on 31 March {fy[:2]}{fy[-2:]} "
+                        "(the tender asks for it beside the financial statements; none for that year was found by name)"]
     return [p]
 
 
@@ -3780,7 +4029,9 @@ def _product_items(req: str) -> list[str]:
     """The products the bidder must own: the list after 'OEM ... for' / 'in-house developed', split per item."""
     m = re.search(r"(?:OEM|original\s+equipment\s+manufacturer|in-?house\s+developed|own)\b[^:]{0,40}?"
                   r"(?:\bfor\b|\bof\b|:)\s*(.+)", req, re.I | re.S)
-    body = re.sub(r"\([^()]*\)", " ", m.group(1) if m else req)  # '(ATM, POS, UPI)' details one item
+    lead = re.match(r"\s*(?:the\s+)?(?:bidder|vendor|tenderer|agency)\s+(?:must|shall|should)\s+(?:offer|provide|propose|have|"
+                    r"own|supply)\s+(?:an?\s+|the\s+|its\s+)?", req, re.I)  # else the clause itself hides the first item
+    body = re.sub(r"\([^()]*\)", " ", m.group(1) if m else req[lead.end():] if lead else req)  # '(ATM, POS, UPI)' details one item
     body = re.split(r"(?<=[.])\s+(?=[A-Z])", body)[0] if not re.search(r"\d+\.\d+\.\d+", body) else body
     items = [i.strip(" .;,()") for i in re.split(r"\s*(?:\d+(?:\.\d+){1,3}|;|,|\band\b|\(|\))\s*", body)]
     # 'Tier-1 CBS solutions are eligible to participate': the product is the noun phrase, not the clause after it
@@ -3879,6 +4130,113 @@ def check_product_ownership(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
     return parts
 
 
+# the kind of product a vendor / OEM sentence speaks of: 'respective ERP Product Vendor' -> ERP. Only short product
+# names (an acronym, 'e-Office') the tender itself also uses for what it buys, never a role word
+_KIND_TOKEN = re.compile(r"\b(?:[A-Z]{2,6}|[eE]-?[A-Z][a-z]{3,})\b")
+_NOT_A_KIND = {"OEM", "OEMS", "MAF", "SI", "LOA", "LOI", "RFP", "RFQ", "EOI", "IT", "ICT", "PSU", "GST", "PAN", "ISO", "CMMI",
+               "CSP", "MSP", "JV", "NIT", "TOR", "SLA", "AMC", "INR", "TQ", "PQ", "COTS", "IPR", "OSD", "ASP", "AND", "OR",
+               "THE", "FOR", "OF", "ITES", "UAT", "DC", "DR"}
+_ORDER_TYPES = {"Work Order", "Purchase Order", "Contract", "Agreement", "LOI", "Completion Certificate",
+                "Client Testimonial", "Acceptance of Tender-cum-Order", "Acceptance of Quotation-cum-Order"}
+
+
+def product_kinds(ctx: Ctx, crit: dict[str, Any]) -> list[str]:
+    """Every product kind named in the row's vendor / OEM sentences that the tender's title or scope also names."""
+    t = ctx.tender or {}
+    bought = " ".join(str(t.get(k) or "") for k in ("title", "scope_summary", "executive_brief"))
+    out: list[str] = []
+    for sent in condition_sentences(crit.get("requirement") or ""):
+        if not re.search(r"\bOEM|vendor|manufacturer|authori[sz]", sent, re.I):
+            continue
+        for tok in _KIND_TOKEN.findall(sent):
+            if tok.upper() not in _NOT_A_KIND and tok not in out and re.search(rf"\b{re.escape(tok)}\b", bought, re.I):
+                out.append(tok)
+    return out
+
+
+def registered_works(ctx: Ctx) -> list[dict[str, Any]]:
+    """Software works registered to the company: [{doc, meta, pages, page, title, title_quote, names}] with the short names of the
+    work ('IBS - INTEGRATED BUSINESS SUITE' -> IBS, INTEGRATED BUSINESS SUITE)."""
+    out = []
+    for d in ctx.company_docs_of("Copyright", "Software Registration"):
+        meta, pages = ctx.doc(d["id"])
+        for n, t in sorted(pages.items()):
+            m = re.search(r"tit?le\s+of\s+the\s+work\s*[:\-+©]?\s*[‘'“\"]?([^\n’'”\"]{3,90})", t, re.I)
+            if m:
+                title = " ".join(m.group(1).split())
+                names = [x.strip() for x in re.split(r"\s+[-–—:]\s+", title) if len(x.strip()) >= 3]
+                out.append({"doc": d, "meta": meta, "pages": pages, "page": n, "title": title, "names": names or [title],
+                            "title_quote": m.group(1).strip()})
+                break
+    return out
+
+
+def own_product_evidence(ctx: Ctx, kinds: list[str], bag: EvidenceBag, label: str) -> tuple[dict, list[str], str] | None:
+    """A work registered to the bidder that a CLIENT's order or certificate calls a product of every kind asked ('IBS -
+    ERP Software'): (the work, evidence ids, the client's words). The bidder's own proposals and brochures are claims
+    and are never used; a kind no client document gives the work is not assumed from its name."""
+    works = registered_works(ctx)
+    if not kinds or not works:
+        return None
+    kind_rx = [re.compile(rf"\b{re.escape(k)}\b", re.I) for k in kinds]
+    docs = [(p, d) for p in ctx.projects() for d in p.get("documents") or [] if d.get("document_type") in _ORDER_TYPES]
+    for w in works:
+        name_rx = [re.compile(rf"(?<![A-Za-z]){re.escape(x)}(?![A-Za-z])") for x in w["names"]]
+        ranked = sorted(docs, key=lambda pd: -sum(bool(rx.search(f"{pd[0].get('title')} {pd[1].get('file_name')}"))
+                                                  for rx in name_rx + kind_rx))
+        for proj, d in ranked[:8]:
+            if not any(rx.search(f"{proj.get('title')} {d.get('file_name')}") for rx in name_rx + kind_rx):
+                break
+            try:
+                meta, pages = ctx.doc(d["id"], max_chars=60000)
+            except PMSError:
+                continue
+            for n, t in sorted(pages.items()):
+                flat = re.sub(r"\s+", " ", t)
+                hit = next((m for rx in name_rx for m in rx.finditer(flat)
+                            if all(k.search(flat[m.start():m.end() + 40]) for k in kind_rx)), None)
+                if not hit:
+                    continue
+                quote = re.split(r"(?<=[a-z]{3})[.;]\s", flat[hit.start():hit.start() + 150])[0].strip()
+                quote = quote.rsplit(" ", 1)[0] if len(quote) >= 145 else quote
+                ids = [bag.add_quote({**meta, "client_name": proj.get("client")}, pages, quote, page=n,
+                                     extracted_by="pattern", supports=label,
+                                     fact=f"a client's {d.get('document_type')} calls {w['names'][0]} "
+                                          f"{' '.join(kinds)} software"),
+                       bag.add_quote(w["meta"], w["pages"], w["title_quote"], page=w["page"], extracted_by="pattern",
+                                     supports=label, fact=f"copyright registration of '{w['title']}'")]
+                if all(ids):
+                    return w, ids, quote
+    return None
+
+
+def check_letter_if_applicable(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> tuple[list[dict[str, Any]], str | None,
+                                                                                         list[str]]:
+    """'Bidder should provide the product vendor's authorisation letter, if applicable': the letter applies to a third
+    party's product. When the bidder owns a product of the kind asked, it is itself the vendor and no letter is due;
+    otherwise the row stays what it was, a paper the bidder obtains."""
+    kinds = product_kinds(ctx, crit)
+    label = f"Vendor of the {' / '.join(kinds)} product" if kinds else "Vendor of the product"
+    got = own_product_evidence(ctx, kinds, bag, label)
+    holder = _holder_note(ctx, got[0]["pages"]) if got else None
+    if not got or holder and "could not be matched" in holder:
+        parts, notes = check_declaration(ctx, crit, bag)
+        for p in parts:
+            p["actions"] = list(p.get("actions") or []) + ["if a third party's product is offered: that vendor's "
+                                                           "authorisation letter; if the bidder's own: proof of ownership"]
+        return parts, "declaration", notes
+    work, ids, quote = got
+    p = part(label, "product_ownership", MEETS, f"the bidder is itself the vendor: '{work['title']}' is registered to it "
+             f"({work['doc'].get('file_name')}) and a client's document calls it {' '.join(kinds)} ('{quote[:120]}'); the row "
+             "asks for another vendor's letter only 'if applicable'", ids)
+    if holder:
+        p["notes"].append(holder)
+    p["actions"] = [f"offer the bidder's own {work['names'][0]}; if another vendor's product is offered instead, obtain that "
+                    "vendor's authorisation letter"]
+    p["needs_review"] = ["holds only when the bidder offers its own product"]
+    return [p], None, []
+
+
 def check_oem_authorisation(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """An authorisation letter / partner certificate from the product's maker, in the company documents."""
     label = "Authorisation from the product's OEM / vendor"
@@ -3935,6 +4293,10 @@ def check_authorisation_document(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBa
                     p = part(label, "authorisation_document", MEETS, f"{d.get('document_type')} in PMS "
                              f"({d.get('file_name')}); the signatory named must be the one signing this bid", [ev])
                     p["actions"] = ["use the signatory named in the resolution, or issue a fresh one for this bid"]
+                    if re.search(r"power\s+of\s+attorney", text, re.I) and not re.search(r"resolution", text, re.I) and \
+                            not re.search(r"attorney", f"{d.get('document_type')} {d.get('file_name')}", re.I):
+                        p["actions"].append("execute the power of attorney the tender names as proof, on the strength of "
+                                            "this resolution")
                     return [p]
     p = part(label, "authorisation_document", UTV, "no power of attorney or board resolution in PMS",
              gaps=["POA / board resolution not in PMS"], fixable=["board resolution / POA for the signatory"])
@@ -4145,7 +4507,7 @@ def condition_holder(crit: dict[str, Any]) -> str | None:
 
 # checks written for a third party's papers (authorisations, the offered product); every other check reads the
 # bidder's own company documents
-THIRD_PARTY_CHECKS = {"oem_authorisation", "authorisation_document", "own_or_oem", "product_ownership", "declaration"}
+THIRD_PARTY_CHECKS = {"letter_if_applicable", "oem_authorisation", "authorisation_document", "own_or_oem", "product_ownership", "declaration"}
 
 
 def third_party_parts(crit: dict[str, Any], parts: list[dict[str, Any]], holder: str) -> list[dict[str, Any]]:
@@ -4172,6 +4534,41 @@ def third_party_parts(crit: dict[str, Any], parts: list[dict[str, Any]], holder:
                                                                     "are needed"]
         out.append(p)
     return out
+
+
+# a duty placed only on a foreign bidder ('A foreign entity shall register in India within six months')
+_FOREIGN = (r"(?:foreign|overseas|non-?\s?(?:indian|resident))\s+(?:entit(?:y|ies)|bidders?|compan(?:y|ies)|firms?|tenderers?|"
+            r"applicants?|vendors?)|(?:entit(?:y|ies)|bidders?|compan(?:y|ies)|firms?|tenderers?)\s+(?:incorporated|registered|"
+            r"established)\s+outside\s+india")
+_FOREIGN_SUBJECT = re.compile(rf"^\W*(?:\(?\w{{1,3}}[.)]\s*)?(?:(?:in\s+(?:the\s+)?case\s+of|if\s+the\s+bidder\s+is|where\s+the\s+"
+                              rf"bidder\s+is|for)\s+)?(?:an?\s+|any\s+|the\s+|all\s+)?(?:{_FOREIGN})\b", re.I)
+_DUTY = re.compile(r"\b(?:shall|must|should|is\s+required|are\s+required|has\s+to|have\s+to|will\s+have\s+to)\b", re.I)
+
+
+def foreign_bidder_duty(crit: dict[str, Any]) -> str | None:
+    """The row's duty sentence when every duty it states is on a foreign bidder, else None. A sentence that also binds
+    an Indian bidder keeps the row a condition of its own."""
+    duties = [x for x in condition_sentences(crit.get("requirement") or "") if _DUTY.search(x)]
+    if not duties or not all(_FOREIGN_SUBJECT.match(x) for x in duties):
+        return None
+    if any(re.search(r"\b(?:both|indian\s+(?:and|or)\s+foreign|foreign\s+(?:and|or)\s+indian)\b", x, re.I) for x in duties):
+        return None
+    return " ".join(duties[0].split())
+
+
+def not_applicable_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]] | None:
+    """A duty of a foreign bidder does not apply to a bidder incorporated in India (its MCA certificate, quoted): shown
+    as not applicable, never as met. None when the row is not such a duty or the bidder's country is not proven."""
+    duty = foreign_bidder_duty(crit)
+    if not duty:
+        return None
+    entity = check_legal_entity(ctx, {**crit, "requirement": "a company registered under the Companies Act"}, bag)
+    ids = [i for i in entity["evidence_ids"] if (next((e for e in bag.items if e["id"] == i), {}).get("values") or {}).get("cin")]
+    if not ids:
+        return None
+    return [part(crit.get("title") or "Duty of a foreign bidder", "other", UTV, "not applicable: this duty is placed on a "
+                 f"foreign bidder only ('{duty[:160]}'); the bidder is incorporated in India (certificate of incorporation), "
+                 "so there is nothing to prove", ids, decided_by="rule")]
 
 
 # certificates asked of a proposed facility ('the proposed Data Centre and DRC comply with ISO 27001 ...'), not of

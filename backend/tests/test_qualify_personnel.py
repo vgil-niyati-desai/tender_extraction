@@ -53,9 +53,10 @@ def _ctx(tmp_path, docs, staff=(), register=484, bid=BID):
     "Minimum 100 employees on the rolls of the bidder.",
     "Bidder must have not less than 100 permanent staff on its payroll.",
 ])
-def test_an_epf_return_after_the_bid_date_does_not_count(tmp_path, req):
+def test_an_epf_return_after_the_bid_date_does_not_prove_the_count(tmp_path, req):
+    # it lists enough members within a year of the date: proof for the wrong month, so Partially Meets, never Meets
     p = C.check_personnel(_ctx(tmp_path, [LATE], register=150), {"id": "A", "requirement": req}, EvidenceBag("A"))[0]
-    assert p["verdict"] == UTV
+    assert p["verdict"] == PARTIAL
     assert "wage month Apr 2026" in p["explanation"] and "after the bid date (12/08/2025)" in p["explanation"]
     assert p["needs_review"]
 
