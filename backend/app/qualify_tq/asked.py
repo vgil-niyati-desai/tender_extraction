@@ -152,6 +152,7 @@ def _list_problems(row: str, got: dict[str, Any]) -> list[str]:
     rest, whole = text, {flat(a["words"]) for a in got["asked"]}
     for p in sorted({flat(p) for p in phrases}, key=len, reverse=True):
         rest = rest.replace(p, " | ", -1 if p in whole else 2 if text.startswith(f"{p} {p}") else 1)  # the title is often printed twice
+    rest = re.sub(r"\((?:s|es|ies)\)", " ", rest)  # the plural of 'bidder(s)' is no word of its own
     placed = {w.lower() for a in got["asked"] for w in _WORD.findall(a["words"])}
     left = list(dict.fromkeys(w for w in _WORD.findall(rest) if w.lower() not in placed and (w.lower() not in _LIGHT or w[0].isdigit()) and not re.fullmatch(r"[a-hivx]{1,4}|\d{1,2}[.)]", w.lower())))
     return out + (["words of the row in no phrase: " + ", ".join(left[:16])] if left else [])

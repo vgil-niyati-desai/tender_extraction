@@ -43,6 +43,12 @@ def test_a_number_alone_stays_an_entry_and_empty_words_do_not():
     assert got["ok"] and [a["words"] for a in got["asked"]] == ["three", "Tax portals"]
 
 
+def test_the_plural_in_brackets_is_no_word_without_a_place():
+    text = "The bidder(s) should have completed Tax portals for Municipal Corporation(s)"
+    got = A.checklist(Says({"asked": [entry("completed", "state"), entry("Tax portals"), entry("for Municipal Corporation", "client")], "not_asked": []}), "", text)
+    assert got["ok"] and got["tries"] == 1
+
+
 def test_a_list_that_stays_incomplete_or_no_answer_is_not_ok():
     short = {"asked": FULL[1:], "not_asked": REST}
     assert A.checklist(Says(short, short, short), "Contracts awarded", ROW)["ok"] is False
