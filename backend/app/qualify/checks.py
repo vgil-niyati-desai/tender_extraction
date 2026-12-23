@@ -466,7 +466,8 @@ def predicate_text(text: str) -> str:
 
 # the authorisation itself is what must be shown: a MAF, an authorisation letter / certificate from the OEM, a partner
 # certificate, a partner 'certified by the OEM'
-_AUTH_PROOF = re.compile(r"\bMAF\b|manufacturer'?s?\s+authori[sz]ation|authori[sz]ation\s+(?:letter|certificate|form)|"
+_AUTH_PROOF = re.compile(r"\bbe\s+authori[sz]ed\s+(?:by|from)\s+(?:the\s+|its\s+|an?\s+)?(?:\w+\s+){0,3}?(?:OEMs?|"
+                         r"manufacturers?|vendors?|principals?|service\s+providers?)\b|\bMAF\b|manufacturer'?s?\s+authori[sz]ation|authori[sz]ation\s+(?:letter|certificate|form)|"
                          r"letter\s+of\s+authori[sz]ation|(?:OEM|vendor|principal)'?s?\s+authori[sz]ation|"
                          r"partner(?:ship)?\s+certificate|authori[sz]ed\s+partners?\W+(?:\w+\W+){0,3}?certified\s+by|"
                          r"(?:partners?|resellers?|distributors?)\W+(?:\w+\W+){0,3}?certified\s+by\s+(?:the\s+)?"
