@@ -1453,7 +1453,7 @@ def merge_rows(table_rows: list[dict], harvested: list[dict]) -> tuple[list[dict
     return out, dup
 
 
-VERIFY_BATCH = 20
+VERIFY_BATCH = 1  # one row per question: asked together, a row's stage changed with the rows around it (same stage in 549 instead of 533 of 556)
 VERIFY_RULES = (
     "Each row below was taken from a tender as a bid-stage ELIGIBILITY / QUALIFICATION condition. Check each one. "
     "Answer 'bid' when the tender makes it a pass / fail condition the bidder or its bid must meet at the bid stage, "

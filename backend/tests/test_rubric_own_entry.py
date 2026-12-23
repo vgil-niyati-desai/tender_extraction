@@ -3,12 +3,14 @@ they point at, without the sentence that announces them, or with text of a neigh
 import pytest
 
 from backend.app.rubric import extract as X
+from backend.app.rubric import harvest as H
 from backend.app.rubric.fact_enrich import place_facts
 from backend.app.rubric.gateway import RETRYABLE, GatewayError
 from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_furniture, strip_signature, with_its_lead, without_furniture, without_running_lines
 from backend.app.rubric.marks import minimum_in_each
 from backend.app.rubric.pointers import fields, follow_pointers
-from backend.app.rubric.relations import contract_representation, lift_conditions, other_subject, same_matter, settle, subject
+from backend.app.settings import settings
+from backend.app.rubric.relations import bare_paper, contract_representation, lift_conditions, other_subject, same_matter, settle, subject
 
 
 def row(rid, text, **k):
@@ -242,3 +244,21 @@ def test_a_footer_is_also_left_out_of_a_text_on_one_line():
     t = "The firm shall have run State Board | Tender for the supply of forty city buses Page 3 of 9 40 buses from a bus depot."
     assert without_running_lines(t, f) == "The firm shall have run 40 buses from a bus depot."
     assert without_running_lines("See page 3 of the annexure", f) == "See page 3 of the annexure"
+
+
+def test_a_paper_that_does_not_say_what_it_declares_is_a_formality():
+    assert bare_paper(row("PQ-H1", "Tenderer shall furnish an affidavit on stamp paper in the prescribed format"))
+    assert not bare_paper(row("PQ-H1", "Tenderer shall furnish an affidavit of non-blacklisting in the prescribed format"))
+    assert not bare_paper(row("PQ-H1", "Tenderer shall furnish an affidavit that no case is pending, as per Annexure 4"))
+
+
+def test_the_stage_of_a_row_does_not_depend_on_its_neighbours():
+    asked = []
+
+    class GW:
+        def chat(self, **k):
+            asked.append(k["messages"][-1]["content"].split("ROWS:")[-1])
+            return type("R", (), {"content": '{"bid": ["R1"]}', "reasoning": "", "finish_reason": "stop", "telemetry": {}, "usage": {}})()
+    rows = [row(f"PQ-H{n}", f"The firm shall own {n} trucks.", harvested=True) for n in (3, 4)]
+    H.verify_new_rows(rows, GW(), settings)
+    assert len(asked) == 2 and all(t.count("The firm shall own") == 1 for t in asked)

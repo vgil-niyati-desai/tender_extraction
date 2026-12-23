@@ -937,6 +937,15 @@ def pact_text(row: dict, page_texts: dict[tuple[str, int], str]) -> bool:
 _WARRANTS = re.compile(r"(?i)\b(?:warrants?\s*(?:and|&|sand)\s*represents?|represents?\s*(?:and|&|sand)\s*warrants?|representations?\s+(?:and\s+warranties\s+)?(?:of|by)\s+the\s+(?!bidder|tenderer))")
 
 
+_BARE_PAPER = re.compile(r"(?i)^\W*(?:the\s+)?(?:bidders?|tenderers?|agency|firm)\s+(?:should|shall|must|has\s+to|have\s+to)\s+(?:submit|furnish|provide|give|attach|upload)\s+(?:an?\s+|the\s+)?(?:self-?\s?)?(?:declaration|affidavit|undertaking)\b[^.;]*\b(?:format|annexure|stamp)\b[^.;]*\.?\s*$")
+
+
+def bare_paper(row: dict) -> bool:
+    """'The bidder should submit a declaration on stamp paper as per the given format': a paper without a word on what it declares."""
+    req = str(row.get("requirement") or "")
+    return bool(_BARE_PAPER.match(req)) and not re.search(r"(?i)\b(?:that|regarding|for|about|towards|not|non)\b|black-?\s?list|debar|litigation|conflict|consorti", req)
+
+
 def contract_representation(row: dict, page_texts: dict[tuple[str, int], str]) -> bool:
     """'The system integrator represents and warrants to the authority that: iii. it has the financial standing ... under this
     Agreement': the text of the draft contract, said on signing it. Nobody is asked for it with the bid."""
@@ -1097,7 +1106,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     for r in bid:
         if r.get("list_item"):
             continue
-        if names_a_document(r) or component_spec(r) or device_sheet(r) and not in_eligibility_list(r, lists) or optional_claim(r) or garbled(r) or hosting_spec(r, lists) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts):
+        if names_a_document(r) or component_spec(r) or device_sheet(r) and not in_eligibility_list(r, lists) or optional_claim(r) or garbled(r) or hosting_spec(r, lists) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts) or bare_paper(r):
             r["stage"] = "submission"
         elif contract_representation(r, page_texts):
             r["stage"] = "post_award"
