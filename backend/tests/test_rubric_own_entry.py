@@ -520,3 +520,16 @@ def test_the_decided_place_of_who_signs_is_not_undone_later():
             row("PQ-2", "The firm shall submit its registration certificate.", stage="submission", category="legal_entity")]
     _fix_core_bid_stages({"pq_criteria": rows})
     assert [r["stage"] for r in rows] == ["submission", "bid"]
+
+
+def test_grounds_joined_by_semicolons_are_taken_apart():
+    r = row("PQ-H1", "The Board may disqualify a firm under the following circumstances: Record of poor performance in the last 3 years; Firm is debarred by a State.")
+    a, b = H.split_grounds([r])
+    assert "debarred" not in a["requirement"] and "3 years" in a["requirement"] and "3 years" not in b["requirement"]
+
+
+def test_grounds_the_reader_skips_twice_are_still_rows(monkeypatch):
+    monkeypatch.setattr(H, "_call", lambda gw, cfg, purpose, *a, **k: {"bid": ["C1", "C2", "C3", "C4"]} if "classify" in purpose or "second" in purpose else {"pq_criteria": []})
+    got = [r["requirement"] for r in H.harvest([dict(PAGE[0], doc_role="rfp")], None, settings).rows]
+    for ground in ("Tried to influence the committee", "Submitted forged completion certificates"):
+        assert any(ground in q and "shall be rejected in the following eventualities:" in q for q in got), got

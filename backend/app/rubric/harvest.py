@@ -819,6 +819,8 @@ def split_grounds(rows: list[dict]) -> list[dict]:
         req = _one_line(str(r.get("requirement") or ""))
         m = re.match(r"(.{15,300}?(?:circumstances|grounds|reasons|cases?(?:\s+of)?|conditions|events?|eventualities|instances|situations|following|if\s+(?:they|it|the\s+bidder)(?:\s+(?:has|have|is|are))?)[^:]{0,40}:)\s*(.+)$", req)
         items = [x.strip(" ;,.") for x in _BULLET.split(m.group(2)) if x and x.strip(" ;,.")] if m else []
+        if m and len(items) == 1:  # the marks of the list were lost: 'grounds: Poor performance ...; Bidder is blacklisted ...'
+            items = [x.strip(" ;,.-") for x in re.split(r";\s*(?:and\s+|or\s+)?[-*]?\s*(?=[A-Z])", m.group(2)) if x.strip(" ;,.-")]
         if not m or len(items) < 2 or not re.search(rf"(?i){_REFUSED}|\bdisqualif", m.group(1)):
             out.append(r)
             continue
@@ -1463,7 +1465,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             h.rows.extend(rows)
         # a bid clause that gave no row, and a condition left out of the rows of its clause, are read once more
         skipped = [c for c in chosen if c.stage == "bid" and id(c) not in read_from]
-        skipped += [Clause(c.id, c.file, c.pages, gap, lead_in(c.text) or c.heading or _one_line(c.text)[:90], c.stage, c.group_id)
+        skipped += [Clause(c.id, c.file, c.pages, gap, lead_in(c.text) or c.heading or _one_line(c.text)[:90], c.stage, c.group_id, announced=c.announced)
                     for c in chosen if c.stage == "bid" and id(c) in covered for gap in left_out(c.text, covered[id(c)], c.heading, letters.get(c.file))]
         h.asked_again = len(skipped)
         for rows in ex.map(lambda g: extract(g, retry=False), [skipped[i:i + 5] for i in range(0, len(skipped), 5)]):
@@ -1474,14 +1476,14 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         for c in skipped:  # a fact the bidder declares, left out of its clause's rows twice: its own sentence is the row
             if id(c) in read_from or any(c is x for x in chosen):
                 continue
-            by_lead = not clean_record(c.text) and refused_under(c.heading, c.text)
+            by_lead = not clean_record(c.text) and refused_under(c.announced or c.heading, c.text)
             announced = [re.sub(r"^\W*(?:and\s*/?\s*or|and|or)?[\s;,]*", "", c.text)] if by_lead or refused_for_record(c.text) else []
             for fact in announced or [x for x in _SENTENCE.split(c.text) if (_DECLARED_FACT.search(x) or clean_record(x)) and len(_one_line(x)) >= 25]:
                 if re.sub(r"\W+", " ", fact).lower().strip() in taken:
                     continue
                 label = f"p.{c.pages[0]}" if len(c.pages) == 1 else f"p.{c.pages[0]}-{c.pages[-1]}"
                 row = {"rfp_sl_no": c.id, "title": first_sentences(_one_line(fact), 80), "requirement": _one_line(fact)[:1500], "source_quote": first_sentences(fact),
-                       "stage": "bid", "category": "other", "harvested": True, "clause_text": full_clause(c)[0], "_lead": c.heading}
+                       "stage": "bid", "category": "other", "harvested": True, "clause_text": full_clause(c)[0], "_lead": c.heading, "_announced": c.announced}
                 if c.file not in base_files or len(base_files) > 1:
                     label, row["source_file"] = f"{c.file} {label}", c.file
                 h.rows.append(dict(row, rfp_page=label))
@@ -1491,7 +1493,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 continue
             body = certified_text(c.text)
             whole_text, pgs = full_clause(c)
-            record = clean_record(c.text) or refused_under(c.heading, c.text)
+            record = clean_record(c.text) or refused_under(c.announced or c.heading, c.text)
             worded = [x for x in _SENTENCE.split(c.text) if _DISQUALIFIES.search(x) or _PARTY_REJECTED.search(x) or linked_to_consultant(x)]
             if worded and not record and not _CERTIFIES.search(c.text):
                 body = " ".join(worded)  # the sentence that decides who is refused, not the paragraph it stands in
@@ -1510,6 +1512,8 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                    "source_quote": first_sentences(body), "stage": "bid", "category": "other", "harvested": True, "clause_text": whole_text}
             if c.heading:
                 row["section_heading"], row["_lead"] = c.heading[:110], c.heading
+            if c.announced:
+                row["_announced"] = c.announced
             if c.file not in base_files or len(base_files) > 1:
                 label, row["source_file"] = f"{c.file} {label}", c.file
             h.rows.append(dict(row, rfp_page=label))
