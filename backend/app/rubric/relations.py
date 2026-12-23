@@ -310,7 +310,8 @@ _EXPERIENCE = frozenset({"experience_similar_works", "technical_capacity"})
 # facts about the bidder's past that 'not blacklisted' does not cover: each is proved, or broken, on its own
 _FACT_KINDS = (re.compile(r"(?i)\blitigations?\b|\blegal\b[^.;]{0,30}\b(?:actions?|proceedings?|cases?)\b|\b(?:actions?|proceedings?|cases?|suits?)\b[^.;]{0,40}\b(?:pending|initiated|instituted)\b"),
                re.compile(r"(?i)\bconvict\w*|\bcriminal\b"), re.compile(r"(?i)\binsolven\w*|\bbankrupt\w*|\bliquidation\b|\bwinding[-\s]up\b"),
-               re.compile(r"(?i)\bcorrupt\w*|\bfraudulent\b|\bcoercive\b|\bcollusive\b|\bbrib\w+|\b(?:prohibited|undesirable|restrictive)\s+practices?\b"))
+               re.compile(r"(?i)\bcorrupt\w*|\bfraudulent\b|\bcoercive\b|\bcollusive\b|\bbrib\w+|\b(?:prohibited|undesirable|restrictive)\s+practices?\b"),
+               re.compile(r"(?i)\bconsultants?\b[^.;]{0,120}\b(?:prepar\w*|design\w*|specification\w*|tender|bid|project)\b"))
 
 
 def adds_something(text: str, others: str, into: str | None = None) -> bool:
@@ -531,6 +532,39 @@ def asks_nothing(row: dict) -> bool:
 _QUESTION = re.compile(r"(?is)^\W*(?:\d{1,2}[.)]?\s*|\(?[ivx]{1,4}\)\s*)?(?:has|have|is|are|does|do|did|was|were)\b.{5,260}?(?:\byes\s*/\s*no\b|\?)")
 
 
+_COLUMN = (r"(?:s\.?\s*no\b\.?|sl\.?\s*(?:no\b)?\.?|sr\.?\s*(?:no\b)?\.?|basic\s+requirements?|specific\s+requirements?|documents?\s+(?:required|to\s+be\s+(?:submitted|attached|enclosed))|"
+           r"(?:pre-?\s?qualification|eligibility|qualification)\s+(?:criteri\w+|conditions?|requirements?)|criteri\w+|parameters?|particulars|descriptions?|supporting\s+documents?|"
+           r"documentary\s+(?:evidence|proof)|documents?|page\s+no\b\.?|remarks?|compliance|requirements?|proof)")
+_COLUMNS = re.compile(rf"(?i)(?:\b{_COLUMN}[\s|:/()#.,-]*){{3,}}")
+_NUMBER_COLUMN = re.compile(r"(?i)\bs(?:l|r)?\.?\s*no\b")
+_CAPS_HEADING = re.compile(r"^\W*(?:\d+(?:\.\d+)*[.)]?\s*)?[A-Z][A-Z\s/()&,.-]{7,}(?![a-z])")
+
+
+def table_heading(row: dict) -> bool:
+    """The head of the eligibility table read as a row ('3. PRE-QUALIFICATION ... S.No. Basic Requirement Specific Requirements
+    Documents Required Legal Entity. 10.00 Crores.'): column names and stray cells, no sentence that asks for anything."""
+    req = re.sub(r"\s+", " ", str(row.get("requirement") or "")).strip()
+    m = _COLUMNS.search(req)
+    if not m or not (_NUMBER_COLUMN.search(m.group(0)) or _CAPS_HEADING.match(req)):
+        return False
+    rest = _CAPS_HEADING.sub("", req[:m.start()]) + " . " + req[m.end():]
+    asks = [x for x in re.split(r"(?<=[.;:])\s+", rest) if not _WRAPPER.search(x) and not re.search(r"(?i)\b(?:following|below|above|table)\b", x)
+            and re.search(r"(?i)\b(?:must|shall|should|minimum|at\s+least|not\s+less|has\s+to|have\s+to|valid|is|are|be)\b", x)]
+    return not asks and len(_matter(" ".join(x for x in re.split(r"(?<=[.;:])\s+", rest) if not re.search(r"(?i)\b(?:following|below|above|table)\b", x)))) <= 8
+
+
+_COMPONENT = re.compile(r"(?i)^\W*(?:\d[\d.)]*\s*)?(?:the\s+|all\s+|each\s+|every\s+|any\s+)?(?:proposed\s+|offered\s+|supplied\s+|quoted\s+)?(?:\w+\s+){0,2}?"
+                        r"(?:databases?|dbms|rdbms|servers?|operating\s+systems?|switch(?:es)?|routers?|firewalls?|storage|appliances?|hypervisors?|middleware|load\s+balancers?|ups|"
+                        r"printers?|desktops?|laptops?|cameras?|racks?|web\s+application\s+firewall)\s+(?:\([^)]*\)\s*)?(?:must|shall|should|has\s+to|is\s+to)\b")
+
+
+def component_spec(row: dict) -> bool:
+    """'The database should be certified at EAL4': a property of a component to be supplied, met by the product offered and
+    answered in the compliance sheet. A sentence that speaks of the bidder, its record or its data centre is none."""
+    req = str(row.get("requirement") or "")
+    return bool(_COMPONENT.search(req)) and not _SPEAKS_OF_BIDDER.search(req) and not re.search(r"(?i)\boem\b|\bcertificate\b[^.;]{0,60}\b(?:submit|enclos|attach)|\breject|\beligib|\bdisqualif", req)
+
+
 def is_form_field(row: dict) -> bool:
     """A blank of a bidder-particulars form ('PAN No. of the Agency', 'Has the Applicant been blacklisted? Yes/No'): asks for
     a value, sets no condition."""
@@ -744,21 +778,24 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
                     pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
     (nothing in them is judged); a harvested bid condition is checked (stage), then placed by ``relate_rows``."""
-    from .harvest import MERGE_NOTES, combine_topics, conduct_rule, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
+    from .harvest import MERGE_NOTES, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
     from .separate import separate_rows  # noqa: PLC0415
 
     table, cut_t = separate_rows(table)  # a paragraph that states several conditions: a row for each
     harvested, cut_h = separate_rows(harvested)
     # called a formality by the reader, a conduct rule would be merged into the conflict-of-interest row and never be judged
-    harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and conduct_rule(str(r.get("requirement") or ""))
+    harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and (conduct_rule(str(r.get("requirement") or "")) or linked_to_consultant(str(r.get("requirement") or "")))
                  else r for r in harvested]
+    heads = [r for r in harvested if table_heading(r)]
+    harvested = [r for r in harvested if not table_heading(r)]
+    table = [dict(r, stage="submission") if is_bid(r) and table_heading(r) else r for r in table]
     bid = [dict(r, id=f"PQ-H{len(table) + k + 1}") for k, r in enumerate(harvested) if is_bid(r)]
     bid_keys = {id(r) for r in harvested if is_bid(r)}
     other = [r for r in harvested if id(r) not in bid_keys]
     page_texts = {(p.get("file", ""), int(p.get("page") or 0)): p.get("text") or "" for p in pages or []}
     scored = 0
     for r in bid:
-        if names_a_document(r) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts):
+        if names_a_document(r) or component_spec(r) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts):
             r["stage"] = "submission"
         elif scored_not_required(r, tq_rows or [], page_texts):
             r["stage"] = "later_stage"
@@ -802,7 +839,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
             used.add(r["id"])
         seen.add(str(r["id"]))
     return rows, {"merged_as_duplicates": dup, "merged": list(MERGE_NOTES.get()), "verify": verdicts, "topics_combined": topics,
-                  "scored_not_required": scored, "separated": cut_t + cut_h, "relations": stats}
+                  "scored_not_required": scored, "separated": cut_t + cut_h, "table_headings": len(heads), "relations": stats}
 
 
 _JV_WORD = r"(?:consorti\w+|joint\s+ventures?|jvs?|sub-?\s?contract\w*|sub-?\s?lett?ing)"
@@ -819,6 +856,49 @@ _ONLY_FOR = {  # who the sentence is about: the subject at its start, or "in cas
     "cloud_service_provider": re.compile(r"(?i)^\W*(?:the\s+)?(?:proposed\s+|offered\s+)?(?:csp|cloud\s+service\s+provider)s?(?:\s*\(csp\))?\s+(?:shall|must|should|has|have|will|to)\b"),
     "oem": re.compile(r"(?i)^\W*(?:the\s+)?(?:proposed\s+|offered\s+|\w+\s+)?(?:oem|original\s+equipment\s+manufacturer|manufacturer)s?(?:\s*\(oem\))?\s+(?:shall|must|should|has|have|will|to)\b"),
 }
+
+
+_JV = r"(?:consorti\w+|joint\s+ventures?|jvs?)"
+_ONLY_IF_JV = re.compile(rf"(?i)\b{_JV}\b[^.;]{{0,40}}\b(?:where|wherever|if|when|in\s+case)\s+(?:so\s+)?(?:it\s+is\s+|they\s+are\s+)?(?:permitted|allowed|permissible|applicable)"
+                         rf"|^\W*(?:\d[\d.)]*\s*)?(?:in\s+(?:the\s+)?case\s+(?:of|the\s+bidder\s+is)|if\s+the\s+bidder\s+is|where\s+the\s+bidder\s+is)\s+(?:a\s+|an\s+|any\s+)?{_JV}\b")
+_ONLY_IF_GOODS = re.compile(r"(?i)\b(?:in\s+(?:the\s+)?case\s+of|for|if\s+the\s+tender\s+is\s+for)\s+(?:the\s+)?(?:procurement|supply|purchase|tenders?)\s+(?:of|for)\s+goods\b|\bin\s+case\s+of\s+goods\b")
+_GOODS = re.compile(r"(?i)\b(?:supply|procurement|purchase)\s+(?:of|and)\b|\bhardware\b|\bequipment\b|\bgoods\b")
+_SERVICES = re.compile(r"(?i)\bselection\s+of\s+(?:an?\s+)?(?:\w+\s+){0,3}(?:agency|consultant|service\s+provider|system\s+integrator|firm|vendor)|\bservices?\b|\bdevelopment\b|\bimplementation\b|\bconsultancy\b")
+
+
+def mark_not_applicable(rubric: dict) -> int:
+    """A condition that starts from a case the tender itself rules out: 'joint ventures, where permitted' when another row bars
+    them; 'in case of procurement of goods' in a tender for services. ``applies_if`` names the case, ``status`` becomes
+    not_applicable. When the tender does not decide it the row stays live, with ``applies_if`` filled."""
+    rows = [r for r in rubric.get("pq_criteria") or [] if isinstance(r, dict)]
+    from .separate import _NO_PARTNERS, bars_partners  # noqa: PLC0415
+
+    def bars(r: dict) -> bool:
+        req = str(r.get("requirement") or "")
+        return is_bid(r) and not r.get("variants") and not _ONLY_IF_JV.search(req) and bars_partners(req) and any(re.search(rf"(?i){_JV}", m.group(0)) for m in _NO_PARTNERS.finditer(req))
+
+    barred = [r for r in rows if bars(r)]
+    allows = any(is_bid(r) and re.search(rf"(?i)\b{_JV}\b[^.;]{{0,60}}\b(?:is|are|shall\s+be|may\s+be)\s+(?:allowed|permitted|eligible)\b|\bbids?\s+(?:can|may)\s+be\s+submitted\s+by\s+(?:a\s+)?{_JV}", str(r.get("requirement") or "")) for r in rows)
+    meta = rubric.get("tender_meta") or {}
+    about = f"{meta.get('title') or ''} {meta.get('executive_brief') or ''}"
+    n = 0
+    for r in rows:
+        req = str(r.get("requirement") or "")
+        if not is_bid(r):
+            continue
+        jv, goods = _ONLY_IF_JV.search(req), _ONLY_IF_GOODS.search(req)
+        if not (jv or goods):
+            continue
+        if not r.get("applies_if"):
+            r["applies_if"] = "only for a consortium / joint venture" if jv else "only for the procurement of goods"
+        if jv and barred and not allows and r not in barred:
+            r["status"] = "not_applicable"
+            r["applies_if"] = f"only for a consortium / joint venture, which this tender does not allow ({barred[0].get('id')}, {barred[0].get('rfp_page')})"
+        elif goods and not jv and _SERVICES.search(about) and not _GOODS.search(about):
+            r["status"] = "not_applicable"
+            r["applies_if"] = "only for the procurement of goods; this tender is for services"
+        n += r.get("status") == "not_applicable"
+    return n
 
 
 def mark_who_applies(rubric: dict) -> int:

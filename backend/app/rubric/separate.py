@@ -2,7 +2,8 @@
 
 A condition stands on its own when it is about another matter than the one before it (who the bidder is, what it has done, its
 turnover, a certificate, ...) and has its own subject, threshold or prohibition. What only explains, limits or proves the
-condition before it stays with it: definitions, 'however ...', 'in case of ...', the papers asked for. A numbered item of an
+condition before it stays with it: definitions, 'however ...', 'in case of ...', the papers asked for. Branches of a choice ('A. ... OR B. ...', 'any of the
+following') are one condition, whatever each asks. A numbered item of an
 eligibility table is one requirement as printed; only a prohibition (consortium, more than one bid) is taken out of it."""
 
 from __future__ import annotations
@@ -65,12 +66,23 @@ _VALUES = ("numeric_rule", "formula", "counting_rules", "updation_rule", "person
 _LIST_ITEM = re.compile(r"(?i)^\W*\(?(?:[a-z]|[ivx]{1,4}|\d{1,2})[.)]\s")
 
 
+_COUNTING = re.compile(r"(?i)\b(?:projects?|works?|jobs?|orders?|experience|assignments?|credentials|references?)\b[^.;]{0,120}\b(?:not|never)\s+(?:be\s+)?(?:\w+\s+)?(?:considered|counted|accepted|evaluated|eligible|taken|admissible)\b"
+                       r"|\bnot\s+(?:be\s+)?(?:considered|counted|taken)\b[^.;]{0,40}\b(?:as|towards|for)\s+(?:\w+\s+){0,2}(?:experience|eligibility|qualification)\b")
+
+
+def bars_partners(sentence: str) -> bool:
+    """A ban on consortia / sub-contracting; 'sub-contracted projects will not be considered' only says which experience counts."""
+    return bool(_NO_PARTNERS.search(sentence)) and not (_COUNTING.search(sentence) and not re.search(r"(?i)\b(?:bids?|bidding|tenders?|proposals?)\b", sentence))
+
+
 def topic(sentence: str) -> str | None:
     """What the sentence is about when it is a condition that can stand on its own, else None (it belongs to the one before)."""
     if _LIST_ITEM.match(sentence):  # '(d) participates in more than one bid': an item of the list its lead-in announces
         return None
-    if _NO_PARTNERS.search(sentence):
+    if bars_partners(sentence):
         return "partners"
+    if _COUNTING.search(sentence) and not re.search(r"(?i)\b(?:bids?|bidding|tenders?|proposals?)\b", sentence):
+        return None
     if _LEANS.match(sentence) or _DEFINES.search(sentence):
         return None
     if _ONLY_ONE_BID.search(sentence):
@@ -88,6 +100,61 @@ def sentences(text: str) -> list[str]:
         elif s.strip():
             out.append(s.strip())
     return out
+
+
+# a choice: 'either', 'any of the following', branches joined by OR, lettered or numbered options
+_CHOICE_LEAD = re.compile(r"(?i)\beither\b|\b(?:any|one|anyone)\s*(?:\(?\s*(?:one|1)\s*\)?\s*)?(?:of|from|among)\s+(?:the\s+)?(?:following|these|below)|\bfollowing\s+(?:categor|types?|forms?|entit|kinds?)\w*|\bas\s+(?:a|an)\s*:")
+_OR = re.compile(r"\b(?:OR|Or)\b(?!\s*-)|(?<=[.;,)])\s*or\s+(?=(?:\(?[A-Za-z0-9]{1,3}[.)]\s|(?:the|an?|any)\s|\w+\s+(?:firm|company)))|/\s*OR\s*/")
+_OPTION = re.compile(r"(?:(?<=\s)|^)\(?([A-H]|[a-h]|[1-8]|i{1,3}|iv|v)[.)]\s*(?=[A-Za-z])")
+_PROPER_START = frozenset({"A", "a", "1", "i"})
+
+
+def choice_span(text: str) -> tuple[int, int] | None:
+    """Where the branches of ONE condition stand in the text: from the sentence that opens the choice to the last branch.
+    'The bidder should be A. a proprietorship firm ... OR an entity registered under ... OR C. a partnership' is one condition."""
+    ors = [m for m in _OR.finditer(text)]
+    lead = _CHOICE_LEAD.search(text)
+    options = [m for m in _OPTION.finditer(text) if lead is None or m.start() >= lead.start()]
+    labelled = [m for m in options if m.group(1)[0].isalpha() and m.group(1)[0].isupper()] if lead is None else options
+    if len({m.group(1) for m in labelled}) < 2 or not lead and not any(m.group(1) in _PROPER_START for m in labelled):
+        labelled = []  # one letter with a full stop is an initial, not a list of options
+    marks = [m.start() for m in ors] + ([m.start() for m in labelled] if lead or ors else [])
+    if not marks:
+        return None
+    first = min(marks + ([lead.start()] if lead else []))
+    start = max((m.end() for m in _SPLIT_AT.finditer(text) if m.end() <= first), default=0)
+    if ors and text[start:first].strip(" .;,/") == "":  # the OR opens its sentence: the branch before it is the sentence before
+        start = max((m.end() for m in _SPLIT_AT.finditer(text) if m.end() < start), default=0)
+    last = max(marks)
+    end = next((m.start() for m in _SPLIT_AT.finditer(text) if m.start() > last + 3), len(text))
+    return start, end
+
+
+_OF_THE_BRANCH = ("entity", "certificate", "tax")
+
+
+def _units(text: str) -> list[tuple[str, bool]]:
+    """(sentence, is a choice): the branches of a choice, and what is said about each, stay in one piece."""
+    span = choice_span(text)
+    if span is None:
+        return [(s, False) for s in sentences(text)]
+    before, choice, after = text[:span[0]].strip(), text[span[0]:span[1]].strip(), text[span[1]:].strip()
+    tail = sentences(after) if after else []
+    while tail and topic(tail[0]) in (None, *_OF_THE_BRANCH):  # 'The company should be incorporated under ...'
+        choice += " " + tail.pop(0)
+    return [(s, False) for s in (sentences(before) if before else [])] + [(choice, True)] + [(s, False) for s in tail]
+
+
+_KINDS_OF_BIDDER = re.compile(r"(?i)\b(proprietor\w*|partnership|compan(?:y|ies)|llp|limited\s+liability|societ(?:y|ies)|trust|cooperative|government|psu|individual)\b")
+
+
+def _choice_topic(choice: str) -> str | None:
+    """What a choice is about: its branches' topic; the kinds of bidder it names; None when it only continues the condition before it."""
+    if _LEANS.match(choice) or _DEFINES.search(choice) or _LIST_ITEM.match(choice):
+        return None
+    if len({m.group(1).lower()[:7] for m in _KINDS_OF_BIDDER.finditer(choice)}) >= 2 and _ASKS.search(choice):
+        return "entity"
+    return next((t for t in map(topic, sentences(choice)) if t), None) or topic(re.sub(r"[.;]\s+", ", ", choice))
 
 
 def _clauses(sentence: str) -> list[tuple[str, str]]:
@@ -130,9 +197,9 @@ def separate(text: str, numbered: bool = False) -> list[tuple[str, str, str]]:
     """[(topic, requirement, printed words)] - one entry for each condition; one entry in all when the text is one condition."""
     text = re.sub(r"\s+", " ", text).strip()
     pieces: list[list[Any]] = []  # [topic, requirement, printed]
-    for s in sentences(text):
-        for words, lead in ([(s, "")] if numbered else _clauses(s)):
-            t = topic(lead + words)
+    for s, choice in _units(text):
+        for words, lead in ([(s, "")] if numbered or choice else _clauses(s)):
+            t = _choice_topic(words) if choice else topic(lead + words)
             if numbered and t not in ("partners", "one_bid"):
                 t = None if pieces else "item"
             if t is None or pieces and any(t == p[0] for p in pieces):

@@ -1196,3 +1196,38 @@ def test_a_members_rule_repeated_in_a_table_is_still_folded():
     again = row("PQ-H2", "Average annual turnover: Lead Member not less than 75%", "p.26", "D-3", "jv_consortium")
     out, _ = relate_rows([first], [again], Relate({"Average annual": ("same", "individually meet", "same")}), None)
     assert len(out) == 1
+
+
+# Branches of a choice are ONE condition ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", [
+    "The Bidder should be A. Proprietorship firm registered under the Shops Act with a valid certificate. OR an entity registered under the Companies Act, 2013. The company should be incorporated in India OR C. partnership firm registered under the Partnership Act OR B. Copy of certificate of incorporation",
+    "The Bidder should be A. Proprietorship firm (certified copy of registration certificate) registered under relevant Act OR B. An entity registered under the Companies Act 1956/2013 OR C. A partnership firm registered under the Indian Partnership Act 1932. B. Copy of certificate of incorporation. C. Registered partnership deed.",
+    "The applicant must be any of the following: (a) a company incorporated in India; (b) a registered society holding a valid ISO 9001 certificate; (c) an LLP registered under the LLP Act.",
+    "The vendor shall either be a company registered in India. Or the vendor shall be a firm certified by the State. Or the vendor shall be a cooperative society.",
+    "Bidder should be one of these:\n1. Proprietorship firm. The firm should have a certified trade licence.\n2. Company. The company should be incorporated under the Companies Act.\n3. LLP registered in India.",
+    "The bidder should be a proprietorship firm, should hold a certified registration, or the bidder should be a company registered under the Companies Act, or the bidder should be a partnership firm.",
+    "The Bidder should have a turnover of Rs 5 crore in the last three years OR the bidder should have positive net worth of Rs 2 crore. Certificate of the auditor to be submitted.",
+    "Legal entity: the bidder must be ONE OF THE FOLLOWING - A) Sole proprietorship holding a certified trade licence. The certificate must be valid on the bid date. B) Private or public limited company. The company must be in existence for three years. C) Registered society.",
+    "The Agency shall be a company incorporated in India\nOR\nThe Agency shall be a partnership firm with a certified deed\nOR\nThe Agency shall be a proprietorship firm registered under the relevant Act\nCopy of incorporation certificate / partnership deed / registration certificate",
+])
+def test_branches_of_a_choice_are_one_row_whatever_the_layout(text):
+    from backend.app.rubric.separate import separate_rows
+    r = row("PQ-1", text, sl="1")
+    assert separate_rows([r]) == ([r], 0)
+    assert separate_rows([dict(r, harvested=True)])[1] == 0
+
+
+def test_conditions_beside_a_choice_are_still_rows_of_their_own():
+    from backend.app.rubric.separate import separate_rows
+    out, cut = separate_rows([row("PQ-1", "The bidder should be A. a proprietorship firm with a certified licence OR B. a company registered under the Companies Act. The bidder must have an average turnover of Rs 3 crore in three years. Consortium is not permitted.", sl="Intro")])
+    assert cut == 2 and [r["title"] for r in out] == ["Bidder's legal status", "Turnover", "No consortium"]
+    assert "proprietorship" in out[0]["requirement"] and "Companies Act" in out[0]["requirement"]
+
+
+def test_three_prohibitions_in_one_paragraph_stay_three_rows():
+    from backend.app.rubric.separate import separate_rows
+    text = "Each bidder shall submit only one bid. Consortium or joint venture is not permitted. The bidder must not have been blacklisted by any government department."
+    out, _ = separate_rows([row("PQ-1", text, sl="4")])
+    assert [r["title"] for r in out] == ["One bid per bidder", "No consortium or joint venture", "Non-blacklisting"]

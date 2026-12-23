@@ -213,6 +213,10 @@ Telemetry records each call's `purpose` and `section` (`all`, `details`, `pq`, `
      the corrigendum. `deleted_text` (a list of the same objects) = only a part was taken out of the `requirement`.
    - An amended row's `requirement` states the new value; `requirement_before`, `amended_by` and `amendment_text` keep the change. A
      change that could not be placed leaves the text alone and sets `needs_review` with a reason (`amend.py`).
+   - Only the authority changes a tender (`authority.py`): a bidder's query answered "As per RFP", "no change", "not accepted" ... is
+     dropped from `corrigenda_changes`; when the speaker is unclear the change stays listed with `speaker: "unclear"`, the row keeps its
+     text and gets `amendment_text`, `needs_review` and a reason. Final dates follow the last accepted amendment, the original is kept.
+   - `status: "not_applicable"` with `applies_if`: a condition for a case the tender itself rules out.
    - The EMD / bid security is a row of its own at stage `submission`: a formality, never a judged bid condition.
    - `pq_criteria[].parts` holds only restatements for display: nothing in it needs a verdict of its own.
    - `tq_criteria[].raw_max_marks` and `marks_scale` (`{"raw_total", "scaled_to", "factor"}`): a section scored out of A and scaled to

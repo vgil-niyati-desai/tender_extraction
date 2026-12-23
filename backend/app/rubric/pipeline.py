@@ -19,7 +19,7 @@ from .extract import (Context, RubricError, amendment_contexts, build_context, b
                       extract_rubric)
 from .metrics import Metrics
 from .harvest import file_roles, harvest
-from .relations import fix_polarity_titles, mark_who_applies, place_harvested
+from .relations import fix_polarity_titles, mark_not_applicable, mark_who_applies, place_harvested
 from .confidence import apply_opinions
 from .bds_join import enrich_rubric_rows
 from .consolidate import consolidate_bid_rows, filter_other_noise
@@ -151,6 +151,7 @@ def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple
     n_scaled = scale_groups(rubric, Sources(base_pages, amendments))
     fix_polarity_titles(rubric)
     mark_who_applies(rubric)
+    mark_not_applicable(rubric)
     timings: dict[str, float] = {}
     validation = validate(rubric, Sources(base_pages, amendments), amendment_order, timings)
     validation["changes_applied_to_rows"] = n_applied

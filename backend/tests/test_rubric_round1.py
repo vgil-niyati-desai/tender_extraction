@@ -35,8 +35,8 @@ def test_original_opening_date_from_the_change_chain_or_the_final_date():
     r = _rubric()
     r["tender_meta"]["original_bid_open_date"] = "13.11.2026"
     r, v = _run(r)
-    assert any("original_bid_open_date '13.11.2026' differs from the RFP's opening line (30.10.2026)" in w["message"]
-               for w in v["warnings"])
+    # an amended date taken for the original one is put back to the date the RFP prints; the model's value is kept beside it
+    assert r["tender_meta"]["original_bid_open_date"] == "30.10.2026" and r["tender_meta"]["original_bid_open_date_by_model"] == "13.11.2026"
 
 
 def test_details_prompt_asks_for_the_original_opening_date_and_the_new_rules():

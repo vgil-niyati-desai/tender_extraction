@@ -268,7 +268,7 @@ _CERT_OR_STATUTORY = re.compile(
 def candidates(clauses: list[Clause]) -> list[Clause]:
     """Clauses that read like a requirement (code pre-filter): an obligation word is enough. The subject need not be the
     bidder - 'the solution must be capable of ...' inside an eligibility list is a condition too; the model decides."""
-    return [c for c in clauses if len(c.text) >= 25 and (_OBLIGATION.search(c.text) or _DECLARED_FACT.search(c.text))
+    return [c for c in clauses if len(c.text) >= 25 and (_OBLIGATION.search(c.text) or _DECLARED_FACT.search(c.text) or linked_to_consultant(c.text))
             and (not is_template_clause(c.text) or _DECLARED_FACT.search(c.text)) and not is_employer_procedure_clause(c.text)]
 
 
@@ -308,7 +308,9 @@ _DECLARED_FACT = re.compile(
     r"insolven|bankrupt|liquidation|litigation|legal\s+(?:action|proceedings|cases?)|criminal|conflict\s+of\s+interest|corrupt|fraudulent)"
     # the same fact put the other way round: 'No legal or regulatory action is pending against us'
     r"|\bno\b[^.;]{0,80}\b(?:actions?|proceedings?|cases?|litigations?|investigations?|enquir(?:y|ies)|inquir(?:y|ies)|suits?|prosecutions?)\b[^.;]{0,60}"
-    r"\b(?:pending|initiated|instituted|under\s*way|contemplated|filed)\b[^.;]{0,40}\bagainst\s+(?:us|me|our|my|(?:the\s+)?(?:bidder|firm|company|agency|tenderer|applicant))\b")
+    r"\b(?:pending|initiated|instituted|under\s*way|contemplated|filed)\b[^.;]{0,40}\bagainst\s+(?:us|me|our|my|(?:the\s+)?(?:bidder|firm|company|agency|tenderer|applicant))\b"
+    # and what it has paid: 'we have paid all taxes and filed our returns'
+    r"|(?:\b(?:i\s*/\s*we|we|i)\b|\b(?:the|our)\s+(?:bidder|firm|company|agency)\b)[^.;]{0,160}?\b(?:have|has|having)\s+(?:\w+\s+){0,2}?(?:paid|deposited|cleared|discharged|filed)\b[^.;]{0,80}?\b(?:tax(?:es)?|statutory\s+dues|returns?|gst|epf|provident\s+fund)\b")
 _CONDUCT = (r"(?:corrupt\w*|fraud\w*|collusi\w+|coerci\w+|brib\w+|bid-?\s?rigging|cartel\w*|(?:prohibited|undesirable|restrictive|obstructive|unethical|unfair|illegal)\s+(?:trade\s+)?(?:practices?|means|conduct|activit\w+))")
 _DISQUALIFIES = re.compile(
     r"(?is)\b(?:canvass\w*|influenc\w+|corrupt|fraudulent|collusi\w+|coerci\w+|bribe\w*|misrepresent\w*)\b.{0,260}?\b(?:disqualif\w*|reject\w*|not\s+be\s+considered|debar\w*)\b"
@@ -329,8 +331,18 @@ def conduct_rule(text: str) -> bool:
     return bool(_DISQUALIFIES.search(text) and _CONDUCT_RX.search(text))
 
 
+_LINK = r"(?:link\w*|associat\w*|affiliat\w*|connect\w*|relat\w*|engag\w*|hired|involv\w*)"
+_CONSULTANT = r"\bconsultants?\b[^.;]{0,160}?\b(?:prepar\w*|design\w*|draft\w*|specification\w*)\b"
+_NO_CONSULTANT = re.compile(rf"(?i)\b(?:not|no|nor|neither|never|without)\b[^.;]{{0,120}}?\b{_LINK}\b[^.;]{{0,160}}?{_CONSULTANT}")
+
+
+def linked_to_consultant(text: str) -> bool:
+    """'The bidder must have no link with the consultant who prepared the tender': who may bid, like a conflict of interest."""
+    return bool(_NO_CONSULTANT.search(text))
+
+
 def bid_by_wording(text: str) -> bool:
-    return bool(_DECLARED_FACT.search(text) or _DISQUALIFIES.search(text) or _PARTY_REJECTED.search(text))
+    return bool(_DECLARED_FACT.search(text) or _DISQUALIFIES.search(text) or _PARTY_REJECTED.search(text) or linked_to_consultant(text))
 
 
 def needs_second_look(c: Clause) -> bool:
@@ -701,11 +713,13 @@ def printed_on(passage: str, file: str, pages: list[int], page_text: dict[tuple[
 
 
 def left_out(text: str, passages: list[str]) -> list[str]:
-    """The stretches of a clause that no row took and that still state a condition (60+ characters with an obligation)."""
+    """The stretches of a clause that no row took and that still state a condition (60+ characters with an obligation, or a
+    fact the bidder declares about itself)."""
     rest = [text]
     for p in passages:
         rest = [piece for part in rest for piece in (part.split(p, 1) if p in part else [part])]
-    return [r.strip() for r in rest if len(_one_line(r)) >= 60 and _STRONG.search(r) and _PARTY_OR_THING.search(r)]
+    return [r.strip() for r in rest if len(_one_line(r)) >= 60 and _STRONG.search(r) and _PARTY_OR_THING.search(r)
+            or len(_one_line(r)) >= 25 and _DECLARED_FACT.search(r)]
 
 
 _PARTY_OR_THING = re.compile(_PARTY.pattern[:-3] + r"|solution|system|software|product|data\s+cent(?:re|er)|experience|turnover|credentials)\b", re.I)
@@ -811,7 +825,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 and not re.search(r"(?i)\b(?:guarantor|surety|the\s+bank)\b", c.text)]
     clauses.extend(declared)
     cands.extend(declared)
-    cands = [u for c in cands for u in units(c) if len(u.text) >= 25 and (_OBLIGATION.search(u.text) or _DECLARED_FACT.search(u.text))]
+    cands = [u for c in cands for u in units(c) if len(u.text) >= 25 and (_OBLIGATION.search(u.text) or _DECLARED_FACT.search(u.text) or linked_to_consultant(u.text))]
     h.candidates = len(cands)
     budget = [MAX_HARVEST_CALLS]
     budget_lock = threading.Lock()
@@ -1020,6 +1034,20 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             h.rows.extend(rows)
         # still no row for a clause called bid: its own text is the row (never lost silently); the stage check decides
         got = {str(r.get("clause_text") or "")[:400] for r in h.rows if r.get("stage") == "bid"}
+        taken = " ".join(re.sub(r"\W+", " ", str(r.get("requirement") or "")).lower() for r in h.rows)
+        for c in skipped:  # a fact the bidder declares, left out of its clause's rows twice: its own sentence is the row
+            if id(c) in read_from or any(c is x for x in chosen):
+                continue
+            for fact in (x for x in _SENTENCE.split(c.text) if _DECLARED_FACT.search(x) and len(_one_line(x)) >= 25):
+                if re.sub(r"\W+", " ", fact).lower().strip() in taken:
+                    continue
+                label = f"p.{c.pages[0]}" if len(c.pages) == 1 else f"p.{c.pages[0]}-{c.pages[-1]}"
+                row = {"rfp_sl_no": c.id, "title": first_sentences(_one_line(fact), 80), "requirement": _one_line(fact)[:1500], "source_quote": first_sentences(fact),
+                       "stage": "bid", "category": "other", "harvested": True, "clause_text": full_clause(c)[0]}
+                if c.file not in base_files or len(base_files) > 1:
+                    label, row["source_file"] = f"{c.file} {label}", c.file
+                h.rows.append(dict(row, rfp_page=label))
+                h.from_text += 1
         for c in chosen:
             if c.stage != "bid" or id(c) in read_from:
                 continue
