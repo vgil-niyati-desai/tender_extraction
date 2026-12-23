@@ -1828,6 +1828,9 @@ def test_solvency_is_its_own_check_and_never_net_worth():
     sol = {"sol": ("Bank Solvency Certificate", {1: "STATE BANK OF INDIA\nSOLVENCY CERTIFICATE\nDate: 05/12/2026\n"
                                                     "This is to certify that the solvency of M/s Example Ltd is to the "
                                                     "extent of Rs. 120 crore."})}
+    late = check_solvency(_DocCtx(sol), {"id": "PQ-S", "requirement": req}, EvidenceBag("PQ-S"))[0]  # dated after the bid of 12.11.2026
+    assert late["verdict"] == UTV and "05/12/2026" in late["explanation"] and "after the bid date" in late["explanation"]
+    sol = {"sol": ("Bank Solvency Certificate", {1: sol["sol"][1][1].replace("05/12/2026", "05/10/2026")})}
     assert check_solvency(_DocCtx(sol), {"id": "PQ-S", "requirement": req}, EvidenceBag("PQ-S"))[0]["verdict"] == MEETS
     low = {"sol": ("Bank Solvency Certificate", {1: sol["sol"][1][1].replace("120 crore", "40 crore")})}
     assert check_solvency(_DocCtx(low), {"id": "PQ-S", "requirement": req}, EvidenceBag("PQ-S"))[0]["verdict"] == DNM

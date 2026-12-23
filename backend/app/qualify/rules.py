@@ -29,8 +29,12 @@ def years_between(start: date, end: date) -> float:
     return years + max(0, (end - anniversary).days) / 365.25
 
 
-def years_in_business(incorporated: date, bid_date: date, min_years: float) -> tuple[str, str]:
+def years_in_business(incorporated: date, bid_date: date, min_years: float, most: float | None = None) -> tuple[str, str]:
     years = years_between(incorporated, bid_date)
+    if most is not None and years > most:
+        return DNM, f"incorporated {incorporated.isoformat()}: {years:.1f} years on the bid date, more than the {most:g} years allowed"
+    if most is not None and not min_years:
+        return MEETS, f"incorporated {incorporated.isoformat()}: {years:.1f} years on the bid date {bid_date.isoformat()} (at most {most:g})"
     if years >= min_years:
         return MEETS, f"incorporated {incorporated.isoformat()}: {years:.1f} years on the bid date {bid_date.isoformat()} (>= {min_years:g})"
     return DNM, f"incorporated {incorporated.isoformat()}: only {years:.1f} years on the bid date (< {min_years:g})"
@@ -195,7 +199,7 @@ def turnover_verdict(window: list[str], threshold: float, average: bool, certs: 
             out["fixable"].append(f"ask the CA for one certificate covering FY {window[0]} to {window[-1]}")
     for c in certs:  # the same FY with different amounts in two certificates
         for fy, amount in c["values"].items():
-            if fy in values and abs(amount - values[fy]) > 1:
+            if fy in values and abs(amount - values[fy]) > max(1, 0.005 * abs(values[fy])):  # a figure rounded to lakhs or crores is no difference
                 out["notes"].append(f"FY {fy}: {c['name']} shows {amount:,.0f}, the figure used is {values[fy]:,.0f}")
     out["values"] = values
     out["evidence_ids"] = [ev[fy] for fy in window if fy in ev]

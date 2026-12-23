@@ -2,18 +2,21 @@
 personnel, declarations). Experience checks live in ``experience.py``."""
 from __future__ import annotations
 
+import math
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
+from . import amounts, own_paper, periods, yearly
 from . import patterns as P
 from .balance import balance_sheet, sheet_gap
-from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, part
+from .dates import months_before
+from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, not_checked, part
 from .pms_client import PMSError
 from .policy import DNM, MEETS, PARTIAL, UTV
 from . import scope as S
 from . import services as SV
-from .rules import same_standard, certificate_gap, certificate_verdict, gstin_pan_consistent, id_variants, turnover_verdict, years_in_business
+from .rules import same_standard, certificate_gap, certificate_verdict, gstin_pan_consistent, id_variants, years_in_business
 
 CHECK_TYPES = ("legal_entity", "years_in_business", "turnover", "net_worth", "profit", "solvency", "financial_documents",
                "certification", "liquid_assets", "product_ownership", "oem_authorisation", "letter_if_applicable", "authorisation_document",
@@ -877,15 +880,17 @@ def check_registration_state(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -
 
 def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
     text = crit.get("requirement") or ""
-    m = re.search(r"\b(\d{1,2}|" + "|".join(P.NUM_WORDS) + r")\s*(?:\(\s*\w+\s*\)\s*)?(?:completed\s+|full\s+)?"
-                  r"(?:calendar\s+|financial\s+)?years?\b", text, re.I)  # '5 years', 'Three years', 'five (5) years'
-    n = (int(m.group(1)) if m.group(1).isdigit() else P.NUM_WORDS[m.group(1).lower()]) if m else 0
-    min_years = float((crit.get("numeric_rule") or {}).get("min_value") or n or 0)
+    asked = [a for a in periods.ages(text) if a["about"] != "trade"] or periods.ages(text)
+    named = [a for a in asked if a["about"] == "age"] or asked  # years of existence before years nothing is said about
+    most = min((a["years"] for a in named if a["limit"] == "max"), default=None)  # 'incorporated not more than 10 years before'
+    rule = crit.get("numeric_rule") or {}
+    min_years = max((a["years"] for a in named if a["limit"] == "min"), default=0.0) or (0.0 if named else float(
+        rule.get("min_value") or 0) if re.search(r"year", f"{rule.get('unit')} {rule.get('metric')}", re.I) else 0.0)
     if not ctx.identity.get("incorporated"):
         check_legal_entity(ctx, crit, EvidenceBag("_scratch"))
     inc = ctx.identity.get("incorporated")
     ref, ref_how = P.reference_date(text, ctx.bid_date)
-    if not inc or not ref or not min_years:
+    if not inc or not ref or not (min_years or most):
         return part("Years in business", "years_in_business", UTV, "incorporation date, bid date or minimum years "
                     "not available")
     for meta, pages in _identity_docs(ctx)["incorporation"] + _identity_docs(ctx)["pan"]:
@@ -894,7 +899,7 @@ def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
                 if d["date"] == inc:
                     ev = bag.add_quote(meta, pages, d["quote"], page=n, extracted_by="pattern",
                                        fact=f"incorporated {inc.isoformat()}", supports="years in business")
-                    verdict, why = years_in_business(inc, ref, min_years)
+                    verdict, why = years_in_business(inc, ref, min_years, most)
                     why = why.replace("the bid date", f"the reference date ({ref_how})")
                     return part("Years in business", "years_in_business", verdict, why, [ev],
                                 noncompliance=[ev] if verdict == DNM else None)
@@ -936,8 +941,8 @@ def field_years_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[s
     from . import experience as X
 
     label, ref = f"Years in the line of work: {field[:80]}", P.reference_date(text, ctx.bid_date)[0]
-    m = re.search(r"\b(\d{1,2}|" + "|".join(P.NUM_WORDS) + r")\s*(?:\(\s*\w+\s*\)\s*)?(?:\w+\s+)?years?\b", text, re.I)
-    n = (int(m.group(1)) if m.group(1).isdigit() else P.NUM_WORDS[m.group(1).lower()]) if m else 0
+    spans = periods.ages(text)
+    n = math.ceil(next((a["years"] for a in spans if a["about"] == "trade"), spans[0]["years"] if spans else 0))
     gap = part(label, "years_in_business", UTV, f"not checked: the age of the company does not show {n or 'the'} years in {field[:80]}",
                gaps=[f"{n or 'the'} years in {field[:80]} not shown"], fixable=["the earliest work order or client certificate of this work"])
     gap["needs_review"] = [f"not checked: {n or 'the'} years in {field[:80]}"]
@@ -971,24 +976,28 @@ def field_years_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[s
 
 def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     requirement = crit.get("requirement") or ""
-    per = fy_period(ctx, requirement, None)
+    per = _own_period(ctx, requirement, "turnover")
     window, how = per["fys"], per["problem"] or per["how"]
-    threshold = P.required_amount_inr(requirement, crit.get("numeric_rule"))
-    average = bool(re.search(r"\baverage\b", requirement, re.I))
-    parts = []
-    if threshold is None:
+    ask = crit.get("_asked") or amounts.asked(requirement, "turnover", crit.get("numeric_rule"))
+    parts = [not_checked(f"{x}", "turnover") for x in [*ask.open, *periods.left_over(requirement, per)]]
+    if not ask.values:
         return _turnover_share_of_other_row(ctx, crit, bag) or \
-            [part("Turnover", "turnover", UTV, "turnover threshold could not be read from the requirement")]
-    certs = []
+            [part("Turnover", "turnover", UTV, "the turnover asked could not be read as a rupee figure" + (f": {'; '.join(ask.open)}" if ask.open else ""),
+                  gaps=[f"not checked: {x}" for x in ask.open])]
+    certs, doubts = [], []
     unread = []
     for d in ctx.company_docs_of("CA Certificate", "Financial Statement"):
         meta, pages = ctx.doc(d["id"])
         rows_found = False
         for n, text in pages.items():
-            rows = P.turnover_table(text)
+            rows = [x for x in P.turnover_table(text) if not x.get("group") or re.search(r"consolidated|group", requirement, re.I)]
             if not rows:
                 continue
             rows_found = True
+            strict = re.search(r"audited|provisional", requirement, re.I)
+            for x in [x for x in rows if x.get("doubt")]:
+                doubts.append(f"FY {x['fy']} in {meta.get('file_name')}: '{x['doubt']}'")
+            rows = [x for x in rows if not (strict and x.get("doubt"))]  # audited figures asked: a provisional one is none
             values, ev = {}, {}
             for r in rows:
                 quote = r["quote"]
@@ -1008,22 +1017,35 @@ def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
             got = _llm_turnover(ctx, crit, meta, pages, bag)
             if got:
                 certs.append(got)
-    bid = ctx.bid_date
-    if bid and any(c.get("issued") and c["issued"] <= bid and set(window) <= set(c["values"]) for c in certs):
-        # a certificate dated on or before the bid date covers the years: one dated after the bid is not used
-        certs = [c for c in certs if not (c.get("issued") and c["issued"] > bid)]
-    any_year = bool(re.search(r"\b(?:in\s+)?any\s+(?:one|1)\s*(?:\(\s*\w+\s*\)\s*)?(?:financial\s+)?(?:year\s+)?(?:of|in|out\s+of)\s+"
-                              r"(?:the\s+)?(?:last|preceding|past|previous)", requirement, re.I))
-    res = turnover_verdict(window, threshold, average, certs, any_year=any_year and not average)
+    in_time, late = yearly.before_the_bid(certs, ctx.bid_date)
+
+    def judged(years: list[str]) -> dict[str, Any]:
+        got = yearly.verdict(requirement, years, ask, in_time)
+        if late and got["verdict"] not in (MEETS, DNM):  # a paper dated after the bid shows the figure, but could not be in the bid
+            more = yearly.verdict(requirement, years, ask, certs)
+            if more["verdict"] in (MEETS, DNM, PARTIAL):
+                names = "; ".join(f"{c['name']} (dated {c['issued'].isoformat()})" for c in late if set(c["ev"].values()) & set(more["evidence_ids"]))
+                got = {**more, "verdict": PARTIAL if more["verdict"] == MEETS else more["verdict"]}
+                if names and more["verdict"] != DNM:
+                    got["explanation"] += f"; but only by a paper dated after the bid date {ctx.bid_date.isoformat()}: {names}"
+                    got["fixable"] = [*got["fixable"], "a CA certificate dated on or before the bid date"]
+        return got
+    res = judged(window)
     by = "rule" if all(bag.items[int(i.split("/E")[1]) - 1]["extracted_by"] == "pattern" for i in res["evidence_ids"]) \
         else "rule+llm"
-    label = f"{'Average' if average else 'Annual'} turnover >= ₹{threshold / 1e5:,.0f} lakh, FY {', '.join(window)} ({how})"
+    mode = res.get("mode") or yearly.mode_of(requirement)
+    named = " / ".join(dict.fromkeys(f"{'<=' if a.limit == 'max' else '>='} ₹{a.inr / 1e5:,.0f} lakh" for a in ask.values))
+    label = f"{ {'average': 'Average', 'total': 'Total'}.get(mode.way, 'Annual')} turnover {named}{f', {mode.said}' if mode.way == 'some' else ''}, FY {', '.join(window)} ({how})"
     tp = part(label, "turnover", res["verdict"], res["explanation"], res["evidence_ids"], decided_by=by,
               gaps=res["gaps"], fixable=res["fixable"], noncompliance=res["noncompliance"], notes=res["notes"])
+    if res.get("ask"):
+        tp["needs_review"] = [res["ask"]]
+    if doubts:
+        tp["needs_review"] = [*(tp.get("needs_review") or []), *(f"provisional or un-audited figure: {x}" for x in dict.fromkeys(doubts))]
     if per.get("assumed"):
         tp["explanation"] = f"Years {per['how']}. " + tp["explanation"]
     if per.get("not_yet_audited"):  # the year left out may have been audited by the bid date after all: say what
-        alt = turnover_verdict(per["unaudited_fys"], threshold, average, certs, any_year=any_year and not average)
+        alt = judged(per["unaudited_fys"])
         if alt["verdict"] != res["verdict"]:  # the verdict would be with it, for review
             line = (f"if FY {per['not_yet_audited']} was audited by the bid date (no audited statement for it dated by "
                     f"then is in PMS), FY {', '.join(per['unaudited_fys'])} give {alt['verdict']}: {alt['explanation']}")
@@ -1031,7 +1053,7 @@ def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
             tp["needs_review"] = list(tp.get("needs_review") or []) + [line]
     if per.get("problem"):
         ctx.bid_date_review(tp, "the financial years of the turnover condition could not be set")
-    parts.append(tp)
+    parts.insert(0, tp)
     segment = turnover_segment(requirement)
     if segment:
         parts.append(_turnover_segment(ctx, segment, bag,
@@ -1169,16 +1191,16 @@ def _fy_docs(ctx: Ctx, types: tuple[str, ...]) -> list[tuple[dict, dict, dict[in
     for d in ctx.company_docs_of(*types):
         meta, pages = ctx.doc(d["id"], max_chars=60000)
         out.append((d, meta, pages))
-    return out
+    return sorted(out, key=lambda x: bool(own_paper.dated_after(x[0], ctx.bid_date)))  # papers that existed on the bid date first
 
 
 def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """Positive (or minimum) net worth for the named years / as on a date, from CA net-worth certificates and
     certificate tables; 'not under insolvency / liquidation' is a declaration, i.e. an action."""
     req = crit.get("requirement") or ""
-    per = fy_period(ctx, req, None)
+    per = _own_period(ctx, req, "net_worth")
     window, how = per["fys"], per["how"]
-    ref, _ = P.as_on_date(req)
+    ref = per["ref"]
     if not window and ref and not per["problem"]:
         start = ref.year - 1 if (ref.month, ref.day) <= (3, 31) else ref.year
         window, how = [P.fy_label(start)], f"as on {ref.isoformat()}"
@@ -1189,7 +1211,8 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
         p = part("Net worth", "net_worth", UTV, f"the financial years could not be set: {per['problem'] or per['how']}",
                  gaps=["financial years for the net-worth condition not determined"])
         return [ctx.bid_date_review(p, "the financial years of the net-worth condition could not be set")]
-    minimum = P.required_amount_inr(req, crit.get("numeric_rule")) or 0.0
+    ask = amounts.asked(req, "net_worth", crit.get("numeric_rule"))
+    minimum = ask.highest or 0.0
     found: dict[str, tuple[float, str]] = {}
     for d, meta, pages in _fy_docs(ctx, ("CA Certificate", "Financial Statement")):
         for n, t in sorted(pages.items()):
@@ -1200,13 +1223,26 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
                                        values={"fy": f["fy"], "amount_inr": f["amount"]})
                     if ev:
                         found[f["fy"]] = (f["amount"], ev)
-    label = f"Net worth {'positive' if not minimum else f'>= ₹{minimum / 1e5:,.0f} lakh'} for FY {', '.join(window)} ({how})"
+    label = f"Net worth {f'({ask.open[0]})' if ask.open and not minimum else 'positive' if not minimum else f'>= ₹{minimum / 1e5:,.0f} lakh'} for FY {', '.join(window)} ({how})"
     parts = []
     missing = [fy for fy in window if fy not in found]
-    low = [fy for fy, (v, _) in found.items() if v <= minimum]
+    low = [fy for fy, (v, _) in found.items() if (v < minimum if minimum else v <= 0)]
     ids = [e for _, e in found.values()]
     shown = ", ".join(f"{fy}: ₹{v / 1e7:,.2f} Cr" for fy, (v, _) in sorted(found.items()))
-    if low:
+    mode = yearly.mode_of(amounts.clause(req, "net_worth"))
+    if low and mode.way == "some" and len(window) - len(low) - len(missing) >= mode.n:  # 'positive in two years out of the last three'
+        parts.append(part(label.replace(" for FY", f" {mode.said}, FY", 1), "net_worth", MEETS, f"net worth {shown}: {len(window) - len(low) - len(missing)} of {len(window)} years, {mode.n} needed", ids))
+        low, missing, settled = [], [], True
+    else:
+        settled = False
+    lots = low and ask.lowest is not None and ask.lowest < minimum and all(found[fy][0] >= ask.lowest for fy in low)
+    if settled:
+        pass
+    elif ask.open and not minimum and found and not low:  # an amount nobody could read is never 'above zero'
+        parts.append(part(label, "net_worth", UTV, f"net worth {shown}; not checked against the amount asked: {'; '.join(ask.open)}", ids, gaps=[f"not checked: {x}" for x in ask.open]))
+    elif lots:
+        parts.append(part(label, "net_worth", UTV, f"the condition names several amounts ({', '.join(a.text for a in ask.values)}) and which one applies is open; net worth {shown}", ids))
+    elif low:
         parts.append(part(label, "net_worth", DNM, f"net worth not above the minimum in FY {', '.join(low)} ({shown})",
                           ids, noncompliance=[found[fy][1] for fy in low]))
     elif not found:
@@ -1220,6 +1256,7 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
         parts.append(part(label, "net_worth", MEETS, f"net worth {shown}", ids))
     if per.get("assumed"):
         parts[-1]["explanation"] = f"Years {per['how']}. " + parts[-1]["explanation"]
+    parts += [not_checked(x, "net_worth") for x in [*(ask.open if minimum else ()), *periods.left_over(req, per)]]
     er = re.search(r"(?:not|never)\s+(?:have\s+|be(?:en)?\s+)?erod\w*\s+(?:by\s+)?(?:more\s+than|beyond|over)\s+(\d+(?:\.\d+)?)\s*%",
                    req, re.I)
     if er:  # 'should not have eroded by more than 30%': year-on-year fall of net worth, from the same figures
@@ -1248,9 +1285,6 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
     return parts
 
 
-_PROFIT_MIN = re.compile(r"(?:net\s+profit|profits?\s+after\s+tax|\bPAT\b)[^.;]{0,60}?(?:not\s+less\s+than|at\s+least|"
-                         r"minimum(?:\s+of)?|more\s+than|above|of)\s*(?:Rs\.?|INR|₹)\s*([\d,.]+)\s*(crores?|cr\b|lakhs?|"
-                         r"lacs?)?", re.I)
 _SOURCE_RANK = {"Financial Statement": 0, "CA Certificate": 1}
 
 
@@ -1311,6 +1345,13 @@ def fy_period(ctx: Ctx, req: str, p_default: str | None = "last three financial 
     return per
 
 
+def _own_period(ctx: Ctx, req: str, thing: str) -> dict[str, Any]:
+    """The period of the clause that speaks of ``thing`` ('... and a net worth of Rs X as on 31.03.2026'), else that of the whole row."""
+    clause = amounts.clause(req, thing)
+    per = fy_period(ctx, clause, None) if clause != req else None
+    return per if per and (per["kind"] or per["ref"] or per["problem"]) else fy_period(ctx, req, None)
+
+
 def profit_scope_parts(crit: dict[str, Any]) -> list[dict[str, Any]]:
     """'profit from the India operations': the accounts in PMS state the profit of the whole company."""
     text = crit.get("requirement") or ""
@@ -1332,15 +1373,10 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
     req = crit.get("requirement") or ""
     per = fy_period(ctx, req)
     window = per["fys"]
-    m = _PROFIT_MIN.search(req)
-    minimum = 0.0
-    if m:
-        try:
-            minimum = float(m.group(1).replace(",", "")) * {"lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5,
-                                                             "crore": 1e7, "crores": 1e7, "cr": 1e7}.get(
-                (m.group(2) or "").lower(), 1.0)
-        except ValueError:
-            minimum = 0.0
+    ask = amounts.asked(req, "profit", crit.get("numeric_rule"))
+    minimum = ask.highest or 0.0
+    mode = yearly.mode_of(req)
+    left = [not_checked(x, "profit") for x in [*ask.open, *periods.left_over(req, per)]]
     cond = "above ₹0 (a profit)" if not minimum else f">= ₹{minimum / 1e5:,.0f} lakh"
     label = f"Net profit after tax {cond} in each of FY {', '.join(window) or '(not determined)'} ({per['how']})"
     if not window:
@@ -1350,10 +1386,10 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
     pat: dict[str, list[tuple[int, float, str, dict]]] = {}
     pbt: dict[str, list[tuple[float, str, dict]]] = {}
     docs = sorted(_fy_docs(ctx, ("Financial Statement", "CA Certificate")),
-                  key=lambda x: _SOURCE_RANK.get(next((k for k in _SOURCE_RANK if k in str(x[0].get("document_type"))),
-                                                      ""), 2))
+                  key=lambda x: (bool(own_paper.dated_after(x[0], ctx.bid_date)), _SOURCE_RANK.get(next(
+                      (k for k in _SOURCE_RANK if k in str(x[0].get("document_type"))), ""), 2)))
     for d, meta, pages in docs:
-        rank = 0 if "Financial Statement" in str(d.get("document_type")) else 1
+        rank = (2 if own_paper.dated_after(d, ctx.bid_date) else 0) + (0 if "Financial Statement" in str(d.get("document_type")) else 1)
         for n, t in sorted(pages.items()):
             facts = [f for f in P.profit_facts(t) if f["fy"] in window]
             if not facts:
@@ -1387,12 +1423,22 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
     missing = [fy for fy in window if fy not in chosen]
     pbt_only = [fy for fy in missing if fy in pbt]
     ids = [i for fy in window if fy in chosen for i in chosen[fy][2]]
-    low = [fy for fy in window if fy in chosen and chosen[fy][1] <= minimum]
+    def short(v: float) -> bool:
+        return v < minimum if minimum else v <= 0
+    low = [fy for fy in window if fy in chosen and short(chosen[fy][1])]
     notes = [f"FY {fy}: only profit before tax is shown (₹{pbt[fy][0][0]:,.0f}, {pbt[fy][0][2].get('file_name')}); "
              "PBT is not net profit after tax" for fy in pbt_only]
-    need = _years_needed(req, len(window))
+    if mode.way in ("total", "average") and minimum and chosen:  # 'a cumulative net profit of Rs 15 crore over the last three years'
+        got = sum(chosen[fy][1] for fy in window if fy in chosen) / (len(window) if mode.way == "average" else 1)
+        what = f"{mode.way} net profit after tax ₹{got / 1e7:,.2f} Cr, ₹{minimum / 1e7:,.2f} Cr asked: {shown}"
+        p = part(label.replace("in each of FY", f"({mode.said}) FY"), "profit", UTV if missing else MEETS if got >= minimum else DNM, what + (f"; FY {', '.join(missing)} not in PMS" if missing else ""), ids,
+                 noncompliance=ids if not missing and got < minimum else None, notes=notes, gaps=[f"net profit after tax for FY {', '.join(missing)} not in PMS"] if missing else [])
+        if per.get("assumed"):
+            p["explanation"] = f"Years {per['how']}. " + p["explanation"]
+        return [p] + left
+    need = mode.n if mode.way == "some" else None
     if need and need < len(window):  # 'profit in at least 2 of the last 3 years'
-        good = [fy for fy in window if fy in chosen and chosen[fy][1] > minimum]
+        good = [fy for fy in window if fy in chosen and not short(chosen[fy][1])]
         label = label.replace("in each of FY", f"in at least {need} of FY")
         if len(good) >= need:
             p = part(label, "profit", MEETS, f"net profit after tax above {'₹0' if not minimum else f'₹{minimum:,.0f}'} "
@@ -1408,7 +1454,7 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
                      gaps=[f"net profit after tax for FY {', '.join(missing)} not shown"], notes=notes)
         if per.get("assumed"):
             p["explanation"] = f"Years {per['how']}. " + p["explanation"]
-        return [p]
+        return [p] + left
     if low:
         what = ", ".join(f"FY {fy} ₹{chosen[fy][1]:,.0f}" for fy in low)
         p = part(label, "profit", DNM, f"net profit after tax is {'a loss' if any(chosen[fy][1] < 0 for fy in low) else 'not above the minimum'}"
@@ -1431,38 +1477,27 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
         p["explanation"] = f"Years {per['how']}. " + p["explanation"]
     if review:
         p["needs_review"] = review
-    return [p]
+    return [p] + left
 
 
-_SOLVENCY_AMOUNT = re.compile(r"solvency[^.]{0,120}?(?:₹|Rs\.?|INR)\s*([\d,.]+)\s*(crores?|cr\b|lakhs?|lacs?)?", re.I)
 _NOT_A_CERTIFICATE = re.compile(r"tender|rfp|rfq|request\s+for|bid\b|proposal|letter\s+of\s+(?:intent|award)|\bLOI\b|"
                                 r"work\s+order|contract|agreement|purchase\s+order|eoi", re.I)
 
 
-_NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
+_DAYS = re.compile(r"\b(\d{1,3})\s*(?:\(\s*\w+\s*\)\s*)?days\b", re.I)
 
 
-def _years_needed(req: str, window_len: int) -> int | None:
-    """'in at least 2 of (the) last 3 (financial) years', 'two years out of the last three': the years needed."""
-    m = re.search(r"(?:at\s+least|minimum(?:\s+of)?|any)\s+(\d|one|two|three|four|five|six)\s*(?:\(\s*\w+\s*\)\s*)?"
-                  r"(?:years?\s+)?(?:out\s+)?of\s+(?:the\s+)?(?:last|past|preceding)?\s*(\d|one|two|three|four|five|"
-                  r"six|seven)\b", req, re.I) or \
-        re.search(r"\b(\d|one|two|three|four|five|six)\s+(?:financial\s+)?years?\s+out\s+of\s+(?:the\s+)?"
-                  r"(?:last|past)?\s*(\d|one|two|three|four|five|six|seven)\b", req, re.I)
-    if not m:
+def _solvency_date_fits(req: str, dated: date | None, bid: date | None) -> str | None:
+    """Why the certificate's date does not fit the bid (after it, or older than the tender or, unsaid, one year allows); None when it does."""
+    if not dated or not bid:
         return None
-    n = int(m.group(1)) if m.group(1).isdigit() else _NUM_WORDS[m.group(1).lower()]
-    of = int(m.group(2)) if m.group(2).isdigit() else _NUM_WORDS[m.group(2).lower()]
-    return n if 0 < n < of and of == window_len else None
-
-
-def _inr(num: str, unit: str | None) -> float | None:
-    try:
-        v = float(num.replace(",", ""))
-    except ValueError:
-        return None
-    return v * {"crore": 1e7, "crores": 1e7, "cr": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5}.get(
-        (unit or "").lower(), 1.0)
+    if dated > bid:
+        return f"after the bid date {bid.isoformat()}"
+    m, span = _DAYS.search(req), next((a for a in re.finditer(r"\b(\d{1,3})\+?\s+(?:[a-z]+\s+){0,2}?(years|months)\b", periods.plain(req), re.I)), None)
+    oldest = bid - timedelta(days=int(m.group(1))) if m else months_before(bid, int(span.group(1)) * (12 if span.group(2).lower() == "years" else 1)) if span else months_before(bid, 12)
+    if dated < oldest:
+        return f"older than the {m.group(0) if m else ' '.join(span.group(0).split()) if span else 'one year usual for it'} before the bid date {bid.isoformat()}"
+    return None
 
 
 def check_solvency(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
@@ -1470,12 +1505,12 @@ def check_solvency(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
     against what is asked. Net worth and turnover never prove or disprove it; text in tenders, proposals, LoIs or
     contracts that mentions solvency is not a certificate."""
     req = crit.get("requirement") or ""
-    m = re.search(r"(?:₹|Rs\.?|INR)\s*([\d,.]+)\s*/?-?\s*(crores?|cr\b|lakhs?|lacs?)?", req, re.I)
-    required = _inr(m.group(1), m.group(2)) if m else None
-    need = f"₹{required / 1e7:,.2f} Cr" if required else "the amount asked"
+    ask = amounts.asked(req, "solvency", crit.get("numeric_rule"))
+    required = ask.highest
+    need = f"₹{required / 1e7:,.2f} Cr" if required else ask.open[0] if ask.open else "the amount asked"
     label = f"Bank solvency certificate for at least {need}"
     found = []
-    for d in ctx.company_docs():
+    for d in ctx.own([d for d in ctx.company_docs() if re.search(r"solvency", f"{d.get('document_type') or ''} {d.get('file_name') or ''}", re.I)]):
         kind = f"{d.get('document_type') or ''} {d.get('file_name') or ''}"
         if not re.search(r"solvency", kind, re.I) or _NOT_A_CERTIFICATE.search(str(d.get("document_type") or "")):
             continue
@@ -1483,16 +1518,16 @@ def check_solvency(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
         for n, t in sorted(pages.items()):
             if not (re.search(r"solvency", t, re.I) and re.search(r"\bbank\b", t, re.I)):
                 continue
-            am = _SOLVENCY_AMOUNT.search(t)
-            amount = _inr(am.group(1), am.group(2)) if am else None
-            ids = [bag.add_quote(meta, pages, am.group(0) if am else re.search(r"[^\n]*solvency[^\n]*", t, re.I).group(0),
+            am = next((a for a in amounts.read_amounts(t) if a.inr and a.inr >= 1e5 and a.about in ("solvency", "value", None)), None)
+            amount = am.inr if am else None
+            ids = [bag.add_quote(meta, pages, t[am.start:am.end] if am else re.search(r"[^\n]*solvency[^\n]*", t, re.I).group(0),
                                  page=n, extracted_by="pattern", supports="solvency",
                                  fact=f"bank solvency certificate{f' for ₹{amount:,.0f}' if amount else ''}")]
             dm = P._DATE_ANY.search(t)
             if dm:
                 ids.append(bag.add_quote(meta, pages, dm.group(0), page=n, extracted_by="pattern", supports="solvency",
                                          fact=f"dated {dm.group(0)}"))
-            found.append((amount, [i for i in ids if i], meta, dm.group(0) if dm else None))
+            found.append((amount, [i for i in ids if i], meta, dm.group(0) if dm else None, _solvency_date_fits(req, P.parse_date(dm.group(0)) if dm else None, ctx.bid_date)))
             break
     if not found:
         p = part(label, "solvency", UTV, "no bank solvency certificate in PMS (net worth and turnover do not prove "
@@ -1500,10 +1535,13 @@ def check_solvency(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
                  fixable=[f"get a bank solvency certificate for {need}"])
         p["actions"] = [f"get a bank solvency certificate for {need}"]
         return [p]
-    best = max(found, key=lambda f: f[0] or 0)
-    amount, ids, meta, dated = best
+    best = max(found, key=lambda f: (f[4] is None, f[0] or 0))
+    amount, ids, meta, dated, misfit = best
     when = f", dated {dated}" if dated else ""
-    if required and amount is not None and amount >= required:
+    if misfit and (required is None or amount is None or amount >= required):
+        p = part(label, "solvency", UTV, f"the bank solvency certificate in PMS ({meta.get('file_name')}{f', ₹{amount / 1e7:,.2f} Cr' if amount else ''}) is dated {dated}: {misfit}", ids,
+                 gaps=[f"no bank solvency certificate whose date fits the bid: {misfit}"], fixable=[f"get a fresh bank solvency certificate for {need}"])
+    elif required and amount is not None and amount >= required:
         p = part(label, "solvency", MEETS, f"bank solvency certificate for ₹{amount / 1e7:,.2f} Cr{when} "
                  f"({meta.get('file_name')})", ids)
     elif required and amount is not None:
@@ -1511,7 +1549,7 @@ def check_solvency(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
                  f"({meta.get('file_name')})", ids, noncompliance=ids[:1])
     else:
         p = part(label, "solvency", UTV, f"a bank solvency certificate is in PMS ({meta.get('file_name')}{when}) but "
-                 "its amount could not be read", ids, gaps=["solvency amount not read"])
+                 + (f"what the tender asks could not be read as rupees: {'; '.join(ask.open)}" if ask.open and not required else "its amount could not be read"), ids, gaps=["solvency amount not read"])
     if re.search(r"as\s+on\s+the\s+date|not\s+older|issued\s+(?:within|after)|dated\s+not", req, re.I) and dated:
         p["needs_review"] = [f"check the certificate date ({dated}) against the date condition in the requirement"]
     return [p]
@@ -1530,6 +1568,11 @@ def check_financial_documents(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) 
         p = part("Financial documents", "financial_documents", UTV, f"the financial years could not be set: {how}",
                  gaps=["financial years not determined"])
         return [ctx.bid_date_review(p, "the financial years of the documents could not be set")]
+    # a year the papers' list asks for as provisional accounts only is not one of the audited years
+    whole = periods.plain(full)
+    draft = {P.fy_label(y) for y, a, b, _ in periods.fy_mentions(whole) if re.search(r"\bprovisional\b[^.;]{0,120}$", whole[max(0, a - 140):a], re.I)}
+    draft -= {P.fy_label(y) for y, a, b, _ in periods.fy_mentions(whole) if not re.search(r"\bprovisional\b[^.;]{0,120}$", whole[max(0, a - 140):a], re.I)}
+    window = [fy for fy in window if fy not in draft] or window
     need_udin = bool(re.search(r"\bUDIN\b", req))
     parts = []
     if re.search(r"audited|balance\s+sheet|profit\s*(?:&|and)\s*loss|\bP\s*&\s*L\b", req, re.I):
@@ -1876,8 +1919,8 @@ def _turnover_share_of_other_row(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBa
         return []
     row, share = rows[0], int(m.group(1))
     full = P.required_amount_inr(row.get("requirement") or "", row.get("numeric_rule"))
-    out = check_turnover(ctx, {**row, "numeric_rule": {**(row.get("numeric_rule") or {}), "unit": "INR",
-                                                       "min_value": full * share / 100}}, bag)
+    part_of = amounts.Amount(0, 0, f"{share}% of Rs {full / 1e5:,.2f} lakh", full * share / 100, "INR", None, "min", "turnover")
+    out = check_turnover(ctx, {**row, "_asked": amounts.Asked((part_of,), ())}, bag)
     for p in out:
         p["part"] = f"{share}% of the turnover asked in {row.get('id')}: {p['part']}"
     rest = part("Other shares and members named in the row", "turnover", UTV, "not checked automatically: the row also sets "
@@ -2136,8 +2179,8 @@ def _named_certificates(crit: dict[str, Any]) -> list[str]:
 def check_named_certificate(ctx: Ctx, crit: dict, name: str, scope_reqs: list[dict], bag: EvidenceBag) -> dict:
     label = f"{name} certificate"
     key = re.sub(r"[^a-z0-9]", "", name.lower())
-    docs = [d for d in ctx.company_docs() if key and key in re.sub(r"[^a-z0-9]", "", f"{d.get('document_type')} "
-                                                                     f"{d.get('file_name')} {d.get('title') or ''}".lower())]
+    docs = ctx.own([d for d in ctx.company_docs() if key and key in re.sub(r"[^a-z0-9]", "", f"{d.get('document_type')} "
+                                                                             f"{d.get('file_name')} {d.get('title') or ''}".lower())])
     if not docs:
         return part(label, "certification", UTV, f"no {name} certificate in PMS", gaps=[f"{label} not in PMS"],
                     fixable=[f"upload the {label}"])
@@ -2430,6 +2473,13 @@ def _document_part(ctx: Ctx, bag: EvidenceBag, label: str, types: tuple[str, ...
                 ev = bag.add_quote(meta, pages, quote, page=n, extracted_by="pattern",
                                    fact=f"{label}: {d.get('document_type')} {number}".strip(), supports=label)
                 if ev:
+                    end, late = own_paper.valid_to("\n".join(pages.values())), own_paper.dated_after(d, ctx.bid_date)
+                    if end and ctx.bid_date and end[0] < ctx.bid_date:
+                        return part(label, "tax_registration", UTV, f"{d.get('document_type')} {number} ({d.get('file_name')}) ran out before the bid date {ctx.bid_date.isoformat()}: '{end[1]}'; "
+                                    "no renewal is in PMS", [ev], gaps=[f"{label} in force on the bid date not in PMS"], fixable=[fix])
+                    if late:
+                        return part(label, "tax_registration", PARTIAL, f"{d.get('document_type')} {number} ({d.get('file_name')}) is dated {late.isoformat()}, after the bid date "
+                                    f"{ctx.bid_date.isoformat()}", [ev], fixable=[f"{label}: the paper held on the bid date"])
                     return part(label, "tax_registration", MEETS, f"{d.get('document_type')} {number} "
                                 f"({d.get('file_name')})".strip(), [ev])
     if docs:
@@ -4186,7 +4236,7 @@ def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
     certificate or the audited balance sheet's section sub-totals; a bank credit-facility certificate is the
     alternative when the tender allows it."""
     req = crit.get("requirement") or ""
-    need = P.required_amount_inr(req, crit.get("numeric_rule"))
+    need = P.required_amount_inr(req, crit.get("numeric_rule"), "credit")
     if need is None:  # a plain rupee amount ('not less than ₹1,92,85,200')
         m = re.search(r"(?:₹|Rs\.?|INR)\s*(\d{1,3}(?:,\d{2,3})+|\d{5,})(?:\.\d+)?(?:\s*/-)?(?!\s*(?:lakh|lac|crore|cr)\b)",
                       req, re.I)
@@ -4560,9 +4610,15 @@ def check_authorisation_document(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBa
         p["actions"] = ["if bidding as a consortium / JV: power of attorney from all members nominating the lead member"]
         return [p]
     label = "Power of attorney / board resolution for the authorised signatory"
-    docs = [d for d in ctx.company_docs() if _AUTH_DOC.search(f"{d.get('document_type')} {d.get('file_name')}")]
-    for d in docs:
+    docs = ctx.own([d for d in ctx.company_docs() if _AUTH_DOC.search(f"{d.get('document_type')} {d.get('file_name')}")])
+    unfit = []
+    for d in sorted(docs, key=lambda d: bool(own_paper.dated_after(d, ctx.bid_date))):
         meta, pages = ctx.doc(d["id"])
+        whole = "\n".join(pages.values())
+        end, other = own_paper.valid_to(whole), own_paper.for_other_tender(whole, ctx.tender)
+        if end and ctx.bid_date and end[0] < ctx.bid_date or other:
+            unfit.append(f"{d.get('file_name')}: " + (f"'{end[1]}', before the bid date {ctx.bid_date.isoformat()}" if end and ctx.bid_date and end[0] < ctx.bid_date else f"'{other}', not this tender"))
+            continue
         for n, t in sorted(pages.items()):
             m = re.search(r"[^\n]*(?:resolved|resolution|power\s+of\s+attorney|authori[sz]e)[^\n]*", t, re.I)
             if m:
@@ -4577,7 +4633,7 @@ def check_authorisation_document(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBa
                         p["actions"].append("execute the power of attorney the tender names as proof, on the strength of "
                                             "this resolution")
                     return [p]
-    p = part(label, "authorisation_document", UTV, "no power of attorney or board resolution in PMS",
+    p = part(label, "authorisation_document", UTV, "no power of attorney or board resolution in PMS" + (f" that fits this bid ({'; '.join(unfit)})" if unfit else ""),
              gaps=["POA / board resolution not in PMS"], fixable=["board resolution / POA for the signatory"])
     p["actions"] = ["issue a board resolution / power of attorney for the signatory"]
     return [p]

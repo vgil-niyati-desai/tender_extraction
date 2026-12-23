@@ -81,7 +81,7 @@ def test_ca_certificate_dated_before_the_bid_is_preferred(tmp_path, monkeypatch)
     ctx = Ctx(_pms(tmp_path, [early, late], pages), QualifyLLM(enabled=False), BID, {})
     p = C.check_turnover(ctx, crit, EvidenceBag("A"))[0]
     assert p["verdict"] == MEETS and "CA early.pdf" in p["explanation"]
-    # must not change: with only the later certificate the turnover check is as before
+    # with only the later certificate the figures are shown, but a paper dated after the bid proves no Meets: it is named with its date
     ctx2 = Ctx(_pms(tmp_path / "b", [late], {"late": page("late")}), QualifyLLM(enabled=False), BID, {})
     p2 = C.check_turnover(ctx2, crit, EvidenceBag("B"))[0]
-    assert p2["verdict"] == MEETS and "CA late.pdf" in p2["explanation"]
+    assert p2["verdict"] == PARTIAL and "CA late.pdf (dated 2026-05-13)" in p2["explanation"]

@@ -120,10 +120,11 @@ def test_copyright_does_not_expire_but_other_certificates_without_a_date_stay_pa
 
 
 def test_profit_in_at_least_n_of_m_years_and_every_year_when_not_said():
-    assert C._years_needed("Net Profit must be reported in at least 2 of last 3 financial years", 3) == 2
-    assert C._years_needed("positive net worth in two years out of the last three", 3) == 2
-    assert C._years_needed("profit-making in all three years", 3) is None
-    assert C._years_needed("net profit in each of the last three financial years", 3) is None
+    some = lambda t: (m := C.yearly.mode_of(t)).way == "some" and m.n  # noqa: E731
+    assert some("Net Profit must be reported in at least 2 of last 3 financial years") == 2
+    assert some("positive net worth in two years out of the last three") == 2
+    assert not some("profit-making in all three years")
+    assert not some("net profit in each of the last three financial years")
 
 
 def test_place_in_india_and_preference_and_no_place_named(tmp_path):
