@@ -18,13 +18,16 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
+from backend.app.qualify import amounts as A
 from backend.app.qualify import checks as C
 from backend.app.qualify import experience as X
 from backend.app.qualify import link
 from backend.app.qualify import patterns as P
+from backend.app.qualify import periods as R
 from backend.app.qualify.context import Ctx
 from backend.app.qualify.llm import QualifyLLM
 from backend.app.qualify.pms_client import ReadOnlyPMS
+from backend.app.qualify.yearly import mode_of
 
 from . import evidence as E
 from . import items as I
@@ -319,24 +322,21 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     return r
 
 
-_AMOUNT_PRINTED = re.compile(r"(?:Rs\.?|INR)?\s*\d[\d,.]*\s*(?:crores?|cr\b|lakhs?|lacs?)", re.I)
-
-
 def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     r = Result()
     text = f"{item.get('title') or ''}. {item.get('description') or ''} {item.get('evidence_required') or ''}"
     t = E.turnover(ctx, item, s, text)
     r.open += t["open"]
     r.notes.append(f"financial years: {t['period_how']}")
-    r.measured += [str(t.get("segment") or ""), " ".join(t["fys"]), str(t["period_how"]), *[m.group(0) for m in P.PERIOD_RX.finditer(text)]]
+    r.measured += [str(t.get("segment") or ""), " ".join(t["fys"]), str(t["period_how"]), *E.period_words(text)]
     if t.get("net_worth"):  # 'turnover with positive net worth' was asked beside it (evidence.turnover)
         r.measured.append("positive net worth")
         r.questions.append("net_worth")
-        when = P.PERIOD_RX.search(text)
-        least = re.search(r"\bnet[\s-]*worth\b[^.;\d]{0,40}(" + _AMOUNT_PRINTED.pattern + ")", S.normalise(text), re.I)
-        v = r.take(r.ask(ctx, item, f"The bidder should have a net worth of not less than {least.group(1).strip()}{f' in the {when.group(0)}' if when else ''}.", "net_worth", part=".w")) if least else None
+        clause = A.clause(S.normalise(text), "net_worth")
+        least = A.asked(clause, "net_worth").highest if clause != S.normalise(text) else None  # the amounts of a row that is about turnover are the turnover's
+        v = r.take(r.ask(ctx, item, f"The bidder should have a net worth of not less than Rs. {least / CR:g} Crore{E.period_asked(ctx, text, 'net_worth')[0]}.", "net_worth", part=".w")) if least else None
         if v and v["verdict"] != I.MEETS:
-            t["open"].append(f"net worth of {least.group(1).strip()}: {v['explanation'][:200]}")
+            t["open"].append(f"net worth of ₹{least / CR:g} Cr: {v['explanation'][:200]}")
             r.open.append(t["open"][-1])
     figures = [e for e in t["_evidence"] if (e.get("values") or {}).get("fy")]
     r.units = [{"unit": f"FY {fy}", "status": E.POSSIBLE if t["open"] else E.PROVEN, "turnover_inr": val,
@@ -354,7 +354,7 @@ def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     r.basis = f"{t['how']} turnover ₹{m / CR:.2f} Cr over FY {', '.join(t['fys'])}"
     r.notes.append(r.basis)
     r.evidence_verdict = I.PARTIAL if t["open"] else I.MEETS
-    amounts = {x["lo"] or x["hi"]: str(x) for a in _AMOUNT_PRINTED.findall(S.normalise(text)) if (x := S.bounds(a)) and (x.get("lo") or x.get("hi"))}
+    amounts = {a.inr for a in A.asked(S.normalise(text), "turnover").values}
     if s["kind"] == "person" and amounts and m < max(amounts):
         r.evidence_verdict = I.PARTIAL
         r.open.append(f"the row prints ₹{max(amounts) / CR:g} Cr, the turnover shown is ₹{m / CR:.2f} Cr")
@@ -507,22 +507,22 @@ def by_threshold(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], category: st
 
 
 def other_financial(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
-    text = I.strip_marking(f"{item.get('title') or ''}. {item.get('description') or ''}")
-    when = P.PERIOD_RX.search(text)
-    tail = f" in the {when.group(0)}" if when else ""
+    text = whole_row.marks_out(item)  # the period often stands beside the marks: 'net worth of Rs 5 crore as on 31.03.2025: 10 marks'
+    thing = "solvency" if re.search(r"solvency", text, re.I) else "profit" if re.search(r"profit", text, re.I) and not re.search(r"net[\s-]*worth", text, re.I) else "net_worth"
+    tail, n = E.period_asked(ctx, text, thing)
+    as_on, mode = R.as_on_date(A.clause(text, thing))[1], mode_of(A.clause(text, thing))
     if re.search(r"solvency", text, re.I):
         return by_threshold(ctx, item, s, "solvency", lambda v: "The bidder should submit a bank solvency certificate"
                             + (f" of Rs. {v / CR:g} Crore." if v and v >= 1e5 else "."))
     if re.search(r"profit", text, re.I) and not re.search(r"net[\s-]*worth", text, re.I):
         def ask(v):
-            n = when and (int(when.group(1)) if when.group(1) else P.NUM_WORDS.get(when.group(2).lower()))
-            if v and n and v < 50:
-                return f"The bidder should have net profit after tax in at least {int(v)} of the last {n} financial years."
+            # how many of the years are enough: said by the row ('in any 2 of the last 3 years'), or by its slabs ('in 3 years: 10 marks; in 2 years: 5'); else every year asked
+            some = v if v and v < 50 and s["kind"] == "bands" and s.get("measure") == "years" else mode.n if mode.way == "some" else None
+            if some and n and some < n:
+                return f"The bidder should have net profit after tax in at least {int(some)} of the last {n} financial years{f' {as_on}' if as_on else ''}."
             return f"The bidder should have net profit after tax{tail or ' in the last three financial years'}."
         return by_threshold(ctx, item, s, "profit", ask)
     if re.search(r"net[\s-]*worth", text, re.I):
-        as_on = P.AS_ON_RX.search(text)
-        tail = tail or (f" {as_on.group(0)}" if as_on else "")
         return by_threshold(ctx, item, s, "net_worth", lambda v: "The bidder should have a "
                             + (f"net worth of not less than Rs. {v / CR:g} Crore" if v and v >= 1e5 else "positive net worth") + f"{tail}.")
     return by_threshold(ctx, item, s, "", lambda _: text)

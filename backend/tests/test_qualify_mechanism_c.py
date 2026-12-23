@@ -139,7 +139,7 @@ def _projects():
 
 def test_retrieval_for_undefined_similar_uses_the_tender_scope():
     pms = _PMS(_projects())
-    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {"title": "Develop a comprehensive Academic ERP System"})
+    ctx = Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {"title": "Develop a comprehensive Academic ERP System"})
     text = "Copy of work orders showing that the firm has executed similar work(s) in the last three years"
     got = X.retrieve(ctx, {"id": "R", "search_keywords": ["similar work", "estimated cost"]}, text, date(2023, 3, 11))
     assert "ERP" in got["queries"] and "p1" in got["structured"]
@@ -147,14 +147,14 @@ def test_retrieval_for_undefined_similar_uses_the_tender_scope():
 
 def test_retrieval_keeps_the_requirements_own_work_words():
     pms = _PMS(_projects())
-    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {"title": "Develop a comprehensive Academic ERP System"})
+    ctx = Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {"title": "Develop a comprehensive Academic ERP System"})
     text = "executed similar works of mobile banking app development in the last three years"
     got = X.retrieve(ctx, {"id": "R", "search_keywords": ["mobile banking app"]}, text, date(2023, 3, 11))
     assert "ERP" not in got["queries"] and got["structured"] == ["p2"]
 
 
 def test_judge_context_names_the_level_of_generality():
-    ctx = Ctx(None, QualifyLLM(enabled=False), BID, {"title": "Academic ERP System"})
+    ctx = Ctx(None, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {"title": "Academic ERP System"})
     got = X._tender_context(ctx, "has executed similar work(s)")
     assert "system or service category" in got and "another client or sector is 'same'" in got
 

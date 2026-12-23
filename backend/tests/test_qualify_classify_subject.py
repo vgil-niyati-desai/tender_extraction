@@ -201,7 +201,7 @@ def test_condition_holder_with_mixed_subjects(req, holder):
 
 # ---------------------------------------------------------------- an unchecked stated condition caps the row
 
-def test_an_unchecked_substantive_condition_caps_the_row_at_partial():
+def test_an_unchecked_substantive_condition_leaves_the_row_open():
     from backend.app.qualify.context import EvidenceBag
     from backend.app.qualify.policy import finalize
     bag = EvidenceBag("X")
@@ -214,7 +214,7 @@ def test_an_unchecked_substantive_condition_caps_the_row_at_partial():
     unchecked["formality"] = True
     unchecked["unchecked_condition"] = "The software should be designed for the co-operative banking sector."
     out = finalize({"id": "X"}, [proven, unchecked], bag.items)
-    assert out["verdict"] == "Partially Meets" and any("not checked" in f for f in out["flags"])
+    assert out["verdict"] == "Unable to Verify" and any("not checked" in f for f in out["flags"]) and out["not_checked"]
     assert out["parts"][0]["verdict"] == "Meets"  # the proven part itself is not lowered
     formal = dict(unchecked)
     formal.pop("unchecked_condition")

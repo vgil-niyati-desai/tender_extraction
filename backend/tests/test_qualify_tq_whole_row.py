@@ -454,3 +454,34 @@ def test_in_doubt_and_for_the_last_step_the_whole_text_is_asked():
     from backend.app.qualify_tq import scheme as S
     x = item("ERP projects", "1-2 projects: 5 marks; 3 or more projects, one of them for a bank: 10 marks")
     assert stand.step_condition(x, S.read(x), 5) is None and stand.step_condition(item("Dairy projects", FIVE), S.read(item("Dairy projects", FIVE)), 10) is None
+
+
+BID = SimpleNamespace(**{**CTX.__dict__, "bid_date": date(2026, 6, 1)})
+
+
+@pytest.mark.parametrize("text, asked", [
+    ("Net worth of at least Rs. 5 crore as on 31.03.2025: 10 marks.", "net worth of not less than Rs. 5 Crore as on 31.03.2025"),
+    ("Positive net worth in the last three financial years ending 31.03.2024: 10 marks.", "positive net worth in FY 2021-22, 2022-23, 2023-24"),
+    ("Net profit in FY 2022-23, 2023-24 and 2024-25: 10 marks.", "net profit after tax in FY 2022-23, 2023-24, 2024-25"),            # named years were lost before
+    ("Net profit in each of the three years preceding FY 2024-25: 10 marks.", "in each of FY 2021-22, 2022-23, 2023-24"),
+    ("Net profit in any two of the last three financial years: 10 marks.", "in at least 2 of the last 3 financial years"), ("Net profit in 3 years out of the last three financial years: 10 marks.", "net profit after tax in FY 2023-24, 2024-25, 2025-26")])
+def test_a_financial_question_carries_the_period_the_reader_found(monkeypatch, text, asked):
+    said = []
+    monkeypatch.setattr(E.C, "fy_period", lambda ctx, t, d=None: E.R.read(t, ctx.bid_date, financial=True))
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: said.append(req) or {"id": "x", "requirement": req, "check_types": [cat], "verdict": "Unable to Verify", "explanation": "", "parts": [], "evidence": [], "review_reasons": []})
+    M.evaluate_item(BID, item("Net worth" if "profit" not in text else "Net profit", text))
+    assert asked in said[0]
+
+
+def test_the_net_worth_beside_a_turnover_is_asked_with_its_own_amount_and_date(monkeypatch):
+    said = []
+    monkeypatch.setattr(E.C, "fy_period", lambda ctx, t, d=None: E.R.read(t, ctx.bid_date, financial=True))
+    monkeypatch.setattr(E, "turnover", lambda *a: {**turnover_of(9)(*a), "net_worth": "Meets"})
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: said.append(req) or {"id": "x", "requirement": req, "check_types": [cat], "verdict": "Unable to Verify", "explanation": "", "parts": [], "evidence": [], "review_reasons": []})
+    row = M.evaluate_item(BID, item("Annual turnover", "Average annual turnover of Rs. 5 crore in the last three financial years and a net worth of Rs. 7 crore as on 31.03.2025: 10 marks."))
+    assert said == ["The bidder should have a net worth of not less than Rs. 7 Crore as on 31.03.2025."] and row["evidence_verdict"] != "Meets" and not row["proven_marks"]
+
+
+def test_years_up_to_a_named_one_are_read_by_the_shared_reader():
+    got = E.R.read("Turnover since last three Years (till 2025-26)", date(2026, 6, 1), financial=True)
+    assert got["fys"] == ["2023-24", "2024-25", "2025-26"] and "last 3 years" in " ".join(E.period_words("Turnover since last three Years (till 2025-26)"))

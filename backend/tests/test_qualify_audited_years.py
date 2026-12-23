@@ -31,7 +31,7 @@ def _statement(fy_end: int, issued=None, signed=None):
 
 
 def _ctx(tmp_path, docs=(), pages=None, bid=BID):
-    return Ctx(_pms(tmp_path, list(docs), pages or {}), QualifyLLM(enabled=False), bid, {})
+    return Ctx(_pms(tmp_path, list(docs), pages or {}), QualifyLLM(enabled=False, unguarded="test of the rules alone"), bid, {})
 
 
 # ---------------------------------------------------------------- positives

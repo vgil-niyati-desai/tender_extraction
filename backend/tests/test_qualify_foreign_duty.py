@@ -18,7 +18,7 @@ INC = "Certificate of Incorporation\nCorporate Identity Number: U72900MH1998PTC1
 
 def _ctx(tmp_path, held=True):
     docs = [{"id": "i", "document_type": "Incorporation Certificate", "file_name": "Incorporation.pdf"}] if held else []
-    return Ctx(_pms(tmp_path, docs, {"i": {1: INC}} if held else {}), QualifyLLM(enabled=False), date(2026, 9, 1), {})
+    return Ctx(_pms(tmp_path, docs, {"i": {1: INC}} if held else {}), QualifyLLM(enabled=False, unguarded="test of the rules alone"), date(2026, 9, 1), {})
 
 
 def _row(text):

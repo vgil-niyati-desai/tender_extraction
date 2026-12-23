@@ -13,8 +13,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from backend.app.qualify import amounts as A
 from backend.app.qualify import checks as C
 from backend.app.qualify import patterns as P
+from backend.app.qualify import periods as R
 from backend.app.qualify import pipeline
 from backend.app.qualify.context import PROOF_RANK, Ctx
 from backend.app.qualify.experience import (AWARD_DOCS, award_amounts, by_client, client_identity, completion_proof, distinct_projects, lookback,
@@ -1034,16 +1036,26 @@ def held_certificates(ctx: Ctx, text: str) -> list[tuple[str, bool]]:
 
 
 def turnover_years(ctx: Ctx, text: str) -> dict[str, Any]:
-    """The financial years a row asks about, from PQ's resolver. 'last three years (till 2025-26)' is three years ending
-    there: PQ reads a single printed year as the only one."""
-    per = C.fy_period(ctx, text)
-    m = P.PERIOD_RX.search(text)
-    n = (int(m.group(1)) if m.group(1) else P.NUM_WORDS.get(m.group(2).lower())) if m else None
-    if n and n > 1 and len(per["fys"]) == 1 and re.search(r"\b(?:till|until|up\s*to|upto|ending|including)\b[^.;]{0,30}20\d\d", text, re.I):
-        end = int(per["fys"][0][:4])
-        per = {**per, "fys": [P.fy_label(y) for y in range(end - n + 1, end + 1)],
-               "how": f"the last {n} financial years up to {per['fys'][0]}, as the row says"}
-    return per
+    """The financial years a row asks about, by PQ's one reader of periods (qualify/periods.py)."""
+    return C.fy_period(ctx, text)
+
+
+def period_words(text: str) -> list[str]:
+    """The words by which a text names its period and its reference date, as the reader of periods takes them: what a check that used the reader has looked at."""
+    plain = R.plain(text)
+    m, as_on = R.relative_match(plain), R.as_on_date(text)[1]
+    named = [plain[a:b] for _, a, b, _ in R.fy_mentions(plain)]
+    return [x for x in (m.group(0) if m else None, as_on, *named) if x]
+
+
+def period_asked(ctx: Ctx, text: str, thing: str) -> tuple[str, int | None]:
+    """(' in FY 2022-23, 2023-24, 2024-25' or ' as on 31.03.2025' or '', number of years) for the clause of the row that speaks of ``thing``: the question carries the very years the reader found."""
+    clause = A.clause(text, thing)
+    per = C.fy_period(ctx, clause, None)
+    as_on = R.as_on_date(clause)[1]
+    if per.get("fys"):
+        return f" in {'each of ' if per.get('each') else ''}FY {', '.join(per['fys'])}", len(per["fys"])
+    return (f" {as_on}" if as_on else ""), per.get("n")
 
 
 # 'Alpha Software Technologies Pvt. Ltd.': a company's name says nothing about what its turnover comes from

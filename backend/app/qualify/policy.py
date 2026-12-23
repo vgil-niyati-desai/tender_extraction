@@ -1,8 +1,9 @@
 """Verdict policy, enforced in code (never only in a prompt).
 
 * **Meets**: verified evidence covers every part of the requirement.
-* **Partially Meets**: verified evidence covers some parts, or covers it with a caveat (wrong FY window, LoI but no
-  completion certificate, award but not completion...).
+* **Partially Meets**: verified evidence covers some parts and others were looked for and not found, or covers it with a
+  caveat (wrong FY window, LoI but no completion certificate, award but not completion...). A part no check read is
+  something else: the row is then Unable to Verify, with the unread words and what is proven.
 * **Does Not Meet**: ONLY when verified evidence positively shows non-compliance (turnover below the threshold for the
   required years, certificate expired before the bid date, entity type not permitted). A part may only carry it when
   it names the verified evidence items that show the non-compliance.
@@ -192,6 +193,10 @@ def confidence(verdict: str, parts: list[dict[str, Any]], evidence: list[dict[st
     return "medium"
 
 
+def _each(parts: list[dict[str, Any]]) -> str:
+    return " ".join(f"[{p['part']}] {p['verdict']}: {p.get('explanation', '')}".strip() for p in parts)
+
+
 def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: list[dict[str, Any]], *,
              basis: str | None = None, actions: list[str] | None = None, flags: list[str] | None = None,
              explanation: str = "", not_used: dict[str, str] | None = None) -> dict[str, Any]:
@@ -207,6 +212,7 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
             if a not in actions:
                 actions.append(a)
     substantive = [p for p in parts if not p.get("formality")]
+    not_checked: list[str] = []
     if basis != "declaration" and parts and not substantive:
         basis = "declaration"
     if basis == "declaration":
@@ -221,15 +227,18 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
         if verdict != DNM and any(p.get("blocks") for p in substantive):
             verdict = UTV  # an open point that decides the whole row (another company's product, a stricter version)
         unchecked = [p["unchecked_condition"] for p in parts if p.get("unchecked_condition")]
-        if verdict == MEETS and unchecked:  # proven parts stay Meets; the row never reads Meets past an unchecked one
-            verdict = PARTIAL
-            flags = flags + [f"at most Partially Meets: a stated condition is not checked ({unchecked[0][:100]})"]
+        looked = [p for p in substantive if not (p.get("unchecked_condition") and p["verdict"] == UTV)]
+        if unchecked and looked and combine(looked) == MEETS and verdict != DNM:  # proven parts stay Meets; a part nobody read leaves the row open
+            verdict, not_checked = UTV, [str(u)[:160] for u in unchecked]
+            flags = flags + [f"Unable to Verify: a stated condition is not checked ({unchecked[0][:100]})"]
         if basis is None:
             basis = "evidence" if any(p.get("evidence_ids") for p in parts if not p.get("report")) else "no_evidence"
     gaps = [g for p in parts for g in p.get("gaps", [])]
+    if not_checked and not explanation:
+        shown = [str(p.get("part"))[:80] for p in substantive if p["verdict"] == MEETS]
+        explanation = "Not checked: " + "; ".join(f"'{w}'" for w in not_checked) + ". Proven: " + "; ".join(shown[:4]) + ".\n" + _each(parts)
     fixable = [f for p in parts for f in p.get("fixable", [])]
-    if not explanation:
-        explanation = " ".join(f"[{p['part']}] {p['verdict']}: {p.get('explanation', '')}".strip() for p in parts)
+    explanation = explanation or _each(parts)
     cited = {i for p in parts for i in p.get("evidence_ids", [])} | \
         {i for p in parts for i in p.get("noncompliance_evidence_ids", [])}
     reasons = not_used or {}
@@ -249,7 +258,7 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
         "basis": basis,
         "decided_by": "rule" if basis == "declaration" else decided_by(parts),
         "confidence": "high" if basis == "declaration" else confidence(verdict, parts, evidence, flags),
-        "needs_review": bool(review),
+        "needs_review": bool(review or not_checked),
         "review_reasons": review,
         "explanation": explanation,
         "parts": parts,
@@ -259,4 +268,5 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
         "fixable": fixable,
         "actions": actions,
         "flags": flags,
+        **({"not_checked": not_checked} if not_checked else {}),
     }

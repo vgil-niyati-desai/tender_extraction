@@ -52,7 +52,7 @@ def test_check_declaration_names_the_information_and_the_action():
         def get(self, cmd, **kw):
             return {"results": []}
 
-    ctx = Ctx(_PMS(), QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(_PMS(), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     crit = _crit("The tenderer shall furnish contact details of its clients for verification of past assignments.")
     parts, _ = C.check_declaration(ctx, crit, None)
     p = parts[0]
@@ -67,7 +67,7 @@ def test_the_row_runs_as_a_declaration_through_the_pipeline():
         def get(self, cmd, **kw):
             return {"results": []}
 
-    ctx = Ctx(_PMS(), QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(_PMS(), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     out = pipeline.evaluate(ctx, _crit("Bidder should share client contact information for reference checks.",
                                        ev="Client contact details"))
     assert out["verdict"] == UTV and out["basis"] == "declaration"
@@ -115,7 +115,7 @@ def test_an_ordinary_declaration_keeps_the_affidavit_action():
         def get(self, cmd, **kw):
             return {"results": []}
 
-    ctx = Ctx(_PMS(), QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(_PMS(), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     out = pipeline.evaluate(ctx, _crit("The bidder shall not be blacklisted by any government department.",
                                        cat="blacklisting_debarment", title="Blacklisting"))
     assert out["basis"] == "declaration" and out["actions"] == ["bidder self-declaration/affidavit required"]

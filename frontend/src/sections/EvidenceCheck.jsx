@@ -78,7 +78,7 @@ export function EvidenceTag({ ev, row }) {
   const s = suggestionOf(c)
   return (
     <span className={`ev-tag tone-${s.tone}`} title="Suggested from company documents. Confirm before marking.">
-      <Dot tone={s.tone} />Suggested: {s.short}{c.notChecked?.length > 0 && ', but not all checked'}
+      <Dot tone={s.tone} />Suggested: {s.short}{c.notChecked?.length > 0 && ', not all checked'}
       {needsCheck(c) && <span className="ev-check">Check this</span>}
     </span>
   )
@@ -154,7 +154,7 @@ export function EvidenceDetail({ ev, row }) {
       ) : (
         <>
           {c.notChecked?.length > 0 && (
-            <p className="ev-reason ev-not-checked"><strong>Meets, but not checked:</strong> {c.notChecked.map((w) => `“${w}”`).join(', ')}</p>
+            <p className="ev-reason ev-not-checked"><strong>Not checked:</strong> {c.notChecked.map((w) => `“${w}”`).join(', ')}</p>
           )}
           {(declaration || (c.explanation && !multi)) && <p className="ev-reason">{declaration ? 'You provide this as a declaration or form with the bid.' : c.explanation}</p>}
           {needsCheck(c) && (

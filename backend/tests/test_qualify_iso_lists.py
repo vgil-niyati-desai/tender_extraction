@@ -24,7 +24,7 @@ def _page(std: str) -> str:
 def _parts(tmp_path, requirement, held=("ISO 9001:2015", "ISO/IEC 27001:2022", "ISO/IEC 20000-1:2018")):
     docs = [{"id": f"c{i}", "document_type": "ISO Certificate", "category": "Certifications", "file_name": f"{h.replace('/', '')}.pdf"}
             for i, h in enumerate(held)]
-    ctx = Ctx(_pms(tmp_path, docs, {f"c{i}": {1: _page(h)} for i, h in enumerate(held)}), QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(_pms(tmp_path, docs, {f"c{i}": {1: _page(h)} for i, h in enumerate(held)}), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     crit = {"id": "A", "requirement": requirement, "check_types": ["certification"]}
     return {p["part"]: p["verdict"] for p in C.check_certification(ctx, crit, EvidenceBag("A"))}
 
@@ -46,8 +46,14 @@ def test_a_missing_standard_of_the_list_is_shown(tmp_path):
 
 
 def test_any_one_of_an_or_list_is_enough(tmp_path):
-    got = _parts(tmp_path, "The firm must hold ISO 22301 / ISO 9001 / CMMI or equivalent certification")
+    got = _parts(tmp_path, "The firm must hold ISO 22301 or ISO 9001 certification")
     assert list(got.values()) == [MEETS]
+
+
+def test_must_not_read_or_equivalent_as_a_choice_between_the_named_ones(tmp_path):
+    """An equivalent may stand in for each named certificate; whether one of them is enough is not said, so all are asked."""
+    got = _parts(tmp_path, "The firm must hold ISO 22301 / ISO 9001 or equivalent certification")
+    assert got == {"ISO 22301": UTV, "ISO 9001": MEETS}
 
 
 def test_must_not_accept_another_part_of_the_standard(tmp_path):
