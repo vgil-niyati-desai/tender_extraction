@@ -51,8 +51,8 @@ def reply_verdict(reply: Any, before: Any = "", after: Any = "") -> str:
     if _EMPTY.match(text):
         return "no"
     sets = bool(_SETS.search(text))
-    if _KEEPS.search(text) and not sets:
-        return "no"
+    if _KEEPS.search(text) and not sets:  # a longer reply that prints new text and says 'as per the terms ...' in passing is for a person
+        return "unclear" if after and len(text.split()) >= 12 and _in(after, text) >= 0.8 and share(after, before) < 1 else "no"
     if sets or _ACCEPTS.search(text):
         return "yes"
     if _CLARIFIES.search(text):  # 'It is clarified that <the new text>': kept in the list for a person, applied to nothing

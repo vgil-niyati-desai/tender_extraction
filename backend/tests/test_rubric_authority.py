@@ -226,3 +226,9 @@ def test_the_original_date_is_found_in_the_amendment_when_the_uploaded_rfp_is_th
     r["tender_meta"]["original_submission_date"] = "06-10-2025"
     apply_dates(r, ["C1.pdf"], {"submission": []}, {"submission": [D("25-09-2025"), D("20-09-2025")]})
     assert r["tender_meta"]["original_submission_date"] == "06-10-2025"
+
+
+def test_new_text_in_a_long_reply_is_not_refused_for_an_as_per_in_passing():
+    reply = "It is clarified that the selected bidder shall provide a performance guarantee equivalent to 3% of the contract value, as per the terms of the RFP."
+    assert reply_verdict(reply, "", "equivalent to 3% of the contract value") == "unclear"
+    assert reply_verdict("As per the terms of the RFP the bidder shall submit all the documents listed there and no other papers.", "ERP related", "IT/ERP related") == "no"
