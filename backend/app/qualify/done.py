@@ -163,11 +163,37 @@ def ask_papers(llm: Any, asked: str, projects: list[dict[str, Any]], section: st
             paper = next((name for name, t in p["papers"] if on_page(words, t)), None)
             if state in ("part", "pending", "began", "nothing"):
                 out[p["key"]] = {"state": state, "words": words if paper else "", "paper": paper or p["papers"][0][0]}
-            elif state in GOOD and paper and (state == "asked" or names_contract(p, words, next(t for name, t in p["papers"] if name == paper))):
+            elif state == "contract" and paper and only_side_work(words, asked):
+                out[p["key"]] = {"state": "part", "words": words, "paper": paper}
+            elif state in GOOD and paper and (state == "asked" or names_asked(words, asked)
+                                              or names_contract(p, words, next(t for name, t in p["papers"] if name == paper))):
                 out[p["key"]] = {"state": state, "words": words, "paper": paper}
             else:
                 out[p["key"]] = {"state": "unclear", "words": words if paper else "", "paper": paper or p["papers"][0][0]}
     return out
+
+
+_SIDE = re.compile(r"\b(?:training|workshops?|awareness|surveys?|feasibility|kick-?\s?off)\b", re.I)
+_MAIN = re.compile(r"\b(?:suppl(?:y|ied)|install\w*|implement\w*|commission\w*|deploy\w*|develop\w*|deliver\w*|execut\w*|live|orders?|contracts?|agreements?|projects?|"
+                   r"works?|assignments?)\b", re.I)
+
+
+def only_side_work(words: str, asked: str) -> bool:
+    """The sentence reports an activity beside the work (a training, a survey) and nothing of the work or the contract itself."""
+    m = _SIDE.search(words)
+    return bool(m and not _MAIN.search(words) and _plain(m.group(0)).rstrip("s") not in _plain(asked))
+
+
+_COMMON = set("""a an the of for in to and or with by at on from its their our any all solution solutions system systems software application applications
+service services project projects work works bank banks banking institution institutions government department company implementation implementing
+development supply installation maintenance support""".split())
+
+
+def names_asked(words: str, asked: str) -> bool:
+    """The sentence says that something is finished and calls it by the asked name: two neighbouring words of the request, not both common."""
+    a, w = _plain(asked).split(), f" {_plain(words)} "
+    return bool(_FINISHED.search(words)) and any(x not in _COMMON and len(x) > 2 and f" {x} {y} " in w for x, y in zip(a, a[1:]) if len(y) > 2 and y not in
+                                                 ("and", "the", "for", "with", "from"))
 
 
 def names_contract(p: dict[str, Any], words: str, text: str) -> bool:
@@ -179,6 +205,9 @@ def names_contract(p: dict[str, Any], words: str, text: str) -> bool:
     when = P.parse_date(str(p.get("date") or "")) or (date.fromisoformat(str(p["date"])[:10]) if re.match(r"\d{4}-\d\d-\d\d", str(p.get("date") or "")) else None)
     if when and any(P._token_date(m) == when for m in P.DATE_TOKEN.finditer(text)):
         return True
+    for m in re.finditer(r"\b(?=[\w./-]*\d)[\w.-]+(?:/[\w.-]+)+", str(p.get("scope") or "")):  # a reference number that the order itself carries
+        if len(_plain(m.group(0)).replace(" ", "")) >= 6 and not P.DATE_TOKEN.fullmatch(m.group(0)) and _plain(m.group(0)).replace(" ", "") in t.replace(" ", ""):
+            return True
     title = {w for w in _plain(p.get("title") or "").split() if len(w) > 3}
     if len(title) >= 2 and len(title & set(t.split())) >= 0.6 * len(title):
         return True
@@ -202,6 +231,8 @@ def planned_go_live(pages: dict[int, str], order_date: date | None) -> list[tupl
     out = {}
     for n in sorted(pages) if order_date else []:
         for m in _PLAN.finditer(" ".join(str(pages[n]).split())):
+            if re.search(r"\b(?:for|of|period)\s+(?:a\s+period\s+of\s+)?$", m.group(0)[:m.start(next(i for i, g in enumerate(m.groups(), 1) if g)) - m.start()], re.I):
+                continue  # 'after go-live for 3 months' is how long something lasts, not when go-live is due
             months = int(next(g for g in m.groups() if g))
             if 1 <= months <= 24:
                 out.setdefault(_after(order_date, months), (n, m.group(0)[:120]))
@@ -238,7 +269,7 @@ def service_start(llm: Any, order_text: str, order_date: date | None, bid: date 
             days = " and ".join(dict.fromkeys(d.isoformat() for d, _, _ in (plans[0], plans[-1])))
             late = "" if not bid else ", all after the bid date" if plans[0][0] > bid else ", all before the bid date" if plans[-1][0] <= bid else \
                 f", {'the later one' if len(plans) > 1 else 'that'} after the bid date"
-            return {"began": False, "why": f"its service follows go-live, which the contract plans for {days} (p.{plans[-1][1]}: '{plans[-1][2]}'){late}; "
+            return {"began": False, "why": f"its service follows go-live, which the contract plans for {days} ('{plans[-1][2]}'){late}; "
                     "no paper shows that it began"}
         return {"began": False, "why": f"its service follows a build or go-live ('{words[:120]}'); no paper shows that it began"}
     return {"began": False, "why": "no paper shows that the service began"}

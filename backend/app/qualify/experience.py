@@ -3243,8 +3243,9 @@ def _shown_done(ctx: Ctx, crit: dict, res: dict, kind: str, targets: list, detai
         for x in (x for x in want if x["project_id"] == pid):  # and every paper the judge cited, also of the client's other PMS project
             for e in (by_id[i] for i in x["evidence_ids"] if i in by_id and by_id[i].get("pms_doc_id")):
                 listed.setdefault(e["pms_doc_id"], {"id": e["pms_doc_id"], "document_type": e.get("document_type"), "document_date": e.get("document_date")})
-        papers, award = [], None
-        for d in listed.values():
+        papers, award, awards = [], None, []
+        cited = {by_id[i].get("pms_doc_id") for x in want if x["project_id"] == pid for i in x["evidence_ids"] if i in by_id}
+        for d in sorted(listed.values(), key=lambda d: d["id"] not in cited):  # only the first few papers are asked about: the cited ones lead
             kind_of = d.get("document_type")
             if kind_of not in DN.CLIENT_PAPERS and kind_of not in AWARD_DOCS:
                 continue
@@ -3256,8 +3257,10 @@ def _shown_done(ctx: Ctx, crit: dict, res: dict, kind: str, targets: list, detai
                     if (text := DN.paper_text(pages)) and len(text) >= 60:
                         papers.append((str(meta.get("file_name")), text))
                         docs_of[pid, str(meta.get("file_name"))] = (meta, pages)
-                elif award is None or str(d.get("document_date") or "9") < str(award.get("document_date") or "9"):
-                    award = d
+                else:
+                    awards.append(d)
+                    if award is None or str(d.get("document_date") or "9") < str(award.get("document_date") or "9"):
+                        award = d
             except PMSError:
                 continue
         a = next(x for x in want if x["project_id"] == pid)
@@ -3265,7 +3268,7 @@ def _shown_done(ctx: Ctx, crit: dict, res: dict, kind: str, targets: list, detai
         scope = " | ".join(dict.fromkeys(" ".join(str(by_id[i]["quote"]).split())[:240] for i in a["evidence_ids"] if i in by_id
                                          and by_id[i].get("document_type") in AWARD_DOCS))
         projects.append({"key": pid, "title": (details.get(pid) or {}).get("title") or a["project"], "number": (award or {}).get("reference_number"),
-                         "date": (award or {}).get("document_date"), "scope": scope, "papers": papers, "award": award,
+                         "date": (award or {}).get("document_date"), "scope": scope, "papers": papers, "award": award, "awards": awards,
                          "held": any(by_id[i].get("document_type") in DN.CLIENT_PAPERS for i in a["evidence_ids"] if i in by_id)})
     out: dict[str, dict[str, Any]] = {}
     with_paper = [p for p in projects if p["papers"]]
@@ -3298,7 +3301,14 @@ def _shown_done(ctx: Ctx, crit: dict, res: dict, kind: str, targets: list, detai
             except PMSError:
                 meta, pages = {}, {}
             award_day = _when(p["award"].get("document_date"))
-            start = DN.service_start(ctx.llm, DN.order_windows(pages), award_day, bid, crit.get("id"), pages) if pages else None
+            plans = {}  # the plan for go-live often stands in another file of the same contract
+            for d in p["awards"][:4] if pages else []:
+                try:
+                    for n, t in ctx.doc(d["id"], max_chars=60000)[1].items():
+                        plans[len(plans)] = t
+                except PMSError:
+                    continue
+            start = DN.service_start(ctx.llm, DN.order_windows(pages), award_day, bid, crit.get("id"), plans) if pages else None
             if start:
                 ok, why = start["began"], start["why"] if not got or got["state"] in ("nothing", "unclear") else f"{why}; {start['why']}"
         if not got and not why and p["held"]:  # a completion paper was cited, but none could be read and asked about: not proven

@@ -110,3 +110,42 @@ def test_what_could_not_be_asked_is_not_proven():
 def test_a_short_genuine_letter_counts_and_its_sentence_is_cited():
     got, _ = _shown([("cc", "Completion Certificate", LETTER)], answer={"projects": [{"n": 1, "state": "asked", "words": "has successfully implemented the core banking solution"}]})
     assert got["p"]["ok"] and len(got["p"]["evidence_ids"]) == 1
+
+
+class _Says:
+    enabled = True
+
+    def __init__(self, state, words):
+        self.got = {"projects": [{"n": 1, "state": state, "words": words}]}
+
+    def json_call(self, *a, **k):
+        return self.got
+
+
+def _asked(state, words, asked, text=None, **contract):
+    return D.ask_papers(_Says(state, words), asked, [{"key": 1, "title": "Digital agreement", "number": "", "date": "", "scope": "", **contract,
+                                                      "papers": [("letter.pdf", text or words)]}], kind="completed")[1]["state"]
+
+
+@pytest.mark.parametrize("words, asked, contract, state", [
+    # the contract is not named, but the sentence calls the finished work by the asked name
+    ("The above company delivered our online ticketing platform, which went live on 14 November 2022.", "Online ticketing solution for a transport body", {}, "contract"),
+    ("The above company delivered our mobile platform, which went live on 14 November 2022.", "Online ticketing solution for a transport body", {}, "unclear"),
+    ("The company shall deliver our online ticketing platform next year.", "Online ticketing solution for a transport body", {}, "unclear"),
+    # the order carries a reference number that the paper repeats
+    ("All 900 tents received in good order. Order MLP/TN/40 is closed.", "Camp equipment for a fair", {"scope": "SUPPLY ORDER MLP/TN/40 tents 900 nos."}, "contract"),
+    ("All 900 tents received in good order. Order MLP/TN/41 is closed.", "Camp equipment for a fair", {"scope": "SUPPLY ORDER MLP/TN/40 tents 900 nos."}, "unclear"),
+    # a finished training is not the finished contract, unless training is what is asked
+    ("It is certified that the firm conducted five days' training on HRMS for 45 officials.", "Implementation of an HRMS", {"title": "HRMS training for officials"}, "part"),
+    ("It is certified that the firm conducted five days' training on HRMS for 45 officials.", "Training of officials on HRMS", {"title": "HRMS training for officials"}, "contract"),
+    ("Supply, installation and training under the HRMS project were completed.", "Implementation of an HRMS", {"title": "HRMS project supply"}, "contract"),
+])
+def test_when_a_paper_about_the_contract_counts(words, asked, contract, state):
+    assert _asked("contract", words, asked, **contract) == state
+
+
+def test_how_long_something_lasts_after_go_live_is_no_plan_for_go_live():
+    d = date(2025, 11, 13)
+    assert not D.planned_go_live({1: "Stabilisation support after Go-Live for 3 months."}, d)
+    assert not D.planned_go_live({1: "Go-live support for a period of 3 months."}, d)
+    assert [x[0].isoformat() for x in D.planned_go_live({1: "Go-live within 9 months from signing."}, d)] == ["2026-08-13"]
