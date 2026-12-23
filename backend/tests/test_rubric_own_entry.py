@@ -243,6 +243,7 @@ def test_a_footer_is_also_left_out_of_a_text_on_one_line():
     f = {"state board | tender for the supply of forty city buses", "page # of #", "bus depot."}
     t = "The firm shall have run State Board | Tender for the supply of forty city buses Page 3 of 9 40 buses from a bus depot."
     assert without_running_lines(t, f) == "The firm shall have run 40 buses from a bus depot."
+    assert without_running_lines("The firm shall 12 | P a g e own a depot", set()) == "The firm shall own a depot"
     assert without_running_lines("See page 3 of the annexure", f) == "See page 3 of the annexure"
 
 

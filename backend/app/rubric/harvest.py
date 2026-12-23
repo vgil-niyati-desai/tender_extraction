@@ -603,6 +603,7 @@ def without_running_lines(text: str, furniture: set[str] | None) -> str:
     for ln in sorted(furniture or (), key=len, reverse=True):
         if len(ln) >= 45 or _PAGE_NO.search(ln.replace("#", "1")):
             text = re.sub(r"(?i)\s*(?<![^\W_])" + r"\s+".join(re.escape(w).replace(r"\#", r"\d+") for w in ln.split()) + r"(?![^\W_])\s*", " ", text)
+    text = re.sub(r"(?i)\s*(?:(?<!\d)\d+\s*\|\s*p\s*a\s*g\s*e\b|\bpage\s+\d+\s+of\s+\d+\b)\s*", " ", text)  # a page counter is never part of a condition
     return re.sub(r"\s{2,}", " ", text).strip()
 
 
