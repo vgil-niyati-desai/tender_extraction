@@ -386,12 +386,69 @@ def _unlinked_completion(ctx: Ctx, projects: list[dict], targets: list[tuple[dic
     return out
 
 
-def _proof_docs(ctx: Ctx, project: dict[str, Any], want_value: bool = False) -> tuple[dict, list[dict]]:
+def _out_of_range(d: dict, window: date | None, cutoff: date | None) -> bool:
+    """The document is dated after the reference (bid) date or before the look-back start."""
+    try:
+        when = date.fromisoformat(str(d.get("document_date") or "")[:10])
+    except ValueError:
+        return False
+    return bool((cutoff and when > cutoff) or (window and when < window))
+
+
+MAX_EARLIER_CONTRACTS = 4
+
+
+def earlier_contracts(all_projects: list[dict], found: list[dict], window: date | None,
+                      cutoff: date | None, terms: list[str] | None = None) -> list[tuple[dict, str]]:
+    """Several contracts of one client: for a retrieved project whose every dated award / completion document is
+    after the reference date (or before the look-back start), the same client's other PMS project record that holds
+    such a document inside the range ([(project, why)]; one per project, the best title match to the requirement's
+    terms first, then the most recent in range; bounded). A later order never hides earlier contracts the tender
+    accepts; their own pages still have to show the work."""
+    if not cutoff and not window:
+        return []
+    have = {p["id"] for p in found}
+
+    def proof(p):
+        return [d for d in p.get("documents") or [] if d.get("document_type") in AWARD_OR_COMPLETION
+                and str(d.get("document_date") or "")[:10]]
+    out = []
+    for p in found:
+        docs = proof(p)
+        if not docs or not all(_out_of_range(d, window, cutoff) for d in docs):
+            continue
+        key = client_identity(p.get("client") or "")
+        if not key:
+            continue
+        best = None
+        for q in all_projects:
+            if q["id"] in have or client_identity(q.get("client") or "") != key:
+                continue
+            inside = sorted((d for d in proof(q) if not _out_of_range(d, window, cutoff)),
+                            key=lambda d: str(d.get("document_date")))
+            if inside:
+                rank = (_score(f"{q.get('title')} {q.get('scope_summary') or ''}", terms or []),
+                        str(inside[-1].get("document_date")))
+                if best is None or rank > best[0]:
+                    best = (rank, q, inside[-1])
+        if best:
+            _, q, d = best
+            have.add(q["id"])
+            out.append((q, f"earlier contract of the same client ({q.get('client')}): {d.get('document_type')} of "
+                           f"{str(d.get('document_date'))[:10]}; '{p.get('title')}' is dated only outside the range"))
+    return out[:MAX_EARLIER_CONTRACTS]
+
+
+def _proof_docs(ctx: Ctx, project: dict[str, Any], want_value: bool = False, window: date | None = None,
+                cutoff: date | None = None) -> tuple[dict, list[dict]]:
     """The project's PMS record and its strongest own proof: one completion-type and one award-type document (and,
-    when a contract value matters, one more award document: the LoI / work order usually states the value)."""
+    when a contract value matters, one more award document: the LoI / work order usually states the value). A
+    document dated inside the look-back window and on or before the reference date comes first: a later order (or
+    an older one outside the window) never hides a contract the tender accepts."""
     detail = ctx.pms.get("project", id=project["id"])
     docs = [d for d in detail.get("documents") or [] if d.get("document_type") not in EXCLUDED_TYPES]
-    docs.sort(key=lambda d: (PROOF_RANK.get(d.get("document_type"), 5), str(d.get("document_date") or "")))
+    docs.sort(key=lambda d: (_out_of_range(d, window, cutoff), PROOF_RANK.get(d.get("document_type"), 5),
+                             str(d.get("document_date") or "")))
     picked, kinds = [], set()
     for d in docs:  # the strongest proof, plus one award-type document for scope and dates
         k = "completion" if PROOF_RANK.get(d.get("document_type"), 5) <= 1 else "award"
@@ -401,7 +458,8 @@ def _proof_docs(ctx: Ctx, project: dict[str, Any], want_value: bool = False) -> 
     if want_value:
         extra = [d for d in docs if d not in picked and d.get("document_type") in ("LOI", "Work Order", "Purchase Order",
                                                                                  "Contract", "Agreement")]
-        extra.sort(key=lambda d: ("LOI", "Work Order", "Purchase Order", "Contract", "Agreement").index(d["document_type"]))
+        extra.sort(key=lambda d: (_out_of_range(d, window, cutoff), ("LOI", "Work Order", "Purchase Order", "Contract",
+                                                                    "Agreement").index(d["document_type"])))
         picked += extra[:1]
         return detail, picked[:3]
     return detail, picked[:2]
@@ -1464,6 +1522,10 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         award_undated = False
         paired_date: str | None = None
         dates = _activity_dates(bag, pid)
+        for other in dict.fromkeys(x for x in pids if x and x != pid):
+            # the cited quotes come from several PMS records (contracts) of the work: a later order of one record
+            # never hides the dates of an earlier contract the judge cited for the same work
+            dates = sorted(set(dates) | set(_activity_dates(bag, other)))
         if threshold and window and best_amount >= threshold and award_window(text):
             same = same_award_value(award_values, dates, by_id, threshold, window)
             if same["pair"]:  # one award document gives both the value and the in-window date
@@ -1859,12 +1921,16 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     window_problem = per["problem"] if per else None
     years_n = required_years(text)
     alts = split_alternatives(text, ctx.llm if ctx.llm.enabled else None, crit.get("id"))
+    cutoff = status_date(text) or P.reference_date(text, ctx.bid_date)[0]
     with ctx.stage("retrieve"):
         found = retrieve(ctx, crit, text, window)
+        for q, why in earlier_contracts(ctx.projects(), found["projects"], window, cutoff, found["terms"]):
+            found["projects"].append(q)
+            found["reasons"][q["id"]] = [why]
         targets: list[tuple[dict, dict | None]] = []
         details: dict[str, dict] = {}
         for p in found["projects"]:
-            detail, docs = _proof_docs(ctx, p, want_value=bool(min_value(text)))
+            detail, docs = _proof_docs(ctx, p, want_value=bool(min_value(text)), window=window, cutoff=cutoff)
             details[p["id"]] = detail
             targets += [(d, p) for d in docs]
         if count_bound(text):
