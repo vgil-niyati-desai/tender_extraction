@@ -574,6 +574,7 @@ def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, prin
 
 
 def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, want_value: bool = False, printed_list: bool = False,
+                  counts_years: bool = False,
                   ) -> tuple[list[dict[str, Any]], list[str]]:
     """Distinct projects (or clients) PQ accepted (`match` -> proven) or found one step short (`close` -> possible)."""
     by_id = evidence_of(verdict)
@@ -583,7 +584,8 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
     p = parts[0]
     names = {a["n"]: a["text"] for a in p.get("attributes") or []}
     open_ = open_conditions(verdict, _EXP)
-    open_ += [g for g in p.get("gaps") or [] if re.match(r"none of the projects shows|\d+ years (?:rest on|of experience not)|"
+    # a row about years measures how many there are: 'N years not reached' says nothing against the projects themselves
+    open_ += [g for g in p.get("gaps") or [] if not (counts_years and re.match(r"\d+ years", g)) and re.match(r"none of the projects shows|\d+ years (?:rest on|of experience not)|"
                                                          r"total branches", g)]
     doubted = {r.split(": the judge's own reason")[0] for r in verdict.get("review_reasons") or []
                if ": the judge's own reason" in r}

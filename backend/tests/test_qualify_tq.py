@@ -789,11 +789,12 @@ def test_a_completion_paper_is_asked_only_for_the_work(text, work):
     assert E.about_the_work(text) is work
 
 
-def years_run(monkeypatch, dtype, dates, slabs):
+def years_run(monkeypatch, dtype, dates, slabs, gaps=()):
     """A project judged as matching from 2014, a second one with a completion letter from ``dates``."""
     first = {**assessed("Old ERP", "p1", ["e1"]), "dates": [("2014-06-01", "award")]}
     second = {**assessed("Tax portal", "p2", ["e2"]), "dates": dates}
     v = pq([first, second], [ev("e1", "p1", dtype=dtype), ev("e2", "p2", "Beta Bank")])
+    v["parts"][0]["gaps"] = list(gaps)
     v["parts"][0]["duration"] = {"years_since_first": 12.0, "anchored_on": "match", "first_project": "Old ERP", "first_date": "2014-06-01", "evidence_ids": ["e1"]}
     age = {"id": "a", "verdict": "Unable to Verify", "explanation": "", "parts": [], "evidence": [], "considered_not_used": [], "trace": {}}
     ask(monkeypatch, age, v)
@@ -840,3 +841,9 @@ def test_a_possible_project_shows_the_part_its_letter_proves_and_stays_possible(
     ask(monkeypatch, v)
     u = M.evaluate_item(paper_ctx("The tax portal is live.", {1: words}), SLABS)["units"][0]
     assert u["status"] == "possible" and bool(u["named_when_done"]) is shown and not any("does not name" in w for w in u["why"])
+
+
+def test_too_few_years_do_not_unprove_the_project_they_run_from(monkeypatch):
+    r = years_run(monkeypatch, "Completion Certificate", [("2021-06-01", "done_by")], "3 years: 5 marks; more than 15 years: 10 marks",
+                  ["15 years of experience not proven by a quote-backed start date"])
+    assert r.units[0]["status"] == "proven" and r.units[0]["years"] == 12.0 and r.proven_marks == 5.0 and r.evidence_verdict == I.PARTIAL

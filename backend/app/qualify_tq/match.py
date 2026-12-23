@@ -334,7 +334,7 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         if d.get("years_since_first"):
             ok = d.get("anchored_on") == "match" and not E.open_conditions(v, E._EXP)
             # the years run from work that was done: the first project needs its completion paper, else the first one that has it
-            units, r.rejected = E.project_units(ctx, v, count_clients=False)
+            units, r.rejected = E.project_units(ctx, v, count_clients=False, counts_years=True)
             done = sorted((min(str(x[0]) for x in u["dates"]), u) for u in units if u["status"] == E.PROVEN and u.get("dates")) if ok and ref else []
             if ok and d.get("first_project") not in [u["unit"] for u in units if u["status"] == E.PROVEN]:
                 ok = False
