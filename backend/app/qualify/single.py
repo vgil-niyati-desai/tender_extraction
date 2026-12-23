@@ -27,6 +27,8 @@ from . import patterns as P
 from . import read_test as RT
 from ..qualify_tq.asked import checklist
 from .context import Ctx, EvidenceBag, part
+from .enclosed import _WHOLE as _SELF_WRITTEN  # noqa: F401 - the technical side reads this name; the words alone never decide, ask bidders_own_paper
+from .enclosed import bidders_own_paper
 from .kinds import OF_CHECK, of_words
 from .pms_client import PMSError
 from .policy import DNM, MEETS, PARTIAL, UTV, combine
@@ -354,7 +356,7 @@ def hold(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any], listed: dict[s
     if verdict.get("verdict") != MEETS or verdict.get("basis") == "declaration":
         return verdict
     row = str(crit.get("requirement") or "").replace("\u2019", "'")
-    crit = {**crit, "requirement": row}
+    crit = {**crit, "requirement": row, "_row": row}  # _row: the whole condition, also where a part of it is checked alone
     if not listed.get("ok"):
         problems = listed.get("problems") or ["no answer"]
         why, silent = "the condition could not be taken apart: " + "; ".join(problems)[:160], problems == ["no answer"]
@@ -453,11 +455,6 @@ def _merged(group: list[Condition]) -> list[Condition]:
 # 'must belong to any one of the below categories': the categories themselves are phrases of their own
 _LEAD = re.compile(r"\W*(?:(?:must|should|shall)\s+)?(?:(?:belong|fall|be)\s+(?:to|in|into|under|within|from)?\s*)?(?:any\s+)?(?:one|either)?\s*(?:of\s+)?the\s+(?:below|following|above)(?:[\s-]+(?:mentioned|given|listed|stated))?\s+"
                    r"(?:categor(?:y|ies)|types?|forms?|criteria|conditions?)\W*", re.I)
-# papers the bidder writes or encloses himself (DECISIONS 16); never one that a bank, auditor, registrar, client or certifier issues
-_SELF_WRITTEN = re.compile(r"\W*(?:(?:a|an|the|its|their|submit|enclose|attach|provide|furnish|duly|signed|stamped|filled(?:[\s-]*in|[\s-]*up)?|and|with|copy\s+of)\s+)*"
-                           r"(?:(?:company|organi[sz]ation(?:al)?|firm|bidder(?:'s)?|corporate)\s+profile|bank\s+(?:account\s+)?details|cover(?:ing)?\s+letter|"
-                           r"(?:tender|bid|application|prescribed)\s+(?:form|format)|undertaking|self[\s-]*(?:declaration|undertaking))"
-                           r"(?:\s+(?:on|in|of|as\s+per|with|the|its|their|bidder(?:'s)?|company(?:'s)?|firm(?:'s)?|letter\s*-?\s*head|prescribed|format|annexure|form|seal|signature|and|[A-Z]|\d{1,2}))*\W*", re.I)
 _AUTHORITY = re.compile(r"\W*(?:duly\s+)?(?:issued|granted|given)\s+by\s+(?:the\s+)?(?:competent|appropriate|concerned|relevant)\s+(?:statutory\s+|government\s+)?authorit(?:y|ies)\W*", re.I)
 # 'as on the date of bid submission', 'valid as on the last date of the tender': the bid date, which every check uses
 _BID_DAY = re.compile(r"\W*(?:valid\s+)?(?:as\s+(?:on|of|at)|on)\s+(?:the\s+)?(?:last\s+|due\s+|closing\s+)?(?:(?:date|day|time)\s+(?:and\s+time\s+)?(?:of|for)\s+(?:the\s+)?)?(?:\w+\s+){0,4}?"
@@ -483,7 +480,7 @@ def _unread(ctx: Ctx, crit: dict[str, Any], c: Condition, judge: Any) -> list[di
             e["how"] = "a preference, not a condition"
         elif _LEAD.fullmatch(e["words"]):
             e["how"] = "announces the list that follows"
-        elif _SELF_WRITTEN.fullmatch(e["words"]):
+        elif bidders_own_paper(e["words"], str(crit.get("_row") or row)):
             e["how"] = ENCLOSED
         elif _AUTHORITY.fullmatch(e["words"]):
             e["how"] = "names nobody: a registration is always issued so"

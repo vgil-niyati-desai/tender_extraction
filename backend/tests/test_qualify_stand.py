@@ -163,9 +163,18 @@ def test_a_missing_page_text_is_a_failed_check_not_an_empty_page(run, monkeypatc
 
 
 def test_papers_the_bidder_encloses_stay_outside_the_switch(run):
-    got = run("winner", answer={"stands": False, "not_shown": ["company profile"], "error": None})[0]
+    row = {**GST, "requirement": "The bidder should have valid GST registration in Sikkim. Submit company profile."}
+    got = run("winner", answer={"stands": False, "not_shown": ["company profile"], "error": None}, row=row)[0]
     assert got["verdict"] == "Meets" and "to enclose with the bid: company profile" in got["actions"]
-    assert run("winner", answer={"stands": False, "not_shown": ["company profile", "in Sikkim"], "error": None})[0]["not_confirmed"] == ["in Sikkim"]
+    assert run("winner", answer={"stands": False, "not_shown": ["company profile", "in Sikkim"], "error": None}, row=row)[0]["not_confirmed"] == ["in Sikkim"]
+
+
+@pytest.mark.parametrize("client", ["State undertaking", "public sector undertaking", "Central / State Government undertaking"])
+def test_must_not_take_a_client_for_a_paper_the_bidder_writes(run, client):
+    row = {**GST, "requirement": f"The bidder should have valid GST registration and be a {client}."}
+    for words in ("undertaking", client, f"a {client}"):
+        got = run("winner", answer={"stands": False, "not_shown": [words], "error": None}, row=row)[0]
+        assert got["verdict"] == "Unable to Verify" and got["not_confirmed"] == [words]
 
 
 def test_what_was_looked_for_and_not_found_stays_partly_met(run):

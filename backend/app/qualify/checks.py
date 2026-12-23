@@ -11,6 +11,7 @@ from . import amounts, choices, own_paper, periods, places, yearly
 from . import patterns as P
 from .balance import balance_sheet, sheet_gap
 from .dates import months_before
+from .enclosed import bidders_own_paper
 from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, not_checked, part
 from .pms_client import PMSError
 from .policy import DNM, MEETS, PARTIAL, UTV
@@ -2441,7 +2442,7 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
             if bp["verdict"] != MEETS:
                 bp["actions"] = [f"{TO_ENCLOSE}bank account details (a cancelled cheque or the bank's letter)"]
             parts.append(bp)
-        if _PROFILE_DOC.search(text):
+        if any(bidders_own_paper(m.group(0), text, every=False) for m in _PROFILE_DOC.finditer(text)):
             p = part("Company / organisational profile", "declaration", UTV, "a document the bidder prepares (company "
                      "profile); PMS cannot prove it", decided_by="rule")
             p["formality"] = True

@@ -19,6 +19,7 @@ from typing import Any, Callable
 
 from . import checks, single
 from .context import Ctx
+from .enclosed import bidders_own_paper
 from .policy import MEETS
 from .proof_check import winner
 
@@ -97,7 +98,8 @@ def _ask_winner(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any]) -> dict
     trace = {"seconds": round(time.monotonic() - started, 1), "model_calls": got.get("model_calls") if isinstance(got, dict) else None, "not_confirmed": words, "error": error}
     reasons = [str(x) for x in got.get("why") or []] if isinstance(got, dict) and isinstance(got.get("why"), list) else []
     whys = dict(zip(words, reasons)) if len(reasons) == len(words) else {}
-    enclosed = [w for w in words if single._SELF_WRITTEN.fullmatch(w)]  # DECISIONS 16: listed, never a reason against the row
+    condition = str(verdict.get("judged_version") or crit.get("requirement") or "")
+    enclosed = [w for w in words if bidders_own_paper(w, condition)]  # DECISIONS 16: listed, never a reason against the row
     words = [w for w in words if w not in enclosed]
     if enclosed:
         verdict = {**verdict, "actions": list(dict.fromkeys([*(verdict.get("actions") or []), *(f"{checks.TO_ENCLOSE}{w}" for w in enclosed)]))}
