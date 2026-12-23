@@ -743,6 +743,14 @@ def _strip_proof(text: str) -> str:
     return "; ".join(keep).strip()
 
 
+_ROLE = (r"(?:the\s+|its\s+|their\s+)?(?:lead\s+)?(?:bidders?|OEMs?|original\s+equipment\s+manufacturers?|"
+         r"authori[sz]ed\s+(?:partners?|resellers?|distributors?)|partners?|system\s+integrators?|SIs?|service\s+"
+         r"providers?|vendors?|agency|agencies|firms?|tenderers?|consortium(?:\s+members?)?|lead\s+members?|"
+         r"members?)")
+_ROLE_ONLY = re.compile(rf"(?:(?:entity|bidder|who|subject|party|role|bidder\s+type|eligible\s+entity)\s*[:\-]\s*)?"
+                        rf"{_ROLE}(?:\s*(?:,|/|and/or|and|or)\s*{_ROLE})*", re.I)
+
+
 def parse_attributes(raw: Any) -> list[dict[str, Any]]:
     """[{n, text, core, options}] from the judge; drops filler, code-checked attributes and proof-document clauses;
     a per-project scale condition is never core."""
@@ -764,6 +772,8 @@ def parse_attributes(raw: Any) -> list[dict[str, Any]]:
         text = _STATUS_AT.sub("", text).strip(" ;,:-")
         if re.fullmatch(r"(?:live|operational|running|status|go-?live|in\s+operation)?", text.strip(), re.I):
             text = ""
+        if _ROLE_ONLY.fullmatch(text.strip()):
+            text = ""  # who may qualify ('Entity: the OEM or its authorised partner') is never a property of the work
         if text.strip() and not _FILLER.search(text) and not _CODE_CHECKED.search(text):
             if _SCALE.search(text) and not options:
                 core = False
@@ -1237,6 +1247,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     if cinfo["n"] or cinfo["options"]:  # the number of projects is counted in code, not read per project
         attrs = [a for a in attrs if a["options"] or not _is_count_attr(a["text"])]
     options = [] if cinfo["options"] else ((alts or {}).get("options") or [])  # count/value options are counted
+    if options and all(_ROLE_ONLY.fullmatch(str(o).strip()) for o in options):
+        options = []  # 'the OEM and/or its authorised partner': who may qualify, not alternatives of the work
     alt_attr = None
     if options:  # the attribute that carries the alternatives: the judge's, else a new one added by code
         alt_attr = next((a for a in attrs if a["options"]), None)
