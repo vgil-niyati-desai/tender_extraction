@@ -67,3 +67,9 @@ def test_must_not_call_a_certificate_of_another_subject_on_file(tmp_path):
                        "assets of not less than Rs 50 lakh.", "evidence_required": "CA certificate of liquid assets"})
     assert not r["evidence"] and r["basis"] == "no_evidence"
     assert _status(r)["CA / auditor's certificate"].startswith("papers of this kind")
+
+
+def test_must_not_repeat_a_paper_a_check_already_names_missing(tmp_path):
+    r = _run(tmp_path, "Copies of GST registration and GST returns", "GST returns", category="tax_registration", held="i")
+    assert _status(r)["GST returns"] == "not on file" and not any(p["part"] == "Papers the row names" and "GST returns" in
+                                                                  p["explanation"] for p in r["parts"])

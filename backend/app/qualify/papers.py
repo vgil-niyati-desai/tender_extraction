@@ -135,7 +135,8 @@ def paper_report(ctx: Ctx, crit: dict[str, Any], parts: list[dict[str, Any]], ba
     absent = [x for x in lines if x["status"] in ("not on file", "on file for other years only")]
     opened = [x for x in lines if x["status"] == "found" and not x["used"]]
     told = " ".join(f"{p.get('part')} {p.get('explanation')}" for p in parts).lower()
-    absent = [x for x in absent if x["kind"].split(" / ")[0].replace("licence", "licen") not in told or x.get("nearest")]
+    said = re.sub(r"\boem\s*/\s*vendor\b", "oem", told).replace("license", "licence")  # a check that already names it missing
+    absent = [x for x in absent if x["kind"].split(" / ")[0].lower() not in said or x.get("nearest")]
     if not absent and not opened:
         return lines, None
     say = [f"{x['kind']}: {', '.join(x['files'])}" for x in opened]
