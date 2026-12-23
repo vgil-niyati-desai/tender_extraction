@@ -220,7 +220,7 @@ def _after(start: date, months: int) -> date:
     return date(start.year + y, m + 1, min(start.day, monthrange(start.year + y, m + 1)[1]))
 
 
-_PLAN = re.compile(r"go-?\s?live[^.|\n]{0,140}?\b(\d{1,2})\s*(?:\(\s*\w+\s*\)\s*)?months?\b|\bT\s*\+\s*(\d{1,2})\s*months?\b[^.\n]{0,60}go-?\s?live|"
+_PLAN = re.compile(r"go-?\s?live[^.|\n]{0,140}?\b(\d{1,2})\s*(?:\(\s*\w+\s*\)\s*)?months?\b|\bT\s*\+\s*(\d{1,2})\s*months?\b[^.\n]{0,60}go-?\s?live(?![^\n]{0,90}?T\s*\+)|"
                    r"go-?\s?live[^\n]{0,90}?T\s*\+\s*(\d{1,2})\s*months?|\b(\d{1,2})\s*(?:\(\s*\w+\s*\)\s*)?months?\s+from\s+(?:the\s+)?(?:date\s+of\s+)?"
                    r"(?:signing|award|agreement|contract|kick-?\s?off)[^.\n]{0,120}?go-?\s?live", re.I)
 

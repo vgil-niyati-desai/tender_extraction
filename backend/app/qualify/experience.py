@@ -3298,14 +3298,14 @@ def _shown_done(ctx: Ctx, crit: dict, res: dict, kind: str, targets: list, detai
         ids = keep(p, got) if ok else []
         if not ok and kind == "service" and p["award"]:
             try:
-                meta, pages = ctx.doc(p["award"]["id"], max_chars=60000)
+                pages = PG.whole_text(ctx, p["award"]["id"])[1]
             except PMSError:
-                meta, pages = {}, {}
+                pages = {}
             award_day = _when(p["award"].get("document_date"))
             plans = {}  # the plan for go-live often stands in another file of the same contract
             for d in p["awards"][:4] if pages else []:
                 try:
-                    for n, t in ctx.doc(d["id"], max_chars=60000)[1].items():
+                    for t in PG.whole_text(ctx, d["id"])[1].values():  # and late in it, in the terms of reference
                         plans[len(plans)] = t
                 except PMSError:
                     continue
