@@ -84,6 +84,16 @@ def _printed_numbers(text: str) -> set[float]:
     return out
 
 
+def _shares_as_amounts(got: dict[str, Any], body: str, base: float) -> dict[str, Any]:
+    shares = {float(x) for x in re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:%|per\s*cent)", body, re.I)}
+
+    def up(x: Any) -> Any:
+        v = _figure(x)
+        return round(v / 100 * base, 2) if v in shares and not re.search(r"cr|la(?:kh|c)", str(x), re.I) else x
+    return {**got, **{k: up(got[k]) for k in ("target", "base_units", "units_per_step") if got.get(k) is not None},
+            "bands": [{**b, "from": up(b.get("from")), "to": up(b.get("to"))} for b in got.get("bands") or []]}
+
+
 def to_scheme(got: dict[str, Any], item: dict[str, Any]) -> dict[str, Any] | None:
     """An LLM reading as a scheme; None when it is malformed or uses a number the row does not print."""
     kind = str(got.get("kind") or "").strip().lower()
@@ -94,6 +104,13 @@ def to_scheme(got: dict[str, Any], item: dict[str, Any]) -> dict[str, Any] | Non
     counts = str(got.get("counts") or "").strip().lower()
     money = counts in ("rupees", "crore", "crores", "lakh", "lakhs") or str(got.get("earns") or "").strip().lower() == "turnover"
     hint = S._unit_hint(body, str(item.get("title") or ""))
+    share = S.base_of(body, S._bases(item))
+    if share and share[1]:  # '80%' of a known amount: the arithmetic is the code's
+        got, body = _shares_as_amounts(got, body, share[1]), S.share_of_base(body, S._bases(item))[0]
+        money, hint = True, None
+    elif money and any("%" in str(x) for b in [got, *(got.get("bands") or [])] if isinstance(b, dict) for x in b.values() if isinstance(x, str)) and \
+            not share:
+        return None  # a percentage is no amount
     limits = [v for b in got.get("bands") or [] for v in (_figure(b.get("from")), _figure(b.get("to"))) if v] + \
         [v for v in (_figure(got.get(k)) for k in ("target", "base_units", "units_per_step")) if v]
     # 'INR in Crores' printed once in the heading: figures copied without it get it here
@@ -110,6 +127,8 @@ def to_scheme(got: dict[str, Any], item: dict[str, Any]) -> dict[str, Any] | Non
     measure = {"offices": "centres", "other": "scale"}.get(counts, counts) if counts in _COUNTS else None
     out: dict[str, Any] = {"kind": kind, "measure": measure, "bands": [], "flags": [], "readable": True, "source": "llm",
                            "max_marks": maxm, "person_reason": None, "wording": " ".join(body.split())[:400]}
+    if share and share[1] is None and kind != "none":  # '80% of the estimated cost' copied as 80, or as 80 rupees
+        return S._person(out, S.share_of_base(body, S._bases(item))[1])
 
     def ok(v: float | None, off: bool = True) -> bool:
         # a limit may be written one whole step from the printed one ('more than 5' as from 6)
@@ -126,17 +145,20 @@ def to_scheme(got: dict[str, Any], item: dict[str, Any]) -> dict[str, Any] | Non
             out["bands"].append({"label": label, "marks": m, "lo": lo, "lo_inc": b.get("from_included") is not False, "hi": hi,
                                  "hi_inc": b.get("to_included") is not False})
         out["bands"].sort(key=lambda b: (b["lo"] if b["lo"] is not None else -1.0, b["marks"]))
-        out["rising"] = S._rising(out["bands"])
-        if not out["bands"]:
-            return None
-        top = max(b["marks"] for b in out["bands"])
-        if top < maxm - 1e-9:
-            out["unprinted"] = round(maxm - top, 2)
-        return out
+        return S.finish_bands(out, out["bands"], measure, maxm) if out["bands"] else None
+    title = str(item.get("title") or "")
+    rate = S.read_rate(S.normalise(body), title, hint) if kind in ("per_unit", "base_plus") else None
     if kind == "per_unit":
         per, step, cap = _num(got.get("marks_per_step")), _figure(got.get("units_per_step")) or 1.0, _figure(got.get("max_units"))
         if not per or per <= 0 or not ok(per, False) or not ok(step, False) or step <= 0:
             return None
+        if rate and (rate["start"] is not None or rate["add"] or rate["from_minimum"] or rate["part"]):
+            # the row prints where the count starts ('over and above 5 years') or 'part thereof', and the answer has no place for it
+            return S.rate_scheme(out, {**rate, "per": per, "step": step, "bare": False}, body, title, [], hint, maxm)
+        limit = S.printed_cap(body)
+        if limit and limit < maxm - 1e-9:
+            cap = min(cap or limit / per, limit / per)
+            out["unprinted"] = round(maxm - limit, 2)
         out.update(per=per, step=step, cap=cap if cap and cap * per < maxm else None)
         return out
     if kind == "base_plus":
@@ -144,6 +166,8 @@ def to_scheme(got: dict[str, Any], item: dict[str, Any]) -> dict[str, Any] | Non
         inc, step = _num(got.get("marks_per_step")), _figure(got.get("units_per_step")) or 1.0
         if None in (bu, bm, inc) or not inc or step <= 0 or not all(ok(x, False) for x in (bu, bm, inc, step)):
             return None
+        if rate and rate["part"]:
+            return S.rate_scheme(out, {**rate, "per": inc, "step": step, "bare": False}, body, title, [], hint, maxm)
         out.update(kind="base_increment", base_n=bu, base_marks=bm, inc=inc, step=step)
         return out
     if kind in ("all_or_nothing", "proportional"):
@@ -151,6 +175,9 @@ def to_scheme(got: dict[str, Any], item: dict[str, Any]) -> dict[str, Any] | Non
         if not ok(target, False) or (kind == "proportional" and not target):
             return None
         out.update(target=target if target and target > 0 else None, condition=I.strip_marking(body) or str(item.get("title") or ""))
+        if kind == "all_or_nothing" and out["target"] and S.excluded_limit(f"{title}. {body}", out["target"], hint if money else None):
+            del out["target"]  # the answer gives the number only: 'more than 5' is not met by 5
+            S.one_step(out, {"lo": target, "lo_inc": False, "hi": None, "hi_inc": True}, maxm)
         return out
     if kind == "named":
         for x in got.get("items") or []:
@@ -182,7 +209,7 @@ def _probes(schemes: list[dict[str, Any]]) -> list[float]:
         nums |= {float(s[k]) for k in ("target", "base_n", "step", "cap") if s.get(k)}
         if s.get("per"):
             nums |= {s["step"] * n for n in (1, 2, 3, 5, 8, 13)}
-        if s.get("inc"):
+        if s.get("inc") and s.get("base_n") is not None:
             nums |= {s["base_n"] + s["step"] * n for n in (1, 2, 3, 6)}
     out: set[float] = set()
     for v in nums:
@@ -211,6 +238,19 @@ def same(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return all(abs(S.marks_for(a, v) - S.marks_for(b, v)) < 0.011 for v in _probes([a, b]))
 
 
+def within(rules: dict[str, Any], model: dict[str, Any]) -> bool:
+    """The model's marks are the rules' own, or lie in the range the rules show where the tender itself prints two slabs for one value,
+    or a slab that asks for more than the number. The rules' reading is then the fuller one."""
+    if same(rules, model):
+        return True
+    if any(s["kind"] in ("person", "compound", "named") for s in (rules, model)):
+        return False
+    if len({s.get("measure") == "rupees" for s in (rules, model) if s.get("measure")}) > 1:
+        return False
+    pairs = [(S.marks_range(rules, v), S.marks_range(model, v)) for v in _probes([rules, model])]
+    return all(r[0] - 0.011 < m[0] and m[1] < r[1] + 0.011 for r, m in pairs)
+
+
 def limits_only(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """The readings differ only exactly AT a printed limit ('more than 5' read as including 5)."""
     if any(s["kind"] not in ("bands", "all_or_nothing") for s in (a, b)):
@@ -225,10 +265,7 @@ def uses_every_mark(s: dict[str, Any], item: dict[str, Any]) -> bool:
     row that also prints '3 marks' overlooks something, whoever reads it so."""
     if s["kind"] == "person":
         return True
-    text = S.normalise(str(item.get("description") or item.get("source_quote") or ""))
-    printed = {v for m in re.finditer(rf"(?<![\d.])({S._N})\s*{S._MK}(?![a-z])", text, re.I) if (v := S.number(m.group(1))) is not None}
-    used = {float(b["marks"]) for b in s.get("bands") or []} | {float(s[k]) for k in ("per", "base_marks", "inc", "full") if s.get(k)}
-    return not {v for v in printed if v and abs(v - s["max_marks"]) > 1e-9} - used
+    return not S.unused_marks(s, str(item.get("description") or item.get("source_quote") or ""))
 
 
 def ask(llm, item: dict[str, Any], model: str) -> dict[str, Any] | None:
@@ -281,9 +318,9 @@ def read(item: dict[str, Any], llm=None) -> tuple[dict[str, Any], dict[str, Any]
     # scheme: two of three, compared by the marks they give
     sa, sb = (x["scheme"] if x and x.get("scheme") and uses_every_mark(x["scheme"], item) else None for x in (a, b))
     rules_vote = uses_every_mark(rules, item)
-    if rules_vote and (sa and same(rules, sa) or sb and same(rules, sb)):
+    if rules_vote and (sa and within(rules, sa) or sb and within(rules, sb)):
         chosen, how = rules, "rules and a model"
-        twin = sa if sa and same(rules, sa) else sb
+        twin = sa if sa and within(rules, sa) else sb
         if twin.get("measure") and (not rules.get("measure") or sa and sb and sa.get("measure") == sb.get("measure") != rules.get("measure")
                                     and rules.get("measure") not in ("states",)):
             chosen = {**rules, "measure": twin["measure"]}
