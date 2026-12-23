@@ -541,7 +541,7 @@ def is_email(pages: dict[int, str]) -> bool:
     may concern' and its office's address is a letter, and so is a signed or stamped one that was only sent by e-mail."""
     text = "\n".join(str(t) for _, t in sorted(pages.items()))
     head = text[:900]
-    lines = [re.search(rf"^\W*{w}\b[^\n]*(?:\n[^\n]*)?", head, re.I | re.M) for w in ("From", "To")]
+    lines = [re.search(rf"^\W*{w}\b[^\n]*(?:\n[^\n]*){{0,2}}", head, re.I | re.M) for w in ("From", "To")]
     return all(m and re.search(r"[\w.]+@[\w.]+", m.group(0)) for m in lines) and not _SIGNED.search(text)
 
 

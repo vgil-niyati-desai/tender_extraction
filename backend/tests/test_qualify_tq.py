@@ -850,7 +850,7 @@ def test_too_few_years_do_not_unprove_the_project_they_run_from(monkeypatch):
     assert r.units[0]["status"] == "proven" and r.units[0]["years"] == 12.0 and r.proven_marks == 5.0 and r.evidence_verdict == I.PARTIAL
 
 
-MAIL = "From  R. Naik  gm@bank.example\nTo  sales@firm.example\nDate  5 Sep 2024 at 11:52 AM\nThe tax portal is live."
+MAIL = "From\nR. Naik\ngm@bank.example\nTo\nSales desk\nsales@firm.example\nDate  5 Sep 2024 at 11:52 AM\nThe tax portal is live."
 
 
 @pytest.mark.parametrize("text, asked, status", [
