@@ -24,7 +24,7 @@ MAX_PAPERS = 3
 # a staff profile bound into a contract ('Role played: ... Activities performed: ...') tells of a person, not of the work
 _PROFILE = re.compile(r"\brole\s+p\w*ayed\b|\bactivities\s+performed\b|\bcurriculum\s+vitae\b|\bpositions?\s+held\b", re.I)
 _NEGATED = re.compile(r"\b(?:not|no|excluding|excludes?|excluded|without|except)\b[^.;]{0,60}$", re.I)
-_SUPPORT = r"(?:support|engineers?|staff|personnel|resources?|maintenance)"
+_SUPPORT = r"(?:sup+[o0]rt|engineers?|staff|personnel|resources?|maintenance)"
 
 # (word of the row, words a page must show, searches)
 SERVICES = (
@@ -41,20 +41,23 @@ SERVICES = (
 )
 
 
+# what may stand between two services named together: 'and', 'as well as', list marks, the shared noun
+_JOIN = r"(?:[\s,&/().;:]|\band\b|\bas\s+well\s+as\b|\balong\s+with\b|\bplus\b|\bor\b|\b(?:a|b|i|ii)\b(?=\))|\b" + _SUPPORT + r"\b|\bservices?\b)*"
+
+
 def named_services(phrase: str) -> list[tuple[str, re.Pattern, list[str]]]:
-    """[(name, words a page must show, searches)] when the phrase joins two or more services that each have words of
-    their own ('Onsite & Ongoing Support'); [] otherwise, and the row's subject is searched as one phrase."""
-    pieces = [x.strip(" .,") for x in re.split(r"\s*(?:&|\band\b|/|,)\s*", phrase or "") if x.strip(" .,")]
-    if len(pieces) < 2 or not re.search(rf"\b{_SUPPORT}\b", pieces[-1], re.I):
-        return []
-    head = pieces[-1].split()[-1]
-    out = []
-    for piece in pieces:
-        kind = next((s for s in SERVICES if s[1].search(piece)), None)
-        if not kind:
-            return []
-        out.append((piece if re.search(rf"\b{_SUPPORT}\b", piece, re.I) else f"{piece} {head}", kind[2], kind[3]))
-    return out
+    """[(name, words a page must show, searches)] when the text names two or more services together, each with words of
+    its own ('Onsite & Ongoing Support', '(a) on site support and (b) continuous support'); [] otherwise, and the row's
+    subject is searched as one phrase."""
+    text = phrase or ""
+    for first in SERVICES:
+        for m in first[1].finditer(text):
+            for other in SERVICES:
+                n = other[1].search(text, m.end()) if other is not first else None
+                if n and re.fullmatch(_JOIN, text[m.end():n.start()], re.I) and \
+                        re.match(rf"\W*(?:[\w-]+\W+){{0,2}}{_SUPPORT}\b", text[n.end():], re.I):
+                    return [(f"{s[0]} support", s[2], s[3]) for s in SERVICES if s in (first, other)]
+    return []
 
 
 def _window(text: str, m: re.Match, before: int = 120, after: int = 120) -> str:
@@ -156,6 +159,8 @@ _SITE = re.compile(r"data\s*cent(?:re|er)|\bDCs?\b|\bDRC?\b|disaster\s+recovery|
 # the bidder hosts the service there: not a certificate asked of a site on offer, not centres it must own
 _BIDDER_HOSTS = re.compile(r"\b(?:bidder|vendor|tenderer|agency|service\s+provider)\b[^.;]{0,60}?\b(?:must|shall|should|will)\b"
                            r"[^.;]{0,30}?\bhost(?:s|ed|ing)?\b[^.;]{0,80}?\b(?:from|in|at)\b[^.;]{0,60}?\btier\b", re.I)
+_HOSTED_BY = re.compile(r"\bhosted\s+by\s+(?:the\s+)?(?:successful\s+|selected\s+)?(?:bidder|vendor|tenderer|agency|service\s+provider)\b"
+                        r"[^.;]{0,30}?\b(?:from|in|at)\b[^.;]{0,60}?\btier\b", re.I)
 _INTENDS = re.compile(r"\b(?:intends?|proposes?|plans?|wishes)\b[^.;]{0,160}$", re.I)
 
 
@@ -173,8 +178,7 @@ def _sites(text: str) -> list[tuple[str, int, re.Match]]:
 
 def graded_hosting_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """[] unless the row says the bidder must host from a data centre of a tier; else one part, at most Partially Meets."""
-    m = _BIDDER_HOSTS.search(crit.get("requirement") or "")
-    if not m:
+    if not (_BIDDER_HOSTS.search(crit.get("requirement") or "") or _HOSTED_BY.search(crit.get("requirement") or "")):
         return []
     asked: dict[str, int] = {}
     for site, tier, _ in _sites(crit["requirement"]):

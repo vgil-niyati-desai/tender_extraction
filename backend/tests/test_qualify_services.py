@@ -60,7 +60,14 @@ def test_must_not_show_onsite_support(paper):
     assert [p["verdict"] for p in parts] == [UTV, PARTIAL]
 
 
-@pytest.mark.parametrize("phrase", ["onsite support", "licences and onsite support", "design and development"])
+@pytest.mark.parametrize("phrase", [
+    "provide onsite as well as ongoing support", "show (a) on site support and (b) continuous support, for the pumps",
+    "Onsite & Ongoing Support", "continuing and on-site maintenance support"])
+def test_services_named_together_in_other_words(phrase):
+    assert {n for n, *_ in SV.named_services(phrase)} == {"onsite support", "ongoing support"}
+
+
+@pytest.mark.parametrize("phrase", ["onsite training; the ongoing project", "onsite support", "licences and onsite support", "design and development"])
 def test_other_phrases_stay_one_subject(phrase):
     assert SV.named_services(phrase) == []
 
@@ -72,6 +79,12 @@ def test_a_client_paper_that_states_the_tier_is_partial_proof():
     parts, bag = run(HOST, ("Agreement", "2025-10-10", "Up time: DC (North Park) - Tier-IV - 99.9% SLA, DR (South Park) - Tier-III - 99.9% SLA"))
     assert [p["verdict"] for p in parts] == [PARTIAL] and "not shown" not in parts[0]["explanation"]
     assert any("certificate" in x for x in parts[0]["fixable"])
+
+
+def test_the_condition_may_be_written_in_the_passive():
+    req = "The billing service must be hosted by the bidder from a Tier IV Data Centre and the DR site must also be Tier IV."
+    assert run(req, ("Agreement", "2025-10-10", "DC on Tier IV Data Center at North Park"))[0][0]["verdict"] == PARTIAL
+    assert run(req, ("Agreement", "2025-10-10", "Hosted in a Tier III / Tier IV data centre"))[0][0]["verdict"] == UTV
 
 
 @pytest.mark.parametrize("text", [

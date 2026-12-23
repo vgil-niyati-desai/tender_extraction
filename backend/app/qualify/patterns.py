@@ -497,7 +497,7 @@ _MONTH_NAMES = (r"January|February|March|April|May|June|July|August|September|Oc
                 r"Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec")
 DATE_TOKEN = re.compile(
     r"(?P<d>\d{1,2})\s*(?:st|nd|rd|th|[°º%*])?\s+(?P<mon>" + _MONTH_NAMES + r")\.?,?\s+(?P<y>(?:19|20)\d{2})\b"
-    r"|(?<![\d/.-])(?P<d2>\d{1,2})[./-](?P<m2>\d{1,2})[./-](?P<y2>(?:19|20)\d{2})(?![\d/.-])", re.I)
+    r"|(?<![\d/.-])(?P<d2>\d{1,2})[./-](?P<m2>\d{1,2})[./-](?P<y2>(?:19|20)\d{2})(?!\d|[/.-]\d)", re.I)
 _ROLE_BEFORE = [  # label immediately before the date -> role
     ("start", re.compile(r"(?:Contract|Agreement|Project|Engagement)\s+Period\s*:?\s*From\s*[_\s:]*$", re.I)),
     ("start", re.compile(r"\b(?:commenc\w*|start(?:ed|ing)?|since|w\.e\.f\.?)\s*(?:on|from|date)?\s*[:\-]?\s*$", re.I)),

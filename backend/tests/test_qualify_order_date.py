@@ -214,3 +214,13 @@ def test_without_a_readable_date_the_project_stays_uncounted_and_named():
     part, info = _flow("WORK ORDER (signed copy)\nERP software\nOffer Dated 04-12-2024")
     assert info["date_documents_fetched"] == 1
     assert part["verdict"] == UTV and "date not shown in the documents" in part["explanation"]
+
+
+# ---- a date that ends a sentence
+
+
+def test_a_date_followed_by_a_full_stop_is_read():
+    from backend.app.qualify.patterns import date_facts
+    for text in ("Work Order dated 12/03/2023. The work", "Date: 05.06.2015. The Board", "Agreement dated 07-02-2024."):
+        assert len(date_facts(text)) == 1, text
+    assert date_facts("Contract dated 12.03.2023.14") == []  # a longer number is no date

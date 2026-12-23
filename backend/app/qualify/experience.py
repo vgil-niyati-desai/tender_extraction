@@ -709,7 +709,7 @@ _ORDER_NOUN = (r"(?:P\.?\s*O\.?|W\.?\s*O\.?|Work\s*Order|Purchase\s*Order|Supply
 _ORDER_NO_DATED = re.compile(_ORDER_NOUN + r"\s*(?:No|N0|Number|#)\.?\s*[:.\-]?\s*[A-Za-z0-9/().\-_ ]{1,40}?[,;]?\s*"
                              r"(?:Dt|Dtd|Dated|Date)\b\.?\s*[:.\-]?\s*$", re.I)
 # 'Dt.12-03-2024': a date glued to the abbreviation (the general date token wants a space or line start before it)
-_GLUED_DATE = re.compile(r"(?:(?<=Dt\.)|(?<=Dtd\.)|(?<=DT\.)|(?<=DTD\.))\d{1,2}[./-]\d{1,2}[./-](?:19|20)\d{2}(?![\d/.-])")
+_GLUED_DATE = re.compile(r"(?:(?<=Dt\.)|(?<=Dtd\.)|(?<=DT\.)|(?<=DTD\.))\d{1,2}[./-]\d{1,2}[./-](?:19|20)\d{2}(?!\d|[/.-]\d)")
 _ORDER_DATE_LABEL = re.compile(r"\b(?:" + _ORDER_NOUN + r"|Order)\s+Date\s*[:.\-]?\s*$", re.I)
 
 

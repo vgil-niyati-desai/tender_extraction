@@ -2754,18 +2754,25 @@ _HEAD_ADJ = (r"(?:permanent|full[\s-]?time|regular|on-?roll|technical(?:ly)?|qua
              r"experienced|certified|trained|domain|software|in-?house|dedicated)")
 _HEAD_NOUN = (r"(?:employees|staff|personnel|manpower|persons|people|workers|professionals|experts|workforce|"
               r"resources|team\s+members|headcount)")
-_HEADCOUNT = re.compile(rf"(\d[\d,]*)(?:\s*(?:-|–|to)\s*\d[\d,]*)?\s*\)?\s+(?:{_HEAD_ADJ}\s+){{0,3}}{_HEAD_NOUN}\b"
+# '150 (One Hundred Fifty) staff', '100 nos. of employees'
+_COUNT_TAIL = r"(?:\s*\([A-Za-z][A-Za-z\s-]{2,40}\))?(?:\s*nos?\b\.?(?:\s+of)?)?"
+_HEADCOUNT = re.compile(rf"(\d[\d,]*)(?:\s*(?:-|–|to)\s*\d[\d,]*)?\s*\)?{_COUNT_TAIL}\s+(?:{_HEAD_ADJ}\s+){{0,3}}{_HEAD_NOUN}\b"
                         r"(?P<rest>[^.;,]{0,40})", re.I)
 # 'PQ 5 Manpower Strength', 'Sr. No. 5 Staff', 'Clause 7 Personnel': the number is the row's label, not a count
 _ROW_LABEL = re.compile(r"(?:\b(?:[PT]Q|EC|Sr|Sl|S|No|Nos|Clause|Cl|Section|Sec|Para|Point|Item|Row|Annexure|Table|Page|Form|"
                         r"Criteri(?:on|a))\b\s*[.:\-]*\s*(?:No\b\.?\s*:?\s*)?|\d\.)$", re.I)
 
 
+# '18 Personnel: All persons ...', '19 Staff Welfare: ...': a numbered heading
+_HEADING_AFTER = re.compile(r"\s+(?:[A-Z][A-Za-z]+\s+){0,2}[A-Z][A-Za-z]+\s*(?::|[-–]\s)")
+
+
 def _headcounts(text: str) -> list[re.Match]:
     """Each 'N employees' of the text, without numbers that only label a row or clause."""
     out, at = [], 0
     while m := _HEADCOUNT.search(text or "", at):
-        if _ROW_LABEL.search(text[max(0, m.start() - 24):m.start()]):
+        if _ROW_LABEL.search(text[max(0, m.start() - 24):m.start()]) or (
+                re.search(r"(?:^|[.;:\n])\s*$", text[:m.start()]) and _HEADING_AFTER.match(text, m.end(1))):
             at = m.end(1)  # the count may stand right after the label ('PQ 5 Manpower: at least 50 employees')
         else:
             out.append(m)
@@ -3747,10 +3754,6 @@ def _first_condition(crit: dict[str, Any]) -> tuple[str, str]:
     return first, _SUBJECT_END.split(tail, maxsplit=1)[0]
 
 
-def no_check_phrase(crit: dict[str, Any]) -> str:
-    return _first_condition(crit)[1].strip(" .")
-
-
 def no_check_subject(crit: dict[str, Any]) -> dict[str, Any]:
     """{phrase: subject words in order, names: vendor / product names the row names after 'of / from / by',
     queries: at most two PMS searches}. The subject is the object of the row's first condition, with the holder
@@ -3816,7 +3819,7 @@ def no_check_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> tuple[li
     if _formality_condition(crit) or _DECLARATION.search(text) or _COMPLIANCE_STATEMENT.search(text):
         got, _ = check_declaration(ctx, crit, bag)
         return got, "declaration", {"no_check": "formality: declaration"}
-    services = SV.named_services(no_check_phrase(crit))
+    services = SV.named_services(condition_text(crit) or crit.get("requirement") or "")
     if services:  # 'onsite and ongoing support': each service is searched and shown by its own words
         got, trace = SV.service_parts(ctx, title, services, bag)
         return got, None, trace

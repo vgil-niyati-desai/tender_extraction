@@ -182,6 +182,9 @@ def test_a_slash_list_of_certificates_is_any_one_of_them(tmp_path):
     ("PQ 5 Manpower: the bidder must have at least 50 employees", ["50"]),
     ("The bidder should have a minimum of 120 employees and 30 engineers", ["120"]),
     ("Work order No. 14 with 25 employees on site", ["25"]),
+    ("Minimum 80 (Eighty) technically qualified staff on its rolls", ["80"]),
+    ("At least 60 nos. of employees on the payroll", ["60"]),
+    ("14 Personnel: every person carries an identity card. 15 Staff Welfare: labour laws apply", []),
 ])
 def test_a_row_label_is_no_number_of_staff(text, counts):
     from backend.app.qualify.checks import _headcounts

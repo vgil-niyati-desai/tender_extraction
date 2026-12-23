@@ -62,14 +62,18 @@ def _has(term: str, q: str, q_words: list[str]) -> bool:
 
 def _misread(word: str) -> bool:
     real = _real_words()
-    return word not in real and not all(p in real for p in word.split("-")) and word.replace("-", "") not in real
+    return not word.startswith("cooperat") and word not in real and not all(p in real for p in word.split("-")) and word.replace("-", "") not in real
+
+
+_TO_COMPLETE = re.compile(r"\b(?:to\s+be|(?:shall|will|must|should|may|can)\s+(?:be\s+)?|yet\s+to\s+be|not\s+(?:yet\s+)?(?:been\s+)?|to)\s*complet\w+")
+_COMPLETED = re.compile(r"\bcompleted\b|\bcompletion\b")
 
 
 def check_fact(fact: str, quote: str, meta_text: str = "") -> dict[str, Any]:
     """{status: supported|uncertain|unsupported, missing_terms, missing_numbers, coverage}."""
-    f = re.sub(r"\bco[\s-]+operati", "cooperati", norm(fact))  # 'co-operative' says nothing of operating
+    f = re.sub(r"\bco[\s-]+operat", "cooperat", norm(fact))  # 'co-operative' says nothing of operating
     q = re.sub(r"\s*…\s*", " ", norm(quote))  # a composite quote's gap is not a word
-    q = re.sub(r"\bco[\s-]+operati", "cooperati", q)
+    q = re.sub(r"\bco[\s-]+operat", "cooperat", q)
     q_words = re.findall(r"[a-z][a-z\-]+", q)
     q_digits = re.sub(r"\D", " ", re.sub(r"(?<=\d)[,./-](?=\d)", "", q))
     missing_numbers = [d for d in _digits(f) if d not in q_digits.split() and d not in re.sub(r"\D", "", q)]
@@ -78,6 +82,9 @@ def check_fact(fact: str, quote: str, meta_text: str = "") -> dict[str, Any]:
         used = [t for t in group if re.search(rf"\b{re.escape(t)}", f)]
         if used and not any(_has(t, q, q_words) for t in group):
             missing_terms.append(used[0])
+    if re.search(r"\bcompleted\b", f) \
+            and not _TO_COMPLETE.search(f) and _TO_COMPLETE.search(q) and not _COMPLETED.search(_TO_COMPLETE.sub(" ", q)):
+        missing_terms.append("completed")  # 'is to be completed by March' told as 'completed'
     context = q + " " + norm(meta_text)
     words = _words(f)
     present = [w for w in words if w[:5] in context]
