@@ -38,7 +38,8 @@ _NOISE = content(
     "employee employees staff person persons personnel people payroll year years yrs yr crore crores lakh lakhs lac lacs cr rs inr value values mark marks point points pts rfp tender bid bids submission submitted submit "
     "proof proofs documentary document documents attach attached enclose enclosed enclosing copy copies supporting supported evidence number nos also shown show shows showing organisation organization per mention "
     "implementation implementations implemented implementing execute executed execution carried undertaken handled handling performed similar nature kind type types category particulars detail details above below agency's possess "
-    "possessing possession equal than wise integrator integrators consortium partner partners availability available presence quality strength strengths capability capabilities technical qualification eligibility company's") - {"similar", "natur"}
+    "possessing possession equal than beyond existence existing established establishment incorporation incorporated none holding hold holds held having hon legible self attested notarised notarized stamped signed sealed letterhead uploaded upload scanned annexure annexures format formats page pages duly furnish furnished "
+    "paper papers date dated ending ended such meeting fulfilling fulfil fulfilment requirement requirements required necessary mandatory capacity strength contractor contractors consultant consultants wise integrator integrators consortium partner partners availability available presence quality strength strengths capability capabilities technical qualification eligibility company's") - {"similar", "natur"}
 
 
 def _bare(text: str) -> str:
@@ -63,8 +64,8 @@ def limits(text: str) -> set[str]:
     return {w for w in content(text) if w not in _NOISE}
 
 
-def _marks_clauses(text: str) -> list[list[str]]:
-    """Per clause that speaks of marks: what it prints without them; the labels of a slab table together."""
+def _marks_clauses(text: str) -> list[tuple[bool, list[str]]]:
+    """Per clause that speaks of marks: (is it a slab 'label: marks', what it prints without the marks)."""
     out = []
     for clause in _CLAUSE.split(_NOTE.sub(" ", S.normalise(text))):
         c = clause.strip(" ;\n")
@@ -72,18 +73,20 @@ def _marks_clauses(text: str) -> list[list[str]]:
             if not (c and S.pairs(c)):
                 continue
         slabs = [label for label, m in S.pairs(c) if m > 0] if not (S._PER.search(c) or S._PER_AFTER.search(c)) else []
-        out.append([_bare(x) for x in slabs] or [_bare(c)])
-    return [x for x in ([y for y in g if y] for g in out) if x]
+        got = [y for y in ([_bare(x) for x in slabs] or [_bare(c)]) if y]
+        if got:
+            out.append((bool(slabs), got))
+    return out
 
 
 def from_marks(item: dict[str, Any], said: str) -> str:
     """The conditions that stand only in the row's marks sentence, as printed; '' when ``said`` (what is asked anyway) holds them all. Slabs that each name something else are the marking
     scheme's business: only what ALL paid slabs have in common is a condition."""
     groups = _marks_clauses(str(item.get("description") or item.get("source_quote") or ""))
-    per = [g[0] for g in groups if len(g) == 1]
-    slabs = [x for g in groups if len(g) > 1 for x in g]
-    if len(per) > 1 and all(S.bounds(x) for x in per):  # one slab per line
-        slabs, per = slabs + per, []
+    slabs = [x for slab, g in groups if slab for x in g]
+    per = [x for slab, g in groups if not slab for x in g]
+    if len(slabs) == 1:  # one label only is no scale: 'ERP in a municipal body: 10 marks'
+        per, slabs = per + slabs, []
     have, out = limits(said), []
     for x in per:
         x = _COUNT.sub("", x) if re.match(rf"^\W*{_N}\W*$", x) else x
@@ -94,6 +97,12 @@ def from_marks(item: dict[str, Any], said: str) -> str:
     if slabs:
         short = [" ".join(_COUNT.sub("", _AMOUNT.sub(" ", x)).split()).strip(" ,;:.-") for x in slabs]
         shared = set.intersection(*[{w for w in limits(x) if not w.isdigit()} for x in short])
+        speaking = [x for x in short if {w for w in limits(x) if not w.isdigit()}]
+        if len(speaking) == 1 and speaking[0] == short[0]:  # 'work of road resurfacing of Rs 8 crore ...: 8; two such works: 12': the first label says what is counted, the others only how many
+            lead = _COUNT.sub("", slabs[0])
+            if limits(lead) - have:
+                out.append(re.sub(r"\s*[:,-]\s*(?:\d+\s*)?\w+\s*$", "", lead) if re.search(r":\s*(?:\d+\s*)?\w+\s*$", lead) else lead)
+            return ". ".join(x[:1].upper() + x[1:] for x in out)
         best = min((x for x in short if {w for w in limits(x) if not w.isdigit()} == shared), key=len, default="")
         if best and shared - have:
             out.append(best)
@@ -105,7 +114,7 @@ def unasked(item: dict[str, Any], asked: list[str]) -> list[str]:
     from . import items as I
     body = str(item.get("description") or item.get("source_quote") or "")
     plain = f"{item.get('title') or ''}. {I.strip_marking(_NOTE.sub(' ', body))}. {item.get('_parent_text') or ''}"
-    marks = [x for g in _marks_clauses(body) for x in g]
+    marks = [x for _, g in _marks_clauses(body) for x in g]
     have = limits(" ".join(asked))
     words = lambda t: re.findall(r"\bsystem\s+integrators?\b|\bco-?\s?op\b|[A-Za-z][A-Za-z'\u2019\-]*[A-Za-z]|\d[\d,.]*", t, re.I)  # noqa: E731
     out = []

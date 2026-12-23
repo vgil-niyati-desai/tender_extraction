@@ -905,7 +905,7 @@ def list_requirement(lead: str, things: list[str]) -> str:
 
 _CMM = re.compile(r"\bCMMI?\b\s*[-:]?\s*(?:maturity\s+)?(?:level|lev\.?|ML|L)?\s*[-:.]?\s*(\d)", re.I)
 _CERT_TOKEN = re.compile(r"ISO\s*(?:/\s*IEC\s*)?[-:]?\s*\d{4,5}(?:-\d)?(?:\s*:\s*\d{4})?|" + _CMM.pattern + r"|\bSTQC\b|\bCERT-?\s?In\b|"
-                         r"\bPCI[\s-]?DSS\b|\bSOC\s*[123]\b|\bTier\s*(?:-\s*)?(?:III|IV|3|4)\b", re.I)
+                         r"\bSA\s*8000\b|\bOHSAS\s*18001\b|\bHACCP\b|\bFSSAI\b|\bNAB[LH]\b|\bGMP\b|\bPCI[\s-]?DSS\b|\bSOC\s*[123]\b|\bTier\s*(?:-\s*)?(?:III|IV|3|4)\b", re.I)
 
 
 def cert_requirement(label: str) -> str:

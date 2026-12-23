@@ -177,18 +177,23 @@ _ABOUT_MARKS = re.compile(r"\b(?:max(?:imum)?|subject\s+to(?:\s+a)?|up\s*to|upto
                           r"[:=-]\s*\d[\d.]*(?=\s*(?:[;,.)]|$))|\bmax(?:imum)?\W+\d+\s+(?:projects?|assignments?|orders?|works?|clients?)\b", re.I)
 _MARKS_WORDS = _words("mark marks point points score scores scoring scored slab slabs basis marking max full partial partly nil zero no award awarded awarding given give allot allotted allocated carry carries get gets earn additional extra "
                       "remaining otherwise else proportionate proportionately pro rata complied compliance comply count counts counted counting total criterion considered basis based subject respectively bidder bidders "
-                      "client clients order orders contract contracts assignment assignments number numbers equal per cent admissible highest lowest documentary proof proofs committee evaluation evaluated year years yr yrs admissible one two three four five six seven eight nine ten twelve fifteen twenty")
+                      "client clients order orders contract contracts assignment assignments number numbers equal per cent admissible highest lowest documentary proof proofs committee evaluation evaluated year years yr yrs admissible marked module modules covered below above many how provides provide credential credentials slabwise wise crore crores cr lakh lakhs rs inr upto up sector sectors one two three four five six seven eight nine ten twelve fifteen twenty")
 _A_SLAB = re.compile(r"^\W*(?:(?:up\s*to|above|below|more\s+than|less\s+than|at\s*least|minimum|between|from|any|>=|<=|[<>\u2265\u2264])\s*)*\d+(?:\s*(?:-|\u2013|to|and|&)\s*[<>]?=?\s*\d+)?(?:\s*(?:\+|or\s+more|and\s+above|or\s+above))?\s*(?=[A-Za-z])", re.I)
 
 
 _LIMIT_FIGURE = re.compile(r"\d[\d,.]*\s*(?:crores?|cr\b|lakhs?|lacs?|%|branches|users|beds|months?)|\b(?:last|past|previous|preceding)\s+(?:\w+\s+)?\(?\d+\)?\s+(?:\w+\s+)?years?", re.I)
 
 
+_LIST_NO = re.compile(r"(?:^|(?<=[;:,\n ]))\(?(?:[ivx]{1,4}|[a-h]|\d{1,2})[.)]\s+(?=\S)|\bi\.\s?e\.", re.I)
+
+
 def _restricts(marks: str) -> bool:
     """Does a phrase filed under 'marks' also say which projects count? '10 marks per project under a single work order' does, '1-2 projects: 5, 3 or more: 10' does not."""
+    marks = _LIST_NO.sub(" ", marks)
     rest = _ABOUT_MARKS.sub(" ; ", marks)
     rest = " ".join(_A_SLAB.sub("", x) for x in re.split(r"[;|\n]", rest))
-    return bool(_LIMIT_FIGURE.search(rest)) or bool({w for w in _words(rest) if not w[0].isdigit()} - _MARKS_WORDS)
+    figure = _LIMIT_FIGURE.search(rest) and re.search(r"\b(?:projects?|orders?|contracts?|works?|assignments?|each|per)\b", rest, re.I)  # 'up to Rs 5 Cr: 5 marks' is a slab
+    return bool(figure) or bool({w for w in _words(rest) if not w[0].isdigit()} - _MARKS_WORDS)
 
 
 _OPENING = re.compile(r"[^.;:]{0,70}\b(?:should|shall|must|has\s+to|have\s+to|may|will)(?:\s+(?:also|have|be|show|possess|submit|itself|been|executed)){0,4}\s*[-:]?|\(?\s*rupees\b[^()]*\)?|\(?\w{1,3}[.)]?|[\d.]+", re.I)
@@ -201,8 +206,8 @@ def _give_back(got: dict[str, Any]) -> None:
     for a in list(got["not_asked"]):
         new = _words(a["words"]) - said
         if a["why"] == "marks" and new and _restricts(a["words"]):  # by the words no asked phrase has
-            left = " ".join(w for w in _WORD.findall(_ABOUT_MARKS.sub(" ", a["words"])) if _words(w) - said - _MARKS_WORDS and not w[0].isdigit())
-            if left or _LIMIT_FIGURE.search(a["words"]):
+            left = " ".join(w for w in _WORD.findall(_ABOUT_MARKS.sub(" ", _LIST_NO.sub(" ", a["words"]))) if _words(w) - said - _MARKS_WORDS and not w[0].isdigit())
+            if left or _LIMIT_FIGURE.search(_ABOUT_MARKS.sub(" ", a["words"])):
                 got["not_asked"].remove(a)
                 got["asked"].append({"n": max([x["n"] for x in got["asked"]], default=0) + 1, "words": a["words"], "kind": "unclear", "scope": "each project", "of": None, "either": None})
             continue

@@ -274,7 +274,7 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         if s["kind"] == "person" and not named:
             generic = [k for k in ("ISO", "CMMI") if re.search(rf"\b{k}\b", whole)]
             named = [n for n, _ in E.held_certificates(ctx, "")] if generic else []
-        every = _all_of(cond) or _all_of(title)
+        every = max((_all_of(cond), _all_of(title), _all_of(I.strip_marking(body)), _all_of(body)), key=len)
         if every:  # joined by 'and': each one is asked for, and only all of them meet the row
             r.units = [E.cert_unit(ctx, item, name, n) for n, name in enumerate(every, 1)]
         elif s["kind"] == "person" and named:
@@ -303,6 +303,9 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         _set(r, S.marks_for(full, p) if whole_p else 0.0, S.marks_for(full, m) if whole_m else 0.0)
     r.basis = f"{p} certificate(s) in force on the bid date" if p else None
     return r
+
+
+_AMOUNT_PRINTED = re.compile(r"(?:Rs\.?|INR)?\s*\d[\d,.]*\s*(?:crores?|cr\b|lakhs?|lacs?)", re.I)
 
 
 def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
@@ -334,6 +337,12 @@ def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     r.basis = f"{t['how']} turnover ₹{m / CR:.2f} Cr over FY {', '.join(t['fys'])}"
     r.notes.append(r.basis)
     r.evidence_verdict = I.PARTIAL if t["open"] else I.MEETS
+    amounts = {x["lo"] or x["hi"]: str(x) for a in _AMOUNT_PRINTED.findall(S.normalise(text)) if (x := S.bounds(a)) and (x.get("lo") or x.get("hi"))}
+    if s["kind"] == "person" and amounts and m < max(amounts):
+        r.evidence_verdict = I.PARTIAL
+        r.open.append(f"the row prints ₹{max(amounts) / CR:g} Cr, the turnover shown is ₹{m / CR:.2f} Cr")
+    elif amounts:  # the turnover shown was held against every amount the row prints
+        r.measured += [f"{x / u:g}" for x in amounts if x <= m for u in (1, CR, 1e5)]
     if s["kind"] == "person":
         return r
     if s.get("measure") not in (None, "rupees") and s["kind"] != "all_or_nothing":
@@ -433,14 +442,14 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     return r
 
 
-def by_threshold(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], category: str, ask, *, cap: str | None = None) -> Result:
+def by_threshold(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], category: str, ask, *, cap: str | None = None, need: float | None = None) -> Result:
     """A figure PQ tests against a minimum (net worth, solvency, headcount): each slab's minimum is asked in turn, from
     the highest; the first PQ accepts is proven, the first it accepts in part is possible."""
     r = Result()
     if s["kind"] == "bands" and s.get("bands"):
         steps = sorted({b["lo"] for b in s["bands"] if b.get("lo") and b["marks"] > 0}, reverse=True)
     else:
-        steps = [S.top_need(s)] if S.top_need(s) else [None]
+        steps = [S.top_need(s) or need]  # ``need``: the number the row prints when the scheme names none
     proven = possible = 0.0
     for n, step in enumerate(steps, 1):
         v = r.take(r.ask(ctx, item, ask(step), category, part=f".s{n}"))
@@ -491,13 +500,25 @@ def other_financial(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result
     return by_threshold(ctx, item, s, "", lambda _: text)
 
 
+# a number of people: '75 employees', '20 certified welders on its payroll', 'above 100 persons'
+_STAFF_FIGURE = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{1,5})\b(?!\s*(?:years?|yrs?|months?|%|marks?|points?|crores?|lakhs?))(?=\s*(?:\+|or\s+more|and\s+above)?\s*(?:[A-Za-z&/().-]+\s+){0,5}?"
+                           r"(?:employees?|staff|persons?|people|personnel|professionals?|engineers?|manpower|\w+(?:ers|ors|ists|ians|ants|ees)\b))", re.I)
+
+
 def headcount(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     text = I.strip_marking(f"{item.get('title') or ''}. {item.get('description') or ''}")
     kind = _QUALIFIED_STAFF.search(text)
     cap = (f"the staff register and the EPF return do not say who is '{kind.group(0)}'; an HR certificate that lists them is "
            "needed") if kind else None
-    return by_threshold(ctx, item, s, "personnel", lambda v: f"The bidder should have at least {int(v or 1)} employees on its payroll.",
-                        cap=cap)
+    printed = [int(m.group(1).replace(",", "")) for m in _STAFF_FIGURE.finditer(text)]
+    asked: list[int] = []
+
+    def ask(v: float | None) -> str:
+        asked.append(int(v or 1))
+        return f"The bidder should have at least {int(v or 1)} employees on its payroll."
+    r = by_threshold(ctx, item, s, "personnel", ask, cap=cap, need=float(max(printed)) if printed else None)  # 'at least 20 certified welders, else 0'
+    r.measured += [n for n in re.findall(r"(?<![\d.,])\d{1,5}\b(?!\s*(?:years?|yrs?|months?|%))", text) if int(n) <= max(asked, default=0)] if printed else []  # the lower slab limits too
+    return r
 
 
 def _beyond_ownership(ctx: Ctx, item: dict[str, Any], text: str, r: Result) -> None:
@@ -596,10 +617,20 @@ _MEASURED = {  # what a check looks at without a question to PQ, in words
     I.REGISTRATION: "registration registrations regulatory statutory"}
 
 
-def _nothing_unasked(ctx: Ctx, item: dict[str, Any], kind: str, r: Result) -> None:
+def _scheme_figures(s: Any, key: str = "") -> list[float]:
+    """The figures the marking scheme tests (slab limits, targets, steps), never its marks."""
+    if isinstance(s, dict):
+        return [n for k, v in s.items() if "mark" not in str(k) and k not in ("wording", "flags", "per", "inc", "unprinted", "cap") for n in _scheme_figures(v, str(k))]
+    if isinstance(s, (list, tuple)):
+        return [n for v in s for n in _scheme_figures(v, key)]
+    return [float(s)] if isinstance(s, (int, float)) and not isinstance(s, bool) and abs(s) < 1e15 else []
+
+
+def _nothing_unasked(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any], r: Result) -> None:
     """A word or figure of the row that restricts something and stood in no question was not checked: then nothing in the row is proven, and the words are named."""
     if not any(u["status"] == E.PROVEN for u in r.units) and not r.proven_marks:
         return
+    r.measured += [f"{n:g}" for n in _scheme_figures(s) for n in ({n, n / CR, n / 1e5} if n >= 1e5 else {n})]  # tested against by the marking scheme
     asked = [_MEASURED.get(kind, "")] + [str(u["unit"]) for u in r.units] + r.measured
     left = whole_row.unasked(item, asked)
     if left and ctx.llm.enabled:  # the list of things asked says which of them ask something; without a whole list all of them do
@@ -668,7 +699,7 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         row.update(needs_person_marks=maxm, person_reason=kind["why"], seconds=round(time.monotonic() - t0, 2))
         return row
     r = CHECKS[kind["type"]](ctx, item, s)
-    _nothing_unasked(ctx, item, kind["type"], r)
+    _nothing_unasked(ctx, item, kind["type"], s, r)
     row["needs_review"] += [f"marking scheme: {f}" for f in s["flags"]]
     by_person = bool(kind.get("marks_by_person"))
     calculated = r.proven_marks is not None and s["readable"] and not by_person

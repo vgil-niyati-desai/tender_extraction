@@ -1,0 +1,72 @@
+"""Nothing a row prints is lost between its text and the question asked. No model."""
+from datetime import date
+from types import SimpleNamespace
+
+import pytest
+
+from backend.app.qualify_tq import evidence as E
+from backend.app.qualify_tq import match as M
+from backend.app.qualify_tq import whole_row as W
+
+
+def item(title, description, marks=10, **kw):
+    return {"id": "TQ-1", "title": title, "description": description, "max_marks": marks, "evidence_required": None, **kw}
+
+
+@pytest.mark.parametrize("title, text, won", [
+    ("Dairy ERP", "10 Marks per project shall be awarded to bidders who have successfully executed a dairy ERP under a single work order valued at Rs 20 lakhs or more.", "single work order valued at Rs 20 lakhs"),
+    ("Tax software", "Tax software in any 1 municipal corporation = 15 Marks.", "in any 1 municipal corporation"),
+    ("Similar works", "(i) One work of road resurfacing of value Rs. 8 crore or above - 8 marks (ii) Two such works - 12 marks (iii) Three such works - 15 marks", "road resurfacing of value Rs. 8"),
+    ("Past projects", "3 or more projects for a State Government: 10 marks; 1 to 2 projects for a State Government: 5 marks", "projects for a State Government")])
+def test_a_condition_in_the_marks_sentence_is_asked(title, text, won):
+    assert won.lower() in E.conditions(item(title, text)).lower()
+
+
+@pytest.mark.parametrize("title, text", [
+    ("ERP projects", "1-2 projects: 5 marks; 3 or more projects: 10 marks"), ("ERP projects", "5 marks per project (Max 4 projects), otherwise nil."), ("ERP projects", "Full marks if complied, else zero."),
+    ("Market position", "Leader: 5 marks; Challenger: 3 marks; Niche: 1 mark"),                        # each slab names something else: the scheme's business
+    ("Order value of ERP projects", "Order value < 5cr : 5 marks; Order value > 5cr : 10 marks"), ("ERP projects", "2 marks/project. (Note: the column says 20 marks.)")])
+def test_plain_marking_adds_no_condition(title, text):
+    assert W.from_marks(item(title, text), f"{title}.") == ""
+
+
+def test_what_no_question_held_is_named():
+    row = item("Technical staff", "At least 20 certified welders: 10 marks")
+    assert W.unasked(row, ["at least 20 employees on its payroll"]) == ["certified", "welders"]
+    assert W.unasked(item("Live UCBs", "Live CBS in UCBs"), ["Live core banking solution in urban co-operative banks"]) == []
+
+
+@pytest.mark.parametrize("text, each", [
+    ("Valid ISO 9001 and ISO 27001 certificates", ["ISO 9001", "ISO 27001"]), ("ISO 9001, 27001 & CMMI Level 3", ["ISO 9001", "ISO 27001", "CMMI Level 3"]), ("ISO 9001 or ISO 27001", []),
+    ("ISO 9001:2015, ISO 27001:2022 or ISO 20000", []), ("ISO 9001 and (ISO 27001 or ISO 20000)", ["ISO 9001", "ISO 27001 or ISO 20000"]), ("any one of ISO 9001, ISO 27001 and ISO 20000", []),
+    ("ISO 9001, ISO 9001:2015", [])])
+def test_certificates_joined_by_and_are_each_asked(text, each):
+    assert M._all_of(text) == each
+
+
+CTX = SimpleNamespace(llm=SimpleNamespace(enabled=False), tender={}, bid_date=date(2026, 6, 1), identity={}, company_docs_of=lambda *a: [])
+
+
+def unit(status):
+    return lambda ctx, it, label, n, marks=None: {"unit": label, "marks": marks, "status": status[label], "evidence_ids": [], "_evidence": [], "why": [], "to_get": None}
+
+
+@pytest.mark.parametrize("held, verdict, marks", [({"ISO 9001": "proven", "ISO 27001": "proven"}, "Meets", 10.0), ({"ISO 9001": "proven", "ISO 27001": "not shown"}, "Partially Meets", 0.0)])
+def test_two_certificates_give_the_marks_only_together(monkeypatch, held, verdict, marks):
+    monkeypatch.setattr(E, "cert_unit", unit(held))
+    row = M.evaluate_item(CTX, item("Quality certification", "Bidder holding valid ISO 9001 and ISO 27001 certificates: 10 marks, otherwise nil."))
+    assert (row["evidence_verdict"], row["proven_marks"]) == (verdict, marks)
+
+
+@pytest.mark.parametrize("text, status", [("At least 50 employees on its payroll: 10 marks, else nil.", "proven"), ("At least 50 crane operators on its payroll: 10 marks, else nil.", "possible")])
+def test_a_kind_of_staff_is_not_proven_by_a_number_of_employees(monkeypatch, text, status):
+    asked = []
+
+    def ask(ctx, it, requirement, category, **kw):
+        asked.append(requirement)
+        e = {"id": "e1", "pms_doc_id": "d", "file_name": "epf.pdf", "document_type": "Other", "page": 1, "quote": "120 employees", "values": {}}
+        return {"id": "TQ-1", "requirement": requirement, "check_types": ["personnel"], "verdict": "Meets", "explanation": "met", "evidence": [e], "gaps": [], "fixable": [], "review_reasons": [],
+                "parts": [{"part": "staff", "check_type": "personnel", "verdict": "Meets", "explanation": "met", "evidence_ids": ["e1"], "gaps": []}]}
+    monkeypatch.setattr(E, "ask_pq", ask)
+    row = M.evaluate_item(CTX, item("Staff on payroll", text))
+    assert "50 employees" in asked[0] and [u["status"] for u in row["units"]] == [status]
