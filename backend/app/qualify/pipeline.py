@@ -27,8 +27,7 @@ SCHEMA_VERSION = "qualify/2"  # /2 adds the "extraction" block and criterion_fin
 def load_criteria(rubric: dict[str, Any], only: list[str] | None = None) -> list[dict[str, Any]]:
     """Bid-stage eligibility criteria (``pq_criteria`` with stage 'bid', active)."""
     rows = [c for c in rubric.get("pq_criteria") or []
-            if (c.get("stage") or "bid") == "bid" and ((c.get("status") or "active") == "active"
-                                                      or checks.deleted_by_corrigendum(c, None))]
+            if (c.get("stage") or "bid") == "bid" and (c.get("status") or "active") == "active"]
     if only:
         wanted = [x.strip() for x in only if x.strip()]
         rows = [c for c in rows if c["id"] in wanted]
