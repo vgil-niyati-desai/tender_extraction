@@ -662,3 +662,22 @@ def test_ownership_alone_does_not_prove_web_based_and_in_use(monkeypatch):
                               "functional requirements of the RFP.", 5, proof="Copyright certificate"), S.read(item("x", "Full marks if met.", 5)))
     assert any("web based" in c or "web-based" in c for c in calls[1:]) and r.evidence_verdict == I.PARTIAL and not r.proven_marks
     assert any("compliance statement" in str(u.get("to_get")) for u in r.units)
+
+
+@pytest.mark.parametrize("kind, words, possible", [
+    ("separate_thing", "the licensing portal is live", True),   # one of two things asked is proven: Partially Meets, the other named
+    ("separate_thing", None, False),                            # its completion paper does not name the part either
+    ("work", "the licensing portal is live", False)])           # a property of the same thing is no second thing
+def test_a_proven_part_of_several_things_counts_and_names_the_rest(monkeypatch, kind, words, possible):
+    v = short()
+    v["parts"][0]["attributes"] = [{"n": 1, "text": "licensing portal", "core": True}, {"n": 2, "text": "payment reconciliation", "core": True}]
+    ask(monkeypatch, v)
+    gap = gap_ctx("not_stated", kind)
+    old = gap.llm.json_call
+    ctx = SimpleNamespace(**{**gap.__dict__, "doc": lambda *a, **k: ({"file_name": "letter.pdf"}, {1: "We confirm the licensing portal is live."}),
+                             "llm": SimpleNamespace(enabled=True, fast_model="f", judge_model="j", json_call=lambda purpose, *a, **k: {
+                                 "answers": [{"paper": 1, "thing": 1, "words": words}]} if purpose == "tq_done" else old(purpose))})
+    row = M.evaluate_item(ctx, SLABS)
+    assert row["evidence_verdict"] == (I.PARTIAL if possible else I.UTV) and row["proven_marks"] == 0.0
+    if possible:
+        assert "payment reconciliation" in row["to_get"][0]

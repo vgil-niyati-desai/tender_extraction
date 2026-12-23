@@ -172,7 +172,7 @@ def _listed(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], listed: dict[str,
     parent = str(item.get("_parent_text") or "").strip()
     v = E.ask_pq(ctx, item, f"{parent.rstrip('.')}. {asked}" if parent else asked, "experience_similar_works")
     r.notes.append(f"asked as a list ({listed['source']}): {asked}")
-    units, r.rejected = E.project_units(ctx, v, count_clients=False)
+    units, r.rejected = E.project_units(ctx, v, count_clients=False, printed_list=True)
     r.take(v)
     clean = {re.sub(r"\W+", " ", x.lower()).strip(): t for t, x in short.items()}
 

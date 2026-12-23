@@ -38,6 +38,8 @@ _LIST_NOUN = set("module modules system systems subsystem subsystems sub-systems
 _MARKING = set("mark marks marking marked point points score scores scoring scored award awarded awarding allot alloted allotted "
                "weightage evaluation evaluated proportionate proportionately pro-rata prorata otherwise zero nil partial half "
                "qualifying subject yes certificate certificates proof document documents copy copies letter letters".split())
+# how many of the things are needed is counted in code, so the sentence may leave these out (but never add them)
+_HOW_MANY = set("two three four five six seven eight nine ten eleven twelve required requires get gets given must".split())
 _WORD = re.compile(r"[A-Za-z][A-Za-z\-]*[A-Za-z]|\d[\d,.]*\d|\d")
 
 
@@ -85,7 +87,7 @@ def problems(row_text: str, things: list[str], asked: str) -> list[str]:
     if added:
         out.append("words the row does not use: " + ", ".join(dict.fromkeys(added)))
     marks = [w for w in _words(asked.replace(SLOT, " ")) if w.lower() in _MARKING and w.lower() not in ("standard",)]
-    if [w for w in marks if w.lower().startswith(("mark", "score", "point", "award", "allot"))]:
+    if [w for w in marks if w.lower().startswith(("mark", "score", "point", "award", "allot", "zero", "nil", "otherwise"))]:
         out.append("speaks of marks")
     lost = lost_conditions(row_text, things, asked)
     if lost:
@@ -132,7 +134,7 @@ def lost_conditions(row_text: str, things: list[str], asked: str) -> list[str]:
     for t in sorted(things, key=len, reverse=True):
         text = re.sub(r"\s+".join(map(re.escape, t.split())), " ", text, flags=re.I)
     have = {_stem(w) for w in _words(asked)}
-    skip = _GLUE | _LIST_NOUN | _MARKING
+    skip = _GLUE | _LIST_NOUN | _MARKING | _HOW_MANY
     return list(dict.fromkeys(w for w in _words(text) if w.lower() not in skip and not re.fullmatch(r"\d{1,2}|[ivx]{1,4}|[a-h]", w.lower())
                               and _stem(w) not in have))
 
@@ -157,6 +159,26 @@ def printed_list(text: str) -> list[str]:
     got = [x for x in got if x]
     plain = len(got) >= 3 and all(len(x.split()) <= 5 and ":" not in x for x in got) and not re.search(r"\s(?:and|&|or)\s", got[-1], re.I)
     return got if plain else []
+
+
+_BEFORE_SLOT = re.compile(r"\b(?:(?:the|a|an)\s+)?(?:(?:complete|entire|whole|full)\s+(?:data\s+)?(?:set|suite|range|list)(?:\s+listed)?(?:\s+of)?|both|(?:all|each|every\s+one|any)"
+                          rf"(?:\s+(?:of|the|two|three|four|five|six|seven|eight|nine|ten|\d+|{_LISTED}))*(?:\s+{_THING_NOUN})?)\s*[:\-]?\s*(?=\{{LIST\}})", re.I)
+
+
+def tidy(asked: str, things: list[str]) -> str:
+    """The model's sentence with the list as the slot: it often writes the things out (in braces or not) or leaves 'all the above'
+    where they stand. 'all four {LIST}' becomes '{LIST}'."""
+    asked = " ".join(str(asked or "").split()).strip(" .")
+    if SLOT not in asked:
+        braces = re.search(r"\{[^{}]*\}", asked)
+        spans = _spans(asked, things) if things else []
+        if braces and all(t.lower() in braces.group(0).lower() for t in things):
+            asked = asked[:braces.start()] + SLOT + asked[braces.end():]
+        elif spans and not _left_out(asked, things):
+            asked = asked[:spans[0][0]] + SLOT + asked[spans[-1][1]:]
+        elif len(_ALL_WORDS.findall(asked)) == 1:
+            asked = _ALL_WORDS.sub(SLOT, asked)
+    return " ".join(_BEFORE_SLOT.sub("", asked).split())
 
 
 def by_rule(title: str, body: str) -> dict[str, Any] | None:
@@ -200,10 +222,10 @@ def ask(llm, title: str, body: str, *, model: str | None = None, section: str | 
         got = llm.json_call("tq_list", _SYSTEM, user + note, model=model or llm.fast_model, max_tokens=500, section=section)
         if not isinstance(got, dict):
             return None
-        things = [" ".join(str(t).split()).strip(" .;,") for t in got.get("things") or [] if str(t).strip()]
+        things = [re.sub(r"^(?:and|&|or)\s+", "", " ".join(str(t).split()).strip(" .;,"), flags=re.I) for t in got.get("things") or [] if str(t).strip()]
         if not things:
             return {"things": [], "asked": None, "source": "llm"}
-        asked = " ".join(str(got.get("asked") or "").split()).strip(" .")
+        asked = tidy(got.get("asked"), things)
         bad = problems(f"{title}\n{body}", things, asked)
         if not bad:
             return {"things": things, "asked": asked, "source": "llm"}

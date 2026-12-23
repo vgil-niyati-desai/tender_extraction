@@ -167,20 +167,23 @@ _GAP_SYSTEM = (
     "You check why a past project was not counted for a tender requirement. For each project you get its client, the verified "
     "quotes from its papers and the conditions its quotes do not show. For each condition give two answers.\n"
     "'kind', what the condition is about:\n"
-    "- 'work': the work done, or the system, product, module, technology, integration, standard or certification asked, or that it is live\n"
+    "- 'separate_thing': a second system, module or service that the requirement asks for BESIDES one the quotes do show, the two joined by "
+    "'and', '&', '/' or a comma ('reconciliation' in 'switch integration & reconciliation')\n"
+    "- 'work': any other condition on the work itself: what was done, or a property, technology, standard, certification or state of the "
+    "same thing ('cloud based' of an ERP, 'live', 'computer vision')\n"
     "- 'client': what kind of organisation, industry or sector the client is, or a named client\n"
     "- 'place': the state, country, town or area\n"
     "- 'scale': how big the project is (value, users, branches, records, duration)\n"
     "- 'client_size': the client's own turnover, staff or size\n"
     "- 'previous_vendor': whose system was replaced, or where the data came from\n"
     "- 'date': when it was done\n"
-    "A condition that holds more than one of these takes the first that fits in this order: work, client, place, then the rest; but "
+    "A condition that holds more than one of these takes the first that fits in this order: separate_thing, work, client, place, then the rest; but "
     "the part its quotes do show does not count ('data migration from another vendor's software' with the migration quoted is "
     "'previous_vendor').\n"
     "'answer': 'contradicted' when the client, its place, its kind or the quoted work shows that the condition is NOT true of this "
     "project, or 'not_stated' when the papers simply do not say it and it could well be true. When unsure answer 'contradicted'. "
     "Never say that a condition is met. Reply with JSON {\"answers\": [{\"project\": <number>, \"condition\": <number>, "
-    "\"kind\": \"work|client|place|scale|client_size|previous_vendor|date\", \"answer\": \"contradicted|not_stated\"}]}.")
+    "\"kind\": \"separate_thing|work|client|place|scale|client_size|previous_vendor|date\", \"answer\": \"contradicted|not_stated\"}]}.")
 
 
 def out_of_time(ctx: Ctx, a: dict[str, Any], requirement: str) -> str | None:
@@ -235,19 +238,24 @@ def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_i
     said = {}
     for x in (got or {}).get("answers") or []:
         try:
-            said[(int(x["project"]), int(x["condition"]))] = str(x.get("answer") or "") if x.get("kind") in _SIDE else "not a side condition"
+            kind = x.get("kind")
+            said[(int(x["project"]), int(x["condition"]))] = str(x.get("answer") or "") if kind in _SIDE else "part" if kind == "separate_thing" \
+                else "not a side condition"
         except (KeyError, TypeError, ValueError):
             continue
     for n, a in enumerate(asked, 1):
-        if all(said.get((n, m)) == "not_stated" for m in a["missing"]):
-            a.update(status="close", open_conditions=[names.get(m, str(m)) for m in a["missing"]])
+        answers = [said.get((n, m)) for m in a["missing"]]
+        if all(x in ("not_stated", "part") for x in answers):
+            # one of several things asked is not shown (DECISIONS 1): the project counts for the others, if its completion paper names one
+            a.update(status="close", open_conditions=[names.get(m, str(m)) for m in a["missing"]], part_only="part" in answers)
 
 
 _DONE_SYSTEM = (
     "You read completion papers (completion or go-live certificates, client letters) of past projects. For each paper you get the "
     "things a tender asks for. For each thing copy the words of THIS paper that say it was done, delivered, is live or in use: "
     "letter for letter, under 25 words, and they must name that very thing or an unmistakable other name of it (UPI for 'Unified "
-    "Payments Interface'). Another service of the same kind is not that thing: a letter about an IMPS switch names no ATM switch. "
+    "Payments Interface'); a broad kind ('software', 'an IT system', 'a website') is named by any genuine member of it (a core banking "
+    "solution is software). Another service of the same kind is not that thing: a letter about an IMPS switch names no ATM switch. "
     "Null when the paper does not name the thing, only orders or promises it, or names it as the client's own or somebody else's "
     "work. 'not_work' when the thing is no work or system but the kind of client, a place, a size, a value or a date. Reply with "
     "JSON {\"answers\": [{\"paper\": <number>, \"thing\": <number>, \"words\": \"...\"|null|\"not_work\"}]}.")
@@ -345,18 +353,25 @@ def one_client_each(groups: list[list[dict]], by_id: dict[str, dict]) -> list[li
     return out
 
 
-def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str) -> None:
+_ORDERS_ASKED = re.compile(r"\b(?:orders?|contracts?|projects?|works?|assignments?)\s+(?:received|awarded|bagged|won|in\s+hand|secured|ongoing)\b|"
+                           r"\bongoing\b|\bon-going\b", re.I)
+
+
+def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, printed_list: bool) -> None:
     """A proven unit stays proven only for what its real completion paper names (DECISIONS 2). ``proven_items``: the listed things
     that paper names; a listed thing that only the order names is possible. Without a list, every asked work must be named."""
     asked = []
     for u in units:
-        if u["status"] != PROVEN:
+        if u["status"] != PROVEN and not u["_part_only"]:
             continue
         by_id = {e["id"]: e for e in u["_evidence"]}
         done = [by_id[i] for i in completion_proof(list(by_id), by_id)[0]]
         things = list(u["shown_items"]) or u["_core"]
-        if done and things:
-            asked.append((u, {"done": done, "things": things, "project": u["unit"], "named": bool(u["shown_items"])}))
+        if not done:  # also when the tender's proof list accepts work orders: they show the award (DECISIONS 2)
+            u.update(status=POSSIBLE, to_get=f"completion / go-live certificate of {u['unit']}",
+                     why=list(dict.fromkeys(u["why"] + ["only award documents: the award is shown, completed work is not"])))
+        elif things:  # the things of a printed list must stand there by name; a kind of work may be named by a member of it
+            asked.append((u, {"done": done, "things": things, "project": u["unit"], "named": printed_list}))
     if not asked or not ctx.llm.enabled:  # without the models nothing is judged at all (diagnostic mode)
         return
     answers = named_when_done(ctx, [x for _, x in asked], row_id)
@@ -375,12 +390,12 @@ def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str) -> N
         u["named_when_done"] = {t: w for t, w in got.items() if w}
         if open_:
             u["why"].append(f"its completion paper does not name {', '.join(open_)}: only the order does")
-            u["to_get"] = f"a completion or go-live paper of {u['unit']} that names {', '.join(open_)}"[:300]
+            u["to_get"] = f"a completion or go-live paper of {u['unit']} that names {', '.join(open_ + (u['_missing'] if u['_part_only'] else []))}"[:300]
             if not u["shown_items"] or not u["proven_items"]:
                 u["status"] = POSSIBLE
 
 
-def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, want_value: bool = False,
+def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, want_value: bool = False, printed_list: bool = False,
                   ) -> tuple[list[dict[str, Any]], list[str]]:
     """Distinct projects (or clients) PQ accepted (`match` -> proven) or found one step short (`close` -> possible)."""
     by_id = evidence_of(verdict)
@@ -439,17 +454,23 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
                       "value_any": anyv, "states": _states(" ".join([client] + [e["quote"] for e in ev])),
                       "dates": a.get("dates"), "judge_reason": a.get("judge_reason"),
                       "shown_items": [x["option"] for x in a.get("alternatives_quoted") or []],
+                      "_part_only": bool(a.get("part_only")), "_missing": list(a.get("open_conditions") or []),
                       "_core": [x["text"] for x in p.get("attributes") or [] if x.get("core") and x["n"] in (a.get("shows") or [])
-                                and not x.get("options")],
+                                and not (x.get("options") and a.get("alternatives_quoted"))],
                       "to_get": (f"the signed completion paper of {a['project']}" if "unfilled template" in " ".join(why) else
                                  to_get({**a, "caveats": why}, client)) if status == POSSIBLE else None})
-    if needs_done:
-        _hold_to_completion(ctx, units, str(verdict.get("id")))
+    if needs_done or not _ORDERS_ASKED.search(str(verdict.get("requirement") or "")):
+        _hold_to_completion(ctx, units, str(verdict.get("id")), printed_list)
+    dropped: list[str] = []
     for u in units:
-        u.pop("_core", None)
+        if u.pop("_part_only") and not u.get("named_when_done"):  # a part of what is asked counts only when it is itself proven
+            u["status"] = "dropped"
+            dropped.append(f"{u['unit']}: {'; '.join(u['why'])}")
+        u.pop("_core", None), u.pop("_missing", None)
+    units = [u for u in units if u["status"] != "dropped"]
     rejected = [f"{a['project']}: {'; '.join(a.get('caveats') or []) or a.get('judge_reason') or 'different work'}"
                 for a in p["assessments"] if a["status"] == "related"]
-    return units, rejected
+    return units, dropped + rejected
 
 
 _COUNT_NOUN = {"clients": "clients", "states": "projects", "projects": "projects"}
