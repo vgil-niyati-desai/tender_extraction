@@ -340,6 +340,21 @@ def settle_counts(ctx: Ctx, part: dict[str, Any], requirement: str) -> None:
         _now_shown(ctx, a, [n for n in a.get("missing") or [] if n in counts], requirement)
 
 
+_SYSTEM_WORD = re.compile(r"\b(?:systems?|softwares?|portals?|applications?|apps?|modules?|services?|solutions?|integrations?|platforms?|websites?|switch(?:es)?|networks?|reconciliation|"
+                            r"migration|centres?|centers?|chatbots?|gateways?|erp|cbs|training|surveys?|helpdesk)\b", re.I)
+_DESCRIPTION = re.compile(r"^(?:for|of|in|with|by|on|to|as|using|through|based|including|having|which|that)\b", re.I)
+
+
+def separately_asked(requirement: str, one: str, other: str) -> bool:
+    """The row asks for two things side by side: both conditions stand in it word for word, only 'and', '&' or a comma between them, and each names a system or a service. That is a
+    fact of the row, so it is not asked of a model for every project anew. 'cloud based', 'live' or 'for hosting an ERP' describe the thing next to them and are none."""
+    text, one, other = (" ".join(str(x).lower().split()).strip(" .") for x in (requirement, one, other))
+    if not all(x and _SYSTEM_WORD.search(x) and not _DESCRIPTION.match(x) for x in (one, other)):
+        return False
+    join = r"\s*(?:,?\s*(?:and|&|as\s+well\s+as)\s+(?:also\s+|the\s+)?|,\s*)"
+    return any(re.search(r"(?<!\w)" + re.escape(a) + join + re.escape(b) + r"(?!\w)", text) for a, b in ((one, other), (other, one)))
+
+
 def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_id: str, requirement: str) -> None:
     """PQ sets a project aside when a core condition is not shown, whether its papers contradict it or only do not say it. For
     marks the difference matters: work of the right kind whose papers leave at most MAX_OPEN SIDE conditions unsaid (its scale, its
@@ -391,7 +406,9 @@ def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_i
         except (KeyError, TypeError, ValueError):
             continue
     for n, a in enumerate(asked, 1):
-        answers = ["not_stated" if m in (a.get("disputed_parts") or []) else said.get((n, m)) for m in a["missing"]]
+        shown = [names.get(x, "") for x in a.get("shows") or []]
+        answers = ["not_stated" if m in (a.get("disputed_parts") or []) else "part" if a.get("work_type") == "same" and any(separately_asked(requirement, x, names.get(m, "")) for x in shown)
+                   else said.get((n, m)) for m in a["missing"]]
         if all(x in ("not_stated", "part") for x in answers):
             # one of several things asked is not shown (DECISIONS 1): the project counts for the others, if its completion paper names one
             a.update(status="close", open_conditions=[names.get(m, str(m)) for m in a["missing"]], part_only="part" in answers)

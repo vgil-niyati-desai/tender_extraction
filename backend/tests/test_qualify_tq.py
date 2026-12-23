@@ -986,7 +986,7 @@ def two_readings(shows, text="interbank networks", quoted="NFS network", work=("
     a = {**assessed("Switch", "p1", ["e1"], "related", missing=[2]), "shows": [1]}
     e = {**ev("e1", "p1"), "quote": "ATM switch with NFS network connectivity"}
     v = pq([a], [e], "Unable to Verify")
-    v["requirement"] = "Integration with ATM switch and interbank networks."
+    v["requirement"] = "Integration with ATM switch connected to interbank networks."
     v["parts"][0]["attributes"] = [{"n": 1, "text": "ATM switch", "core": True}, {"n": 2, "text": text, "core": True}]
     r = [{"projects": [{"project": "Switch", "evidence_ids": ["e1"], "work_type": w, "shows": x, "options_shown": {"2": [{"option": text, "quoted_as": quoted}]} if 2 in x else {}}]}
          for x, w in zip(shows, work)]
@@ -1009,6 +1009,30 @@ def test_a_part_only_one_reading_sees_is_disputed_possible_and_shown(monkeypatch
     assert [u["status"] for u in row["units"]] == (["possible"] if possible else []) and row["proven_marks"] == 0.0
     if possible:
         assert "one of two readings sees" in " ".join(row["units"][0]["why"]) and "ATM switch" in row["units"][0]["named_when_done"]
+
+
+@pytest.mark.parametrize("row, one, other, separate", [
+    ("Experience in payment gateway integration and AI based field inspection systems", "payment gateway integration", "AI based field inspection systems", True),
+    ("Development of citizen portal & grievance mobile app for ULBs", "grievance mobile app", "citizen portal", True),
+    ("Supply of queue management software, as well as token display systems", "queue management software", "token display systems", True),
+    ("Development of web portal and live in production", "web portal", "live in production", False),                   # a state
+    ("ERP software and cloud based", "ERP software", "cloud based", False),                                          # a property
+    ("Cloud services, for hosting ERP applications", "Cloud services", "for hosting ERP applications", False),       # what it is for
+    ("Citizen portal or mobile application", "Citizen portal", "mobile application", False),                         # one of the two is enough
+    ("Hospital software for Government and PSU clients", "Hospital software", "Government and PSU clients", False),  # the client
+    ("Tax portal. Bidder shall also show payroll software", "Tax portal", "payroll software", False)])               # not side by side: the judge decides
+def test_two_things_side_by_side_are_a_fact_of_the_row(row, one, other, separate):
+    from backend.app.qualify_tq import evidence as E
+    assert E.separately_asked(row, one, other) is separate
+
+
+def test_one_of_two_things_asked_side_by_side_is_partly_shown_whatever_the_gap_question_says(monkeypatch):
+    v = two_readings(([1], [1]), quoted="SWIFT")
+    v["requirement"] = "Integration with ATM switch and interbank networks."
+    ask(monkeypatch, v)
+    row = M.evaluate_item(paper_ctx("The ATM switch is live.", {1: "The ATM switch is live"}), SLABS)
+    assert [u["status"] for u in row["units"]] == ["possible"] and row["proven_marks"] == 0.0 and row["evidence_verdict"] != "Meets"
+    assert "not shown: interbank networks" in " ".join(row["units"][0]["why"])
 
 
 def test_a_label_both_readings_see_but_no_quote_names_is_possible_with_its_reason(monkeypatch):
