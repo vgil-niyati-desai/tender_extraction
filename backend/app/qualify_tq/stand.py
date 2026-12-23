@@ -20,6 +20,7 @@ from typing import Any, Callable
 from backend.app.qualify import experience as X
 from backend.app.qualify import stand as pq_stand
 from backend.app.qualify.context import Ctx
+from backend.app.qualify.proof_check import winner as second_judge
 from backend.app.qualify.enclosed import bidders_own_paper
 
 from . import items as I
@@ -55,8 +56,8 @@ def choices_asked(entries: list[dict[str, Any]], have: set[str]) -> set[str]:
 
 
 GUARD: Callable[[Any, dict[str, Any]], list[str]] = by_words
-WINNER: Callable[[Any, dict[str, Any]], dict[str, Any]] | None = None
-MODE = "own"  # "own" | "replace" | "behind"
+WINNER: Callable[[Any, dict[str, Any]], dict[str, Any]] | None = second_judge  # approach B: the best net, no proof; it left 1 of 45 false Meets on the locked cases
+MODE = "behind"  # "own" | "replace" | "behind"
 
 
 def whole_row_decides() -> bool:

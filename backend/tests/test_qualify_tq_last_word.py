@@ -239,3 +239,12 @@ def test_a_sub_question_whose_check_could_not_run_is_possible_not_proven(monkeyp
     ctx = SimpleNamespace(llm=SimpleNamespace(enabled=True, errors=[], json_call=lambda *a, **k: None), tender={}, bid_date=None, identity={}, ambiguities=[], doc=lambda *a, **k: ({}, {1: "x"}))
     row = M.evaluate_item(ctx, GST)
     assert (row["verdict"], row["proven_marks"], row["possible_marks"]) == ("Unable to Verify", 0.0, 10.0) and not seen and "run the row again" in row["summary"]
+
+
+def test_the_second_judge_is_put_in_and_without_a_model_nothing_stands(monkeypatch):
+    from backend.app.qualify import proof_check
+    source = Path(stand.__file__).read_text()
+    assert stand.WINNER is proof_check.winner and re.search(r'^MODE = "(?:replace|behind)"', source, re.M)
+    for mode in ("replace", "behind"):
+        monkeypatch.setattr(stand, "GUARD", lambda ctx, x: [])
+        assert [t for t, r in _kinds(monkeypatch, mode) if "Meets" in (r["verdict"], r["evidence_verdict"]) or r["proven_marks"]] == []
