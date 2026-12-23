@@ -769,7 +769,7 @@ def _tender_context(ctx: Ctx, text: str | None = None) -> str:
             "or module names; that kind of system or service done for another client or sector is 'same'.\n\n")
 
 
-_WT_ORDER = {"different": 0, "close": 1, "same": 2}
+_WT_ORDER = {"different": 0, "close": 1, "part": 2, "same": 3}
 
 
 def merge_readings(first: dict, second: dict, bag: EvidenceBag) -> dict:
@@ -856,6 +856,72 @@ def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], al
         "judge", JUDGE_SYSTEM, f"{_tender_context(ctx, text)}Requirement: {text}\n{alt_line}\nVerified evidence:\n{listing}",
         # the answer grows with projects x options: a fixed 3000-token cap cut a 60-item answer off mid-JSON
         model=ctx.llm.judge_model, max_tokens=min(8000, 2500 + 60 * len(items)), section=crit.get("id"))
+
+
+# Asked only when no project counts: the judge names a contract by its main work, so a duty of it ('the vendor shall
+# also set up the control room') is lost. The answer can lift a row to Partially Meets, never higher (assess: 'part').
+DUTY_SYSTEM = (
+    "You read quotes from a bidder's past contracts, orders and certificates. A tender requirement asks for one kind of "
+    "work. The main work of each contract is another one, but a contract can hold the asked work as one of its duties. "
+    "Find the quotes that THEMSELVES state that the bidder (vendor, company, contractor, service provider) shall do, or "
+    "has done, exactly the asked work. Not such a quote: one that only mentions the asked thing, uses it, connects to it, "
+    "monitors through it, leaves it to the client or somebody else, or states a similar but different work. Usually no "
+    "quote qualifies; then return an empty list. When the requirement asks for several works or clients, a contract is "
+    "judged as one of them. Reply with JSON {\"duties\": [{\"evidence_id\": \"...\", \"words\": \"<the words of the quote "
+    "that state the duty, copied exactly>\", \"shows\": [<numbers of the attributes these words show>]}]}")
+
+
+def _duties(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, reading: dict) -> dict[str, set[int]]:
+    """{evidence id: attribute numbers} for the quotes that state the asked work as a duty of a contract the judge named
+    by another main work. Two readings in opposite orders; only what both find, with words that stand in the quote."""
+    attrs = parse_attributes(reading.get("attributes"))
+    others = [i for jp in reading.get("projects") or [] if isinstance(jp, dict)
+              and str(jp.get("work_type") or "different") != "same" for i in jp.get("evidence_ids") or []]
+    by_id = {e["id"]: e for e in bag.items}
+    items = [by_id[i] for i in dict.fromkeys(others) if i in by_id and by_id[i].get("extracted_by") == "llm"]
+    if not attrs or not items:
+        return {}
+    valid = {a["n"] for a in attrs}
+
+    def ask(order: list[dict]) -> dict[str, set[int]]:
+        listing = "\n".join(f"[{e['id']}] {e.get('document_type')} of {e.get('client')}, main work: {e.get('project_title')}"
+                            f"\n    quote: \"{e['quote'][:350]}\"" for e in order)
+        got = ctx.llm.json_call(
+            "duties", DUTY_SYSTEM, f"{_tender_context(ctx, text)}Requirement: {text}\nAttributes: "
+            + json.dumps([{k: a[k] for k in ("n", "text", "options")} for a in attrs], ensure_ascii=False)
+            + f"\n\nQuotes:\n{listing}", model=ctx.llm.judge_model, max_tokens=1200, section=crit.get("id"))
+        out: dict[str, set[int]] = {}
+        for d in (got or {}).get("duties") or []:
+            if not isinstance(d, dict) or d.get("evidence_id") not in by_id:
+                continue
+            words = _plain(str(d.get("words") or ""))
+            shows = {int(x) for x in d.get("shows") or [] if str(x).strip().isdigit()} & valid
+            if len(words.split()) >= 4 and words in _plain(by_id[d["evidence_id"]]["quote"]) and shows:
+                out[d["evidence_id"]] = shows
+        return out
+
+    first = ask(items)
+    second = ask(items[::-1]) if first else {}
+    return {i: first[i] & second[i] for i in first if i in second and first[i] & second[i]}
+
+
+def _plain(s: str) -> str:
+    return " ".join(re.findall(r"\w+", s.lower()))
+
+
+def with_duties(reading: dict, duties: dict[str, set[int]], bag: EvidenceBag) -> dict:
+    """The reading with each project that holds such a duty marked work_type 'part' and showing what the duty shows."""
+    pid = {e["id"]: (e.get("values") or {}).get("project_id") for e in bag.items}
+    projects = []
+    for jp in reading.get("projects") or []:
+        ids = list(jp.get("evidence_ids") or []) if isinstance(jp, dict) else []
+        own = {pid.get(i) for i in ids} - {None}
+        hit = [i for i in duties if i in ids or pid.get(i) in own]
+        if hit and str(jp.get("work_type") or "different") != "same":
+            jp = {**jp, "work_type": "part", "evidence_ids": list(dict.fromkeys(ids + hit)),
+                  "shows": sorted({int(x) for x in jp.get("shows") or [] if str(x).isdigit()}.union(*(duties[i] for i in hit)))}
+        projects.append(jp)
+    return {**reading, "projects": projects}
 
 
 _PROOF_COMPLETION = re.compile(r"completion|client certificate|testimonial|go-?\s*live|performance certificate|"
@@ -1969,7 +2035,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         quotes = [by_id[i]["quote"] for i in ids]
         shows = {int(x) for x in jp.get("shows") or [] if str(x).strip().isdigit()} & (valid | set_attrs | bidder_ns)
         work_type = str(jp.get("work_type") or jp.get("kind") or "").lower()
-        work_type = work_type if work_type in ("same", "close", "different") else "different"
+        in_larger = work_type == "part"  # a duty of a larger contract: the asked work, but its own completion is not shown
+        work_type = "same" if in_larger else work_type if work_type in ("same", "close", "different") else "different"
         if work_type != "different" and service_only(text, quotes):
             work_type, rule_applied = "different", True
             why_pre = ["its quotes show only supply / hosting / maintenance, not development"]
@@ -2124,6 +2191,10 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             status = "close"
         if status == "match" and work_type == "close":
             status, rule_applied = "close", True
+        if in_larger and status in ("match", "close"):
+            status, rule_applied = "close", True
+            why.append("the asked work is one duty of a larger contract; that this part was completed is not stated: counts "
+                       "at most as Partially Meets")
         if status == "close" and work_type == "close":
             why.append("related but different kind of system (work type close): counts at most as Partially Meets")
         pending = [i for i in ids if PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1
@@ -2639,11 +2710,14 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         return assess(text, r, bag, window=window, bid_date=ref_date, years_n=years_n, proof=proof, alts=alts,
                       pms_dates=pms_dates, exclusion=exclusion, own_ref=(ctx.tender or {}).get("reference_no"))
 
+    duties: dict[str, set[int]] = {}
+
     def cautious() -> dict:
         if JUDGE_MERGE == "project" and len(readings) == 2:
             # one verdict from the merged reading; the two single-reading verdicts are kept for the trace
             singles = [one(r)["verdict"] for r in readings]
-            res = one(merge_readings(readings[0], readings[1], bag))
+            merged = merge_readings(readings[0], readings[1], bag)
+            res = one(with_duties(merged, duties, bag) if duties else merged)
             res["readings"] = singles
             if len(set(singles)) > 1:
                 res["needs_review"] = res["needs_review"] + [
@@ -2654,6 +2728,12 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         return pick_cautious([one(r) for r in readings])
 
     res = cautious()
+    if res["verdict"] == UTV and JUDGE_MERGE == "project" and len(readings) == 2:
+        with ctx.stage("judge"):
+            duties = _duties(ctx, crit, text, bag, merge_readings(readings[0], readings[1], bag))
+        if duties:
+            info["duties_of_larger_contracts"] = {i: sorted(n) for i, n in duties.items()}
+            res = cautious()
     # Dates that would decide the verdict but are only in a PMS record: fetch more of the project's own documents
     # (those named in the record's notes first, then the earliest) and quote their dates.
     def needs_dates(a: dict) -> bool:  # no quote-backed date, or the PMS record claims an earlier start
