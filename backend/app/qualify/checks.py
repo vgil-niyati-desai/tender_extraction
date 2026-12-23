@@ -15,14 +15,14 @@ from . import scope as S
 from .rules import same_standard, certificate_gap, certificate_verdict, gstin_pan_consistent, id_variants, turnover_verdict, years_in_business
 
 CHECK_TYPES = ("legal_entity", "years_in_business", "turnover", "net_worth", "profit", "solvency", "financial_documents",
-               "certification", "liquid_assets", "product_ownership", "oem_authorisation", "authorisation_document",
+               "certification", "liquid_assets", "product_ownership", "oem_authorisation", "letter_if_applicable", "authorisation_document",
                "own_or_oem",
                "tax_registration", "local_presence", "personnel", "similar_experience", "compliance_experience",
                "declaration", "other")
 
 # types the LLM classifier may choose; liquid assets, product ownership, OEM letters and authorisation documents are
 # routed by their own wording only (classify), so a row that merely mentions a signatory or an OEM is never sent there
-LLM_TYPES = tuple(t for t in CHECK_TYPES if t not in ("liquid_assets", "product_ownership", "oem_authorisation",
+LLM_TYPES = tuple(t for t in CHECK_TYPES if t not in ("liquid_assets", "product_ownership", "oem_authorisation", "letter_if_applicable",
                                                      "authorisation_document", "own_or_oem"))
 
 CATEGORY_MAP = {
@@ -466,7 +466,7 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
         # a formality row (consortium, undertaking) that also asks for an authorisation / a solvency proof: the
         # keyword check decides, the declaration stays as an action when the row states a formality of its own
         types = keyword + (["declaration"] if _formality_sentence(criterion) else [])
-    elif keyword == ["declaration"]:  # 'authorisation letter, if applicable' inside a substantive row: the
+    elif keyword == ["letter_if_applicable"] and base != ["oem_authorisation"]:  # inside a substantive row: the
         types = base                  # row's own check decides; nothing to add
     elif keyword[0] == "solvency" and base[0] in ("turnover", "net_worth", "profit", "financial_documents"):
         types = keyword  # a bank solvency certificate is its own document check, never net worth / turnover
@@ -496,7 +496,7 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
 
 
 # checks a row's wording can name whatever its category (see _keyword_types)
-KEYWORD_TYPES = ("solvency", "authorisation_document", "liquid_assets", "own_or_oem", "oem_authorisation",
+KEYWORD_TYPES = ("letter_if_applicable", "solvency", "authorisation_document", "liquid_assets", "own_or_oem", "oem_authorisation",
                  "product_ownership")
 
 
@@ -587,7 +587,7 @@ def _keyword_types(crit: dict[str, Any], req: str, text: str, threshold: bool) -
     if b["auth"] and b["either"]:
         return ["own_or_oem"]  # 'the OEM or its authorised partner': either one satisfies
     if b["auth"]:
-        return ["declaration"] if _IF_APPLICABLE.search(text) else ["oem_authorisation"]
+        return ["letter_if_applicable"] if _IF_APPLICABLE.search(text) else ["oem_authorisation"]
     if b["own"]:
         return ["product_ownership"]
     return []
@@ -4027,6 +4027,113 @@ def check_product_ownership(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
     return parts
 
 
+# the kind of product a vendor / OEM sentence speaks of: 'respective ERP Product Vendor' -> ERP. Only short product
+# names (an acronym, 'e-Office') the tender itself also uses for what it buys, never a role word
+_KIND_TOKEN = re.compile(r"\b(?:[A-Z]{2,6}|[eE]-?[A-Z][a-z]{3,})\b")
+_NOT_A_KIND = {"OEM", "OEMS", "MAF", "SI", "LOA", "LOI", "RFP", "RFQ", "EOI", "IT", "ICT", "PSU", "GST", "PAN", "ISO", "CMMI",
+               "CSP", "MSP", "JV", "NIT", "TOR", "SLA", "AMC", "INR", "TQ", "PQ", "COTS", "IPR", "OSD", "ASP", "AND", "OR",
+               "THE", "FOR", "OF", "ITES", "UAT", "DC", "DR"}
+_ORDER_TYPES = {"Work Order", "Purchase Order", "Contract", "Agreement", "LOI", "Completion Certificate",
+                "Client Testimonial", "Acceptance of Tender-cum-Order", "Acceptance of Quotation-cum-Order"}
+
+
+def product_kinds(ctx: Ctx, crit: dict[str, Any]) -> list[str]:
+    """Every product kind named in the row's vendor / OEM sentences that the tender's title or scope also names."""
+    t = ctx.tender or {}
+    bought = " ".join(str(t.get(k) or "") for k in ("title", "scope_summary", "executive_brief"))
+    out: list[str] = []
+    for sent in condition_sentences(crit.get("requirement") or ""):
+        if not re.search(r"\bOEM|vendor|manufacturer|authori[sz]", sent, re.I):
+            continue
+        for tok in _KIND_TOKEN.findall(sent):
+            if tok.upper() not in _NOT_A_KIND and tok not in out and re.search(rf"\b{re.escape(tok)}\b", bought, re.I):
+                out.append(tok)
+    return out
+
+
+def registered_works(ctx: Ctx) -> list[dict[str, Any]]:
+    """Software works registered to the company: [{doc, meta, pages, page, title, title_quote, names}] with the short names of the
+    work ('IBS - INTEGRATED BUSINESS SUITE' -> IBS, INTEGRATED BUSINESS SUITE)."""
+    out = []
+    for d in ctx.company_docs_of("Copyright", "Software Registration"):
+        meta, pages = ctx.doc(d["id"])
+        for n, t in sorted(pages.items()):
+            m = re.search(r"tit?le\s+of\s+the\s+work\s*[:\-+©]?\s*[‘'“\"]?([^\n’'”\"]{3,90})", t, re.I)
+            if m:
+                title = " ".join(m.group(1).split())
+                names = [x.strip() for x in re.split(r"\s+[-–—:]\s+", title) if len(x.strip()) >= 3]
+                out.append({"doc": d, "meta": meta, "pages": pages, "page": n, "title": title, "names": names or [title],
+                            "title_quote": m.group(1).strip()})
+                break
+    return out
+
+
+def own_product_evidence(ctx: Ctx, kinds: list[str], bag: EvidenceBag, label: str) -> tuple[dict, list[str], str] | None:
+    """A work registered to the bidder that a CLIENT's order or certificate calls a product of every kind asked ('IBS -
+    ERP Software'): (the work, evidence ids, the client's words). The bidder's own proposals and brochures are claims
+    and are never used; a kind no client document gives the work is not assumed from its name."""
+    works = registered_works(ctx)
+    if not kinds or not works:
+        return None
+    kind_rx = [re.compile(rf"\b{re.escape(k)}\b", re.I) for k in kinds]
+    docs = [(p, d) for p in ctx.projects() for d in p.get("documents") or [] if d.get("document_type") in _ORDER_TYPES]
+    for w in works:
+        name_rx = [re.compile(rf"(?<![A-Za-z]){re.escape(x)}(?![A-Za-z])") for x in w["names"]]
+        ranked = sorted(docs, key=lambda pd: -sum(bool(rx.search(f"{pd[0].get('title')} {pd[1].get('file_name')}"))
+                                                  for rx in name_rx + kind_rx))
+        for proj, d in ranked[:8]:
+            if not any(rx.search(f"{proj.get('title')} {d.get('file_name')}") for rx in name_rx + kind_rx):
+                break
+            try:
+                meta, pages = ctx.doc(d["id"], max_chars=60000)
+            except PMSError:
+                continue
+            for n, t in sorted(pages.items()):
+                flat = re.sub(r"\s+", " ", t)
+                hit = next((m for rx in name_rx for m in rx.finditer(flat)
+                            if all(k.search(flat[m.start():m.end() + 40]) for k in kind_rx)), None)
+                if not hit:
+                    continue
+                quote = re.split(r"(?<=[a-z]{3})[.;]\s", flat[hit.start():hit.start() + 150])[0].strip()
+                quote = quote.rsplit(" ", 1)[0] if len(quote) >= 145 else quote
+                ids = [bag.add_quote({**meta, "client_name": proj.get("client")}, pages, quote, page=n,
+                                     extracted_by="pattern", supports=label,
+                                     fact=f"a client's {d.get('document_type')} calls {w['names'][0]} "
+                                          f"{' '.join(kinds)} software"),
+                       bag.add_quote(w["meta"], w["pages"], w["title_quote"], page=w["page"], extracted_by="pattern",
+                                     supports=label, fact=f"copyright registration of '{w['title']}'")]
+                if all(ids):
+                    return w, ids, quote
+    return None
+
+
+def check_letter_if_applicable(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> tuple[list[dict[str, Any]], str | None,
+                                                                                         list[str]]:
+    """'Bidder should provide the product vendor's authorisation letter, if applicable': the letter applies to a third
+    party's product. When the bidder owns a product of the kind asked, it is itself the vendor and no letter is due;
+    otherwise the row stays what it was, a paper the bidder obtains."""
+    kinds = product_kinds(ctx, crit)
+    label = f"Vendor of the {' / '.join(kinds)} product" if kinds else "Vendor of the product"
+    got = own_product_evidence(ctx, kinds, bag, label)
+    holder = _holder_note(ctx, got[0]["pages"]) if got else None
+    if not got or holder and "could not be matched" in holder:
+        parts, notes = check_declaration(ctx, crit, bag)
+        for p in parts:
+            p["actions"] = list(p.get("actions") or []) + ["if a third party's product is offered: that vendor's "
+                                                           "authorisation letter; if the bidder's own: proof of ownership"]
+        return parts, "declaration", notes
+    work, ids, quote = got
+    p = part(label, "product_ownership", MEETS, f"the bidder is itself the vendor: '{work['title']}' is registered to it "
+             f"({work['doc'].get('file_name')}) and a client's document calls it {' '.join(kinds)} ('{quote[:120]}'); the row "
+             "asks for another vendor's letter only 'if applicable'", ids)
+    if holder:
+        p["notes"].append(holder)
+    p["actions"] = [f"offer the bidder's own {work['names'][0]}; if another vendor's product is offered instead, obtain that "
+                    "vendor's authorisation letter"]
+    p["needs_review"] = ["holds only when the bidder offers its own product"]
+    return [p], None, []
+
+
 def check_oem_authorisation(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """An authorisation letter / partner certificate from the product's maker, in the company documents."""
     label = "Authorisation from the product's OEM / vendor"
@@ -4293,7 +4400,7 @@ def condition_holder(crit: dict[str, Any]) -> str | None:
 
 # checks written for a third party's papers (authorisations, the offered product); every other check reads the
 # bidder's own company documents
-THIRD_PARTY_CHECKS = {"oem_authorisation", "authorisation_document", "own_or_oem", "product_ownership", "declaration"}
+THIRD_PARTY_CHECKS = {"letter_if_applicable", "oem_authorisation", "authorisation_document", "own_or_oem", "product_ownership", "declaration"}
 
 
 def third_party_parts(crit: dict[str, Any], parts: list[dict[str, Any]], holder: str) -> list[dict[str, Any]]:

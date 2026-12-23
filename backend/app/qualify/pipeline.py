@@ -75,6 +75,9 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             return checks.check_own_or_oem(ctx, crit, bag), None, [], {}
         if t == "oem_authorisation":
             return checks.check_oem_authorisation(ctx, crit, bag), None, [], {}
+        if t == "letter_if_applicable":
+            got, basis, notes = checks.check_letter_if_applicable(ctx, crit, bag)
+            return got, basis, notes, {}
         if t == "authorisation_document":
             return checks.check_authorisation_document(ctx, crit, bag), None, [], {}
         if t == "declaration":
