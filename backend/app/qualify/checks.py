@@ -7,6 +7,7 @@ from datetime import date
 from typing import Any
 
 from . import patterns as P
+from .balance import balance_sheet
 from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, part
 from .pms_client import PMSError
 from .policy import DNM, MEETS, PARTIAL, UTV
@@ -3718,16 +3719,22 @@ def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         for n, t in sorted(pages.items()):
             y = P.statement_year(t)
             ca, cl = _section_subtotal(t, "CURRENT ASSETS"), _section_subtotal(t, "CURRENT LIABILITIES")
+            damaged = None
+            if y and not (ca and cl):  # a damaged figure: read it from the section's own lines, if the sheet balances
+                sheet = balance_sheet(t)
+                if sheet:
+                    ca, cl = ((sheet[k]["quote"], [sheet[k]["value"]]) for k in ("current_assets", "current_liabilities"))
+                    damaged = sheet
             if y and ca and cl:
                 mult, unit = P.amount_unit(t)
                 if best is None or y["fy"] > best[0]:
-                    best = (y["fy"], meta, pages, n, y, ca, cl, mult, unit)
+                    best = (y["fy"], meta, pages, n, y, ca, cl, mult, unit, damaged)
                 break
     if not best:
         return [part(label, "liquid_assets", UTV, "current assets and current liabilities could not be read from the "
                      "audited balance sheets in PMS", gaps=["liquid assets not shown"],
                      fixable=["CA certificate of liquid assets (current assets less current liabilities)"])]
-    fy, meta, pages, n, y, ca, cl, mult, unit = best
+    fy, meta, pages, n, y, ca, cl, mult, unit, damaged = best
     ids = [bag.add_quote(meta, pages, y["quote"], page=n, extracted_by="pattern", fact=f"balance sheet FY {fy}",
                        supports=label),
            bag.add_quote(meta, pages, ca[0], page=n, extracted_by="pattern",
@@ -3738,6 +3745,16 @@ def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
     liquid = (ca[1][0] - cl[1][0]) * mult
     shown = f"FY {fy}: current assets {ca[1][0]:,.2f} less current liabilities {cl[1][0]:,.2f} ({unit}) = " \
             f"₹{liquid / 1e5:,.2f} lakh"
+    review = []
+    if damaged:  # say which printed figure was set aside, and what confirms the one used
+        for key, name in (("current_assets", "current assets"), ("current_liabilities", "current liabilities")):
+            f = damaged[key]
+            if f["how"] == "lines":
+                shown += (f"; the scan's {name} sub-total reads {f['printed']:,.2f}" if f["printed"] is not None else
+                          f"; the scan's {name} sub-total is unreadable") + \
+                    f", its lines add up to {f['lines']:,.2f}, and the balance sheet balances only with that figure"
+                review.append(f"{name} sub-total damaged in the scan ({meta.get('file_name')}): check the figure on "
+                              "the signed balance sheet")
     if need is None:
         return [part(label, "liquid_assets", UTV, f"{shown}; the required amount could not be read", ids)]
     if liquid >= need:
@@ -3748,8 +3765,15 @@ def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         p = part(label, "liquid_assets", UTV, f"{shown}, below the amount; the tender also accepts bank credit "
                  "facilities, not in PMS", ids, gaps=["bank credit-facility certificate not in PMS"])
     else:
-        p = part(label, "liquid_assets", DNM if fy >= asked else UTV, f"{shown}, below the required "
-                 f"₹{need / 1e5:,.2f} lakh", ids, noncompliance=ids if fy >= asked else None)
+        refutes = fy >= asked and not review  # a figure read around a damaged scan never refutes the condition
+        p = part(label, "liquid_assets", DNM if refutes else UTV, f"{shown}, below the required "
+                 f"₹{need / 1e5:,.2f} lakh", ids, noncompliance=ids if refutes else None)
+    if review:
+        p["needs_review"] = list(p.get("needs_review") or []) + review
+    if re.search(r"certificate[^.]{0,160}liquid\s+assets?|liquid\s+assets?[^.]{0,80}certificate|CA\s+certificate\s+for\s+"
+                 r"liquid", f"{req} {crit.get('evidence_required') or ''}", re.I):
+        p["actions"] = [f"obtain the auditor's / CA certificate of liquid assets as on 31 March {fy[:2]}{fy[-2:]} "
+                        "(the tender asks for it beside the financial statements; none is on file)"]
     return [p]
 
 
