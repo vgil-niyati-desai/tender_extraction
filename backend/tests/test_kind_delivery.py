@@ -121,10 +121,12 @@ NOT = {"part": "ISO 9001", "check_type": "certification", "verdict": "Unable to 
     ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_checked": ["Meets the rule"]}, "unconfirmed", "not confirmed by the second check: see below. Please look at these."),
     ({"verdict": "Unable to Verify", "parts": [OK, {**NOT, "gaps": ["ISO 9001 certificate not in PMS"]}]}, "not_found", "Not found: ISO 9001 certificate not in PMS."),
     ({"verdict": "Partially Meets", "parts": [OK, {**NOT, "gaps": ["not shown: the proper facilities"]}]}, "not_found", "Not found: the proper facilities."),
-    ({"verdict": "Unable to Verify", "parts": [{**NOT, "gaps": ["x"]}, HELD], "not_shown": ["in Bihar"]}, "not_found", "Not found: x."),  # known to be missing goes before not confirmed
+    ({"verdict": "Unable to Verify", "parts": [{**NOT, "gaps": ["x not in PMS"]}, HELD], "not_shown": ["in Bihar"]}, "not_found", "Not found: x not in PMS."),  # known to be missing goes before not confirmed
     ({"verdict": "Does Not Meet", "parts": [{**OK, "verdict": "Does Not Meet", "explanation": "Does Not Meet: too low"}]}, "not_found", "Not found: Turnover, as the tender asks it."),
     ({"evidence": []}, "not_found", "Not found: a paper that shows it."),
     ({"verdict": "Partially Meets", "parts": [{**NOT, "verdict": "Partially Meets", "explanation": "dated after the bid", "evidence_ids": ["E1"]}], "gaps": []}, "", ""),  # open, but nothing is known to be missing
+    ({"verdict": "Partially Meets", "parts": [{**NOT, "verdict": "Partially Meets", "gaps": ["turnover from software not separated", "a certification not tested"]}]}, "", ""),
+    ({"verdict": "Unable to Verify", "parts": [{**NOT, "gaps": ["a certification not tested", "Trade License not in PMS"]}]}, "not_found", "Not found: Trade License not in PMS."),
     ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_done": ["last"], "not_shown": ["in Bihar"]}, "failed", "run this row again."),
     ({"verdict": "Unable to Verify", "parts": [{**NOT, "gaps": ["PMS read failed"]}]}, "failed", "run this row again.")])
 def test_the_hint_says_missing_only_where_it_is_known(change, group, says):

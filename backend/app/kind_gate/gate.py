@@ -225,6 +225,8 @@ def at_reading(verdicts: dict[str, Any]) -> dict[str, Any]:
 # what the hint beside 'A person decides' can say (coordinator, 23 Dec 2026), and what else a closed row can be
 HINTS = {"found": "all parts found, please confirm", "unconfirmed": "papers found, not confirmed by the second check", "not_found": "something was not found",
          "failed": "could not be checked, run again", "open": "an open point, no hint", "declaration": "the bidder declares this, no hint"}
+# what the matcher writes when it looked and did not find; 'turnover from software not separated' or 'not tested' is an open point, nothing that is missing
+_LOOKED = re.compile(r"\bnot (?:found )?in PMS\b|\bnot (?:found|shown)\b|\bno matching\b|\bnone of\b|\bnot on the staff register\b|\bafter the bid date\b|\bonly award documents\b", re.I)
 _NO_ANSWER = re.compile(r"PMS read failed|check not done|PMS data not available", re.I)
 
 
@@ -240,7 +242,7 @@ def hint_group(row: dict[str, Any]) -> tuple[str, list[str]]:
     if row.get("verdict") == "Meets":
         return ("found", []) if row.get("evidence") else ("not_found", ["a paper that shows it"])
     against = [f"{t.rstrip(' .:;')}, as the tender asks it" for p in own if p.get("verdict") == "Does Not Meet" and not p.get("gaps") and (t := told(p.get("part")))]
-    if what := list(dict.fromkeys([re.sub(r"^\s*not (?:shown|found)\s*:\s*", "", g, flags=re.I).rstrip(" .;") for g in _told_all(gaps)] + against)):
+    if what := list(dict.fromkeys([re.sub(r"^\s*not (?:shown|found)\s*:\s*", "", g, flags=re.I).rstrip(" .;") for g in _told_all(gaps) if _LOOKED.search(g)] + against)):
         return "not_found", what
     words = _told_all([*(row.get("not_shown") or []), *(row.get("not_checked") or [])])
     if (row.get("not_shown") or row.get("not_checked")) and own and row.get("evidence") and all(p.get("verdict") == "Meets" for p in own):
