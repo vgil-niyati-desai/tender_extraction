@@ -331,3 +331,19 @@ def test_a_row_without_steps_keeps_its_answer(monkeypatch):
     monkeypatch.setattr(E, "cert_unit", unit({"ISO 9001": "proven", "ISO 27001": "possible"}))
     row = M.evaluate_item(CTX, item("Quality certification", "Bidder holding valid ISO 9001 and ISO 27001 certificates: 10 marks, otherwise nil."))
     assert row["step"] is None and row["evidence_verdict"] == "Partially Meets"
+
+
+def shown(name, status, why=()):
+    return {"unit": name, "client": name, "status": status, "why": list(why)}
+
+
+@pytest.mark.parametrize("row, begins, holds, never", [
+    ({"units": [shown("Alpha Bank", "possible", ["only award documents: completed work is not shown"]), shown("Beta Bank", "possible", ["only award documents: completed work is not shown"])], "possible_marks": 10.0, "max_marks": 10},
+     "Found, but not proven: Alpha Bank; Beta Bank; up to 10 of 10 marks are possible.", "only award documents", "Nothing found"),
+    ({"units": [], "possible_marks": 0.0, "max_marks": 10}, "Nothing found in PMS", "", "Found, but"), ({"units": [shown("x", "not shown")], "possible_marks": 0.0, "max_marks": 10}, "Nothing found in PMS", "", "Proven"),
+    ({"units": [shown("Alpha Bank", "proven")], "proven_marks": 0.0, "possible_marks": 0.0, "max_marks": 5, "step": {"text": ""}, "marks_calculated": True}, "Proven: Alpha Bank.", "below the lowest step", "Nothing found"),
+    ({"units": [shown(n, "possible", ["the row also says 'Goa', which no check has looked at"]) for n in "ABCDE"], "possible_marks": 4.0, "max_marks": 10}, "Found, but not proven: A; B; C and 2 more; up to 4 of 10", "Goa", "Nothing found"),
+    ({"units": [], "needs_review": ["technical error: no answer"], "possible_marks": 0.0, "max_marks": 10}, "Not checked to the end", "", "Nothing found")])
+def test_the_first_line_says_what_was_found_and_why_it_is_only_possible(row, begins, holds, never):
+    line = M.first_line(row)
+    assert line.startswith(begins) and holds in line and never not in line

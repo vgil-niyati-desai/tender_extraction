@@ -743,6 +743,26 @@ def _step(s: dict[str, Any], proven: float, maxm: float) -> dict[str, Any]:
     return {"reached": here, "next": more, "text": text}
 
 
+def first_line(row: dict[str, Any]) -> str:
+    """The first thing a reader sees: what was found, and why it is only possible. 'Unable to Verify' with papers behind it must never read like 'nothing found'."""
+    units = row.get("units") or []
+    proven, possible = ([u for u in units if u["status"] == x] for x in (E.PROVEN, E.POSSIBLE))
+    names = lambda us: "; ".join(list(dict.fromkeys(str(u.get("client") or u["unit"])[:70] for u in us))[:3]) + (f" and {len(us) - 3} more" if len(us) > 3 else "")  # noqa: E731
+    marks = f"; up to {row['possible_marks']:g} of {row['max_marks']:g} marks are possible" if row.get("possible_marks") else ""
+    # the reason most of the possible ones share, in the words of the first of them
+    whys = [str(w) for u in possible for w in (u.get("why") or [])[:1]]
+    why = max(whys, key=whys.count) if whys else next(iter(row.get("to_confirm") or []), "")
+    why = f" Why only possible: {' '.join(str(why).split())[:240].rstrip('.')}." if why else ""
+    if proven:
+        short = " That alone is below the lowest step." if row.get("step") and not row.get("proven_marks") and row.get("marks_calculated") else ""
+        return f"Proven: {names(proven)}." + short + (f" Found, not proven: {names(possible)}{marks}.{why}" if possible else "")
+    if possible:
+        return f"Found, but not proven: {names(possible)}{marks}.{why}"
+    if any(str(x).startswith("technical error") for x in row.get("needs_review") or []):
+        return "Not checked to the end because of a technical error: run this row again."
+    return "Nothing found in PMS that shows this."
+
+
 def _technical_errors(ctx: Ctx, r: Result, before: int) -> str | None:
     """What went wrong while the row was checked (a model that did not answer, a PMS page that could not be read), in words; None when nothing did."""
     said = next((str(p["explanation"])[:160] for v in r.pq for p in v["parts"] if re.search(r"did not answer|gave no answer|(?:was|were) not answered|not available:|\bfailed\b|timed?\s*out", str(p.get("explanation") or ""), re.I)), None)
@@ -842,6 +862,7 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
     row["needs_review"] = list(dict.fromkeys(row["needs_review"] + r.review))
     if proven and kind["type"] == I.EXPERIENCE:
         row["needs_review"].append("proven experience marks: read the cited documents before relying on them")
+    row["summary"] = first_line(row)
     row["seconds"] = round(time.monotonic() - t0, 2)
     return row
 
@@ -896,6 +917,8 @@ def why_no_marks(rubric: dict[str, Any]) -> str | None:
 def without_marks(row: dict[str, Any], why: str) -> dict[str, Any]:
     """The row with its evidence and without any marks: a person decides."""
     out = {**row, **{k: None for k in MARK_FIELDS}, "marks_calculated": False, "step": None, "verdict": row.get("evidence_verdict"), "person_reason": f"a person decides: {why}"}
+    if out.get("covered") and row.get("evidence_verdict"):
+        out["summary"] = first_line({**row, "possible_marks": None, "marks_calculated": False})
     out["units"] = [{k: v for k, v in u.items() if k != "marks"} for u in row.get("units") or []]
     out["notes"] = [n for n in row.get("notes") or [] if not str(n).startswith(("the marks need a person", "step reached on proven", "no step is proven"))]
     return out
@@ -1021,6 +1044,8 @@ def report(out: dict[str, Any]) -> str:
             lines.append(f"- needs a person: {r['person_reason']}")
         if not r.get("covered"):
             continue
+        if r.get("summary"):
+            lines.insert(len(lines) - (2 if r.get("person_reason") else 1), f"**{r['summary']}**\n")
         lines.append(f"*Evidence:* {r['evidence_verdict']}" + (f"; proven {r['proven_marks']:g}, possible {r['possible_marks']:g} of {r['max_marks']:g}" if r["proven_marks"] is not None else ""))
         if r.get("basis"):
             lines.append(f"- basis: {r['basis']}")
