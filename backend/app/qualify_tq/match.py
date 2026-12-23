@@ -833,7 +833,7 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
     fails = r.below_lowest or r.evidence_verdict == I.DNM  # one proven fact is against the bidder: that is no Meets to be looked at
     if not r.stood and not fails and (r.proven_marks or r.evidence_verdict == I.MEETS or any(u["status"] == E.PROVEN for u in r.units)):  # no other way past stand.py, also not by a later change
         _lower(r, ["the last check, whether the whole condition was read, did not let this stand"])
-    if not r.stood and fails and any(v.get("without_last_word") for v in r.pq):  # it fails anyway, so nobody was asked: then nothing beside the failing fact may read proven either
+    if not r.stood and fails and stand.whole_row_decides():  # it fails anyway, so nobody was asked: then nothing beside the failing fact may read proven either
         for u in r.units:
             if u["status"] == E.PROVEN:
                 u.update(status=E.POSSIBLE, why=["the row fails for another reason, so whether this is fully proven was not checked"] + list(u.get("why") or []))

@@ -179,20 +179,22 @@ def test_the_rows_last_word_cannot_be_skipped(monkeypatch, mode):
         assert [t for t, r in rows if r["possible_marks"] != 10.0] == [], how                              # and the marks are not gone
 
 
-def test_a_row_that_fails_anyway_calls_nothing_proven_that_nobody_checked(monkeypatch):
+@pytest.mark.parametrize("kept", [True, False])                                                             # not every answer of PQ is kept on the row
+def test_a_row_that_fails_anyway_calls_nothing_proven_that_nobody_checked(monkeypatch, kept):
     seen = []
     monkeypatch.setattr(stand, "MODE", "replace"), monkeypatch.setattr(stand, "WINNER", lambda ctx, case: seen.append(1) or YES)
 
     def check(ctx, it, s):
         r = M.Result()
         r.units = [{"unit": "A", "client": "A", "status": "proven", "evidence_ids": [], "_evidence": [], "why": [], "to_get": None}]
-        r.take({**pq_answer("tax_registration", "met")(ctx, it, "x", None), "without_last_word": True})
+        if kept:
+            r.take({**pq_answer("tax_registration", "met")(ctx, it, "x", None), "without_last_word": True})
         r.proven_marks, r.possible_total, r.evidence_verdict = 0.0, 0.0, "Does Not Meet"
         return r
     monkeypatch.setitem(M.CHECKS, M.I.REGISTRATION, check)
     ctx = SimpleNamespace(llm=SimpleNamespace(enabled=True, errors=[], json_call=lambda *a, **k: None), tender={}, bid_date=None, identity={}, ambiguities=[])
     row = M.evaluate_item(ctx, GST)
-    assert row["verdict"] == "Does Not Meet" and not seen and row["units"][0]["status"] == "possible" and row["pq"][0]["verdict"] == "Unable to Verify"
+    assert row["verdict"] == "Does Not Meet" and not seen and row["units"][0]["status"] == "possible" and all(v["verdict"] == "Unable to Verify" for v in row["pq"])
 
 
 @pytest.mark.parametrize("mode", ["replace", "behind"])
