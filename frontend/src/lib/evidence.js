@@ -153,8 +153,10 @@ function normCriterion(raw) {
     verdict: str(c.verdict),
     basis: str(c.basis),
     needs_review: Boolean(c.needs_review),
-    review_reasons: asArray(c.review_reasons).map(readable).filter(Boolean),
-    explanation: readable(cleanExplanation(c.explanation)),
+    // shown once, as the first line (notChecked), so neither the reasons nor the explanation repeat it
+    notChecked: asArray(c.not_checked).map(str).filter(Boolean),
+    review_reasons: asArray(c.review_reasons).filter((r) => !/^not checked: /.test(str(r)) || !asArray(c.not_checked).length).map(readable).filter(Boolean),
+    explanation: readable(cleanExplanation(str(c.explanation).replace(/^Meets, but not checked: [^\n]*\n/, ''))),
     parts: asArray(c.parts).filter((p) => p && typeof p === 'object').map((p) => ({
       part: readable(p.part), verdict: str(p.verdict), explanation: readable(cleanExplanation(p.explanation)),
       gaps: asArray(p.gaps).map(readable).filter(Boolean), fixable: asArray(p.fixable).map(readable).filter(Boolean),
