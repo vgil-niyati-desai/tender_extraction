@@ -1,0 +1,3352 @@
+{
+ "and_list_on_work_attribute": {
+  "text": "The agency shall have similar works experience in development of software projects particularly in online registrations, web portal design, Chatbot and WhatsApp bot applications to the Government / Semi Government / PSUs with a minimum of 5 years of professional practice or equivalent experience.",
+  "bid_date": "2026-02-02",
+  "evidence_required": "Experience Certificates, Work Orders, Completion Certificates from Govt/Semi-Govt/PSU clients",
+  "alternatives": {
+   "phrase": "5 years of professional practice or equivalent experience",
+   "options": [
+    "5 years of professional practice",
+    "equivalent experience"
+   ],
+   "source": "llm"
+  },
+  "evidence": [
+   {
+    "id": "R/E1",
+    "quote": "(ISO 9001\n: 2008 Certified) … Maharashtra State Agricultural Marketing Board",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96d"
+    },
+    "document_type": "LOI",
+    "file_name": "LOI_2015-01-01_REF-MSAMB-IT-ERP-LoI-08-15.pdf",
+    "page": 1,
+    "fact": "The client is the Maharashtra State Agricultural Marketing Board (MSAMB), a government body.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC",
+    "pms_doc_id": "6a954a67e1fa19e1090eb969",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E2",
+    "quote": "services related to study, design, development, testing,\nimplementation, training & support for web based ERP software of MSAMB &\nNIPHT-HTC",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96d"
+    },
+    "document_type": "LOI",
+    "file_name": "LOI_2015-01-01_REF-MSAMB-IT-ERP-LoI-08-15.pdf",
+    "page": 1,
+    "fact": "The project involves the study, design, development, testing, implementation, training and support of web-based ERP software.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC",
+    "pms_doc_id": "6a954a67e1fa19e1090eb969",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E3",
+    "quote": ">.MAHARASHTRA STATE AGRICULTURAL\n(. ey .)\nMARKETING BOARD, PUNE",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96d"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "Work_Completion_Certificate_2018-12-14.pdf",
+    "page": 1,
+    "fact": "The client is the Maharashtra State Agricultural Marketing Board, a government entity.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC",
+    "pms_doc_id": "6a954a67e1fa19e1090eb968",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E4",
+    "quote": "and\nintegrated MIS of ERP & CBS\nsoftware\nwith\nIPR\nof the software\nto\nMSAMB.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96d"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "Work_Completion_Certificate_2018-12-14.pdf",
+    "page": 1,
+    "fact": "The project included an integrated MIS of ERP and CBS software.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC",
+    "pms_doc_id": "6a954a67e1fa19e1090eb968",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E5",
+    "quote": "Work completed satisfactory with\nrespect to payment made.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96d"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "Work_Completion_Certificate_2018-12-14.pdf",
+    "page": 1,
+    "fact": "The work was completed satisfactorily.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC",
+    "pms_doc_id": "6a954a67e1fa19e1090eb968",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E6",
+    "quote": "\"IBS\" Web based ERP software based on Oracle as an RDBMS developed\nby Virtual Galaxy Infotech Pvt Ltd\n, Nagpur",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6b20fd0f0d17c4fd7300fbb1"
+    },
+    "document_type": "Purchase Order",
+    "file_name": "P-043 PO_ERP Software Dated 03122013 Shalimar Nutrients.pdf",
+    "page": 1,
+    "fact": "The project involved the development of a web-based ERP software for Shalimar Nutrients Pvt Ltd.",
+    "client": "Shalimar Nutrients Pvt Ltd, Sonkhamb, Katol (Nagpur)",
+    "project_title": "Web-based ERP software (IBS, Oracle) with implementation and training",
+    "pms_doc_id": "6b20fd2cc345fc5dc200fbca",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E7",
+    "quote": "Maharashtra Cooperative Development Corporation Lid\n(Govt. of Maharashtra Undertaking)",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f8"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-082 Completion Certificate - Maharashtra Cooperative Development Corporati.pdf",
+    "page": 1,
+    "fact": "The client is Maharashtra Cooperative Development Corporation Ltd, a Government of Maharashtra Undertaking.",
+    "client": "Maharashtra Cooperative Development Corporation Ltd",
+    "project_title": "Mobile app and web portal for grocery/fruit/vegetable distribution (CSR, Covid-19)",
+    "pms_doc_id": "6af9a555fb38f2b284984264",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E8",
+    "quote": "Work Execution Certificate for development and implemeniation of Mobile App and Web\nManagement Portal",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f8"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-082 Completion Certificate - Maharashtra Cooperative Development Corporati.pdf",
+    "page": 1,
+    "fact": "The work involved the development and implementation of a Mobile App and Web Management Portal.",
+    "client": "Maharashtra Cooperative Development Corporation Ltd",
+    "project_title": "Mobile app and web portal for grocery/fruit/vegetable distribution (CSR, Covid-19)",
+    "pms_doc_id": "6af9a555fb38f2b284984264",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E9",
+    "quote": "requesting for work execution certificate of development and implementation of Mobile App and Web Management Portal for distribution of Grocery, fruits and Vegetables",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f8"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-082 Completion Certificate - Maharashtra Cooperative Development Corporati.pdf",
+    "page": 1,
+    "fact": "The project included a web management portal for the distribution of grocery, fruits, and vegetables.",
+    "client": "Maharashtra Cooperative Development Corporation Ltd",
+    "project_title": "Mobile app and web portal for grocery/fruit/vegetable distribution (CSR, Covid-19)",
+    "pms_doc_id": "6af9a555fb38f2b284984264",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E10",
+    "quote": "In all around 4,597 no. of Co-operative Housing Societies have\n‘been henefitted by the Application developed by the Company with registration of 12,861 society members",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f8"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-082 Completion Certificate - Maharashtra Cooperative Development Corporati.pdf",
+    "page": 1,
+    "fact": "The application facilitated registrations for 12,861 society members.",
+    "client": "Maharashtra Cooperative Development Corporation Ltd",
+    "project_title": "Mobile app and web portal for grocery/fruit/vegetable distribution (CSR, Covid-19)",
+    "pms_doc_id": "6af9a555fb38f2b284984264",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E11",
+    "quote": "Government Medical College (GMC), Forensic Dept., Nagpur, having its head office at -\nMedical Square, Nagpur",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f42775"
+    },
+    "document_type": "Contract",
+    "file_name": "P-04 GMC Agreement - Feb - 2016.pdf",
+    "page": 2,
+    "fact": "The client is the Government Medical College (GMC), Forensic Dept., Nagpur, a government organization.",
+    "client": "Dean, Government Medical College, Nagpur",
+    "project_title": "Supply of Web-based ERP Software (Forensic Medicine Dept.)",
+    "pms_doc_id": "6b1bc82c7f4cfa4d2c0015de",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E12",
+    "quote": "supply of: 1) Web based ERP software based on Java (Front-end) & Oracle as an RDBMS for Post-mortem Department.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f42775"
+    },
+    "document_type": "Contract",
+    "file_name": "P-04 GMC Agreement - Feb - 2016.pdf",
+    "page": 3,
+    "fact": "supply of: 1) Web based ERP software based on Java (Front-end) & Oracle as an RDBMS for Post-mortem Department.",
+    "client": "Dean, Government Medical College, Nagpur",
+    "project_title": "Supply of Web-based ERP Software (Forensic Medicine Dept.)",
+    "pms_doc_id": "6b1bc82c7f4cfa4d2c0015de",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E13",
+    "quote": "Web based ERP software based on Java (Front-end) & Oracle as an RDBMS for Post-mortem Department.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f42775"
+    },
+    "document_type": "Contract",
+    "file_name": "P-04 GMC Agreement - Feb - 2016.pdf",
+    "page": 3,
+    "fact": "Document states: “Web based ERP software based on Java (Front-end) & Oracle as an RDBMS for Post-mortem Department.”",
+    "client": "Dean, Government Medical College, Nagpur",
+    "project_title": "Supply of Web-based ERP Software (Forensic Medicine Dept.)",
+    "pms_doc_id": "6b1bc82c7f4cfa4d2c0015de",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E14",
+    "quote": "Implementation, Customization and Support for ERP Software",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f42775"
+    },
+    "document_type": "Contract",
+    "file_name": "P-04 GMC Agreement - Feb - 2016.pdf",
+    "page": 3,
+    "fact": "The project scope included implementation, customization, and support for the ERP software.",
+    "client": "Dean, Government Medical College, Nagpur",
+    "project_title": "Supply of Web-based ERP Software (Forensic Medicine Dept.)",
+    "pms_doc_id": "6b1bc82c7f4cfa4d2c0015de",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E15",
+    "quote": "Number of concurrent users\nUnlimited\nusers\nfor\none\nplant/company\nlocation",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f42775"
+    },
+    "document_type": "Contract",
+    "file_name": "P-04 GMC Agreement - Feb - 2016.pdf",
+    "page": 3,
+    "fact": "Document states: “Number of concurrent users Unlimited users for one plant/company location”",
+    "client": "Dean, Government Medical College, Nagpur",
+    "project_title": "Supply of Web-based ERP Software (Forensic Medicine Dept.)",
+    "pms_doc_id": "6b1bc82c7f4cfa4d2c0015de",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E16",
+    "quote": "Government of Maharashtra\nDepartment of Cooperation, Marketing and Textiles\nAsian Development Bank assisted\nMaharashtra Agribusiness Network (MAGNET) Project\nProject Management Unit",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f42773"
+    },
+    "document_type": "LOI",
+    "file_name": "LOI_2022-05-09_REF-MAGNET-PMU-Website-LoI.pdf",
+    "page": 1,
+    "fact": "The client is the Maharashtra Agribusiness Network (MAGNET) Project, a Project Management Unit under the Department of Cooperation, Marketing and Textiles, assisted by the Asian Development Bank.",
+    "client": "MAGNET Project PMU (Dept. of Cooperation, Marketing & Textiles - ADB assisted)",
+    "project_title": "Design, development, implementation & hosting of web portal for MAGNET Project, Pune",
+    "pms_doc_id": "6a966b1bb877221903f42749",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E17",
+    "quote": "Subject - Letter of intent (Lol) for ToR for design, development,\nimplementation and\nhosting of web portal for\nMaharashtra\nAgribusiness\nNetwork\nProject\n(MAGNET), Pune.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f42773"
+    },
+    "document_type": "LOI",
+    "file_name": "LOI_2022-05-09_REF-MAGNET-PMU-Website-LoI.pdf",
+    "page": 1,
+    "fact": "The scope of work involves the design, development, implementation, and hosting of a web portal.",
+    "client": "MAGNET Project PMU (Dept. of Cooperation, Marketing & Textiles - ADB assisted)",
+    "project_title": "Design, development, implementation & hosting of web portal for MAGNET Project, Pune",
+    "pms_doc_id": "6a966b1bb877221903f42749",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E18",
+    "quote": "development and implementation of c-auction with complete sales\nmanagement for Cotton Seeds, Sales Management System for FP bales and Financial Inclusion\nPortal has been successfully developed",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3"
+    },
+    "document_type": "Client Testimonial",
+    "file_name": "B4-084 Client Testimonial - The Maharashtra State Co-op. Cotton Growers'.pdf",
+    "page": 1,
+    "fact": "The client is The Maharashtra State Co-op. Cotton Growers' Marketing Federation Limited, a marketing federation.",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6af9a555fb38f2b284984266",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E19",
+    "quote": "development and implementation of c-auction with complete sales\nmanagement for Cotton Seeds, Sales Management System for FP bales and Financial Inclusion\nPortal has been successfully developed",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3"
+    },
+    "document_type": "Client Testimonial",
+    "file_name": "B4-084 Client Testimonial - The Maharashtra State Co-op. Cotton Growers'.pdf",
+    "page": 1,
+    "fact": "The work involved the development of an e-auction, sales management system, and a financial inclusion portal.",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6af9a555fb38f2b284984266",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E20",
+    "quote": "which includes Stock, E-auction, winning bidder list,\nD.O. generation, delivery, automatic invoice generation, gate pass generation, GST register\ngeneration etc.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3"
+    },
+    "document_type": "Client Testimonial",
+    "file_name": "B4-084 Client Testimonial - The Maharashtra State Co-op. Cotton Growers'.pdf",
+    "page": 1,
+    "fact": "The project includes features such as automatic invoice generation and GST register generation.",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6af9a555fb38f2b284984266",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E21",
+    "quote": "For providing\nfinancial services the portal is integrated with various financial service providers through API\nintegration.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3"
+    },
+    "document_type": "Client Testimonial",
+    "file_name": "B4-084 Client Testimonial - The Maharashtra State Co-op. Cotton Growers'.pdf",
+    "page": 1,
+    "fact": "The financial inclusion portal is integrated with various financial service providers through API integration.",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6af9a555fb38f2b284984266",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E22",
+    "quote": "The Managing Director, Maharashtra State Agricultural Marketing Board, Pune, and, Head, Project Implementation Unit (Agricultural Marketing)",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2"
+    },
+    "document_type": "Contract",
+    "file_name": "P-020 Contract agreement MACP CBS.pdf",
+    "page": 1,
+    "fact": "The client is the Maharashtra State Agricultural Marketing Board, a government entity.",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": null,
+    "pms_doc_id": "6b1f999393c14a032200199a",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E23",
+    "quote": "Establishing and Operating the Computerized Bidding System (CBS) for the Agricultural\nCommodities at the Agricultural Produce Market Committees (APMCs)",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2"
+    },
+    "document_type": "Contract",
+    "file_name": "P-020 Contract agreement MACP CBS.pdf",
+    "page": 1,
+    "fact": "The work involves establishing and operating a computerized bidding system for agricultural commodities.",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": null,
+    "pms_doc_id": "6b1f999393c14a032200199a",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E24",
+    "quote": "World Bank Assisted\nMaharashtra Agricultural Competitiveness Project\nDepartment of\nCo-operation and Marketing,\nProject\nCoordination Unit",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-086 Completion Certificate - Maharashtra Agricultural Competitiveness Proj.pdf",
+    "page": 1,
+    "fact": "The client is the Maharashtra Agricultural Competitiveness Project (MACP), a World Bank assisted project under the Department of Co-operation and Marketing, Government of Maharashtra.",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": "Computerized Auction System (CAS) at 25 APMCs",
+    "pms_doc_id": "6af9a555fb38f2b284984268",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E25",
+    "quote": "Design, development & implementation of Computerized Auction System (CAS) at 25\nAPMCs in Maharashera",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-086 Completion Certificate - Maharashtra Agricultural Competitiveness Proj.pdf",
+    "page": 1,
+    "fact": "The work involved the design, development, and implementation of a Computerized Auction System (CAS) at 25 APMCs.",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": "Computerized Auction System (CAS) at 25 APMCs",
+    "pms_doc_id": "6af9a555fb38f2b284984268",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E26",
+    "quote": "Design, Development & Implementation of Application Program Interface (API) for\nPaytuent Gateway Integration and Cash Credit Limit / Current Account Integration\nwith\nICICI Bank",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-086 Completion Certificate - Maharashtra Agricultural Competitiveness Proj.pdf",
+    "page": 1,
+    "fact": "The project included the design, development, and implementation of an API for payment gateway integration.",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": "Computerized Auction System (CAS) at 25 APMCs",
+    "pms_doc_id": "6af9a555fb38f2b284984268",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E27",
+    "quote": "Design, developmacat & implementation of mobile application in android and iOS platform\n(Purchase / Trader Mobile App. developed in Android & iOS platform)",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-086 Completion Certificate - Maharashtra Agricultural Competitiveness Proj.pdf",
+    "page": 1,
+    "fact": "The solution included the design, development, and implementation of mobile applications for Android and iOS platforms.",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": "Computerized Auction System (CAS) at 25 APMCs",
+    "pms_doc_id": "6af9a555fb38f2b284984268",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E28",
+    "quote": "SOFTWARE DEVELOPMENT AGREEMENT … entered into by and between\nBOTSWANA DEVELOPMENT CORPORATION LIMITED\nand\nVIRTUAL GALAXY INFOTECH LIMITED",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841e2"
+    },
+    "document_type": "Contract",
+    "file_name": "P-01 Both Signed 65 pages Botswana SOFTWARE DEVELOPMENT AGREEMENT VGIL BDC 22 April 2026_compressed.pdf",
+    "page": 1,
+    "fact": "Document states: “SOFTWARE DEVELOPMENT AGREEMENT … entered into by and between BOTSWANA DEVELOPMENT CORPORATION LIMITED and VIRTUAL GALAXY INFOTECH LIMITED”",
+    "client": "Botswana Development Corporation Ltd (BDC), Botswana",
+    "project_title": "Integrated Information Management System (IIMS), 4-year contract",
+    "pms_doc_id": "6b1bc827732ddacaed0015db",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E29",
+    "quote": "Mahacot-PIU\" C/oThe Maharashtra State Cooperative Cotton Growers’ Marketing Federation\nLimited (MahaCot), a body registered under Maharashtra Co-Operative Societies Act 1960",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3"
+    },
+    "document_type": "Agreement",
+    "file_name": "43. Maharashtra State Co - 2021 - MAHACOT - Cotton Federation (archive pages 1-6).pdf",
+    "page": 1,
+    "fact": "The client is MahaCot-PIU, a body registered under the Maharashtra Co-Operative Societies Act 1960.",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6b17c2ee883f7d9ef2140906",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E30",
+    "quote": "Providing\nSpecial purpose account in bank facilitating e-auctioning options for cotton seed and cotton bales\nthrough experienced vendor, having provided such software for auctioning of the cotton seed\nand cotton bales or equivalent with integration of Payment Gateway.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3"
+    },
+    "document_type": "Agreement",
+    "file_name": "43. Maharashtra State Co - 2021 - MAHACOT - Cotton Federation (archive pages 1-6).pdf",
+    "page": 1,
+    "fact": "Document states: “Providing Special purpose account in bank facilitating e-auctioning options for cotton seed and cotton bales through experienced vendor, having provided such software for auctioning of the cotton seed and cotton…”",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6b17c2ee883f7d9ef2140906",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E31",
+    "quote": "E-Invoice",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3"
+    },
+    "document_type": "Agreement",
+    "file_name": "43. Maharashtra State Co - 2021 - MAHACOT - Cotton Federation (archive pages 1-6).pdf",
+    "page": 2,
+    "fact": "Document states: “E-Invoice”",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6b17c2ee883f7d9ef2140906",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E32",
+    "quote": "To\nintegrate\nthe payment … and\ngateway of indusind Bank … with the Software system for … ease of transactions of\noccurring\nthrough]",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3"
+    },
+    "document_type": "Agreement",
+    "file_name": "43. Maharashtra State Co - 2021 - MAHACOT - Cotton Federation (archive pages 1-6).pdf",
+    "page": 2,
+    "fact": "The system integrates with a payment gateway for transactions.",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6b17c2ee883f7d9ef2140906",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E33",
+    "quote": "Integrated Management Information System for The\nMalawi Agricultural and Industrial Investment Corporation (MAIIC) Contract\nNumber: MW-RBM-278501-GO-RFB",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f4"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-008 Completion Certificate - Malawi Agricultural and Industrial Investment.pdf",
+    "page": 1,
+    "fact": "The client is Malawi Agricultural and Industrial Investment Corporation (MAIIC), an organization under the Reserve Bank of Malawi.",
+    "client": "Malawi Agricultural and Industrial Investment Corporation (MAIIC), via Reserve Bank of Malawi (FInES Project)",
+    "project_title": "Integrated Management Information System for MAIIC (eBanker, LOS, CRM, Procurement)",
+    "pms_doc_id": "6af9a553fb38f2b28498421a",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E34",
+    "quote": "Integrated Management Information System\nfor\nthe\nMalawi\nAgricultural\nand\nIndustrial\nInvestment\nCorporation\n(MAIIC)\ncomprising of eBanker (Accounting and Credit), Loan Origination System (LOS),\nCustomer Relationship Management (CRM) and Procurement",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f4"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-008 Completion Certificate - Malawi Agricultural and Industrial Investment.pdf",
+    "page": 1,
+    "fact": "The work involved an Integrated Management Information System comprising eBanker, LOS, CRM, and Procurement.",
+    "client": "Malawi Agricultural and Industrial Investment Corporation (MAIIC), via Reserve Bank of Malawi (FInES Project)",
+    "project_title": "Integrated Management Information System for MAIIC (eBanker, LOS, CRM, Procurement)",
+    "pms_doc_id": "6af9a553fb38f2b28498421a",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E35",
+    "quote": "Date ofInstallation: 26 March 2024.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f4"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-008 Completion Certificate - Malawi Agricultural and Industrial Investment.pdf",
+    "page": 2,
+    "fact": "Document states: “Date ofInstallation: 26 March 2024.”",
+    "client": "Malawi Agricultural and Industrial Investment Corporation (MAIIC), via Reserve Bank of Malawi (FInES Project)",
+    "project_title": "Integrated Management Information System for MAIIC (eBanker, LOS, CRM, Procurement)",
+    "pms_doc_id": "6af9a553fb38f2b28498421a",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E36",
+    "quote": "The Welfare Commissioner, Maharashtra Labour Welfare Board having its\nregistered office at The Welfare Commissioner, Maharashtra Labour Welfare Board.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f4276e"
+    },
+    "document_type": "Contract",
+    "file_name": "P-023 Master Service Agreement - MLWB.pdf",
+    "page": 1,
+    "fact": "The client is the Maharashtra Labour Welfare Board, a government body.",
+    "client": "Maharashtra Labour Welfare Board (MLWB)",
+    "project_title": null,
+    "pms_doc_id": "6b1f99962b6082222700199b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E37",
+    "quote": "Selection of Managed Service Provider\n(MSP) for Implementation, Operations & Maintenance of Integrated Maharashtra\nLabour Welfare Board Management System",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f4276e"
+    },
+    "document_type": "Contract",
+    "file_name": "P-023 Master Service Agreement - MLWB.pdf",
+    "page": 2,
+    "fact": "The project involves the implementation, operation, and maintenance of an integrated management system.",
+    "client": "Maharashtra Labour Welfare Board (MLWB)",
+    "project_title": null,
+    "pms_doc_id": "6b1f99962b6082222700199b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E38",
+    "quote": "Conducting “Selection of Managed Service\nProvider (MSP)\nfor\nImplementation,\nOperations &\nMaintenance\nof Integrated\nWelfare Board Management System”.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f4276e"
+    },
+    "document_type": "Contract",
+    "file_name": "P-023 Master Service Agreement - MLWB.pdf",
+    "page": 2,
+    "fact": "The work includes the implementation and ongoing maintenance of the system.",
+    "client": "Maharashtra Labour Welfare Board (MLWB)",
+    "project_title": null,
+    "pms_doc_id": "6b1f99962b6082222700199b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E39",
+    "quote": "This certificate hereby acknowledges that M/s. Virtual Galaxy Infotech Pvt. Ltd. has demonstrated\ncommendable expertise in the successful development and implementation of the ‘Financial\nInclusion Portal’",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f4276e"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-013 Completion Certificate - Maharashtra Labour Welfare Board (MLWB), Mumb.pdf",
+    "page": 1,
+    "fact": "The client is the Maharashtra Labour Welfare Board (MLWB), a government body.",
+    "client": "Maharashtra Labour Welfare Board (MLWB), Mumbai",
+    "project_title": "MSP for implementation, O&M of Integrated MLWB Management System",
+    "pms_doc_id": "6af9a553fb38f2b28498421f",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E40",
+    "quote": "The company’s contributions under this project encompass: The design, development, and proficient project management of an integrated portal",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f4276e"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-013 Completion Certificate - Maharashtra Labour Welfare Board (MLWB), Mumb.pdf",
+    "page": 1,
+    "fact": "The project involved the design, development, and management of an integrated portal.",
+    "client": "Maharashtra Labour Welfare Board (MLWB), Mumbai",
+    "project_title": "MSP for implementation, O&M of Integrated MLWB Management System",
+    "pms_doc_id": "6af9a553fb38f2b28498421f",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E41",
+    "quote": "‘The company’s contributions under this project encompass: … Registration and renewal management, Scheme management",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f4276e"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-013 Completion Certificate - Maharashtra Labour Welfare Board (MLWB), Mumb.pdf",
+    "page": 1,
+    "fact": "The work included registration and renewal management.",
+    "client": "Maharashtra Labour Welfare Board (MLWB), Mumbai",
+    "project_title": "MSP for implementation, O&M of Integrated MLWB Management System",
+    "pms_doc_id": "6af9a553fb38f2b28498421f",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E42",
+    "quote": "Seamless API integration with diverse financial services providers",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f4276e"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-013 Completion Certificate - Maharashtra Labour Welfare Board (MLWB), Mumb.pdf",
+    "page": 1,
+    "fact": "The project involved integration with diverse financial services providers via API.",
+    "client": "Maharashtra Labour Welfare Board (MLWB), Mumbai",
+    "project_title": "MSP for implementation, O&M of Integrated MLWB Management System",
+    "pms_doc_id": "6af9a553fb38f2b28498421f",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E43",
+    "quote": "Design, Supply, Installation And Commissioning Of Integrated Management Information System For Maiic",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f4"
+    },
+    "document_type": "Contract",
+    "file_name": "P-075 PO_GIST_Reserve Bank Of Malawi.pdf",
+    "page": 1,
+    "fact": "The project involved the design, supply, installation, and commissioning of an Integrated Management Information System for MAIIC.",
+    "client": "Reserve Bank of Malawi (FInES Project) for Malawi Agricultural and Industrial Investment Corporation (MAIIC)",
+    "project_title": "",
+    "pms_doc_id": "6b22251aa62ada81e7011f50",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E44",
+    "quote": "IMIS\neProcurement System\n\ne-banker\n\ne-banker\ne-banker\n\nIMIS Customer Relationship\nManagement\n\ne-banker\n\ne-banker\ne-banker",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f4"
+    },
+    "document_type": "Contract",
+    "file_name": "P-075 PO_GIST_Reserve Bank Of Malawi.pdf",
+    "page": 2,
+    "fact": "The scope included custom application software such as an eProcurement System and Customer Relationship Management.",
+    "client": "Reserve Bank of Malawi (FInES Project) for Malawi Agricultural and Industrial Investment Corporation (MAIIC)",
+    "project_title": "",
+    "pms_doc_id": "6b22251aa62ada81e7011f50",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E45",
+    "quote": "Recurrent costs:\n\nSupport + Helpdesk\nRecurrent costs covering\n4 years less discount of\nUS$11,000 + VAT (16.5%)",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f4"
+    },
+    "document_type": "Contract",
+    "file_name": "P-075 PO_GIST_Reserve Bank Of Malawi.pdf",
+    "page": 3,
+    "fact": "The contract includes recurrent costs for support and helpdesk services.",
+    "client": "Reserve Bank of Malawi (FInES Project) for Malawi Agricultural and Industrial Investment Corporation (MAIIC)",
+    "project_title": "",
+    "pms_doc_id": "6b22251aa62ada81e7011f50",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E46",
+    "quote": "Project Go-Live\n40% of the total aro\nPrice\nexcluding\nrecurrent\nCosts\nand\nThird\nParty\n|\nLicences cost payable after\nsystem\ngo\nlive\nwith\nall\nmodules and acceptance by\nMATIC",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f4"
+    },
+    "document_type": "Contract",
+    "file_name": "P-075 PO_GIST_Reserve Bank Of Malawi.pdf",
+    "page": 4,
+    "fact": "The project includes a milestone for system go-live with all modules.",
+    "client": "Reserve Bank of Malawi (FInES Project) for Malawi Agricultural and Industrial Investment Corporation (MAIIC)",
+    "project_title": "",
+    "pms_doc_id": "6b22251aa62ada81e7011f50",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E47",
+    "quote": "MAHARASHTRA STATE AGRICULTURAL\né<2 .\nMARKETING BOARD, PUNE",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96e"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2021-05-20_REF-MSAMB-IT-ERPAMC-WO-984-21.pdf",
+    "page": 1,
+    "fact": "The client is the Maharashtra State Agricultural Marketing Board (MSAMB), a government entity.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022)",
+    "pms_doc_id": "6a954a67e1fa19e1090eb96b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E48",
+    "quote": "Work Order for services related to one year Annual Maintenance Contract\n(AMC) for Support, Maintenance and Change Management of Customized\nERP and MIS Software of MSAMB.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96e"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2021-05-20_REF-MSAMB-IT-ERPAMC-WO-984-21.pdf",
+    "page": 1,
+    "fact": "The work involves Annual Maintenance Contract (AMC) for customized ERP and MIS software.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022)",
+    "pms_doc_id": "6a954a67e1fa19e1090eb96b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E49",
+    "quote": "the Company should provide Support,\nMaintenance and Change Management to existing ERP and MIS software ofMSAMB and\nNIPHT to keep ERP and MIS software functional 24 x 7.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96e"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2021-05-20_REF-MSAMB-IT-ERPAMC-WO-984-21.pdf",
+    "page": 2,
+    "fact": "The scope includes support, maintenance, and change management to keep the software functional 24x7.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022)",
+    "pms_doc_id": "6a954a67e1fa19e1090eb96b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E50",
+    "quote": "MAHARASHTRA STATE AGRICULTURAL\nAOOdy°\nMARKETING BOARD, PUNE",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af99366fb38f2b2849841d5"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2025-11-28_REF-MSAMB-IT-ERPAMC-WO-2892-25.pdf",
+    "page": 1,
+    "fact": "The client is the Maharashtra State Agricultural Marketing Board (MSAMB), a government entity.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 01.10.2025-30.09.2026)",
+    "pms_doc_id": "6a966b1bb877221903f42743",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E51",
+    "quote": "Work Order for services related to one year Annual Maintenance Contract\n(AMC) for Support, Maintenance and Change Management of Customized\nERP and MIS Software of MSAMB.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af99366fb38f2b2849841d5"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2025-11-28_REF-MSAMB-IT-ERPAMC-WO-2892-25.pdf",
+    "page": 1,
+    "fact": "The work involves the Annual Maintenance Contract (AMC) for customized ERP and MIS software.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 01.10.2025-30.09.2026)",
+    "pms_doc_id": "6a966b1bb877221903f42743",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E52",
+    "quote": "the Company should provide Support,\nMaintenance and Change Management to existing ERP and MIS software of MSAMB and\nNIPHT to keep ERP and MIS software functional 24 x 7.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af99366fb38f2b2849841d5"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2025-11-28_REF-MSAMB-IT-ERPAMC-WO-2892-25.pdf",
+    "page": 2,
+    "fact": "The scope includes support, maintenance, and change management for the software to ensure 24x7 functionality.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 01.10.2025-30.09.2026)",
+    "pms_doc_id": "6a966b1bb877221903f42743",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E53",
+    "quote": "Welfare Commissioner, Maharashtra Labour Welfare Board, ie Fegistered\nf office at, Maharashtra Labour Welfare Board,",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af99366fb38f2b2849841d6"
+    },
+    "document_type": "Agreement",
+    "file_name": "Agreement_2025-03-31.pdf",
+    "page": 1,
+    "fact": "The client is the Maharashtra Labour Welfare Board, a government entity.",
+    "client": "Maharashtra Labour Welfare Board (MLWB)",
+    "project_title": "Managed Service Provider (MSP) for Implementation, O&M of Integrated MLWB Management System",
+    "pms_doc_id": "6a966b1bb877221903f42744",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E54",
+    "quote": "Operations & Maintenance of Integrated MLWB\n|\n|\nSystem and\n.\n‘\nManagement system across all the offices of State",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af99366fb38f2b2849841d6"
+    },
+    "document_type": "Agreement",
+    "file_name": "Agreement_2025-03-31.pdf",
+    "page": 3,
+    "fact": "Operations & Maintenance of Integrated MLWB System and Management system across all the offices of State",
+    "client": "Maharashtra Labour Welfare Board (MLWB)",
+    "project_title": "Managed Service Provider (MSP) for Implementation, O&M of Integrated MLWB Management System",
+    "pms_doc_id": "6a966b1bb877221903f42744",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E55",
+    "quote": "the\ncompletion of the <rSration and maintenance to the MLWB Board, unless terminated\n|\nearlier, in accordance with the Provisions … of this Agreement",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af99366fb38f2b2849841d6"
+    },
+    "document_type": "Agreement",
+    "file_name": "Agreement_2025-03-31.pdf",
+    "page": 2,
+    "fact": "Document states: “the completion of the <rSration and maintenance to the MLWB Board, unless terminated | earlier, in accordance with the Provisions … of this Agreement”",
+    "client": "Maharashtra Labour Welfare Board (MLWB)",
+    "project_title": "Managed Service Provider (MSP) for Implementation, O&M of Integrated MLWB Management System",
+    "pms_doc_id": "6a966b1bb877221903f42744",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E56",
+    "quote": "Date: 26/02/2016",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a966b1db877221903f42775",
+     "date": "2016-02-26",
+     "role": "document",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "Experience_Completion_Certificate_2016-02-26.pdf",
+    "page": 1,
+    "fact": "document date 2016-02-26",
+    "client": "Government Medical College, Nagpur (Forensic Medicine Dept.)",
+    "project_title": "ERP Software / e-Autopsy for P.M. Department",
+    "pms_doc_id": "6a966b1cb877221903f4274f",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E57",
+    "quote": "Date: 14/12/2018",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96d",
+     "date": "2018-12-14",
+     "role": "document",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "Work_Completion_Certificate_2018-12-14.pdf",
+    "page": 1,
+    "fact": "document date 2018-12-14",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC",
+    "pms_doc_id": "6a954a67e1fa19e1090eb968",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E58",
+    "quote": "Work Order/ Purchase |Date\n:01/01/2015",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96d",
+     "date": "2015-01-01",
+     "role": "award",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "Work_Completion_Certificate_2018-12-14.pdf",
+    "page": 1,
+    "fact": "award date 2015-01-01",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC",
+    "pms_doc_id": "6a954a67e1fa19e1090eb968",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E59",
+    "quote": "Date: 01.01.2015",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96d",
+     "date": "2015-01-01",
+     "role": "document",
+     "document_type": "LOI"
+    },
+    "document_type": "LOI",
+    "file_name": "LOI_2015-01-01_REF-MSAMB-IT-ERP-LoI-08-15.pdf",
+    "page": 1,
+    "fact": "document date 2015-01-01",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC",
+    "pms_doc_id": "6a954a67e1fa19e1090eb969",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E60",
+    "quote": "reference to our Tender dated 30.06.2014",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96d",
+     "date": "2014-06-30",
+     "role": "reference",
+     "document_type": "LOI"
+    },
+    "document_type": "LOI",
+    "file_name": "LOI_2015-01-01_REF-MSAMB-IT-ERP-LoI-08-15.pdf",
+    "page": 1,
+    "fact": "reference date 2014-06-30",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC",
+    "pms_doc_id": "6a954a67e1fa19e1090eb969",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E61",
+    "quote": "Date: 12° October,\n2020",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f8",
+     "date": "2020-10-12",
+     "role": "document",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-082 Completion Certificate - Maharashtra Cooperative Development Corporati.pdf",
+    "page": 1,
+    "fact": "document date 2020-10-12",
+    "client": "Maharashtra Cooperative Development Corporation Ltd",
+    "project_title": "Mobile app and web portal for grocery/fruit/vegetable distribution (CSR, Covid-19)",
+    "pms_doc_id": "6af9a555fb38f2b284984264",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E62",
+    "quote": "your letter dated: 19° April, 2020",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f8",
+     "date": "2020-04-19",
+     "role": "reference",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-082 Completion Certificate - Maharashtra Cooperative Development Corporati.pdf",
+    "page": 1,
+    "fact": "reference date 2020-04-19",
+    "client": "Maharashtra Cooperative Development Corporation Ltd",
+    "project_title": "Mobile app and web portal for grocery/fruit/vegetable distribution (CSR, Covid-19)",
+    "pms_doc_id": "6af9a555fb38f2b284984264",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E63",
+    "quote": "Your email dated: 12* October, 2020",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f8",
+     "date": "2020-10-12",
+     "role": "reference",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-082 Completion Certificate - Maharashtra Cooperative Development Corporati.pdf",
+    "page": 1,
+    "fact": "reference date 2020-10-12",
+    "client": "Maharashtra Cooperative Development Corporation Ltd",
+    "project_title": "Mobile app and web portal for grocery/fruit/vegetable distribution (CSR, Covid-19)",
+    "pms_doc_id": "6af9a555fb38f2b284984264",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E64",
+    "quote": "Date 09.05.2022",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a966b1db877221903f42773",
+     "date": "2022-05-09",
+     "role": "document",
+     "document_type": "LOI"
+    },
+    "document_type": "LOI",
+    "file_name": "LOI_2022-05-09_REF-MAGNET-PMU-Website-LoI.pdf",
+    "page": 1,
+    "fact": "document date 2022-05-09",
+    "client": "MAGNET Project PMU (Dept. of Cooperation, Marketing & Textiles - ADB assisted)",
+    "project_title": "Design, development, implementation & hosting of web portal for MAGNET Project, Pune",
+    "pms_doc_id": "6a966b1bb877221903f42749",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E65",
+    "quote": "dated 21% March, 2022",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a966b1db877221903f42773",
+     "date": "2022-03-21",
+     "role": "document",
+     "document_type": "LOI"
+    },
+    "document_type": "LOI",
+    "file_name": "LOI_2022-05-09_REF-MAGNET-PMU-Website-LoI.pdf",
+    "page": 1,
+    "fact": "document date 2022-03-21",
+    "client": "MAGNET Project PMU (Dept. of Cooperation, Marketing & Textiles - ADB assisted)",
+    "project_title": "Design, development, implementation & hosting of web portal for MAGNET Project, Pune",
+    "pms_doc_id": "6a966b1bb877221903f42749",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E66",
+    "quote": "Date: 22-09-2023",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3",
+     "date": "2023-09-22",
+     "role": "document",
+     "document_type": "Client Testimonial"
+    },
+    "document_type": "Client Testimonial",
+    "file_name": "B4-084 Client Testimonial - The Maharashtra State Co-op. Cotton Growers'.pdf",
+    "page": 1,
+    "fact": "document date 2023-09-22",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6af9a555fb38f2b284984266",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E67",
+    "quote": "dated\n04/03/2014",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2",
+     "date": "2014-03-04",
+     "role": "document",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-086 Completion Certificate - Maharashtra Agricultural Competitiveness Proj.pdf",
+    "page": 1,
+    "fact": "document date 2014-03-04",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": "Computerized Auction System (CAS) at 25 APMCs",
+    "pms_doc_id": "6af9a555fb38f2b284984268",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E68",
+    "quote": "dated:\n06/10/2015",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2",
+     "date": "2015-10-06",
+     "role": "document",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-086 Completion Certificate - Maharashtra Agricultural Competitiveness Proj.pdf",
+    "page": 1,
+    "fact": "document date 2015-10-06",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": "Computerized Auction System (CAS) at 25 APMCs",
+    "pms_doc_id": "6af9a555fb38f2b284984268",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E69",
+    "quote": "dated 04 October, 2022",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f4",
+     "date": "2022-10-04",
+     "role": "document",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-008 Completion Certificate - Malawi Agricultural and Industrial Investment.pdf",
+    "page": 1,
+    "fact": "document date 2022-10-04",
+    "client": "Malawi Agricultural and Industrial Investment Corporation (MAIIC), via Reserve Bank of Malawi (FInES Project)",
+    "project_title": "Integrated Management Information System for MAIIC (eBanker, LOS, CRM, Procurement)",
+    "pms_doc_id": "6af9a553fb38f2b28498421a",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E70",
+    "quote": "Date: 21/09/2023",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a966b1db877221903f4276e",
+     "date": "2023-09-21",
+     "role": "document",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-013 Completion Certificate - Maharashtra Labour Welfare Board (MLWB), Mumb.pdf",
+    "page": 1,
+    "fact": "document date 2023-09-21",
+    "client": "Maharashtra Labour Welfare Board (MLWB), Mumbai",
+    "project_title": "MSP for implementation, O&M of Integrated MLWB Management System",
+    "pms_doc_id": "6af9a553fb38f2b28498421f",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E71",
+    "quote": "Tender/201019/1 dated\n18.02.2019",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a966b1db877221903f4276e",
+     "date": "2019-02-18",
+     "role": "reference",
+     "document_type": "Contract"
+    },
+    "document_type": "Contract",
+    "file_name": "P-023 Master Service Agreement - MLWB.pdf",
+    "page": 2,
+    "fact": "reference date 2019-02-18",
+    "client": "Maharashtra Labour Welfare Board (MLWB)",
+    "project_title": null,
+    "pms_doc_id": "6b1f99962b6082222700199b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E72",
+    "quote": "letter dated 11.06.2019",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a966b1db877221903f4276e",
+     "date": "2019-06-11",
+     "role": "reference",
+     "document_type": "Contract"
+    },
+    "document_type": "Contract",
+    "file_name": "P-023 Master Service Agreement - MLWB.pdf",
+    "page": 2,
+    "fact": "reference date 2019-06-11",
+    "client": "Maharashtra Labour Welfare Board (MLWB)",
+    "project_title": null,
+    "pms_doc_id": "6b1f99962b6082222700199b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E73",
+    "quote": "up to 28.06.2019",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a966b1db877221903f4276e",
+     "date": "2019-06-28",
+     "role": "end",
+     "document_type": "Contract"
+    },
+    "document_type": "Contract",
+    "file_name": "P-023 Master Service Agreement - MLWB.pdf",
+    "page": 2,
+    "fact": "end date 2019-06-28",
+    "client": "Maharashtra Labour Welfare Board (MLWB)",
+    "project_title": null,
+    "pms_doc_id": "6b1f99962b6082222700199b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E74",
+    "quote": "Date: 20/05/2021",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96e",
+     "date": "2021-05-20",
+     "role": "document",
+     "document_type": "Work Order"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2021-05-20_REF-MSAMB-IT-ERPAMC-WO-984-21.pdf",
+    "page": 1,
+    "fact": "document date 2021-05-20",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022)",
+    "pms_doc_id": "6a954a67e1fa19e1090eb96b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E75",
+    "quote": "Ref. MSAMB/ERP AMC/Loi/753/2021, dated 31.03.2021",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96e",
+     "date": "2021-03-31",
+     "role": "reference",
+     "document_type": "Work Order"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2021-05-20_REF-MSAMB-IT-ERPAMC-WO-984-21.pdf",
+    "page": 1,
+    "fact": "reference date 2021-03-31",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022)",
+    "pms_doc_id": "6a954a67e1fa19e1090eb96b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E76",
+    "quote": "dated 09.04.2021",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96e",
+     "date": "2021-04-09",
+     "role": "document",
+     "document_type": "Work Order"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2021-05-20_REF-MSAMB-IT-ERPAMC-WO-984-21.pdf",
+    "page": 1,
+    "fact": "document date 2021-04-09",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022)",
+    "pms_doc_id": "6a954a67e1fa19e1090eb96b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E77",
+    "quote": "Letter No. VGIL/ACC/24-25/059, Dated 16.10.2025",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af99366fb38f2b2849841d5",
+     "date": "2025-10-16",
+     "role": "reference",
+     "document_type": "Work Order"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2025-11-28_REF-MSAMB-IT-ERPAMC-WO-2892-25.pdf",
+    "page": 1,
+    "fact": "reference date 2025-10-16",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 01.10.2025-30.09.2026)",
+    "pms_doc_id": "6a966b1bb877221903f42743",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E78",
+    "quote": "Date : 16/09/2019",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841ed",
+     "date": "2019-09-16",
+     "role": "document",
+     "document_type": "Work Order"
+    },
+    "document_type": "Work Order",
+    "file_name": "B4-108 Work Order - The Jalna District Central Co-operative Bank.pdf",
+    "page": 1,
+    "fact": "document date 2019-09-16",
+    "client": "The Jalna District Central Co-operative Bank Ltd, Jalna",
+    "project_title": "Core Banking System on non-investment mode (2019, renewed 2025-2030)",
+    "pms_doc_id": "6af9a555fb38f2b28498427e",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E79",
+    "quote": "Letter of Intent (LON) dated 05/09/2019",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841ed",
+     "date": "2019-09-05",
+     "role": "reference",
+     "document_type": "Work Order"
+    },
+    "document_type": "Work Order",
+    "file_name": "B4-108 Work Order - The Jalna District Central Co-operative Bank.pdf",
+    "page": 1,
+    "fact": "reference date 2019-09-05",
+    "client": "The Jalna District Central Co-operative Bank Ltd, Jalna",
+    "project_title": "Core Banking System on non-investment mode (2019, renewed 2025-2030)",
+    "pms_doc_id": "6af9a555fb38f2b28498427e",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E80",
+    "quote": "tender dated\n07/06/2019",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841ed",
+     "date": "2019-06-07",
+     "role": "reference",
+     "document_type": "Work Order"
+    },
+    "document_type": "Work Order",
+    "file_name": "B4-108 Work Order - The Jalna District Central Co-operative Bank.pdf",
+    "page": 1,
+    "fact": "reference date 2019-06-07",
+    "client": "The Jalna District Central Co-operative Bank Ltd, Jalna",
+    "project_title": "Core Banking System on non-investment mode (2019, renewed 2025-2030)",
+    "pms_doc_id": "6af9a555fb38f2b28498427e",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   }
+  ],
+  "readings": [
+   {
+    "attributes": [
+     {
+      "n": 1,
+      "text": "Development of software projects (web portal, online registration, chatbot, or WhatsApp bot)",
+      "core": true,
+      "options": [
+       "Web portal design/development",
+       "Online registration system",
+       "Chatbot application",
+       "WhatsApp bot application"
+      ]
+     },
+     {
+      "n": 2,
+      "text": "Client type: Government / Semi Government / PSUs",
+      "core": true,
+      "options": []
+     },
+     {
+      "n": 3,
+      "text": "Minimum 5 years of professional practice or equivalent experience",
+      "core": true,
+      "options": [
+       "5 years of professional practice",
+       "equivalent experience"
+      ]
+     }
+    ],
+    "projects": [
+     {
+      "project": "Design, development, implementation & hosting of web portal for MAGNET Project",
+      "evidence_ids": [
+       "R/E16",
+       "R/E17"
+      ],
+      "work_type": "same",
+      "client_type": "govt",
+      "shows": [
+       1,
+       2
+      ],
+      "missing": [
+       3
+      ],
+      "options_shown": {
+       "1": [
+        {
+         "option": "Web portal design/development",
+         "quoted_as": "design, development, implementation and hosting of web portal"
+        }
+       ]
+      },
+      "reason": "Web portal development for a government project unit. Meets work and client criteria."
+     },
+     {
+      "project": "MSP for implementation, O&M of Integrated MLWB Management System",
+      "evidence_ids": [
+       "R/E39",
+       "R/E40",
+       "R/E41",
+       "R/E53",
+       "R/E54"
+      ],
+      "work_type": "same",
+      "client_type": "govt",
+      "shows": [
+       1,
+       2
+      ],
+      "missing": [
+       3
+      ],
+      "options_shown": {
+       "1": [
+        {
+         "option": "Web portal design/development",
+         "quoted_as": "design, development... of an integrated portal"
+        },
+        {
+         "option": "Online registration system",
+         "quoted_as": "Registration and renewal management"
+        }
+       ]
+      },
+      "reason": "Portal development and registration management for a government board. Meets work and client criteria."
+     },
+     {
+      "project": "Mobile app and web portal for grocery/fruit/vegetable distribution",
+      "evidence_ids": [
+       "R/E7",
+       "R/E8",
+       "R/E10"
+      ],
+      "work_type": "same",
+      "client_type": "govt_company",
+      "shows": [
+       1,
+       2
+      ],
+      "missing": [
+       3
+      ],
+      "options_shown": {
+       "1": [
+        {
+         "option": "Web portal design/development",
+         "quoted_as": "development and implementation of Mobile App and Web Management Portal"
+        },
+        {
+         "option": "Online registration system",
+         "quoted_as": "registration of 12,861 society members"
+        }
+       ]
+      },
+      "reason": "Web portal and registration development for a government undertaking. Meets work and client criteria."
+     },
+     {
+      "project": "Study, design, development... of web-based ERP for MSAMB",
+      "evidence_ids": [
+       "R/E1",
+       "R/E2",
+       "R/E3"
+      ],
+      "work_type": "close",
+      "client_type": "govt",
+      "shows": [
+       2
+      ],
+      "missing": [
+       1,
+       3
+      ],
+      "options_shown": {},
+      "reason": "ERP development is software but not specifically portal/registration/chatbot. Client is government."
+     },
+     {
+      "project": "Computerized Auction System (CAS) at 25 APMCs",
+      "evidence_ids": [
+       "R/E24",
+       "R/E25",
+       "R/E26"
+      ],
+      "work_type": "close",
+      "client_type": "govt",
+      "shows": [
+       2
+      ],
+      "missing": [
+       1,
+       3
+      ],
+      "options_shown": {},
+      "reason": "Auction system development is software but not the specific portal/bot types required. Client is government."
+     },
+     {
+      "project": "E-auction & sales management and financial inclusion portal",
+      "evidence_ids": [
+       "R/E18",
+       "R/E19",
+       "R/E29"
+      ],
+      "work_type": "close",
+      "client_type": "cooperative",
+      "shows": [
+       1
+      ],
+      "missing": [
+       2,
+       3
+      ],
+      "options_shown": {
+       "1": [
+        {
+         "option": "Web portal design/development",
+         "quoted_as": "Financial Inclusion Portal has been successfully developed"
+        }
+       ]
+      },
+      "reason": "Portal development meets work type, but client is a cooperative, not Govt/PSU."
+     },
+     {
+      "project": "Integrated Management Information System for MAIIC",
+      "evidence_ids": [
+       "R/E33",
+       "R/E34",
+       "R/E43"
+      ],
+      "work_type": "close",
+      "client_type": "international",
+      "shows": [],
+      "missing": [
+       1,
+       2,
+       3
+      ],
+      "options_shown": {},
+      "reason": "MIS development is software but not specific portal/bot. Client is international, not Govt/PSU."
+     },
+     {
+      "project": "AMC for ERP & MIS Software (MSAMB)",
+      "evidence_ids": [
+       "R/E50",
+       "R/E51",
+       "R/E47",
+       "R/E48"
+      ],
+      "work_type": "different",
+      "client_type": "govt",
+      "shows": [
+       2
+      ],
+      "missing": [
+       1,
+       3
+      ],
+      "options_shown": {},
+      "reason": "AMC/Maintenance is not development. Client is government."
+     },
+     {
+      "project": "Supply of Web-based ERP Software (GMC Nagpur)",
+      "evidence_ids": [
+       "R/E11",
+       "R/E12",
+       "R/E14"
+      ],
+      "work_type": "close",
+      "client_type": "govt",
+      "shows": [
+       2
+      ],
+      "missing": [
+       1,
+       3
+      ],
+      "options_shown": {},
+      "reason": "ERP supply/implementation is software but not specific portal/bot. Client is government."
+     },
+     {
+      "project": "Web-based ERP software (Shalimar Nutrients)",
+      "evidence_ids": [
+       "R/E6"
+      ],
+      "work_type": "close",
+      "client_type": "private",
+      "shows": [],
+      "missing": [
+       1,
+       2,
+       3
+      ],
+      "options_shown": {},
+      "reason": "ERP development is software but not specific portal/bot. Client is private."
+     }
+    ],
+    "summary": "The bidder has demonstrated experience in web portal and online registration system development for government and government-owned clients, satisfying the core work and client type requirements. However, no evidence explicitly confirms the '5 years professional practice' or 'equivalent experience' attribute within the provided quotes, nor is there specific evidence for Chatbot or WhatsApp bot development."
+   },
+   {
+    "attributes": [
+     {
+      "n": 1,
+      "text": "Development of software projects (web portal, online registration, chatbot, or WhatsApp bot)",
+      "core": true,
+      "options": [
+       "Web portal design/development",
+       "Online registration system",
+       "Chatbot application",
+       "WhatsApp bot application"
+      ]
+     },
+     {
+      "n": 2,
+      "text": "Client type: Government / Semi Government / PSUs",
+      "core": true,
+      "options": []
+     },
+     {
+      "n": 3,
+      "text": "Minimum 5 years of professional practice or equivalent experience",
+      "core": true,
+      "options": [
+       "5 years of professional practice",
+       "equivalent experience"
+      ]
+     }
+    ],
+    "projects": [
+     {
+      "project": "Web-based ERP software (IBS, Oracle) for Shalimar Nutrients",
+      "evidence_ids": [
+       "R/E6"
+      ],
+      "work_type": "close",
+      "client_type": "private",
+      "shows": [],
+      "missing": [
+       1,
+       2,
+       3
+      ],
+      "options_shown": {},
+      "reason": "ERP is not a web portal, registration, chatbot, or WhatsApp bot. Client is private."
+     },
+     {
+      "project": "Supply of Web-based ERP Software (Forensic Medicine Dept.)",
+      "evidence_ids": [
+       "R/E15",
+       "R/E14",
+       "R/E13",
+       "R/E12",
+       "R/E11"
+      ],
+      "work_type": "close",
+      "client_type": "govt",
+      "shows": [
+       2
+      ],
+      "missing": [
+       1,
+       3
+      ],
+      "options_shown": {},
+      "reason": "ERP is not a web portal, registration, chatbot, or WhatsApp bot. Client is government."
+     },
+     {
+      "project": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC",
+      "evidence_ids": [
+       "R/E5",
+       "R/E4",
+       "R/E3",
+       "R/E2",
+       "R/E1"
+      ],
+      "work_type": "close",
+      "client_type": "govt",
+      "shows": [
+       2
+      ],
+      "missing": [
+       1,
+       3
+      ],
+      "options_shown": {},
+      "reason": "ERP is not a web portal, registration, chatbot, or WhatsApp bot. Client is government."
+     },
+     {
+      "project": "Integrated Management Information System for MAIIC (eBanker, LOS, CRM, Procurement)",
+      "evidence_ids": [
+       "R/E46",
+       "R/E45",
+       "R/E44",
+       "R/E43",
+       "R/E35",
+       "R/E34",
+       "R/E33"
+      ],
+      "work_type": "close",
+      "client_type": "international",
+      "shows": [],
+      "missing": [
+       1,
+       2,
+       3
+      ],
+      "options_shown": {},
+      "reason": "IMIS is not a web portal, registration, chatbot, or WhatsApp bot. Client is international."
+     },
+     {
+      "project": "Managed Service Provider (MSP) for Implementation, O&M of Integrated MLWB Management System",
+      "evidence_ids": [
+       "R/E38",
+       "R/E37",
+       "R/E36",
+       "R/E55",
+       "R/E54",
+       "R/E53",
+       "R/E42",
+       "R/E41",
+       "R/E40",
+       "R/E39"
+      ],
+      "work_type": "same",
+      "client_type": "govt",
+      "shows": [
+       1,
+       2
+      ],
+      "missing": [
+       3
+      ],
+      "options_shown": {
+       "1": [
+        {
+         "option": "Web portal design/development",
+         "quoted_as": "design, development, and proficient project management of an integrated portal"
+        },
+        {
+         "option": "Online registration system",
+         "quoted_as": "Registration and renewal management"
+        }
+       ]
+      },
+      "reason": "Developed an integrated portal with registration management for a government client."
+     },
+     {
+      "project": "Mobile app and web portal for grocery/fruit/vegetable distribution (CSR, Covid-19)",
+      "evidence_ids": [
+       "R/E9",
+       "R/E8",
+       "R/E7",
+       "R/E10"
+      ],
+      "work_type": "same",
+      "client_type": "govt_company",
+      "shows": [
+       1,
+       2
+      ],
+      "missing": [
+       3
+      ],
+      "options_shown": {
+       "1": [
+        {
+         "option": "Web portal design/development",
+         "quoted_as": "development and implemeniation of Mobile App and Web Management Portal"
+        },
+        {
+         "option": "Online registration system",
+         "quoted_as": "registration of 12,861 society members"
+        }
+       ]
+      },
+      "reason": "Developed a web portal with registration for a government undertaking."
+     },
+     {
+      "project": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+      "evidence_ids": [
+       "R/E32",
+       "R/E31",
+       "R/E30",
+       "R/E29",
+       "R/E21",
+       "R/E20",
+       "R/E19",
+       "R/E18"
+      ],
+      "work_type": "same",
+      "client_type": "cooperative",
+      "shows": [
+       1
+      ],
+      "missing": [
+       2,
+       3
+      ],
+      "options_shown": {
+       "1": [
+        {
+         "option": "Web portal design/development",
+         "quoted_as": "Financial Inclusion Portal has been successfully developed"
+        }
+       ]
+      },
+      "reason": "Developed a financial inclusion portal for a cooperative federation."
+     },
+     {
+      "project": "Design, development, implementation & hosting of web portal for MAGNET Project, Pune",
+      "evidence_ids": [
+       "R/E17",
+       "R/E16"
+      ],
+      "work_type": "same",
+      "client_type": "govt",
+      "shows": [
+       1,
+       2
+      ],
+      "missing": [
+       3
+      ],
+      "options_shown": {
+       "1": [
+        {
+         "option": "Web portal design/development",
+         "quoted_as": "design, development, implementation and hosting of web portal"
+        }
+       ]
+      },
+      "reason": "Designed and developed a web portal for a government project unit."
+     },
+     {
+      "project": "Computerized Auction System (CAS) at 25 APMCs",
+      "evidence_ids": [
+       "R/E27",
+       "R/E26",
+       "R/E25",
+       "R/E24"
+      ],
+      "work_type": "close",
+      "client_type": "govt",
+      "shows": [
+       2
+      ],
+      "missing": [
+       1,
+       3
+      ],
+      "options_shown": {},
+      "reason": "Auction system is not a web portal, registration, chatbot, or WhatsApp bot."
+     },
+     {
+      "project": "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022)",
+      "evidence_ids": [
+       "R/E49",
+       "R/E48",
+       "R/E47"
+      ],
+      "work_type": "different",
+      "client_type": "govt",
+      "shows": [
+       2
+      ],
+      "missing": [
+       1,
+       3
+      ],
+      "options_shown": {},
+      "reason": "AMC is maintenance, not development. Client is government."
+     },
+     {
+      "project": "AMC for ERP & MIS Software (1 year: 01.10.2025-30.09.2026)",
+      "evidence_ids": [
+       "R/E52",
+       "R/E51",
+       "R/E50"
+      ],
+      "work_type": "different",
+      "client_type": "govt",
+      "shows": [
+       2
+      ],
+      "missing": [
+       1,
+       3
+      ],
+      "options_shown": {},
+      "reason": "AMC is maintenance, not development. Client is government."
+     }
+    ],
+    "summary": "The bidder has demonstrated experience in developing web portals and online registration systems for government and government-owned clients, satisfying the core work type and client type requirements. However, no evidence of chatbot or WhatsApp bot development was found, and the 5-year experience criterion is not explicitly verified in the provided quotes."
+   }
+  ],
+  "saved_verdict": "Unable to Verify",
+  "sheet": "Partially Meets"
+ },
+ "and_list_as_two_attributes": {
+  "text": "Experience in Data Migration and Regulatory Reporting.",
+  "bid_date": "2026-03-17",
+  "evidence_required": "Detailed description or case studies demonstrating experience in data migration from legacy systems to CBS and experience in generating regulatory reports (e.g., for RBI or local authorities).",
+  "alternatives": null,
+  "evidence": [
+   {
+    "id": "R/E1",
+    "quote": "Design, Supply, Installation And Commissioning Of Integrated Management Information System For Maiic",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f4"
+    },
+    "document_type": "Contract",
+    "file_name": "P-075 PO_GIST_Reserve Bank Of Malawi.pdf",
+    "page": 1,
+    "fact": "The project involves the design, supply, installation, and commissioning of an Integrated Management Information System for MAIIC.",
+    "client": "Reserve Bank of Malawi (FInES Project) for Malawi Agricultural and Industrial Investment Corporation (MAIIC)",
+    "project_title": "",
+    "pms_doc_id": "6b22251aa62ada81e7011f50",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E2",
+    "quote": "This is to certify that M/s. Virtual Galaxy Infotech Limited (VGIL) has been maintaining and/or\noperating its E-Banker Core Banking Solution (CBS) in our bank",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f6"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "65. Mizoram Apex - 2025 (archive pages 6).pdf",
+    "page": 1,
+    "fact": "The client is Mizoram Co-operative Apex Bank Ltd, a banking organization.",
+    "client": "Mizoram Co-operative Apex Bank Ltd (MCAB), Aizawl",
+    "project_title": "Core Banking Solution implementation and support (incl. AML)",
+    "pms_doc_id": "6b17c2f1c511e5ba51140909",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E3",
+    "quote": "has been maintaining and/or\noperating its E-Banker Core Banking Solution (CBS) in our bank for the past 10 years.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f6"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "65. Mizoram Apex - 2025 (archive pages 6).pdf",
+    "page": 1,
+    "fact": "The work involved maintaining and/or operating its E-Banker Core Banking Solution (CBS) in our bank for the past 10 years.",
+    "client": "Mizoram Co-operative Apex Bank Ltd (MCAB), Aizawl",
+    "project_title": "Core Banking Solution implementation and support (incl. AML)",
+    "pms_doc_id": "6b17c2f1c511e5ba51140909",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E4",
+    "quote": "we are very pleased to place the work order for “E-Bunker”™ Core banking Solution for 13 branches including HO",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f6"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2023-01-05_Mizoram Coop Apex Bank.pdf",
+    "page": 1,
+    "fact": "The work order is for “E-Bunker”™ Core banking Solution for 13 branches including HO",
+    "client": "Mizoram Co-operative Apex Bank Ltd (MCAB), Aizawl",
+    "project_title": null,
+    "pms_doc_id": "6a9690e199979a017ee32e12",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E5",
+    "quote": "Consolidated\nMIS Repor inbuilt report designer",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f6"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2023-01-05_Mizoram Coop Apex Bank.pdf",
+    "page": 1,
+    "fact": "The solution includes a consolidated MIS report with an inbuilt report designer.",
+    "client": "Mizoram Co-operative Apex Bank Ltd (MCAB), Aizawl",
+    "project_title": null,
+    "pms_doc_id": "6a9690e199979a017ee32e12",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E6",
+    "quote": "25% After migration of Aizawl Branches",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f6"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2023-01-05_Mizoram Coop Apex Bank.pdf",
+    "page": 1,
+    "fact": "Document states: “25% After migration of Aizawl Branches”",
+    "client": "Mizoram Co-operative Apex Bank Ltd (MCAB), Aizawl",
+    "project_title": null,
+    "pms_doc_id": "6a9690e199979a017ee32e12",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E7",
+    "quote": "MAHARASHTRA STATE AGRICULTURAL\né<2 .\nMARKETING BOARD, PUNE",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96e"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2021-05-20_REF-MSAMB-IT-ERPAMC-WO-984-21.pdf",
+    "page": 1,
+    "fact": "The client is the Maharashtra State Agricultural Marketing Board (MSAMB), a government organization.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022)",
+    "pms_doc_id": "6a954a67e1fa19e1090eb96b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E8",
+    "quote": "Annual Maintenance Contract\n(AMC) for Support, Maintenance and Change Management of Customized\nERP and MIS Software of MSAMB.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96e"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2021-05-20_REF-MSAMB-IT-ERPAMC-WO-984-21.pdf",
+    "page": 1,
+    "fact": "The work involves the support, maintenance, and change management of customized ERP and MIS software.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022)",
+    "pms_doc_id": "6a954a67e1fa19e1090eb96b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E9",
+    "quote": "the Company should provide Support,\nMaintenance and Change Management to existing ERP and MIS software ofMSAMB and\nNIPHT",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96e"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2021-05-20_REF-MSAMB-IT-ERPAMC-WO-984-21.pdf",
+    "page": 2,
+    "fact": "The scope includes providing support, maintenance, and change management to existing ERP and MIS software.",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022)",
+    "pms_doc_id": "6a954a67e1fa19e1090eb96b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E10",
+    "quote": "successfully\nimplemented ERP project for “Establishing and Operating the Computerized Auction\nSystem (CAS) for the Agricultural Commodities at the Ageicultural Produce Market\nCommittces (APMCs) & providing user training under Maharashtra Agricultural\nCompetitiveness Prajeet (MACP)\"",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-086 Completion Certificate - Maharashtra Agricultural Competitiveness Proj.pdf",
+    "page": 1,
+    "fact": "The client is the Maharashtra Agricultural Competitiveness Project (MACP), a World Bank assisted project under the Department of Co-operation and Marketing, Government of Maharashtra.",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": "Computerized Auction System (CAS) at 25 APMCs",
+    "pms_doc_id": "6af9a555fb38f2b284984268",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E11",
+    "quote": "successfully implemented ERP project for “Establishing and Operating the Computerized Auction System (CAS) for the Agricultural Commodities at the Ageicultural Produce Market Committces (APMCs)\"",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-086 Completion Certificate - Maharashtra Agricultural Competitiveness Proj.pdf",
+    "page": 1,
+    "fact": "successfully implemented ERP project for “Establishing and Operating the Computerized Auction System (CAS) for the Agricultural Commodities at the Ageicultural Produce Market Committces (APMCs)”",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": "Computerized Auction System (CAS) at 25 APMCs",
+    "pms_doc_id": "6af9a555fb38f2b284984268",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E12",
+    "quote": "Design, development & implementation of Computerized Auction System (CAS) at 25\nAPMCs in Maharashera,",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-086 Completion Certificate - Maharashtra Agricultural Competitiveness Proj.pdf",
+    "page": 1,
+    "fact": "Document states: “Design, development & implementation of Computerized Auction System (CAS) at 25 APMCs in Maharashera,”",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": "Computerized Auction System (CAS) at 25 APMCs",
+    "pms_doc_id": "6af9a555fb38f2b284984268",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E13",
+    "quote": "Design, Development & Implementation of Application Program Interface (API) for\nPaytuent Gateway Integration and Cash Credit Limit / Current Account Integration\nwith\nICICI Bank",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-086 Completion Certificate - Maharashtra Agricultural Competitiveness Proj.pdf",
+    "page": 1,
+    "fact": "Document states: “Design, Development & Implementation of Application Program Interface (API) for Paytuent Gateway Integration and Cash Credit Limit / Current Account Integration with ICICI Bank”",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": "Computerized Auction System (CAS) at 25 APMCs",
+    "pms_doc_id": "6af9a555fb38f2b284984268",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E14",
+    "quote": "We are pleased to certify that Virtual Galaxy\nInfotech Pvt. Ltd. has successfully\nimplemented the Core Banking Software\n(CBS) application for Goa State Co-Operative\nBank",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f4276f"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "Completion_Certificate_email_confirmation_2024-09-06.pdf",
+    "page": 1,
+    "fact": "The client is Goa State Co-Operative Bank, a banking organization.",
+    "client": "Goa State Co-operative Bank Ltd, Panaji",
+    "project_title": "Core Banking Software (CBS) implementation across all branches",
+    "pms_doc_id": "6a966b1cb877221903f42760",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E15",
+    "quote": "successfully\nimplemented the Core Banking Software\n(CBS) application for Goa State Co-Operative\nBank as of 11 July 2023.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f4276f"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "Completion_Certificate_email_confirmation_2024-09-06.pdf",
+    "page": 1,
+    "fact": "The work involved the implementation of Core Banking Software (CBS).",
+    "client": "Goa State Co-operative Bank Ltd, Panaji",
+    "project_title": "Core Banking Software (CBS) implementation across all branches",
+    "pms_doc_id": "6a966b1cb877221903f42760",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E16",
+    "quote": "successfully\nimplemented the Core Banking Software\n(CBS) application for Goa State Co-Operative\nBank as of 11 July 2023.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f4276f"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "Completion_Certificate_email_confirmation_2024-09-06.pdf",
+    "page": 1,
+    "fact": "Document states: “successfully implemented the Core Banking Software (CBS) application for Goa State Co-Operative Bank as of 11 July 2023.”",
+    "client": "Goa State Co-operative Bank Ltd, Panaji",
+    "project_title": "Core Banking Software (CBS) implementation across all branches",
+    "pms_doc_id": "6a966b1cb877221903f42760",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E17",
+    "quote": "The Core Banking Software has been\ndeployed across all branches of the Goa State\nCo-Operative Bank, providing a seamless and\nintegrated platform",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6a966b1db877221903f4276f"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "Completion_Certificate_email_confirmation_2024-09-06.pdf",
+    "page": 1,
+    "fact": "The software was deployed across all branches of the bank.",
+    "client": "Goa State Co-operative Bank Ltd, Panaji",
+    "project_title": "Core Banking Software (CBS) implementation across all branches",
+    "pms_doc_id": "6a966b1cb877221903f42760",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E18",
+    "quote": "NOTIFICATION OF TENDER RESULTS FOR INTEGRATED ENTERPRISE\nMANAGEMENT INFORMATION SYSTEM (IEMIS)",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841e9"
+    },
+    "document_type": "LOI",
+    "file_name": "B4-092 LOI - Export Development Fund (EDF), Malawi.pdf",
+    "page": 1,
+    "fact": "NOTIFICATION OF TENDER RESULTS FOR INTEGRATED ENTERPRISE MANAGEMENT INFORMATION SYSTEM (IEMIS)",
+    "client": "Export Development Fund (EDF), Malawi",
+    "project_title": "Integrated Enterprise Management Information System (IEMIS)",
+    "pms_doc_id": "6af9a555fb38f2b28498426e",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E19",
+    "quote": "approved your proposal for migration\ninstaltation, ‘configuration, ‘customization. maintenance etc of E-Banker centralized Core\nBanking Solution",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": null
+    },
+    "document_type": "Purchase Order",
+    "file_name": "Purchase_Order_2023-01-05_REF-GSCB-MIS-2022-23-77.pdf",
+    "page": 2,
+    "fact": "The project involves the migration, installation, and configuration of a centralized Core Banking Solution.",
+    "client": "Goa State Co-operative Bank Ltd, Panaji",
+    "project_title": "New Core Banking Software (CBS) & related matters",
+    "pms_doc_id": "6a966b1cb877221903f4275f",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E20",
+    "quote": "Core banking Solution for 13 branches including HO",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": null
+    },
+    "document_type": "Purchase Order",
+    "file_name": "Purchase_Order_2023-01-05_REF-GSCB-MIS-2022-23-77.pdf",
+    "page": 1,
+    "fact": "Document states: “Core banking Solution for 13 branches including HO”",
+    "client": "Goa State Co-operative Bank Ltd, Panaji",
+    "project_title": "New Core Banking Software (CBS) & related matters",
+    "pms_doc_id": "6a966b1cb877221903f4275f",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E21",
+    "quote": "Integrated Management Information System\nfor\nthe\nMalawi\nAgricultural\nand\nIndustrial\nInvestment\nCorporation\n(MAIIC)\ncomprising of eBanker (Accounting and Credit), Loan Origination System (LOS),\nCustomer Relationship Management (CRM) and Procurement",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f4"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-008 Completion Certificate - Malawi Agricultural and Industrial Investment.pdf",
+    "page": 1,
+    "fact": "The project involved an Integrated Management Information System for the Malawi Agricultural and Industrial Investment Corporation (MAIIC) comprising eBanker, LOS, CRM, and Procurement.",
+    "client": "Malawi Agricultural and Industrial Investment Corporation (MAIIC), via Reserve Bank of Malawi (FInES Project)",
+    "project_title": "Integrated Management Information System for MAIIC (eBanker, LOS, CRM, Procurement)",
+    "pms_doc_id": "6af9a553fb38f2b28498421a",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E22",
+    "quote": "development and implementation of c-auction with complete sales\nmanagement for Cotton Seeds, Sales Management System for FP bales and Financial Inclusion\nPortal has been successfully developed and being executed for The Maharashtra State Co-op.\nCotton Growers’ Marketing Federation Limited",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3"
+    },
+    "document_type": "Client Testimonial",
+    "file_name": "B4-084 Client Testimonial - The Maharashtra State Co-op. Cotton Growers'.pdf",
+    "page": 1,
+    "fact": "The client is The Maharashtra State Co-op. Cotton Growers' Marketing Federation Limited.",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6af9a555fb38f2b284984266",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E23",
+    "quote": "development and implementation of c-auction with complete sales\nmanagement for Cotton Seeds, Sales Management System for FP bales and Financial Inclusion\nPortal has been successfully developed",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3"
+    },
+    "document_type": "Client Testimonial",
+    "file_name": "B4-084 Client Testimonial - The Maharashtra State Co-op. Cotton Growers'.pdf",
+    "page": 1,
+    "fact": "The project involved the development of an e-auction, sales management system, and a financial inclusion portal.",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6af9a555fb38f2b284984266",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E24",
+    "quote": "has been successfully developed and being executed for The Maharashtra State Co-op.\nCotton Growers’ Marketing Federation Limited (Cotton Federation) by Virtual Galaxy\nInfotech Private Limited",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3"
+    },
+    "document_type": "Client Testimonial",
+    "file_name": "B4-084 Client Testimonial - The Maharashtra State Co-op. Cotton Growers'.pdf",
+    "page": 1,
+    "fact": "The project has been successfully developed and is currently being executed.",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6af9a555fb38f2b284984266",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E25",
+    "quote": "For providing\nfinancial services the portal is integrated with various financial service providers through API\nintegration.",
+    "extracted_by": "llm",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3"
+    },
+    "document_type": "Client Testimonial",
+    "file_name": "B4-084 Client Testimonial - The Maharashtra State Co-op. Cotton Growers'.pdf",
+    "page": 1,
+    "fact": "The financial inclusion portal is integrated with various financial service providers through API integration.",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6af9a555fb38f2b284984266",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E26",
+    "quote": "dated 04 October, 2022",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f4",
+     "date": "2022-10-04",
+     "role": "document",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-008 Completion Certificate - Malawi Agricultural and Industrial Investment.pdf",
+    "page": 1,
+    "fact": "document date 2022-10-04",
+    "client": "Malawi Agricultural and Industrial Investment Corporation (MAIIC), via Reserve Bank of Malawi (FInES Project)",
+    "project_title": "Integrated Management Information System for MAIIC (eBanker, LOS, CRM, Procurement)",
+    "pms_doc_id": "6af9a553fb38f2b28498421a",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E27",
+    "quote": "dated 25 August 2012",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f6",
+     "date": "2012-08-25",
+     "role": "document",
+     "document_type": "Work Order"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2023-01-05_Mizoram Coop Apex Bank.pdf",
+    "page": 1,
+    "fact": "document date 2012-08-25",
+    "client": "Mizoram Co-operative Apex Bank Ltd (MCAB), Aizawl",
+    "project_title": null,
+    "pms_doc_id": "6a9690e199979a017ee32e12",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E28",
+    "quote": "Date: 20/05/2021",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96e",
+     "date": "2021-05-20",
+     "role": "document",
+     "document_type": "Work Order"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2021-05-20_REF-MSAMB-IT-ERPAMC-WO-984-21.pdf",
+    "page": 1,
+    "fact": "document date 2021-05-20",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022)",
+    "pms_doc_id": "6a954a67e1fa19e1090eb96b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E29",
+    "quote": "Ref. MSAMB/ERP AMC/Loi/753/2021, dated 31.03.2021",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96e",
+     "date": "2021-03-31",
+     "role": "reference",
+     "document_type": "Work Order"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2021-05-20_REF-MSAMB-IT-ERPAMC-WO-984-21.pdf",
+    "page": 1,
+    "fact": "reference date 2021-03-31",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022)",
+    "pms_doc_id": "6a954a67e1fa19e1090eb96b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E30",
+    "quote": "dated 09.04.2021",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a954a67e1fa19e1090eb96e",
+     "date": "2021-04-09",
+     "role": "document",
+     "document_type": "Work Order"
+    },
+    "document_type": "Work Order",
+    "file_name": "Work_Order_2021-05-20_REF-MSAMB-IT-ERPAMC-WO-984-21.pdf",
+    "page": 1,
+    "fact": "document date 2021-04-09",
+    "client": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "project_title": "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022)",
+    "pms_doc_id": "6a954a67e1fa19e1090eb96b",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E31",
+    "quote": "Date: 22-09-2023",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f3",
+     "date": "2023-09-22",
+     "role": "document",
+     "document_type": "Client Testimonial"
+    },
+    "document_type": "Client Testimonial",
+    "file_name": "B4-084 Client Testimonial - The Maharashtra State Co-op. Cotton Growers'.pdf",
+    "page": 1,
+    "fact": "document date 2023-09-22",
+    "client": "The Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+    "project_title": "E-auction & sales management (cotton seed, FP bales) and financial inclusion portal",
+    "pms_doc_id": "6af9a555fb38f2b284984266",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E32",
+    "quote": "dated\n04/03/2014",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2",
+     "date": "2014-03-04",
+     "role": "document",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-086 Completion Certificate - Maharashtra Agricultural Competitiveness Proj.pdf",
+    "page": 1,
+    "fact": "document date 2014-03-04",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": "Computerized Auction System (CAS) at 25 APMCs",
+    "pms_doc_id": "6af9a555fb38f2b284984268",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E33",
+    "quote": "dated:\n06/10/2015",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6af9a552fb38f2b2849841f2",
+     "date": "2015-10-06",
+     "role": "document",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "B4-086 Completion Certificate - Maharashtra Agricultural Competitiveness Proj.pdf",
+    "page": 1,
+    "fact": "document date 2015-10-06",
+    "client": "Maharashtra Agricultural Competitiveness Project (MACP, World Bank), PCU, Dept. of Co-operation & Marketing, GoM, Pune",
+    "project_title": "Computerized Auction System (CAS) at 25 APMCs",
+    "pms_doc_id": "6af9a555fb38f2b284984268",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E34",
+    "quote": "Date 09.05.2022",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a966b1db877221903f42773",
+     "date": "2022-05-09",
+     "role": "document",
+     "document_type": "LOI"
+    },
+    "document_type": "LOI",
+    "file_name": "LOI_2022-05-09_REF-MAGNET-PMU-Website-LoI.pdf",
+    "page": 1,
+    "fact": "document date 2022-05-09",
+    "client": "MAGNET Project PMU (Dept. of Cooperation, Marketing & Textiles - ADB assisted)",
+    "project_title": "Design, development, implementation & hosting of web portal for MAGNET Project, Pune",
+    "pms_doc_id": "6a966b1bb877221903f42749",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E35",
+    "quote": "dated 21% March, 2022",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a966b1db877221903f42773",
+     "date": "2022-03-21",
+     "role": "document",
+     "document_type": "LOI"
+    },
+    "document_type": "LOI",
+    "file_name": "LOI_2022-05-09_REF-MAGNET-PMU-Website-LoI.pdf",
+    "page": 1,
+    "fact": "document date 2022-03-21",
+    "client": "MAGNET Project PMU (Dept. of Cooperation, Marketing & Textiles - ADB assisted)",
+    "project_title": "Design, development, implementation & hosting of web portal for MAGNET Project, Pune",
+    "pms_doc_id": "6a966b1bb877221903f42749",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E36",
+    "quote": "Date\n5 Sep 2024",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": "6a966b1db877221903f4276f",
+     "date": "2024-09-05",
+     "role": "document",
+     "document_type": "Completion Certificate"
+    },
+    "document_type": "Completion Certificate",
+    "file_name": "Completion_Certificate_email_confirmation_2024-09-06.pdf",
+    "page": 1,
+    "fact": "document date 2024-09-05",
+    "client": "Goa State Co-operative Bank Ltd, Panaji",
+    "project_title": "Core Banking Software (CBS) implementation across all branches",
+    "pms_doc_id": "6a966b1cb877221903f42760",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   },
+   {
+    "id": "R/E37",
+    "quote": "dated 25 August 2012",
+    "extracted_by": "pattern",
+    "values": {
+     "project_id": null,
+     "date": "2012-08-25",
+     "role": "document",
+     "document_type": "Purchase Order"
+    },
+    "document_type": "Purchase Order",
+    "file_name": "Purchase_Order_2023-01-05_REF-GSCB-MIS-2022-23-77.pdf",
+    "page": 1,
+    "fact": "document date 2012-08-25",
+    "client": "Goa State Co-operative Bank Ltd, Panaji",
+    "project_title": "New Core Banking Software (CBS) & related matters",
+    "pms_doc_id": "6a966b1cb877221903f4275f",
+    "template": {
+     "level": "clean",
+     "note": "",
+     "signals": []
+    }
+   }
+  ],
+  "readings": [
+   {
+    "attributes": [
+     {
+      "n": 1,
+      "text": "Data Migration",
+      "core": true,
+      "options": []
+     },
+     {
+      "n": 2,
+      "text": "Regulatory Reporting",
+      "core": true,
+      "options": []
+     }
+    ],
+    "projects": [
+     {
+      "project": "AMC for ERP & MIS Software (MSAMB)",
+      "evidence_ids": [
+       "R/E7",
+       "R/E8",
+       "R/E9"
+      ],
+      "work_type": "different",
+      "client_type": "govt",
+      "shows": [],
+      "missing": [
+       1,
+       2
+      ],
+      "options_shown": {},
+      "reason": "AMC is maintenance, not development or migration. No regulatory reporting mentioned."
+     },
+     {
+      "project": "Computerized Auction System (CAS) at 25 APMCs (MACP)",
+      "evidence_ids": [
+       "R/E10",
+       "R/E11",
+       "R/E12",
+       "R/E13"
+      ],
+      "work_type": "different",
+      "client_type": "govt",
+      "shows": [],
+      "missing": [
+       1,
+       2
+      ],
+      "options_shown": {},
+      "reason": "Development of auction system. No data migration or regulatory reporting cited."
+     },
+     {
+      "project": "Core Banking Software (CBS) implementation (Goa State Co-operative Bank)",
+      "evidence_ids": [
+       "R/E14",
+       "R/E15",
+       "R/E16",
+       "R/E17"
+      ],
+      "work_type": "different",
+      "client_type": "cooperative",
+      "shows": [],
+      "missing": [
+       1,
+       2
+      ],
+      "options_shown": {},
+      "reason": "CBS implementation. No specific mention of data migration or regulatory reporting."
+     },
+     {
+      "project": "Core Banking Solution implementation and support (Mizoram Co-operative Apex Bank)",
+      "evidence_ids": [
+       "R/E2",
+       "R/E3"
+      ],
+      "work_type": "different",
+      "client_type": "cooperative",
+      "shows": [],
+      "missing": [
+       1,
+       2
+      ],
+      "options_shown": {},
+      "reason": "Maintenance/operation of CBS. No data migration or regulatory reporting cited."
+     },
+     {
+      "project": "E-auction & sales management and financial inclusion portal (Maharashtra State Co-op. Cotton Growers' Marketing Federation)",
+      "evidence_ids": [
+       "R/E22",
+       "R/E23",
+       "R/E24",
+       "R/E25"
+      ],
+      "work_type": "different",
+      "client_type": "cooperative",
+      "shows": [],
+      "missing": [
+       1,
+       2
+      ],
+      "options_shown": {},
+      "reason": "Development of auction/portal. No data migration or regulatory reporting cited."
+     },
+     {
+      "project": "Integrated Enterprise Management Information System (IEMIS) (Export Development Fund, Malawi)",
+      "evidence_ids": [
+       "R/E18"
+      ],
+      "work_type": "different",
+      "client_type": "international",
+      "shows": [],
+      "missing": [
+       1,
+       2
+      ],
+      "options_shown": {},
+      "reason": "Tender result notification only. No details on migration or reporting."
+     },
+     {
+      "project": "Integrated Management Information System for MAIIC (Reserve Bank of Malawi)",
+      "evidence_ids": [
+       "R/E21",
+       "R/E1"
+      ],
+      "work_type": "different",
+      "client_type": "govt",
+      "shows": [],
+      "missing": [
+       1,
+       2
+      ],
+      "options_shown": {},
+      "reason": "Design/supply of MIS. No data migration or regulatory reporting cited."
+     },
+     {
+      "project": "New Core Banking Software (CBS) & related matters (Goa State Co-operative Bank)",
+      "evidence_ids": [
+       "R/E19",
+       "R/E20"
+      ],
+      "work_type": "close",
+      "client_type": "cooperative",
+      "shows": [
+       1
+      ],
+      "missing": [
+       2
+      ],
+      "options_shown": {},
+      "reason": "Quote mentions 'migration' of CBS. No regulatory reporting mentioned."
+     },
+     {
+      "project": "E-Bunker Core banking Solution (Mizoram Co-operative Apex Bank)",
+      "evidence_ids": [
+       "R/E4",
+       "R/E5",
+       "R/E6"
+      ],
+      "work_type": "close",
+      "client_type": "cooperative",
+      "shows": [
+       1
+      ],
+      "missing": [
+       2
+      ],
+      "options_shown": {},
+      "reason": "Quote mentions 'migration of Aizawl Branches'. No regulatory reporting mentioned."
+     }
+    ],
+    "summary": "The bidder has evidence of data migration in core banking implementations but lacks specific evidence of regulatory reporting. Most projects are for software development or maintenance without explicit mention of the required regulatory reporting experience."
+   },
+   {
+    "attributes": [
+     {
+      "n": 1,
+      "text": "Data Migration",
+      "core": true,
+      "options": []
+     },
+     {
+      "n": 2,
+      "text": "Regulatory Reporting",
+      "core": true,
+      "options": []
+     }
+    ],
+    "projects": [
+     {
+      "project": "Mizoram Co-operative Apex Bank Ltd (MCAB)",
+      "evidence_ids": [
+       "R/E6",
+       "R/E5",
+       "R/E4",
+       "R/E3",
+       "R/E2"
+      ],
+      "work_type": "close",
+      "client_type": "cooperative",
+      "shows": [
+       1
+      ],
+      "missing": [
+       2
+      ],
+      "options_shown": {},
+      "reason": "Quotes mention 'migration of Aizawl Branches' and 'MIS report', but MIS is not explicitly regulatory reporting."
+     },
+     {
+      "project": "Goa State Co-operative Bank Ltd",
+      "evidence_ids": [
+       "R/E20",
+       "R/E19",
+       "R/E17",
+       "R/E16",
+       "R/E15",
+       "R/E14"
+      ],
+      "work_type": "close",
+      "client_type": "cooperative",
+      "shows": [
+       1
+      ],
+      "missing": [
+       2
+      ],
+      "options_shown": {},
+      "reason": "Quotes explicitly state 'migration' of Core Banking Solution, but no evidence of regulatory reporting."
+     },
+     {
+      "project": "Reserve Bank of Malawi (FInES Project) for MAIIC",
+      "evidence_ids": [
+       "R/E1",
+       "R/E21"
+      ],
+      "work_type": "different",
+      "client_type": "international",
+      "shows": [],
+      "missing": [
+       1,
+       2
+      ],
+      "options_shown": {},
+      "reason": "Project is design/supply of MIS; no quotes mention data migration or regulatory reporting."
+     },
+     {
+      "project": "Export Development Fund (EDF), Malawi",
+      "evidence_ids": [
+       "R/E18"
+      ],
+      "work_type": "different",
+      "client_type": "international",
+      "shows": [],
+      "missing": [
+       1,
+       2
+      ],
+      "options_shown": {},
+      "reason": "Tender notification for IEMIS; no specific evidence of migration or regulatory reporting in quotes."
+     },
+     {
+      "project": "Maharashtra State Co-op. Cotton Growers' Marketing Federation Ltd",
+      "evidence_ids": [
+       "R/E25",
+       "R/E24",
+       "R/E23",
+       "R/E22"
+      ],
+      "work_type": "different",
+      "client_type": "cooperative",
+      "shows": [],
+      "missing": [
+       1,
+       2
+      ],
+      "options_shown": {},
+      "reason": "Development of e-auction and portal; no quotes mention data migration or regulatory reporting."
+     },
+     {
+      "project": "Maharashtra Agricultural Competitiveness Project (MACP)",
+      "evidence_ids": [
+       "R/E13",
+       "R/E12",
+       "R/E11",
+       "R/E10"
+      ],
+      "work_type": "different",
+      "client_type": "govt",
+      "shows": [],
+      "missing": [
+       1,
+       2
+      ],
+      "options_shown": {},
+      "reason": "Implementation of Computerized Auction System; no quotes mention data migration or regulatory reporting."
+     },
+     {
+      "project": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+      "evidence_ids": [
+       "R/E9",
+       "R/E8",
+       "R/E7"
+      ],
+      "work_type": "different",
+      "client_type": "govt",
+      "shows": [],
+      "missing": [
+       1,
+       2
+      ],
+      "options_shown": {},
+      "reason": "AMC for ERP/MIS; maintenance only, no evidence of data migration or regulatory reporting."
+     }
+    ],
+    "summary": "The bidder demonstrates experience in data migration for core banking implementations with cooperative banks. No verified evidence explicitly confirms experience in regulatory reporting, as quotes only mention general MIS or system implementation."
+   }
+  ],
+  "saved_verdict": "Unable to Verify",
+  "sheet": "Partially Meets"
+ }
+}

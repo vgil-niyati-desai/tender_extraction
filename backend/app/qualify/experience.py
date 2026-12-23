@@ -22,7 +22,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from . import facts as F
-from .alternatives import match_option, split_alternatives
+from .alternatives import item_match, match_option, requirement_lists, split_alternatives
 from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, part
 from . import patterns as P
 from .patterns import date_facts
@@ -673,9 +673,12 @@ JUDGE_SYSTEM = (
     "type of client, scale, named features, systems or standards. Mark an attribute core=true when it defines the "
     "experience asked for (the type of work; the type of client if named; the named systems, standards or minimum "
     "scale that are the point of the criterion), core=false for secondary details. Do NOT list years of experience, "
-    "the look-back period or the proof format: code checks those from quote-backed dates and document types. If "
-    "the message lists ALTERNATIVES, list them as ONE attribute with an 'options' array (any one option satisfies "
-    "it). Then group the verified evidence by project and, for EACH project, give:\n"
+    "the look-back period or the proof format: code checks those from quote-backed dates and document types (also "
+    "'N years of professional practice or equivalent experience'). If the message lists ALTERNATIVES, list them as "
+    "ONE attribute with an 'options' array (any one option satisfies it). If it lists things EACH ASKED, list them "
+    "likewise as ONE attribute with an 'options' array; there every option is asked, so judge each option on its "
+    "own. Give each listed group its own attribute; never merge two groups into one attribute. Then group the "
+    "verified evidence by project and, for EACH project, give:\n"
     "- 'work_type': compare at the level of generality the requirement uses. If it names a BROAD category (e.g. "
     "'software development', 'IT systems'), any genuine member of it is 'same' (an ERP, core-banking, portal or app "
     "the bidder designed and built is software development). If it names a SPECIFIC system type (e.g. "
@@ -689,8 +692,9 @@ JUDGE_SYSTEM = (
     "cooperative, educational, ngo, international, unknown.\n"
     "- 'shows' / 'missing': the numbers of the attributes its quotes clearly show / do not show.\n"
     "- 'options_shown': {\"<attribute number>\": [{\"option\": \"<one option exactly as listed>\", \"quoted_as\": "
-    "\"<the words in the quote that show it>\"}]}. Judge each option exactly as written; do not carry a word from one "
-    "option to another, and do not reject an option because the client is government-owned (report client_type; "
+    "\"<the words in the quote that show it>\"}]}, with EVERY option of the attribute that its quotes show (not "
+    "only the first), for every attribute that has options. Judge each option exactly as written; do not carry a "
+    "word from one option to another, and do not reject an option because the client is government-owned (report client_type; "
     "code applies any exclusion). Use a named option (e.g. 'ERP') only if the quote names it; otherwise use a "
     "catch-all option such as 'other ...' with the quoted words.\n"
     "Judge only from the quotes; never assume what is not quoted. Keep reasons under 30 words. Reply with JSON "
@@ -791,8 +795,11 @@ def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], al
         f"{e.get('file_name')} p.{e.get('page')}\n    fact: {e.get('fact')}\n    quote: \"{e['quote'][:350]}\""
         for e in items)
     alt_line = VALUE_JUDGE_NOTE if (value_threshold(text) or count_options(text)) else ""
-    if alts and alts.get("options"):
-        alt_line += "ALTERNATIVES (any one satisfies): " + " | ".join(alts["options"]) + "\n"
+    for lst in requirement_lists(text, alts):  # the 'or' list first, then the 'and' / slash lists
+        if lst["mode"] == "all":
+            alt_line += "EACH ASKED (every one of these is asked; judge each one): " + " | ".join(lst["options"]) + "\n"
+        else:
+            alt_line += "ALTERNATIVES (any one satisfies): " + " | ".join(lst["options"]) + "\n"
     if fixed_attrs:  # the second reading answers the same questions as the first
         alt_line += ("Use EXACTLY these attributes (same numbers, texts, core flags and options); do not add, drop, "
                      "merge or renumber any, and return them unchanged in 'attributes': "
@@ -806,8 +813,11 @@ def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], al
 
 _PROOF_COMPLETION = re.compile(r"completion|client certificate|testimonial|go-?\s*live|performance certificate|"
                                r"satisfactory\s+(?:completion|performance)", re.I)
+# 'N years of experience'; 'N years of professional practice (or equivalent experience)' is the same check: the
+# bidder's years, counted in code (scope=bidder, check=code), never asked of a project
 _YEARS = re.compile(r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)"
-                    r"\s*(?:\(\s*\d+\s*\))?\s+years?['’]?\s+(?:of\s+)?(?:relevant\s+|working\s+)?experience", re.I)
+                    r"\s*(?:\(\s*\d+\s*\))?\s+years?['’]?\s+(?:of\s+)?(?:relevant\s+|working\s+)?"
+                    r"(?:experience|(?:professional\s+)?practice)", re.I)
 # a completion-type document whose own words say the work (go-live, completion) is still to come
 PENDING = re.compile(r"\bwill\s+(?:perform|complete|carry\s+out|do)\s+(?:the\s+)?(?:go[\s-]*live|completion|"
                      r"implementation)|\bwill\s+go[\s-]*live\b|\bgo[\s-]*live\s+(?:is\s+)?(?:pending|awaited|"
@@ -907,6 +917,7 @@ _STATUS_AT = re.compile(r"\s*\b(?:(?:be\s+)?(?:live|operational|running|in\s+ope
                         r"until|up\s*to)\s+(?:the\s+)?(?:\d{1,2}(?:st|nd|rd|th)?[./\s-]+(?:\d{1,2}|[A-Za-z]{3,9})"
                         r"[./,\s-]+\d{2,4}|date\s+of\s+(?:the\s+)?(?:bid\s+submission|bid\s+opening|bid|submission|opening)\w*)", re.I)
 _CODE_CHECKED = re.compile(r"\byears?\b[^.]{0,30}\bexperience\b|\bexperience\b[^.]{0,30}\byears?\b|look-?back|"
+                           r"\byears?\b[^.]{0,30}\bpractice\b|\bpractice\b[^.]{0,30}\byears?\b|"
                            r"\blast\s+\w+\s+years\b|time\s*frame|period\b|"
                            r"^\W*(?:\d+\W+)?(?:required\s+)?proof\b|completion certificates?\b|work orders?\b", re.I)
 
@@ -945,10 +956,7 @@ _ROLE_ONLY = re.compile(rf"(?:(?:entity|bidder|who|subject|party|role|bidder\s+t
                         rf"{_ROLE}(?:\s*(?:,|/|and/or|and|or)\s*{_ROLE})*", re.I)
 
 
-def parse_attributes(raw: Any) -> list[dict[str, Any]]:
-    """[{n, text, core, options}] from the judge; drops filler, code-checked attributes and proof-document clauses;
-    a per-project scale condition is never core."""
-    out = []
+def _raw_attributes(raw: Any):
     for i, a in enumerate(raw or [], 1):
         if isinstance(a, dict):
             n, text, core = a.get("n", i), str(a.get("text") or ""), bool(a.get("core"))
@@ -961,6 +969,26 @@ def parse_attributes(raw: Any) -> list[dict[str, Any]]:
             n = int(n)
         except (TypeError, ValueError):
             n = i
+        yield n, text, core, options
+
+
+def code_checked_attributes(raw: Any) -> list[dict[str, Any]]:
+    """The judge's attributes that code checks instead of the judge (years of experience or of professional
+    practice, the look-back period, the proof format): {n, text, core: False, options, mode, scope: bidder,
+    check: code}. They are never a per-project attribute (parse_attributes drops them)."""
+    return [{"n": n, "text": text.strip(), "core": False, "options": options, "mode": "any", "scope": "bidder",
+             "check": "code"}
+            for n, text, core, options in _raw_attributes(raw)
+            if text.strip() and not _FILLER.search(text) and _CODE_CHECKED.search(text)]
+
+
+def parse_attributes(raw: Any) -> list[dict[str, Any]]:
+    """[{n, text, core, options, mode, scope, check}] from the judge; drops filler, code-checked attributes and
+    proof-document clauses; a per-project scale condition is never core. mode / scope / check are set by code
+    (assess ties the requirement's option lists to attributes); the defaults (any, project, judge) are today's
+    reading: one option is enough, ONE project must show every attribute, the judge reads it."""
+    out = []
+    for n, text, core, options in _raw_attributes(raw):
         if not options:
             text = _strip_proof(text)
         text = _STATUS_AT.sub("", text).strip(" ;,:-")
@@ -971,7 +999,8 @@ def parse_attributes(raw: Any) -> list[dict[str, Any]]:
         if text.strip() and not _FILLER.search(text) and not _CODE_CHECKED.search(text):
             if _SCALE.search(text) and not options:
                 core = False
-            out.append({"n": n, "text": text.strip(), "core": core, "options": options})
+            out.append({"n": n, "text": text.strip(), "core": core, "options": options, "mode": "any",
+                        "scope": "project", "check": "judge"})
     return out
 
 
@@ -1672,6 +1701,60 @@ def own_award(own_ref: str | None, items: list[dict]) -> str | None:
     return None
 
 
+_ATTR_LABEL = re.compile(r"^\s*(?:(?:prior|proven|relevant)\s+)?(?:experience|expertise)\s+(?:of|in|on|with)\s+", re.I)
+
+
+def _covers(items: list[str], labels: list[str]) -> dict[str, list[str]]:
+    """item -> the labels (the judge's option words) that name it."""
+    return {i: [lab for lab in labels if item_match(i, lab) >= 0.5] for i in items}
+
+
+def tie_lists(attrs: list[dict], lists: list[dict], taken: set[int] | None = None) -> list[dict[str, Any]]:
+    """Tie each joined option list (alternatives.joined_lists: 'and' lists mode=all, slash lists mode=any) to its OWN
+    attribute, never to an attribute another list holds:
+      * kind 'options': the attribute whose options name at least half of the list's items (and two or more);
+      * kind 'attrs': a mode=all, scope=bidder list whose items are each an attribute of their own (the judge read
+        'experience in A and B' as attributes 'A' and 'B'), one item per attribute, every item placed.
+    A list no attribute carries is left untied: nothing the judge did not read is asked of a project."""
+    taken = set(taken or ())
+    ties: list[dict[str, Any]] = []
+    for k, lst in enumerate(lists):
+        items = lst["options"]
+        best = (0, None)
+        for a in attrs:
+            if not a["options"] or a["n"] in taken:
+                continue
+            score = sum(1 for labs in _covers(items, a["options"]).values() if labs)
+            if score > best[0]:
+                best = (score, a)
+        if best[1] is not None and best[0] >= max(2, (len(items) + 1) // 2):
+            a = best[1]
+            taken.add(a["n"])
+            a["mode"], a["scope"] = lst["mode"], lst["scope"]
+            ties.append({"id": k, "kind": "options", "n": a["n"], "list": lst, "items": items,
+                         "labels": _covers(items, a["options"])})
+            continue
+        if lst["mode"] == "all" and lst["scope"] == "bidder":
+            free = [a for a in attrs if not a["options"] and a["n"] not in taken]
+            placed: dict[str, int] = {}
+            for i in items:
+                scored = sorted(((item_match(i, _ATTR_LABEL.sub("", a["text"])), a["n"]) for a in free), reverse=True)
+                if scored and scored[0][0] >= 0.5 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
+                    placed[i] = scored[0][1]
+            # every item its own attribute, and no attribute that names two items ('A and B' read as one attribute)
+            if len(placed) == len(items) and len(set(placed.values())) == len(items) and not any(
+                    sum(item_match(i, _ATTR_LABEL.sub("", a["text"])) >= 0.5 for i in items) > 1
+                    for a in free if a["n"] in placed.values()):
+                for a in attrs:
+                    if a["n"] in placed.values():
+                        a["scope"], a["mode"] = "bidder", "all"
+                taken |= set(placed.values())
+                ties.append({"id": k, "kind": "attrs", "list": lst, "items": items, "attr_items": placed})
+                continue
+        ties.append({"id": k, "kind": "untied", "list": lst, "items": items})
+    return ties
+
+
 def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, bid_date: date | None,
            years_n: int | None, proof: str | None, alts: dict | None,
            pms_dates: dict[str, str | None] | None = None, exclusion: str | None = None,
@@ -1707,14 +1790,30 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     total_branches = branch_total(text)
     if total_branches:  # a total over all clients ('200+ branches collectively') is summed in code, never per project
         attrs = [a for a in attrs if not _is_total_attr(a["text"], total_branches)]
-    options = [] if cinfo["options"] else ((alts or {}).get("options") or [])  # count/value options are counted
+    # every option list of the requirement: the 'or' list (unless code-checked: 'N years of practice | equivalent
+    # experience'), then the 'and' lists (each item asked) and slash lists; a counted requirement keeps the
+    # one-project reading of its lists
+    lists = [dict(x) for x in requirement_lists(text, alts)]
+    for lst in lists:
+        if cinfo["n"] or cinfo["options"]:
+            lst["scope"] = "project"
+    primary = next((x for x in lists if x.get("primary")), None)
+    ties = tie_lists(attrs, [x for x in lists if not x.get("primary")])
+    taken = {t["n"] for t in ties if t["kind"] == "options"} | {
+        n for t in ties if t["kind"] == "attrs" for n in t["attr_items"].values()}
+    options = [] if cinfo["options"] or not primary else primary["options"]  # count/value options are counted
     if options and all(_ROLE_ONLY.fullmatch(str(o).strip()) for o in options):
         options = []  # 'the OEM and/or its authorised partner': who may qualify, not alternatives of the work
     alt_attr = None
     if options:  # the attribute that carries the alternatives: the judge's, else a new one added by code
-        alt_attr = next((a for a in attrs if a["options"]), None)
+        # the judge's attribute whose options name the alternatives; else its first free attribute with options
+        free = [a for a in attrs if a["options"] and a["n"] not in taken]
+        scored = [(sum(1 for labs in _covers(options, a["options"]).values() if labs), a) for a in free]
+        best = max(scored, key=lambda x: x[0], default=(0, None))
+        alt_attr = best[1] if best[0] > 0 else (free[0] if free else None)
         if alt_attr is None:  # the judge wrote the alternatives into an attribute without listing them as options
-            named = [(sum(1 for o in options if re.search(re.escape(o.split()[-1]), a["text"], re.I)), a) for a in attrs]
+            named = [(sum(1 for o in options if re.search(re.escape(o.split()[-1]), a["text"], re.I)), a)
+                     for a in attrs if a["n"] not in taken]
             best = max(named, key=lambda x: x[0], default=(0, None))
             if best[1] is not None and best[0] >= max(2, (len(options) + 1) // 2):
                 alt_attr = best[1]
@@ -1736,8 +1835,13 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         if a["n"] in set_attrs:
             a["core"] = False
             a["set_level"] = True
-    valid = {a["n"] for a in attrs} - set_attrs
-    core = {a["n"] for a in attrs if a["core"]} or ({min(valid)} if valid else set())
+            a["scope"] = "bidder"
+    # things asked of the bidder's work as a whole, each its own attribute ('experience in A and B'): any project
+    # may show each; a project counts only if it shows at least one of them
+    bidder_ns = {n for t in ties if t["kind"] == "attrs" for n in t["attr_items"].values()} - set_attrs
+    option_ties = [t for t in ties if t["kind"] == "options"]
+    valid = {a["n"] for a in attrs} - set_attrs - bidder_ns
+    core = {a["n"] for a in attrs if a["core"] and a["n"] not in bidder_ns} or ({min(valid)} if valid else set())
     names = {a["n"]: a["text"] for a in attrs}
     assessed, review, rule_applied = [], [], False
     template_fixes: list[str] = []
@@ -1749,7 +1853,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         pids = [(by_id[i].get("values") or {}).get("project_id") for i in ids]
         pid = max(set(pids), key=pids.count) if any(pids) else None
         quotes = [by_id[i]["quote"] for i in ids]
-        shows = {int(x) for x in jp.get("shows") or [] if str(x).strip().isdigit()} & (valid | set_attrs)
+        shows = {int(x) for x in jp.get("shows") or [] if str(x).strip().isdigit()} & (valid | set_attrs | bidder_ns)
         work_type = str(jp.get("work_type") or jp.get("kind") or "").lower()
         work_type = work_type if work_type in ("same", "close", "different") else "different"
         if work_type != "different" and service_only(text, quotes):
@@ -1787,6 +1891,34 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             shows.discard(alt_attr["n"])
             if chosen:
                 shows.add(alt_attr["n"])
+        lists_shown: dict[int, list[str]] = {}
+        lists_quoted: list[dict[str, str]] = []
+        for t in option_ties:  # each list on its own attribute
+            a_t = next(a for a in attrs if a["n"] == t["n"])
+            shown_t = jp.get("options_shown") or {}
+            raw_t = shown_t.get(str(t["n"])) or shown_t.get(t["n"]) or []
+            client_t = sum(bool(_CLIENT_OPTION.search(o)) for o in a_t["options"]) * 2 >= len(a_t["options"])
+            if raw_t and client_t and exclusion and client_type in GOVT_TYPES:
+                rule_applied = True
+                why.append(f"client is {client_type.replace('_', ' ')}: excluded by '{exclusion}'")
+                got_t = []
+            else:
+                got_t = validate_options(raw_t, a_t["options"], quotes, client_t)
+            if any(c.get("relabelled_from") for c in got_t):
+                rule_applied = True
+            items_t = [i for i in t["items"] if any(c["option"] in t["labels"][i] for c in got_t)]
+            lists_shown[t["id"]] = items_t
+            lists_quoted += got_t
+            shows.discard(t["n"])
+            if t["list"]["mode"] == "all" and t["list"]["scope"] == "project":
+                if items_t and len(items_t) == len(t["items"]):  # ONE project must show every item
+                    shows.add(t["n"])
+                elif items_t:
+                    rule_applied = True
+                    why.append("shows only " + ", ".join(items_t) + " of " + " | ".join(t["items"])
+                               + " (each one is asked of the same project)")
+            elif got_t:  # one option is enough (any), or the kind of work for a list asked of the bidder (all)
+                shows.add(t["n"])
         threshold = min(o["value"] for o in cinfo["options"]) if cinfo["options"] else value_threshold(text)
         # the largest quote-backed amount of the project (its award, not a later renewal / O&M contract)
         award_values = project_values(bag.items, ids, pid)
@@ -1855,9 +1987,12 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 why.append(f"no quoted amount reaches ₹{threshold / 1e5:,.0f} lakh"
                            + (f" (largest quoted ₹{best / 1e5:,.2f} lakh)" if best else ""))
         set_shown = shows & set_attrs
-        shows = shows - set_attrs
+        bidder_shown = shows & bidder_ns
+        shows = shows - set_attrs - bidder_ns
         missing = sorted(valid - shows)
-        if not ids or work_type == "different" or not valid:
+        if not ids or work_type == "different" or not (valid or bidder_ns):
+            status = "related"
+        elif bidder_ns and not bidder_shown:  # none of the things asked of the bidder
             status = "related"
         elif not missing:
             status = "match"
@@ -1957,7 +2092,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         if status == "match" and NEGATIVE.search(str(jp.get("reason") or "")):
             review.append(f"{jp.get('project')}: the judge's own reason says '{NEGATIVE.search(str(jp.get('reason'))).group(0)}' "
                           "for a project it rated as fully matching")
-        assessed.append({"set_shown": sorted(set_shown), "project": str(jp.get("project") or ""), "project_id": pid,
+        assessed.append({"set_shown": sorted(set_shown), "bidder_shown": sorted(bidder_shown),
+                         "lists_shown": lists_shown, "lists_quoted": lists_quoted,
+                         "project": str(jp.get("project") or ""), "project_id": pid,
                          "status": status,
                          "kind": work_type, "work_type": work_type, "client_type": client_type,
                          "evidence_ids": ids, "date_evidence_ids": date_ids, "value_evidence_ids": value_ids,
@@ -2101,6 +2238,39 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                             + ("; ".join(elsewhere[0]["caveats"]) or "it fails another condition") + ")")
             if verdict_value == MEETS:
                 verdict_value, rule_applied = PARTIAL, True
+    # things asked of the bidder's work as a whole, each one ('A, B and C'): every item must be shown by some
+    # project that counts; an item no project shows (or only a close one) holds the verdict at Partially Meets
+    each_lines: list[str] = []
+    each_gaps: list[str] = []
+
+    def covered(t: dict, group: list[dict]) -> dict[str, list[str]]:  # item -> the projects that show it
+        got: dict[str, list[str]] = {}
+        for a in group:
+            its = (a["lists_shown"].get(t["id"]) or [] if t["kind"] == "options"
+                   else [i for i, n in t["attr_items"].items() if n in a["bidder_shown"]])
+            for i in its:
+                got.setdefault(i, []).append(a["project"])
+        return got
+
+    for t in ties:
+        if t["list"]["scope"] != "bidder" or t["list"]["mode"] != "all" or t["kind"] == "untied" or \
+                verdict_value not in (MEETS, PARTIAL):
+            continue
+        by_match, by_used = covered(t, matches), covered(t, used_projects)
+        not_any = [i for i in t["items"] if i not in by_used]
+        only_close = [i for i in t["items"] if i in by_used and i not in by_match]
+        if verdict_value == MEETS and (not_any or only_close):
+            verdict_value, rule_applied = PARTIAL, True
+        shown_txt = "; ".join(f"{i} ({', '.join(dict.fromkeys(by_used[i]))})" for i in t["items"] if i in by_used)
+        each_lines.append(f"Each asked ({t['list']['phrase']}; any project may show each): "
+                          + (f"shown: {shown_txt}" if shown_txt else "none shown")
+                          + (f"; not shown by any project: {', '.join(not_any)}" if not_any else "")
+                          + (f"; shown only by a close project: {', '.join(only_close)}" if only_close else "") + ".")
+        if not_any:
+            each_gaps.append(f"not shown by any project: {', '.join(not_any)} (each one is asked: "
+                             f"{t['list']['phrase']})")
+        if only_close:
+            each_gaps.append(f"shown only by a close project (Partially Meets): {', '.join(only_close)}")
     # ---- text generated from the verdict
     def attr_list(ns):
         return "; ".join(names.get(n, str(n)) for n in ns)
@@ -2108,7 +2278,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     def alt_txt(a: dict) -> str:
         return ", ".join(f"{c['option']} (quoted: '{c['quoted_as'][:60]}')" for c in a["alternatives_quoted"])
 
-    lines, gaps, fixable = [], [], []
+    lines, gaps, fixable = list(each_lines), list(each_gaps), []
+    if each_gaps:
+        fixable.append("work orders and completion certificates of projects that show the items not shown, if any")
     if set_gap:
         lines.append(f"Set condition: {set_gap}.")
         gaps.append(set_gap)
@@ -2130,13 +2302,13 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         lines.append(f"Client kind: {kind_line}.")
         gaps.append(f"client kind: {kind_line}")
     for a in matches:
-        lines.append(f"Match: {a['project']} shows {attr_list(a['shows'])}"
+        lines.append(f"Match: {a['project']} shows {attr_list(a['shows'] + a['bidder_shown'])}"
                      + (f" (alternative: {alt_txt(a)})" if a["alternatives_quoted"] else "")
                      + "".join(f"; {c}" for c in a["caveats"] if c.startswith("continuing order")) + ".")
     shown_closes = closes if verdict_value != MEETS else []
     for a in shown_closes:
         missing_txt = attr_list(a["missing"])
-        lines.append(f"Close: {a['project']} shows {attr_list(a['shows'])}"
+        lines.append(f"Close: {a['project']} shows {attr_list(a['shows'] + a['bidder_shown'])}"
                      + (f" (alternative: {alt_txt(a)})" if a["alternatives_quoted"] else "")
                      + (f"; not shown: {missing_txt}" if missing_txt else "")
                      + (f"; {'; '.join(a['caveats'])}" if a["caveats"] else "") + ".")
@@ -2178,11 +2350,12 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         related = [a for a in assessed if a["status"] == "related" and a["work_type"] in ("same", "close")]
         related += [a for a in assessed if a["status"] == "related" and a["work_type"] == "different"
                     and (a["shows"] or a["alternatives_shown"])]
-        shown_any = {n for a in assessed if a["evidence_ids"] for n in a["shows"]}
-        unshown = sorted(core - shown_any)
+        shown_any = {n for a in assessed if a["evidence_ids"] for n in a["shows"] + a["bidder_shown"]}
+        unshown = sorted((core | bidder_ns) - shown_any)
         if related:
-            best = max(related, key=lambda a: (a["work_type"] == "same", len(set(a["shows"]) & core), len(a["shows"])))
-            shows_txt = attr_list(best["shows"]) or "none of the requirement's attributes"
+            best = max(related, key=lambda a: (a["work_type"] == "same", len(set(a["shows"]) & core),
+                                               len(a["shows"]) + len(a["bidder_shown"])))
+            shows_txt = attr_list(best["shows"] + best["bidder_shown"]) or "none of the requirement's attributes"
             lacks = [n for n in best["missing"] if n != best.get("excluded_attr")]
             lack_bits = (["not shown: " + attr_list(lacks)] if lacks else []) + list(best["caveats"])
             lead = (f"No project counts. Closest: {best['project']} shows {shows_txt}; it lacks: "
@@ -2196,7 +2369,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             gaps.append(f"no project counts; closest: {best['project']}"
                         + (f"; not shown by any project: {attr_list(unshown)}" if unshown else ""))
         else:
-            core_txt = attr_list(sorted(core)) or text
+            core_txt = attr_list(sorted(core | bidder_ns)) or text
             lines.insert(0, f"No past work in PMS shows {core_txt}.")
             gaps.append(f"no past work in PMS shows {core_txt}")
         fixable.append("if such work exists: its work order and completion/client certificate in PMS")
@@ -2219,6 +2392,11 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     return {"verdict": verdict_value, "explanation": " ".join(lines), "gaps": gaps, "fixable": fixable,
             "evidence_ids": used_ids, "assessments": assessed, "attributes": attrs, "duration": duration,
             "alternatives": alts, "needs_review": review, "decided_by": "rule+llm" if rule_applied else "llm",
+            "requirement_lists": [{**tie["list"], "tie": tie["kind"], "attribute": tie.get("n"),
+                                   "attributes": tie.get("attr_items")} for tie in ties] + (
+                [{**primary, "tie": "options" if alt_attr else "untied",
+                  "attribute": alt_attr["n"] if alt_attr else None}] if primary else []),
+            "code_checked": code_checked_attributes(verdict.get("attributes")),
             "project_count": count,
             "not_used": not_used, "judge_summary": verdict.get("summary"), "exclusion": exclusion}
 
