@@ -107,7 +107,12 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
      return for the period the requirement asks for (else the latest, said so); a payroll proof showing fewer people
      than required gets a structured `shortfall` entry, a first line in the explanation and the gaps, and
      needs_review (its verdict mapping is unchanged); conditions on where staff studied ("Premier Institutes",
-     "NIRF") are recognised as qualification conditions the register cannot answer, CMMI level and validity, a
+     "NIRF") are recognised as qualification conditions the register cannot answer; staff counted by the
+     certificates they hold ("at least 5 certified professionals", "N staff holding <certificate> (or any OEM
+     certification)") are distinct people whose register certifications field names the certificate (any
+     professional certification when none is named; courses, trainings and degree papers do not count; people who
+     joined after the reference date do not count; a partly returned register search is said), never a job-title
+     search; Meets only when the count is reached, else Partially Meets with the count or Unable to Verify; CMMI level and validity, a
      certificate's scope when the requirement names one ("ISO 9001 ... in providing housekeeping services"), the
      segment a turnover must come from ("of related services"), a criterion's own reference date ("as on
      31.03.2026"), an "or undertaking" alternative as an action. A formality inside a substantive criterion is an
@@ -290,7 +295,12 @@ example, and what a person should check. "False Meets" items matter most: there 
   set is stated in the explanation. One resolver (`patterns.period`) serves turnover, net worth, profit, financial
   documents and look-back windows: "last three (financial) years as on / as at / ending <date>" gives named Indian
   financial years (as on 31.03.2026 -> 2023-24, 2024-25, 2025-26); without such a date, the last completed financial
-  years before the bid date, stated as an assumption in the explanation.
+  years before the bid date, stated as an assumption in the explanation. Audited years ("last three audited
+  financial years", "audited balance sheets for the last three years"; "the last audited financial report" is one
+  year) are the years that could be audited by the bid date: a year that ended less than six months before the bid
+  (FY 2024-25 for a bid on 15.04.2025) counts only when PMS holds its audited statement dated (or signed) on or
+  before the bid date; otherwise the window moves one year back, said in the explanation, and a turnover verdict that
+  would differ with the year left out is put up for review. Wording without "audited" keeps the calendar rule.
 * **Net profit** is its own check (`profit`): profit after tax per year from audited statements of profit and loss
   or a CA certificate, quoted with file and page; turnover and net worth never prove it; profit before tax is shown
   as PBT and never used as PAT; a loss year is Does Not Meet, a missing year Partially Meets naming the year;

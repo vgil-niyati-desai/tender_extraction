@@ -172,7 +172,8 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
         verdict = UTV
         for p in parts:
             p["verdict"] = UTV
-        if DECLARATION_ACTION not in actions:
+        # a part whose own action is the thing to submit (a client list to attach) needs no affidavit on top
+        if DECLARATION_ACTION not in actions and not any(p.get("own_action_only") for p in parts):
             actions.insert(0, DECLARATION_ACTION)
     else:
         verdict = combine(substantive)

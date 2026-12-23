@@ -80,9 +80,10 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
         if t == "declaration":
             got, notes = checks.check_declaration(ctx, crit, bag)
             return got, "declaration", notes, {}
-    return [part(crit.get("title") or "Requirement", "other", UTV, "no automatic check exists for this kind of "
-                 "criterion, so PMS was not searched for it; review by hand", decided_by="none",
-                 gaps=["not checked automatically"])], None, [], {}
+        # no check type covers the row: a formality is a declaration; otherwise PMS text is searched for its subject
+        # (at most two searches) and a client order naming it gives at most Partially Meets
+        got, basis, trace = checks.no_check_parts(ctx, crit, bag)
+        return got, basis, [], trace
 
 
 def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
