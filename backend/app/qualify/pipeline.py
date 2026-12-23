@@ -228,6 +228,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     results = []
     for crit in criteria:
         fingerprint = link.criterion_fingerprint(crit)  # of the row as extracted, before anything reads it
+    ctx.rows = load_criteria(rubric)
         deleted = checks.deleted_by_corrigendum(crit, rubric.get("corrigenda_changes"))
         if deleted:  # shown as deleted by the corrigendum, never judged
             where = " ".join(str(x) for x in (deleted.get("source_file"), deleted.get("page")) if x)

@@ -34,6 +34,7 @@ class Ctx:
         self.id_flags: list[str] = []
         self.identity: dict[str, Any] = {}
         self._templates: dict[str, dict[str, Any]] = {}
+        self.rows: list[dict[str, Any]] = []  # every bid-stage row of the tender, for a row that refers to another
 
     def bid_date_review(self, p: dict[str, Any], use: str) -> dict[str, Any]:
         """The bid date could not be read: say so on the part that needed it (never a silent 'today')."""

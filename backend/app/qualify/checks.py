@@ -910,7 +910,8 @@ def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
     average = bool(re.search(r"\baverage\b", requirement, re.I))
     parts = []
     if threshold is None:
-        return [part("Turnover", "turnover", UTV, "turnover threshold could not be read from the requirement")]
+        return _turnover_share_of_other_row(ctx, crit, bag) or \
+            [part("Turnover", "turnover", UTV, "turnover threshold could not be read from the requirement")]
     certs = []
     unread = []
     for d in ctx.company_docs_of("CA Certificate", "Financial Statement"):
@@ -1631,8 +1632,8 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
     if not required and (cmmi or _named_certificates(crit)):
         held = []
     elif not required:
-        return [part("Certification", "certification", UTV, "the required certificate could not be read from the "
-                     "requirement")]
+        return _certificates_of_other_rows(ctx, crit, bag) or \
+            [part("Certification", "certification", UTV, "the required certificate could not be read from the requirement")]
     held: list[dict[str, Any]] = _held_iso(ctx, [fam for fam, _, _ in required])
     parts = []
     scope_reqs = S.required_scopes(crit.get("requirement") or "", crit.get("evidence_required") or "")
@@ -1720,6 +1721,56 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
                                     p.get("part"), "required": {"source": "requirement", "quote": hint, "scope": None},
                                     "actual": None, "elements": []}
     return parts
+
+
+# 'the certifications prescribed in Clause 7.2', 'the turnover requirement specified in Section 3'
+_PRESCRIBED = r"(?:prescribed|specified|stated|listed|mentioned|laid\s+down|set\s+out|required)\s+(?:in|at|under|by)\s+(?:the\s+)?" \
+              r"(?:clause|section|para(?:graph)?|table|annexure|article)\b"
+_CERTS_ELSEWHERE = re.compile(r"\b(?:certifications?|certificates?|accreditations?)\s+" + _PRESCRIBED, re.I)
+_TURNOVER_SHARE = re.compile(r"(?:not\s+less\s+than|at\s+least|minimum(?:\s+of)?)\s+(\d{1,3})\s*%\s+of\s+the\s+(?:average\s+annual\s+)?"
+                             r"turnover\s+requirement", re.I)
+
+
+def _certificates_of_other_rows(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
+    """The row names certificates only by the clause that lists them: the tender's own certificate rows are read, each
+    with its conditions, and said to come from there."""
+    if not _CERTS_ELSEWHERE.search(crit.get("requirement") or ""):
+        return []
+    out = []
+    for row in ctx.rows:
+        if row.get("id") == crit.get("id") or CATEGORY_MAP.get(str(row.get("category") or "").lower()) != "certification" or \
+                _CERTS_ELSEWHERE.search(row.get("requirement") or "") or not (_required_certs(row) or _required_cmmi(row)):
+            continue
+        for p in check_certification(ctx, row, bag) + unchecked_parts(row, ["certification"]):
+            p["notes"].append(f"named by {row.get('id')}, the row this one refers to")
+            p["part"] = f"{p['part']} (as asked in {row.get('id')})"
+            out.append(p)
+    return out
+
+
+def _turnover_share_of_other_row(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
+    """'not less than 75% of the Average Annual Turnover requirement prescribed in Clause 7.2': that share of the
+    amount the tender's own turnover row asks, for that row's years. What else the sentence asks stays unchecked."""
+    req = crit.get("requirement") or ""
+    m = _TURNOVER_SHARE.search(req)
+    rows = [r for r in ctx.rows if r.get("id") != crit.get("id") and not _TURNOVER_SHARE.search(r.get("requirement") or "")
+            and CATEGORY_MAP.get(str(r.get("category") or "").lower()) == "turnover"
+            and re.search(r"turnover", r.get("requirement") or "", re.I)
+            and P.required_amount_inr(r.get("requirement") or "", r.get("numeric_rule"))]
+    if not m or len(rows) != 1:
+        return []
+    row, share = rows[0], int(m.group(1))
+    full = P.required_amount_inr(row.get("requirement") or "", row.get("numeric_rule"))
+    out = check_turnover(ctx, {**row, "numeric_rule": {**(row.get("numeric_rule") or {}), "unit": "INR",
+                                                       "min_value": full * share / 100}}, bag)
+    for p in out:
+        p["part"] = f"{share}% of the turnover asked in {row.get('id')}: {p['part']}"
+    rest = part("Other shares and members named in the row", "turnover", UTV, "not checked automatically: the row also sets "
+                "shares of other requirements or for other members; read by hand", decided_by="none",
+                gaps=["the row's other shares are not checked"])
+    rest.update(formality=True, unchecked_condition=" ".join(req.split())[:160],
+                needs_review=["only the turnover share of this row is checked"])
+    return out + [rest]
 
 
 def _lapse_quotes(res: dict, bag: EvidenceBag, label: str, bid: date) -> tuple[list[str], str] | None:
