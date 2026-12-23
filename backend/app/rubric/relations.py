@@ -710,8 +710,8 @@ def component_spec(row: dict) -> bool:
     return bool(_COMPONENT.search(req)) and not _SPEAKS_OF_BIDDER.search(req) and not re.search(r"(?i)\boem\b|\bcertificate\b[^.;]{0,60}\b(?:submit|enclos|attach)|\breject|\beligib|\bdisqualif", req)
 
 
-_SIGNATORY = re.compile(r"(?i)\b(?:signator(?:y|ies)|(?:person|persons|official|officer|individual|representative)s?\s+(?:who\s+(?:is|are|will\s+be)\s+)?(?:signing|authori[sz]ed)|sign(?:ing|ed)?\s+(?:of\s+)?(?:the\s+)?(?:bid|tender|proposal))\b")
-_AUTHORITY = re.compile(r"(?i)\bpowers?\s+of\s+attorney\b|\bboard(?:\s+of\s+directors)?(?:['\u2019]s?)?\s+(?:of\s+)?resolution\b|\bresolution\s+of\s+the\s+board\b|\b(?:duly|legally|properly)\s+authori[sz]ed\s+(?:by|through)\b|\bletters?\s+of\s+authori[sz]ation\b")
+_SIGNATORY = re.compile(r"(?i)\b(?:signator(?:y|ies)|(?:person|persons|official|officer|individual|representative)s?\s+(?:who\s+(?:is|are|will\s+be|has|have)?\s*)?(?:signing|signed|signs|authori[sz]ed)|sign(?:ing|ed)?\s+(?:of\s+)?(?:the\s+)?(?:bid|tender|proposal))\b")
+_AUTHORITY = re.compile(r"(?i)\bpowers?\s+of\s+attorney\b|\bboard(?:\s+of\s+directors)?(?:['\u2019]s?)?\s+(?:of\s+)?resolution\b|\bresolution\s+of\s+the\s+board\b|\b(?:duly|legally|properly)\s+authori[sz]ed\s+(?:by|through)\b|\bletters?\s+of\s+authori[sz]ation\b|\bauthori[sz]ation\s+letters?\b|\bis\s+(?:an?\s+|the\s+|duly\s+)*authori[sz]ed\s+(?:person|signatory|representative|to\s+sign)\b")
 
 
 def signatory_authority(row: dict) -> bool:
@@ -733,7 +733,13 @@ def in_eligibility_list(row: dict, rows: list[dict]) -> bool:
     mine = _list_place(row)
     if mine is None:
         return False
-    near = {p[2] for o in rows if o is not row and is_bid(o) and not signatory_authority(o) for p in [_list_place(o)] if p and p[1] == mine[1] and (p[0] == mine[0] or not p[0] or not mine[0]) and 0 < abs(p[2] - mine[2]) <= 2}
+    pages = [int(x) for x in re.findall(r"\d+", _file_page(row)[1])]
+
+    def close(o: dict) -> bool:  # item 10 of the instructions is no neighbour of items 9 and 11 of a table 40 pages earlier
+        theirs = [int(x) for x in re.findall(r"\d+", _file_page(o)[1])]
+        return not pages or not theirs or min(abs(a - b) for a in pages for b in theirs) <= 2
+
+    near = {p[2] for o in rows if o is not row and is_bid(o) and close(o) and not signatory_authority(o) for p in [_list_place(o)] if p and p[1] == mine[1] and (p[0] == mine[0] or not p[0] or not mine[0]) and 0 < abs(p[2] - mine[2]) <= 2}
     return len(near) >= 2
 
 
@@ -962,6 +968,19 @@ _WARRANTS = re.compile(r"(?i)\b(?:warrants?\s*(?:and|&|sand)\s*represents?|repre
 _BARE_PAPER = re.compile(r"(?i)^\W*(?:the\s+)?(?:bidders?|tenderers?|agency|firm)\s+(?:should|shall|must|has\s+to|have\s+to)\s+(?:submit|furnish|provide|give|attach|upload)\s+(?:an?\s+|the\s+)?(?:self-?\s?)?(?:declaration|affidavit|undertaking)\b[^.;]*\b(?:format|annexure|stamp)\b[^.;]*\.?\s*$")
 
 
+_PRESENT_BID = re.compile(r"(?i)\b(?:withdraw\w*|modif\w+|substitut\w+|revok\w+)\b[^.;]{0,80}\b(?:its|their|his|the|any|such|a)?\s*(?:bids?|tenders?|offers?|proposals?)\b")
+_WHILE_VALID = re.compile(r"(?i)\bvalidity\b|\b(?:after|before|prior\s+to|subsequent\s+to)\b[^.;]{0,40}\b(?:deadline|closing|due\s+date|last\s+date|submission|expiry|opening)\b")
+
+
+def withdrawing_this_bid(row: dict) -> bool:
+    """'No bidder may withdraw its bid before the validity ends, else the EMD is forfeited': how the present bid is handled. What the
+    bidder did in earlier tenders ('has never withdrawn after being L1') is a condition."""
+    from .harvest import _BACKED_OUT, clean_record  # noqa: PLC0415
+
+    req = str(row.get("requirement") or "")
+    return bool(_PRESENT_BID.search(req) and _WHILE_VALID.search(req)) and not _BACKED_OUT.search(req) and not clean_record(req) and len(req) <= 900
+
+
 def bare_paper(row: dict) -> bool:
     """'The bidder should submit a declaration on stamp paper as per the given format': a paper without a word on what it declares."""
     req = str(row.get("requirement") or "")
@@ -999,13 +1018,13 @@ def join_declarations(rows: list[dict]) -> tuple[list[dict], int]:
     """What the bidder declares about itself in ONE signed letter or form (no conviction, no pending investigation, no
     withheld deposit ...) is proved by that one paper: one row whose requirement lists every declared fact. Rows with a
     threshold, a version or a standard of their own stay apart, and so does a declaration that is alone in its form."""
-    from .harvest import _DECLARED_FACT  # noqa: PLC0415
+    from .harvest import _BACKED_OUT, _DECLARED_FACT  # noqa: PLC0415
 
     groups: list[list[dict]] = []
     for r in rows:
         req = str(r.get("requirement") or "")
         if not (r.get("harvested") and is_bid(r)) or r.get("variants") or standards(req) or quantities(req) & {"money", "percent", "count"} \
-                or not re.search(r"\b(?:I\s*/\s*[Ww]e|We|I|[Oo]ur)\b", req) or not (_DECLARED_FACT.search(req) or re.match(r"\W*(?:I\s*/\s*)?(?:We|we|I)\s+(?:have|are|hereby|further|certify|declare)\b", req)):
+                or _BACKED_OUT.search(req) or not re.search(r"\b(?:I\s*/\s*[Ww]e|We|I|[Oo]ur)\b", req) or not (_DECLARED_FACT.search(req) or re.match(r"\W*(?:I\s*/\s*)?(?:We|we|I)\s+(?:have|are|hereby|further|certify|declare)\b", req)):
             continue
         file, page = _file_page(r)
         nums = [int(x) for x in re.findall(r"\d+", page)]
@@ -1128,7 +1147,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     for r in bid:
         if r.get("list_item"):
             continue
-        if names_a_document(r) or component_spec(r) or device_sheet(r) and not in_eligibility_list(r, lists) or optional_claim(r) or garbled(r) or hosting_spec(r, lists) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts) or bare_paper(r):
+        if names_a_document(r) or component_spec(r) or device_sheet(r) and not in_eligibility_list(r, lists) or optional_claim(r) or garbled(r) or hosting_spec(r, lists) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts) or bare_paper(r) or withdrawing_this_bid(r):
             r["stage"] = "submission"
         elif contract_representation(r, page_texts):
             r["stage"] = "post_award"

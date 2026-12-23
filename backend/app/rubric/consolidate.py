@@ -14,7 +14,7 @@ from typing import Any
 
 from ..settings import RUBRIC_STRONG_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
-from .relations import ask_relations, fold_version, restates, settle
+from .relations import ask_relations, fold_version, in_eligibility_list, restates, settle, signatory_authority
 
 OTHER_FILTER_SYSTEM = "You filter harvested tender clauses categorized as 'other'. Return STRICT JSON only."
 
@@ -91,10 +91,9 @@ _AMOUNT_RE = re.compile(r"(?i)(?:(?:\brs\.?|\binr|₹)\s*\d|\d[\d,.]*\s*(?:lakh|
 
 
 def states_a_rule(row: dict) -> bool:
-    from .harvest import _BINDS  # noqa: PLC0415 - harvest imports the gateway side of this package
     from .harvest import states_a_rule as rule  # noqa: PLC0415
 
-    return rule(row) or bool(_BINDS.search(str(row.get("requirement") or "")))
+    return rule(row)
 
 
 def filter_other_noise(
@@ -315,8 +314,8 @@ def consolidate_bid_rows(
         blob = f"{r.get('title') or ''} {str(r.get('requirement') or '')[:140]}".lower()
         if cat_s in _CORE_PROTECT_RETAG and not re.search(r"bid\s+validity|statement\s+of\s+legal\s+capacity|verification\s+of", blob):
             continue
-        if states_a_rule(r):
-            continue
+        if states_a_rule(r) or signatory_authority(r) and in_eligibility_list(r, out):
+            continue  # who signs, asked as an item of the eligibility list: a condition like its neighbours
         retags_done.append({"id": rid, "title": str(r.get("title") or "")[:60], "to": st})
         r["stage"] = "submission"  # 'none' too: never deleted, a condition misjudged here stays visible
 
