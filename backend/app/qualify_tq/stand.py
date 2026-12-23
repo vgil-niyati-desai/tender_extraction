@@ -14,14 +14,13 @@ To put the winner in: set ``WINNER`` to the function of qualify/stand.WINNER, (c
 """
 from __future__ import annotations
 
-import re
 import time
 from typing import Any, Callable
 
 from backend.app.qualify import experience as X
-from backend.app.qualify import single
 from backend.app.qualify import stand as pq_stand
 from backend.app.qualify.context import Ctx
+from backend.app.qualify.enclosed import bidders_own_paper
 
 from . import items as I
 from . import whole_row
@@ -131,18 +130,6 @@ def _guard(ctx: Ctx, row: dict[str, Any]) -> dict[str, Any]:
     return _said(stands=not why, why=why)
 
 
-_UNDERTAKING = re.compile(r"\bundertakings?\b", re.I)
-_TO_HAND_IN = re.compile(r"(?:\b(?:submit|enclose|attach|provide|furnish|give|upload|produce|signed|self|bidder'?s?|written|notari[sz]ed)\W+(?:(?:an?|the|its|their|duly|signed|written|self)\W+){0,3})$", re.I)
-
-
-def his_own_paper(words: str, condition: str) -> bool:
-    """Words that are not confirmed, but name a paper the bidder writes or encloses himself (DECISIONS 16, PQ's list of them). 'undertaking' is also a kind of client ('a State undertaking'): it is only a
-    paper where the condition everywhere asks for it to be handed in."""
-    if not single._SELF_WRITTEN.fullmatch(words):
-        return False
-    return not _UNDERTAKING.search(words) or all(_TO_HAND_IN.search(condition[:m.start()]) for m in _UNDERTAKING.finditer(condition))
-
-
 def _winner(ctx: Ctx, row: dict[str, Any]) -> dict[str, Any]:
     """The winner's answer, read by PQ's own rule: only a clear yes, or a clear no with its words, is an answer."""
     try:
@@ -158,7 +145,7 @@ def _winner(ctx: Ctx, row: dict[str, Any]) -> dict[str, Any]:
         return {**_failed(error), "model_calls": calls}
     reasons = [" ".join(str(x).split()) for x in got["why"]] if isinstance(got.get("why"), list) else []
     whys = dict(zip(words, reasons)) if len(reasons) == len(words) else {}
-    enclose = [w for w in words if his_own_paper(w, str(case.get("condition") or ""))]  # DECISIONS 16: listed, never a reason against the row
+    enclose = [w for w in words if bidders_own_paper(w, str(case.get("condition") or ""))]  # DECISIONS 16, PQ's rule: listed, never a reason against the row
     words = [w for w in words if w not in enclose]
     said = "; ".join(f"'{w}'" + (f" ({whys[w][:120]})" if whys.get(w) else "") for w in words)
     return {**_said(stands=not words, not_confirmed=words, why=[f"not confirmed by the second check: {said}"] if words else [], enclose=enclose), "model_calls": calls}

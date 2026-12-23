@@ -119,20 +119,37 @@ def test_the_winners_reason_and_its_calls_reach_the_row(run):
     assert "not confirmed by the second check: 'in the State of Sikkim'." in row["summary"]
 
 
-def test_what_the_bidder_encloses_himself_never_holds_a_row(run):
-    row, _, _, _ = run(GST, "replace", {"stands": False, "not_shown": ["a covering letter"], "error": None})
-    assert row["verdict"] == "Meets" and any(n.startswith("to enclose with the bid: a covering letter") for n in row["notes"])
-    row, _, _, _ = run(GST, "replace", {"stands": False, "not_shown": ["a covering letter", "in the State of Sikkim"], "error": None})
-    assert row["verdict"] == "Unable to Verify" and row["last_word"]["not_confirmed"] == ["in the State of Sikkim"]
+def _not_found(*words):
+    return {"stands": False, "not_shown": list(words), "error": None}
 
 
-@pytest.mark.parametrize("condition, words, his_own", [
-    ("Completed projects for a State undertaking", "undertaking", False), ("work for a Central / State Government undertaking", "an undertaking", False), ("an ERP for a public sector undertaking", "undertaking", False),
-    ("work for any undertaking of the State Government", "undertaking of the", False), ("clients: undertakings and boards", "undertaking", False),
-    ("Valid GST registration. Submit an undertaking on letterhead.", "an undertaking on letterhead", True), ("GST registration with a covering letter", "covering letter", True),
-    ("Projects for a State undertaking. Submit an undertaking on letterhead.", "undertaking", False)])                 # not certain which of the two is meant: it holds
-def test_a_client_that_is_an_undertaking_is_no_paper_the_bidder_writes(condition, words, his_own):
-    assert stand.his_own_paper(words, condition) is his_own
+@pytest.mark.parametrize("words, text", [
+    ("a company profile", "The bidder should have valid GST registration and submit a company profile: 10 marks."),
+    ("an undertaking on letterhead", "The bidder should have valid GST registration: 10 marks. Submit an undertaking on letterhead.")])
+def test_a_paper_the_bidder_writes_himself_never_holds_a_row(run, words, text):
+    row, cases, _, _ = run(item("GST registration", text), "replace", _not_found(words))
+    assert words in cases[0]["condition"] and row["verdict"] == "Meets" and f"to enclose with the bid: {words}" in row["notes"]
+
+
+@pytest.mark.parametrize("words, text", [
+    ("undertaking", "The bidder should have valid GST registration as a State undertaking: 10 marks."), ("a State undertaking", "The bidder should have valid GST registration as a State undertaking: 10 marks."),
+    ("an undertaking", "The bidder should have valid GST registration and be an undertaking of the State: 10 marks."),
+    ("an undertaking", "The bidder should have valid GST registration for an undertaking of the State: 10 marks. The bidder shall submit an undertaking."),  # not certain which of the two is meant
+    ("a covering letter", "The bidder should have valid GST registration: 10 marks.")])                                                       # words the condition does not hold
+def test_a_client_or_a_party_is_never_taken_for_a_paper_of_the_bidder(run, words, text):
+    row, _, _, _ = run(item("GST registration", text), "replace", _not_found(words))
+    assert (row["verdict"], row["proven_marks"]) == ("Unable to Verify", 0.0) and row["last_word"]["not_confirmed"] == [words] and not row["last_word"]["enclose"]
+
+
+def test_beside_a_paper_of_his_own_everything_else_still_holds_the_row(run):
+    text = "The bidder should have valid GST registration in the State of Sikkim: 10 marks. Submit an undertaking on letterhead."
+    row, _, _, _ = run(item("GST registration", text), "replace", _not_found("an undertaking on letterhead", "in the State of Sikkim"))
+    assert row["verdict"] == "Unable to Verify" and row["last_word"]["not_confirmed"] == ["in the State of Sikkim"] and row["last_word"]["enclose"] == ["an undertaking on letterhead"]
+
+
+def test_there_is_one_rule_for_both_sides():
+    from backend.app.qualify import enclosed
+    assert stand.bidders_own_paper is enclosed.bidders_own_paper is pq_stand.bidders_own_paper
 
 
 def test_pqs_checks_before_its_last_word_are_the_same_ones(tmp_path):
