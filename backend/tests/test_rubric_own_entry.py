@@ -10,7 +10,7 @@ from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_
 from backend.app.rubric.marks import minimum_in_each
 from backend.app.rubric.pointers import fields, follow_pointers
 from backend.app.settings import settings
-from backend.app.rubric.relations import bare_paper, completes, contract_representation, in_eligibility_list, lift_conditions, only_who_signs, relate_rows, other_subject, same_matter, settle, signatory_authority, subject, withdrawing_this_bid, years_beside_works
+from backend.app.rubric.relations import bare_paper, completes, contract_representation, in_eligibility_list, lift_conditions, only_who_signs, relate_rows, other_subject, same_matter, settle, signatory_authority, split_records, subject, withdrawing_this_bid, years_beside_works
 
 
 def row(rid, text, **k):
@@ -533,3 +533,41 @@ def test_grounds_the_reader_skips_twice_are_still_rows(monkeypatch):
     got = [r["requirement"] for r in H.harvest([dict(PAGE[0], doc_role="rfp")], None, settings).rows]
     for ground in ("Tried to influence the committee", "Submitted forged completion certificates"):
         assert any(ground in q and "shall be rejected in the following eventualities:" in q for q in got), got
+
+
+# what one reading must find without the other -------------------------------------------------------------------------------
+
+
+def ids(text):
+    return [c.id for c in H.segment([{"file": "t.pdf", "page": 1, "text": text}])]
+
+
+def test_a_clause_number_with_a_colon():
+    assert ids("OFFICE OF THE ENGINEER, Phone 12\nClause 4.2: The firm shall own a depot.\nFor queries write to room 9.")[1] == "Clause 4.2"
+    assert "5" not in ids("The firm shall have:\n5: staff")
+
+
+def test_choices_joined_by_or_stay_with_their_sentence():
+    text = "4.1 In the last 4 years the firm must have finished:\na) Three depots of Rs. 1 crore each; OR\nb) Two depots of Rs. 2 crore each; OR\nc) One depot of Rs. 3 crore.\n4.2 The firm shall own 4 trucks."
+    assert ids(text) == ["4.1", "4.2"]
+    assert "4.1(a)" in ids(text.replace("; OR", ";"))  # items that all hold are clauses of their own
+
+
+def test_what_stands_between_conditions_is_shown_to_the_model():
+    text = "7.1 The firm shall own 4 trucks for the work.\n7.2 A fleet of 30 drivers for not less than 2 years.\n7.3 The firm shall own a depot in the State."
+    got = [c.id for c in H.candidates(H.segment([{"file": "t.pdf", "page": 1, "text": text.replace("not less than 2 years", "2 years")}]))]
+    assert got == ["7.1", "7.2", "7.3"]
+    alone = "7.2 A fleet of 30 drivers for 2 years."
+    assert H.candidates(H.segment([{"file": "t.pdf", "page": 1, "text": alone}])) == []
+
+
+def test_no_case_against_the_directors_is_a_declared_fact():
+    assert H._DECLARED_FACT.search("That no criminal cases are pending against the directors of the firm")
+
+
+def test_the_products_and_the_bidders_record_are_two_conditions():
+    r = row("PQ-H1", "The offered billing software should be running in 12 utilities. Minimum 6 years of experience in installing such software in 12 utilities.")
+    a, b = split_records([r])
+    assert a["requirement"] == "The offered billing software should be running in 12 utilities." and "6 years" in b["requirement"] and "id" not in b
+    one = row("PQ-H2", "The firm shall have installed billing software in 12 utilities. The firm shall have 6 years of experience.")
+    assert split_records([one]) == [one]

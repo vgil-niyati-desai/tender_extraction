@@ -105,6 +105,26 @@ def other_subject(a: Any, b: Any) -> bool:
     return x is not None and y is not None and x != y
 
 
+def split_records(rows: list[dict]) -> list[dict]:
+    """'The offered platform should run in 12 hospitals. Minimum 6 years of experience in deploying it in 12 hospitals.' - what the
+    product has done and what the bidder has done, each with its number: two conditions, whichever reading joined them."""
+    from .harvest import _SENTENCE, first_sentences  # noqa: PLC0415
+
+    out: list[dict] = []
+    for r in rows:
+        sents = [x.strip() for x in _SENTENCE.split(str(r.get("requirement") or "")) if x and x.strip()]
+        who = [subject(x) if re.search(r"\d", x) and re.search(r"(?i)\b(?:experience|implement\w*|install\w*|deploy\w*|running|live|operational|operation|suppl\w+|in\s+use)\b", x) else None for x in sents]
+        if not is_bid(r) or r.get("variants") or not {"product", "bidder"} <= set(who) or len(sents) > 6:
+            out.append(r)
+            continue
+        first = who.index(next(w for w in who if w))
+        at = next(n for n, w in enumerate(who) if w and w != who[first])  # the other party's record begins here
+        out.append(dict(r, requirement=" ".join(sents[:at]), source_quote=first_sentences(sents[0]), split_by_code=True))
+        out.append(dict({k: v for k, v in r.items() if k not in ("id", "evidence_required")}, title=("Bidder's own experience" if who[at] == "bidder" else "The product's record"), requirement=" ".join(sents[at:]),
+                        source_quote=first_sentences(sents[at]), split_by_code=True))
+    return out
+
+
 def completes(text: str, cut: str) -> bool:
     """The text is the other one with the rest of its sentence: '... two portals' and '... two portals, and one of them shall be in use'."""
     a, b = re.sub(r"\s+", " ", text).strip(), re.sub(r"\s+", " ", cut).strip().rstrip(" .;,")
@@ -1137,8 +1157,8 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
 
     table, _ = follow_pointers(finish_first_pass(table, pages or []), pages)
     harvested, _ = follow_pointers(harvested, pages)
-    table, cut_t = separate_rows(table)  # a paragraph that states several conditions: a row for each
-    harvested, cut_h = separate_rows(lift_conditions(conduct_out_of_price(harvested)))
+    table, cut_t = separate_rows(split_records(table))  # a paragraph that states several conditions: a row for each
+    harvested, cut_h = separate_rows(split_records(lift_conditions(conduct_out_of_price(harvested))))
     # called a formality by the reader, a conduct rule would be merged into the conflict-of-interest row and never be judged
     harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and (conduct_rule(str(r.get("requirement") or "")) or clean_record(str(r.get("requirement") or "")) or linked_to_consultant(str(r.get("requirement") or "")))
                  else r for r in harvested]

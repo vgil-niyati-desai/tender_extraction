@@ -28,10 +28,10 @@ from .page_filter import (is_employer_procedure_clause, is_template_clause,
                           non_rule_page_keys)
 from .prompt import SYSTEM
 
-_LABEL = re.compile(r"^[ \t]*((?:(?:ITB|GCC|SCC|BDS|NIT|ITT|ITC|Clause|Section)[ \t.-]*)?\d{1,2}(?:\.\d{1,2}){0,3})\.?(?=[ \t]|$)(.*)$",
+_LABEL = re.compile(r"^[ \t]*((?:(?:ITB|GCC|SCC|BDS|NIT|ITT|ITC|Clause|Section)[ \t.-]*)?\d{1,2}(?:\.\d{1,2}){0,3})[.:]?(?=[ \t]|$)(.*)$",
                     re.I)
 _OBLIGATION = re.compile(r"(?i)\b(shall|must|should|required?|requirement|eligib\w*|qualif\w*|minimum|not\s+less\s+than|"
-                         r"at\s+least|turnover|experience|certificat\w*|registration|registered|licen[cs]e|bid\s+security|"
+                         r"at\s*least|not\s+more\s+than|track\s+record|proven|pending|turnover|experience|certificat\w*|registration|registered|licen[cs]e|bid\s+security|"
                          r"earnest|emd|net\s*-?\s*worth|solvency|bid\s+capacity|personnel|equipment|machinery|"
                          r"joint\s+venture|consortium|blacklist\w*|debar\w*|affidavit|undertaking|authori[sz]ation|"
                          r"iso\s*\d|bis\b|cdsco|gst|pan\b|land\s+border|class\s+[a-z0-9]{1,3}\b|validity|not\s+eligible|"
@@ -97,6 +97,16 @@ def _sub_label(m: re.Match, last_letter: str) -> tuple[str, bool] | None:
         return None  # '(ab)' / 'etc)' are not labels
     roman = bool(_ROMAN.match(lab)) and not (lab.lower() in ("i", "v", "x") and last_letter.lower() == chr(ord(lab.lower()) - 1))
     return lab, roman
+
+
+def _first_ends_with_or(lines: list[str], at: int) -> bool:
+    """'... must have completed:' a) three works ...; OR b) two works ...: the items are the choices of one condition."""
+    item = lines[at]
+    for ln in lines[at + 1:at + 9]:
+        if _SUB.match(ln) or _LABEL.match(ln):
+            return bool(_OR_END.search(item))
+        item = f"{item} {ln.strip()}"
+    return False
 
 
 def _pieces(text: str, size: int) -> list[str]:
@@ -168,7 +178,7 @@ def segment(pages: list[dict]) -> list[Clause]:
             if sub is not None and sub[1]:
                 sub = None  # (i) / (ii) items are the parts of their clause's requirement: kept inside it
             if sub is not None and not (sub[0].isupper() and len(sub[0]) == 1) and \
-                    ((not letter and _ALTERNATIVES.search(cur.text[-300:])) or _OR_END.search(cur.text)):
+                    ((not letter and (_ALTERNATIVES.search(cur.text[-300:]) or cur.text.rstrip().endswith(":") and _first_ends_with_or(lines, at))) or _OR_END.search(cur.text)):
                 sub = None  # 'either of the below: a) ... or b) ...' - alternatives of ONE requirement
             if sub is not None:
                 lab, roman = sub
@@ -195,6 +205,8 @@ def segment(pages: list[dict]) -> list[Clause]:
             m = _LABEL.match(line)
             label = m.group(1).strip() if m else ""
             is_label = bool(m) and ("." in label or re.search(r"[A-Za-z]", label) or len(m.group(2).strip()) >= 3)
+            if is_label and label.isdigit() and line[m.end(1):m.end(1) + 1] == ":":
+                is_label = False  # '5: ...' is no clause number, 'Clause 5:' and '5.2:' are
             if is_label and "." not in label and _QUANTITY.match(line):
                 is_label = False  # '7 Year (s)', '60 days' - a value at the start of a line, not clause 7
             if is_label and label.isdigit() and cur is not None:
@@ -285,8 +297,23 @@ _CERT_OR_STATUTORY = re.compile(
 def candidates(clauses: list[Clause]) -> list[Clause]:
     """Clauses that read like a requirement (code pre-filter): an obligation word is enough. The subject need not be the
     bidder - 'the solution must be capable of ...' inside an eligibility list is a condition too; the model decides."""
-    return [c for c in clauses if len(c.text) >= 12 and refused_under(c.announced or c.heading, c.text) or len(c.text) >= 25 and (_OBLIGATION.search(c.text) or _DECLARED_FACT.search(c.text) or linked_to_consultant(c.text) or clean_record(c.text) or refused_under(c.announced or c.heading, c.text))
+    found = [c for c in clauses if len(c.text) >= 12 and refused_under(c.announced or c.heading, c.text) or len(c.text) >= 25 and (_OBLIGATION.search(c.text) or _DECLARED_FACT.search(c.text) or linked_to_consultant(c.text) or clean_record(c.text) or refused_under(c.announced or c.heading, c.text))
             and (not is_template_clause(c.text) or _DECLARED_FACT.search(c.text)) and not is_employer_procedure_clause(c.text)]
+    known = {id(c) for c in found}
+    more = [c for k, c in enumerate(clauses) if id(c) not in known and 25 <= len(c.text) <= 600 and re.search(r"(?i)\d\s*(?:%|years?|months?|lakhs?|crores?|nos?\b)|\b(?:no|not|never|none)\b", c.text[len(c.id):])
+            and not is_template_clause(c.text) and not is_employer_procedure_clause(c.text)
+            and any(0 <= n < len(clauses) and id(clauses[n]) in known and _same_list(c, clauses[n]) for n in (k - 1, k + 1))]
+    return [c for c in clauses if id(c) in known or any(c is m for m in more)]
+
+
+def _same_list(a: Clause, b: Clause) -> bool:
+    """4.2 and 4.3, (c) and (d), 5 and 6: neighbours of one list. What stands between conditions is shown to the model, whatever
+    its words: 'Proven record of supplying 20,000 meters', 'No case is pending against the directors'."""
+    x, y = (re.match(r"^(.*?)(\d{1,2}|[a-z])\)?$", c.id) for c in (a, b))
+    if not x or not y or a.file != b.file or x.group(1) != y.group(1) or x.group(2).isdigit() != y.group(2).isdigit():
+        return False
+    p, q = (int(m.group(2)) if m.group(2).isdigit() else ord(m.group(2)) for m in (x, y))
+    return abs(p - q) == 1
 
 
 UNIT_CHARS = 650  # the text of one entry of a classify question: a clause is always read whole, in units of this size
@@ -325,7 +352,7 @@ _DECLARED_FACT = re.compile(
     r"insolven|bankrupt|liquidation|litigation|legal\s+(?:action|proceedings|cases?)|criminal|conflict\s+of\s+interest|corrupt|fraudulent)"
     # the same fact put the other way round: 'No legal or regulatory action is pending against us'
     r"|\bno\b[^.;]{0,80}\b(?:actions?|proceedings?|cases?|litigations?|investigations?|enquir(?:y|ies)|inquir(?:y|ies)|suits?|prosecutions?)\b[^.;]{0,60}"
-    r"\b(?:pending|initiated|instituted|under\s*way|contemplated|filed)\b[^.;]{0,40}\bagainst\s+(?:us|me|our|my|(?:the\s+)?(?:bidder|firm|company|agency|tenderer|applicant))\b"
+    r"\b(?:pending|initiated|instituted|under\s*way|contemplated|filed)\b[^.;]{0,40}\bagainst\s+(?:us|me|our|my|(?:(?:the|its|our|any\s+of\s+(?:the|its|our))\s+)?(?:bidder|firm|company|agency|tenderer|applicant|proprietors?|partners?|directors?|promoters?))\b"
     # and what it has paid: 'we have paid all taxes and filed our returns'
     r"|(?:\b(?:i\s*/\s*we|we|i)\b|\b(?:the|our)\s+(?:bidder|firm|company|agency)\b)[^.;]{0,160}?\b(?:have|has|having)\s+(?:\w+\s+){0,2}?(?:paid|deposited|cleared|discharged|filed)\b[^.;]{0,80}?\b(?:tax(?:es)?|statutory\s+dues|returns?|gst|epf|provident\s+fund)\b")
 _CONDUCT = (r"(?:corrupt\w*|fraud\w*|collusi\w+|coerci\w+|brib\w+|bid-?\s?rigging|cartel\w*|(?:prohibited|undesirable|restrictive|obstructive|unethical|unfair|illegal)\s+(?:trade\s+)?(?:practices?|means|conduct|activit\w+))")
