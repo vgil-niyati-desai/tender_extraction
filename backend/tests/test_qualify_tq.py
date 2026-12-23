@@ -756,3 +756,27 @@ def test_an_order_does_not_prove_an_ongoing_work(monkeypatch):
     row = M.experience(ctx, item("Experience in ongoing/completed similar works", "1 project: 8 marks; 2 or more projects: 10 marks.", 10, proof="Work orders or completion certificates"),
                        S.read(SLABS))
     assert [u["status"] for u in row.units] == ["possible"] and row.evidence_verdict == I.PARTIAL
+
+
+@pytest.mark.parametrize("thing, quote, own", [
+    ("BBPS", "BBPS (Bharat Bill Payment System)\nBus Ticketing facility", True), ("CKYC", "Modules:\n* cKYC\n* HR", True), ("Payroll", "2. Payroll - Rs. 3,20,000", True),
+    ("RBI", "HR Module/RBI Returns.", False), ("RBI", "* RBI Returns\n* HR", False), ("Trade Licence", "Trade Licence is being run by another agency", False),
+    ("DLP", "DLP was dropped from the order", False), ("HR", "Dy. Manager (HR) will be the nodal officer", False), ("UPI", "integration as per UPI guidelines", False)])
+def test_an_entry_of_an_orders_list(thing, quote, own):
+    assert E._own_line(thing, quote) is own
+
+
+@pytest.mark.parametrize("thing, quote, paper, named", [
+    ("ATM switch", "completed the implementation of an EFT Payments Switch", "RE: ATM EFT Payments Switch Implementation", True),
+    ("ATM switch", "completed the integration of IMPS Switch services", "RE: IMPS Switch implementation", False),
+    ("Building Plan Approval", "online approval of building plans is in use", "", True), ("Mobile Banking", "net banking is live", "", False),
+    ("Property Tax", "the tax portal is live", "", False), ("UPI", "the switch is live", "", False)])
+def test_a_quote_names_a_thing_word_by_word(thing, quote, paper, named):
+    assert E._names(thing, quote, paper or quote) is named
+
+
+@pytest.mark.parametrize("text, is_list", [("Full marks for live integration with ATM switch and interbank networks.", False),
+                                           ("Full marks if live integration with both ATM switch and interbank networks.", True)])
+def test_a_pair_is_a_list_only_when_the_row_says_both(text, is_list):
+    llm = SimpleNamespace(enabled=True, fast_model="f", json_call=lambda *a, **k: {"things": ["ATM switch", "interbank networks"], "asked": "live integration with {LIST}"})
+    assert bool((L.ask(llm, "Switch integration", text) or {}).get("things")) is is_list

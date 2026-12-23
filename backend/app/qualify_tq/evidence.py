@@ -374,7 +374,7 @@ def named_when_done(ctx: Ctx, units: list[dict[str, Any]], row_id: str) -> dict[
                 check = _bare_name(words, pages) or check
             if not _abbreviations_there(t, " ".join(pages.values())):
                 continue  # an IMPS letter is no letter about an ATM switch, whatever the model says
-            if check["verified"] and (not units[n]["named"] or _named_plainly(t, check["text"]) or _other_name(t, check["text"])):
+            if check["verified"] and (not units[n]["named"] or _names(t, check["text"], " ".join(pages.values()))):
                 out[n][t] = {"quote": check["text"], "page": check["page"], "pms_doc_id": d, "file_name": meta.get("file_name")}
     return out
 
@@ -395,6 +395,17 @@ def _is_state(thing: str) -> bool:
     """'Live/Operational status' says how a thing stands, not what it is."""
     words = re.findall(r"[a-z]+", re.sub(r"\([^()]*\)", " ", thing.lower()))
     return bool(words) and all(w in _STATE_ONLY for w in words)
+
+
+def _names(thing: str, quote: str, paper: str) -> bool:
+    """The quoted words name the listed thing: as printed, by its other name, or word by word ('ATM switch' in 'ATM EFT Payments Switch'; an
+    abbreviation may stand elsewhere in the paper, its subject line for one)."""
+    if _named_plainly(thing, quote) or _other_name(thing, quote):
+        return True
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z\-]+", re.sub(r"\([^()]*\)", " ", thing)) if w.lower() not in ("and", "of", "the", "for", "to", "in", "with")]
+    plain = [w for w in words if not w.isupper()]
+    return len(words) >= 2 and bool(plain) and all(re.search(rf"\b{re.escape(w[:max(4, len(w) - 3)])}", quote, re.I) for w in plain) and \
+        all(_named_plainly(w, paper) for w in words if w.isupper())
 
 
 def _bare_name(words: str, pages: dict[int, str]) -> dict[str, Any] | None:
@@ -455,6 +466,16 @@ _ITEM_SYSTEM = (
     "{\"answers\": [{\"project\": <number>, \"name\": \"...\", \"answer\": \"ordered|mentioned\", \"why\": \"<under 12 words>\"}]}.")
 
 
+def _own_line(thing: str, quote: str) -> bool:
+    """The thing is an entry of its own in a list the paper prints ('BBPS (Bharat Bill Payment System)', '* cKYC', '2. Payroll - Rs 3 lakh'): after
+    a line start, bullet or number, and followed by the end, a bracket, a price or the next entry, never by more words ('RBI Returns')."""
+    letters = re.sub(r"[^a-z0-9]", "", thing.lower())
+    name = r"[^a-z0-9\n]{0,3}".join(map(re.escape, letters))
+    start = r"(?:^|\n|[•*|©+]|(?:^|\s)\(?(?:\d{1,2}|[a-h]|[ivx]{1,4})[.)])\s*"
+    end = r"\s*(?:$|\n|[•*|©+;]|\([^()\n]{2,60}\)|[-–:|]\s*(?:Rs|INR|₹|\d))"
+    return len(letters) >= 2 and bool(re.search(start + name + end, quote.lower().replace("rs", "Rs").replace("inr", "INR")))
+
+
 def only_mentioned(ctx: Ctx, units: list[dict[str, Any]], requirement: str, row_id: str) -> dict[tuple[int, str], str]:
     """{(unit number, listed thing): why} for things whose name stands in the project's quotes without the asked work."""
     asked = [(n, u) for n, u in enumerate(units) if u["shown_items"]]
@@ -474,7 +495,7 @@ def only_mentioned(ctx: Ctx, units: list[dict[str, Any]], requirement: str, row_
     for k, (n, u) in enumerate(asked, 1):
         for t in u["shown_items"]:
             answer, why = said.get((k, t.lower()), ("", ""))  # no answer decides nothing: the thing stays possible
-            if answer == "mentioned":
+            if answer == "mentioned" and not any(_own_line(t, str(e["quote"])) for e in u["_evidence"]):
                 out[(n, t)] = why
     return out
 

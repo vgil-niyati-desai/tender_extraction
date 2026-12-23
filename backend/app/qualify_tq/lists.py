@@ -210,6 +210,7 @@ _SYSTEM = (
     "financial years; marks slabs; topics of a presentation or plan.\n"
     'Reply with one JSON object: {"things": ["..."], "asked": "..."}')
 
+_EACH = re.compile(r"\b(?:both|all|each|every|per)\b", re.I)
 _MAYBE = re.compile(r"\b(?:all|each|every|both|entire|complete|following|below|above|mentioned)\b|[,;/&\n].*[,;/&\n]|\([^()]*,[^()]*\)", re.I | re.S)
 
 
@@ -223,7 +224,8 @@ def ask(llm, title: str, body: str, *, model: str | None = None, section: str | 
         if not isinstance(got, dict):
             return None
         things = [re.sub(r"^(?:and|&|or)\s+", "", " ".join(str(t).split()).strip(" .;,"), flags=re.I) for t in got.get("things") or [] if str(t).strip()]
-        if not things:
+        if not things or (len(things) == 2 and not _EACH.search(f"{title}. {body}")):
+            # 'integration with A and B' is one condition with two parts; as a list, two half-fitting projects would make it whole
             return {"things": [], "asked": None, "source": "llm"}
         asked = tidy(got.get("asked"), things)
         bad = problems(f"{title}\n{body}", things, asked)
