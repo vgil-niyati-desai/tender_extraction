@@ -363,7 +363,7 @@ def as_on_date(text: str) -> tuple[date | None, str | None]:
 
 
 # 'last three audited financial years', 'audited balance sheets for the last three years': only years whose audit could
-# be done by the bid date count; a financial year is taken as auditable six months after it ends (31 March -> 30 Sept)
+# be done by the bid date count; a financial year is taken as auditable three months after it ends (31 March -> 30 June)
 _AUDITED = re.compile(r"\baudited\b", re.I)
 _SENTENCE_END = re.compile(r"[.;](?=\s+[A-Z(•\-])|\n|•")
 
@@ -412,7 +412,7 @@ def period(text: str, bid_date: date | None, *, financial: bool = False, audited
 
     Audited years ('last three audited financial years', 'audited balance sheets for the last three years', 'the last
     audited financial report' = one year; or ``audited=True``) counted back from the bid date are the latest years that could be audited by then: a year that
-    ended less than six months before the bid is left out, unless it is in ``audited_fys`` (an audited statement for
+    ended less than three months before the bid is left out, unless it is in ``audited_fys`` (an audited statement for
     it dated on or before the bid date is held); the year left out is returned as ``not_yet_audited`` and the window
     that would hold it as ``unaudited_fys``. A stated
     'as on' date or an explicit FY list is used as written.
@@ -454,14 +454,14 @@ def period(text: str, bid_date: date | None, *, financial: bool = False, audited
                 years = "the latest audited financial year" if n == 1 else f"the last {n} audited financial years"
                 if latest in set(audited_fys):
                     how = (f"assumed: {years} before the bid date {bid_date:%d.%m.%Y}; FY {latest} ended "
-                           f"31.03.{last_end}, less than six months before the bid, and counts because its audited "
+                           f"31.03.{last_end}, less than three months before the bid, and counts because its audited "
                            "statement dated on or before the bid date is in PMS")
                 else:
                     out["not_yet_audited"] = latest
                     out["unaudited_fys"] = [fy_label(y) for y in range(last_end - n, last_end)]
                     last_end -= 1
                     how = (f"assumed: {years} before the bid date {bid_date:%d.%m.%Y}: FY {latest} ended "
-                           f"31.03.{last_end + 1}, less than six months before the bid, so it could not yet be audited "
+                           f"31.03.{last_end + 1}, less than three months before the bid, so it could not yet be audited "
                            "(no audited statement for it dated on or before the bid date in PMS)")
         else:
             out["problem"] = (f"'{m.group(0)}' cannot be placed: the requirement gives no 'as on' date and the bid "

@@ -1,5 +1,5 @@
 """'Last three audited financial years' are the years that could be audited by the bid date: a year that ended less
-than six months before the bid counts only when PMS holds its audited statement dated on or before the bid date.
+than three months before the bid counts only when PMS holds its audited statement dated on or before the bid date.
 Wording without 'audited' keeps the calendar rule (the last years completed before the bid)."""
 from __future__ import annotations
 
@@ -91,7 +91,7 @@ def test_the_pms_statement_date_decides_the_just_ended_year(tmp_path, docs, fys)
 def test_turnover_uses_the_audited_years_and_says_why(tmp_path):
     p = C.check_turnover(_ctx(tmp_path, [CA], CA_PAGE), {"id": "A", "requirement": AUDITED3}, EvidenceBag("A"))[0]
     assert p["verdict"] == MEETS and "FY 2021-22, 2022-23, 2023-24" in p["part"]
-    assert "FY 2024-25 ended 31.03.2025, less than six months before the bid" in p["explanation"]
+    assert "FY 2024-25 ended 31.03.2025, less than three months before the bid" in p["explanation"]
 
 
 def test_the_year_left_out_is_shown_for_review_when_it_would_change_the_verdict(tmp_path):
