@@ -93,9 +93,9 @@ _YEARS = r"(?:years|year|yrs?\.?|fys|fy|f\.y\.?s?)(?:')?"
 _LAST = r"(?:immediate(?:ly)? past|immediate(?:ly)? preceding|immediate(?:ly)? last|last|past|previous|preceding|latest)"
 _PRE = r"(?:(?:for|in|during|over|of|as per|within|at the end of) )?(?:(?:a )?(?P<each>each|every|all)(?: (?:financial )?years?)?(?: (?:one )?(?:of|for|in|during))? )?(?:the |its |their )?(?:(?:respective|said) )?"
 _FYONE = r"(?:(?:and |for )*(?:fy|f\.y\.?|financial year|ay|a\.y\.?|assessment year)[ .:]*)?(?:\d{4}|\d{2})-\d{2,4}"
-_FYLIST = (r"(?:(?:at|as at) the (?:close|end) of )?(?:(?:i\.? ?e\.?|namely|viz\.?|that is|being)[ ,:]*)?(?:(?:for|of|in|during|as per) )?(?:the )?(?:last )?(?P<w>(?:financial years?|fiscal years?|assessment years?|fys?|f\.y\.?s?|ays?|a\.y\.?s?)?)[ .:,(\[]*"
+_FYLIST = (r"(?:(?:at|as at) the (?:close|end) of )?(?:(?:i\.? ?e\.?|namely|viz\.?|that is|being)[ ,:]*)?(?:(?:for|of|in|during|as per|from|over|between) )?(?:the )?(?:last )?(?P<w>(?:financial years?|fiscal years?|assessment years?|fys?|f\.y\.?s?|ays?|a\.y\.?s?)?)[ .:,(\[]*"
            rf"(?P<list>{_FYONE}(?:[ ,&/]*(?:and|to|till|&|,|/| )[ ,&]*{_FYONE})*)")
-_BID = (r"(?:the )?(?:last |due |closing |final )?(?:date (?:and time )?)?(?:of |for )?(?:the )?(?:submission of (?:the |this |its |their )?(?:bids?|tenders?|proposals?|rfp|offers?)|(?:bid|tender|proposal)s? (?:submission|due|closing|opening)?(?: date)|(?:bid|tender|proposal)s? (?:submission|due|closing)|"
+_BID = (r"(?:the )?(?:last |due |closing |final )?(?:date (?:and time )?)?(?:of |for )?(?:the )?(?:submission of (?:the |this |its |their )?(?:bids?|tenders?|proposals?|rfp|offers?)|(?:bid|tender|proposal)s?(?: (?:submission|due|closing|opening))? date|(?:bid|tender|proposal)s? (?:submission|due|closing)|"
         r"receipt of (?:the )?bids|submission|bidding|(?:the )?bids?|(?:the )?tender)")
 _ISSUE = r"(?:the )?(?:date of )?(?:the )?(?:issue|publication|floating) of (?:the |this )?(?:rfp|tender|nit|bid|eoi)(?: document)?|(?:the )?date of (?:the |this )?(?:rfp|nit|eoi)"
 _MON = "|".join(sorted((m for m in MONTHS), key=len, reverse=True))
@@ -104,12 +104,20 @@ _ASON = rf"(?:as on(?: the)? (?:financial year|fy) (?:ending|ended)(?: on)?|as o
 
 # where money comes from: only words that name a line of business; the phrase is compared word for word with what the app checked
 _TRADE = (r"(?:it|ites|information|technology|software|hardware|erp|services?|solutions?|business|operations?|indian?|development|implementation|application|applications|maintenance|support|and|or|its|the|their|"
-          r"related|projects?|works?|consultancy|power|web|mobile|system|integration|domestic|cloud|associated|of|in|as|a|platform)")
+          r"related|developing|implementing|developers?|projects?|works?|consultancy|power|web|mobile|system|integration|domestic|cloud|associated|of|in|as|a|platform)")
 _SCOPE = rf"(?:(?:exclusively|only|solely|generated|derived|earned|arising) )*(?:from|out of|by way of) (?P<scope>{_TRADE}(?:[ ,/&]+{_TRADE})*)"
 
-_SUBJECT = (r"(?:(?:the|a|an|any|our) )?(?:(?:sole|prime|interested|prospective|participating|eligible) )?(?:bidder|tenderer|applicant|agency|company or firm|firm|firms|company|vendor|service provider|bidders|bidding entity|supplier|contractor)"
+_SUBJECT = (r"(?:(?:the|a|an|any|our) )?(?:(?:sole|prime|interested|prospective|participating|eligible|intending|bidding) )?(?:bidder|tenderer|applicant|agency|company or firm|firm|firms|company|vendor|service provider|bidders|bidding entity|supplier|contractor)"
             r"(?: ?(?:/|or) ?(?:the )?(?:consortium partners?|firm|company|agency|tenderer|(?:oem|original (?:solution|software) developer)(?: ?\( ?osd ?\))?))?(?:'s?)?(?! (?:should|shall|must) not have been)")
-_GLUE = r"(?:should|shall|must|has to|needs? to|is required to|also|necessarily|mandatorily|have|has|having|had|possess(?:es|ing)?|be|is|are|been|a|an|the|of|with|and be|to be|own|show|achieved|reported|recorded|posted|generated|registered a|as follows|its|their|for)"
+# Neutral words, each list with the reason why none of its words can restrict a condition:
+#  _MODAL  says that the condition is a duty; which duty is said by the words after it
+#  _HAVE   says that the bidder has, shows or hands in the thing named after it; the thing itself is always a slot of its own
+#  _PLAIN  articles, 'be', and words that ask for a certificate or registration in force (which is checked in any case)
+_MODAL = r"(?:should|shall|must|has to|have to|needs? to|(?:is|are) (?:required|expected|obliged) to|be able to|will|also|necessarily|mandatorily|compulsorily)"
+_HAVE = (r"(?:have|has|having|had|possess(?:es|ing|ed)?|(?:be )?in possession of|hold(?:s|ing)?|held|own|maintain(?:s|ed|ing)?|demonstrate[sd]?|show(?:s|n|ed)?|exhibit(?:ed)?|attain(?:ed)?|achieved?|clocked|recorded|reported|posted|generated|obtained|"
+         r"acquired|secured|submit(?:ted)?|furnish(?:ed)?|provided?|produced?|enclosed?|attach(?:ed)?|upload(?:ed)?|present|fulfil|satisfy|copies of|a copy of|proof of)")
+_PLAIN = r"(?:a|an|the|its|their|be|been|is|are|valid|active|current|live|unexpired|existing|both|following|the following|as under|as follows|with)"
+_GLUE = rf"(?:{_MODAL}|{_HAVE}|{_PLAIN}|and be|to be|registered a|of|for)"
 
 _words: dict[str, re.Pattern] = {}
 
@@ -139,6 +147,18 @@ class _Reader:
             self.far = max(self.far, _GAP.match(self.t, m.end()).end())
             return m
         return None
+
+
+def _lead(r: _Reader, i: int, extra: str = r"$^") -> int:
+    """The place after the subject (once) and any neutral words: 'The bidder should have a valid ...'."""
+    subject = False
+    while True:
+        m = None if subject else r.at(_SUBJECT, i)
+        subject = subject or bool(m)
+        m = m or r.at(_MODAL, i) or r.at(_HAVE, i) or r.at(_PLAIN, i) or r.at(extra, i)
+        if not m:
+            return i
+        i = _GAP.match(r.t, m.end()).end()
 
 
 class _TooLong(Exception):
@@ -181,7 +201,7 @@ def _direction(r: _Reader, i: int) -> tuple[int, str, Any] | None:
 
 
 def _after(r: _Reader, i: int) -> tuple[int, str, Any] | None:
-    m = r.at(r"(?:or|and|&) (?:more|above|higher)", i)
+    m = r.at(r"(?:or|and|&) (?:more|above|higher)|(?:at|as) (?:a |the )?(?:minimum|least)", i)
     return (m.end(), "dir", "min") if m else None
 
 
@@ -195,6 +215,8 @@ def _k_of_n(r: _Reader, i: int) -> tuple[int, str, Any] | None:
 def _years(r: _Reader, i: int) -> tuple[int, str, Any] | None:
     if got := _k_of_n(r, i):
         return got
+    if (m := r.at(rf"{_COUNT}-years?(?= (?:average|avg))", i)) and (n := _count(m)):
+        return m.end(), "years", {"n": n}
     for p in (rf"{_PRE}{_LAST} {_COUNT} (?P<q>{_Q}){_YEARS}", rf"{_PRE}{_COUNT} (?P<q>(?:{_LAST} |financial |fiscal |audited |assessment ){_Q}){_YEARS}"):
         m = r.at(p, i)
         if m and (n := _count(m)):
@@ -328,6 +350,12 @@ _net_worth_head = _simple("head", r"(?:minimum )?net[ -]?worth")
 _positive = _simple("positive", r"positive|not (?:be )?negative")
 
 
+def _in_any(r: _Reader, i: int) -> tuple[int, str, Any] | None:
+    """'in any of the last three years' of a figure: one year or every year? Read the strict way."""
+    got = _not_in_any(r, i)
+    return (got[0], "years", {**got[2], "never": False, "each": True}) if got else None
+
+
 def _none_negative(r: _Reader, i: int) -> tuple[int, str, Any] | None:
     m = r.at(rf"not be negative in any of (?:the )?{_LAST} {_COUNT} (?P<q>{_Q}){_YEARS}", i)
     return (m.end(), "years", {"n": n, "audited": "audited" in m.group("q"), "ay": False, "positive": True}) if m and (n := _count(m)) else None
@@ -342,16 +370,16 @@ def _not_in_any(r: _Reader, i: int) -> tuple[int, str, Any] | None:
     return (m.end(), "years", {"n": n, "audited": "audited" in m.group("q"), "ay": False, "never": True}) if m and (n := _count(m)) else None
 
 
-_turnover = _money("turnover", _turnover_head, [_simple("mode", r"\(?average of", "average"), _simple("mode", r"(?:taken |put |all )together|in total|in aggregate|cumulatively", "total"), _by_ca], lambda s: "amount" in s and (s.get("years") or {"n": 1}).get("n", 1) is not None or "amount" in s and "fys" in s)
+_turnover = _money("turnover", _turnover_head, [_simple("mode", r"\(?average of", "average"), _simple("mode", r"on (?:an )?average", "average"), _simple("mode", r"(?:taken |put |all )together|in total|in aggregate|cumulatively", "total"), _by_ca, _in_any], lambda s: "amount" in s and (s.get("years") or {"n": 1}).get("n", 1) is not None or "amount" in s and "fys" in s)
 _net_worth = _money("net_worth", _net_worth_head, [_none_negative, _positive, _by_ca], lambda s: ("positive" in s or (s.get("years") or {}).get("positive") or "amount" in s) and ("dir" not in s or "amount" in s))
-_profit_head = _simple("head", r"profit[ -]?making(?: (?:company|entity|firm|organi[sz]ation))?|profitable(?: (?:company|entity))?|(?:(?:made|earned|make|making|positive) )?(?:a )?(?:net )?profits?(?: after tax(?:es)?(?: ?\( ?pat ?\))?)?")
-_no_loss = _simple("head", r"not (?:have )?(?:incurred|made|suffered)(?: an?y?)?(?: net)? loss(?:es)?", "no loss")
+_profit_head = _simple("head", r"profit[ -]?making(?: (?:company|entity|firm|organi[sz]ation))?|profitable(?: (?:company|entity|firm|organi[sz]ation))?|(?:(?:made|earned|earning|make|making|positive) )?(?:a )?(?:net )?profits?(?: after tax(?:es)?(?: ?\( ?pat ?\))?)?")
+_no_loss = _simple("head", r"not (?:have )?(?:incurred|made|suffered)(?: an?y?)?(?: net)? loss(?:es)?|not be (?:a )?loss[- ]making(?: (?:company|firm|entity|organi[sz]ation))?", "no loss")
 _profit = _money("profit", _profit_head, [_no_loss, _not_in_any, _by_ca], lambda s: ("dir" not in s or "amount" in s) and (s["head"] == "no loss" or not (s.get("years") or {}).get("never")))
-_solvency_head = _simple("head", r"(?:(?:valid|latest|bank|banker's) )*solvency certificates?|bank solvency|solvent (?:to the extent of|up to|for)")
+_solvency_head = _simple("head", r"(?:(?:valid|latest|bank|bankers?'?s?) )*solvency certificates?|bank solvency|solvent (?:to the extent of|up to|for)|solvency")
 
 
 def _bank(r: _Reader, i: int) -> tuple[int, str, Any] | None:
-    m = r.at(r"(?:as per (?:a |the )?certificates? )?(?:from|issued by|of) (?:(?:a|any|its|their|the|bidder's|the bidder's) )*(?P<k>(?:(?:nationali[sz]ed|scheduled|commercial) (?:(?:or|/) )?)*)(?:bankers?|banks?)", i)
+    m = r.at(r"(?:(?:as per|through|by|against|by way of) (?:a |the )?certificates? )?(?:from|issued by|certified by|of) (?:(?:a|any|its|their|the|bidder's|the bidder's) )*(?P<k>(?:(?:nationali[sz]ed|scheduled|commercial) (?:(?:or|/) )?)*)(?:bankers?|banks?)", i)
     if not m:
         return None
     k = m.group("k")
@@ -366,7 +394,12 @@ def _fresh(r: _Reader, i: int) -> tuple[int, str, Any] | None:
     return m.end(), "fresh_days", n * {"d": 1, "m": 30, "y": 365}[m.group("u")[0]]
 
 
-_solvency = _money("solvency", _solvency_head, [_bank, _fresh, _simple("glue", r"submit|furnish|provide|produce|enclose|certificate|worth|(?:shall|should|must) be (?:submitted|furnished|enclosed|provided)")], lambda s: "amount" in s and "scope" not in s and not {"years", "fys", "as_on"} & set(s))
+def _dated_after(r: _Reader, i: int) -> tuple[int, str, Any] | None:
+    m = r.at(rf"(?:(?:issued|dated|obtained) )?(?:on or after|after|not (?:earlier than|before))(?: the)? (?P<d>{_DAY})", i)
+    return (m.end(), "after", d) if m and (d := parse_date(m.group("d"))) else None
+
+
+_solvency = _money("solvency", _solvency_head, [_bank, _fresh, _dated_after, _simple("glue", r"submit|furnish|provide|produce|enclose|certificate|worth|(?:shall|should|must) be (?:submitted|furnished|enclosed|provided)")], lambda s: "amount" in s and "scope" not in s and not {"years", "fys", "as_on"} & set(s))
 
 def _erosion(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
     m = r.at(rf"(?:(?:and )?(?:the )?net[ -]?worth(?: of (?:the )?(?:bidder|firm|company|agency))? )?(?:(?:should|shall|must|has|have) )*not (?:have )?(?:been )?eroded by more than (?P<p>\d{{1,2}}) ?(?:%|percent|per ?cent)?(?: ?\([a-z ]+(?:percent|per ?cent)?\))?", i)
@@ -378,9 +411,9 @@ def _erosion(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
 
 # ---------------------------------------------------------------- legal form
 
-_ACT = (r"(?:the )?(?:(?:relevant|applicable|appropriate|respective) (?:indian )?(?:acts?|laws?)|(?:indian )?(?:compan(?:y|ies) act|(?:indian )?partnerships? act|(?:limited liability partnerships?|llps?)(?: ?\( ?llps?\)?)? act|llp act|societies registration act|co-?operative societies act)"
+_ACT = (r"(?:the )?(?:(?:relevant|applicable|appropriate|respective) (?:indian )?(?:acts?|laws?)|laws? of india|indian laws?|(?:indian )?(?:compan(?:y|ies) act|(?:indian )?partnerships? act|(?:limited liability partnerships?|llps?)(?: ?\( ?llps?\)?)? act|llp act|societies registration act|co-?operative societies act)"
         r"(?:(?:,? ?\(?of\)?)?,? ?(?:18|19|20)\d\d(?: ?(?:/|or|and|&) ?(?:(?:the )?(?:indian )?compan(?:y|ies) act,? ?)?(?:19|20)\d\d)*)?)")
-_AMENDED = r"(?: ?\(?(?:as amended(?: till date| from time to time| up ?to date)?|(?:and|or) (?:any )?(?:subsequent )?amendments? thereto|(?:and|or) any amendments? thereof)\)?,?)*"
+_AMENDED = r"(?: ?\(?(?:as amended(?: till date| from time to time| up ?to date)?|(?:and|or) (?:any )?(?:subsequent )?amendments? thereto|(?:and|or) any amendments? thereof|or (?:any |the )?(?:previous|earlier|prior) compan(?:y|ies) (?:law|act)s?)\)?,?)*"
 _FORMS_OF = [  # (what the wording names, does a public limited company fill it?)
     (r"(?:public ?/ ?private|private ?/ ?public|(?:a )?(?:private limited|public limited|private|public) or (?:a )?(?:private|public)) (?:limited|ltd\.?) compan(?:y|ies)", {"company"}),
     (r"(?:pvt\.?|private) (?:ltd\.?|limited) ?/ ?public (?:ltd\.?|limited)(?: compan(?:y|ies))?", {"company"}),
@@ -390,12 +423,12 @@ _FORMS_OF = [  # (what the wording names, does a public limited company fill it?
     (r"limited liability partnerships?(?: firms?)?(?: ?\( ?llps?\)?)?|llps?(?: firms?)?", {"llp"}), (r"partnerships?(?: firms?)?", {"partnership"}),
     (r"(?:sole )?propriet(?:orship|ary)(?: (?:firms?|concerns?))?", {"proprietorship"}), (r"co-?operative societ(?:y|ies)|societ(?:y|ies)|trusts?|institutions?", {"society"}),
     (r"consortium(?: ?/ ?joint venture)?|joint ventures?", {"consortium"}), (r"firms?", {"firm"})]
-_REG = rf"(?:(?:duly |legally )?(?:registered|incorporated|formed|established|constituted)(?: and incorporated)?(?: in india)?(?: ?\(?(?:registered )?(?:under|as per) (?P<act>{_ACT})\)?{_AMENDED}(?:,? ?(?:or|and|&|/) (?P<act2>{_ACT})\)?{_AMENDED})*)?(?: in india)?)"
+_REG = rf"(?:(?:(?:duly |legally )?(?:registered|incorporated|formed|established|constituted)|(?=within the meaning of|as defined))(?: and incorporated)?(?: in india)?(?: ?\(?(?:registered )?(?:under|as per|within the meaning of|as defined (?:in|under)) (?P<act>{_ACT})\)?{_AMENDED}(?:,? ?(?:or|and|&|/) (?P<act2>{_ACT})\)?{_AMENDED})*)?(?: in india)?(?: as a (?:company|legal entity))?)"
 
 
 def _entity_one(r: _Reader, i: int) -> Iterator[tuple[int, dict[str, Any]]]:
     """One legal form with what is said of it: 'a company incorporated in India under the Companies Act, 1956'."""
-    word = r"(?:either|a|an|the|any|valid|duly|registered|incorporated|legally|legal(?! entit)|indian(?! compan\w+ act| partnership act))"
+    word = r"(?:either|a|an|the|any|valid|duly|registered|incorporated|legally|single|legal(?! entit)|indian(?! compan\w+ act| partnership act))"
     m = r.at(rf"{word}(?: {word})*", i)
     lead, j = (m.group(0) if m else ""), (_GAP.match(r.t, m.end()).end() if m else i)
     for p, fills in _FORMS_OF:
@@ -419,7 +452,7 @@ def _entity_one(r: _Reader, i: int) -> Iterator[tuple[int, dict[str, Any]]]:
 
 
 def _company_act(text: str) -> bool:
-    return bool(re.search(r"compan(?:y|ies) act|(?:relevant|applicable|appropriate|respective) (?:indian )?(?:act|law)", text))
+    return bool(re.search(r"compan(?:y|ies) act|laws? of india|indian laws?|(?:relevant|applicable|appropriate|respective) (?:indian )?(?:act|law)", text))
 
 
 def _entity(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
@@ -432,7 +465,7 @@ def _entity(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
     def more(k: int, got: list[dict[str, Any]]) -> Iterator[tuple[int, list[dict[str, Any]]]]:
         for end, one in _entity_one(r, k):
             new = [*got, one]
-            sep = re.compile(r"[\s,;/()\-]*(?:(?:or|and/or)\b[\s,/()\-:]*)?(?:(?:[a-h]|\d)[.)]\s*)?").match(r.t, end)
+            sep = re.compile(r"[\s,;/()\-]*(?:(?:or|and/or|such as|namely|like|i\.e\.)(?![a-z])[\s,/()\-:]*)?(?:(?:[a-h]|\d)[.)]\s*)?").match(r.t, end)
             if sep.end() > end:
                 yield from more(sep.end(), new)
             yield end, new
@@ -443,11 +476,11 @@ def _entity(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
 
 # ---------------------------------------------------------------- how long the company exists
 
-_ALIVE = r"(?:in (?:continuous )?existence|in (?:continuous )?operations?|existed|registered|in (?:the )?business|operational|operating|operations?|functioning|functional|existing|existence|active|incorporated|established|founded|formed|set up)"
+_ALIVE = r"(?:in (?:continuous )?existence|in (?:continuous )?operations?|existed|registered|in (?:the )?business|operational|operating|operations?|functioning|functional|existing|existence|active|standing|set up|incorporated|established|founded|formed|set up)"
 
 
 def _span(r: _Reader, i: int) -> tuple[int, str, Any] | None:
-    m = r.at(rf"(?:(?:for|since|of|from) )?(?:(?:the|a) )?(?:(?P<d>{_MIN}|{_MORE}|{_MAX}) )?(?:the )?(?:(?:{_LAST}) )?(?:(?P<d2>{_MIN}) )?(?:period of )?{_COUNT} ?\+? (?:(?:completed|full|complete|consecutive|continuous|financial) )*{_YEARS}", i)
+    m = r.at(rf"(?:(?:for|since|of|from) )?(?:(?:the|a) )?(?:(?P<d>{_MIN}|{_MORE}|{_MAX}) )?(?:the )?(?:(?:{_LAST}) )?(?:(?P<d2>{_MIN}) )?(?:period of )?{_COUNT} ?\+?(?: or more)? (?:(?:completed|full|complete|consecutive|continuous|financial) )*{_YEARS}", i)
     if not m or not (n := _count(m)):
         return None
     d = m.group("d")
@@ -460,7 +493,7 @@ _trade_field = _simple("x", "x")
 
 def _field(r: _Reader, i: int) -> tuple[int, str, Any] | None:
     """The line of work the years must be in: compared word for word with what the app looked for."""
-    m = r.at(rf"(?:in the (?:business|field|area|domain) of|in) (?!india\b|existence|operation|business)(?P<f>{_TRADE}(?:[ ,/&]+{_TRADE})*)", i)
+    m = r.at(rf"(?:in the (?:business|field|area|domain) of|in|of(?= (?:it|software|information|erp)\b)|as an?) (?!india\b|existence|operation|business)(?P<f>{_TRADE}(?:[ ,/&]+{_TRADE})*)", i)
     if not m:
         return None
     f = re.sub(r"[ ,/&]+(?:in|of|and|or|the|as|a)$", "", m.group("f"))
@@ -469,7 +502,7 @@ def _field(r: _Reader, i: int) -> tuple[int, str, Any] | None:
 
 def _field_named(r: _Reader, i: int) -> tuple[int, str, Any] | None:
     """'in the IT / software development field', 'in the software industry', 'providing IT services'."""
-    m = r.at(rf"in the (?P<f>{_TRADE}(?:[ ,/&]+{_TRADE})*?) (?:field|industry|sector|domain|business)", i) or r.at(rf"(?:providing|engaged in|dealing in|working in)(?: the (?:business|field|area) of)? (?P<f>{_TRADE}(?:[ ,/&]+{_TRADE})*)", i)
+    m = r.at(rf"(?:active )?in the (?P<f>{_TRADE}(?:[ ,/&]+{_TRADE})*?) (?:field|industry|sector|domain|business)", i) or r.at(rf"(?:in )?(?:providing|engaged in|dealing in|working in|active in|carr(?:ied|ying) out|undertaking|delivering|doing|the provision of)(?: the (?:business|field|area) of)? (?P<f>{_TRADE}(?:[ ,/&]+{_TRADE})*)", i)
     if not m:
         return None
     f = re.sub(r"[ ,/&]+(?:in|of|and|or|the|as|a)$", "", m.group("f"))
@@ -477,6 +510,11 @@ def _field_named(r: _Reader, i: int) -> tuple[int, str, Any] | None:
 
 
 def _founded(r: _Reader, i: int) -> tuple[int, str, Any] | None:
+    if m := r.at(r"since (?:the year )?(?P<y>(?:19|20)\d\d)(?: or (?:earlier|before))?", i):
+        return m.end(), "founded_by", date(int(m.group("y")), 1, 1)
+    m = r.at(rf"since(?: at least)? (?P<d>{_DAY})", i)
+    if m and (d := parse_date(m.group("d"))):
+        return m.end(), "founded_by", d
     m = r.at(rf"(?:incorporated|established|founded|formed|registered|(?:the )?date of incorporation(?: of the (?:bidder|company|firm))? (?:should|shall|must) be)(?: in india)? (?:on or before|before|prior to|not later than|by)(?: the)? (?P<d>{_DAY})", i)
     return (m.end(), "founded_by", d) if m and (d := parse_date(m.group("d"))) else None
 
@@ -486,12 +524,12 @@ def _since(r: _Reader, i: int) -> tuple[int, str, Any] | None:
     return (m.end(), "as_on", "issue" if m.group("issue") else "bid") if m else None
 
 
-_AGE = [_founded, _field_named, _field, _span, _simple("experience", r"(?:relevant |prior |proven )?(?:experience|track record)"), _as_on, _since, _simple("alive", _ALIVE), _simple("india_ok", r"in india|within india"),
-        _simple("alive", r"since (?:its |the )?(?:incorporation|inception|establishment)|old"), _subject, _simple("glue", r"(?:should|shall|must|have|has|having|been|be|is|a|an|the|with|who|completed|of|minimum|as a (?:company|legal entity)|registered as|engaged|working)")]
+_AGE = [_founded, _field_named, _field, _span, _simple("experience", r"(?:relevant |prior |proven )?(?:experience|track record|presence)"), _as_on, _since, _simple("alive", _ALIVE), _simple("india_ok", r"in india|within india"),
+        _simple("alive", r"(?:since|from|of) (?:its |the )?(?:date of )?(?:incorporation|inception|establishment)(?: of the (?:bidder|company|firm))?|old"), _subject, _simple("glue", r"(?:should|shall|must|have|has|having|been|be|is|a|an|the|with|who|completed|of|minimum|as a (?:company|legal entity)|registered as|ago|or more|passed|elapsed|also|has to|engaged|working)")]
 
 
 def _age(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
-    for end, s in _slots(r, i, _AGE, {}, lambda s: "founded_by" in s and not {"span", "field"} & set(s) or "span" in s and ("field" in s or "alive" in s and "experience" not in s)):
+    for end, s in _slots(r, i, _AGE, {}, lambda s: "founded_by" in s and not {"span", "field"} & set(s) or "span" in s and "founded_by" not in s and ("field" in s or "alive" in s and "experience" not in s)):
         yield end, Form("age", {k: v for k, v in s.items() if k not in ("glue", "subject", "india_ok")}, r.t[i:end])
 
 
@@ -516,9 +554,7 @@ _REGS = [
 
 
 def _tax(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
-    j, m = i, None
-    while m := (r.at(_SUBJECT, j) or r.at(r"(?:should|shall|must|have|has|possess|hold|submit|provide|also|be|a|an|the|valid|active|current|its|copies of|following|registered (?:under|with|for)(?: the)?|registration (?:under|with)(?: the)?|(?:i{1,3}|\d|[a-h])[.)])", j)):
-        j = _GAP.match(r.t, m.end()).end()
+    j = _lead(r, i, r"(?:registered (?:under|with|for)(?: the)?|registration (?:under|with|for)(?: the)?|(?:i{1,3}|\d|[a-h])[.)])")
 
     def more(k: int, got: list[str]) -> Iterator[tuple[int, list[str]]]:
         for name, p in _REGS:
@@ -530,7 +566,7 @@ def _tax(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
             sep = re.compile(r"[\s,;/&()]*(?:(?:and|as well as|(?:must|should|shall) (?:have|hold|possess|be)(?: registered (?:for|under|with))?|registered (?:for|under|with)|\d[.)]|i{1,3}[.)])[\s,]*)*(?:valid |an? )?").match(r.t, end)
             if sep.end() > end:
                 yield from more(sep.end(), [*got, name])
-            q = r.at(r" ?(?:registrations?|act(?:,? 2017)?|authorities|department|numbers?|in india|of the (?:bidder|firm|company|agency)|issued by (?:the )?income tax department)(?: in india)?", end)
+            q = r.at(r" ?(?:registrations?|act(?:,? 2017)?|authorities|department|numbers?|in india|of the (?:bidder|firm|company|agency)|(?:that|which) (?:is|are) (?:currently )?valid|issued by (?:the )?income tax department)(?: in india)?", end)
             if q:
                 yield q.end(), [*got, name]
             yield end, [*got, name]
@@ -540,16 +576,14 @@ def _tax(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
 
 _STD = r"(?P<std>\d{4,5}(?:-\d)?)(?: ?: ?(?P<v>\d{4})(?P<vs>(?: ?/ ?(?:iso ?)?(?:(?P=std) ?: ?)?\d{4})*))?"
 _CERT_NAMES = (r"(?:-? ?\(?(?:(?:it|information technology) service management(?: system)?|information security management(?: system)?|quality management(?: system)?|quality)\)?)?")
-_ISO = rf"(?:iso(?: ?/ ?iec)?|is ?/ ?iso) ?-? ?{_STD}{_CERT_NAMES}(?: or (?:latest|higher|later|above)(?: version)?)?"
-_CMMI = (r"(?:sei )?(?:capability maturity (?:model integration )?)?(?:cmmi?|level \d ?\( ?cmmi)(?: ?-? ?(?:dev(?:elopment)?))?(?: maturity)?,? ?-?(?:level)? ?-? ?(?P<l>[1-5]|iii|iv|v)(?: ?\((?:capability maturity model integration)\))?"
+_ISO = rf"(?:iso(?: ?/ ?iec)?|is ?/ ?iso) ?-? ?{_STD}{_CERT_NAMES}(?: or (?:(?:its |the )?latest|higher|later|above)(?: version)?)?"
+_CMMI = (r"(?:sei )?(?:capability maturity (?:model integration )?)?(?:cmmi?|level \d ?\( ?cmmi)(?: ?-? ?(?:dev(?:elopment)?))?(?: maturity| rating)?(?: of| at)?,? ?-?(?:level)? ?-? ?(?P<l>[1-5]|iii|iv|v)(?: ?\((?:capability maturity model integration)\))?"
          r"(?: certifi\w+)?(?: ?\(?(?:or|and|&) ?(?:above|higher)\)?)?")
-_CERT_WORD = r"(?:certifications?|certificates?|certified|appraisal|accreditation)(?: registrations?)?"
+_CERT_WORD = r"(?:appraised|assessed|rated|certifications?|certificates?|certified|appraisal|accreditation)(?: registrations?)?"
 
 
 def _certs(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
-    j = i
-    while m := (r.at(_SUBJECT, j) or r.at(rf"(?:should|shall|must|have|has|possess|hold|also|be|been|mandatorily|a|an|the|valid|active|current|following|as under|(?:assessed|appraised|certified) (?:at|for|under|to|as per)|{_CERT_WORD})", j)):
-        j = _GAP.match(r.t, m.end()).end()
+    j = _lead(r, i, rf"(?:(?:assessed|appraised|certified|accredited) (?:at|for|under|to|as per)|(?:(?:quality|information security|it service) management systems?|quality|information security)|minimum|{_CERT_WORD})")
 
     need = None
     if m := r.at(rf"(?:(?:at ?least|any|minimum|a minimum of) )+(?P<k>{_NUM})(?: ?\( ?\d ?\))?(?: valid| quality)*(?: {_CERT_WORD})?(?: (?:of|from|out of))?(?: the| among)*(?: following)?(?: valid| quality)*(?: {_CERT_WORD})?", j):
@@ -558,7 +592,7 @@ def _certs(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
     def more(k: int, got: list[dict[str, Any]], slots: dict[str, Any]) -> Iterator[tuple[int, list[dict[str, Any]], dict[str, Any]]]:
         k = _GAP.match(r.t, k).end()
         ones = []
-        if m := r.at(_ISO, k):
+        if m := r.at(_ISO, k) or (r.at(r"(?=(?:9001|14001|20000|22301|27001|27017|27018)(?:-1)?)(?:\d{4,5}(?:-1)?)", k) and (got and "iso" in got[-1] or re.search(r"\biso certifi\w+ $", r.t[:k])) and r.at(_STD, k)):
             years = [int(m.group("v"))] if m.group("v") else []
             years += [int(y) for y in re.findall(r"(?<!\d)((?:19|20)\d\d)(?!\d)", (m.group("vs") or "").replace(m.group("std"), " "))]
             ones.append((m.end(), {"iso": m.group("std"), "versions": years}))
@@ -587,13 +621,13 @@ def _certs(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
         how = "k_of" if need else "any_of" if "or" in joins else "all_of"
         if q := r.at(r"[ ,]*(?:is|are) (?:mandatory|compulsory|required)(?: for (?:the )?bidders?)?", end):
             end = q.end()
-        if q := r.at(r" ?(?:company|organi[sz]ation|firm|entity|agency)", end):
+        if q := r.at(r" ?(?:company|organi[sz]ation|firm|entity|agency|(?:should|shall|must) be held by the bidder|(?:is|are) held by the bidder)", end):
             end = q.end()
         k = _GAP.match(r.t, end).end()
         if q := r.at(rf"(?:of the bidder )?(?:(?:and|which|should|shall|must|be|is|are|remain) )*valid for (?:(?:at ?least|a minimum of|minimum|a further|a period of) )*{_COUNT} {_BY_TIME} (?:from|beyond|after) {_BID}", k):
             if n := _count(q):
                 yield q.end(), Form("certificates", {how: got, "need": need, "beyond_days": n * {"d": 1, "m": 31, "y": 366}[q.group("u")[0]]}, r.t[i:q.end()])
-        q = r.at(rf"(?:(?:and )?(?:each |all )?(?:should be |shall be |must be )?valid )?{_ASON}", k) or r.at(r"valid", k)
+        q = r.at(rf"(?:(?:and )?(?:each |all )?(?:should be |shall be |must be |(?:that|which) (?:is|are) )?(?:currently )?valid )?{_ASON}", k) or r.at(r"valid", k)
         if q and (not q.groupdict().get("day")) and (not q.groupdict().get("my")):
             yield q.end(), Form("certificates", {how: got, "need": need}, r.t[i:q.end()])
         yield end, Form("certificates", {how: got, "need": need}, r.t[i:end])
@@ -638,7 +672,7 @@ PAPERS = [  # (kind, wording)
     ("other form", r"partnership deeds?|(?:llp|partnership) agreements?|firm takeover agreement|instrument of partnership"),
     ("client", r"work orders?|client certificates?|completion certificates?"),
     ("articles", r"memorandum of associations?|articles of associations?|moa|aoa"),
-    ("accounts", r"(?:audited (?:and certified )?)?(?:annual )?(?:balance sheets?|(?<=audited )accounts|profit (?:and|&) loss(?: statements?| accounts?)?|p ?& ?l(?: statements?| accounts?)?|financial statements?|annual reports?)"),
+    ("accounts", r"(?:audited (?:and certified )?)?(?:annual )?(?:balance sheets?|(?<=audited )accounts(?: audited)?|(?<=audited annual )accounts|accounts audited|profit (?:and|&) loss(?: statements?| accounts?)?|p ?& ?l(?: statements?| accounts?)?|financial statements?|annual reports?)"),
     ("ca", r"(?:turnover |net ?worth )?certificates? (?:duly )?(?:signed |certified |issued |obtained )?(?:from|by|of)(?: a| the| an)?(?: practi[sc]ing| independent)? (?:statutory auditors?|chartered accountants?|ca)|(?:ca|chartered accountant|statutory auditor)(?:'s)? certificates?|the same (?:shall|should|must) be (?:duly )?certified by (?:a |the )?(?:chartered accountants?|statutory auditors?|ca)"),
     ("gst", r"gst(?: registration)?(?: certificates?)?|gstin"), ("pan", r"pan(?: ?cards?)?"),
     ("board resolution", r"board resolutions?"), ("power of attorney", r"powers? of attorney"),
@@ -646,7 +680,7 @@ PAPERS = [  # (kind, wording)
     ("bidder", r"self[- ]declarations?|declarations?|undertakings?|(?:company )?letter ?heads?|company profile"),
 ]
 _PAPER_WORDS = (r"(?:its|in favou?r of (?:the|its) (?:authori[sz]ed )?signatory(?: signing the bid)?|authori[sz]ing (?:them|him|her|the (?:authori[sz]ed )?signatory|the person) to sign (?:the |this )?(?:bids?|tenders?|proposal)(?: on behalf of the bidder)?|in support thereof|certificate number|validity period|registration number|(?:or )?equivalent quality certification|or equivalent|year of execution of the work|ca's|a|an|the|of|or|and|&|/|if any|if applicable|copy|copies|valid|self[- ]attested|attested|certified|duly|signed|by|from|on|in|(?:(?:is )?to be|(?:should|shall|must) be)(?= (?:submitted|enclosed|attached|provided|furnished|uploaded|supported))|which (?:is|are) valid|independent|authenticated|self[- ]certified|like|such as|etc\.?|any|other|certification|auditing agency|copy|practi[sc]ing|submitted|enclosed|attached|submit|enclose|attach|"
-                r"evidence|supported|issued|certifying body|certificate number|validity period|legible|"
+                r"evidence|supported|issued|certifying body|certificate number|validity period|legible|(?:should|shall|must) be available|"
                 r"provided|furnished|uploaded|chartered accountants?|ca|\(ca\)|statutory auditors?|auditors?|company secretary|authori[sz]ed signatory|bidder|company|clearly|mentions?|mentioning|stating|certifying|showing|the turnover|annual turnover|"
                 r"turnover|net[ -]?worth|net profit|average annual turnover|respective|relevant|supporting|as|for|each|year|years|said|with|registration number|seal|signature|audited|proof|as per|published)")
 
@@ -674,14 +708,17 @@ def _papers(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
             if m := r.at(r"(?:with )?udin(?: (?:number|no\.?))?", j):
                 marks.add("udin")
             elif got := _fy_list(r, j):
-                fys, m = got[2], None
+                fys, m = tuple(sorted({*(fys or ()), *got[2]})), None
                 j = got[0]
                 ends.append(j)
                 continue
             elif (got := _years(r, j)) or (got := _as_on(r, j)) and (got[2] == "bid" or isinstance(got[2], date) and (got[2].month, got[2].day) == (3, 31)):
                 if got[1] == "years" and got[2].get("k"):
                     break  # 'two of the last three' of a paper: no form for it
-                asked[got[1]] = got[2]["n"] if got[1] == "years" else got[2]
+                value = got[2]["n"] if got[1] == "years" else got[2]
+                if got[1] in asked and asked[got[1]] != value:
+                    break  # two periods or two dates for one paper
+                asked[got[1]] = value
                 j, m = got[0], None
                 ends.append(j)
                 continue
@@ -705,7 +742,7 @@ def _papers(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
 
 
 _SIGNING = (r"(?:the|a|an|duly|its|this|their|said|bids?|tenders?|proposals?|(?:should|shall|must) (?:be|have|hold|submit|furnish|provide|enclose|attach|upload)|to be|signed|signing|sign|person|signatory|signatories|authori[sz]ed|authori[sz]ing|authori[sz]ation|bidder|"
-            r"by|through|holding|in favou?r of|to|on behalf of|on their behalf|of|for|under|or|and|/|submitted|enclosed|attached|uploaded|in the form of|company|partners|valid|them|him|her|who|is|documents|be)")
+            r"by|through|holding|in favou?r of|to|on behalf of|on their behalf|of|for|under|or|and|/|submitted|enclosed|attached|uploaded|in the form of|company|partners|valid|required|appointed|supported|proof|evidence|copy|by way of|such as|as|in (?:his|her|their)(?: or (?:her|his))? favou?r|them|him|her|who|is|documents|be)")
 _SIGNS = [("board resolution", r"board resolutions?|resolutions? of the board(?: of directors)?|(?:the )?board of directors(?: ?/ ?partners)?"), ("power of attorney", r"powers? of attorney|poa")]
 
 
@@ -743,10 +780,10 @@ _STOP = r"(?= *(?:[.;]|$))"
 def _office(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
     """'an office in Pune, Maharashtra', 'its registered office should be in the State of Maharashtra', 'based in Maharashtra'."""
     lead = rf"(?:{_SUBJECT} )?(?:(?:should|shall|must|have|has|having|who|with) )*"
-    kind = r"(?P<k>(?:registered|branch|corporate|head|local|operational|functional)(?: ?(?:/|or) ?(?:registered|branch|corporate|head|local))? )?"
-    noun = r"(?:offices?|principal place of business)"
+    kind = r"(?P<k>(?:registered|branch|corporate|head|local|operational|functional)(?: ?(?:/|or) ?(?:registered|branch|corporate|head|local))? |registered office or )?"
+    noun = r"(?:offices?|address|principal place of business)"
     day = rf"(?: {_ASON})?"
-    for p in (rf"{lead}(?:(?:an?|its|their|the|at ?least|one|own|existing) )+{kind}{noun} (?:located |situated )?{_IN}{day}{_STOP}", rf"(?:the )?{kind}{noun} of the (?:bidder|company|firm|agency) (?:should|shall|must) be (?:located |situated )?{_IN}{day}{_STOP}",
+    for p in (rf"{lead}(?:(?:an?|its|their|the|at ?least|one|own|existing|established) )+{kind}{noun} (?:located |situated )?{_IN}{day}{_STOP}", rf"(?:the )?{kind}{noun} of the (?:bidder|company|firm|agency) (?:should|shall|must) be (?:located |situated )?{_IN}{day}{_STOP}",
               rf"(?:{_SUBJECT} )(?:the )?{kind}{noun} (?:should|shall|must) be (?:located |situated )?{_IN}{day}{_STOP}", rf"{lead}(?:be )(?P<k>)(?:based|located|headquartered) {_IN}{day}{_STOP}"):
         if m := r.at(p, i):
             yield m.end(), Form("office", {"place": m.group("p"), "kind": (m.group("k") or "").strip()}, m.group(0))
@@ -756,7 +793,7 @@ def _office(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
 
 def _returns(r: _Reader, i: int) -> Iterator[tuple[int, Form]]:
     """'Bidder should have filed Income Tax Returns for the last three assessment years'."""
-    m = r.at(rf"(?:{_SUBJECT} )?(?:(?:should|shall|must|have|has|submit|possess|valid) )*(?:filed )?(?:(?:its|the|valid) )*(?:income[- ]tax returns?|itrs?)(?: ?\( ?itrs?\)?)?", i)
+    m = r.at(r"(?:income[- ]tax returns?|itrs?)(?: ?\( ?itrs?\)?)?", _lead(r, i, r"(?:regularly|duly|filed)"))
     if m:
         for end, s in _slots(r, m.end(), [_years, _fy_list], {}, lambda s: "fys" in s or (s.get("years") or {}).get("n")):
             yield end, Form("returns", s, r.t[i:end])
@@ -808,10 +845,10 @@ def read(text: str | None, *, papers_only: bool = False) -> Reading:
         forms = _walk(r, 0, [], [_papers, _filler] if papers_only else [*_ITEMS, _papers])
     except _TooLong:
         return Reading(False, [], "too long to be read as one closed form")
-    if forms and not papers_only and all(f.kind == "papers" for f in forms) and all(set(f["kinds"]) and set(f["kinds"]) <= {"accounts", "board resolution", "power of attorney"} and not f["certs"] for f in forms):
+    if forms and not papers_only and all(f.kind == "papers" for f in forms) and all(set(f["kinds"]) and set(f["kinds"]) <= {"accounts", "incorporation", "board resolution", "power of attorney"} and not f["certs"] for f in forms):
         for f in forms:  # the paper is itself what is asked
-            f.kind = "accounts" if f["kinds"] == ["accounts"] else "authority" if "accounts" not in f["kinds"] else "papers"
-    if forms and (papers_only or any(f.kind != "papers" for f in forms)):
+            f.kind = "accounts" if f["kinds"] == ["accounts"] else "authority" if not {"accounts", "incorporation"} & set(f["kinds"]) else "papers"
+    if forms and (papers_only or any(f.kind != "papers" or f["kinds"] == ["incorporation"] for f in forms)):
         return Reading(True, forms)
     rest = r.t[min(r.far, len(r.t) - 1):] if not forms else r.t
     return Reading(False, [], " ".join(re.split(r"(?<=[a-z]{3})[.;](?:\s|$)", rest)[0].split()[:14]) or " ".join(r.t.split()[:14]))
@@ -1092,6 +1129,8 @@ def _check_solvency(row: _Row, f: Form) -> list[str]:
         have, day = float(m.group(1).replace(",", "")) * 1e7, parse_date(m.group(2))
         if f["dir"] == "max" or have < f["amount"] or f["dir"] == "more" and have <= f["amount"]:
             return [f"solvency of Rs {f['amount'] / 1e7:,.2f} crore"]
+        if f["after"] and (not day or day < f["after"]):
+            return [f"a solvency certificate of {f['after'].isoformat()} or later"]
         if (kind := f["bank"]) in ("nationalised", "scheduled") and not any(re.search(_NATIONALISED if kind == "nationalised" else _NATIONALISED + "|" + _SCHEDULED, row.text(e), re.I) for e in row.cited(p)):
             return [f"that the bank is a {kind} bank"]
         if not row.bid or not day or day > row.bid or (row.bid - day).days > (f["fresh_days"] or 366):
@@ -1246,8 +1285,10 @@ STATE_OF = {"AP": "andhra pradesh", "AS": "assam", "BR": "bihar", "CT": "chhatti
 
 def _check_office(row: _Row, f: Form) -> list[str]:
     """Every word of the place stands in the bidder's own address on its GST, incorporation or ISO paper."""
-    want, kind = _bag(f["place"]) - {"state"}, f["kind"] or ""
-    registered = "registered" in kind
+    want, kind = _bag(f["place"]) - {"state", "city"}, f["kind"] or ""
+    registered = kind == "registered"
+    if kind == "registered office or":
+        kind = ""
     if kind and not registered and kind not in ("operational", "functional"):  # a branch, a local or a corporate office: no paper of ours tells it apart
         return [f"a {kind} office in {f['place']}"]
     cin = str(_identity(row)[0].get("cin") or "")
