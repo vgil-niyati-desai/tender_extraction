@@ -55,6 +55,17 @@ def test_one_condition_keeps_its_limit(text, title, value, want):
     assert marks(text, value, title=title) == want
 
 
+@pytest.mark.parametrize("text, title", [
+    ("> 25 persons : 6 marks\n> 15 to 25 persons : 4 marks\n> 5 to 15 persons : 2 marks", "Engineers"), ("Net worth more than Rs. 2 crore: 10 marks", "Net worth"),
+    ("Net worth above Rs. 2 crore: 5 marks; above Rs. 5 crore: 10 marks", "Net worth"), ("More than 200 employees: 10 marks", "Manpower")])
+def test_a_slab_is_earned_at_the_start_a_check_asks_for(text, title):  # match.by_threshold asks for each slab's start in turn
+    s = S.read(row(text, title=title))
+    if s["kind"] == "bands":
+        assert [S.marks_for(s, b["lo"]) for b in s["bands"]] == [b["marks"] for b in s["bands"]]
+    else:
+        assert S.marks_for(s, S.top_need(s)) == s["max_marks"] and S.marks_for(s, S.top_need(s) - 1) == 0
+
+
 # ---------------------------------------------------------------- shares of an amount
 
 

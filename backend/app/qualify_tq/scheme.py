@@ -281,13 +281,16 @@ def _clean_label(s: str) -> str:
     return re.sub(r"[\s:=(\[-]+$", "", " ".join(s.split()))
 
 
-def pairs(text: str) -> list[tuple[str, float]]:
+def pairs(text: str, one: bool = False) -> list[tuple[str, float]]:
     """The printed (label, marks) pairs of a row, in order: label first ('A: 5 marks; B - 8 marks'), else marks first
-    ('3 marks: A')."""
+    ('3 marks: A'). `one`: a single slab without any sign between label and marks is believed too ('for 3 banks 5 marks')."""
     t = normalise(text)
     if re.search(r"(?:^|[\s:;])1\.\s", t) and re.search(r"[\s;]2\.\s", t):  # '1. A - 5 marks; 2. B - 3 marks': list numbers
         t = re.sub(r"(^|[\s:;])\d{1,2}\.\s+(?=\S)", r"\1", t)
     t = re.sub(rf"(\bbelow|\bunder|\bfollows|:)\s*:?\s*\(\s*{_N}\s*{_MK}\s*\)", r"\1:", t, flags=re.I)  # the row's own maximum
+    heads = list(re.finditer(rf"\(\s*{_N}\s*{_MK}\s*\)\s*(?=:)", t, re.I))
+    if len(heads) == 1 and not re.search(rf"{_N}\s*{_MK}", t[:heads[0].start()], re.I) and len(re.findall(rf"{_N}\s*{_MK}", t[heads[0].end():], re.I)) >= 2:
+        t = t[:heads[0].start()] + t[heads[0].end():]  # 'Experience in years (5 marks): 3 to 5 years - 3 marks; ...': the row's own maximum
     t = _CAP.sub(" ", t).replace("|", ";")
     t = re.sub(r"\s*[;,\n]\s*or\b", " or", t, flags=re.I)  # 'one of 2 Cr; OR two of 1.5 Cr = 20 marks': one slab
     t = _SUB_NUMBER.sub(r"\1", t)
@@ -324,7 +327,7 @@ def pairs(text: str) -> list[tuple[str, float]]:
         return first or out
     bare = [re.fullmatch(rf"\s*(.+?)[\s:,-]+({_N}|nil|zero)\s*{_MK}\W*", c, re.I | re.S) for c in re.split(r"[;\n]|(?<=marks),|(?<=points),", t)]
     bare = [(_clean_label(re.split(r":\s", m.group(1))[-1]), number(m.group(2))) for m in bare if m]  # 'single instance 2 marks; 2 to 4 instances 4 marks'
-    return [(lab, v) for lab, v in bare if lab and v is not None] if len(bare) >= 2 else []
+    return [(lab, v) for lab, v in bare if lab and v is not None] if len(bare) >= (1 if one else 2) else []
 
 
 # ---------------------------------------------------------------- the scheme
@@ -525,8 +528,8 @@ def rate_scheme(out: dict[str, Any], rate: dict[str, Any], body: str, title: str
     if len(rate["rates"]) > 1:
         return _person(out, f"the row prints several marks for each one ({', '.join(f'{x:g}' for x in rate['rates'])}); which count earns which is not one rule")
     if rate["bare"]:
-        return _person(out, f"{per:g} mark(s) for every {step:g} of an amount, and the row does not say in which unit (lakh, crore)")
-    slab_rows = [(lab, v) for lab, v in pairs(rate["rest_text"]) if v >= 0]
+        return _person(out, f"{per:g} mark(s) for every {_say(step, True)} of an amount, and the row does not say in which unit (lakh, crore)")
+    slab_rows = [(lab, v) for lab, v in pairs(rate["rest_text"], one=True) if v >= 0]
     base = _bands(slab_rows, hint, unit == "rupees") if slab_rows else None
     base = [b for b in base or [] if b["marks"] > 0]
     if (rate["add"] or rate["from_minimum"]) and rate["start"] is None and not base:
@@ -595,7 +598,7 @@ def _steps(out: dict[str, Any], below: list[dict], start: float, marks: float, p
         n += 1
         marks = min(top, marks + per)
         lo = start + (n - 1 if part else n) * step
-        bands.append({"label": f"{lo:g}", "marks": round(marks, 4), "lo": lo, "lo_inc": not part, "hi": lo + step, "hi_inc": part})
+        bands.append({"label": f"{'above' if part else 'from'} {_say(lo, unit == 'rupees')}", "marks": round(marks, 4), "lo": lo, "lo_inc": not part, "hi": lo + step, "hi_inc": part})
     bands[-1]["hi"] = None
     finish_bands(out, bands, unit, maxm)
     out["inc"] = per
@@ -691,6 +694,10 @@ def _adds_up(rows: list[tuple[str, float]], bands: list[dict[str, Any]], maxm: f
     return len({v for _, v in rows}) == 1 and not any(b["what"] for b in bands)
 
 
+def _say(v: float, money: bool) -> str:
+    return f"Rs. {v / 1e7:g} crore" if money and v >= 1e5 else f"{v:g}"
+
+
 def _direction(bands: list[dict]) -> int:
     """1: more earns more; -1: more earns less (deviation, response time); 0: neither."""
     marks = [b["marks"] for b in bands]
@@ -742,7 +749,7 @@ def order_steps(bands: list[dict[str, Any]], out: dict[str, Any], whole: bool) -
             bands[0]["lo"] = None
     for a, b in zip(bands, bands[1:]):
         if a["marks"] != b["marks"] and a["hi"] is not None and b["lo"] is not None and (b["lo"] < a["hi"] or b["lo"] == a["hi"] and a["hi_inc"] and b["lo_inc"]):
-            shared = f"{a['hi']:g}" if b["lo"] == a["hi"] else "the same values"
+            shared = _say(a["hi"], not whole) if b["lo"] == a["hi"] else "the same values"
             out["flags"].append(f"'{a['label']}' and '{b['label']}' both hold {shared}; the lower marks are certain there, the higher ones possible")
     return bands
 
@@ -783,7 +790,7 @@ def _settle(s: dict[str, Any], quoted: dict[str, Any] | None, item: dict[str, An
     rows = _bands(column, hint, s["measure"] == "rupees") if column else None
     mine = by_start(s["bands"])
     places = [mine] + [by_start(q["bands"]) for q in (quoted,) if q and q["kind"] == "bands" and not q.get("also")] + \
-        ([by_start(order_steps(rows, {"flags": []}, s["measure"] not in CONTINUOUS))] if rows else [])
+        ([by_start(finish_bands({"flags": []}, rows, s["measure"], s["max_marks"])["bands"])] if rows else [])
     places = [x for x in places if x and mine and set(x) == set(mine)]
     if len(places) < 2 or all(x == mine for x in places):
         return s
@@ -958,6 +965,12 @@ def finish_bands(out: dict[str, Any], bands: list[dict], meas: str | None, maxm:
     whole = meas not in CONTINUOUS
     loose = [b for b in bands if b.get("if")]
     steps = order_steps([dict(b) for b in bands], out, whole)
+    for b in steps:
+        if b["lo"] is not None and not b["lo_inc"] and (above := just_above(b["lo"], meas)):
+            for a in steps:  # the slab below ends where this one begins
+                if a["hi"] == b["lo"] and a["hi_inc"]:
+                    a.update(hi=above, hi_inc=False)
+            b.update(lo=above, lo_inc=True)
     if any(b["marks"] < 0 for b in steps):
         out["flags"].append("the tender takes marks away here ("
                             + "; ".join(f"'{b['label']}': {b['marks']:g}" for b in steps if b["marks"] < 0) + "); the row is shown with 0 there, the deduction needs a person")
@@ -971,7 +984,7 @@ def finish_bands(out: dict[str, Any], bands: list[dict], meas: str | None, maxm:
         out["flags"].append(f"the printed bands stop at {top:g} of {maxm:g} marks: how the other {maxm - top:g} are earned is "
                             "not printed, a person must read it")
     if loose and len(loose) < len(bands):  # '5 or more projects, including one of 20 Cr': the count alone proves only the slabs without it
-        sure = order_steps([dict(b) for b in bands if not b.get("if")], {"flags": []}, whole)
+        sure = finish_bands({"flags": []}, [b for b in bands if not b.get("if")], meas, maxm)["bands"]
         out["also"] = {"kind": "bands", "bands": sure, "max_marks": maxm, "readable": True, "rising": False}
         reach = max(b["marks"] for b in sure)
         out["unprinted"] = max(out.get("unprinted") or 0.0, round(maxm - reach, 2))
@@ -979,12 +992,20 @@ def finish_bands(out: dict[str, Any], bands: list[dict], meas: str | None, maxm:
     return out
 
 
+def just_above(v: float, what: str | None) -> float | None:
+    """Where 'more than v' begins, as a value that itself belongs to the slab, so that a check which asks for the start of a slab asks for
+    the slab: the next thing counted, one rupee more. Years and percent have no next value: their slabs keep an end that is not included."""
+    return None if what in ("years", "percent") or v <= 0 else v + 1.0 if what == "rupees" else float(int(v)) + 1.0
+
+
 def one_step(out: dict[str, Any], need: dict[str, Any] | None, full: float) -> dict[str, Any]:
-    """All the marks or none. A count above N begins at N + 1; a measure above N just above N: a slab with one open end."""
-    if need and (out["measure"] == "percent" or not need["lo_inc"] and out["measure"] in CONTINUOUS or need["lo"] is None):
+    """All the marks or none; more than N years or percent is a slab with one open end."""
+    if need and need["lo"] is not None and not need["lo_inc"] and (above := just_above(need["lo"], out["measure"])):
+        need = {**need, "lo": above, "lo_inc": True}
+    if need and (out["measure"] == "percent" or not need["lo_inc"] or need["lo"] is None):
         out.update(kind="bands", rising=False, bands=[{"label": str(out.get("condition") or "")[:120], "marks": full, **{k: need[k] for k in ("lo", "lo_inc", "hi", "hi_inc")}}])
     else:
-        out.update(kind="all_or_nothing", target=need["lo"] if need and need["lo_inc"] else int(need["lo"]) + 1.0 if need else None)
+        out.update(kind="all_or_nothing", target=need["lo"] if need else None)
     return out
 
 
