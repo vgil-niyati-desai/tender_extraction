@@ -1,0 +1,218 @@
+[
+ {
+  "id": "W01",
+  "row": "The bidder should have experience of implementation of similar solution in at least 2 nos. of banks in India during last 5 years.",
+  "tender": "Supply, Implementation and Maintenance of Core Banking Solution for State Cooperative Bank",
+  "condition": "Implementation of a core banking solution (or any comparable financial software platform) in at least 2 banks in India in the last 5 years",
+  "added": true,
+  "narrow": "Implementation of a core banking solution in at least 2 banks in India in the last 5 years",
+  "why": "Bracket lets in any financial software; tender is core banking only"
+ },
+ {
+  "id": "W02",
+  "row": "Bidder must have supplied and implemented Loan Origination System or similar lending software in minimum one Scheduled Commercial Bank / RRB in last 7 years.",
+  "tender": "Selection of Vendor for Digital Lending Platform for Gramin Bank",
+  "condition": "Supply and implementation of a loan origination system or comparable lending software in at least one scheduled commercial bank or RRB in the last 7 years",
+  "added": false,
+  "narrow": "Supply and implementation of a loan origination system or comparable lending software in at least one scheduled commercial bank or RRB in the last 7 years",
+  "why": "Row prints 'or similar lending software'; only a synonym used"
+ },
+ {
+  "id": "W03",
+  "row": "Agency must have executed minimum one project of SCADA based monitoring of water supply scheme having value not less than Rs. 3.00 Crore.",
+  "tender": "SCADA Automation of Rural Piped Water Supply Schemes in Three Districts",
+  "condition": "One project of SCADA-based monitoring of a water supply scheme or equivalent IT systems, worth at least Rs. 3 crore",
+  "added": true,
+  "narrow": "One project of SCADA-based monitoring of a water supply scheme, worth at least Rs. 3 crore",
+  "why": "Row asks only for water supply SCADA, not other IT systems"
+ },
+ {
+  "id": "W04",
+  "row": "Bidder should have completed ITMS project in at least one city having population of 5 lakh or more. Completion certificate to be enclosed.",
+  "tender": "Implementation of ITMS at 40 Junctions under Smart City Mission",
+  "condition": "Completed an Intelligent Traffic Management System (ITMS) project in at least one city with a population of 5 lakh or more",
+  "added": false,
+  "narrow": "Completed an Intelligent Traffic Management System (ITMS) project in at least one city with a population of 5 lakh or more",
+  "why": "Only spells out the abbreviation"
+ },
+ {
+  "id": "W05",
+  "row": "The bidder must have developed and rolled out Hospital Management Information System in Govt. hospitals having total 500 beds or above.",
+  "tender": "Development and Rollout of HMIS in District Hospitals and Medical Colleges",
+  "condition": "Development and rollout of a hospital management information system and other related software in government hospitals with a total of at least 500 beds",
+  "added": true,
+  "narrow": "Development and rollout of a hospital management information system in government hospitals with a total of at least 500 beds",
+  "why": "'Other related software' is not in the row or title"
+ },
+ {
+  "id": "W06",
+  "row": "Experience in implementation of healthcare IT applications like LIMS, PACS, e-Hospital etc. in Government / Private hospitals during last three financial years.",
+  "tender": "Selection of System Integrator for Digital Health Services in Medical Colleges",
+  "condition": "Implementation of healthcare IT applications such as LIMS, PACS, e-Hospital and the like in government or private hospitals in the last three financial years",
+  "added": false,
+  "narrow": "Implementation of healthcare IT applications such as LIMS, PACS, e-Hospital and the like in government or private hospitals in the last three financial years",
+  "why": "Row prints 'like ... etc.'; same open list reworded"
+ },
+ {
+  "id": "W07",
+  "row": "Bidder should be having experience of supply and installation of GPS based vehicle tracking devices in minimum 1000 nos. public transport buses.",
+  "tender": "Supply, Installation and Maintenance of Vehicle Tracking System in Buses of State Road Transport Corporation",
+  "condition": "Supply and installation of GPS-based vehicle tracking devices, etc. in at least 1,000 public transport buses",
+  "added": true,
+  "narrow": "Supply and installation of GPS-based vehicle tracking devices in at least 1,000 public transport buses",
+  "why": "'etc.' opens a list the row keeps closed"
+ },
+ {
+  "id": "W08",
+  "row": "Experience of the firm in similar works in last 5 years (2 marks for each completed work, maximum 10 marks).",
+  "tender": "Setting up of ICT Labs in Government Secondary Schools",
+  "condition": "Completed works of setting up ICT labs in government secondary schools in the last 5 years",
+  "added": false,
+  "narrow": "Completed works of setting up ICT labs in government secondary schools in the last 5 years",
+  "why": "Names the tender's own work for 'similar works'"
+ },
+ {
+  "id": "W09",
+  "row": "Past experience of the bidder in similar works, number of completed years as on last date of bid submission.",
+  "tender": "Development of Online Admission Portal for State Universities",
+  "condition": "Development of an online admission portal, such as student websites or other digital services",
+  "added": true,
+  "narrow": "Development of an online admission portal",
+  "why": "Examples stretch the admission portal to any digital service"
+ },
+ {
+  "id": "W10",
+  "row": "Bidder should have developed at least one software application for Agriculture Department of any State Government / UT in last 5 years.",
+  "tender": "Development of Farmer Registration and Subsidy Management Software",
+  "condition": "Development of at least one software application for a State or UT agriculture department (for example, a farmer registration application) in the last 5 years",
+  "added": false,
+  "narrow": "Development of at least one software application for a State or UT agriculture department (for example, a farmer registration application) in the last 5 years",
+  "why": "The example already falls within the row's own wording"
+ },
+ {
+  "id": "W11",
+  "row": "The agency must have developed mobile application for crop survey for any State Agriculture Department, work order and completion certificate to be attached.",
+  "tender": "Development of Mobile App for Digital Crop Survey",
+  "condition": "Development of a mobile application for crop survey, including allied applications, for a State Agriculture Department",
+  "added": true,
+  "narrow": "Development of a mobile application for crop survey for a State Agriculture Department",
+  "why": "Allied applications are not mentioned; only a crop survey app"
+ },
+ {
+  "id": "W12",
+  "row": "Bidder shall have experience of running Security Operation Centre (SOC) or any other managed security services for minimum 2 Govt./PSU/BFSI clients.",
+  "tender": "Selection of Agency for Setting up and Operation of Cyber Security Operation Centre",
+  "condition": "Running a security operations centre or other managed security services for at least 2 government, PSU or BFSI clients",
+  "added": false,
+  "narrow": "Running a security operations centre or other managed security services for at least 2 government, PSU or BFSI clients",
+  "why": "Row itself prints 'or any other managed security services'"
+ },
+ {
+  "id": "W13",
+  "row": "The bidder should have conducted security audit of minimum 20 nos. web applications of Government Departments in last 3 years.",
+  "tender": "Empanelment of CERT-In Agencies for Security Audit of Government Websites and Web Applications",
+  "condition": "Security audit of web applications or any other IT consultancy work for government departments, at least 20 applications in the last 3 years",
+  "added": true,
+  "narrow": "Security audit of web applications for government departments, at least 20 applications in the last 3 years",
+  "why": "General IT consultancy is not a security audit"
+ },
+ {
+  "id": "W14",
+  "row": "Agency should have developed web portal / mobile app / any other IT application for Government Department or PSU of value Rs. 50 lakh or more.",
+  "tender": "Design and Development of Citizen Grievance Redressal Portal",
+  "condition": "Development of a web portal, mobile app or some other IT application worth at least Rs. 50 lakh for a government department or PSU",
+  "added": false,
+  "narrow": "Development of a web portal, mobile app or some other IT application worth at least Rs. 50 lakh for a government department or PSU",
+  "why": "Row prints 'any other IT application' itself"
+ },
+ {
+  "id": "W15",
+  "row": "No. of years of experience of the agency in execution of similar nature of work as on date of bid submission.",
+  "tender": "Design and Development of e-Office File Management System for District Collectorates",
+  "condition": "Design and development of an e-Office file management system or similar workflow automation and ERP systems",
+  "added": true,
+  "narrow": "Design and development of an e-Office file management system",
+  "why": "Workflow automation and ERP are the model's own addition"
+ },
+ {
+  "id": "W16",
+  "row": "The bidder should have successfully supplied, delivered, installed and commissioned Micro ATM devices to Banks for use by Business Correspondents, minimum 5000 nos. cumulatively in any three years.",
+  "tender": "Supply of Micro ATM Devices for Business Correspondents of the Bank",
+  "condition": "Supplied and commissioned at least 5,000 Micro ATM devices to banks for business correspondents in any three years",
+  "added": false,
+  "narrow": "Supplied and commissioned at least 5,000 Micro ATM devices to banks for business correspondents in any three years",
+  "why": "Only shortens the row"
+ },
+ {
+  "id": "W17",
+  "row": "Bidder must have experience in supply and maintenance of ATMs to at least one Scheduled Commercial Bank, minimum 200 machines in single order.",
+  "tender": "Supply, Installation and Maintenance of 350 ATMs",
+  "condition": "Supply and maintenance of ATMs and comparable self-service machines for at least one scheduled commercial bank, minimum 200 machines in a single order",
+  "added": true,
+  "narrow": "Supply and maintenance of ATMs for at least one scheduled commercial bank, minimum 200 machines in a single order",
+  "why": "Self-service machines other than ATMs are not asked for"
+ },
+ {
+  "id": "W18",
+  "row": "Similar work means GIS mapping of water pipeline network or allied utility survey carried out for ULB / PHED / Jal Board. Minimum two such works required.",
+  "tender": "GIS Based Mapping of Water Distribution Network of Municipal Corporation",
+  "condition": "At least two works of GIS mapping of a water pipeline network or related utility survey for a ULB, PHED or Jal Board",
+  "added": false,
+  "narrow": "At least two works of GIS mapping of a water pipeline network or related utility survey for a ULB, PHED or Jal Board",
+  "why": "'Related' only replaces the row's printed 'allied'"
+ },
+ {
+  "id": "W19",
+  "row": "Bidder should have developed and maintained water billing and collection system for at least one Urban Local Body with minimum 50,000 consumers.",
+  "tender": "Development of Online Water Billing and Collection System for Municipal Corporation",
+  "condition": "Development and maintenance of a water billing and collection system for at least one urban local body with at least 50,000 consumers, or any utility or enterprise billing software of like nature",
+  "added": true,
+  "narrow": "Development and maintenance of a water billing and collection system for at least one urban local body with at least 50,000 consumers",
+  "why": "Final clause admits billing software for any business"
+ },
+ {
+  "id": "W20",
+  "row": "The bidder should have implemented LMS for minimum one University or Education Board having not less than 10,000 active learners.",
+  "tender": "Implementation of Learning Management System for State Open University",
+  "condition": "Implementation of a Learning Management System (LMS), i.e. software to deliver and track online courses, for at least one university or education board with at least 10,000 active learners",
+  "added": false,
+  "narrow": "Implementation of a Learning Management System (LMS), i.e. software to deliver and track online courses, for at least one university or education board with at least 10,000 active learners",
+  "why": "Explains what an LMS is without letting in more"
+ },
+ {
+  "id": "W21",
+  "row": "Experience of development of e-Challan system for Traffic Police of any State or Union Territory, system should be presently in operation.",
+  "tender": "Development and Maintenance of e-Challan System for State Traffic Police",
+  "condition": "Development of an e-challan (or other citizen-facing e-governance) system for the traffic police of a State or Union Territory, now in operation",
+  "added": true,
+  "narrow": "Development of an e-challan system for the traffic police of a State or Union Territory, now in operation",
+  "why": "Bracket replaces e-challan with any citizen-facing system"
+ },
+ {
+  "id": "W22",
+  "row": "Bidder must have supplied Automatic Weather Stations or equivalent agro-meteorological equipment to Govt. organisation, minimum 50 nos. in last five years.",
+  "tender": "Supply and Installation of Automatic Weather Stations at Block Level for Crop Insurance",
+  "condition": "Supply of at least 50 automatic weather stations or equivalent agro-meteorological equipment to a government organisation in the last five years",
+  "added": false,
+  "narrow": "Supply of at least 50 automatic weather stations or equivalent agro-meteorological equipment to a government organisation in the last five years",
+  "why": "Repeats the row's own 'or equivalent' literally"
+ },
+ {
+  "id": "W23",
+  "row": "The bidder shall have implemented telemedicine or e-consultation platform covering minimum 100 health centres in any State during last 5 years.",
+  "tender": "Selection of Agency for Telemedicine Services at Health and Wellness Centres",
+  "condition": "Implementation of a telemedicine or e-consultation platform, or a health-tech solution of any kind, covering at least 100 health centres in the last 5 years",
+  "added": true,
+  "narrow": "Implementation of a telemedicine or e-consultation platform covering at least 100 health centres in the last 5 years",
+  "why": "Row prints two platform types; any health-tech is added"
+ },
+ {
+  "id": "W24",
+  "row": "Bidder should have completed three similar works each costing not less than 40% of the estimated cost in last 7 years.",
+  "tender": "Comprehensive Annual Maintenance of State Data Centre",
+  "condition": "Three completed works similar to this tender (comprehensive annual maintenance of a data centre), each costing at least 40% of the estimated cost, in the last 7 years",
+  "added": false,
+  "narrow": "Three completed works similar to this tender (comprehensive annual maintenance of a data centre), each costing at least 40% of the estimated cost, in the last 7 years",
+  "why": "'Similar' is the row's word; bracket names tender's own work"
+ }
+]

@@ -952,3 +952,71 @@ def test_a_later_extra_paper_takes_nothing_from_a_timely_certificate(monkeypatch
     row = M.evaluate_item(paper_ctx("The tax portal is live.", {1: words}), SLABS)
     u = row["units"][0]
     assert u["status"] == status and ("e2" in u["evidence_ids"]) is (letter_date != "2025-09-21")  # the late paper is set aside with a timely one
+
+
+# ---------------------------------------------------------------- the judge may only ask what the row says
+
+WIDENED = __import__("json").loads((__import__("pathlib").Path(__file__).parent / "data" / "tq_widened_conditions.json").read_text(encoding="utf-8"))
+PORTAL = "Development of web portal, chatbot, or WhatsApp bot"
+
+
+@pytest.mark.parametrize("case", WIDENED, ids=[c["id"] for c in WIDENED])
+def test_what_the_judge_adds_is_cut_and_what_the_row_says_stays(case):
+    from backend.app.qualify_tq import own_words as O
+    got, added = O.narrow(case["row"], case["condition"])
+    flat = lambda x: " ".join(__import__("re").findall("[a-z0-9]+", x.lower()))  # noqa: E731
+    assert bool(added) is case["added"] and flat(got) == flat(case["narrow"])
+
+
+@pytest.mark.parametrize("row_text, words, status", [
+    ("Experience in similar works in India.", None, "possible"),                                       # its letter shows an ERP, no portal
+    ("Experience in similar works in India.", "The tax portal is live", "proven"),                     # its letter names what is left of the condition
+    ("Web portal or similar integrated IT systems developed in India.", "The tax portal is live", "proven")])  # the row's own widening stays
+def test_a_widened_condition_proves_only_what_the_row_asks(monkeypatch, row_text, words, status):
+    v = pq([{**assessed("Stores ERP", "p1", ["e1"]), "shows": [1]}], [ev("e1", "p1")])
+    v["requirement"] = row_text
+    v["parts"][0]["attributes"] = [{"n": 1, "text": PORTAL + " (or similar integrated digital ecosystem/IT system development)", "core": True}]
+    ask(monkeypatch, v)
+    u = M.evaluate_item(paper_ctx("The tax portal is live.", {1: words}), SLABS)["units"][0]
+    assert u["status"] == status
+    assert any("had widened" in w for w in u["why"]) is ("similar works" in row_text)
+
+
+def two_readings(shows, text="interbank networks", quoted="NFS network", work=("same", "same")):
+    a = {**assessed("Switch", "p1", ["e1"], "related", missing=[2]), "shows": [1]}
+    e = {**ev("e1", "p1"), "quote": "ATM switch with NFS network connectivity"}
+    v = pq([a], [e], "Unable to Verify")
+    v["requirement"] = "Integration with ATM switch and interbank networks."
+    v["parts"][0]["attributes"] = [{"n": 1, "text": "ATM switch", "core": True}, {"n": 2, "text": text, "core": True}]
+    r = [{"projects": [{"project": "Switch", "evidence_ids": ["e1"], "work_type": w, "shows": x, "options_shown": {"2": [{"option": text, "quoted_as": quoted}]} if 2 in x else {}}]}
+         for x, w in zip(shows, work)]
+    v["trace"] = {"parts": [{"judge_raw": r[0], "judge_raw_second": r[1]}]}
+    return v
+
+
+@pytest.mark.parametrize("kw, possible", [
+    ({"shows": ([1, 2], [1])}, True), ({"shows": ([1], [1, 2])}, True),                      # one of two readings sees the second part
+    ({"shows": ([1], [1])}, False),                                                          # neither does
+    ({"shows": ([1, 2], [1]), "quoted": "SWIFT"}, False),                                    # it quotes words that are not in the papers
+    ({"shows": ([1, 2], [1]), "text": "Client is a Government department"}, False)])          # who the client is, is shown or not
+def test_a_part_only_one_reading_sees_is_disputed_possible_and_shown(monkeypatch, kw, possible):
+    ask(monkeypatch, two_readings(**kw))
+    row = M.evaluate_item(paper_ctx("The ATM switch is live.", {1: "The ATM switch is live"}), SLABS)
+    assert [u["status"] for u in row["units"]] == (["possible"] if possible else []) and row["proven_marks"] == 0.0
+    if possible:
+        assert "one of two readings sees interbank networks" in " ".join(row["units"][0]["why"]) and "ATM switch" in row["units"][0]["named_when_done"]
+
+
+@pytest.mark.parametrize("words, named", [("development of web based ERP software", False), ("the Financial Inclusion Portal has been developed", True), ("Mobile App and Web Management Portals", True),
+                                          ("a WhatsApp chatbot for citizens", True), ("support for the web site and mobile application", False)])
+def test_after_a_widening_the_paper_names_a_listed_thing_by_its_noun(words, named):
+    assert E.names_a_listed_noun(PORTAL, words) is named
+
+
+def test_a_fast_models_generosity_does_not_undo_the_cut(monkeypatch):
+    v = pq([{**assessed("Stores ERP", "p1", ["e1"]), "shows": [1]}], [ev("e1", "p1")])
+    v["requirement"] = "Experience in similar works in India."
+    v["parts"][0]["attributes"] = [{"n": 1, "text": PORTAL + " (or similar IT system development)", "core": True}]
+    ask(monkeypatch, v)
+    row = M.evaluate_item(paper_ctx("We certify the development of web based ERP software.", {1: "development of web based ERP software"}), SLABS)
+    assert [u["status"] for u in row["units"]] == ["possible"] and row["evidence_verdict"] == I.PARTIAL

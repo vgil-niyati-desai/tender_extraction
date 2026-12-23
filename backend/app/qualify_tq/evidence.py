@@ -22,6 +22,7 @@ from backend.app.qualify.experience import (AWARD_DOCS, award_amounts, by_client
 from backend.app.qualify.quotes import verify_quote
 
 from . import items as I
+from . import own_words as O
 from . import scheme as S
 
 PROVEN, POSSIBLE = "proven", "possible"
@@ -264,6 +265,47 @@ _HOW_MANY_ATTR = re.compile(r"\W*(?:(?:the\s+)?(?:minimum|min\.?|required|total)
                             r"minimum|min\.?|not\s+less\s+than|>=?|≥)?\s*\d*\+?\s*(?:\w+)?\s*\)?)?\W*", re.I)
 
 
+def only_the_rows_words(part: dict[str, Any], requirement: str) -> list[str]:
+    """Cuts out of the judge's conditions what the row does not say ('or similar IT systems'). Every project judged against such a condition has to
+    show what is left: its completion paper is asked for that, and without it the project is possible at most (_hold_to_completion)."""
+    found = []
+    for a in part.get("attributes") or []:
+        text, added = O.narrow(requirement, str(a.get("text") or ""))
+        if added:
+            a["text"], a["added_by_judge"] = text, added
+            found += added
+    return found
+
+
+def seen_by_one(part: dict[str, Any], verdict: dict[str, Any], by_id: dict[str, dict]) -> None:
+    """Both readings call the project the same work, but one of them sees an asked part that the other misses. PQ keeps what both see, so the project lacks
+    that part and falls out. Disputed is possible and shown, never proven: the part is noted as disputed. Who the client is and where is not disputed this
+    way: a paper that does not show them is no evidence (DECISIONS 5)."""
+    names = {a["n"]: a["text"] for a in part.get("attributes") or []}
+    raw = next((t for t in (verdict.get("trace") or {}).get("parts") or [] if t.get("judge_raw") and t.get("judge_raw_second")), None)
+    if not raw:
+        return
+    readings = [[p for p in r.get("projects") or [] if isinstance(p, dict)] for r in (raw["judge_raw"], raw["judge_raw_second"])]
+    for a in part.get("assessments") or []:
+        if a["status"] != "related" or a.get("work_type") != "same" or not a.get("shows") or not a.get("missing") or \
+                _SETTLED.search(" ".join(a.get("caveats") or [])):
+            continue
+        ids = set(a.get("evidence_ids") or [])
+        quotes = [str(by_id[i]["quote"]) for i in ids if i in by_id]
+        twins = [max((p for p in r if ids & set(p.get("evidence_ids") or [])), key=lambda p: len(ids & set(p["evidence_ids"])), default=None) for r in readings]
+        if None in twins or any(p.get("work_type") != "same" for p in twins):
+            continue
+        for n in a["missing"]:
+            seen = [n in {int(x) for x in p.get("shows") or [] if str(x).isdigit()} for p in twins]
+            if seen.count(True) != 1 or not about_the_work(names.get(n, "")):
+                continue
+            named = (twins[seen.index(True)].get("options_shown") or {}).get(str(n)) or []
+            words = [str(o.get("quoted_as") or "") for o in named if isinstance(o, dict)]
+            if named and not any(w and " ".join(w.lower().split()) in " ".join(" ".join(quotes).lower().split()) for w in words):
+                continue  # the reading that sees it quotes words that are not in the papers
+            a.setdefault("disputed_parts", []).append(n)
+
+
 def settle_counts(ctx: Ctx, part: dict[str, Any], requirement: str) -> None:
     """How many projects or clients are needed is counted in code; no single project can show it."""
     counts = [a["n"] for a in part.get("attributes") or [] if _HOW_MANY_ATTR.fullmatch(a["text"])]
@@ -282,7 +324,7 @@ def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_i
     for a in part.get("assessments") or []:
         caveats = " ".join(a.get("caveats") or [])
         if a["status"] != "related" or a.get("work_type") not in ("same", "close") or not a.get("evidence_ids") or \
-                _SETTLED.search(caveats) or not a.get("shows") or len(a.get("missing") or []) > MAX_OPEN:
+                _SETTLED.search(caveats) or not a.get("shows") or len([m for m in a.get("missing") or [] if m not in (a.get("disputed_parts") or [])]) > MAX_OPEN:
             continue
         late = out_of_time(ctx, a, requirement)
         if late:
@@ -293,6 +335,10 @@ def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_i
         if not a.get("missing"):  # every condition shown; only its date could not be read
             if "date not shown" in caveats:
                 a.update(status="close", open_conditions=["its date"])
+            continue
+        if set(a["missing"]) <= set(a.get("disputed_parts") or []):  # nothing else is missing: possible, both views said
+            a.update(status="close", open_conditions=[names.get(m, str(m)) for m in a["missing"]])
+            a["caveats"] = list(a.get("caveats") or []) + ["one of two readings sees " + ", ".join(names.get(m, str(m)) for m in a["missing"]) + ", the other does not"]
             continue
         asked.append(a)
     if not asked or not ctx.llm.enabled:
@@ -314,7 +360,7 @@ def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_i
         except (KeyError, TypeError, ValueError):
             continue
     for n, a in enumerate(asked, 1):
-        answers = [said.get((n, m)) for m in a["missing"]]
+        answers = ["not_stated" if m in (a.get("disputed_parts") or []) else said.get((n, m)) for m in a["missing"]]
         if all(x in ("not_stated", "part") for x in answers):
             # one of several things asked is not shown (DECISIONS 1): the project counts for the others, if its completion paper names one
             a.update(status="close", open_conditions=[names.get(m, str(m)) for m in a["missing"]], part_only="part" in answers)
@@ -373,6 +419,8 @@ def named_when_done(ctx: Ctx, units: list[dict[str, Any]], row_id: str) -> dict[
             check = verify_quote(words, pages, meta.get("file_name") or "")
             if not check["verified"]:  # a module list prints bare names ('* cKYC'), too short for the quote check
                 check = _bare_name(words, pages) or check
+            if units[n].get("strict") and not names_a_listed_noun(t, words):
+                continue  # the judge had widened this condition: 'web based ERP software' is then no 'web portal'
             if not _abbreviations_there(t, " ".join(pages.values())):
                 continue  # an IMPS letter is no letter about an ATM switch, whatever the model says
             if check["verified"] and (not units[n]["named"] or _names(t, check["text"], " ".join(pages.values()))):
@@ -407,6 +455,15 @@ def _names(thing: str, quote: str, paper: str) -> bool:
     plain = [w for w in words if not w.isupper()]
     return len(words) >= 2 and bool(plain) and all(re.search(rf"\b{re.escape(w[:max(4, len(w) - 3)])}", quote, re.I) for w in plain) and \
         all(_named_plainly(w, paper) for w in words if w.isupper())
+
+
+def names_a_listed_noun(condition: str, words: str) -> bool:
+    """One of the things the condition lists ('web portal, chatbot, or WhatsApp bot') stands in the words by its own noun: 'Financial Inclusion Portal'
+    is a portal, an ERP is none."""
+    items = re.split(r"\s*(?:,|/|;|\bor\b|\band\b)\s*", re.sub(r"\([^()]*\)", " ", condition))
+    nouns = {w[-1].lower().rstrip("s") for x in items if (w := re.findall(r"[A-Za-z][A-Za-z-]+", re.split(r"\b(?:for|in|at|with|by|from|during|within|to|on|under|as)\b", x)[0]))}
+    said = {w.lower().rstrip("s") for w in re.findall(r"[A-Za-z][A-Za-z-]+", words or "")}
+    return bool(nouns & said)
 
 
 def _bare_name(words: str, pages: dict[int, str]) -> dict[str, Any] | None:
@@ -600,12 +657,12 @@ def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, prin
         things = list(u["shown_items"]) or [t for t in u["_core"] if about_the_work(t)]
         if info:
             if done and things:
-                asked.append((u, {"done": done, "things": things, "project": u["unit"], "named": printed_list, "info": True}))
+                asked.append((u, {"done": done, "things": things, "project": u["unit"], "named": printed_list, "strict": u["_widened"], "info": True}))
         elif not done:  # also when the tender's proof list accepts work orders: they show the award (DECISIONS 2)
             u.update(status=POSSIBLE, to_get=f"completion / go-live certificate of {u['unit']}",
                      why=list(dict.fromkeys(u["why"] + ["only award documents: the award is shown, completed work is not"])))
         elif things:  # the things of a printed list must stand there by name; a kind of work may be named by a member of it
-            asked.append((u, {"done": done, "things": things, "project": u["unit"], "named": printed_list}))
+            asked.append((u, {"done": done, "things": things, "project": u["unit"], "named": printed_list, "strict": u["_widened"]}))
     if not asked or not ctx.llm.enabled:  # without the models nothing is judged at all (diagnostic mode)
         return
     answers = named_when_done(ctx, [x for _, x in asked], row_id)
@@ -649,7 +706,10 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
                                                          r"total branches", g)]
     doubted = {r.split(": the judge's own reason")[0] for r in verdict.get("review_reasons") or []
                if ": the judge's own reason" in r}
+    widened = only_the_rows_words(p, str(verdict.get("requirement") or ""))
+    names = {a["n"]: a["text"] for a in p.get("attributes") or []}
     settle_counts(ctx, p, str(verdict.get("requirement") or ""))
+    seen_by_one(p, verdict, by_id)
     settle_client_kind(ctx, p, by_id, str(verdict.get("requirement") or ""))
     one_step_short(ctx, p, by_id, str(verdict.get("id")), str(verdict.get("requirement") or ""))
     needs_done = needs_completion_proof(verdict.get("evidence_required"))
@@ -677,6 +737,10 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
             # a real order next to a completion letter that is still a form proves the order, not the completion
             status = POSSIBLE
             why.append(f"its completion paper ({next(e.get('file_name') for e in ev if e['id'] == forms[0])}) looks like an unfilled template")
+        if widened and any(x.get("added_by_judge") and x["n"] in (a.get("shows") or []) for x in p.get("attributes") or []):
+            why.append("judged against a condition the judge had widened by words the tender does not have: '" + "', '".join(widened) + "'")
+            if status == PROVEN and not completion_proof([e["id"] for e in ev], {e["id"]: e for e in ev})[0]:
+                status = POSSIBLE
         if status == PROVEN and _PUBLIC_BODY.search(str(verdict.get("requirement") or "")) and _COMPANY.search(client) \
                 and not _PUBLIC_BODY.search(client):
             status = POSSIBLE
@@ -698,6 +762,7 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
                       "shown_items": [x["option"] for x in a.get("alternatives_quoted") or []],
                       "_late": a["status"] == "close" and a.get("work_type") == "same" and not a.get("missing") and not open_ and not a.get("disputed")
                       and bool(a.get("caveats")) and all(str(c).startswith(_LATE) for c in a["caveats"]),
+                      "_widened": bool(widened) and any(x.get("added_by_judge") and x["n"] in (a.get("shows") or []) for x in p.get("attributes") or []),
                       "_part_only": bool(a.get("part_only")), "_missing": list(a.get("open_conditions") or []),
                       "_core": [x["text"] for x in p.get("attributes") or [] if x.get("core") and x["n"] in (a.get("shows") or [])
                                 and not (x.get("options") and a.get("alternatives_quoted"))],
@@ -712,7 +777,7 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
         if u.pop("_part_only") and not any(not _is_state(t) for t in u.get("named_when_done") or {}):  # a part of what is asked counts only when it is itself proven
             u["status"] = "dropped"
             dropped.append(f"{u['unit']}: {'; '.join(u['why'])}")
-        u.pop("_core", None), u.pop("_missing", None), u.pop("_late", None)
+        u.pop("_core", None), u.pop("_missing", None), u.pop("_late", None), u.pop("_widened", None)
     units = [u for u in units if u["status"] != "dropped"]
     rejected = [f"{a['project']}: {'; '.join(a.get('caveats') or []) or a.get('judge_reason') or 'different work'}"
                 for a in p["assessments"] if a["status"] == "related"]

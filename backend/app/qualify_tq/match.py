@@ -357,7 +357,8 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         if ref and E.asks_time_in_field(text):
             # how long the firm has been in the field (DECISIONS 8): the first dated paper that shows the activity, an order too
             starts = [(min(str(x[0]) for x in a["dates"]), a) for p_ in v["parts"] for a in p_.get("assessments") or []
-                      if a["status"] in ("match", "close") and a.get("work_type") == "same" and not a.get("missing") and a.get("dates")]
+                      if a["status"] in ("match", "close") and a.get("work_type") == "same" and not a.get("missing") and a.get("dates")
+                      and not any(x.get("added_by_judge") for x in p_.get("attributes") or [])]
             if starts:
                 start, a = min(starts, key=lambda x: x[0])
                 y = round((ref - datetime.fromisoformat(start).date()).days / 365.25, 1)
