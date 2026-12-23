@@ -94,7 +94,8 @@ def gate_pq_row(row: dict[str, Any], ok: set[str]) -> dict[str, Any]:
     kinds = pq_kinds(row)
     closed = [k for k in kinds if k not in ok]
     row.update(app_verdict=row.get("verdict"), gate_kinds=kinds, kinds_not_passed=closed, person_decides=False)
-    if row.get("basis") == "deleted_by_corrigendum":  # a deleted row is no condition any more
+    says = {x.get("verdict") for x in [row, *[p for p in row.get("parts") or [] if isinstance(p, dict)]]} - {None, UTV}  # an answer in the row or in a part of it
+    if row.get("basis") == "deleted_by_corrigendum" and not (says and closed):  # a deleted row is no condition any more
         return row
     if not closed:
         if row.get("verdict") == UTV and row.get("basis") != "declaration" and row.get("evidence") and not row.get("error"):
@@ -102,7 +103,7 @@ def gate_pq_row(row: dict[str, Any], ok: set[str]) -> dict[str, Any]:
         return row
     row["person_decides"] = True
     row["documents_found"] = documents_found(row)
-    if row.get("basis") == "declaration":  # already Unable to Verify; the bidder signs it
+    if row.get("basis") == "declaration" and not says:  # already Unable to Verify; the bidder signs it. Checked, not believed: with any answer in it, it is closed like the others
         return row
     parts = [p for p in row.get("parts") or [] if isinstance(p, dict)]
     for p in parts:  # a part whose own kind has passed keeps its answer; the row follows its weakest part

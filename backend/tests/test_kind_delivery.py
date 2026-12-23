@@ -162,3 +162,14 @@ def test_what_the_second_check_could_not_confirm_is_never_listed_as_missing():
     missing = text.split("What is missing")[1].split("</ul>")[0]
     assert "FY 2021-22" in missing and "Bihar" not in missing and "Bihar" in text.split("Please check")[1]
     assert G.app_view(run)["criteria"][0]["gaps"][0] == HELD["gaps"][0]  # the app's own row is kept as it was
+
+
+@pytest.mark.parametrize("basis", ["declaration", "deleted_by_corrigendum"])
+def test_a_row_that_should_carry_no_answer_is_closed_when_it_does(basis):
+    rubric, run = _run()
+    run["criteria"][0].update(basis=basis, explanation="Meets: signed")
+    row = G.at_reading(run)["criteria"][0]
+    assert row["verdict"] == "Unable to Verify" and row["parts"][0]["verdict"] == "Unable to Verify" and "Meets" not in row["explanation"]
+    assert "Meets" not in P.page(rubric, run, None, hints=True)
+    run["criteria"][0].update(verdict="Unable to Verify", parts=[], explanation="the bidder signs it")
+    assert G.at_reading(run)["criteria"][0]["explanation"] == "the bidder signs it"  # without an answer it stays as it was
