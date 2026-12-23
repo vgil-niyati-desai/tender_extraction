@@ -2269,22 +2269,87 @@ def payroll_period(text: str) -> tuple[int, int] | None:
     return (ref.year, ref.month) if ref else None
 
 
+def _ecr_month(d: dict, period: tuple[int, int] | None) -> tuple[int, int] | None:
+    """The month an EPF return speaks for: its wage month; else the month before it was issued (a return is filed for
+    the previous month); None when neither is recorded."""
+    if period:
+        return period
+    m = re.match(r"(20\d{2})-(\d{2})", str(d.get("issue_date") or ""))
+    if not m:
+        return None
+    y, mo = int(m.group(1)), int(m.group(2))
+    return (y, mo - 1) if mo > 1 else (y - 1, 12)
+
+
+def _ecr_label(p: tuple[int, int] | None) -> str:
+    return f"wage month {_MONTH_NAMES[p[1] - 1].title()[:3]} {p[0]}" if p else "wage month not stated"
+
+
+def _payroll_cutoff(ctx: Ctx, text: str) -> tuple[tuple[int, int] | None, tuple[int, int] | None, str]:
+    """(the period asked for, the last month payroll evidence may speak for, what that limit is). Evidence dated after
+    the bid date (or the row's own reference date) does not show the count on that date."""
+    target = payroll_period(text)
+    if target:
+        return target, target, f"the period asked ({_ecr_label(target)[11:]})"
+    ref, how = P.reference_date(text, ctx.bid_date)
+    if not ref:
+        return None, None, ""
+    what = f"the bid date ({ref:%d/%m/%Y})" if how == "bid date" else f"the reference date ({ref:%d/%m/%Y})"
+    return None, (ref.year, ref.month), what
+
+
 def pick_ecr(ctx: Ctx, text: str) -> dict[str, Any] | None:
-    """The EPF return for the period the requirement asks for; else the latest, saying so."""
+    """The EPF return for the period the requirement asks for; else the latest one on or before the bid date (or the
+    row's reference date), saying so. A return for a later month never counts for that date: None then (see
+    later_ecr_note)."""
     docs = _ecr_docs(ctx)
     if not docs:
         return None
-    target = payroll_period(text)
-    label = lambda p: f"wage month {_MONTH_NAMES[p[1] - 1].title()[:3]} {p[0]}" if p else "wage month not stated"  # noqa: E731
+    target, cutoff, what = _payroll_cutoff(ctx, text)
     exact = [x for x in docs if target and x[2] == target]
     if exact:
         d, members, period = exact[0]
         note = ""
     else:
-        d, members, period = max(docs, key=lambda x: (x[2] or (0, 0), str(x[0].get("issue_date") or "")))
-        note = (f"the requirement asks for {label(target)}, which is not in PMS; the latest available is used"
-                if target else "")
-    return {"doc": d, "members": members, "period": label(period), "note": note}
+        usable = [x for x in docs if not cutoff or (_ecr_month(x[0], x[2]) or (0, 0)) <= cutoff]
+        if not usable:
+            return None
+        d, members, period = max(usable, key=lambda x: (_ecr_month(x[0], x[2]) or (0, 0),
+                                                         str(x[0].get("issue_date") or "")))
+        note = (f"the requirement asks for {_ecr_label(target)}, which is not in PMS; the latest on or before it is "
+                "used" if target else "")
+    return {"doc": d, "members": members, "period": _ecr_label(period), "note": note}
+
+
+def later_ecr(ctx: Ctx, text: str) -> tuple[str, int, str] | None:
+    """When every EPF return in PMS is for a month after the date the count is asked for: (a note naming the earliest
+    of them, its members, its wage month)."""
+    docs = _ecr_docs(ctx)
+    _, cutoff, what = _payroll_cutoff(ctx, text)
+    if not docs or not cutoff or pick_ecr(ctx, text):
+        return None
+    d, members, period = min(docs, key=lambda x: _ecr_month(x[0], x[2]) or (9999, 12))
+    return (f"the only EPF ECR returns in PMS are for months after {what} (earliest: {d.get('file_name')}, "
+            f"{_ecr_label(period)}, {members} members); a later return is not used for the count on that date", members, _ecr_label(period))
+
+
+def later_ecr_note(ctx: Ctx, text: str) -> str | None:
+    later = later_ecr(ctx, text)
+    return later[0] if later else None
+
+
+# the payroll proof (EPF members) far below the staff register: the register may hold people not on the payroll
+_EPF_GAP = 0.5
+
+
+def epf_gap_review(p: dict[str, Any], members: int | None, register: int | None, period: str) -> dict[str, Any]:
+    if members is not None and register and members < _EPF_GAP * register:
+        line = (f"the EPF return ({period}) lists {members} members, under half of the {register} people on the PMS "
+                "staff register: the register may count people who are not on the payroll")
+        p["explanation"] = f"{p.get('explanation') or ''}; review: {line}"
+        p["needs_review"] = list(p.get("needs_review") or []) + [f"staff register and EPF return far apart "
+                                                                 f"({register} vs {members})"]
+    return p
 
 
 def _record_ecr(bag: EvidenceBag, ecr: dict, supports: str) -> str:
@@ -2318,12 +2383,21 @@ def _headcount_parts(ctx: Ctx, crit: dict, bag: EvidenceBag, counts: list[tuple[
                             f"people on the PMS staff register ({company})", supports="headcount",
                             values={"count": register}) if register else None
     ecr_ev = _record_ecr(bag, ecr, "headcount") if ecr else None
+    later_info = None if ecr else later_ecr(ctx, req)
+    later = later_info[0] if later_info else None
     parts = []
     for n, scope in counts:
         label = f"At least {n} employees{(' ' + scope.strip()) if scope.strip() else ''}"
         ids = [i for i in (reg_ev, ecr_ev) if i]
         members = ecr["members"] if ecr else None
-        if register is None and not ecr:
+        if later:
+            p = part(label, "personnel", UTV, f"{register or 'no'} on the staff register (an undated record); {later}",
+                     ids, gaps=[f"payroll proof for {n} employees on or before the date asked not shown"],
+                     fixable=["EPF ECR / payroll records for a month on or before the bid date"])
+            p["notes"].append(later)
+            p["needs_review"] = ["payroll proof in PMS is only for months after the date the count is asked for"]
+            epf_gap_review(p, later_info[1], register, later_info[2])
+        elif register is None and not ecr:
             p = part(label, "personnel", UTV, "no staff register or EPF return in PMS")
         elif ecr and members >= n and (register or 0) >= n:
             p = part(label, "personnel", MEETS, f"{register} on the staff register; the EPF ECR return "
@@ -2343,6 +2417,8 @@ def _headcount_parts(ctx: Ctx, crit: dict, bag: EvidenceBag, counts: list[tuple[
             mark_shortfall(p, n, members, ecr["doc"]["file_name"], ecr["period"], "the EPF ECR return")
         if ecr and ecr["note"]:
             p["notes"].append(ecr["note"])
+        if ecr:
+            epf_gap_review(p, members, register, ecr["period"])
         parts.append(p)
     return parts
 
@@ -2433,8 +2509,14 @@ def _personnel_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[d
         return [part("Personnel", "personnel", UTV, "the requirement names no roles or headcount the staff register "
                      "can answer")]
     parts = []
-    ecr = pick_ecr(ctx, f"{req} {crit.get('evidence_required') or ''}")
-    for role, count in roles:
+    ecr_text = f"{req} {crit.get('evidence_required') or ''}"
+    ecr = pick_ecr(ctx, ecr_text)
+    asks_by_role = _role_asks(crit)
+    shared = bool(_ROLES_MAY_SHARE.search(f"{req} {crit.get('evidence_required') or ''}"))
+    used_ids: set[str] = set()          # people already counted for an earlier role
+    used_by_kws: dict[tuple, int] = {}  # headcount already taken from a designation group
+    ref = P.reference_date(req, ctx.bid_date)[0]
+    for (role, count), asks in zip(roles, asks_by_role):
         kws = next((k for rx, k in ROLE_KEYWORDS if re.search(rx, role, re.I)), None)
         if not kws:
             need = int(count) if isinstance(count, (int, float)) and count else None
@@ -2448,24 +2530,69 @@ def _personnel_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[d
                 mark_shortfall(p, need, ecr["members"], ecr["doc"]["file_name"], ecr["period"],
                                "the EPF ECR return (all members, any role)")
             parts.append(p)
+            untested = _untested_part(role, asks, set())
+            if untested:
+                parts.append(untested)
             continue
-        total, sample = 0, []
+        total, sample, records = 0, [], []
         for kw in kws:
             res = ctx.pms.get("staff", designation=kw, company=company)
             total += int(res.get("count") or 0)
+            records += list(res.get("staff") or [])
             sample += [s.get("designation") for s in (res.get("staff") or [])[:200]]
         designations = sorted({s for s in sample if s})
-        ev = bag.add_record("staff", f"PMS staff register ({company or 'all companies'}): {total} people with "
-                            f"designation containing {' / '.join(kws)}",
-                            fact=f"{total} {role} on the staff register ({', '.join(designations[:6])})",
-                            supports=role, values={"count": total, "designations": designations[:20]})
         need = int(count) if isinstance(count, (int, float)) and count else 1
-        if total >= need:
-            parts.append(part(role, "personnel", MEETS, f"{total} on the staff register (needed {need})", [ev]))
+        key = tuple(kws)
+        taken = 0 if shared else used_by_kws.get(key, 0)
+        free = max(0, total - taken)
+        tested = {("certificate" if k == "certificate_any" else k) for k in asks
+                  if k in _REGISTER_TESTS or k == "certificate_any"}
+        if tested and records:
+            # the register's own degree / experience / certificate fields, one person per role
+            pool = [r for r in records if shared or str(r.get("id") or id(r)) not in used_ids]
+            ok = [r for r in pool if _person_meets(r, asks, ref)]
+            chosen = ok[:need]
+            if not shared:
+                used_ids.update(str(r.get("id") or id(r)) for r in chosen)
+            used_by_kws[key] = used_by_kws.get(key, 0) + len(chosen)
+            what = ", ".join(_ASK_NAMES[k] for k in sorted(tested))
+            ev = bag.add_record("staff", f"PMS staff register ({company or 'all companies'}): {len(ok)} of {len(pool)} "
+                                f"records read with designation containing {' / '.join(kws)} meet {what}",
+                                fact=f"{len(ok)} {role} on the staff register meet {what} "
+                                     f"({', '.join(designations[:6])})", supports=role,
+                                values={"count": len(ok), "read": len(pool), "designations": designations[:20]})
+            basis = (f"{len(ok)} of the {len(pool)} staff register records read with a matching designation meet "
+                     f"{what} (needed {need})" + (f"; {total} carry the designation in all" if total > len(records)
+                                                  else ""))
+            if len(ok) >= need:
+                p = part(role, "personnel", MEETS, basis, [ev])
+            else:
+                p = part(role, "personnel", UTV if not ok else PARTIAL, basis + " (the register may be incomplete)",
+                         [ev] if ok else [], gaps=[f"{role}: {what} shown for {len(ok)} of {need}"],
+                         fixable=[f"CVs and certificates of the proposed {role}"])
         else:
-            parts.append(part(role, "personnel", UTV if total == 0 else PARTIAL,
-                              f"only {total} found on the staff register (needed {need})", [ev] if total else [],
-                              gaps=[f"{role}: staff register shows {total}"]))
+            used_by_kws[key] = taken + min(free, need)
+            ev = bag.add_record("staff", f"PMS staff register ({company or 'all companies'}): {total} people with "
+                                f"designation containing {' / '.join(kws)}",
+                                fact=f"{total} {role} on the staff register ({', '.join(designations[:6])})",
+                                supports=role, values={"count": total, "designations": designations[:20]})
+            avail = f"{free} not yet counted for another role, of " if free < total else ""
+            if free >= need:
+                p = part(role, "personnel", MEETS, f"{avail}{total} on the staff register (needed {need})", [ev])
+            else:
+                p = part(role, "personnel", UTV if free == 0 else PARTIAL,
+                         f"only {avail}{total} found on the staff register (needed {need})"
+                         + ("; the same people cannot be counted for two roles" if taken else ""),
+                         [ev] if free else [], gaps=[f"{role}: staff register shows {free}"])
+        parts.append(p)
+        untested = _untested_part(role, asks, tested if records else set())
+        if untested:
+            parts.append(untested)
+    later = None if ecr else later_ecr_note(ctx, ecr_text)
+    if later:
+        for p in parts:
+            if p["verdict"] == MEETS:
+                p["notes"].append(later)
     if ecr:
         ev = _record_ecr(bag, ecr, "staff on payroll")
         staff_total = by_company.get(company) if company else None
@@ -2480,7 +2607,160 @@ def _personnel_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[d
                     p["notes"].append(note)
                     p["explanation"] += f"; caveat: EPF ECR return ({ecr['period']}) lists {members} members vs " \
                                         f"{staff_total} {company} staff on the register (the payroll list must reconcile them)"
+                if staff_total and members < _EPF_GAP * staff_total:
+                    p["needs_review"] = list(p.get("needs_review") or []) + [
+                        f"staff register and EPF return far apart ({staff_total} vs {members})"]
     return parts
+
+
+# ---------------------------------------------------------------- key personnel: what each role asks beyond a title
+
+# a degree named for the role ('B.Tech/B.E/MCA', 'Engineer/Technical Graduate', 'MBA preferred' is not required)
+_DEGREE_TOKEN = re.compile(r"\b(B\.?\s?Tech|B\.?\s?E\b\.?|M\.?\s?Tech|M\.?\s?E\b\.?|MCA|BCA|MBA|M\.?\s?Sc|B\.?\s?Sc|"
+                           r"PGDBM|PGDM|Ph\.?\s?D|M\.?\s?Com|B\.?\s?Com|CA|ICWA|CMA)(?![a-z])", re.I)
+_DEGREE_WORD = re.compile(r"\bgraduat\w*|\bdegree\b|\bdiploma\b|post[\s-]?graduat|\bengineer(?:ing)?\s+graduat|"
+                          r"minimum\s+(?:education|qualification)", re.I)
+_OPTIONAL = re.compile(r"\b(?:desirable|preferred|preferabl[ey]|added\s+advantage|advantageous|optional)\b", re.I)
+_FULL_TIME = re.compile(r"\bfull[\s-]?time\b", re.I)
+_BRANCH = re.compile(r"\((?:IT|CS|CSE|ECE|Computer)[^)]*\)|\bin\s+(?:IT|CS|CSE|Computer\s+Science|Mechanical|"
+                     r"Electrical|Electronics)\b", re.I)
+_YEARS_ASK = re.compile(r"(\d+)\s*\+?\s*(?:yrs?|years?)\b", re.I)
+# years in a particular role or line of work: the register records total experience only
+_ROLE_YEARS = re.compile(r"(?:yrs?|years?)\.?\s+(?:or\s+more\s+)?(?:of\s+)?(?:work\s+)?(?:experience\s+)?(?:in|as|of\s+"
+                         r"working\s+on|of\s+handling|on)\s+(?!total\b)|experience\s+(?:in|as)\s+(?:the\s+|a\s+)?"
+                         r"(?:similar\s+)?role", re.I)
+_CYCLES = re.compile(r"full\s+cycles?|\b(?:at\s+least|minimum(?:\s+of)?|completed)\s+(?:\w+\s+){0,3}(?:projects?|cycles?|"
+                     r"implementations?)\b|\bhandling\s+(?:of\s+)?(?:at\s+least\s+)?(?:\w+\s+){0,3}projects\b|"
+                     r"\b(?:two|three|four|five|\d+)\s+(?:\w+\s+)?(?:e-?governance\s+|similar\s+|ERP\s+)?projects\b", re.I)
+_CERT_NAMED = re.compile(r"\b(CCNA|CCNP|CCIE|PMP|PRINCE\s?2?|ITIL|CISSP|CISA|CISM|CRISC|CEH|OSCP|TOGAF|OCP|OCA|MCSE|"
+                         r"RHCE|CSM|Six\s+Sigma)\b", re.I)
+_CERT_WORD = re.compile(r"\bcertifi(?:ed|cation|cate)s?\b", re.I)
+_ROLES_MAY_SHARE = re.compile(r"same\s+(?:person|resource|individual|personnel)\s+(?:may|can|could)|(?:may|can)\s+be\s+"
+                              r"combined|more\s+than\s+one\s+(?:role|position)|multiple\s+roles", re.I)
+_ASK_NAMES = {"degree": "the degree", "years": "the years of experience", "certificate": "the certificates",
+              "role_years": "years in the role", "cycles": "the project / implementation cycles",
+              "full_time": "full-time mode of the degree", "branch": "the degree branch",
+              "degree_kind": "the qualification"}
+_REGISTER_TESTS = {"degree", "years", "certificate"}
+
+
+def _clauses(text: str) -> list[str]:
+    return [c.strip() for c in re.split(r"[;\u2022\n]|\.\s+(?=[A-Z])", text or "") if c.strip()]
+
+
+def _role_asks(crit: dict[str, Any]) -> list[dict[str, Any]]:
+    """For each role of the row: what it asks beyond the job title, from the role's own fields (qualification,
+    experience_years, certifications). A role with none of these fields asks nothing more (a plain headcount)."""
+    out = []
+    for p in crit.get("personnel") or []:
+        if not p.get("role"):
+            continue
+        asks: dict[str, Any] = {}
+        qual = str(p.get("qualification") or "")
+        for c in _clauses(qual):
+            opt = _OPTIONAL.search(c)
+            if opt:  # 'PMP is desirable' drops the clause; 'Graduate, preferably with MBA' keeps what comes before
+                c = "" if len(c[opt.end():].split()) < 3 else c[:opt.start()]
+            degrees = {_norm_degree(m.group(1)) for m in _DEGREE_TOKEN.finditer(c)}
+            certs = {m.group(1).upper().replace(" ", "") for m in _CERT_NAMED.finditer(c)}
+            if degrees:
+                asks.setdefault("degree", set()).update(degrees)
+            elif _DEGREE_WORD.search(c):
+                asks["degree_kind"] = True  # 'Technical Graduate': no named degree the register can match
+            if _FULL_TIME.search(c) and degrees:
+                asks["full_time"] = True
+            if _BRANCH.search(c) and degrees:
+                asks["branch"] = True
+            if certs:  # 'CISA / CEH or OEM certified' is any one of them; 'CCNA, CCNP' is each of them
+                ms = list(_CERT_NAMED.finditer(c))
+                span = c[ms[0].start():ms[-1].end() + 25]
+                key = "certificate_any" if re.search(r"/|\bor\b", span, re.I) else "certificate"
+                asks.setdefault(key, set()).update(certs)
+            elif _CERT_WORD.search(c) and not degrees:
+                asks["cert_other"] = True
+            if _CYCLES.search(c):
+                asks["cycles"] = True
+            if _YEARS_ASK.search(c) and _ROLE_YEARS.search(c):
+                asks["role_years"] = True
+        for c in p.get("certifications") or []:
+            m = _CERT_NAMED.search(str(c))
+            if m:
+                asks.setdefault("certificate_any", set()).add(m.group(1).upper().replace(" ", ""))
+            else:
+                asks["cert_other"] = True
+        if isinstance(p.get("experience_years"), (int, float)) and p["experience_years"]:
+            asks["years"] = float(p["experience_years"])
+        out.append(asks)
+    return out
+
+
+def _norm_degree(s: str) -> str:
+    return re.sub(r"[^A-Z]", "", s.upper())
+
+
+def _edu_degrees(rec: dict) -> set[str]:
+    out = set()
+    for e in rec.get("education") or []:
+        m = re.match(r"\s*([A-Za-z][A-Za-z.\s]{0,8}?)(?=\s*\(|\s*$|\s+(?:in|IN)\b|\s*[-,])", str(e))
+        if m:
+            out.add(_norm_degree(m.group(1)))
+    return out
+
+
+def _person_years(rec: dict, ref: date | None) -> float | None:
+    """Years of experience on the reference date from the register: career start, else joining (a lower bound)."""
+    from .rules import years_between
+    if not ref:
+        return None
+    best = None
+    for k in ("career_start_date", "date_of_joining"):
+        d = P.parse_tender_date(str(rec.get(k) or "")) if rec.get(k) else None
+        if d and d <= ref:
+            y = years_between(d, ref)
+            best = y if best is None else max(best, y)
+    return best
+
+
+def _person_meets(rec: dict, asks: dict[str, Any], ref: date | None) -> bool:
+    joined = P.parse_tender_date(str(rec.get("date_of_joining") or "")) if rec.get("date_of_joining") else None
+    if ref and joined and joined > ref:
+        return False  # joined after the date the staff is counted on
+    if "degree" in asks:
+        held = _edu_degrees(rec)
+        certs = " ".join(str(c) for c in rec.get("certifications") or [])
+        if not (held & asks["degree"]) and not (asks["degree"] & {_norm_degree(m.group(1)) for m in
+                                                                   _DEGREE_TOKEN.finditer(certs)}):
+            return False
+    if "years" in asks:
+        y = _person_years(rec, ref)
+        if y is None or y < asks["years"]:
+            return False
+    certs = " ".join(str(c) for c in rec.get("certifications") or []).upper().replace(" ", "")
+    if "certificate" in asks and not all(c in certs for c in asks["certificate"]):
+        return False
+    if "certificate_any" in asks and not any(c in certs for c in asks["certificate_any"]):
+        return False
+    return True
+
+
+def _untested_part(role: str, asks: dict[str, Any], tested: set[str]) -> dict[str, Any] | None:
+    """What the role asks that the staff register cannot show: one visible part per role, never silently Meets."""
+    names = [_ASK_NAMES[k] for k in ("degree", "years", "certificate") if k in asks and k not in tested]
+    if "certificate_any" in asks and "certificate" not in tested:
+        names.append(_ASK_NAMES["certificate"])
+    names += [_ASK_NAMES[k] for k in ("degree_kind", "full_time", "branch", "role_years", "cycles") if k in asks]
+    if "cert_other" in asks:
+        names.append("a certification the register cannot match by name")
+    names = list(dict.fromkeys(names))
+    if not names:
+        return None
+    what = "; ".join(names)
+    p = part(f"{role}: conditions not tested", "personnel", UTV,
+             f"the role asks for {what}: not tested (the PMS staff register does not record "
+             f"{'it' if len(names) == 1 else 'them'}); a job title alone does not show them",
+             gaps=[f"{role}: {what} not tested"], fixable=[f"CVs and certificates of the proposed {role}"])
+    p["needs_review"] = [f"{role}: {what} not tested"]
+    return p
 
 
 # ---------------------------------------------------------------- declarations
