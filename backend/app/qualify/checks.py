@@ -2862,15 +2862,18 @@ def later_ecr_support(ctx: Ctx, text: str, need: int) -> dict[str, Any] | None:
     """The earliest EPF return after the date asked, when it lists at least ``need`` members within a year of it: the
     payroll proof exists for the wrong month (Partially Meets), as a turnover certificate for a wrong window does."""
     docs = _ecr_docs(ctx)
-    _, cutoff, what = _payroll_cutoff(ctx, text)
+    target, cutoff, what = _payroll_cutoff(ctx, text)
     if not docs or not cutoff or pick_ecr(ctx, text):
         return None
     d, members, period = min(docs, key=lambda x: _ecr_month(x[0], x[2]) or (9999, 12))
+    # the return to obtain: the month asked, else the last wage month that had ended on the date
+    missing = target or ((cutoff[0], cutoff[1] - 1) if cutoff[1] > 1 else (cutoff[0] - 1, 12))
     month = _ecr_month(d, period)
     if not month or members < need:
         return None
     gap = (month[0] - cutoff[0]) * 12 + month[1] - cutoff[1]
-    return {"doc": d, "members": members, "period": _ecr_label(period), "months": gap, "what": what} \
+    return {"doc": d, "members": members, "period": _ecr_label(month), "months": gap, "what": what,
+            "missing": _ecr_label(missing)} \
         if 0 < gap <= _LATER_ECR_MONTHS else None
 
 
@@ -2938,9 +2941,11 @@ def _headcount_parts(ctx: Ctx, crit: dict, bag: EvidenceBag, counts: list[tuple[
                      f"{'s' if m > 1 else ''} after {support['what']}) lists {support['members']} members, at least the {n} "
                      f"asked, and the staff register (undated) holds {register}; the count on the date itself is still to be "
                      "shown", [i for i in (_record_ecr(bag, support, label), reg_ev) if i],
-                     gaps=[f"payroll proof for {n} employees on the date asked"],
-                     fixable=["EPF ECR return for the last wage month on or before the bid date"])
-            p["needs_review"] = ["the payroll proof on file is for a later month than the date the count is asked for"]
+                     gaps=[f"payroll proof for {n} employees on the date asked: the EPF return for {support['missing']} is "
+                           "not in PMS"],
+                     fixable=[f"EPF ECR return for {support['missing']}"])
+            p["needs_review"] = [f"the EPF return on file ({support['period']}) is later than {support['what']}; the return for "
+                                 f"{support['missing']} is missing"]
             if re.search(r"qualif|technical|\bIT\b|software|professional", f"{crit.get('title')} {scope} "
                          f"{crit.get('requirement') or ''}", re.I):
                 p["notes"].append("the EPF return counts every member; the qualified staff are to be named in the HR letter")

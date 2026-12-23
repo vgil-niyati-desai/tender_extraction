@@ -2442,8 +2442,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         for c in a["caveats"]:
             gaps.append(f"{a['project']}: {c}")
     if verdict_value == PARTIAL:
-        near = [a for a in assessed if a["status"] == "related" and a["work_type"] in ("same", "close") and a["shows"]]
-        near.sort(key=lambda a: (a["work_type"] != "same", -len(a["shows"])))
+        near = [a for a in assessed if a["status"] == "related" and a["work_type"] in ("same", "close")
+                and (a["shows"] or a["bidder_shown"])]
+        near.sort(key=lambda a: (a["work_type"] != "same", -len(a["shows"]) - len(a["bidder_shown"])))
         if near:
             lines.append("Read, not counted: " + "; ".join(_why_not(a, attr_list) for a in near[:3])[:700] + ".")
     if count_line and not count.get("shortfall"):

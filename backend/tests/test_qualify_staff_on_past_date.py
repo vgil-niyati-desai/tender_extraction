@@ -44,3 +44,15 @@ def test_must_not_support_a_count_the_later_return_does_not_reach(tmp_path):
 
 def test_must_not_use_a_return_from_more_than_a_year_later(tmp_path):
     assert _run(tmp_path, "The agency must have 80 employees on its payroll.", date(2024, 9, 12))["verdict"] == UTV
+
+
+@pytest.mark.parametrize("text, bid, missing", [
+    ("The agency must have 80 employees on its payroll on the bid due date.", date(2025, 11, 20), "Oct 2025"),
+    ("The agency must have 80 employees on its payroll on the bid due date.", date(2026, 1, 4), "Dec 2025"),
+    ("At least 80 employees on the payroll; EPF ECR challan for January 2026 to be enclosed.", date(2026, 2, 10), "Jan 2026"),
+])
+def test_flag_says_the_return_is_later_and_names_the_missing_month(tmp_path, text, bid, missing):
+    p = _run(tmp_path, text, bid)
+    flag = p["needs_review"][0]
+    assert p["verdict"] == PARTIAL and "Mar 2026" in flag and "is later than" in flag
+    assert f"wage month {missing} is missing" in flag and missing in p["fixable"][0]
