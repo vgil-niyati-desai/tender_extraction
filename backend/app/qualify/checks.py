@@ -1337,6 +1337,11 @@ def audited_by_bid(ctx: Ctx) -> set[str]:
             dates = [P.parse_date(str(d.get("issue_date") or ""))] + [
                 P.parse_tender_date(str(f.get("date") or "")) for f in d.get("dates_found") or []
                 if re.search(r"\bDated?\s*[:\-]", str(f.get("context") or ""), re.I)]
+            if not any(x and x > ended for x in dates) and ended < ctx.bid_date:  # else the day on the page itself: 'Nagpur, dated the 9th of April 2024'
+                try:
+                    dates.append(own_paper.paper_day(d, ctx.doc(d["id"])[1]))
+                except PMSError:  # the paper cannot be read: its date stays unknown
+                    pass
             signed = sorted(x for x in dates if x and x > ended)
             if signed and signed[0] <= ctx.bid_date:
                 out.add(fy)
@@ -2434,17 +2439,18 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
                                 fix="a cancelled cheque or the bank's letter on the account")
             bp["formality"] = True
             if bp["verdict"] != MEETS:
-                bp["actions"] = ["arrange a cancelled cheque or the bank's letter on the account"]
+                bp["actions"] = [f"{TO_ENCLOSE}bank account details (a cancelled cheque or the bank's letter)"]
             parts.append(bp)
         if _PROFILE_DOC.search(text):
             p = part("Company / organisational profile", "declaration", UTV, "a document the bidder prepares (company "
                      "profile); PMS cannot prove it", decided_by="rule")
             p["formality"] = True
-            p["actions"] = ["attach the company / organisational profile"]
+            p["actions"] = [f"{TO_ENCLOSE}company / organisational profile"]
             parts.append(p)
     return parts or [part("Tax registration", "tax_registration", UTV, "tax registration type not recognised")]
 
 
+TO_ENCLOSE = "to enclose with the bid: "  # papers the bidder writes or encloses himself: listed, they never lower a row (DECISIONS 16)
 # the bidder's enterprise class (Micro / Small / Medium), proved by the Udyam registration certificate
 _ENTERPRISE_CLASS = re.compile(r"\bMSEs?\b|\bMSMEs?\b|\bUdyam\b|\b(?:micro|small|medium)\b[^.;]{0,40}?\benterprises?\b", re.I)
 _CLASS_ROW = re.compile(r"(20\d{2}\s*-\s*\d{2})\s+(Micro|Small|Medium)\s+(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})", re.I)

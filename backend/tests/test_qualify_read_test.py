@@ -429,6 +429,21 @@ def test_a_phrase_the_model_left_out_got_no_answer(tmp_path):
     assert len(got["not_checked"]) == 1 and len(got["not_done"]) == 1  # one answer for two questions
 
 
+def test_a_paper_the_bidder_writes_is_listed_and_does_not_hold_the_row(tmp_path):
+    text = "The bidder should have valid GST registration. Submit company profile and covering letter on its letterhead."
+    got = _row(tmp_path, text, ["tax_registration"], ["GST registration", "company profile", "covering letter on its letterhead"])[1]
+    assert got["verdict"] == "Meets", _said(got)  # the profile is listed by the check already: once is enough
+    assert sorted(a for a in got["actions"] if a.startswith("to enclose")) == ["to enclose with the bid: company / organisational profile", "to enclose with the bid: covering letter on its letterhead"]
+
+
+@pytest.mark.parametrize("words, own", [
+    ("organizational profile", True), ("bank account details", True), ("duly filled in tender form", True), ("undertaking on letter head", True), ("self-declaration as per Annexure B", True),
+    ("banker's certificate", False), ("cancelled cheque", False), ("bank solvency certificate", False), ("undertaking that its turnover is Rs. 50 crore", False), ("CA certificate on letterhead", False),
+    ("client's letter", False), ("company profile certified by a chartered accountant", False)])
+def test_must_not_take_a_paper_somebody_else_issues_for_the_bidders_own(words, own):
+    assert bool(S._SELF_WRITTEN.fullmatch(words)) is own
+
+
 def test_the_first_line_reaches_the_screen(tmp_path):
     from backend.app.evidence_check import _shape_criterion
 
