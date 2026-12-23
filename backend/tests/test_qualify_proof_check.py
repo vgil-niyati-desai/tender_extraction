@@ -50,7 +50,6 @@ def test_shown_and_calculated_stands_and_the_first_answer_is_never_seen():
     (T.format(65), [entry("average annual turnover of Rs. 65 crore in the last three financial years", ROWS)]),                       # average is 63
     (T.format(60) + ", with a minimum of Rs. 60 crore in each year", [entry("average annual turnover of Rs. 60 crore in the last three financial years, with a minimum of Rs. 60 crore in each year", ROWS)]),
     (T.format(50) + " and a certificate from NASSCOM", [entry("average annual turnover of Rs. 50 crore in the last three financial years", ROWS)]),  # a demand nobody lists
-    (T.format(50), [entry("average annual turnover of Rs. 50 crore in the last three financial years", ROWS[:2])]),                     # a year is missing
     (T.format(50), [entry("average annual turnover of Rs. 50 crore in the last three financial years", [[1, "2025-26 | 99,00,00,000", "2025-26"]])]),  # not in the paper
     (T.format(50), [entry("average yearly turnover of Rs. 50 crore", ROWS)]),                                                             # not the condition's words
     (T.format(50), [entry("average annual turnover of Rs. 50 crore in the last three financial years", ROWS, shown="cannot tell")]),
@@ -181,3 +180,12 @@ def test_the_age_of_the_company_is_not_years_in_a_line_of_work():
 def test_a_rule_of_counting_is_believed_only_when_it_is_one(words, stands):
     m = Model({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS), entry(words, [], shown="rule")]})
     assert pc.judge(case(T.format(60) + ". " + words), m)["stands"] is stands
+
+
+def test_years_the_judge_did_not_copy_are_read_from_the_paper_itself():
+    m = Model({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS[:1])]})
+    assert pc.judge(case(T.format(60)), m)["stands"] is True
+    m.answers["proof_list"] = {"asked": [entry("average annual turnover of Rs. 65 crore in the last three financial years", ROWS[:1])]}
+    assert pc.judge(case(T.format(65)), m)["stands"] is False
+    m.answers["proof_list"] = {"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS[:1])]}
+    assert pc.judge(case(T.format(60), CA.replace("2024-25 | 61,00,00,000", "2024-25 | not yet audited")), m)["stands"] is False

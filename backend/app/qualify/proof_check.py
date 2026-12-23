@@ -126,7 +126,7 @@ also it its their they this that these those which who whose such there here int
 tenderer tenderers agency agencies vendor vendors applicant applicants firm company companies organisation organization participant party parties
 interested participating prospective eligible possess possesses possessing hold holds holding submit submits submitted furnish provide provided
 provides least minimum min not less more or above s nos no number i ii iii iv v vi vii viii ix x b c d e g following below respective said
-bid bids tender proposal rfp he she own itself main lead member consortium partner partners firms held jv joint venture service provider however note further mandatory compulsory during made undertaken received filed earned maintained obtained documentary example case namely both rs inr rupees only of""".split())
+bid bids tender proposal rfp he she own itself main lead member consortium partner partners firms held requirement requirements subject clause evidenced valid jv joint venture service provider however note further mandatory compulsory during made undertaken received filed earned maintained obtained documentary example case namely both rs inr rupees only of""".split())
 # words that restrict wherever they stand; they are never free when nobody accounts for them
 _TIGHT = {"not", "only", "each", "every", "all", "no", "own", "itself", "both"}
 _HAND_IN = re.compile(r"\b(?:cop(?:y|ies)\s+of|self[\s-]*attested|certificates?\s+(?:from|by|duly|of|shall|should|to)|supporting\s+documents?|documentary\s+(?:proof|evidence)|"
@@ -272,6 +272,12 @@ class Paper:
             return None
         return self.tokens[min(at)][1], self.tokens[max(at)][2]
 
+    def names_bidder(self) -> bool:
+        joined = re.sub(r"[^a-z0-9]+", "", self.text.lower())
+        cores = [[w for w in re.findall(r"[a-z0-9]+", n.lower()) if w not in ("limited", "ltd", "private", "pvt", "the")]
+                 for n in re.split(r"\(|\)|earlier:|formerly", str(self.bidder.get("name") or ""))]
+        return any(c and "".join(c[:3]) in joined for c in cores)
+
     def of_somebody_else(self) -> str | None:
         """The other company a paper names when it never names the bidder (by name, PAN, CIN or a GSTIN that holds the PAN)."""
         low = re.sub(r"[^a-z0-9]+", " ", self.text.lower())
@@ -398,6 +404,7 @@ class Figures:
         self.c, self.bid, self.estimate = condition, bid, estimate
         self.done: list[tuple[int, int]] = []      # places of figures that code calculated and found satisfied
         self.problems: list[tuple[int, int, str]] = []
+        self.papers: list[Paper] = []              # the quoted papers that are the bidder's and still count
         self.kind = ""                             # what is being calculated: 'money', 'standard', 'period', 'count'
         self.kinds: dict[tuple[int, int], str] = {}
 
@@ -517,6 +524,18 @@ class Figures:
             return []
         return [cells[0][2]] if _METRICS[metric].search(quote) else []
 
+    def on_page(self, metric: str, year: int) -> list[float]:
+        """The figure of a year the judge did not copy, read from a quoted paper itself: under the asked label, in rupees, one value only."""
+        for paper in self.papers:
+            page = paper.text
+            if not _METRICS[metric].search(page) or _UNSURE.search(page) or re.search(r"\bUSD\b|US\s?\$|\bNRs\b|\bEUR\b", page) and not re.search(r"\bINR\b|Rs\b|₹|rupees", page, re.I) or \
+                    re.search(r"\bin\s+(?:₹\s*|Rs\.?\s*|INR\s*)?(?:in\s+)?(?:lakhs?|lacs?|crores?|thousands?|'?000)|Amt\.?\s*in", page, re.I):
+                continue
+            got = {v for x, _, v in F.plain_amounts(page) if abs(v) >= 1e4 and F.table_year(page, x) == year and _label_of(page, x, metric) is None}
+            if len(got) == 1:
+                return list(got)
+        return []
+
     def yearly(self, a: int, b: int, lo: int, hi: int, asked: float, metric: str, proofs: list[dict[str, Any]]) -> None:
         """One amount asked of the bidder's accounts: the right years, the right way of adding up, then the comparison."""
         words = self.c[lo:hi]
@@ -550,6 +569,9 @@ class Figures:
             else:
                 self.bad(a, b, why or f"no year is named for the {metric} asked, and the quoted values do not all reach {what}")
             return
+        for y in got:
+            if y not in by_year and (own := self.on_page(metric, y)):
+                by_year[y] = own
         n_of = _N_OF.search(words)
         any_one = re.search(r"\b(?:any\s+(?:one|1)|one\s+(?:out\s+)?of|either)\b", words, re.I)
         have = {y: by_year[y] for y in got if y in by_year}
@@ -1047,11 +1069,15 @@ def verify(condition: str, answer: Any, papers: list[Paper], bid: date | None, p
             e["hand_in"] = True
             away = away | e["at"]
             skip += e["spans"]
+    for m in re.finditer(r"\bfor\s+the\s+purposes?\s+of\s+(?:arriving\s+at|calculat\w+|comput\w+|determin\w+)[^,;.]*", condition, re.I):
+        away = away | {i for i, t in enumerate(tokens) if m.start() <= t[1] < m.end()}  # says how to count, asks nothing
     out["away"] = away
     skip = _merge(skip, condition)
     shown = lambda e: e["shown"] == "yes" and bool(e["proofs"])  # noqa: E731
     for e in entries:
         chain = e.get("choice_of")
+        if all(tokens[i][0] in _FREE and tokens[i][0] not in _TIGHT for i in e["at"]):
+            continue  # 'minimum requirement' asks nothing
         if e["hand_in"] or shown(e) or (chain and any(shown(x) for x in chain)):
             continue
         out["unshown"].append((e["words"], e["missing"] or "; ".join(e["refused"][:2]) or "no quoted words show it"))
@@ -1068,6 +1094,7 @@ def verify(condition: str, answer: Any, papers: list[Paper], bid: date | None, p
             out["unshown"].append((", ".join(missing), "no quoted paper names it"))
     # figures
     fig = Figures(condition, bid, estimate)
+    fig.papers = [q for q in papers if not q.of_somebody_else() and not q.dead(bid)]
     check_figures(fig, [e for e in entries if not e["hand_in"]], skip)
     for e in entries:  # a choice is met by one option whose own figures all hold; it excuses only the same kinds of figures in the others
         group = e.get("choice_of") or [e]
@@ -1176,12 +1203,15 @@ def objection(condition: str, answer: Any, checked: dict[str, Any], proof_asked:
     at = _find(words, tokens) if words else None
     if at is None and words and proof_asked and _find(words, _toks(proof_asked)):
         return None
+    proofs = [p for e in checked["entries"] if e["shown"] == "yes" for p in e["proofs"]]
+    if at is None and re.fullmatch(r"\W*(?:CIN|PAN|GSTIN)?\W*[A-Z0-9]{10,21}\W*", words, re.I) and proofs and all(p["paper"].names_bidder() for p in proofs):
+        return None  # a number of the company: listed later, its CIN begins with L instead of U; every paper names the bidder
     if at:
         rest = [i for i in at if i not in away and (tokens[i][0] in _TIGHT or tokens[i][0] not in _FREE)]
         figures = [i for i in rest if any(a <= tokens[i][1] < b for a, b in checked["spans_ok"])]
         plain = {"average", "annual", "turnover", "net", "worth", "years", "year", "financial", "last", "period", "during", "experience", "existence", "each", "all", "every", "positive", "making", "since", "date", "submission", "respective"}
         if any(F.CIN.search(p["paper"].text) or p["paper"].kind == "founding" for e in checked["entries"] for p in e["proofs"]):
-            plain |= {"registered", "incorporated", "companies", "act", "1956", "2013", "1913"}  # a company of the older Act is one of the newer Act
+            plain |= {"registered", "incorporated", "companies", "act", "1956", "2013", "1913", "indian"}  # a company of the older Act is one of the newer Act
         counted = lambda i: tokens[i][0] in plain or bool(figures) and re.fullmatch(_THINGS.pattern, tokens[i][0], re.I) is not None  # noqa: E731
         if not rest and not set(at) & away and any(tokens[i][0] in _WHO for i in at):
             return words, str(answer.get("reason") or "")[:300]  # 'the bidder': the paper is somebody else's
