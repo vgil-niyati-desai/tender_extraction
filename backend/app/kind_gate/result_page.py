@@ -13,12 +13,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .gate import FOUND, OPEN, at_reading, documents_found, gate_tq, hint, told, tq_answer
+from .gate import HINTS, at_reading, documents_found, gate_tq, hint, told, tq_answer
 from .kinds import hints_on
 
 ANSWERS = {"Meets": ("Met", "ok"), "Partially Meets": ("Partly met", "part"), "Does Not Meet": ("Not met", "bad"), "Unable to Verify": ("No proof found", "open")}
-HINT_NOTE = ("The line beside 'A person decides' only sorts the work: it says whether the app found something for every part of the condition. It is not an answer and it can be wrong. "
-             "Every condition must be read by a person, also those where all parts were found.")
+HINT_NOTE = ("The line beside 'A person decides' only sorts the work: whether the app found papers for every part, whether its second check confirmed them, and what it did not find. "
+             "It is not an answer and it can be wrong. A person must read every condition, also those where all parts were found.")
 STAGES = {"submission": "To hand in with the bid", "post_award": "After the award", "later_stage": "Later stage or scored", "price_bid": "Price bid"}
 CSS = """:root{--line:#d5d9e0;--soft:#f5f6f8;--ink:#1d2330;--grey:#5b6474}
 *{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:#fff;margin:0 auto;padding:24px 16px 60px;max-width:980px}
@@ -86,8 +86,8 @@ def eligibility(rubric: dict[str, Any], run: dict[str, Any], hints: bool = False
         c = rows.get(str(q["id"]))
         name, tone = _answer(c) if c else ("Not checked", "open")
         c = c or {}
-        line = hint(c) if hints else ""
-        said = f"{name}: {FOUND.rstrip('.').lower() if line == FOUND else OPEN.lower()}" if line else name
+        group, line = hint(c) if hints else ("", "")
+        said = f"{name}: {HINTS[group]}" if group else name
         counts[said] = counts.get(said, 0) + 1
         where = " · ".join(x for x in (_t(q["id"]), f"tender {_t(q.get('rfp_page'))}" if q.get("rfp_page") else "") if x)
         checks = [_t(r, 400) for r in c.get("review_reasons") or [] if not str(r).startswith(("A person decides", "not checked: '"))]  # said above, and under 'What is missing'

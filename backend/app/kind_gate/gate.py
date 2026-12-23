@@ -222,23 +222,39 @@ def at_reading(verdicts: dict[str, Any]) -> dict[str, Any]:
     return gate_pq(verdicts, then & passed("eligibility"))
 
 
-FOUND = "All parts found, please confirm."
-OPEN = "Something is missing or unclear"
+# what the hint beside 'A person decides' can say (coordinator, 23 Dec 2026), and what else a closed row can be
+HINTS = {"found": "all parts found, please confirm", "unconfirmed": "papers found, not confirmed by the second check", "not_found": "something was not found",
+         "failed": "could not be checked, run again", "open": "an open point, no hint", "declaration": "the bidder declares this, no hint"}
+_NO_ANSWER = re.compile(r"PMS read failed|check not done|PMS data not available", re.I)
 
 
-def hint(row: dict[str, Any]) -> str:
-    """For a CLOSED eligibility row, beside 'A person decides': did the app find every part with its papers, or what is missing or unclear. A way to sort the
-    work, no answer: never the word of a verdict. '' for a row the gate did not close, a declaration of the bidder, a failed row."""
-    if not row.get("person_decides") or not row.get("kinds_not_passed") or row.get("basis") == "declaration" or row.get("error"):
-        return ""
-    own = _restore(copy.deepcopy(row))
-    if own.get("verdict") == "Meets" and own.get("evidence") and not own.get("not_done"):
-        return FOUND
-    words = lambda k: [f"'{w}'" for w in _told_all(own.get(k))]  # noqa: E731
-    parts = [p for p in own.get("parts") or [] if isinstance(p, dict) and not p.get("report") and p.get("unchecked_condition") is None]
-    why = [f"{start} {', '.join(got[:4])}" for start, got in (("not shown by the papers:", words("not_shown")), ("nobody has checked:", words("not_checked"))) if got]
-    why += ["the check was not finished for a technical reason"] if own.get("not_done") else []
-    why += [t for p in parts if p.get("verdict") != "Meets" and (t := told(p.get("part")).rstrip(" .:;"))][:4]
-    why = list(dict.fromkeys(why)) or [t.rstrip(" .;") for g in own.get("gaps") or [] if (t := told(g))][:2]
-    why = ([] if own.get("evidence") else ["no paper was found"]) + why or ["see the reasons below"]
-    return f"{OPEN}: {'; '.join(why)}."
+def hint_group(row: dict[str, Any]) -> tuple[str, list[str]]:
+    """(group of HINTS, what it names) for an eligibility row AS THE APP DECIDED IT. "Not found" only where the app looked and names what it did not find, or where a
+    fact speaks against the condition; a row that only the last check held back is "unconfirmed"; anything else open is "open": nothing is called missing on a guess."""
+    if row.get("basis") == "declaration":
+        return "declaration", []
+    own = [p for p in row.get("parts") or [] if isinstance(p, dict) and not p.get("report") and p.get("unchecked_condition") is None and not p.get("formality")]
+    gaps = [str(g) for p in own if p.get("verdict") != "Meets" for g in p.get("gaps") or []] + ([] if own else [str(g) for g in row.get("gaps") or []])
+    if row.get("error") or row.get("not_done") or any(_NO_ANSWER.search(g) for g in gaps):
+        return "failed", []
+    if row.get("verdict") == "Meets":
+        return ("found", []) if row.get("evidence") else ("not_found", ["a paper that shows it"])
+    against = [f"{t.rstrip(' .:;')}, as the tender asks it" for p in own if p.get("verdict") == "Does Not Meet" and not p.get("gaps") and (t := told(p.get("part")))]
+    if what := list(dict.fromkeys([re.sub(r"^\s*not (?:shown|found)\s*:\s*", "", g, flags=re.I).rstrip(" .;") for g in _told_all(gaps)] + against)):
+        return "not_found", what
+    words = _told_all([*(row.get("not_shown") or []), *(row.get("not_checked") or [])])
+    if (row.get("not_shown") or row.get("not_checked")) and own and row.get("evidence") and all(p.get("verdict") == "Meets" for p in own):
+        return "unconfirmed", [f"'{w}'" for w in words]
+    return "open", []
+
+
+def hint(row: dict[str, Any]) -> tuple[str, str]:
+    """(group, line) for a CLOSED eligibility row, beside 'A person decides'. It sorts the work and is no answer: never the word of a verdict.
+    ('', '') for a row the gate did not close, a declaration of the bidder and an open point the app cannot name."""
+    if not row.get("person_decides") or not row.get("kinds_not_passed"):
+        return "", ""
+    group, what = hint_group(_restore(copy.deepcopy(row)))
+    named = "; ".join(what[:4]) + (f"; and {len(what) - 4} more" if len(what) > 4 else "")
+    line = {"found": "All parts found, please confirm.", "failed": "Could not be checked for a technical reason, run this row again.", "not_found": f"Not found: {named}.",
+            "unconfirmed": f"Papers found; not confirmed by the second check: {named or 'see below'}. Please look at these."}.get(group, "")
+    return (group, line) if line else ("", "")

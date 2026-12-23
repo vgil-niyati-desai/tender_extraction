@@ -103,26 +103,36 @@ def _closed(**kw):
     return rubric, G.gate_pq(run, set())
 
 
-def test_the_hint_sorts_closed_rows_and_never_says_a_verdict():
+def test_all_parts_found_and_the_page_never_says_a_verdict():
     rubric, run = _closed()
-    assert G.hint(run["criteria"][0]) == "All parts found, please confirm."
+    assert G.hint(run["criteria"][0]) == ("found", "All parts found, please confirm.")
     text = P.page(rubric, run, None, hints=True)
     assert "All parts found, please confirm." in text and "A person decides: all parts found, please confirm</td><td>1" in text and "it can be wrong" in text
     assert "A person decides</span>" in text and not any(w in text for w in ("Meets", "Does Not Meet", ">Met<"))
 
 
-@pytest.mark.parametrize("change, says", [
-    ({"evidence": []}, "no paper was found"),
-    ({"verdict": "Unable to Verify", "not_shown": ["in Bihar", "Meets the rule"]}, "not shown by the papers: 'in Bihar'"),
-    ({"verdict": "Unable to Verify", "not_checked": ["for banks"]}, "nobody has checked: 'for banks'"),
-    ({"not_done": ["last"]}, "the check was not finished for a technical reason"),
-    ({"verdict": "Does Not Meet", "parts": [{"part": "Turnover", "check_type": "turnover", "verdict": "Does Not Meet", "explanation": "Does Not Meet: too low"}]}, "unclear: Turnover."),
-    ({"verdict": "Partially Meets", "parts": [], "gaps": ["FY 2021-22 not shown"]}, "FY 2021-22 not shown")])
-def test_anything_but_a_full_find_with_papers_is_missing_or_unclear(change, says):
+OK = {"part": "Turnover", "check_type": "turnover", "verdict": "Meets", "evidence_ids": ["E1"]}
+HELD = {"part": "Asked, but not shown", "check_type": "other", "verdict": "Unable to Verify", "unchecked_condition": "'in Bihar'", "gaps": ["not shown by the cited papers: in Bihar"]}
+NOT = {"part": "ISO 9001", "check_type": "certification", "verdict": "Unable to Verify"}
+
+
+@pytest.mark.parametrize("change, group, says", [
+    ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_shown": ["in Bihar"], "gaps": HELD["gaps"]}, "unconfirmed", "Papers found; not confirmed by the second check: 'in Bihar'. Please look at these."),
+    ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_checked": ["Meets the rule"]}, "unconfirmed", "not confirmed by the second check: see below. Please look at these."),
+    ({"verdict": "Unable to Verify", "parts": [OK, {**NOT, "gaps": ["ISO 9001 certificate not in PMS"]}]}, "not_found", "Not found: ISO 9001 certificate not in PMS."),
+    ({"verdict": "Partially Meets", "parts": [OK, {**NOT, "gaps": ["not shown: the proper facilities"]}]}, "not_found", "Not found: the proper facilities."),
+    ({"verdict": "Unable to Verify", "parts": [{**NOT, "gaps": ["x"]}, HELD], "not_shown": ["in Bihar"]}, "not_found", "Not found: x."),  # known to be missing goes before not confirmed
+    ({"verdict": "Does Not Meet", "parts": [{**OK, "verdict": "Does Not Meet", "explanation": "Does Not Meet: too low"}]}, "not_found", "Not found: Turnover, as the tender asks it."),
+    ({"evidence": []}, "not_found", "Not found: a paper that shows it."),
+    ({"verdict": "Partially Meets", "parts": [{**NOT, "verdict": "Partially Meets", "explanation": "dated after the bid", "evidence_ids": ["E1"]}], "gaps": []}, "", ""),  # open, but nothing is known to be missing
+    ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_done": ["last"], "not_shown": ["in Bihar"]}, "failed", "run this row again."),
+    ({"verdict": "Unable to Verify", "parts": [{**NOT, "gaps": ["PMS read failed"]}]}, "failed", "run this row again.")])
+def test_the_hint_says_missing_only_where_it_is_known(change, group, says):
     rubric, run = _closed(**change)
     got = G.hint(run["criteria"][0])
-    assert got.startswith("Something is missing or unclear: ") and says in got and "Meet" not in got
-    assert says.replace("'", "&#x27;") in P.page(rubric, run, None, hints=True)
+    assert got[0] == group and got[1].endswith(says) and "Meet" not in got[1] and bool(got[1]) is bool(says)
+    text = P.page(rubric, run, None, hints=True)
+    assert says.replace("'", "&#x27;") in text and "Meets" not in text
 
 
 def test_the_hint_is_off_until_it_is_switched_on(monkeypatch, tmp_path):
@@ -134,8 +144,8 @@ def test_the_hint_is_off_until_it_is_switched_on(monkeypatch, tmp_path):
         assert ("All parts found" in P.page(rubric, run, None)) is shown
 
 
-def test_no_hint_on_a_declaration_a_failed_row_an_open_kind_or_a_technical_row():
-    assert not G.hint(_closed(basis="declaration", verdict="Unable to Verify")[1]["criteria"][0]) and not G.hint(_closed(error="x")[1]["criteria"][0])
-    assert not G.hint(G.gate_pq(_run()[1], {"turnover"})["criteria"][0])
+def test_no_hint_on_a_declaration_an_open_kind_or_a_technical_row():
+    assert G.hint(_closed(basis="declaration", verdict="Unable to Verify")[1]["criteria"][0]) == ("", "")
+    assert G.hint(G.gate_pq(_run()[1], {"turnover"})["criteria"][0]) == ("", "") and G.hint(_closed(error="x")[1]["criteria"][0])[0] == "failed"
     item = {"id": "TQ-1", "type": "experience", "covered": True, "title": "Projects", "max_marks": 10.0, "proven_marks": 10.0, "units": [], "evidence": [], "pq": [], "verdict": "Meets", "evidence_verdict": "Meets"}
     assert "All parts found" not in P.page({"tender_meta": {"title": "T"}}, {}, {"items": [item], "totals": {}}, hints=True)

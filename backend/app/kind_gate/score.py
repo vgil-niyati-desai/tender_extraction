@@ -21,7 +21,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from .gate import answer_of_marks, app_view, tq_answer
+from .gate import HINTS, answer_of_marks, app_view, hint_group, tq_answer
 from .kinds import KINDS, NEVER, SIDES, UNKNOWN, pq_kinds, tq_kinds
 
 FORMAT = "kind_answers/1"
@@ -114,7 +114,7 @@ def proof_right(want: dict[str, Any], row: dict[str, Any]) -> tuple[bool, str]:
 
 def score_row(side: str, want: dict[str, Any], runs: list[dict[str, Any] | None]) -> dict[str, Any]:
     """One expected row against all its runs."""
-    kinds, got, wrong, why, fewer = set(), [], [], [], False
+    kinds, got, wrong, why, fewer, hints = set(), [], [], [], False, []
     ok = proof = bool(runs)
     for row in runs or [None]:
         if row is None:
@@ -125,6 +125,7 @@ def score_row(side: str, want: dict[str, Any], runs: list[dict[str, Any] | None]
         kinds |= set((pq_kinds if side == "eligibility" else tq_kinds)(row)) or {UNKNOWN}
         verdict = str((tq_answer(row) if side == "technical" else None if row.get("error") else row.get("verdict")) or NOT_JUDGED)
         got.append(verdict)
+        hints += [hint_group(row)[0]] if side == "eligibility" else []
         good = verdict in want["accepted"]
         if not good and verdict in STRONG:
             wrong.append(verdict)
@@ -148,7 +149,7 @@ def score_row(side: str, want: dict[str, Any], runs: list[dict[str, Any] | None]
         kinds |= {want["kind"]}
     return {"side": side, "tender": want["tender"], "row": want["row"], "title": want.get("title"), "source": want["source"], "tuned_on": want["tuned_on"],
             "kinds": [k for k in KINDS if k in (kinds or {UNKNOWN})], "accepted": want["accepted"], "got": got, "verdict_right": ok, "proof_right": proof,
-            "false_meets": "Meets" in wrong, "false_dnm": "Does Not Meet" in wrong, "fewer_marks": fewer, "why": list(dict.fromkeys(why))}
+            "false_meets": "Meets" in wrong, "false_dnm": "Does Not Meet" in wrong, "fewer_marks": fewer, "hints": hints, "why": list(dict.fromkeys(why))}
 
 
 def _count(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -216,6 +217,19 @@ def answers_table(rows: list[dict[str, Any]], kinds: list[str]) -> list[str]:
     return out
 
 
+def hints_table(rows: list[dict[str, Any]]) -> list[str]:
+    """What each hint is worth: how many of its rows are really met by the answer sheet, whatever the app's verdict."""
+    out = ["### What each hint is worth", "", "Really met: the answer sheet accepts only Meets. Left open: it accepts Meets and another answer.", "",
+           "| Hint beside 'A person decides' | Rows nobody tuned on | Really met | Left open | Live round | Really met | Left open |", "|" + "---|" * 7]
+    for group, name in HINTS.items():
+        cells = []
+        for some in ([r for r in rows if not r["tuned_on"]], [r for r in rows if r["source"] == "live"]):
+            mine = [r for r in some if group in r.get("hints", [])]
+            cells += [len(mine), sum(r["accepted"] == ["Meets"] for r in mine), sum("Meets" in r["accepted"] and len(set(r["accepted"])) > 1 for r in mine)]
+        out.append(f"| {name[0].upper()}{name[1:]} | {' | '.join(map(str, cells))} |")
+    return [*out, ""]
+
+
 def false_answers(rows: list[dict[str, Any]]) -> list[str]:
     """Every false Meets and false Does Not Meet by name."""
     bad = [r for r in rows if r["false_meets"] or r["false_dnm"]]
@@ -241,7 +255,7 @@ def report(res: dict[str, Any]) -> str:
         out += ["", f"Fewer than {MIN_ROWS} rows that count: {', '.join(few) or 'none'}.", ""]
         if side == "technical" and (n := sum(r.get("fewer_marks", False) for r in res["rows"] if r["side"] == side)):
             out += [f"{n} rows prove fewer marks than the key: too careful, listed but not counted as wrong.", ""]
-        out += [*answers_table([r for r in res["rows"] if r["side"] == side], list(used)), "### False Meets and false Does Not Meet by name", "",
+        out += [*answers_table([r for r in res["rows"] if r["side"] == side], list(used)), *(hints_table([r for r in res["rows"] if r["side"] == side]) if side == "eligibility" else []), "### False Meets and false Does Not Meet by name", "",
                 *false_answers([r for r in res["rows"] if r["side"] == side]), ""]
     out += ["## Every row", "", "| Tender | Row | Kinds | Source | Expected | App said | Verdict | Proof | Remark |", "|" + "---|" * 9]
     for r in res["rows"]:

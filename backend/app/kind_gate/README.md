@@ -46,7 +46,9 @@ A stored run is never opened later: a kind must have passed when the run was mad
 
     python -m backend.app.kind_gate.score --answers answers.json --run TENDER=RUN_DIR [--run TENDER=SECOND_RUN] --out DIR
 
-**The hint** (`gate.hint`, off): beside "A person decides" a closed eligibility row can say "All parts found, please confirm." or "Something is missing or unclear: ...".
+**The hint** (`gate.hint`, off): beside "A person decides" a closed eligibility row can say "All parts found, please confirm." / "Papers found; not confirmed by the second check: ...
+Please look at these." / "Not found: ..." (only what the app looked for and names) / "Could not be checked for a technical reason, run this row again."; an open point it cannot name gets none.
+`KINDS.md` shows how many rows of each group are really met.
 `"show_hints": true` in `settings.json` switches it on for the result page (`result_page --hints` for one page). It never names a verdict and opens nothing. Technical rows carry none.
 
 No model, no PMS. Writes `KINDS.md`, `kinds.json` and `settings.proposed.json` (a proposal; `settings.json` is changed by hand after Vansh's word).
