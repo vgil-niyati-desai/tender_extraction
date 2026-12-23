@@ -130,3 +130,23 @@ def test_stated_average_counts_only_for_the_years_asked(years, stands):
 def test_a_reason_must_name_something_not_shown(words, reason, stands):
     m = Model({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS)]}, {"reason": reason, "words": words, "reject": "yes"})
     assert pc.judge(case(T.format(60)), m)["stands"] is stands
+
+
+@pytest.mark.parametrize("change", [{"proof_asked": None}, {"tender": None}, {"tender": {"title": None, "estimated_value": None}}, {"bidder": {"name": NAME, "pan": None, "cin": None}}, {"row": None}])
+def test_empty_fields_do_not_disturb(change):
+    m = Model({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS)]})
+    assert pc.judge({**case(T.format(60)), **change}, m)["stands"] is True
+
+
+@pytest.mark.parametrize("change", [{"bid_date": None}, {"evidence": None}, {"evidence": []}, {"pages": None}, {"condition": None}, {"bidder": None}])
+def test_missing_essentials_never_stand_by_accident(change):
+    m = Model({"asked": [entry("average annual turnover of Rs. 65 crore in the last three financial years", ROWS)]})
+    assert pc.judge({**case(T.format(65)), **change}, m)["stands"] is False
+
+
+@pytest.mark.parametrize("field", ["type", "date", "client", "project", "page", "fact", "read_by"])
+def test_an_empty_field_of_the_evidence(field):
+    c = case(T.format(60))
+    c["evidence"][0][field] = None
+    m = Model({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS)]})
+    assert pc.judge(c, m)["stands"] is True

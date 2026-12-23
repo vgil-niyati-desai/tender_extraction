@@ -253,7 +253,7 @@ class Paper:
                     return None
         other = _COMPANY.search(self.text)
         person = re.search(r"\bName\s*:\s*[A-Z][A-Z .]{3,40}|\b(?:Mr|Mrs|Ms|Shri|Smt)\.?\s+[A-Z][\w.]*(?:\s+[A-Z][\w.]*)*", self.text)
-        if self.type.lower() in _COMPANY_PAPERS and (other or person):
+        if _COMPANY_PAPERS.search(self.type) and (other or person):
             return (other or person)[0].strip()[:80]
         client = set(re.findall(r"[a-z]{4,}", str(self.client or "").lower())) - {"limited", "private", "bank", "company"}
         others = [m[0].strip() for m in _COMPANY.finditer(self.text) if not client & set(re.findall(r"[a-z]{4,}", m[0].lower()))]
@@ -281,8 +281,8 @@ class Paper:
 
 
 _COMPANY = re.compile(r"\b(?:[A-Z][A-Za-z&.]*\s+){1,6}(?:PRIVATE\s+LIMITED|Private\s+Limited|PVT\.?\s+LTD|Pvt\.?\s+Ltd|LIMITED|Limited|LTD|Ltd|LLP)\b")
-_COMPANY_PAPERS = {"ca certificate", "iso certificate", "cmmi certificate", "gst registration certificate", "pan card", "income tax return", "solvency certificate",
-                   "incorporation certificate", "pf registration", "esic registration", "financial statement", "udyam registration certificate"}
+_COMPANY_PAPERS = re.compile(r"\bCA\b|chartered|auditor|turnover|net\s*worth|\bISO\b|CMMI|\bGST|\bPAN\b|income\s*tax|\bITR\b|solvency|bank|incorporation|provident|\bE?PF\b|\bESIC?\b|"
+                             r"financial\s+statement|balance\s+sheet|udyam|msme", re.I)  # the type is free text
 _ENDS = re.compile(r"(?:expir\w*|valid(?:ity)?\s*(?:up\s*to|until|till|to|upto)|valid\s+through|renewal\s+due)(?:\s+(?:date|on))?\W*$", re.I)
 
 
