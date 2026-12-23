@@ -109,6 +109,8 @@ def test_where_the_money_must_come_from(text, scope):
 @pytest.mark.parametrize("text, field", [
     ("shall be in the business of toll collection, for the last three (3) years", "toll collection"), ("in existence (in the printing sector) for at least 5 years", "printing"),
     ("at least 10 years of experience in rail signalling.", "rail signalling"),
+    ("in operation for at least three (3) years in Dredging and Survey Services, including ports, as on the last date", "Dredging and Survey Services"),
+    ("in operation for at least 5 years in India", None), ("minimum of 2 years of establishment", None), ("for a period of 5 years as on the date of issue", None),
     ("should be in business for last 10 years as on March 2024", None), ("operating in India for at least 5 years", None), ("in existence for not less than five years", None)])
 def test_the_line_of_work_years_are_asked_in(text, field):
     assert C.field_of_years(text) == field
@@ -163,3 +165,36 @@ def test_an_unanswered_question_about_the_period_is_no_answer():
     ctx = type("C", (), {"llm": _LLM(), "bid_date": BID})()
     per = X.ask_window(ctx, {"id": "A"}, "work executed after 1 April 2021")
     assert per["start"] is None and "gave no answer" in per["problem"]
+
+
+def test_years_behind_a_bracket_are_asked_of_the_company_and_of_its_line_of_work():
+    text = "The Bidder must be in existence (in the printing sector) for a period of at least 5 years and must be a registered company"
+    assert "years_in_business" in C.routed_types({"requirement": text}, ["legal_entity"]) and C.field_of_years(text) == "printing"
+    assert "years_in_business" not in C.routed_types({"requirement": "must be a registered company (2 copies)"}, ["legal_entity"])
+
+
+def test_a_clients_dated_paper_shows_the_years_and_a_doubtful_scan_is_passed_over(monkeypatch):
+    texts = {"a": "WORK ORDER\nDevelopment of booking software, sheet 753\nDate: 05.02.2016", "b": "WORK ORDER\nDevelopment of ferry software\nDate: 07.03.2015"}
+
+    class _C:
+        bid_date = BID
+
+        def projects(self):
+            return [{"client": "Ferry Board", "documents": [{"id": i, "document_type": "Work Order", "document_date": d} for i, d in (("a", "2016-02-05"), ("b", "2015-03-07"))]}]
+
+        def doc(self, i, pages=None, max_chars=0):
+            return {"_id": i, "file_name": f"{i}.pdf", "document_type": "Work Order"}, {1: texts[i]}
+
+        def template_scan(self, i):
+            return {"level": "clean"}
+    bag = EvidenceBag("A")
+    real = bag.add_quote
+
+    def add(meta, *a, **k):
+        got = real(meta, *a, **k)
+        if meta["_id"] == "a":
+            next(e for e in bag.items if e["id"] == got)["doubtful"] = [{"value": "753", "other": "758"}]
+        return got
+    monkeypatch.setattr(bag, "add_quote", add)
+    p = C.field_years_part(_C(), {"id": "A", "requirement": "in the business of software development for the last five years"}, bag)
+    assert p["verdict"] == MEETS and "b.pdf" in p["explanation"]

@@ -3422,6 +3422,41 @@ def _shown_done(ctx: Ctx, crit: dict, res: dict, kind: str, targets: list, detai
     return out
 
 
+def _rules_read(t: str, bid: date | None, kind: str) -> list[Any]:
+    """What the rules for past work take from a condition, also where the projects pass it easily."""
+    per = lookback(t, bid)
+    return [required_years(t), per and [str(per.get("start")), per.get("fys")], value_threshold(t), [(o["n"], o["value"]) for o in count_options(t)], required_counts(t),
+            counts_clients(t), branch_total(t), status_date(t), orders_in_period(t, kind), bool(_COMPONENT_VALUE.search(t)), bool(set_condition(t)), DN.condition_kind(t)]
+
+
+def _replay(crit: dict, text: str, res: dict, readings: list[dict], bag: EvidenceBag, bid: date | None, kind: str, per: dict | None, one_on: Any) -> dict[str, Any]:
+    """For read_test: what both readings saw on the counted projects, and whether the rules decide or read differently without a phrase.
+    No model is asked."""
+    from .read_test import _content, _cut, _same
+
+    merged = merge_readings(readings[0], readings[1], bag) if len(readings) == 2 else readings[0]
+    counted = [a for a in res["assessments"] if a["status"] == "match"]
+    conditions = [a["text"] for a in res["attributes"]]
+    conditions += [str(o.get("option") if isinstance(o, dict) else o) for a in counted for o in a.get("alternatives_shown") or []]
+    conditions += [i for t in res.get("ties") or [] for i in t["items"]]
+    window_words = str((per or {}).get("how") or "") if "read from" in str((per or {}).get("how")) else ""
+
+    def said(t: str) -> str:
+        got = one_on(t, json.loads(json.dumps(merged)))
+        return json.dumps([got["verdict"], got["explanation"], [(a["project_id"], a["status"], a["caveats"]) for a in got["assessments"]], got["project_count"], got["duration"]],
+                          ensure_ascii=False, default=str)
+
+    def again(words: str) -> bool:
+        short = _cut(text, words)
+        if short == text:
+            return False
+        if window_words and _content(words) and _content(words) <= _content(window_words):
+            return True
+        return _rules_read(short, bid, kind) != _rules_read(text, bid, kind) or not _same(said(text), said(short), words)
+
+    return {"seen": _content(" ".join(conditions)), "conditions": conditions, "again": again}
+
+
 def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_type: str) -> tuple[list[dict], dict]:
     text = experience_text(crit)
     per = lookback(text, ctx.bid_date) or ask_window(ctx, crit, text)
@@ -3511,6 +3546,12 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     def one(r: dict) -> dict:
         return assess(text, r, bag, window=window, bid_date=ref_date, years_n=years_n, proof=proof, alts=alts,
                       pms_dates=pms_dates, exclusion=exclusion, own_ref=(ctx.tender or {}).get("reference_no"), kind=kind, done=done,
+                      unchecked=tuple(unchecked), window_years=(per or {}).get("n"))
+
+    def one_on(t: str, r: dict) -> dict:  # the same readings, papers and dates, the condition in another wording: rules only
+        again = lookback(t, ctx.bid_date) if per and "read from" not in str(per.get("how")) else per
+        return assess(t, r, bag, window=again["start"] if again else None, bid_date=P.reference_date(t, ctx.bid_date)[0], years_n=required_years(t), proof=proof,
+                      alts=alts, pms_dates=pms_dates, exclusion=exclusion, own_ref=(ctx.tender or {}).get("reference_no"), kind=kind, done=done,
                       unchecked=tuple(unchecked), window_years=(per or {}).get("n"))
 
     duties: dict[str, set[int]] = {}
@@ -3607,6 +3648,7 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         ctx.bid_date_review(p, "the look-back window could not be set, so older projects were not excluded")
     if ctx.bid_date is None and years_n:
         ctx.bid_date_review(p, "years of experience need a reference date")
+    ctx.replays[crit["id"], check_type] = _replay(crit, text, res, readings, bag, ctx.bid_date, kind, per, one_on)
     p["trace"] = {"judge_summary": res["judge_summary"], "judge_raw": verdict, "judge_readings": res.get("readings"),
                   "judge_raw_second": readings[1] if len(readings) > 1 else None}
     bag.not_used.update(res["not_used"])
