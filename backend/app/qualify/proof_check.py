@@ -1120,6 +1120,8 @@ def verify(condition: str, answer: Any, papers: list[Paper], bid: date | None, p
         head, tail = condition[:tokens[i][1]], condition[tokens[i][2]:]
         if re.fullmatch(r"\s*(?:[\w&/'’-]+\s+){0,4}", head) and re.match(r"(?:\s+[\w&/'’-]+){0,4}\s*:", tail):
             return True  # the row's own heading: 'Commercial Compliance: ...'
+        if tokens[i][0].isdigit() and re.search(r"\b(?:clause|annexures?|section|para|appendix|schedule|form)\s*(?:no\.?\s*)?[\d.]*$", head, re.I):
+            return True  # 'subject to Clause 2.2'
         if tokens[i][0] == "no":
             return re.match(r"\s*[.:]|\s*\d", tail) is not None
         return re.fullmatch(r"\d{1,2}|[ivx]+|[a-h]", tokens[i][0]) is not None and re.match(r"\s*[.)](?!\d)", tail) is not None and re.search(r"(?:^|[\s(:;,.•])$", head) is not None
@@ -1145,7 +1147,9 @@ def verify(condition: str, answer: Any, papers: list[Paper], bid: date | None, p
     # an entry that is nothing but a figure or a period, with quoted words that count: the calculation decides, not the judge's opinion of it
     for e in entries:
         if e["shown"] != "yes" and e["proofs"] and not e["hand_in"]:
-            rest = [i for i in e["at"] if tokens[i][0] not in _FREE and not any(a <= tokens[i][1] < b for a, b in fig.done)]
+            sums = re.search(r"\b(?:less\s+than|below|lower\s+than|short\s+of|not\s+reach|does\s+not\s+meet)\b[^A-Za-z]{0,6}(?:the\s+)?(?:Rs|INR|₹|required|\d)", e["missing"], re.I)
+            plain = {"average", "annual", "turnover", "net", "worth", "networth", "profit", "positive"} if sums else set()  # its only reason is a sum, and sums are code's
+            rest = [i for i in e["at"] if tokens[i][0] not in _FREE | plain and not any(a <= tokens[i][1] < b for a, b in fig.done)]
             if not rest and any(a <= tokens[i][1] < b for i in e["at"] for a, b in fig.done):
                 out["unshown"] = [x for x in out["unshown"] if x[0] != e["words"]]
     out["unshown"] += [(condition[a:b], why) for a, b, why in fig.problems]
@@ -1167,6 +1171,8 @@ def _is_option(at: list[int], solid: set[int], tokens: list[tuple[str, int, int]
     """Words nobody accounts for are an option not needed when 'or' or '/' joins them to one that is shown: 'partnership / LLP / company'."""
     joint = r"[\s,;()]*(?:/|\bor\b)[\s,;()/]*(?:(?:an?|the|any)\s+)?"
     first, last = at[0], at[-1]
+    while first - 1 >= 0 and first - 1 not in solid and tokens[first - 1][0] in _FREE and re.fullmatch(joint, text[tokens[first - 1][2]:tokens[first][1]], re.I):
+        first -= 1  # 'firm / company / LLP': over the general words of the same chain
     return (first - 1 in solid and re.fullmatch(joint, text[tokens[first - 1][2]:tokens[first][1]], re.I) is not None or
             last + 1 in solid and re.fullmatch(joint, text[tokens[last][2]:tokens[last + 1][1]], re.I) is not None)
 
@@ -1240,7 +1246,7 @@ def may_stand(llm: Any, condition: str, papers: list[dict[str, Any]], bid: date 
     The second question is asked only when the first leaves nothing open. Nothing is written anywhere: no log, no cache, no prompt."""
     if not getattr(llm, "enabled", False):
         return {"stands": False, "unshown": [(condition, "the second judge could not be asked")], "hand_in": [], "calls": 0}
-    calls = 0
+    calls, first = 0, False
     try:
         shown = shown_papers(papers)
         read = [Paper(s, r, bidder, condition) for s, r in zip(shown, papers)]
@@ -1249,12 +1255,13 @@ def may_stand(llm: Any, condition: str, papers: list[dict[str, Any]], bid: date 
         listed = llm.json_call("proof_list", LIST_SYSTEM, user, model=llm.judge_model, max_tokens=4000, section=section)
         checked = verify(condition, listed, read, bid, proof_asked, estimate)
         if checked["unshown"]:
-            return {"stands": False, "unshown": checked["unshown"], "hand_in": checked["hand_in"], "calls": calls}
+            return {"stands": False, "without_objection": False, "unshown": checked["unshown"], "hand_in": checked["hand_in"], "calls": calls}
+        first = True
         calls += 1
         against = objection(condition, llm.json_call("proof_reject", REJECT_SYSTEM, user, model=llm.judge_model, max_tokens=600, section=section), checked, proof_asked)
-        return {"stands": against is None, "unshown": [against] if against else [], "hand_in": checked["hand_in"], "calls": calls}
+        return {"stands": against is None, "without_objection": True, "unshown": [against] if against else [], "hand_in": checked["hand_in"], "calls": calls}
     except Exception as error:  # noqa: BLE001 - whatever goes wrong, the Meets does not stand
-        return {"stands": False, "unshown": [(condition, f"the check failed: {type(error).__name__}")], "hand_in": [], "calls": calls}
+        return {"stands": False, "without_objection": first, "unshown": [(condition, f"the check failed: {type(error).__name__}")], "hand_in": [], "calls": calls}
 
 
 def judge(case: dict[str, Any], llm: Any = None) -> dict[str, Any]:
@@ -1276,4 +1283,5 @@ def judge(case: dict[str, Any], llm: Any = None) -> dict[str, Any]:
         if own and llm is not None:
             llm.close()
     return {"stands": got["stands"], "not_shown": [w for w, _ in got["unshown"]], "why": [y for _, y in got["unshown"]],
-            "seconds": round(time.monotonic() - started, 2), "model_calls": got["calls"]}
+            "seconds": round(time.monotonic() - started, 2), "model_calls": got["calls"],
+            "remark": {"stands_by_list_and_code_alone": bool(got.get("without_objection"))}}  # a remark beside the answer, never the answer

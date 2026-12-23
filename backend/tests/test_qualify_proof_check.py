@@ -189,3 +189,17 @@ def test_years_the_judge_did_not_copy_are_read_from_the_paper_itself():
     assert pc.judge(case(T.format(65)), m)["stands"] is False
     m.answers["proof_list"] = {"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS[:1])]}
     assert pc.judge(case(T.format(60), CA.replace("2024-25 | 61,00,00,000", "2024-25 | not yet audited")), m)["stands"] is False
+
+
+@pytest.mark.parametrize("crore,missing,stands", [(60, "average is less than Rs. 60 crore", True), (65, "average is less than Rs. 65 crore", False), (60, "turnover of the group, not of the bidder", False)])
+def test_only_a_sum_of_the_judge_is_overruled_by_the_calculation(crore, missing, stands):
+    m = Model({"asked": [entry(f"average annual turnover of Rs. {crore} crore in the last three financial years", ROWS, shown="no", missing=missing)]})
+    assert pc.judge(case(T.format(crore)), m)["stands"] is stands
+
+
+def test_the_remark_says_what_list_and_code_alone_would_have_said():
+    asked = {"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS)]}
+    got = pc.judge(case(T.format(60)), Model(asked, {"reject": "yes", "words": "The bidder", "reason": "another company's paper"}))
+    assert got["stands"] is False and got["remark"] == {"stands_by_list_and_code_alone": True}
+    got = pc.judge(case(T.format(65)), Model({"asked": [entry("average annual turnover of Rs. 65 crore in the last three financial years", ROWS)]}))
+    assert got["stands"] is False and got["remark"] == {"stands_by_list_and_code_alone": False}
