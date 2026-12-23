@@ -226,6 +226,8 @@ class Paper:
 
     def quote(self, words: str) -> tuple[int, int] | None:
         at = _find(words, self.tokens) or self.cell(words) or self.year_row(words)
+        if not at and len(_toks(words)) >= 2 and _find(words, _toks(self.type)):
+            return 0, 0  # what kind of paper it is: the judge was told so in its heading; it proves no figure and no name
         if not at:  # a scan that misread letters: the app's own matcher, which refuses a changed figure, name or 'not'
             got = verify_quote(words, {1: self.text}, "", 1, allow_garbled=True) if len(_toks(words)) >= 3 else {"verified": False}
             place = self.text.find(got["text"]) if got["verified"] else -1
@@ -466,6 +468,17 @@ class Figures:
                     by_year.setdefault(year, []).append(v)
         return by_year, loose, why
 
+    @staticmethod
+    def stated_average(p: dict[str, Any], metric: str, asked_years: list[int]) -> list[float]:
+        """The average a certificate states itself, when its page names exactly the years asked."""
+        paper, (a, b) = p["paper"], p["at"]
+        quote = paper.text[a:b]
+        cells = F.plain_amounts(quote)
+        named = {y for _, _, y in F.years(paper.text)}
+        if len(cells) != 1 or not _AVERAGE.search(quote) or named != set(asked_years) or _UNSURE.search(paper.text) or re.search(r"\bUSD\b|\bin\s+(?:lakhs?|crores?|lacs?)", paper.text, re.I):
+            return []
+        return [cells[0][2]] if _METRICS[metric].search(quote) else []
+
     def yearly(self, a: int, b: int, lo: int, hi: int, asked: float, metric: str, proofs: list[dict[str, Any]]) -> None:
         """One amount asked of the bidder's accounts: the right years, the right way of adding up, then the comparison."""
         words = self.c[lo:hi]
@@ -516,6 +529,9 @@ class Figures:
             fine = any(good(v) for v in low.values())
         else:
             missing = [y for y in got if y not in low]
+            stated = [v for p in proofs for v in self.stated_average(p, metric, got)] if missing and _AVERAGE.search(words) else []
+            if stated and good(max(stated) if most else min(stated)):
+                missing, low = [], {got[0]: stated[0]}
             if missing:
                 self.bad(a, b, why or f"no {metric} figure quoted for {fy(missing)}")
                 return

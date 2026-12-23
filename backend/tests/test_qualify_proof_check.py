@@ -116,3 +116,17 @@ def test_a_date_beside_the_quote_counts_only_when_the_paper_states_it(day, stand
     text = f"Work Order dated 05/05/2022\nTo {NAME}\nImplementation of ERP software"
     m = Model({"asked": [entry("4 years of experience in ERP implementation", [[1, "Implementation of ERP software", day]])]})
     assert pc.judge(case("The bidder should have 4 years of experience in ERP implementation", text, "Work Order", "Implementation of ERP software", "2022-05-05"), m)["stands"] is stands
+
+
+@pytest.mark.parametrize("years,stands", [("2023-24, 2024-25 and 2025-26", True), ("2022-23, 2023-24 and 2024-25", False)])
+def test_stated_average_counts_only_for_the_years_asked(years, stands):
+    text = f"Turnover of {NAME}\nFY 2023-24, FY 2024-25, FY 2025-26\nAverage Turnover 63,00,00,000\n"
+    words = f"average annual turnover of Rs. 60 crore in the financial years {years}"
+    m = Model({"asked": [entry(words, [[1, "Average Turnover 63,00,00,000", ""]])]})
+    assert pc.judge(case(f"The bidder should have an {words}", text), m)["stands"] is stands
+
+
+@pytest.mark.parametrize("words,reason,stands", [("average annual turnover", "x", True), ("The bidder", "the paper is another company's", False), ("turnover", "exports are not shown", True)])
+def test_a_reason_must_name_something_not_shown(words, reason, stands):
+    m = Model({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS)]}, {"reason": reason, "words": words, "reject": "yes"})
+    assert pc.judge(case(T.format(60)), m)["stands"] is stands
