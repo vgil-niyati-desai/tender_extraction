@@ -312,7 +312,9 @@ _FACT_KINDS = (re.compile(r"(?i)\blitigations?\b|\blegal\b[^.;]{0,30}\b(?:action
                re.compile(r"(?i)\bconvict\w*|\bcriminal\b"), re.compile(r"(?i)\binsolven\w*|\bbankrupt\w*|\bliquidation\b|\bwinding[-\s]up\b"),
                re.compile(r"(?i)\bcorrupt\w*|\bfraudulent\b|\bcoercive\b|\bcollusive\b|\bbrib\w+|\b(?:prohibited|undesirable|restrictive)\s+practices?\b"),
                re.compile(r"(?i)\bconsultants?\b[^.;]{0,120}\b(?:prepar\w*|design\w*|specification\w*|tender|bid|project)\b"),
-               re.compile(r"(?i)\b(?:poor|unsatisfactory)\s+(?:past\s+)?performance\b|\bnon-?\s?performance\b|\bpenali[sz]ed\b|\babandon\w*|\brescind\w*|\bterminated\b"),
+               # one by one: 'not disqualified for poor performance' says nothing about a work it abandoned
+               re.compile(r"(?i)\b(?:poor|unsatisfactory)\s+(?:past\s+)?(?:performance|record)\b|\bnon-?\s?performance\b|\bpenali[sz]ed\b"),
+               re.compile(r"(?i)\babandon\w*|\brescind\w*|\bterminated\b|\bincomplete\b|\bnot\s+(?:properly\s+)?complet"),
                re.compile(r"(?i)\b(?:withdrawn|withdrew|backed\s+out|resiled)\b"))
 
 
@@ -692,10 +694,10 @@ _PAST_FACT = re.compile(r"(?i)\b(?:black-?\s?list|debar|convict|charge-?\s?sheet
 def buyer_or_letter_talk(row: dict) -> bool:
     """A right the authority keeps for itself, or the phrases of a covering letter: nothing the bidder has to prove. Conduct
     that gets a bid rejected and facts the bidder declares about its past are conditions wherever they are printed."""
-    from .harvest import _CERTIFIES, _DISQUALIFIES  # noqa: PLC0415
+    from .harvest import _CERTIFIES, _DISQUALIFIES, clean_record  # noqa: PLC0415
 
     req = str(row.get("requirement") or "")
-    if _PAST_FACT.search(req):
+    if _PAST_FACT.search(req) or clean_record(req):
         return False
     if _LETTER_TALK.search(req) and _CERTIFIES.search(req):
         return True
@@ -854,7 +856,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
                     pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
     (nothing in them is judged); a harvested bid condition is checked (stage), then placed by ``relate_rows``."""
-    from .harvest import MERGE_NOTES, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
+    from .harvest import MERGE_NOTES, clean_record, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
     from .separate import separate_rows  # noqa: PLC0415
 
     table, cut_t = separate_rows(table)  # a paragraph that states several conditions: a row for each
@@ -891,7 +893,9 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     bid, topics = combine_topics([r for r in bid if is_bid(r)], FORMALITY_TOPICS, by_words=False)
     fixed = [dict(r) for r in table]
     for r in fixed + bid:
-        if is_bid(r) and (only_bid_validity(r) or general_acceptance(r) or r.get("harvested") and (
+        if is_bid(r) and (clean_record(str(r.get("requirement") or "")) or conduct_rule(str(r.get("requirement") or ""))):
+            name_the_conduct(r)  # a ground for refusal is a condition however the sentence begins
+        elif is_bid(r) and (only_bid_validity(r) or general_acceptance(r) or r.get("harvested") and (
                 fee_handling(r) or says_nothing_itself(r) or buyer_or_letter_talk(r)
                 or whole_bid_letter(r, [o for o in fixed + bid if o is not r and is_bid(o)]))):
             r["stage"] = "submission"
