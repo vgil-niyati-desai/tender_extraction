@@ -149,7 +149,7 @@ def match_option(value: str, options: list[str]) -> str | None:
 # work, not a list of things asked; a list of client kinds joined by 'and' ('Government and PSUs') is no list.
 
 _AND_LIST = re.compile(r"(?P<first>[^,;:()]+?)(?P<rest>(?:,\s*[^,;:()]+?)*),?\s+and\s+(?P<last>[^,;:().]+)", re.I)
-_SLASH_ITEM = r"[A-Za-z][\w&.\-]*(?:\s+[A-Za-z][\w&.\-]*){0,2}"
+_SLASH_ITEM = r"[A-Za-z][\w&.\-]*(?:\s+&\s+[A-Za-z][\w&.\-]*|(?:\s+[A-Za-z][\w&.\-]*){0,2})"  # 'QA & QC', 'Proc. & Inv.': one item each
 _SLASH_LIST = re.compile(r"(?P<head>\bany\s+(?:one\s+)?of\s+(?:the\s+)?(?:[a-z]+\s+){0,2}?)?"
                          r"(?P<items>" + _SLASH_ITEM + r"(?:\s*/\s*" + _SLASH_ITEM + r"){1,})", re.I)
 _ITEM_TAIL = re.compile(r"\s+(?:to|for|with|in|during|within|over|having|which|that|where|since|from|as|at|under|"
@@ -235,6 +235,8 @@ def _scope(head: str) -> str:
 def _and_lists(sentence: str) -> list[dict[str, Any]]:
     out = []
     for m in _AND_LIST.finditer(sentence):
+        if not m.group("rest") and re.search(r":\s*$", sentence[:m.start()]) and re.match(r"\s*,\s*\w", sentence[m.end():]):
+            continue  # 'modules: Financial Accounting and Control, Production Planning, ...': the 'and' stands inside the first item
         raw = [m.group("first")] + [x for x in m.group("rest").split(",")[1:]] + [m.group("last")]
         offsets, pos = [], m.start()
         for r in raw:  # where each raw item starts in the sentence
@@ -288,7 +290,7 @@ def joined_lists(text: str) -> list[dict[str, Any]]:
     """The 'and' lists (mode=all) and slash lists (mode=any) of the requirement's conditions, with their scope.
     Deterministic; proof-document sentences, years phrases and activity lists are not lists of things asked."""
     out: list[dict[str, Any]] = []
-    for sentence in re.split(r"(?<=[.;])\s+", condition_only(text)):
+    for sentence in re.split(r"(?<=[.;])\s+(?![&/])", condition_only(text)):  # 'Proc. & Inv.' is no end of a sentence
         out += _and_lists(sentence) + _slash_lists(sentence)
     return out
 

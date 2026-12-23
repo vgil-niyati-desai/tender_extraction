@@ -30,6 +30,7 @@ from . import patterns as P
 from .patterns import date_facts
 from .pms_client import PMSError
 from .policy import MEETS, NEGATIVE, PARTIAL, UTV
+from .second_text import PMS_PAGES
 from .template import doubt, flagged
 
 SYNONYMS = {
@@ -840,6 +841,10 @@ def made_in_year(text: str) -> list[dict[str, Any]]:
     return out
 
 
+# the day of a registration, a licence, a guarantee or the tender, printed near the paper's own date
+_NOT_ITS_OWN_DATE = re.compile(r"\bReg(?:d|n|istration)?\b\.?\s*(?:No|:)|licen[cs]e|guarant|\be-?tender\b|\bRFP\b|quotation", re.I)
+
+
 def _dates(ctx: Ctx, doc: dict, project: dict | None, bag: EvidenceBag, continues: str | None = None) -> list[str]:
     """Quote-backed, role-labelled dates printed on a document (patterns only). ``continues``: the project this
     document's order continues (a later O&M / maintenance / extension order of it)."""
@@ -861,6 +866,32 @@ def _dates(ctx: Ctx, doc: dict, project: dict | None, bag: EvidenceBag, continue
                                         **({"continues": continues} if continues else {})})
             if eid:
                 ids.append(eid)
+        # the other text of the page (PMS's own) may still hold the label the better one lost ('No. CTN/2023-24/ Date: 22-09-2023'
+        # on one line): its dates count too, where both texts read the same day
+        other = (meta.get(PMS_PAGES) or {}).get(n)
+        if other and other != t:
+            days: dict[date, str] = {}
+            for m in P.DATE_TOKEN.finditer(t):
+                if (v := P._token_date(m)) and v not in days:
+                    days[v] = " ".join(t[max(0, m.start() - 75):m.start()].split())
+            referred = {d["date"] for d in found if d["role"] == "reference"}
+            record = _when(meta.get("document_date"))
+            have_days = {(d["date"], d["role"]) for d in found}
+            more = date_facts(other) + (order_date_facts(other) if meta.get("document_type") in AWARD_DOCS else [])
+            for d in more:
+                if (d["date"], d["role"]) in have_days or d["date"] not in days or (d["role"] == "award" and (d["date"], "document") in have_days):
+                    continue
+                if d["date"] in referred or _NOT_ITS_OWN_DATE.search(days[d["date"]]) or \
+                        (record and abs((record - d["date"]).days) > 5 * 366):  # another paper's date, or a slip of the pen
+                    continue
+                have_days.add((d["date"], d["role"]))
+                eid = bag.add_quote(meta, {n: other}, d["quote"], page=n, extracted_by="pattern",
+                                    fact=f"{d['role']} date {d['date'].isoformat()}", supports="dates",
+                                    values={"project_id": (project or {}).get("id"), "date": d["date"].isoformat(),
+                                            "role": d["role"], "document_type": meta.get("document_type"),
+                                            **({"continues": continues} if continues else {})})
+                if eid:
+                    ids.append(eid)
         for d in made_in_year(t) if meta.get("document_type") in AWARD_DOCS else []:
             bag.add_quote(meta, pages, d["quote"], page=n, extracted_by="pattern", supports="dates",
                           fact=f"made in {d['year']}; the scan does not show day and month clearly",
@@ -933,9 +964,9 @@ _WT_ORDER = {"different": 0, "close": 1, "part": 2, "same": 3}
 def merge_readings(first: dict, second: dict, bag: EvidenceBag) -> dict:
     """Two readings of the same evidence against the same attributes, merged per project and per attribute: an
     attribute counts as shown only if BOTH readings show it, the work type is the more cautious one, and an
-    alternative counts only if both name it. A project only one reading lists is kept with nothing shown. Where one
-    reading calls a project the same work and the other a different one, it is kept as disputed with what the first shows:
-    possible, never counted (assess). Otherwise the merge never shows more than either reading."""
+    alternative counts only if both name it. A project only one reading lists is kept with nothing shown. The merge itself
+    never shows more than either reading; what only ONE reading sees is kept beside it under 'wide' (unless both call the
+    work different): assess uses it for a project that would be dropped otherwise, at most as possible, never counted."""
     by_id = {e["id"]: e for e in bag.items}
 
     def pid_of(jp: dict) -> str | None:
@@ -948,6 +979,33 @@ def merge_readings(first: dict, second: dict, bag: EvidenceBag) -> dict:
 
     others = [jp for jp in second.get("projects") or [] if isinstance(jp, dict)]
     out = []
+    used: list[dict] = []
+
+    def wide(a: dict | None, b: dict | None) -> dict | None:
+        """What at least one of the two readings sees, with the words for the doubt; None when both say 'different work'."""
+        both = [x for x in (a, b) if x is not None]
+        yes = [x for x in both if str(x.get("work_type") or "different") in ("same", "close", "part")]
+        if not yes:
+            return None
+        said = [" ".join(str(x.get("reason") or "").split())[:160] for x in (a or {}, b or {})]
+        if len(both) == 1:
+            doubt = f"only one of the two readings lists it ('{said[0] or said[1]}')"
+        elif len(yes) == 1:
+            no = b if yes[0] is a else a
+            doubt = (f"the two readings disagree: one calls it the {'same' if yes[0].get('work_type') == 'same' else 'a related'} work "
+                     f"('{' '.join(str(yes[0].get('reason') or '').split())[:160]}'), the other a different one "
+                     f"('{' '.join(str(no.get('reason') or '').split())[:160]}')").replace("the a related", "a related")
+        else:
+            doubt = "the two readings do not see the same parts of what is asked"
+        opts: dict[str, list] = {}
+        for x in yes:
+            for n, entries in (x.get("options_shown") or {}).items():
+                opts.setdefault(str(n), []).extend(entries if isinstance(entries, list) else [entries])
+        kinds = [str(x.get("work_type")) for x in yes]
+        return {**yes[0], "work_type": max(kinds, key=lambda w: _WT_ORDER.get(w, 0)), "options_shown": opts, "doubt": doubt,
+                "shows": sorted({int(n) for x in yes for n in x.get("shows") or [] if str(n).isdigit()}),
+                "evidence_ids": list(dict.fromkeys(i for x in both for i in x.get("evidence_ids") or []))}
+
     for jp in first.get("projects") or []:
         if not isinstance(jp, dict):
             continue
@@ -955,6 +1013,8 @@ def merge_readings(first: dict, second: dict, bag: EvidenceBag) -> dict:
         twin = next((o for o in others if (k[0] and pid_of(o) == k[0]) or (k[1] & frozenset(o.get("evidence_ids") or []))),
                     None)
         m = dict(jp)
+        used.append(twin) if twin is not None else None
+        m["wide"] = wide(jp, twin)
         if twin is None:
             m.update(shows=[], options_shown={}, work_type="different",
                      reason=f"{jp.get('reason') or ''} [only one reading listed this project]")
@@ -963,13 +1023,6 @@ def merge_readings(first: dict, second: dict, bag: EvidenceBag) -> dict:
                                 {int(x) for x in twin.get("shows") or [] if str(x).isdigit()})
             a, b = str(jp.get("work_type") or "different"), str(twin.get("work_type") or "different")
             m["work_type"] = min((a, b), key=lambda w: _WT_ORDER.get(w, 0))
-            if {a, b} == {"same", "different"}:
-                yes, no = (jp, twin) if a == "same" else (twin, jp)
-                m.update(work_type="disputed", shows=sorted({int(x) for x in yes.get("shows") or [] if str(x).isdigit()}),
-                         options_shown=yes.get("options_shown") or {}, disputed=[str(yes.get("reason") or ""), str(no.get("reason") or "")],
-                         evidence_ids=list(dict.fromkeys((jp.get("evidence_ids") or []) + (twin.get("evidence_ids") or []))))
-                out.append(m)
-                continue
             opts = {}
             for n, entries in (jp.get("options_shown") or {}).items():
                 other = (twin.get("options_shown") or {}).get(n) or (twin.get("options_shown") or {}).get(str(n)) or []
@@ -980,6 +1033,9 @@ def merge_readings(first: dict, second: dict, bag: EvidenceBag) -> dict:
             m["options_shown"] = opts
             m["evidence_ids"] = list(dict.fromkeys((jp.get("evidence_ids") or []) + (twin.get("evidence_ids") or [])))
         out.append(m)
+    for o in others:  # listed by the second reading only
+        if not any(o is u for u in used) and (w := wide(None, o)):
+            out.append({**o, "shows": [], "options_shown": {}, "work_type": "different", "wide": w})
     return {**first, "projects": out, "summary": first.get("summary")}
 
 
@@ -1401,6 +1457,28 @@ def _activity_dates(bag: EvidenceBag, pid: str | None, unflagged_only: bool = Fa
     return sorted(out)
 
 
+# what may stay unsaid in the papers and still leave the project possible: something about the client, never the work
+_SIDE_CONDITION = re.compile(r"\b(?:client|company|customer|organi[sz]ation)\w*\W+(?:\w+\W+){0,3}?turnover|\bturnover\s+of\s+(?:the\s+)?(?:client|customer|company)|"
+                             r"\b(?:previous|earlier|existing)\s+vendor", re.I)
+
+
+def other_kind_of_bank(asked: str, client_names: list[str]) -> str | None:
+    """The condition asks for one kind of co-operative bank and the client's own name says another ('... District Central
+    Co-operative Bank' for urban banks): a fact, no doubt between two readings. None when the name does not tell."""
+    want = {k for k, rx in (("bank-urban", r"\burban\b|\bUCBs?\b"), ("bank-dccb", r"\bdistrict\s+central\b|\bDCCBs?\b"),
+                            ("bank-state", r"\bstate\s+co-?\s?op|\bapex\b")) if re.search(rx, asked or "", re.I)}
+    for name in client_names if want else []:
+        is_ = next((k for k, rx in _CLIENT_KIND if re.search(rx, name or "", re.I)), None)
+        is_ = "bank-state" if is_ == "bank-apex" else is_
+        if is_ in ("bank-urban", "bank-dccb", "bank-state") and is_ not in want:
+            return f"client {name}: another kind of bank than asked"
+    return None
+
+
+_PAPERS_ASKED = re.compile(r"^\W*(?:proof|cop(?:y|ies)|documentary|evidence|credentials?|submission|details?|list)\b|"
+                           r"\b(?:PO|purchase\s+order|work\s+order|certificate|sign-?off)\s+cop(?:y|ies)\b", re.I)
+
+
 def _why_not(a: dict, attr_list) -> str:
     bits = []
     if a.get("work_type", a.get("kind")) == "different":
@@ -1546,10 +1624,12 @@ def _in_quotes(words: str, quotes: list[str], share: float = 1.0) -> bool:
     return False
 
 
-def validate_options(entries: Any, options: list[str], quotes: list[str], client_attr: bool) -> list[dict[str, str]]:
+def validate_options(entries: Any, options: list[str], quotes: list[str], client_attr: bool, loose: bool = False) -> list[dict[str, str]]:
     """Alternatives a project shows, with labels that come from the quoted text: each needs quoted words found in the
     project's quotes; a named (non client-type) option must itself be named in the quotes, else it is relabelled to
-    the catch-all option ('other ...') when the requirement has one, else dropped."""
+    the catch-all option ('other ...') when the requirement has one, else dropped. ``loose``: an option the reading names
+    with words that stand in the quotes is kept though its own label is not printed (a soya mill is 'Processing industry'):
+    only for a project shown as possible."""
     out: list[dict[str, str]] = []
     catch_all = next((o for o in options if _CATCH_ALL.search(o)), None)
     for entry in entries if isinstance(entries, list) else [entries]:
@@ -1567,7 +1647,9 @@ def validate_options(entries: Any, options: list[str], quotes: list[str], client
         if not client_attr and not _CATCH_ALL.search(option):
             named = [t for t in re.findall(r"[a-z][a-z\-]{1,}", F.norm(option)) if t not in F._STOP]
             if not (_in_quotes(option, quotes) or (named and all(_in_quotes(t, quotes) for t in named))):
-                if catch_all:
+                if loose:
+                    out.append({"option": option, "quoted_as": quoted, "unprinted": True})
+                elif catch_all:
                     out.append({"option": catch_all, "quoted_as": quoted, "relabelled_from": option})
                 continue
         out.append({"option": option, "quoted_as": quoted})
@@ -1647,7 +1729,7 @@ _SERVICE_ONLY = re.compile(r"\b(?:hosting|cloud\s+server|co-?location|data\s*cen
 _COUNT_NOUN = (r"(?:projects?|works?|assignments?|contracts?|orders?|implementations?|deployments?|installations?|"
                r"engagements?|services?|clients?|customers?|apps?|applications?|portals?|websites?|systems?|"
                r"banks?|societ(?:y|ies)|UCBs?|institutions?)")
-_COUNT_NUM = r"(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten)"
+_COUNT_NUM = r"((?!(?:19|20)\d\d\b)\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten)"
 # '15+ satisfied urban co-operative banks', '100 Co-op. Banks': a '+' after the number and abbreviated words count
 _COUNT_BEFORE = re.compile(r"(?<![\d.,₹])(?<!Rs\.)(?<!Rs)(?<!INR)\b" + _COUNT_NUM + r"\b\+?\s*(?:\(\s*(?:\d{1,2}|[a-z]+)\s*\)\s*)?"
                            r"(?:nos?\.?\s*(?:of\s+)?)?((?:[A-Za-z/&\-]+\.?\s+){0,7}?)" + _COUNT_NOUN + r"\b", re.I)
@@ -1860,15 +1942,49 @@ def _num(word: str) -> int | None:
     return int(word) if word.isdigit() else P.NUM_WORDS.get(word.lower())
 
 
+_UNITS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+                                     "eighteen nineteen".split())}
+_TENS = {w: n * 10 for n, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
+_BIG = {"hundred": 100, "thousand": 1000}
+_WORD_NUMBER = re.compile(r"\b(?:(?:" + "|".join([*_UNITS, *_TENS, *_BIG]) + r")(?:\s+and\s+(?=(?:" + "|".join([*_UNITS, *_TENS]) + r")\b)|[\s-]+|\b))+", re.I)
+
+
+def _word_value(words: str) -> int | None:
+    total = part = 0
+    for w in re.findall(r"[a-z]+", words.lower()):
+        if w in _UNITS or w in _TENS:
+            part += _UNITS.get(w, 0) + _TENS.get(w, 0)
+        elif w in _BIG:
+            part = max(part, 1) * _BIG[w]
+            if w == "thousand":
+                total, part = total + part, 0
+    return total + part or None
+
+
+def plain_numbers(text: str) -> str:
+    """The text with every number as one figure: 'two hundred (200)', 'twenty five' and '1,000' -> '200', '25', '1000'. A bracketed
+    figure that repeats the words goes with them; one that says something else stays."""
+    def figure(m: re.Match) -> str:
+        n = _word_value(m.group(0))
+        return f"{n} " if n else m.group(0)
+    out = _WORD_NUMBER.sub(figure, text or "")
+    out = re.sub(r"(?<![\d,.])(\d{1,2}),(\d{3})\b(?![,.]\d)", r"\1\2", out)
+    return re.sub(r"\b(\d+)\s*(?:nos?\.?\s*)?\(\s*0*\1\s*\)", r"\1", out)
+
+
+_NUMBERED = re.compile(r"\b(?:CMMI|level|ML|ISO|version|phase|tier|grade|class|category|cat\.?|schedule|annex\w*|"
+                       r"clause|section|form|no\.?|sl\.?|item|para)\s*[-:.]?\s*$", re.I)
+
+
 def required_counts(text: str) -> list[int]:
     """Every 'N projects' the requirement states ('Two government software projects', 'at least one (1) project',
     'similar works: minimum 2 nos.'), excluding marks per project, years, amounts, list numbers and staff counts."""
+    text = plain_numbers(text)
     out = []
     for m in _COUNT_BEFORE.finditer(text or ""):
         before = (text or "")[max(0, m.start() - 20):m.start()]
         if _NOT_A_COUNT.search(m.group(2) or "") or re.match(r"\s*[.)]", (text or "")[m.end(1):m.end(1) + 2]) or \
-                re.search(r"\b(?:CMMI|level|ML|ISO|version|phase|tier|grade|class|category|cat\.?|schedule|annex\w*|"
-                          r"clause|section|form|no\.?|sl\.?|item|para)\s*[-:.]?\s*$", before, re.I) or \
+                _NUMBERED.search(before) or \
                 re.search(r"\b(?:certificat\w*|and|with|having)\b", m.group(2) or "", re.I):
             continue
         n = _num(m.group(1))
@@ -1879,6 +1995,18 @@ def required_counts(text: str) -> list[int]:
         if n:
             out.append(n)
     return out
+
+
+_NUMBER_OF = re.compile(r"\b((?!(?:19|20)\d\d\b)\d{1,5})\b\+?\s*(?:nos?\.?\s*(?:of\s+)?)?((?:(?!\d)[A-Za-z/&.()-]+\s+){0,5}?)(banks?|societies|UCBs?|DCCBs?|clients?|"
+                        r"customers?|projects?|institutions?|organi[sz]ations?|universities|colleges)\b", re.I)
+
+
+def _asked_numbers(text: str) -> list[int]:
+    """Numbers of clients or projects a condition states ('200 Co-operative Banks/Societies'), from 2 upwards."""
+    text = plain_numbers(text)
+    return list(dict.fromkeys(int(m.group(1)) for m in _NUMBER_OF.finditer(text) if int(m.group(1)) >= 2
+                              and not _NUMBERED.search(text[max(0, m.start() - 20):m.start()])
+                              and not _NOT_A_COUNT.search(m.group(2)) and not re.search(r"\b(?:of|for|from|with|by|to|in|per)\b", m.group(2), re.I)))
 
 
 def count_options(text: str) -> list[dict[str, Any]]:
@@ -1919,6 +2047,7 @@ def counts_clients(text: str) -> bool:
     counted = required_counts(text)
     if not counted:
         return False
+    text = plain_numbers(text)
     for m in _COUNT_BEFORE.finditer(text or ""):
         if _num(m.group(1)) in counted and not _NOT_A_COUNT.search(m.group(2) or ""):
             return bool(_CLIENT_COUNT_NOUN.fullmatch(m.group(0).split()[-1]))
@@ -2289,22 +2418,27 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     assessed, review, rule_applied = [], [], False
     template_fixes: list[str] = []
     template_gaps: list[str] = []
-    for jp in verdict.get("projects") or []:
-        if not isinstance(jp, dict):
-            continue
+    # a row that only names papers to attach asks for no work: two readings that differ on a paper are no doubt about a project
+    papers_only = bool(core) and all(_PAPERS_ASKED.search(names[n]) for n in core if n in names)
+    todo = [jp for jp in verdict.get("projects") or [] if isinstance(jp, dict)]
+    while todo:
+        jp = todo.pop(0)
+        doubt = jp.get("doubt")  # the second look at a dropped project, on what at least one reading sees
+        said_before = len(review)
         ids = [i for i in jp.get("evidence_ids") or [] if i in by_id and by_id[i].get("extracted_by") == "llm"]
         pids = [(by_id[i].get("values") or {}).get("project_id") for i in ids]
         pid = max(dict.fromkeys(x for x in pids if x), key=pids.count) if any(pids) else None  # a tie: the first cited
         quotes = [by_id[i]["quote"] for i in ids]
+        # the second look may take the industry from the project's title or its client ('soya unit'): possible at most
+        named_by = list(dict.fromkeys(str(by_id[i].get(k) or "") for i in ids for k in ("project_title", "client"))) if doubt else []
         shows = {int(x) for x in jp.get("shows") or [] if str(x).strip().isdigit()} & (valid | set_attrs | bidder_ns)
         work_type = str(jp.get("work_type") or jp.get("kind") or "").lower()
-        disputed = work_type == "disputed"  # one reading says the same work, the other a different one (merge_readings)
-        work_type = "close" if disputed else work_type
         in_larger = work_type == "part"  # a duty of a larger contract: the asked work, but its own completion is not shown
         work_type = "same" if in_larger else work_type if work_type in ("same", "close", "different") else "different"
         if work_type != "different" and service_only(text, quotes):
-            work_type, rule_applied = "different", True
             why_pre = ["its quotes show only supply / hosting / maintenance, not development"]
+            if not doubt:
+                work_type, rule_applied = "different", True
         else:
             why_pre = []
         client_type = str(jp.get("client_type") or "unknown").lower()
@@ -2321,7 +2455,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 chosen = []
                 excluded_attr = alt_attr["n"]
             else:
-                chosen = validate_options(raw, options, quotes, client_attr)
+                chosen = validate_options(raw, options, quotes + named_by, client_attr, loose=bool(doubt))
         kind_miss = None
         if client_kinds and client_kind_attr is not None and client_kind_attr not in set_attrs and excluded_attr is None:
             kind_miss = client_kind_miss(client_kinds, [str(by_id[i].get("client") or "") for i in ids], client_type,
@@ -2349,7 +2483,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 why.append(f"client is {client_type.replace('_', ' ')}: excluded by '{exclusion}'")
                 got_t = []
             else:
-                got_t = validate_options(raw_t, a_t["options"], quotes, client_t)
+                got_t = validate_options(raw_t, a_t["options"], quotes + named_by, client_t, loose=bool(doubt))
             if any(c.get("relabelled_from") for c in got_t):
                 rule_applied = True
             items_t = [i for i in t["items"] if any(c["option"] in t["labels"][i] for c in got_t)]
@@ -2443,6 +2577,12 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         set_shown = shows & set_attrs
         bidder_shown = shows & bidder_ns
         shows = shows - set_attrs - bidder_ns
+        unsaid: set[int] = set()
+        bank_miss = other_kind_of_bank(text, [str(by_id[i].get("client") or "") for i in ids]) if doubt else None
+        if doubt:  # a side condition about the client that no paper states does not end the doubt (DECISIONS 5)
+            unsaid = {n for n in valid - shows if _SIDE_CONDITION.search(names.get(n, ""))}
+            why += [f"not stated: {names[n]}" for n in sorted(unsaid)]
+            shows = shows | (unsaid if core & shows or not core else set())
         missing = sorted(valid - shows)
         if not ids or work_type == "different" or not (valid or bidder_ns):
             status = "related"
@@ -2454,8 +2594,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             status = "close"
         else:
             status = "related"
-        if under_value and status in ("match", "close"):
+        if (under_value or bank_miss) and status in ("match", "close"):
             status = "related"
+            why += [bank_miss] if bank_miss else []
         if kind_miss and status in ("match", "close"):
             status = "related"
         if value_conflict and status == "match":
@@ -2468,13 +2609,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             status, rule_applied = "close", True
             why.append("the asked work is one duty of a larger contract; that this part was completed is not stated: counts "
                        "at most as Partially Meets")
-        if status == "close" and disputed:
-            rule_applied = True
-            said = [" ".join(x.split())[:160] for x in (jp.get("disputed") or [])[:2]] + ["", ""]
-            why.append(f"the two readings disagree: one calls it the same work ('{said[0]}'), the other a different one ('{said[1]}'): "
-                       "possible, not counted")
-            review.append(f"{jp.get('project')}: decide whether it is the work asked for; the two readings disagree")
-        elif status == "close" and work_type == "close":
+        if status == "close" and work_type == "close":
             why.append("related but different kind of system (work type close): counts at most as Partially Meets")
         pending = [i for i in ids if PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1
                    and PENDING.search(by_id[i]["quote"])]
@@ -2612,6 +2747,27 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         if status == "match" and NEGATIVE.search(str(jp.get("reason") or "")):
             review.append(f"{jp.get('project')}: the judge's own reason says '{NEGATIVE.search(str(jp.get('reason'))).group(0)}' "
                           "for a project it rated as fully matching")
+        if status == "related" and not doubt and jp.get("wide") and not papers_only and not kind_miss and not under_value and not own:
+            # dropped by one reading or by a word pattern, not by two agreeing readings or a hard fact: looked at once more
+            del review[said_before:]
+            todo.insert(0, {**jp["wide"], "strict": {"why": why, "work_type": work_type, "missing": missing}})
+            continue
+        if doubt:
+            if status in ("match", "close"):
+                status, rule_applied = "close", True
+                before = (jp.get("strict") or {}).get("why") or []
+                unseen = [names.get(n, str(n)) for n in (jp.get("strict") or {}).get("missing") or [] if n in shows and n not in unsaid]
+                unsaid_only = "same parts" in doubt and not before and not unseen and any(w.startswith("not stated: ") for w in why)
+                reason = doubt if "disagree" in doubt or "only one of" in doubt or not before else before[0]
+                if unsaid_only:
+                    reason = next(w for w in why if w.startswith("not stated: "))
+                    why.remove(reason)
+                if "same parts" in reason and unseen:
+                    reason += f" (only one sees: {'; '.join(unseen)})"
+                why.insert(0, reason + ": possible, not counted")
+                review.append(f"{jp.get('project')}: decide whether it shows what is asked; {reason}")
+            else:  # it stays dropped: with the reasons of the first look
+                why = list(dict.fromkeys(((jp.get("strict") or {}).get("why") or []) + why))
         assessed.append({"set_shown": sorted(set_shown), "bidder_shown": sorted(bidder_shown),
                          "lists_shown": lists_shown, "lists_quoted": lists_quoted,
                          "project": str(jp.get("project") or ""), "project_id": pid,
@@ -2683,6 +2839,12 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         verdict_value = PARTIAL
     else:
         verdict_value = UTV
+    # a number of clients or projects that neither code counts nor the judge holds as an attribute: nobody has checked it
+    unread = [n for n in _asked_numbers(text) if not cinfo["options"] and n > (cinfo["n"] or 0) and n != total_branches
+              and not any(re.search(rf"\b{n}\b", plain_numbers(a["text"])) for a in attrs)]
+    if unread and verdict_value == MEETS:
+        verdict_value, rule_applied = PARTIAL, True
+        review.append(f"the number {', '.join(map(str, unread))} of the condition was not checked")
     # ---- number of projects (in code): distinct projects that pass every per-project condition ('match');
     # close projects never count towards the number
     count = {"required": cinfo["n"], "options": cinfo["options"], "counted": [], "satisfied_option": None,
