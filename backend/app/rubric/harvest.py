@@ -710,7 +710,7 @@ def certified_text(text: str) -> str:
 _NEXT_ITEM = re.compile(r"\n\s*\(?(?:\d{1,2}|[a-z])[.)]\s+(?=[A-Z])")
 
 
-_LIST_ITEM = re.compile(r"^\s*(?:\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]|[-\u2022\u25aa\u27a2\u2713o\uf0b7])\s*(\S.*)?$", re.I)
+_LIST_ITEM = re.compile(r"^\s*(?:\d{1,2}(?:\.\d{1,2}){2,3}[.)]?(?=\s)|\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]|[-\u2022\u25aa\u27a2\u2713o\uf0b7])\s*(\S.*)?$", re.I)
 _ANNOUNCES = re.compile(r"(?i)\b(?:following|as\s+(?:under|below|follows)|below\s+mentioned|listed\s+below)\b|:\s*-?\s*$")
 
 
@@ -742,7 +742,7 @@ def with_its_list(passage: str, text: str, taken: list[str] | None = None) -> st
         end = pos
     added = rest[:end].rstrip()
     if items < (1 if begun else 2) or len(added) > 1500 or any(
-            t and t in added and (len(t) > 45 or _OWN_CONDITION.search(added[added.index(t):][:80])) for t in taken or []):
+            t and t in added and len(t.split()) >= 3 and (len(t) > 45 or _OWN_CONDITION.search(added[added.index(t):][:80])) for t in taken or []):
         return passage
     return passage + added
 
@@ -1586,7 +1586,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 continue
             by_lead = not clean_record(c.text) and refused_under(c.announced or c.heading, c.text)
             announced = [re.sub(r"^\W*(?:and\s*/?\s*or|and|or)?[\s;,]*", "", c.text)] if by_lead or refused_for_record(c.text) else []
-            for fact in announced or [x for x in _SENTENCE.split(c.text) if len(_one_line(x)) >= 25 and (_DECLARED_FACT.search(x) or clean_record(x) or conduct_rule(x) or _DISQUALIFIES.search(x) or eligibility_rule(x, f"{c.heading} {c.announced}"))]:
+            for fact in announced or [x for x in _SENTENCE.split(c.text) if len(_one_line(x)) >= 25 and (_DECLARED_FACT.search(x) or clean_record(x) or conduct_rule(x) or _DISQUALIFIES.search(x) or _WHO_MAY_NOT.search(x) or eligibility_rule(x, f"{c.heading} {c.announced}"))]:
                 if re.sub(r"\W+", " ", fact).lower().strip() in taken:
                     continue
                 label = f"p.{c.pages[0]}" if len(c.pages) == 1 else f"p.{c.pages[0]}-{c.pages[-1]}"
@@ -1602,7 +1602,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             body = certified_text(c.text)
             whole_text, pgs = full_clause(c)
             record = clean_record(c.text) or refused_under(c.announced or c.heading, c.text)
-            worded = [x for x in _SENTENCE.split(c.text) if _DISQUALIFIES.search(x) or _PARTY_REJECTED.search(x) or linked_to_consultant(x)]
+            worded = [x for x in _SENTENCE.split(c.text) if _DISQUALIFIES.search(x) or _PARTY_REJECTED.search(x) or linked_to_consultant(x) or _WHO_MAY_NOT.search(x)]
             if worded and not record and not _CERTIFIES.search(c.text):
                 body = " ".join(worded)  # the sentence that decides who is refused, not the paragraph it stands in
             if not (record or _CERTIFIES.search(c.text) or _KEY_SENTENCE.search(c.text) or _PARTY.search(c.text)) or \
@@ -2016,6 +2016,17 @@ _BID_APART = re.compile(r"(?i)\b(?:tenders?|bids?|quotations?|offers?|proposals?
 _NOT_COUNTED = re.compile(r"(?i)\b(?:credentials?|experience|turnover|manpower|net\s*-?\s*worth|personnel|projects?)\b[^.;]{0,160}?\b(?:shall|will|would|must)\s+(?:not\s+be\s+(?:considered|counted|accepted|eligible|taken\s+into|added)|"
                           r"be\s+(?:aggregated|added\s+(?:up|together)|considered\s+(?:jointly|together|only)))")
 _ONE_LEAD = re.compile(r"(?i)\b(?:members?|partners?|consorti\w+)\b[^.;]{0,120}?\bonly\s+one\s+(?:\w+\s+)?(?:bidder|member|consorti\w+|partner|bid)\b")
+
+
+# 'employees of the Board and their relatives are not eligible to participate'; not 'shall not be eligible for a refund'
+_WHO_MAY_NOT = re.compile(r"(?i)\b(?:not\s+(?:be\s+)?eligible|ineligible)\s+(?:to\s+(?:participate|bid|tender|submit|apply|take\s+part)|for\s+(?:participation|bidding|this\s+(?:bid|tender|rfp)))\b|\b(?:shall|will|are|is)\s+(?:not\s+(?:be\s+)?eligible|(?:be\s+)?ineligible)\s*(?=[.;]|$)")
+
+
+def signed_commitment(row: dict) -> bool:
+    """'We hereby undertake and certify that all services are given by the bidder or its authorised partner' - a commitment on a signed
+    form. Called a formality by the reader, it is put to the stage check instead of being believed."""
+    text = str(row.get("requirement") or "")
+    return bool((_CERTIFIES.search(text) and _COMMITS.search(text) or _GIVES_UNDERTAKING.search(text)) and states_a_rule(row)) and len(text) <= 1500
 
 
 def eligibility_rule(sentence: str, heading: str) -> bool:

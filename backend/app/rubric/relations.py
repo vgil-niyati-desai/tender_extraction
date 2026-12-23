@@ -1252,7 +1252,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
                     pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
     (nothing in them is judged); a harvested bid condition is checked (stage), then placed by ``relate_rows``."""
-    from .harvest import MERGE_NOTES, clean_record, finish_first_pass, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
+    from .harvest import MERGE_NOTES, clean_record, finish_first_pass, signed_commitment, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
     from .separate import separate_rows  # noqa: PLC0415
 
     from .pointers import follow_pointers  # noqa: PLC0415
@@ -1262,7 +1262,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     table, cut_t = separate_rows(split_records(table))  # a paragraph that states several conditions: a row for each
     harvested, cut_h = separate_rows(split_records(lift_conditions(conduct_out_of_price(harvested))))
     # called a formality by the reader, a conduct rule would be merged into the conflict-of-interest row and never be judged
-    harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and (conduct_rule(str(r.get("requirement") or "")) or clean_record(str(r.get("requirement") or "")) or linked_to_consultant(str(r.get("requirement") or "")))
+    harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and (conduct_rule(str(r.get("requirement") or "")) or clean_record(str(r.get("requirement") or "")) or linked_to_consultant(str(r.get("requirement") or "")) or str(r.get("stage") or "") == "submission" and signed_commitment(r))
                  else r for r in harvested]
     # the authority of the person who signs, asked as an item of the eligibility list, is one of its conditions whatever the paper
     lists = table + harvested

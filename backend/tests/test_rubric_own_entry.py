@@ -723,3 +723,27 @@ def test_what_was_folded_step_by_step_and_is_judged_nowhere_comes_back():
     assert [r["requirement"] for r in out[3:]] == [share, counted] and out[3]["rfp_page"] == "p.4" and out[3]["stage"] == "bid"
     assert len({r["id"] for r in out}) == 5 and len(log) == 2
     assert nothing_lost(out)[1] == []  # nothing twice
+
+
+# found in the new fresh readings ----------------------------------------------------------------------------------------------
+
+
+def test_a_passage_that_ends_with_a_colon_takes_its_numbered_list_along():
+    text = "7.3 The firm must be certified by the clearing house and must give a line for:\n7.3.1 the house\n7.3.2 all direct members\n7.3.3 the switches (minimum dedicated 9 mbps)"
+    got = H.with_its_list("The firm must be certified by the clearing house and must give a line for:", text)
+    assert got.endswith("(minimum dedicated 9 mbps)")
+    assert H.with_its_list("The firm must be certified by the clearing house and must give a line for:", text, ["the house"]) == got  # a row of two words is no row of its own
+
+
+def test_who_may_not_bid_is_kept_when_the_reader_skips_the_clause(monkeypatch):
+    monkeypatch.setattr(H, "_call", lambda gw, cfg, purpose, *a, **k: {"bid": ["C1", "C2"]} if "classify" in purpose or "second" in purpose else {"pq_criteria": []})
+    page = {"file": "t.pdf", "page": 2, "doc_role": "rfp", "text": "4.4 Eligibility\na) The offer is open to all firms. Staff of the Board and their relatives are not eligible to participate in the tender. "
+            "Firms involved in corrupt practices shall not be eligible."}
+    got = " ".join(r["requirement"] for r in H.harvest([page], None, settings).rows)
+    assert "relatives are not eligible" in got and "corrupt practices" in got
+    assert not H._WHO_MAY_NOT.search("Such firms shall not be eligible for a refund of the fee.")
+
+
+def test_a_signed_commitment_is_put_to_the_stage_check():
+    assert H.signed_commitment(row("PQ-H1", "We, M/s ____, hereby undertake and certify that all repairs shall be done by the bidder or its authorised workshop."))
+    assert not H.signed_commitment(row("PQ-H1", "We confirm that we have read and understood the terms and conditions."))
