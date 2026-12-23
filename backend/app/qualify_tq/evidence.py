@@ -725,6 +725,18 @@ def tender_product(tender: dict[str, Any] | None) -> str | None:
     return m.group(1) if m else "ERP software" if re.search(r"\bERP\b", title) else None
 
 
+def with_search_words(item: dict[str, Any], text: str, tender: dict[str, Any] | None) -> dict[str, Any]:
+    """A row that names no software ('Live implementation in urban co-op banks') also gives PQ no word to search it by: the tender's
+    product and its abbreviation go first among the search words, else only projects with 'live' or 'implementation' in their title are read."""
+    product = None if _NAMES_A_THING(text) else tender_product(tender)
+    if not product:
+        return item
+    title = " ".join(str((tender or {}).get("title") or "").split())
+    short = re.search(re.escape(product) + r"\s*\(([A-Z]{2,6})\)", title)
+    words = [re.sub(r"\s+(?:Software|Solutions?|Systems?|Application|Platform|Portal)$", "", product)] + ([short.group(1)] if short else [])
+    return {**item, "search_keywords": words + [w for w in item.get("search_keywords") or [] if w not in words]}
+
+
 def experience_requirement(text: str, scheme: dict[str, Any], floor: float | None, tender: dict[str, Any] | None = None) -> str:
     """The row's conditions plus how many are worth finding, so that PQ reads every plausible project (it bounds its
     search by the number asked), and the smallest order value any slab accepts."""

@@ -872,3 +872,12 @@ def test_unpaid_work_and_printed_mails_prove_nothing_alone(monkeypatch, text, as
 
 def test_a_letter_that_mentions_mail_is_no_mail():
     assert E.is_email({1: MAIL}) and not E.is_email({1: "Date: 12 October 2020\nTo, The Managing Director\nRef: your e-mail dated 12 October 2020\nEmail ID: office@corp.example"})
+
+
+@pytest.mark.parametrize("title, tender, first", [
+    ("Live implementation in Urban Co-op Banks", "RFP for Implementation of Core Banking Solution (CBS) for a bank", ["Core Banking", "CBS"]),
+    ("Successful deployment at Municipal Corporations", "Selection of agency for Property Tax System", ["Property Tax"]),
+    ("Live implementation of payroll software in banks", "Implementation of Core Banking Solution (CBS)", ["live"])])
+def test_the_tenders_software_is_searched_when_the_row_names_none(title, tender, first):
+    got = E.with_search_words({"search_keywords": ["live"]}, title, {"title": tender})["search_keywords"]
+    assert got[:len(first)] == first and "live" in got

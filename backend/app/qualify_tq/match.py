@@ -100,7 +100,7 @@ def experience(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     by_value = s.get("measure") == "rupees" and s["kind"] in ("bands", "all_or_nothing", "proportional")
     lows = [b["lo"] for b in s["bands"]] if by_value and s["kind"] == "bands" else []
     floor = min(options) if options else min(lows) if lows and all(lows) else s.get("target") if by_value else None
-    v = E.ask_pq(ctx, item, E.experience_requirement(text, s, floor, ctx.tender), "experience_similar_works")
+    v = E.ask_pq(ctx, E.with_search_words(item, text, ctx.tender), E.experience_requirement(text, s, floor, ctx.tender), "experience_similar_works")
     clients = s.get("measure") == "clients"
     r.units, r.rejected = E.project_units(ctx, v, count_clients=clients, want_value=by_value or bool(options))
     r.take(v)
