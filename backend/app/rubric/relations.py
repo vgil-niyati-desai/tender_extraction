@@ -382,6 +382,10 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
         relation, difference = "version", "limited to " + ", ".join(sorted(places(req))).title()
     if relation == "same" and is_bid(row) and shared_among_members(req, full_text(into)):
         return "different", False, difference
+    # nor another version of it (two rules about consortia can be): the rule for a consortium would govern, and the bidder's own condition would not be judged
+    both = [category(x) == "jv_consortium" for x in (row, into)]
+    if relation == "version" and not all(both) and (any(both) or shared_among_members(req, other) or shared_among_members(other, req)):
+        return "different", False, difference
     own = _matter(req)
     if relation == "same" and is_bid(row) and category(row) != category(into) and quantities(req) & {"money", "percent", "count"} \
             and own and len(own & _matter(f"{into.get('title') or ''} {full_text(into)}")) < 0.34 * len(own):

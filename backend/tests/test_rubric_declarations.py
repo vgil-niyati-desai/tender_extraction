@@ -105,3 +105,25 @@ def test_how_the_system_is_hosted_is_a_specification_outside_the_eligibility_lis
     assert hosting_spec(row("PQ-1", text, sl="7.4"), []) is spec
     items = [row("PQ-1", "The bidder should be a registered company.", sl="5.10"), row("PQ-2", "Turnover of Rs 5 crore.", sl="5.12")]
     assert not hosting_spec(row("PQ-3", text, sl="5.11"), items)  # an item of the eligibility list
+
+
+@pytest.mark.parametrize("own,cat,rule,rule_cat", [
+    ("The bidder shall be a company registered under the Companies Act.", "legal_entity", "The bidder may bid as a single entity or as a consortium of not more than three members, including the lead member.", "jv_consortium"),
+    ("The bidder shall possess a valid ISO 9001 certificate.", "certification", "The quality certifications shall be held by the Lead Member; an Other Member may supplement them.", "certification"),
+])
+def test_a_rule_for_a_consortium_is_no_version_of_the_bidders_own_condition(own, cat, rule, rule_cat):
+    for first, second in (((own, cat), (rule, rule_cat)), ((rule, rule_cat), (own, cat))):
+        out, _ = relate_rows([row("PQ-1", first[0], cat=first[1])], [row("PQ-H1", second[0], "p.8", "2.2", second[1])], Relate({second[0][:24]: ("version", first[0][10:40], "new")}), None)
+        assert [r["requirement"] for r in out] == [first[0], second[0]] and not any(r.get("variants") for r in out)
+
+
+def test_two_versions_of_one_consortium_rule_are_still_one_row():
+    out, _ = relate_rows([row("PQ-1", "The bidder must declare whether it bids as a consortium; the lead partner is then responsible.", cat="jv_consortium")],
+                         [row("PQ-H1", "Consortium bidding is strictly not allowed.", "p.8", "5.2", "jv_consortium")], Relate({"Consortium bidding": ("version", "must declare", "new")}), None)
+    assert len(out) == 1 and len(out[0]["variants"]) == 2
+
+
+def test_who_may_bid_with_partners_is_titled_and_filed_as_such():
+    from backend.app.rubric.separate import separate_rows
+    out, _ = separate_rows([row("PQ-1", "The Bidder may participate either as a Single Entity or as a Consortium of not more than three members. Subcontracting of the Contract is not permitted.", sl="2.2")])
+    assert [(r["title"], r["category"]) for r in out] == [("Single entity or consortium", "jv_consortium"), ("No sub-contracting", "jv_consortium")]
