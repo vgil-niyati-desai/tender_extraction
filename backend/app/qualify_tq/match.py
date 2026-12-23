@@ -31,7 +31,7 @@ from . import items as I
 from . import lists as L
 from . import reading
 from . import scheme as S
-from . import stand
+from . import stand, whole_row
 from . import whole_row
 
 SCHEMA = "qualify_tq/2"
@@ -381,7 +381,8 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     """Years in a kind of work: from the first project whose own papers show it. The firm's age proves only its age."""
     r = Result()
     text = E.conditions(item)
-    top = S.top_need(s) or 1
+    asked_years = max((int(n) for n in re.findall(r"\b(\d{1,2})\s*\+?\s*(?:or\s+more\s+)?(?:completed\s+|full\s+|consecutive\s+)?(?:years?|yrs?)\b", X.plain_numbers(whole_row.marks_out(item)), re.I)), default=0)
+    top = S.top_need(s) or asked_years or 1  # the scheme's number, else the one the row prints
     field = E.field_of_work(text)
     r.field = bool(field)
     age_v = r.take(r.ask(ctx, item, f"The company should be in business for at least {int(top)} years.", "years_in_business",
@@ -389,6 +390,8 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     inc = ctx.identity.get("incorporated")
     ref = P.reference_date(text, ctx.bid_date)[0]
     age = round((ref - inc).days / 365.25, 1) if inc and ref else None
+    if not field and age and age >= asked_years:  # 'registered in India for at least 5 years': the certificate of incorporation answers all of it
+        r.measured.append(text)
     by_id = E.evidence_of(age_v)
     ids = [i for p in age_v["parts"] for i in p.get("evidence_ids") or [] if i in by_id]
     proven_y = possible_y = None
@@ -453,6 +456,11 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         printed = [int(x) for x in re.findall(r"\b(\d{1,2})\s*\+?\s*(?:years?|yrs?)\b", f"{item.get('title')} {item.get('description')}", re.I) if int(x) <= 40]
         full = bool(proven_y) and proven_y >= max(printed, default=0)
     r.evidence_verdict = I.MEETS if full else I.PARTIAL if possible_y else I.UTV
+    least = min([b["lo"] for b in s.get("bands") or [] if b.get("lo") is not None and b["marks"] > 0] or [S.top_need(s) or asked_years])
+    if not field and age and s["kind"] in ("bands", "all_or_nothing") and s.get("measure") in (None, "years") and age < least:
+        r.below_lowest, r.evidence_verdict = True, I.DNM  # incorporated 28 years ago, 90 asked: a fact, not a missing paper
+        for u in r.units:
+            u["why"] = list(u.get("why") or []) + [f"{least:g} years are asked"]
     if s["kind"] != "person":
         if s.get("measure") not in (None, "years"):
             r.person_reason = f"the marks count {_noun(s)}"
@@ -661,6 +669,8 @@ def _may_stand(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any], r: 
     """Nothing in a row is proven while something it asks was not checked (stand.why_not): the row is then not verified, its marks are possible, and a person is told what is open."""
     if not any(u["status"] == E.PROVEN for u in r.units) and not r.proven_marks and r.evidence_verdict != I.MEETS:
         return
+    if r.below_lowest or r.evidence_verdict == I.DNM:  # one fact fails: what else the row says cannot lift it
+        return
     tested = [f"{n:g}" for n in _scheme_figures(s) for n in ({n, n / CR, n / 1e5} if n >= 1e5 else {n})]  # tested against by the marking scheme
     # of a certificate row only the certificate is asked
     asked = [_MEASURED.get(kind, "")] + [" ".join(m.group(0) for m in E._CERT_TOKEN.finditer(str(u["unit"]))) if kind == I.CERT else str(u["unit"]) for u in r.units] + r.measured
@@ -706,8 +716,26 @@ def _slim(e: dict[str, Any]) -> dict[str, Any]:
                                   "extracted_by", "values", "fact_check", "template", "project_title", "client")}
 
 
+def _technical_errors(ctx: Ctx, r: Result, before: int) -> str | None:
+    """What went wrong while the row was checked (a model that did not answer, a PMS page that could not be read), in words; None when nothing did."""
+    said = next((str(p["explanation"])[:160] for v in r.pq for p in v["parts"] if re.search(r"did not answer|\bfailed\b|timed?\s*out", str(p.get("explanation") or ""), re.I)), None)
+    new = (getattr(ctx.llm, "errors", None) or [])[before:]
+    return said or (f"{len(new)} question(s) to the model were not answered ({new[0].get('purpose')})" if new else None)
+
+
+def is_deleted(item: dict[str, Any]) -> bool:
+    """Taken out of the tender by a corrigendum: said by the extraction, or by the row itself ('This criterion stands deleted')."""
+    text = f"{item.get('title') or ''}. {item.get('description') or ''}"
+    return (item.get("status") or "active") != "active" or bool(re.search(
+        r"\b(?:criteri(?:on|a)|clause|row|item|parameter|sl\.?\s*no\.?\s*\w+|condition|this)\b[^.;]{0,40}\b(?:stands?|is|are|has\s+been|have\s+been|hereby)\s+(?:hereby\s+)?(?:deleted|withdrawn|omitted|removed)\b|"
+        r"^\W*(?:deleted|omitted)\b|\b(?:deleted|omitted)\s+(?:vide|by|as\s+per)\s+(?:the\s+)?(?:corrigendum|addendum|amendment)", text, re.I))
+
+
 def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
     t0 = time.monotonic()
+    errors_before = len(getattr(ctx.llm, "errors", None) or [])
+    if is_deleted(item):
+        item = {**item, "max_marks": 0, "_deleted": True}
     s, kind, how_read = reading.read(item, ctx.llm)
     maxm = float(item.get("max_marks") or 0)
     covered = kind["type"] in I.EVIDENCE_TYPES and maxm > 0
@@ -719,7 +747,7 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         "to_get": [], "to_confirm": [], "needs_review": [], "notes": [], "units": [], "evidence": [], "not_counted": [], "pq": [],
         "scheme": {k: v for k, v in s.items()}, "parent": item.get("_parent_id"), "condition_kinds": I.condition_kinds(kind["type"], [])}
     if not maxm:
-        row["person_reason"] = "carries no marks of its own; its conditions are applied to the rows under it"
+        row["person_reason"] = "deleted by a corrigendum: not scored" if item.get("_deleted") else "carries no marks of its own; its conditions are applied to the rows under it"
         row["seconds"] = round(time.monotonic() - t0, 2)
         return row
     if not covered:
@@ -752,6 +780,23 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
             if e["id"] not in {x["id"] for x in row["evidence"]}:
                 row["evidence"].append(_slim(e))
     seen = r.evidence_verdict or I.UTV
+    if calculated:  # the row's answer and its marks say the same
+        reach = maxm - float(s.get("unprinted") or 0.0)
+        if r.below_lowest and not proven and not possible:
+            seen = I.DNM
+        elif seen == I.MEETS and proven < reach - 1e-9:
+            seen = I.PARTIAL if proven or possible else I.UTV
+        elif seen in (I.PARTIAL, I.UTV) and proven and proven >= reach - 1e-9:
+            if r.open:  # something is still open: then the marks are not certain either
+                proven, possible = 0.0, proven + possible
+            else:
+                seen = I.MEETS
+    failed = _technical_errors(ctx, r, errors_before)
+    if failed:
+        person = max(person, maxm - proven - possible)
+        row["person_reason"] = row["person_reason"] or f"a technical error, no missing paper: {failed}; run this row again"
+        row["needs_review"].append(f"technical error: {failed}")
+        seen = I.UTV if seen in (I.MEETS, I.DNM) and not proven else seen
     if not calculated and r.person_reason and seen == I.MEETS:
         seen = I.PARTIAL  # what the marks count is not checked, so the row is not simply met
     row.update(

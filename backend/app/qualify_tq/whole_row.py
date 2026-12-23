@@ -72,6 +72,25 @@ def limits(text: str) -> set[str]:
     return {w for w in content(text) if w not in _NOISE}
 
 
+# all that a row says which asks only how old the company is: 'registered in India for at least 5 years', 'established five years ago'
+_AGE_WORDS = content("company companies firm agency bidder age aged old standing existence existing incorporated incorporation inception established establishment founded formed registered registration register business "
+                     "operating operation operations operational functioning function working running active india indian act legal entity ago before prior bid date continuously continuous completed complete years year month months "
+                     "one two three four five six seven eight nine ten twelve fifteen twenty")
+
+
+def asks_company_age_only(text: str) -> bool:
+    """Years are asked, and nothing in the text names a line of work, a place or another thing beside the company's own age."""
+    if not re.search(r"\b(?:years?|yrs?|age)\b", text, re.I):
+        return False
+    words = {w for w in limits(re.sub(r"\bcompanies\s+act(?:\s*,?\s*(?:19|20)\d\d(?:\s*(?:/|or)\s*(?:19|20)?\d\d)?)?", " ", _bare(text), flags=re.I)) if not w[0].isdigit()}
+    return not words - _AGE_WORDS and bool(re.search(r"\b(?:exist\w*|incorporat\w+|inception|establish\w*|found\w+|formed|register\w*|business|operat\w+|function\w*|standing|age|old|running|working)\b", text, re.I))
+
+
+def marks_out(item: dict[str, Any]) -> str:
+    """The row's title and text without its words about marks."""
+    return " . ".join([str(item.get("title") or ""), *[_bare(x) for x in _lines(item)]])
+
+
 def _marks_clauses(text: str) -> list[tuple[bool, list[str]]]:
     """Per clause that speaks of marks: (is it a slab 'label: marks', what it prints without the marks)."""
     out = []

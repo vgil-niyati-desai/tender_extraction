@@ -1160,6 +1160,8 @@ def registered_since(ctx: Ctx, field: str) -> dict[str, Any] | None:
 
 def field_of_work(text: str) -> str | None:
     """The kind of work whose years are asked ('software development'), None when only the firm's age is asked."""
+    if whole_row.asks_company_age_only(text):
+        return None
     t = re.sub(r"\([^)]*years?[^)]*\)", " ", text, flags=re.I)
     words = [w for w in re.findall(r"[A-Za-z]{2,}", t) if w.lower() not in _GENERIC_YEARS]
     if not [w for w in words if len(w) > 2 or w.isupper()]:

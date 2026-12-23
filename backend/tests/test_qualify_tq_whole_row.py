@@ -193,3 +193,48 @@ def test_one_place_decides_whether_a_meets_may_stand_and_it_fails_closed(monkeyp
     row = M.evaluate_item(CTX, item("Quality certification", "Valid ISO 9001 certificate: 10 marks."))
     assert (row["evidence_verdict"], row["proven_marks"]) == (("Meets", 10.0) if stands else ("Unable to Verify", 0.0))
     assert {"item", "kind", "asked", "tested", "units", "pq"} <= set(seen[0])
+
+
+@pytest.mark.parametrize("text, only", [
+    ("The bidder should be registered in India for at least 5 years.", True), ("Incorporated at least 5 years before the bid date.", True), ("Company should be operational since last 5 years.", True),
+    ("The agency should be a company registered under the Companies Act, 1956/2013 for the last 5 years.", True), ("The firm must have been established at least five years ago.", True), ("Minimum age of the company: 5 years.", True),
+    ("Registered as contractor with PWD for at least 5 years.", False), ("In the business of software development for at least 5 years.", False), ("Operating a call centre for at least 5 years.", False),
+    ("Registered office in Goa for at least 5 years.", False), ("Turnover of the last 5 years.", False), ("Running hospitals for 5 years.", False), ("The company should be registered in India.", False)])
+def test_plain_wordings_of_the_companys_age_and_nothing_else(text, only):
+    assert W.asks_company_age_only(text) is only
+
+
+def age_ctx(year):
+    return SimpleNamespace(**{**CTX.__dict__, "identity": {"incorporated": date(year, 1, 1)}})
+
+
+@pytest.mark.parametrize("year, verdict, marks", [(2000, "Meets", 10.0), (2024, "Does Not Meet", 0.0)])
+def test_the_companys_age_is_a_fact(monkeypatch, year, verdict, marks):
+    e = {"id": "e1", "pms_doc_id": "d", "file_name": "coi.pdf", "document_type": "Certificate of Incorporation", "page": 1, "quote": "incorporated", "values": {}}
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: {"id": "x", "requirement": req, "check_types": ["years_in_business"], "verdict": "Meets", "explanation": "", "evidence": [e], "review_reasons": [],
+                                                                     "parts": [{"part": "age", "check_type": "years_in_business", "verdict": "Meets", "explanation": "", "evidence_ids": ["e1"]}]})
+    row = M.evaluate_item(age_ctx(year), item("Age of the company", "The bidder should be registered in India for at least 5 years: 10 marks."))
+    assert (row["evidence_verdict"], row["verdict"], row["proven_marks"]) == (verdict, verdict, marks)
+
+
+@pytest.mark.parametrize("crore, both", [(9, "Meets"), (4, "Partially Meets"), (1, "Does Not Meet")])
+def test_the_rows_answer_and_its_marks_say_the_same(monkeypatch, crore, both):
+    monkeypatch.setattr(E, "turnover", turnover_of(crore))
+    row = M.evaluate_item(CTX, item("Average annual turnover", "Average annual turnover: Rs. 3 crore to Rs. 5 crore: 5 marks; above Rs. 5 crore: 10 marks"))
+    assert (row["evidence_verdict"], row["verdict"]) == (both, both)
+
+
+def test_a_failed_call_is_no_missing_paper(monkeypatch):
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: {"id": "x", "requirement": req, "check_types": [], "verdict": "Unable to Verify", "explanation": "", "evidence": [], "review_reasons": [], "fixable": [], "gaps": [],
+                                                                     "parts": [{"part": "p", "check_type": "personnel", "verdict": "Unable to Verify", "explanation": "the LLM judge did not answer; evidence was found but not judged", "evidence_ids": []}]})
+    row = M.evaluate_item(CTX, item("Staff on payroll", "At least 50 employees on its payroll: 10 marks."))
+    assert row["not_available_marks"] == 0.0 and row["needs_person_marks"] == 10.0 and "technical error" in row["person_reason"] and row["evidence_verdict"] == "Unable to Verify"
+
+
+@pytest.mark.parametrize("change, gone", [({"status": "deleted"}, True), ({"description": "This criterion stands deleted vide Corrigendum-2."}, True), ({"description": "Deleted as per Corrigendum 1"}, True), ({}, False),
+                                          ({"description": "Software from which old records are deleted: 10 marks"}, False)])
+def test_a_deleted_row_is_not_scored(change, gone):
+    assert M.is_deleted({**item("ERP", "ERP projects: 10 marks"), **change}) is gone
+    if gone:
+        row = M.evaluate_item(CTX, {**item("ERP", "ERP projects: 10 marks"), **change})
+        assert row["max_marks"] == 0 and "deleted" in row["person_reason"]

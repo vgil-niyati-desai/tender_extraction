@@ -181,6 +181,9 @@ def row_type(item: dict[str, Any], scheme: dict[str, Any] | None = None) -> dict
 
     if _REGISTRATION.search(title) or len(set(x.lower() for x in _REGISTRATION.findall(scored))) >= 2:
         return got(REGISTRATION, "the company's own registrations (GST, PAN, incorporation, EPF ...)")
+    from .whole_row import asks_company_age_only
+    if asks_company_age_only(strip_marking(body) or title) and _years_of_the_firm(whole) and (measure in (None, "years") or not _WORK.search(title)):
+        return got(YEARS, "how long the company has existed")
     on_rolls = bool(_ON_ROLLS.search(whole)) or bool(_STAFF_PROOF.search(proof))
     proposed = re.search(r"\bproposed\b|\bCVs?\b|curriculum|resource\s+person|deploy(?:ed|ment)\s+on\s+this", f"{whole} {proof}", re.I)
     if on_rolls and not proposed and not _WORK_PROOF.search(proof):
