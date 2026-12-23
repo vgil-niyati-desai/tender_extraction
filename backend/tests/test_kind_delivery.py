@@ -1,0 +1,60 @@
+"""Unseen conditions as runnable rows, and the page a person reads. Made-up company, no model."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from backend.app.kind_gate import gate as G
+from backend.app.kind_gate import measure_rows as R
+from backend.app.kind_gate import result_page as P
+from backend.app.kind_gate import score as S
+from backend.app.qualify import pipeline
+
+UNSEEN = Path(S.__file__).with_name("example_unseen.json")
+
+
+def test_the_example_runs_through_the_matcher_and_the_scorer(tmp_path):
+    runs = {}
+    for name, t in R.load(UNSEEN).items():
+        (tmp_path / "rubric.json").write_text(json.dumps(t["rubric"]))
+        pipeline.run(tmp_path / "rubric.json", tmp_path / name, use_llm=False, pms=R.PaperPMS(t["papers"], t["staff"]))
+        runs[name] = [tmp_path / name]
+    res = S.score(S.load_answers([UNSEEN]), runs)
+    assert [(r["row"], r["got"], r["proof_right"]) for r in res["rows"]] == [
+        ("1", ["Meets"], True), ("2", ["Meets"], True), ("3", ["Unable to Verify"], True), ("4", ["Does Not Meet"], True)]
+
+
+def test_a_faulty_file_is_named_by_row_and_field_and_never_quoted(tmp_path):
+    rows = [{"tender": "T", "row": "1", "requirement": "SECRET TEXT"}, {"tender": "T", "row": "2", "bid_date": "1/1/2026"},
+            {"tender": "T", "row": "3", "requirement": "SECRET TEXT", "bid_date": "1/1/2026", "company": "None"}]
+    (tmp_path / "a.json").write_text(json.dumps({"format": S.FORMAT, "rows": rows}))
+    with pytest.raises(S.AnswerError) as error:
+        R.load(tmp_path / "a.json")
+    assert "row 1: needs bid_date; row 2: needs requirement; row 3: needs its company" in str(error.value) and "SECRET" not in str(error.value)
+
+
+def _run():
+    part = {"part": "Turnover", "check_type": "turnover", "verdict": "Meets", "explanation": "average Rs 63 crore <b>", "evidence_ids": ["E1"]}
+    ev = {"id": "E1", "file_name": "CA & Co.pdf", "page": 2, "quote": "63 crore", "fact": "average 63 crore"}
+    c = {"id": "PQ-1", "verdict": "Meets", "basis": "evidence", "parts": [part], "evidence": [ev], "gaps": ["FY 2021-22 not shown"], "fixable": ["CA certificate"], "review_reasons": []}
+    rubric = {"tender_meta": {"title": "ERP", "authority": "Board"}, "pq_criteria": [
+        {"id": "PQ-1", "stage": "bid", "title": "Turnover", "requirement": "Rs 50 crore", "rfp_page": "p.4"}, {"id": "PQ-2", "stage": "bid", "title": "Lost row", "requirement": "x"},
+        {"id": "PQ-3", "stage": "submission", "title": "Form 7", "rfp_page": "p.9"}]}
+    return rubric, {"criteria": [c]}
+
+
+def test_the_page_names_every_condition_the_paper_with_its_page_and_what_is_missing():
+    rubric, run = _run()
+    text = P.page(rubric, G.gate_pq(run, set()), None, ["used while building"])
+    for word in ("A person decides", "CA &amp; Co.pdf</b>, page 2", "FY 2021-22 not shown", "tender p.4", "Lost row", "Not checked", "Form 7", "p.9", "used while building", "&lt;b&gt;"):
+        assert word in text, word
+    assert ">Met<" not in text and "Meets" not in text
+
+
+def test_a_passed_kind_shows_its_answer_and_an_ungated_run_never_does(monkeypatch, tmp_path):
+    rubric, run = _run()
+    (tmp_path / "s.json").write_text(json.dumps({"kinds": {"turnover": {"eligibility": "passed"}}}))
+    monkeypatch.setenv("KIND_GATE_SETTINGS", str(tmp_path / "s.json"))
+    assert ">Met<" in P.page(rubric, G.gate_pq(run), None) and ">Met<" not in P.page(rubric, run, None)

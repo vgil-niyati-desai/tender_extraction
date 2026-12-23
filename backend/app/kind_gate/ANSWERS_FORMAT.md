@@ -23,3 +23,18 @@ One JSON file: `format`, optional defaults `source` and `tuned_on` for all rows,
 - File names are compared without capitals, punctuation and ending.
 - A row the run does not have counts as wrong. Several runs of a tender: every run must be right.
 - The scorer refuses unclear files (unknown verdict, source or kind, two files that contradict each other) and says which row.
+
+## Rows the app has not judged yet (unseen conditions)
+
+A row the app never read from a tender also needs its text, so that the runner can put it to the app. Add these fields to the row, directly or inside `condition`:
+
+| Field | Needed | Meaning |
+|---|---|---|
+| `requirement` | yes | the condition word for word as it stands in the tender |
+| `bid_date` | yes | last day for the bid, `20/11/2026` or `2026-11-20` |
+| `title`, `evidence_required`, `tender_title`, `category`, `applies_if` | | as the tender has them; `category` as the reading writes it (`turnover`, `certification` ...), leave it out when unsure |
+| `company` | | without it the real company papers (the PMS copy) are used. With it: a name under `companies` |
+
+`companies` stands beside `rows`: `{"Zen": {"papers": [{"file_name": "CA.pdf", "document_type": "CA Certificate", "issue_date": "2026-08-01", "text": "..."}], "staff": 120}}`;
+`pages` (`{"1": "...", "2": "..."}`) may replace `text`. Rows of one `tender` share the bid date and the company; otherwise use another tender name.
+A complete made-up file: `example_unseen.json`.
