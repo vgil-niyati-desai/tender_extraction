@@ -47,6 +47,22 @@ _BLANK = re.compile(r"\b(?:name|date|designation|signature|place|contact\s+(?:nu
                     r"amount|value|period|from|to)\s*[:\-]?\s*(?:_{4,}|\.{6,})\s*(?:$|\n)", re.I | re.M)
 _STRIKE = re.compile(r"\(?\s*(?:strike|delete|cross)\s+(?:out|off)?\s*(?:whichever|which\s+ever)\s+(?:is\s+)?"
                      r"not\s+applicable\s*\)?", re.I)
+# any bracketed / angled FIELD NAME: '[Bank Name]', '[Name of the Bank]', '[Date]', '[Amount in Rs]', '[PO No.]',
+# '<Client Name>' - words ending in (or starting with) a field word; the scanner's own marks for what IS on the page
+# ('[Signature]', '[Stamp: ...]', '[Seal]', '[illegible]', '[logo]', '[photo]', '[QR code]') are never placeholders
+_FIELD_WORD = r"(?:name|date|amount|no\.?|number|value|address|designation|place|period|title|details?|year|month|" \
+              r"city|state|location|figure|sum|rate|reference|ref\.?)"
+_FIELD_NAME = re.compile(
+    rf"\[\s*(?:[A-Za-z][\w&'./-]*\s+){{0,4}}{_FIELD_WORD}(?:\s+(?:in\s+\w+|of\s+[\w ]{{1,30}}))?\s*\]"
+    rf"|\[\s*{_FIELD_WORD}\s+(?:of|in)\s+[^\]\n]{{1,40}}\]"
+    rf"|<\s*(?:[A-Za-z][\w&'./-]*\s+){{0,4}}{_FIELD_WORD}\s*>", re.I)
+_SCANNER_MARK = re.compile(r"^[\[<]\s*(?:signature|signed|stamp|seal|illegible|logo|photo|image|qr\s*code|barcode|"
+                           r"handwritten|initials?|watermark|emblem|crest)\b", re.I)
+# a blank where a NAME / DATE / AMOUNT belongs is an unfilled form (a blank signature / place line is not)
+_BLANK_VALUE = re.compile(r"\b(?:name\s+of\s+(?:the\s+)?(?:bank|client|customer|organi[sz]ation|project|firm|company|"
+                          r"vendor|bidder|branch|institution)|date|dated|amount|value|period|project|client|bank)\s*"
+                          r"[:\-]?\s*"
+                          r"(?:_{4,}|\.{6,})", re.I)
 LONG_INSTRUMENT = {"Contract", "Agreement", "Work Order", "Purchase Order", "LOI", "Tender Document",
                    "Acceptance of Tender-cum-Order", "Acceptance of Quotation-cum-Order", "Addendum"}
 
@@ -59,8 +75,15 @@ def _signals(page: int, text: str) -> list[dict[str, Any]]:
 
     for m in _INSTRUCTION.finditer(text):
         add("issuing_instruction", "strong", m)
-    for m in _PLACEHOLDER.finditer(text):
-        add("placeholder", "strong", m)
+    seen = set()
+    for rx in (_PLACEHOLDER, _FIELD_NAME):
+        for m in rx.finditer(text):
+            if _SCANNER_MARK.match(m.group(0)) or m.start() in seen:
+                continue
+            seen.add(m.start())
+            add("placeholder", "strong", m)
+    for m in _BLANK_VALUE.finditer(text):
+        add("blank_value", "strong", m)
     for rx in (_UNRESOLVED, _UNRESOLVED_LINE):
         for m in rx.finditer(text):
             a, b = (x.lower().replace(" ", "") for x in m.groups())
@@ -76,6 +99,12 @@ def _signals(page: int, text: str) -> list[dict[str, Any]]:
 def scan(meta: dict[str, Any], pages: dict[int, str]) -> dict[str, Any]:
     """{level: template|warning|clean, signals: [...], pages_scanned, note}."""
     signals = [s for n, t in sorted(pages.items()) for s in _signals(n, t)]
+    if meta.get("document_type") in LONG_INSTRUMENT:
+        # an award paper leaves the VENDOR's acceptance block blank ('I, ......, ACCEPT the award ... DATE: ____'):
+        # there a blank name / date line is no sign that the paper itself was never filled
+        for x in signals:
+            if x["kind"] == "blank_value":
+                x["strength"] = "weak"
     # cap only on an issuing instruction or a placeholder, or an unresolved choice backed by any other sign: a lone
     # 'Yes / No' or 'Completed / Ongoing' may have been struck out on paper, which page text cannot show
     strong = [s for s in signals if s["strength"] == "strong"]
