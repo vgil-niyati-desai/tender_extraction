@@ -254,7 +254,7 @@ def unchecked_parts(crit: dict[str, Any], types: list[str]) -> list[dict[str, An
 
 # words that show a sentence's condition is one the row's checks read (per check type)
 _COVER_WORDS = {
-    "oem": r"\bOEMs?\b|authori[sz]|partner|manufacturer|providers?|\bown(?:s|er|ed)?\b|\bIPR\b|copyright|MAF",
+    "oem": r"in-?house|\bOEMs?\b|authori[sz]|partner|manufacturer|providers?|\bown(?:s|er|ed)?\b|\bIPR\b|copyright|MAF",
     "declaration": _FORMALITY_WORDS.pattern,
     "similar_experience": r"experience|implement|projects?|works?\b|orders?|clients?|customers?|executed|completed|"
                           r"engaged|providing|supplied|deliver",
@@ -3950,7 +3950,9 @@ def _product_items(req: str) -> list[str]:
     """The products the bidder must own: the list after 'OEM ... for' / 'in-house developed', split per item."""
     m = re.search(r"(?:OEM|original\s+equipment\s+manufacturer|in-?house\s+developed|own)\b[^:]{0,40}?"
                   r"(?:\bfor\b|\bof\b|:)\s*(.+)", req, re.I | re.S)
-    body = re.sub(r"\([^()]*\)", " ", m.group(1) if m else req)  # '(ATM, POS, UPI)' details one item
+    lead = re.match(r"\s*(?:the\s+)?(?:bidder|vendor|tenderer|agency)\s+(?:must|shall|should)\s+(?:offer|provide|propose|have|"
+                    r"own|supply)\s+(?:an?\s+|the\s+|its\s+)?", req, re.I)  # else the clause itself hides the first item
+    body = re.sub(r"\([^()]*\)", " ", m.group(1) if m else req[lead.end():] if lead else req)  # '(ATM, POS, UPI)' details one item
     body = re.split(r"(?<=[.])\s+(?=[A-Z])", body)[0] if not re.search(r"\d+\.\d+\.\d+", body) else body
     items = [i.strip(" .;,()") for i in re.split(r"\s*(?:\d+(?:\.\d+){1,3}|;|,|\band\b|\(|\))\s*", body)]
     # 'Tier-1 CBS solutions are eligible to participate': the product is the noun phrase, not the clause after it
