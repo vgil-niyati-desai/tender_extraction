@@ -46,6 +46,13 @@ TQ_TYPES = {  # type of a technical row (qualify_tq.items); 'person' rows are sc
 }
 
 
+TQ_WORDS = {  # the kinds as the technical matcher writes them on its rows (qualify_tq.items.CONDITION_KINDS); 'person' rows have no kind here
+    "turnover": "turnover", "net worth": "net_worth_profit", "profit": "net_worth_profit", "solvency": "solvency_credit", "certificates": "certificates",
+    "registration and tax": "registration", "company age": "company_age", "years in a field": "years_in_field", "past work": "past_work", "staff": "staff",
+    "office and place": "office", "OEM": "oem", "other": "no_check",
+}
+
+
 def _of_parts(parts: list[dict[str, Any]]) -> set[str]:
     out, accounts = set(), False
     for p in parts:
@@ -78,12 +85,13 @@ def tq_kinds(row: dict[str, Any]) -> list[str]:
     if row.get("type") == "person" or not row.get("covered") and not row.get("error"):
         return []
     kind = TQ_TYPES.get(str(row.get("type")), UNKNOWN)
+    said = {TQ_WORDS.get(w, UNKNOWN) for w in row.get("condition_kinds") or [] if w != "person"}  # the row's own list, when it has one, can only add kinds
     asked = [t for q in row.get("pq") or [] for t in q.get("check_types") or []]
     if row.get("type") == "years":  # its first question is always the firm's age; a second one means a line of work
         field = any(t in ("similar_experience", "compliance_experience") for t in asked)
-        return ["years_in_field"] if field else ["company_age"]
+        return _sorted(said | {"years_in_field" if field or "years_in_field" in said else "company_age"})
     found = {kind} | {k for k in _of_parts([{"check_type": t} for t in asked if t not in ("declaration", "other")])}
-    return _sorted(found)
+    return _sorted(found | said)
 
 
 def _sorted(kinds: set[str]) -> list[str]:

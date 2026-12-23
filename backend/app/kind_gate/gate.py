@@ -134,6 +134,22 @@ def gate_tq_row(row: dict[str, Any], ok: set[str]) -> dict[str, Any]:
     return row
 
 
+def tq_answer(row: dict[str, Any]) -> str | None:
+    """The one answer of a technical row (DECISIONS 15): what its marks say; for a row whose marks people give, what its papers show. None: the row failed."""
+    if row.get("error"):
+        return None
+    return row.get("verdict") or row.get("evidence_verdict") or UTV
+
+
+def answer_of_marks(row: dict[str, Any]) -> tuple[str, ...] | None:
+    """What rule 15 allows for the row's proven marks: all of them Meets, a lower step Partially Meets, none Unable to Verify or, on a fact, Does Not Meet.
+    None when the row has no marks of its own."""
+    if not row.get("marks_calculated") or row.get("proven_marks") is None or not float(row.get("max_marks") or 0):
+        return None
+    proven = float(row["proven_marks"])
+    return ("Meets",) if proven >= float(row["max_marks"]) - 1e-6 else ("Partially Meets",) if proven > 0 else (UTV, "Does Not Meet")
+
+
 def _passed(side: str, ok: set[str] | None) -> set[str]:
     return passed(side) if ok is None else set(ok)
 

@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .gate import at_reading, documents_found, gate_tq, told
+from .gate import at_reading, documents_found, gate_tq, told, tq_answer
 
 ANSWERS = {"Meets": ("Met", "ok"), "Partially Meets": ("Partly met", "part"), "Does Not Meet": ("Not met", "bad"), "Unable to Verify": ("No proof found", "open")}
 STAGES = {"submission": "To hand in with the bid", "post_award": "After the award", "later_stage": "Later stage or scored", "price_bid": "Price bid"}
@@ -107,7 +107,7 @@ def technical(run: dict[str, Any]) -> str:
         elif r.get("person_decides"):
             name, tone = "A person decides", "person"
         else:
-            name, tone = ANSWERS.get(str(r.get("evidence_verdict")), ANSWERS["Unable to Verify"])
+            name, tone = ANSWERS.get(str(tq_answer(r)), ANSWERS["Unable to Verify"])
         marks = f"{g(r.get('proven_marks'))} proven, {g(r.get('possible_marks'))} possible of {g(r.get('max_marks'))}" if r.get("covered") else f"{g(r.get('max_marks'))} marks"
         units = [f"<b>{_t(u.get('unit'), 200)}</b> ({_t(u.get('status'))}): {_t('; '.join(map(str, u.get('why') or [])), 400) or 'shown by its papers'}" for u in r.get("units") or []]
         why = [_t(r.get("person_reason"), 300)] if r.get("person_reason") else []

@@ -9,11 +9,11 @@ One JSON file: `format`, optional defaults `source` and `tuned_on` for all rows,
 | `side` | | `eligibility` (default) or `technical` |
 | `source` | yes | `unseen`, `live` (the live round) or `tuned` |
 | `tuned_on` | | `true` when anybody changed the code after seeing this row: it is listed but never helps a kind to pass |
-| `accepted` | yes | the right verdicts; one or several of Meets, Partially Meets, Does Not Meet, Unable to Verify. Technical rows: the evidence answer |
+| `accepted` | yes | the right verdicts; one or several of Meets, Partially Meets, Does Not Meet, Unable to Verify. Technical rows: the one answer of DECISIONS 15, which follows the proven marks (all = Meets, a lower step = Partially Meets, none = Unable to Verify or, on a fact, Does Not Meet); for rows whose marks people give, what the papers show |
 | `proof` | see below | accepted papers: a list of alternatives, each a list of file names (or PMS ids) that belong together. `[["A.pdf"], ["B.pdf", "C.pdf"]]` = A, or B with C |
 | `not_proof` | | papers the answer must not rest on |
 | `proof_read` | | `{"right": true, "by": "name", "why": "..."}`: a person read the proof of this run; wins over `proof` |
-| `proven_marks` | | technical rows: the most marks that are really proven. More counts as a false Meets |
+| `proven_marks` | | technical rows: the most marks that are really proven. More counts as a false Meets; fewer is listed, not counted as wrong |
 | `kind` | | the kind in the reviewer's eyes (names in `kinds.py`); counts beside the kind the app gave the row |
 | `title` | | for the reader |
 
@@ -37,7 +37,7 @@ A row the app never read from a tender also needs its text, so that the runner c
 
 `companies` stands beside `rows`: `{"Zen": {"papers": [{"file_name": "CA.pdf", "document_type": "CA Certificate", "issue_date": "2026-08-01", "text": "..."}], "staff": 120}}`;
 `pages` (`{"1": "...", "2": "..."}`) may replace `text`. Rows of one `tender` share the bid date and the company; otherwise use another tender name.
-A complete made-up file: `example_unseen.json`.
+Complete made-up files: `example_unseen.json`, for technical rows `example_unseen_tq.json` (each with its whole tender).
 
 Several conditions of one tender can instead stand under `tenders`, beside `rows`, as the reading writes them:
 `{"tenders": {"my-tender": {"tender_meta": {"title": "...", "final_submission_date": "..."}, "pq_criteria": [{"id": "PQ-1", "stage": "bid", "requirement": "...", ...}]}}}`.

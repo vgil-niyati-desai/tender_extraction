@@ -69,3 +69,14 @@ def test_a_passed_kind_shows_its_answer_and_an_ungated_run_never_does(monkeypatc
     (tmp_path / "s.json").write_text(json.dumps({"kinds": {"turnover": {"eligibility": "passed"}}}))
     monkeypatch.setenv("KIND_GATE_SETTINGS", str(tmp_path / "s.json"))
     assert ">Met<" in P.page(rubric, G.gate_pq(run), None) and ">Met<" not in P.page(rubric, run, None)
+
+
+def test_technical_rows_come_with_their_whole_tender(tmp_path):
+    t = {"tender_meta": {"title": "T", "final_submission_date": "20/11/2026"}, "tq_criteria": [{"id": "TQ-1", "description": "5 marks per project", "max_marks": 10}]}
+    f = tmp_path / "a.json"
+    f.write_text(json.dumps({"format": S.FORMAT, "tenders": {"T": t}, "rows": [{"tender": "T", "row": "TQ-1", "side": "technical"}]}))
+    assert R.load(f, "technical")["T"]["rubric"]["tq_criteria"] == t["tq_criteria"]
+    for side, row, says in (("eligibility", "TQ-1", "other side"), ("technical", "TQ-9", "no such condition")):
+        f.write_text(json.dumps({"format": S.FORMAT, "tenders": {"T": t}, "rows": [{"tender": "T", "row": row, "side": "technical"}]}))
+        with pytest.raises(S.AnswerError, match=says):
+            R.load(f, side)

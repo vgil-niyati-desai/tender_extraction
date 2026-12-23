@@ -134,3 +134,37 @@ def test_the_command_writes_a_report_and_only_a_proposal(tmp_path, capsys):
     assert code == 0 and "FALSE MEETS" in text and "Fewer than 10 rows that count" in text
     assert "not passed" in json.dumps(json.loads((tmp_path / "out" / "settings.proposed.json").read_text())) and S.Path(S.__file__).with_name("settings.json").read_text() == before
     assert S.main(["--answers", str(tmp_path / "none.json"), "--out", str(tmp_path / "o2")]) == 2
+
+
+# ---------------------------------------------------------------- DECISIONS 15: a row with marks has one answer, and it follows the proven marks
+
+def tq(verdict, proven, possible=0.0, evidence=None, **kw):
+    return {"id": "TQ-1", "type": "experience", "covered": True, "marks_calculated": True, "max_marks": 10.0, "proven_marks": proven, "possible_marks": possible, "verdict": verdict,
+            "evidence_verdict": evidence or verdict, "units": [{"evidence_ids": ["E1"]}], "evidence": [{"id": "E1", "file_name": "a.pdf"}], "pq": [], **kw}
+
+
+@pytest.mark.parametrize("name, row, accepted, marks, right, false_meets, says", [
+    ("full marks", tq("Meets", 10.0), "Meets", 10, True, False, ""),
+    ("a lower step", tq("Partially Meets", 5.0), "Partially Meets", 5, True, False, ""),
+    ("a lower step, the papers alone would say Meets", tq("Partially Meets", 5.0, evidence="Meets"), "Partially Meets", 5, True, False, ""),
+    ("nothing proven", tq("Unable to Verify", 0.0, 10.0, evidence="Partially Meets"), "Unable to Verify", 0, True, False, ""),
+    ("no step can be reached, on a fact", tq("Does Not Meet", 0.0), "Does Not Meet", 0, True, False, ""),
+    ("Meets where a lower step is right", tq("Meets", 10.0), "Partially Meets", 5, False, True, "10 marks proven, at most 5 are"),
+    ("Partially Meets on possible marks only", tq("Partially Meets", 0.0, 10.0), "Partially Meets", 5, False, False, "mean Unable to Verify or Does Not Meet"),
+    ("Meets without the marks for it", tq("Meets", 5.0), "Meets", 10, False, False, "mean Partially Meets"),
+    ("right word, too many marks", tq("Partially Meets", 8.0), "Partially Meets", 5, False, True, "8 marks proven, at most 5 are"),
+    ("right word, fewer marks", tq("Partially Meets", 2.0), "Partially Meets", 5, True, False, "only 2 of 5 marks proven"),
+    ("marks given by people: what the papers show", tq("Partially Meets", 0.0, marks_calculated=False), "Partially Meets", None, True, False, ""),
+    ("no marks for this tender", tq("Meets", None, None, marks_calculated=False), "Meets", None, True, False, "")])
+def test_the_answer_of_a_technical_row_follows_its_proven_marks(name, row, accepted, marks, right, false_meets, says):
+    want = {"tender": "T", "row": "TQ-1", "source": "unseen", "tuned_on": False, "accepted": [accepted], "proof": [["a.pdf"]], "proven_marks": marks}
+    got = S.score_row("technical", want, [row])
+    assert (got["verdict_right"], got["false_meets"]) == (right, false_meets), name
+    assert says in "; ".join(got["why"]) and got["fewer_marks"] is (name == "right word, fewer marks")
+
+
+def test_a_failed_row_is_not_judged_and_a_row_people_score_is_unable_to_verify():
+    want = {"tender": "T", "row": "TQ-1", "source": "unseen", "tuned_on": False, "accepted": ["Unable to Verify"], "proof": [], "kind": "staff"}
+    assert S.score_row("technical", want, [{"id": "TQ-1", "type": "error", "error": "x", "verdict": None}])["got"] == ["not judged"]
+    person = S.score_row("technical", want, [{"id": "TQ-1", "type": "person", "covered": False, "verdict": None, "max_marks": 5.0}])
+    assert person["got"] == ["Unable to Verify"] and person["verdict_right"] and "staff" in person["kinds"]

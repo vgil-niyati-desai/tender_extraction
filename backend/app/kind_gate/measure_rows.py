@@ -39,15 +39,22 @@ class PaperPMS:
         pass
 
 
-def load(path: Path) -> dict[str, dict[str, Any]]:
+def load(path: Path, side: str = "eligibility") -> dict[str, dict[str, Any]]:
     """{tender: {"rubric": ..., "papers": [...] or None (the real company papers), "staff": n}} for the rows that carry a text."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if data.get("format") != FORMAT:
         raise AnswerError(f"format is not {FORMAT!r}")
     companies, out, bad = data.get("companies") or {}, {}, []
     whole = data.get("tenders") or {}  # tenders written as the reading would give them: {name: {"tender_meta": ..., "pq_criteria": [...]}}
-    ids = {t: {str(q.get("id")) for q in w.get("pq_criteria") or [] if q.get("requirement")} for t, w in whole.items()}
+    table = {"eligibility": ("pq_criteria", ("requirement",)), "technical": ("tq_criteria", ("description", "title", "source_quote"))}[side]
+    ids = {t: {str(q.get("id")) for q in w.get(table[0]) or [] if any(q.get(k) for k in table[1])} for t, w in whole.items()}
     for n, r in enumerate(data.get("rows") or [], 1):
+        if r.get("side", "eligibility") != side:
+            bad.append(f"row {n}: is a row of the other side, only {side} rows are run here")
+            continue
+        if side == "technical" and r.get("tender") not in whole:
+            bad.append(f"row {n}: a technical row needs its whole tender under 'tenders'")
+            continue
         if r.get("tender") in whole and not r.get("requirement") and not r.get("condition"):
             if str(r.get("row")) not in ids[r["tender"]]:
                 bad.append(f"row {n}: its tender has no such condition with a text")
@@ -55,12 +62,10 @@ def load(path: Path) -> dict[str, dict[str, Any]]:
                 bad.append(f"row {n}: its tender needs final_submission_date")
             else:
                 out.setdefault(str(r["tender"]), {"company": r.get("company"), "bid_date": None, "rubric": {
-                    "tq_criteria": [], "evaluation_method": {}, "ambiguities": [], "corrigenda_changes": [], **whole[r["tender"]]}})
+                    "pq_criteria": [], "tq_criteria": [], "evaluation_method": {}, "ambiguities": [], "corrigenda_changes": [], **whole[r["tender"]]}})
             continue
         c = {**{k: r[k] for k in (*CONDITION, "bid_date", "tender_title") if k in r}, **(r.get("condition") or {})}
         missing = [k for k in ("tender", "row") if not r.get(k)] + [k for k in ("requirement", "bid_date") if not c.get(k)]
-        if r.get("side", "eligibility") != "eligibility":
-            missing.append("side eligibility (technical rows belong to delivery 2)")
         if r.get("company") and r["company"] not in companies:
             missing.append("its company under 'companies'")
         if missing:

@@ -195,3 +195,10 @@ def test_technical_totals_and_report_follow_and_the_app_view_gives_the_run_back(
     assert g["totals"]["proven_marks"] == 0.0 and g["totals"]["possible_marks"] == 10.0 and g["app_totals"]["proven_marks"] == 8.0
     assert "0 proven, 10 possible" in M.report(g) and "- proven:" not in M.report(g)
     assert G.app_view(json.loads(json.dumps(g))) == json.loads(json.dumps(out))
+
+
+def test_the_kinds_the_technical_matcher_writes_are_all_known_and_can_only_add():
+    assert set(getattr(I, "CONDITION_KINDS", ())) - {"person"} <= set(K.TQ_WORDS) and set(K.TQ_WORDS.values()) <= set(K.KINDS)
+    assert K.tq_kinds(tq(condition_kinds=["past work", "solvency"])) == ["solvency_credit", "past_work"]
+    assert K.tq_kinds(tq(condition_kinds=["a new word"])) == ["past_work", "unknown"]
+    assert K.tq_kinds(tq(type="years", pq=[], condition_kinds=["years in a field"])) == ["years_in_field"]

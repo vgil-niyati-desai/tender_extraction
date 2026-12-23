@@ -1,0 +1,20 @@
+{
+ "format": "kind_answers/1",
+ "set": "made-up example of unseen technical rows, no real tender and no real company",
+ "source": "unseen",
+ "companies": {"Zenvara": {"staff": 120, "papers": [
+  {"file_name": "CA Turnover Certificate.pdf", "document_type": "CA Certificate", "issue_date": "2026-08-01", "text": "TO WHOM IT MAY CONCERN\nWe certify the annual turnover of ZENVARA SOFTWARE LIMITED as under:\nFinancial Year | Turnover (Rs.)\n2023-24 | 58,00,00,000\n2024-25 | 61,00,00,000\n2025-26 | 70,00,00,000\nUDIN: 26123456ABCDEF1234\n"},
+  {"file_name": "Incorporation.pdf", "document_type": "Incorporation Certificate", "text": "Certificate of Incorporation\nCorporate Identity Number : U72200MH2008PLC123456\nZENVARA SOFTWARE LIMITED\nDate of Incorporation: 14/02/2008\nRegistered office: Plot 4, Baner Road, Pune 411045, Maharashtra\n"}]}},
+ "tenders": {
+  "example-full": {"tender_meta": {"title": "Implementation of ERP software", "final_submission_date": "20/11/2026"}, "evaluation_method": {"total_technical_marks": 30, "marks_reliable": true}, "tq_criteria": [
+   {"id": "TQ-1", "rfp_sl_no": "1", "title": "Average annual turnover", "description": "Average annual turnover in FY 2023-24, 2024-25 and 2025-26. Rs. 20 crore to Rs. 40 crore: 5 marks; above Rs. 40 crore: 10 marks", "max_marks": 10, "evidence_required": "CA certificate"},
+   {"id": "TQ-2", "rfp_sl_no": "2", "title": "Past projects", "description": "ERP projects completed in the last five years: 5 marks per project, maximum 10 marks", "max_marks": 10, "evidence_required": "Work order and completion certificate"},
+   {"id": "TQ-3", "rfp_sl_no": "3", "title": "Technical presentation", "description": "Presentation before the committee: 10 marks", "max_marks": 10}]},
+  "example-step": {"tender_meta": {"title": "Implementation of ERP software", "final_submission_date": "20/11/2026"}, "evaluation_method": {"total_technical_marks": 10, "marks_reliable": true}, "tq_criteria": [
+   {"id": "TQ-1", "rfp_sl_no": "1", "title": "Average annual turnover", "description": "Average annual turnover in FY 2023-24, 2024-25 and 2025-26. Rs. 50 crore to Rs. 100 crore: 5 marks; above Rs. 100 crore: 10 marks", "max_marks": 10, "evidence_required": "CA certificate"}]}},
+ "rows": [
+  {"tender": "example-full", "row": "TQ-1", "side": "technical", "company": "Zenvara", "kind": "turnover", "accepted": ["Meets"], "proven_marks": 10, "proof": [["CA Turnover Certificate.pdf"]]},
+  {"tender": "example-full", "row": "TQ-2", "side": "technical", "company": "Zenvara", "kind": "past_work", "accepted": ["Unable to Verify"], "proven_marks": 0, "proof": []},
+  {"tender": "example-step", "row": "TQ-1", "side": "technical", "company": "Zenvara", "kind": "turnover", "accepted": ["Partially Meets"], "proven_marks": 5, "proof": [["CA Turnover Certificate.pdf"]]}
+ ]
+}

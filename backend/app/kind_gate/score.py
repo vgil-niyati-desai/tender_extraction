@@ -21,7 +21,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from .gate import app_view
+from .gate import answer_of_marks, app_view, tq_answer
 from .kinds import KINDS, NEVER, SIDES, UNKNOWN, pq_kinds, tq_kinds
 
 FORMAT = "kind_answers/1"
@@ -114,8 +114,7 @@ def proof_right(want: dict[str, Any], row: dict[str, Any]) -> tuple[bool, str]:
 
 def score_row(side: str, want: dict[str, Any], runs: list[dict[str, Any] | None]) -> dict[str, Any]:
     """One expected row against all its runs."""
-    field = "verdict" if side == "eligibility" else "evidence_verdict"
-    kinds, got, wrong, why = set(), [], [], []
+    kinds, got, wrong, why, fewer = set(), [], [], [], False
     ok = proof = bool(runs)
     for row in runs or [None]:
         if row is None:
@@ -124,18 +123,24 @@ def score_row(side: str, want: dict[str, Any], runs: list[dict[str, Any] | None]
             why.append("the run has no such row")
             continue
         kinds |= set((pq_kinds if side == "eligibility" else tq_kinds)(row)) or {UNKNOWN}
-        verdict = NOT_JUDGED if row.get("error") else str(row.get(field) or NOT_JUDGED)
-        if side == "technical" and row.get("verdict") == "Does Not Meet":
-            verdict = "Does Not Meet"  # said by the marks: the figure lies below the lowest step
+        verdict = str((tq_answer(row) if side == "technical" else None if row.get("error") else row.get("verdict")) or NOT_JUDGED)
         got.append(verdict)
         good = verdict in want["accepted"]
         if not good and verdict in STRONG:
             wrong.append(verdict)
-        most = want.get("proven_marks")
-        if side == "technical" and most is not None and float(row.get("proven_marks") or 0) > float(most) + 1e-6:
-            good = False
-            wrong.append("Meets")
-            why.append(f"{float(row['proven_marks']):g} marks proven, at most {float(most):g} are")
+        if side == "technical":
+            may = answer_of_marks(row)
+            if may and verdict not in may:  # the row shows one thing and its marks another: no reader can rely on it
+                good = False
+                why.append(f"says {verdict}, but its proven marks ({float(row['proven_marks']):g} of {float(row['max_marks']):g}) mean {' or '.join(may)}")
+            most, has = want.get("proven_marks"), float(row.get("proven_marks") or 0)
+            if most is not None and has > float(most) + 1e-6:
+                good = False
+                wrong.append("Meets")
+                why.append(f"{has:g} marks proven, at most {float(most):g} are")
+            elif good and most is not None and may and has < float(most) - 1e-6:
+                fewer = True
+                why.append(f"only {has:g} of {float(most):g} marks proven")
         right, reason = proof_right(want, row)
         ok, proof = ok and good, proof and good and right
         why += [reason] if good and reason else []
@@ -143,7 +148,7 @@ def score_row(side: str, want: dict[str, Any], runs: list[dict[str, Any] | None]
         kinds |= {want["kind"]}
     return {"side": side, "tender": want["tender"], "row": want["row"], "title": want.get("title"), "source": want["source"], "tuned_on": want["tuned_on"],
             "kinds": [k for k in KINDS if k in (kinds or {UNKNOWN})], "accepted": want["accepted"], "got": got, "verdict_right": ok, "proof_right": proof,
-            "false_meets": "Meets" in wrong, "false_dnm": "Does Not Meet" in wrong, "why": list(dict.fromkeys(why))}
+            "false_meets": "Meets" in wrong, "false_dnm": "Does Not Meet" in wrong, "fewer_marks": fewer, "why": list(dict.fromkeys(why))}
 
 
 def _count(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -199,6 +204,8 @@ def report(res: dict[str, Any]) -> str:
                        f"{c['false_dnm']} | {v['live']['both_right']} of {v['live']['rows']} | {v['tuned']['both_right']} of {v['tuned']['rows']} | {'; '.join(v['why_not'])} |")
         few = [f"{KINDS[k]} ({v['counting']['rows']})" for k, v in used.items() if k not in NEVER and v["counting"]["rows"] < MIN_ROWS]
         out += ["", f"Fewer than {MIN_ROWS} rows that count: {', '.join(few) or 'none'}.", ""]
+        if side == "technical" and (n := sum(r.get("fewer_marks", False) for r in res["rows"] if r["side"] == side)):
+            out += [f"{n} rows prove fewer marks than the key: too careful, listed but not counted as wrong.", ""]
     out += ["## Every row", "", "| Tender | Row | Kinds | Source | Expected | App said | Verdict | Proof | Remark |", "|" + "---|" * 9]
     for r in res["rows"]:
         bad = " FALSE MEETS" * r["false_meets"] + " FALSE DOES NOT MEET" * r["false_dnm"]
