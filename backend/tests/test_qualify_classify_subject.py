@@ -231,3 +231,19 @@ def test_an_unchecked_substantive_condition_caps_the_row_at_partial():
 ])
 def test_which_unchecked_sentences_are_substantive(sentence, substantive):
     assert (not (C._DECLARATION.search(sentence) or C._NOT_A_STATED_CONDITION.search(sentence))) is substantive
+
+
+@pytest.mark.parametrize("text", ["Entity: The OEM or its Authorised Partner", "Bidder/OEM", "Lead bidder or its OEM",
+                                  "SI or OEM", "Entity: service provider", "The OEM and/or authorised partner"])
+def test_who_may_qualify_is_never_an_experience_attribute(text):
+    from backend.app.qualify.experience import parse_attributes
+    got = parse_attributes([{"n": 1, "text": "Providing Core Banking Solutions", "core": True},
+                            {"n": 2, "text": text, "core": True}])
+    assert [a["n"] for a in got] == [1]
+
+
+@pytest.mark.parametrize("text", ["Client: State Government or PSU", "OEM support for 5 years after go-live",
+                                  "Implementation by the bidder at a co-operative bank"])
+def test_attributes_that_merely_mention_a_role_stay(text):
+    from backend.app.qualify.experience import parse_attributes
+    assert len(parse_attributes([{"n": 1, "text": text, "core": True}])) == 1
