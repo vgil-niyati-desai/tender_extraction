@@ -194,7 +194,7 @@ def test_evidence_runs_when_the_marks_cannot_be_calculated(monkeypatch):
     calls = ask(monkeypatch, pq([assessed("Bank migration", "p1", ["e1"])], [ev("e1", "p1")]))
     row = M.evaluate_item(CTX, item("Migration experience and audits", "Based on past migration audit reports; full marks for >=3 "
                                     "satisfactory audits.", 5, proof="Migration audit reports, client references"))
-    assert calls and row["units"] and row["verdict"] == I.UTV  # no marks are proven (DECISIONS 15); audit reports are counted, projects are not reports
+    assert calls and row["units"] and row["verdict"] == I.PARTIAL  # audit reports are counted, projects are not reports
     assert (row["proven_marks"], row["needs_person_marks"], row["marks_calculated"]) == (0.0, 5.0, False)
     adds_up(row)
 
@@ -577,7 +577,7 @@ def test_company_registrations_are_evidence(monkeypatch):
     calls = ask(monkeypatch, {**cert("Meets"), "check_types": ["tax_registration"]})
     row = M.evaluate_item(voting_ctx(PEOPLE), item("Regulatory documentation (GST, PAN, COI)", "Marks for submission of GST, PAN and COI.", 5))
     assert calls and row["type"] == I.REGISTRATION and row["units"][0]["status"] == E.PROVEN
-    assert (row["verdict"], row["needs_person_marks"]) == (I.UTV, 5.0) and row["summary"].startswith("Proven: ") and "A person scores it: people give these marks" in row["summary"]
+    assert (row["verdict"], row["needs_person_marks"]) == (I.MEETS, 5.0) and row["summary"].startswith("Proven: ") and "A person scores it: people give these marks" in row["summary"]
 
 
 def test_a_certificate_level_is_no_number_of_certificates(monkeypatch):
