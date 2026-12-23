@@ -763,7 +763,8 @@ def first_line(row: dict[str, Any]) -> str:
     why = max(whys, key=whys.count) if whys else next(iter(row.get("to_confirm") or []), "")
     why = f" Why only possible: {' '.join(str(why).split())[:240].rstrip('.')}." if why else ""
     said = str(row.get("person_reason") or "")
-    unread = f" {said.split(' (')[0][:1].upper()}{said.split(' (')[0][1:]}." if "a person scores it" in said else ""
+    unread = f" {said.split(' (')[0][:1].upper()}{said.split(' (')[0][1:]}." if "a person scores it" in said else \
+        f" A person scores it: {said.split(' (')[0]}." if said and row.get("marks_calculated") is False and "technical error" not in said else ""
     if units and any(str(x).startswith("technical error") for x in row.get("needs_review") or []):  # the reason above may only be the missing answer
         unread += " But a question to the model was not answered, so this may change: run this row again."
     if proven:
@@ -844,42 +845,27 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         for e in u.pop("_evidence", []) or []:
             if e["id"] not in {x["id"] for x in row["evidence"]}:
                 row["evidence"].append(_slim(e))
-    seen = r.evidence_verdict or I.UTV
-    if calculated:  # the row's answer and its marks say the same
-        reach = maxm - float(s.get("unprinted") or 0.0)
-        if r.below_lowest and not proven and not possible:
-            seen = I.DNM
-        elif seen == I.MEETS and proven < reach - 1e-9:
-            seen = I.PARTIAL if proven or possible else I.UTV
-        elif seen in (I.PARTIAL, I.UTV) and proven and proven >= reach - 1e-9:
-            if r.open:  # something is still open: then the marks are not certain either
-                proven, possible = 0.0, proven + possible
-            else:
-                seen = I.MEETS
+    if calculated and proven and proven >= maxm - float(s.get("unprinted") or 0.0) - 1e-9 and r.evidence_verdict in (I.PARTIAL, I.UTV) and r.open:
+        proven, possible = 0.0, proven + possible  # full marks, yet something is still open: then the marks are not certain either
     failed = _technical_errors(ctx, r, errors_before)
     if failed:
         person = max(person, maxm - proven - possible)
         row["person_reason"] = row["person_reason"] or f"a technical error, no missing paper: {failed}; run this row again"
         row["needs_review"].append(f"technical error: {failed}")
-        seen = I.UTV if seen in (I.MEETS, I.DNM) and not proven else seen
-    if seen == I.MEETS and not r.stood:
-        seen = I.UTV
-    step = None
-    if calculated and s["kind"] in STEPS:  # DECISIONS 15: one answer, by the marks that are proven, the same for every kind of condition
-        seen = I.MEETS if proven >= maxm - 1e-9 and r.stood else I.PARTIAL if proven > 0 else I.DNM if r.below_lowest and not possible and not failed else I.UTV
-        step = _step(s, proven, maxm)
-        row["notes"].append(step["text"])
-    if not s["readable"] and not by_person:  # DECISIONS 15: without a rule for its marks a row has no answer of its own; what was found is shown
+    if not s["readable"] and not by_person:  # without a rule for its marks a row has no answer of its own; what was found is shown
         printed = bool(re.search(r"\d\s*(?:marks?|points?)\b|\bslabs?\b", f"{item.get('description') or ''} {s.get('wording') or ''}", re.I))
         row["person_reason"] = ("the marks table could not be read; a person scores it" if printed else "the tender prints no rule for these marks; a person scores it") + f" ({row['person_reason']})"
-        seen = I.UTV
-    if not calculated and r.person_reason and seen == I.MEETS:
-        seen = I.PARTIAL  # what the marks count is not checked, so the row is not simply met
+    # DECISIONS 15, for every kind of row, with steps or without: ONE answer, by the marks that are PROVEN. Partially Meets only where some are; what is only possible stands in the first line
+    fails = (r.below_lowest or r.evidence_verdict == I.DNM) and not proven and not possible and not failed and (s["readable"] or by_person)
+    seen = I.DNM if fails else I.UTV if not calculated or not proven or not r.stood else I.MEETS if proven >= maxm - 1e-9 else I.PARTIAL
+    step = _step(s, proven, maxm) if calculated and s["kind"] in STEPS else None
+    if step:
+        row["notes"].append(step["text"])
     row.update(
         marks_calculated=calculated, proven_marks=round(proven, 2), possible_marks=round(possible, 2),
         needs_person_marks=round(person, 2), not_available_marks=round(max(0.0, maxm - proven - possible - person), 2),
         evidence_verdict=seen, basis=r.basis, units=r.units, not_counted=r.rejected[:12], pq=r.pq,
-        verdict=seen if step else I.verdict(maxm, proven, possible, r.below_lowest) if calculated else seen, step=step,
+        verdict=seen, step=step,
         to_get=list(dict.fromkeys(u["to_get"] for u in r.units if u.get("to_get") and u["status"] != E.PROVEN))[:12],
         to_confirm=list(dict.fromkeys(r.open)))
     row["notes"] += r.notes

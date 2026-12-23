@@ -194,7 +194,7 @@ def test_evidence_runs_when_the_marks_cannot_be_calculated(monkeypatch):
     calls = ask(monkeypatch, pq([assessed("Bank migration", "p1", ["e1"])], [ev("e1", "p1")]))
     row = M.evaluate_item(CTX, item("Migration experience and audits", "Based on past migration audit reports; full marks for >=3 "
                                     "satisfactory audits.", 5, proof="Migration audit reports, client references"))
-    assert calls and row["units"] and row["verdict"] == I.PARTIAL  # audit reports are counted, projects are not reports
+    assert calls and row["units"] and row["verdict"] == I.UTV  # no marks are proven (DECISIONS 15); audit reports are counted, projects are not reports
     assert (row["proven_marks"], row["needs_person_marks"], row["marks_calculated"]) == (0.0, 5.0, False)
     adds_up(row)
 
@@ -205,7 +205,7 @@ def test_all_of_a_list_needs_every_thing(monkeypatch):
                                 [ev("e1", "p1"), ev("e2", "p2", "Beta Bank")]))
     row = M.evaluate_item(CTX, row_)
     assert "UPI, IMPS, BBPS or Aadhaar Pay" in calls[0]
-    assert (row["proven_marks"], row["possible_marks"], row["evidence_verdict"]) == (0.0, 0.0, I.PARTIAL)
+    assert (row["proven_marks"], row["possible_marks"], row["evidence_verdict"]) == (0.0, 0.0, I.UTV)
     assert any("Aadhaar Pay" in x for x in row["to_confirm"])
     ask(monkeypatch, pq([assessed("A", "p1", ["e1"], options=["UPI", "IMPS", "Aadhaar Pay"]), assessed("B", "p2", ["e2"], options=["BBPS"])],
                         [ev("e1", "p1"), ev("e2", "p2", "Beta Bank")]))
@@ -541,7 +541,7 @@ def test_a_listed_thing_is_proven_only_by_a_completion_paper_that_names_it(monke
     row = M.evaluate_item(paper_ctx(text, words, bands), LIST_ROW)
     u = row["units"][0]
     assert u["proven_items"] == done and u["status"] == ("proven" if done else "possible")
-    assert row["evidence_verdict"] == I.PARTIAL
+    assert row["evidence_verdict"] == I.UTV and row["proven_marks"] == 0.0
     if len(done) < 2:
         assert u["to_get"] and any("completion paper" in w for w in u["why"])
 
@@ -576,7 +576,8 @@ def test_rows_only_people_can_judge_get_no_verdict(monkeypatch, title, text):
 def test_company_registrations_are_evidence(monkeypatch):
     calls = ask(monkeypatch, {**cert("Meets"), "check_types": ["tax_registration"]})
     row = M.evaluate_item(voting_ctx(PEOPLE), item("Regulatory documentation (GST, PAN, COI)", "Marks for submission of GST, PAN and COI.", 5))
-    assert calls and row["type"] == I.REGISTRATION and row["verdict"] == I.MEETS
+    assert calls and row["type"] == I.REGISTRATION and row["units"][0]["status"] == E.PROVEN
+    assert (row["verdict"], row["needs_person_marks"]) == (I.UTV, 5.0) and row["summary"].startswith("Proven: ") and "A person scores it: people give these marks" in row["summary"]
 
 
 def test_a_certificate_level_is_no_number_of_certificates(monkeypatch):

@@ -53,7 +53,7 @@ def unit(status):
     return lambda ctx, it, label, n, marks=None: {"unit": label, "marks": marks, "status": status[label], "evidence_ids": [], "_evidence": [], "why": [], "to_get": None}
 
 
-@pytest.mark.parametrize("held, verdict, marks", [({"ISO 9001": "proven", "ISO 27001": "proven"}, "Meets", 10.0), ({"ISO 9001": "proven", "ISO 27001": "not shown"}, "Partially Meets", 0.0)])
+@pytest.mark.parametrize("held, verdict, marks", [({"ISO 9001": "proven", "ISO 27001": "proven"}, "Meets", 10.0), ({"ISO 9001": "proven", "ISO 27001": "not shown"}, "Unable to Verify", 0.0)])
 def test_two_certificates_give_the_marks_only_together(monkeypatch, held, verdict, marks):
     monkeypatch.setattr(E, "cert_unit", unit(held))
     row = M.evaluate_item(CTX, item("Quality certification", "Bidder holding valid ISO 9001 and ISO 27001 certificates: 10 marks, otherwise nil."))
@@ -329,10 +329,10 @@ def test_rule_fifteen_company_age_answers_like_turnover(monkeypatch, year, answe
     assert row["evidence_verdict"] == row["verdict"] == answer
 
 
-def test_a_row_without_steps_keeps_its_answer(monkeypatch):
+def test_a_certificate_row_with_nothing_proven_is_not_partly_met(monkeypatch):
     monkeypatch.setattr(E, "cert_unit", unit({"ISO 9001": "proven", "ISO 27001": "possible"}))
     row = M.evaluate_item(CTX, item("Quality certification", "Bidder holding valid ISO 9001 and ISO 27001 certificates: 10 marks, otherwise nil."))
-    assert row["step"] is None and row["evidence_verdict"] == "Partially Meets"
+    assert row["step"] is None and row["proven_marks"] == 0.0 and row["evidence_verdict"] == row["verdict"] == "Unable to Verify"
 
 
 def shown(name, status, why=()):
@@ -541,7 +541,7 @@ def test_the_first_line_says_when_an_answer_was_missing():
     assert line.startswith("Found, but not proven: Alpha Bank") and line.endswith("was not answered, so this may change: run this row again.")
 
 
-def every_kind(monkeypatch, llm):
+def every_kind(monkeypatch, llm, how="met"):
     """One row of every kind that has its proof, by whatever way this package proves it: PQ's answer, a certificate, the Copyright Register, the company's age, turnover, projects."""
     monkeypatch.setattr(E.C, "fy_period", lambda ctx, t, d=None: E.R.read(t, ctx.bid_date, financial=True))
     monkeypatch.setattr(E, "turnover", turnover_of(9))
@@ -557,7 +557,7 @@ def every_kind(monkeypatch, llm):
             ("similar_experience", "Order value of dairy projects", "Order value < 5cr : 5 marks; Order value > 5cr : 10 marks"), ("turnover", "Average annual turnover", STEP_ROW)]
     out = []
     for kind, title, text in rows:
-        monkeypatch.setattr(E, "ask_pq", pq_answer(kind, "met"))
+        monkeypatch.setattr(E, "ask_pq", pq_answer(kind, how))
         out.append((title, M.evaluate_item(ctx, item(title, text, evidence_required="copyright registration" if kind == "product_ownership" else None))))
     return out
 
@@ -579,3 +579,42 @@ def test_no_row_of_any_kind_reads_meets_past_the_one_place(monkeypatch):
         assert [t for t, r in rows if "Meets" in (r["evidence_verdict"], r["verdict"]) or r["proven_marks"]] == [], how
         assert [t for t, r in rows if r["possible_marks"] != 10.0] == [], how                   # and the marks are not gone
         assert all(any("a person decides" in x for x in r["needs_review"]) for _, r in rows), how
+
+
+ONE_ANSWER = [*HELD_ROWS, ("years_in_business", "Age of the company", "The company should be in existence for at least 5 years: 10 marks."),
+              ("turnover", "Average annual turnover", "Average annual turnover of at least 5 crore in the last three financial years: 10 marks."),
+              ("similar_experience", "Dairy projects", "One completed dairy project: 10 marks, else nil.")]
+
+
+def _one_row(monkeypatch, kind, title, text, how):
+    """The row of one kind when its proof is there ('met'), is found but not certain ('held'), or is not there ('nothing')."""
+    status = {"met": "proven", "held": "possible"}.get(how)
+    monkeypatch.setattr(stand, "GUARD", OK)
+    monkeypatch.setattr(E.C, "fy_period", lambda ctx, t, d=None: E.R.read(t, ctx.bid_date, financial=True))
+    monkeypatch.setattr(E, "ask_pq", pq_answer(kind, how))
+    monkeypatch.setattr(E, "project_units", lambda *a, **k: ([{"unit": "A", "client": "A", "status": status, "evidence_ids": [], "_evidence": [], "why": ["the completion paper is not there"], "to_get": None,
+                                                              "shown_items": [], "proven_items": [], "dates": [], "states": [], "value_without_tax": 9e7, "value_any": 9e7}] if status else [], []))
+    if kind == "turnover":
+        monkeypatch.setattr(E, "turnover", turnover_of(9))
+        if how == "held":
+            monkeypatch.setattr(stand, "GUARD", lambda ctx, row: ["the auditor's signature was not seen"])
+    ctx = SimpleNamespace(**{**BID.__dict__, "identity": {"incorporated": date(2000, 1, 1)}})
+    if kind == "years_in_business" and how == "held":
+        monkeypatch.setattr(stand, "GUARD", lambda ctx, row: ["the date of incorporation was not read from the certificate itself"])
+    return M.evaluate_item(ctx, item(title, text, evidence_required="copyright registration" if kind == "product_ownership" else None))
+
+
+@pytest.mark.parametrize("kind, title, text", ONE_ANSWER, ids=[k for k, _, _ in ONE_ANSWER])
+def test_every_kind_without_steps_answers_by_its_proven_marks(monkeypatch, kind, title, text):
+    met = _one_row(monkeypatch, kind, title, text, "met")
+    assert (met["proven_marks"], met["evidence_verdict"], met["verdict"]) == (10.0, "Meets", "Meets")
+    held = _one_row(monkeypatch, kind, title, text, "held")
+    assert (held["proven_marks"], held["possible_marks"], held["evidence_verdict"], held["verdict"]) == (0.0, 10.0, "Unable to Verify", "Unable to Verify")
+    assert held["summary"].startswith("Found, but not proven") and "10" in held["summary"].split("Why only possible")[0]
+
+
+def test_some_proven_marks_are_partly_met_without_steps(monkeypatch):
+    monkeypatch.setattr(stand, "GUARD", OK)
+    monkeypatch.setattr(E, "cert_unit", unit({"ISO 9001": "proven", "ISO 27001": "possible"}))
+    row = M.evaluate_item(CTX, item("Quality certification", "ISO 9001: 5 marks; ISO 27001: 5 marks"))
+    assert (row["proven_marks"], row["possible_marks"], row["evidence_verdict"], row["verdict"]) == (5.0, 5.0, "Partially Meets", "Partially Meets")
