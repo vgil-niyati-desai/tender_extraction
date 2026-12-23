@@ -57,6 +57,10 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
    The LLM extracts facts only where patterns cannot (experience documents; CA certificates the patterns could not
    read). **Every quote is verified against the page text** (normalised substring, else the pipeline's snap-to-source
    alignment at >= 90% token coverage); unverified quotes are dropped and listed under `rejected_quotes`.
+   On every path figures, names, acronyms and negations must be the page's own letter for letter, and each word must stand
+   at its place; a changed letter counts as a misreading only where the page's word is no real word (`garbled.py`,
+   `real_words.txt`). What is stored is always the page's text; such evidence is flagged `scan_garbled` and put up for review.
+   Long documents are read where the requirement's words stand (`pages.py`), not only on the first pages.
 4. **Judge**: rules for presence (state / GSTIN state code), entity type, years in business, turnover (exact FY
    window, average or each year, one certificate covering the window preferred), certificates (standard, version with
    an explicit supersession table, validity on the bid date, surveillance audit), GST/PAN, staff counts. For

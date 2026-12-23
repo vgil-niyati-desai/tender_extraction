@@ -22,6 +22,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from . import facts as F
+from . import pages as PG
 from .alternatives import item_match, match_option, requirement_lists, split_alternatives
 from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, part
 from . import patterns as P
@@ -584,19 +585,39 @@ def _read(ctx: Ctx, doc_id: str, value: bool = False) -> tuple[dict, dict[int, s
     return ctx.doc(doc_id, pages="1-10", max_chars=16000) if value else ctx.doc(doc_id, pages="1-4", max_chars=7000)
 
 
+def _read_for(ctx: Ctx, crit: dict, text: str, doc: dict) -> tuple[dict, dict[int, str]]:
+    """The pages of a proof document read for this requirement: all of a short one; of a long one the first pages and
+    those that hold most of the requirement's words, wherever they stand (pages.py)."""
+    value = bool(min_value(text)) and doc.get("document_type") in AWARD_DOCS
+    about, pages = _read(ctx, doc["id"], value=value)
+    if len(about.get("_pages_available") or []) <= len(pages):
+        return about, pages
+    about, whole = PG.whole_text(ctx, doc["id"])
+    return about, {n: whole[n] for n in PG.choose(crit, text, whole, value=value)}
+
+
 def _extract(ctx: Ctx, crit: dict, text: str, doc: dict, project: dict | None, bag: EvidenceBag) -> list[str]:
-    meta, pages = _read(ctx, doc["id"], value=bool(min_value(text)) and doc.get("document_type") in AWARD_DOCS)
+    return _keep_facts(_ask_facts(ctx, crit, text, doc, project), project, bag)
+
+
+def _ask_facts(ctx: Ctx, crit: dict, text: str, doc: dict, project: dict | None) -> tuple[dict, dict[int, str], Any]:
+    meta, pages = _read_for(ctx, crit, text, doc)
     if not pages:
-        return []
+        return meta, pages, None
     meta.setdefault("project_title", (project or {}).get("title"))
     meta.setdefault("client_name", (project or {}).get("client"))
-    body = "\n\n".join(f"=== Page {n} ===\n{t}" for n, t in sorted(pages.items()))[:24000]
+    body = "\n\n".join(f"=== Page {n} ===\n{t}" for n, t in sorted(pages.items()))[:30000]
     value_note = VALUE_EXTRACT_NOTE if min_value(text) else ""
     got = ctx.llm.json_call(
         "extract", EXTRACT_SYSTEM,
         f"{_tender_context(ctx, text)}Tender requirement: {text}\n{value_note}\nDocument: {meta.get('file_name')} ({meta.get('document_type')}, client "
         f"{meta.get('client_name')}, project {meta.get('project_title')})\n\n{body}",
         max_tokens=1500, section=crit.get("id"))
+    return meta, pages, got
+
+
+def _keep_facts(asked: tuple[dict, dict[int, str], Any], project: dict | None, bag: EvidenceBag) -> list[str]:
+    meta, pages, got = asked
     ids = []
     for f in (got or {}).get("facts") or []:
         if not isinstance(f, dict) or not f.get("quote"):
@@ -643,6 +664,24 @@ def order_date_facts(text: str) -> list[dict[str, Any]]:
     return out
 
 
+_MONTHS = ("january february march april may june july august september october november december jan feb mar apr jun jul aug sep "
+           "sept oct nov dec").split()
+# '(... called the "Contract") is made the 1oth day of the month of febaucdry, 2026 between': the year is printed clearly
+_MADE_IN = re.compile(r"\b(?:contract|agreement)\b[^.]{0,60}?\b(?:made|executed|entered\s+into)\b[^.]{0,40}?day\b[^.\d]{0,24}?"
+                      r"([A-Za-z]{3,12})\s*[,.]?\s*(20\d{2})(?!\d)", re.I)
+
+
+def made_in_year(text: str) -> list[dict[str, Any]]:
+    """[{year, quote}] from the sentence that says when a contract was made, when its month is misread by the scan but its
+    year is not. A blank ('day of ______, 2025') is an unsigned form and gives nothing; a readable month is a date."""
+    out = []
+    for m in _MADE_IN.finditer(text or ""):
+        if m.group(1).lower() not in _MONTHS and m.group(1).lower() not in ("the", "month", "this") \
+                and not re.search(r"_{3,}|\.{4,}", m.group(0)):
+            out.append({"year": int(m.group(2)), "quote": m.group(0).strip()})
+    return out
+
+
 def _dates(ctx: Ctx, doc: dict, project: dict | None, bag: EvidenceBag, continues: str | None = None) -> list[str]:
     """Quote-backed, role-labelled dates printed on a document (patterns only). ``continues``: the project this
     document's order continues (a later O&M / maintenance / extension order of it)."""
@@ -664,6 +703,11 @@ def _dates(ctx: Ctx, doc: dict, project: dict | None, bag: EvidenceBag, continue
                                         **({"continues": continues} if continues else {})})
             if eid:
                 ids.append(eid)
+        for d in made_in_year(t) if meta.get("document_type") in AWARD_DOCS else []:
+            bag.add_quote(meta, pages, d["quote"], page=n, extracted_by="pattern", supports="dates",
+                          fact=f"made in {d['year']}; the scan does not show day and month clearly",
+                          values={"project_id": (project or {}).get("id"), "made_in": d["year"],
+                                  "document_type": meta.get("document_type")})
     return ids
 
 
@@ -1330,6 +1374,11 @@ _AWARD_VALUE = re.compile(r"contract|order|\bvalue\b|total|\bfees?\b|sum\s+of|co
                           r"\bcost\b|grand", re.I)
 
 
+# what a programme costs or a bank lends ('Total Project Cost is USD 300 Million (approx. Rs. 2100 Crores)'), not a contract
+_FUNDING = re.compile(r"\b(?:USD|US\s?\$|EUR)\s*[\d.,]+\s*(?:million|billion|mn|bn)\b|\bloan\s+(?:of|amount)|"
+                      r"\bfunded\s+by\b|financial\s+support\s+from", re.I)
+
+
 def award_amounts(quote: str) -> list[tuple[float, str | None]]:
     """(amount, kind) for each rupee amount in a quote: 'value' when the words before it state the award's value
     (contract / order value, total fee, 'for a sum of'), 'excluded' when they name an EMD, guarantee / security,
@@ -1350,7 +1399,7 @@ def award_amounts(quote: str) -> list[tuple[float, str | None]]:
     for a, b, v in spans:
         window = quote[max(prev_end or 0, a - 100):a]
         window = _INCL_TAX.sub(" ", window)
-        if _NOT_AWARD_VALUE.search(window):
+        if _NOT_AWARD_VALUE.search(window) or _FUNDING.search(quote[max(0, a - 100):a]):
             kind = "excluded"
         elif _AWARD_VALUE.search(window):
             kind = "value"
@@ -2140,6 +2189,17 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 status, rule_applied = "related", True
                 why.append(f"latest quote-backed date {dates[-1][0].isoformat()} is before the look-back start "
                            f"{window.isoformat()}")
+            elif year_only := [e for e in bag.items if (e.get("values") or {}).get("made_in") and not flagged(e)
+                               and e["values"].get("project_id") == pid and date(e["values"]["made_in"], 1, 1) >= window
+                               and (not cutoff or (date(e["values"]["made_in"], 1, 1) <= cutoff
+                                                   and str(pms_dates.get(pid) or "")[:10] <= cutoff.isoformat()))]:
+                # only the year of signing can be read: inside the window by its year, never more than Partially Meets
+                date_ids.append(year_only[0]["id"])
+                rule_applied, status = True, "close"
+                note = (f"the scan shows only the year of signing ({year_only[0]['values']['made_in']}, "
+                        f"{year_only[0].get('file_name')} p.{year_only[0].get('page')}): day and month are not readable")
+                why.append(note)
+                review.append(f"{jp.get('project')}: {note}; read the date on the page itself")
             else:  # a look-back window and no quote-backed date: the project cannot count
                 if status in ("match", "close"):
                     undated_status = status
@@ -2381,6 +2441,11 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             gaps.append(f"{a['project']}: not shown: {missing_txt}")
         for c in a["caveats"]:
             gaps.append(f"{a['project']}: {c}")
+    if verdict_value == PARTIAL:
+        near = [a for a in assessed if a["status"] == "related" and a["work_type"] in ("same", "close") and a["shows"]]
+        near.sort(key=lambda a: (a["work_type"] != "same", -len(a["shows"])))
+        if near:
+            lines.append("Read, not counted: " + "; ".join(_why_not(a, attr_list) for a in near[:3])[:700] + ".")
     if count_line and not count.get("shortfall"):
         lines.append(count_line)
     if branch_line:
@@ -2530,9 +2595,12 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         return [p], info
     with ctx.stage("extract"):
         for d, p in targets:  # read every candidate's pages first (PMS is sequential, rate-limited)
-            _read(ctx, d["id"], value=bool(min_value(text)) and d.get("document_type") in AWARD_DOCS)
+            _read_for(ctx, crit, text, d)
         with ThreadPoolExecutor(max_workers=4) as pool:
-            results = list(pool.map(lambda t: _extract(ctx, crit, text, t[0], t[1], bag), targets))
+            asked = list(pool.map(lambda t: _ask_facts(ctx, crit, text, t[0], t[1]), targets))
+        # kept in the order of the documents, not of the answers: the same evidence always gets the same numbers, so the
+        # judge is asked the same question in every run
+        results = [_keep_facts(got, p, bag) for got, (_, p) in zip(asked, targets)]
         for d, p in targets:
             _dates(ctx, d, p, bag)
         if window and continuing_window(text):

@@ -20,6 +20,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from ..rubric.validate import norm
+from .garbled import contradicts
 
 # claim stems: a fact may only use them when the quote does (groups are accepted as equivalent wording)
 CLAIM_GROUPS = [
@@ -73,14 +74,16 @@ def check_fact(fact: str, quote: str, meta_text: str = "") -> dict[str, Any]:
     words = _words(f)
     present = [w for w in words if w[:5] in context]
     coverage = len(present) / len(words) if words else 1.0
-    if missing_terms or missing_numbers:
+    # 'shall not operate' told as 'operates', or a 'not' the quote does not have: the opposite statement
+    opposite = contradicts(fact, quote)
+    if missing_terms or missing_numbers or opposite:
         status = "unsupported"
     elif coverage >= 0.6:
         status = "supported"
     else:
         status = "uncertain"
     return {"status": status, "missing_terms": missing_terms, "missing_numbers": missing_numbers,
-            "coverage": round(coverage, 2)}
+            "coverage": round(coverage, 2), **({"negation_differs": True} if opposite else {})}
 
 
 def neutral_fact(quote: str) -> str:

@@ -89,6 +89,25 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
         return got, basis, [], trace
 
 
+MAX_SCAN_NOTES = 4
+
+
+def scan_notes(parts: list[dict[str, Any]], bag: EvidenceBag) -> None:
+    """Badly scanned pages are put up for review: evidence whose words the scan garbled, and, on a part that is not met,
+    the pages of projects that did not count where a figure or name cannot be read. Never changes a verdict."""
+    by_id = {e["id"]: e for e in bag.items}
+    for p in parts:
+        garbled = sorted({f"{by_id[i].get('file_name')} p.{by_id[i].get('page')}" for i in p.get("evidence_ids") or []
+                          if by_id.get(i, {}).get("scan_garbled")})
+        notes = [f"scan garbled, read the page itself: {x}" for x in garbled[:MAX_SCAN_NOTES]]
+        if p.get("assessments") and p.get("verdict") != "Meets":
+            counted = {a.get("project_id") for a in p["assessments"] if a.get("status") in ("match", "close")}
+            notes += list(dict.fromkeys(r["reason"] for r in bag.rejected if r.get("unreadable")
+                                        and r.get("project_id") not in counted))[:MAX_SCAN_NOTES]
+        if notes:
+            p["needs_review"] = list(p.get("needs_review") or []) + notes
+
+
 def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     started = time.monotonic()
     bag = EvidenceBag(crit["id"])
@@ -174,6 +193,7 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     with ctx.stage("template_check"):
         cited = {i for p in parts for i in p.get("evidence_ids", [])}
         ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
+    scan_notes(parts, bag)
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
     verdict["proof_papers"] = paper_lines
     checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict
