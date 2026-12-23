@@ -194,8 +194,11 @@ def to_get(a: dict[str, Any], client: str) -> str:
 
 
 # reasons that settle that a project does not count: it is not a question of a missing paper
-_SETTLED = re.compile(r"before the look-back start|no quoted amount|is after|award of this tender|excluded by|not development|"
-                      r"different kind of work|value and date must come", re.I)
+# (PQ's hard facts, by the words it gives for them: a project dropped for one of these stays dropped here too)
+_SETTLED = re.compile(r"before the look-back start|no quoted amount|is after|award of this tender|excluded by|not development|different kind of work|value and date must come|"
+                      r"before the period the condition asks|another kind of (?:bank|client)|not of the kind asked|(?<!partly shown by )(?:its )?papers (?:are )?dated after|only a panel letter|"
+                      r", before the look-back|has no quote-backed award date", re.I)
+_ONLY_KEPT = "both readings call it the work asked; its quotes speak only of supply, hosting or maintenance"
 MAX_OPEN = 2  # a project that leaves more of the row's conditions unsaid is not one step short
 
 _SIDE = {"scale", "client_size", "previous_vendor", "date", "proof_paper"}  # DECISIONS 5: all that a paper may leave unsaid
@@ -343,6 +346,13 @@ def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_i
     names = {a["n"]: a["text"] for a in part.get("attributes") or []}
     asked = []
     for a in part.get("assessments") or []:
+        rule = [c for c in a.get("caveats") or [] if "its quotes show only supply" in c]  # a rule of words against two readings that both see everything asked: a doubt, no hard fact
+        if rule and a["status"] == "related" and a.get("work_type") == "same" and a.get("shows") and not a.get("missing"):
+            a["caveats"] = [c for c in a["caveats"] if c not in rule]
+            if not _SETTLED.search(" ".join(a["caveats"])) and not out_of_time(ctx, a, requirement):
+                a.update(status="close", open_conditions=[_ONLY_KEPT])
+            a["caveats"].append(_ONLY_KEPT)
+            continue
         caveats = " ".join(a.get("caveats") or [])
         if a["status"] != "related" or a.get("work_type") not in ("same", "close") or not a.get("evidence_ids") or \
                 _SETTLED.search(caveats) or not a.get("shows") or len(a.get("missing") or []) > MAX_OPEN:

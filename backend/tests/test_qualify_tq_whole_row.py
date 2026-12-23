@@ -238,3 +238,21 @@ def test_a_deleted_row_is_not_scored(change, gone):
     if gone:
         row = M.evaluate_item(CTX, {**item("ERP", "ERP projects: 10 marks"), **change})
         assert row["max_marks"] == 0 and "deleted" in row["person_reason"]
+
+
+@pytest.mark.parametrize("ids, percent, state", [(["A", "B"], 40, "reached"), (["A", "B"], 70, "open"), (["A", "B"], 90, "not reached"), ([], 60, "open"), (["A"], None, None)])
+def test_the_least_marks_per_heading(ids, percent, state):
+    rows = [{"id": "A", "max_marks": 10, "proven_marks": 8, "not_available_marks": 0}, {"id": "B", "max_marks": 10, "proven_marks": 0, "not_available_marks": 5}]
+    got = M.heading_minimums(rows, {"category_minimums": [{"name": "Experience", "criterion_ids": ids, "min_percent": percent}]})
+    assert [x["state"] for x in got] == ([state] if state else [])
+
+
+@pytest.mark.parametrize("why, comes_back", [
+    ("its quotes show only supply / hosting / maintenance, not development", True), ("its order is dated 2015-04-01, before the period the condition asks for (from 2019-04-01)", False),
+    ("client City District Bank: another kind of bank than asked", False), ("its papers are dated after 2026-03-11, the date the requirement is judged at: order.pdf", False),
+    ("it is the award of this tender itself (reference X on order.pdf); never past experience", False), ("only a panel letter: it shows neither an order nor work done", False)])
+def test_a_project_pq_dropped_for_a_hard_fact_stays_dropped(why, comes_back):
+    a = {"project": "Core banking", "status": "related", "work_type": "same", "shows": [1], "missing": [], "caveats": [why], "evidence_ids": ["e1"], "dates": []}
+    ctx = SimpleNamespace(bid_date=date(2026, 3, 11), llm=SimpleNamespace(enabled=False))
+    E.one_step_short(ctx, {"attributes": [{"n": 1, "text": "core banking"}], "assessments": [a]}, {"e1": {"id": "e1", "quote": "core banking"}}, "TQ-1", "Core banking in urban banks")
+    assert (a["status"] == "close") is comes_back

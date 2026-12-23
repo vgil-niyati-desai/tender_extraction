@@ -718,7 +718,7 @@ def _slim(e: dict[str, Any]) -> dict[str, Any]:
 
 def _technical_errors(ctx: Ctx, r: Result, before: int) -> str | None:
     """What went wrong while the row was checked (a model that did not answer, a PMS page that could not be read), in words; None when nothing did."""
-    said = next((str(p["explanation"])[:160] for v in r.pq for p in v["parts"] if re.search(r"did not answer|\bfailed\b|timed?\s*out", str(p.get("explanation") or ""), re.I)), None)
+    said = next((str(p["explanation"])[:160] for v in r.pq for p in v["parts"] if re.search(r"did not answer|gave no answer|(?:was|were) not answered|not available:|\bfailed\b|timed?\s*out", str(p.get("explanation") or ""), re.I)), None)
     new = (getattr(ctx.llm, "errors", None) or [])[before:]
     return said or (f"{len(new)} question(s) to the model were not answered ({new[0].get('purpose')})" if new else None)
 
@@ -841,6 +841,25 @@ def marks_note(have: float, printed: float | None, check: dict[str, Any] | None)
     return f"the rows add to {have:g} marks but the tender's total is {printed:g}; the reason is not known, check the marks table"
 
 
+def heading_minimums(rows: list[dict[str, Any]], method: dict[str, Any]) -> list[dict[str, Any]]:
+    """The least share of the marks a tender asks per heading ('at least 60% in each section') against what is proven and possible: 'reached' on proven marks alone, 'not reached' when even
+    all that is open would not do, else 'open'. A minimum whose rows the reading does not name is 'open' too, and says so."""
+    out = []
+    for m in method.get("category_minimums") or []:
+        share = float(m.get("min_percent") or 0) if isinstance(m, dict) and re.fullmatch(r"\d+(?:\.\d+)?", str(m.get("min_percent") or "")) else 0.0
+        if not share:
+            continue
+        mine = [x for x in rows if x.get("id") in set(m.get("criterion_ids") or [])]
+        total = lambda k: round(sum(float(x.get(k) or 0) for x in mine), 2)  # noqa: E731, B023
+        full, proven, best = total("max_marks"), total("proven_marks"), round(total("max_marks") - total("not_available_marks"), 2)
+        need = round(full * share / 100, 2)
+        state = "open" if not mine or not full else "reached" if proven >= need - 1e-9 else "not reached" if best < need - 1e-9 else "open"
+        out.append({"name": m.get("name"), "min_percent": share, "rows": [x["id"] for x in mine], "need": need if mine else None, "max_marks": full, "proven_marks": proven, "highest_possible": best, "state": state,
+                    "note": f"the tender asks {share:g}% in this heading, but the rows that belong to it were not named" if not mine else
+                    f"{m.get('name')}: {need:g} of {full:g} marks are needed; {proven:g} proven, at most {best:g} possible: {state}"})
+    return out
+
+
 def totals(rows: list[dict[str, Any]], printed: float | None, check: dict[str, Any] | None = None) -> dict[str, Any]:
     def total(key: str) -> float:
         return round(sum(float(x.get(key) or 0) for x in rows), 2)
@@ -899,7 +918,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
            "tender": {"title": meta.get("title"), "rubric": str(rubric_path), "bid_date": bid_date.isoformat() if bid_date else None,
                       "bid_date_source": bid_text},
            "extraction": link.extraction_block(raw, rubric, Path(rubric_path), tender_id=None, tender_id_source=None, only=only),
-           "totals": totals(rows, float(printed) if printed and not only else None, None if only else method.get("marks_check")), "items": rows,
+           "totals": totals(rows, float(printed) if printed and not only else None, None if only else method.get("marks_check")), "heading_minimums": [] if only else heading_minimums(rows, method), "items": rows,
            "metrics": {"seconds": round(time.monotonic() - t0, 1), "stages_seconds": {k: round(v, 1) for k, v in ctx.stage_seconds.items()},
                        "llm": llm.metrics(), "pms": dict(pms.stats)}}
     pms.close()
