@@ -625,7 +625,6 @@ def test_a_certificate_first_issued_after_the_bid_date_is_unable_to_verify(held)
 
 
 @pytest.mark.parametrize("held", [
-    [_iso(date(2026, 9, 1), initial=date(2024, 5, 1))],         # a re-print of a cycle running on the bid date
     [_iso(date(2026, 8, 3))],                                   # issued on the bid date itself
     [_iso(date(2026, 9, 1)), _iso(date(2025, 2, 1))],           # the edition in force on the bid date is also held
 ])
@@ -634,12 +633,17 @@ def test_a_certificate_in_force_on_the_bid_date_still_meets(held):
     assert certificate_verdict("9001", "2015", held, date(2026, 8, 3))["verdict"] == MEETS
 
 
+def test_a_copy_issued_after_the_bid_proves_no_meets_even_of_a_running_cycle():  # rule 14
+    from backend.app.qualify.rules import certificate_verdict
+    res = certificate_verdict("9001", "2015", [_iso(date(2026, 9, 1), initial=date(2024, 5, 1))], date(2026, 8, 3))
+    assert res["verdict"] == PARTIAL and "dated 2026-09-01, after the bid date" in res["explanation"]
+
+
 def test_a_lapsed_cmmi_and_a_later_one_show_the_lapse_on_the_bid_date(tmp_path):
-    # changed from Unable to Verify: PMS holds the complete sequence (old expiry and new date both quoted, nothing in
-    # between), which is verified non-compliance on the bid date
+    # PMS holds the complete sequence (old expiry and new date both quoted, nothing in between): named, never a refusal (rule 14)
     ctx = _cmmi_ctx(tmp_path, {"later": CMMI_LATER, "early": CMMI_EARLY}, date(2026, 8, 3))
     p = C.check_cmmi(ctx, 3, EvidenceBag("A"))
-    assert p["verdict"] == DNM and p["noncompliance_evidence_ids"] and p["needs_review"]
+    assert p["verdict"] == UTV and len(p["evidence_ids"]) >= 2 and p["needs_review"] and "may be missing from PMS" in p["explanation"]
     # only the later one: missing proof, as before
     ctx = _cmmi_ctx(tmp_path / "b", {"later": CMMI_LATER}, date(2026, 8, 3))
     p = C.check_cmmi(ctx, 3, EvidenceBag("A"))
@@ -732,7 +736,7 @@ def test_must_not_hide_the_only_sentence_when_no_check_reads_it():
 ])
 def test_registered_office_places_are_read(req, places):
     m = C._REG_OFFICE_PLACES.search(req)
-    assert m and not C._REG_OFFICE_OR.search(req) and C._asked_places(m.group(1)) == places
+    assert m and not C._REG_OFFICE_OR.search(req) and ([p.name for p in C.places.asked(req).places] or ["India"]) == places
 
 
 @pytest.mark.parametrize("req", [

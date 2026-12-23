@@ -11,7 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks, kinds, link, papers, services, single, versions
+from . import checks, kinds, link, own_paper, papers, periods, services, single, unread, versions
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience, experience_text, min_value
 from .llm import QualifyLLM
@@ -46,7 +46,9 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             entity = checks.check_legal_entity(ctx, crit, bag)
             if entity.get("no_entity_condition") and len(crit.get("check_types") or []) > 1:
                 entity = None  # the row's own conditions are other checks' parts; no entity part to show
-            return ([entity] if entity else []) + ([place] if place else []), None, [], {}
+            aged = "years_in_business" not in (crit.get("check_types") or []) and any(a["about"] == "age" for a in periods.ages(crit.get("requirement")))
+            age = [checks.check_years_in_business(ctx, crit, bag)] if aged else []  # 'incorporated not more than 10 years before the bid date'
+            return ([entity] if entity else []) + ([place] if place else []) + age, None, [], {}
         if t == "years_in_business":
             field = checks.field_years_part(ctx, crit, bag)  # the company's age never shows years in a line of work
             return [checks.check_years_in_business(ctx, crit, bag)] + ([field] if field else []), None, [], {}
@@ -181,6 +183,7 @@ def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         crit["estimate_note"] = f"the tender's estimated value Rs {estimate:,.0f} (tender_meta) is used for the percentages"
     parts: list[dict[str, Any]] = []
     basis, actions, notes = None, [], []
+    ctx.gate_log = {}  # which company papers this row looks at, and whose they are (own_paper)
     retrieval: dict[str, Any] = {}
     other_bidder = checks.not_applicable_parts(ctx, crit, bag)  # a foreign bidder's duty: not this bidder's condition
     if other_bidder:
@@ -208,6 +211,11 @@ def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         basis = basis_t or basis
         notes += notes_t
         retrieval = retrieval_t or retrieval
+    own_paper.close_row(ctx, parts, bag)  # another company's paper, a cancelled one, one dated after the bid
+    # time and money of the condition no check read. A guarded row is taken apart first (single.py) and each condition comes here on its own:
+    # done for the whole sentence it would stop a Meets before its second condition was looked at
+    if basis != "declaration" and (crit.get("_only") or not ctx.llm.enabled or getattr(ctx.llm, "unguarded", "")):
+        parts += unread.unread_parts(crit, types, parts)
     parts += checks.unchecked_parts(crit, types)  # conditions with no automatic check are shown, never skipped
     review = checks.classification_notes(crit, types)  # wording and category disagree: say so
     if review and parts:

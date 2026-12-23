@@ -25,6 +25,7 @@ from datetime import date
 from typing import Any, Callable
 
 from . import patterns as P
+from .amounts import read_amounts
 from .context import Ctx
 from .policy import MEETS
 
@@ -59,7 +60,7 @@ _UPPER = re.compile(r"\b(?:not\s+(?:be\s+)?(?:more|older|later|exceed\w*|greater
 def _figures_settled(phrase: str, words: str) -> bool:
     """Figures of the phrase are settled only by a figure of the same sort that reaches them (or stays under an upper limit); a law or
     standard by its own number."""
-    from .experience import _AMOUNT, plain_numbers, quoted_amounts
+    from .experience import plain_numbers, quoted_amounts
 
     days = lambda t: {d for m in P.DATE_TOKEN.finditer(t) if (d := P._token_date(m))} | {date.fromisoformat(x) for x in re.findall(r"\b20\d\d-[01]\d-[0-3]\d\b", t)}  # noqa: E731
     asked_day, seen = days(phrase), days(words)
@@ -75,7 +76,10 @@ def _figures_settled(phrase: str, words: str) -> bool:
     share = r"(\d+(?:\.\d+)?)\s*(?:\(\w+\)\s*)?(times|%|per\s*cent)"
     if of := re.findall(share, phrase, re.I):  # 'twice the value of the bid', '30 % of it': a share of something else is settled only by that share
         return {(float(n), w[:3].lower()) for n, w in of} <= {(float(n), w[:3].lower()) for n, w in re.findall(share, words, re.I)}
-    rest, got = re.findall(r"\d+(?:\.\d+)?", _AMOUNT.sub(" ", phrase)), [float(x) for x in re.findall(r"\d+(?:\.\d+)?", words.replace(",", ""))]
+    bare = phrase
+    for a in reversed(read_amounts(phrase)):
+        bare = f"{bare[:a.start]} {bare[a.end:]}"
+    rest, got = re.findall(r"\d+(?:\.\d+)?", bare), [float(x) for x in re.findall(r"\d+(?:\.\d+)?", words.replace(",", ""))]
     if not rest:
         return True
     if any(len(x) >= 4 for x in rest):  # a year, an Act, a standard: the number itself

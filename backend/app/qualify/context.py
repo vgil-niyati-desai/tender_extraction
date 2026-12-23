@@ -1,15 +1,16 @@
 """Run context (PMS, LLM, bid date, timers) and the per-criterion evidence bag."""
 from __future__ import annotations
 
+import re
 import threading
 import time
 from contextlib import contextmanager
 from datetime import date
 from typing import Any
 
-from . import same_paper, second_text
+from . import own_paper, same_paper, second_text
 from .llm import QualifyLLM
-from .pms_client import ReadOnlyPMS, pages_of
+from .pms_client import PMSError, ReadOnlyPMS, pages_of
 from .quotes import verify_quote
 
 PROOF_RANK = {  # VGIL's own proof of work, strongest first
@@ -36,6 +37,9 @@ class Ctx:
         self._lock = threading.Lock()
         self.id_flags: list[str] = []
         self.identity: dict[str, Any] = {}
+        self._bidder: dict[str, Any] | None = None
+        self._gate: dict[str, tuple[str, str]] = {}  # company paper -> whose it is and whether it is in force (own_paper.look)
+        self.gate_log: dict[str, tuple[str, str, dict]] = {}  # the same for the papers the row now judged has looked at
         self._templates: dict[str, dict[str, Any]] = {}
         self.replays: dict[tuple, dict[str, Any]] = {}  # (row, check): the past-work decision on another wording (read_test.py)
         self.named_providers: list | None = None  # services._named_providers, read once per tender
@@ -66,8 +70,52 @@ class Ctx:
         return self.pms.get("company", full=1).get("company_documents") or []
 
     def company_docs_of(self, *types: str) -> list[dict[str, Any]]:
+        """The bidder's own company papers of these types that are in force; what the gate (own_paper) sets aside is remembered for the row."""
         wanted = [t.lower() for t in types]
-        return [d for d in self.company_docs() if any(w in str(d.get("document_type") or "").lower() for w in wanted)]
+        return self.own([d for d in self.company_docs() if any(w in str(d.get("document_type") or "").lower() for w in wanted)])
+
+    def bidder(self) -> dict[str, Any]:
+        """The names (present and former), PAN and CIN of the bidder, from its GST, incorporation and PAN papers."""
+        if self._bidder is None:
+            found: list[str] = [str(self.identity["legal_name"])] if self.identity.get("legal_name") else []
+            pan, cin, legal = self.identity.get("pan"), None, []
+            for d in self.company_docs():
+                kind = str(d.get("document_type") or "").lower()
+                if not any(k in kind for k in ("gst registration", "incorporation", "pan card", "udyam")):
+                    continue
+                try:
+                    pages = self.doc(d["id"])[1]
+                except PMSError:  # one identity paper that cannot be read: the others name the bidder too
+                    continue
+                for t in pages.values():
+                    if "gst" in kind and (m := re.search(r"Legal Name\s*:?\s*([A-Z][A-Za-z .&()-]+?)\s*(?:\n|$)", t)):
+                        legal.append(m.group(1).strip())
+                    if "incorporation" in kind and not cin and (m := own_paper.CIN.search(t)):
+                        cin = m.group(0)
+                    if "pan" in kind and not pan and (m := own_paper.PAN.search(t)):
+                        pan = m.group(0)
+                    if "gst" in kind or "incorporation" in kind:
+                        found += own_paper.former_names(t)
+            legal = sorted(set(legal), key=lambda n: -legal.count(n))
+            self._bidder = {"names": list(dict.fromkeys(legal[:1] + found)), "pan": pan, "cin": cin}
+        return self._bidder
+
+    def own(self, docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """``docs`` without another company's papers and without those that say they are cancelled or suspended."""
+        kept = []
+        for d in docs:
+            if d["id"] not in self._gate:
+                try:
+                    bidder, pages = self.bidder(), self.doc(d["id"])[1]
+                except PMSError:  # the check that reads the paper meets the same error and says so
+                    kept.append(d)
+                    continue
+                self._gate[d["id"]] = own_paper.look("\n".join(pages.values()), bidder, self.bid_date) if any(pages.values()) else ("own", "")
+            state, why = self._gate[d["id"]]
+            self.gate_log[d["id"]] = (state, f"{d.get('file_name')}: {why}" if why else "", d)
+            if state not in ("other", "dead"):
+                kept.append(d)
+        return kept
 
     def doc(self, doc_id: str, pages: str | None = None, max_chars: int = 12000) -> tuple[dict, dict[int, str]]:
         key = (doc_id, pages, max_chars)
@@ -97,6 +145,11 @@ class Ctx:
                       "signed_by_both": signed_by_both(record.get("notes")), "print": same_paper.fingerprint(pages),
                       "own": (str(record.get("reference_number") or ""), str(record.get("document_date") or "")),
                       "pms_note": read_note(record.get("notes"))}
+            if record.get("document_type") in PROOF_RANK and record.get("document_type") != "CA Certificate":
+                try:
+                    cached["contractor"] = own_paper.other_contractor("\n".join(pages.values()), self.bidder())
+                except PMSError:  # no company papers at hand: whose name to look for is not known
+                    pass
             with self._lock:
                 self._templates[doc_id] = cached
         return cached
@@ -115,6 +168,8 @@ class Ctx:
             e["template"] = {"level": res["level"], "note": res["note"],
                              "signals": [s for s in res["signals"] if s["strength"] == "strong"][:4]
                              or res["signals"][:3]}
+            if res.get("contractor"):
+                e["contractor"] = res["contractor"]  # the paper is another company's, the bidder is not on it
             if res.get("pms_note"):
                 e["pms_note"] = res["pms_note"]
             if res.get("signed_by_both"):
@@ -214,3 +269,13 @@ def part(name: str, check_type: str, verdict: str, explanation: str, evidence_id
             "evidence_ids": [i for i in (evidence_ids or []) if i], "decided_by": decided_by,
             "gaps": gaps or [], "fixable": fixable or [], "noncompliance_evidence_ids": noncompliance or [],
             "notes": notes or []}
+
+
+def not_checked(what: str, check_type: str, why: str = "") -> dict[str, Any]:
+    """A stated condition no reader could place: shown, put up for review, and the row never reads Meets past it (policy.finalize). It
+    lowers nothing else and is never a reason for Does Not Meet."""
+    name = " ".join(what.split())[:160]
+    p = part(f"Not checked: {name[:80]}", check_type, "Unable to Verify", f"not checked: {name}{f' ({why})' if why else ''}; read by hand", decided_by="none",
+             gaps=[f"not checked: {name[:100]}"])
+    p.update(needs_review=[f"not checked: {name}"], unchecked_condition=name, formality=True)
+    return p
