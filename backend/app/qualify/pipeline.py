@@ -131,6 +131,7 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
             p["noncompliance_evidence_ids"] = []
             p.setdefault("needs_review", []).append(f"Does Not Meet from a {p.get('check_type')} check that the "
                                                     "requirement does not ask for was set aside")
+    parts = checks.facility_certificate_parts(crit, parts)  # certificates asked of a proposed DC / DRC / facility
     holder = checks.condition_holder(crit)
     if holder:  # whose condition: a third party's is never decided from the bidder's own documents
         parts = checks.third_party_parts(crit, parts, holder)

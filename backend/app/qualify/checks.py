@@ -1594,10 +1594,14 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
         if re.search(rx, text, re.I):
             parts.append(_document_part(ctx, bag, label, types, None, fix=f"{label} certificate"))
     if parts:  # other papers the same list asks for are facts of their own, never covered by the registrations
-        if _BANK_PROOF.search(text):
-            parts.append(_document_part(ctx, bag, "Bank account proof (cancelled cheque / bank letter)",
-                                        ("Cancelled Cheque", "Bank Letter", "Bank Mandate", "Bank Account"), None,
-                                        fix="a cancelled cheque or the bank's letter on the account"))
+        if _BANK_PROOF.search(text):  # a submission formality: listed to arrange, never lowers the registrations
+            bp = _document_part(ctx, bag, "Bank account proof (cancelled cheque / bank letter)",
+                                ("Cancelled Cheque", "Bank Letter", "Bank Mandate", "Bank Account"), None,
+                                fix="a cancelled cheque or the bank's letter on the account")
+            bp["formality"] = True
+            if bp["verdict"] != MEETS:
+                bp["actions"] = ["arrange a cancelled cheque or the bank's letter on the account"]
+            parts.append(bp)
         if _PROFILE_DOC.search(text):
             p = part("Company / organisational profile", "declaration", UTV, "a document the bidder prepares (company "
                      "profile); PMS cannot prove it", decided_by="rule")
@@ -2715,6 +2719,32 @@ def third_party_parts(crit: dict[str, Any], parts: list[dict[str, Any]], holder:
                  "gaps": [f"{holder}'s documents not in PMS"], "fixable": [f"{holder}'s certificate / documents"]}
             p["needs_review"] = list(p.get("needs_review") or []) + [f"condition on the {holder}: its documents "
                                                                     "are needed"]
+        out.append(p)
+    return out
+
+
+# certificates asked of a proposed facility ('the proposed Data Centre and DRC comply with ISO 27001 ...'), not of
+# the bidder: the bidder's own certificate (its own site) does not cover that scope / site
+_FACILITY_CERTS = re.compile(r"\b(?:proposed|offered)\s+(?:data\s*cent(?:re|er)s?|DCs?\b|DRCs?\b|DR\s+(?:site|cent)|"
+                             r"disaster\s+recovery|SOC\b|facilit\w+|hosting\s+(?:site|facilit\w+))", re.I)
+
+
+def facility_certificate_parts(crit: dict[str, Any], parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A certificate the requirement asks of a proposed facility: the bidder's own certificate covers its own site,
+    a wrong scope / site, so the part is Unable to Verify (the facility's certificate is needed)."""
+    m = _FACILITY_CERTS.search(crit.get("requirement") or "")
+    if not m:
+        return parts
+    out = []
+    for p in parts:
+        if p.get("check_type") == "certification" and p.get("verdict") in (MEETS, PARTIAL):
+            p = {**p, "verdict": UTV, "noncompliance_evidence_ids": [],
+                 "explanation": f"the certificate in PMS is the bidder's own (its own site); the requirement asks it of "
+                                f"the {' '.join(m.group(0).split())}, so its scope / site is not covered "
+                                f"({p.get('explanation')})",
+                 "gaps": list(p.get("gaps") or []) + [f"certificate for the {' '.join(m.group(0).split())} not in PMS"],
+                 "needs_review": list(p.get("needs_review") or []) + ["certificate site / scope: asked of the "
+                                                                     f"{' '.join(m.group(0).split())}"]}
         out.append(p)
     return out
 

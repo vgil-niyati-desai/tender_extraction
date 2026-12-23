@@ -814,3 +814,16 @@ def test_bank_proof_document_vs_details(text, part):
 ])
 def test_an_undertaking_that_encloses_certificates_gets_them_checked(req, routed):
     assert ("certification" in C.routed_types({"requirement": req}, ["declaration"])) is routed
+
+
+@pytest.mark.parametrize("req, utv", [
+    ("We hereby undertake that the proposed Data Centre (DC) and Disaster Recovery Centre (DRC) comply with ISO "
+     "27001:2022 and documentary evidence is enclosed.", True),
+    ("The offered data centre shall hold a valid ISO 27001 certificate.", True),
+    ("The proposed SOC must be ISO 27001 certified.", True),
+    ("The bidder should hold a valid ISO 27001:2022 certificate.", False),
+])
+def test_certificate_asked_of_a_proposed_facility_is_not_the_bidders(req, utv):
+    meets = C.part("ISO 27001:2022", "certification", MEETS, "27001:2022 valid", ["E1"])
+    got = C.facility_certificate_parts({"requirement": req}, [meets])
+    assert (got[0]["verdict"] == UTV) is utv
