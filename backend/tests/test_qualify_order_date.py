@@ -1,7 +1,7 @@
 """A project with no quote-backed date in a look-back row is read further: its own orders (PO / work order / LoI /
 agreement) state their date ('Date: 12.03.2024', 'dated 05/01/2024', 'PO No. ... Dt. ...'), which is kept as a
-verified quote. Only when no date can be read does the project stay uncounted, named with 'date not shown in the
-documents'. An offer, quotation or reference date is never read as the order's date."""
+verified quote. When no date can be read the project counts at most as possible, and only if the PMS record's date fits; else
+it stays uncounted, named with 'date not shown in the documents'. An offer, quotation or reference date is never read as the order's date."""
 from __future__ import annotations
 
 import re
@@ -210,13 +210,14 @@ def test_the_date_refetch_reads_an_undated_projects_other_order():
     assert part["assessments"][0]["dates"] == [("2025-01-05", "award")]
 
 
-def test_without_a_readable_date_the_project_stays_uncounted_and_named():
+def test_without_a_readable_date_its_papers_are_read_and_it_is_at_most_possible():
     part, info = _flow("WORK ORDER (signed copy)\nERP software\nOffer Dated 04-12-2024")
     assert info["date_documents_fetched"] == 1
-    assert part["verdict"] == UTV and "date not shown in the documents" in part["explanation"]
+    assert part["verdict"] == "Partially Meets" and "no date can be read on its papers" in part["explanation"]
+    assert any("(unverified)" in x for x in part["needs_review"])
 
 
-# ---- a date that ends a sentence
+# ---- a date that ends a sentence, and a contract whose papers show no date at all
 
 
 def test_a_date_followed_by_a_full_stop_is_read():
@@ -224,3 +225,25 @@ def test_a_date_followed_by_a_full_stop_is_read():
     for text in ("Work Order dated 12/03/2023. The work", "Date: 05.06.2015. The Board", "Agreement dated 07-02-2024."):
         assert len(date_facts(text)) == 1, text
     assert date_facts("Contract dated 12.03.2023.14") == []  # a longer number is no date
+
+
+def _dated_by_record(record, page="WORK ORDER\nTerms", reading=None):
+    bag, eid = _undated_bag(page)
+    pid = bag.items[0]["values"]["project_id"]
+    return assess(TEXT, reading or _reading(eid), bag, window=WINDOW, bid_date=BID, years_n=None, proof="Copy of the work order",
+                  alts=None, pms_dates={pid: record})
+
+
+def test_an_undated_contract_is_possible_when_the_record_date_fits_and_says_so():
+    r = _dated_by_record("2025-02-01")
+    assert r["verdict"] == "Partially Meets" and "no date can be read on its papers" in r["explanation"]
+    assert any("2025-02-01 (unverified)" in x for x in r["needs_review"])
+    assert r["assessments"][0]["undated_status"] == "match"  # its other papers are still read for a date
+
+
+def test_must_not_count_an_undated_contract_otherwise():
+    assert _dated_by_record("2019-02-01")["verdict"] == UTV          # the record is before the look-back
+    assert _dated_by_record("2027-02-01")["verdict"] == UTV          # after the bid date
+    assert _dated_by_record(None)["verdict"] == UTV
+    # a readable date outside the window decides, whatever the record says
+    assert _dated_by_record("2025-02-01", "WORK ORDER\nPO No. 4500012345 Dt. 05.01.2019.\nTerms")["verdict"] == UTV

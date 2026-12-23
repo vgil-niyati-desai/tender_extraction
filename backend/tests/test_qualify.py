@@ -417,10 +417,11 @@ def test_look_back_window_uses_quote_backed_dates_only():
     assert old["verdict"] == UTV and "before the look-back start" in str(old["assessments"][0]["caveats"])
     nodate = assess(text, _reading(("nd", ids["nodate"], "same", [1], None)), bag, window=date(2021, 12, 2),
                     bid_date=BID, years_n=None, proof=None, alts=None, pms_dates={"nodate": "2024-01-01"})
-    # no quote-backed date in a look-back row: the project cannot count (it used to cap at Partially Meets); the
-    # unverified PMS record date is still raised for review, never used
-    assert nodate["verdict"] == UTV and nodate["needs_review"]
-    assert "date not shown in the documents" in str(nodate["assessments"][0]["caveats"])
+    # no date on any paper: possible, never proven, and only because the unverified record date fits; said for review
+    assert nodate["verdict"] == PARTIAL and "unverified" in str(nodate["needs_review"])
+    unknown = assess(text, _reading(("nd", ids["nodate"], "same", [1], None)), bag, window=date(2021, 12, 2),
+                     bid_date=BID, years_n=None, proof=None, alts=None, pms_dates={"nodate": "2019-01-01"})
+    assert unknown["verdict"] == UTV and "date not shown in the documents" in str(unknown["assessments"][0]["caveats"])
 
 
 def test_project_status_rules_and_used_vs_not_used_evidence():

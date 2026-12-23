@@ -2342,6 +2342,13 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                         f"{year_only[0].get('file_name')} p.{year_only[0].get('page')}): day and month are not readable")
                 why.append(note)
                 review.append(f"{jp.get('project')}: {note}; read the date on the page itself")
+            elif status == "match" and (rec := _when(pms_dates.get(pid))) and window <= rec <= (cutoff or rec):
+                # everything asked is quoted and no paper shows a date: the date is the one side condition left open. The
+                # PMS record's date is not proof: possible, never proven
+                undated_status, rule_applied, status = status, True, "close"
+                note = f"no date can be read on its papers; only the PMS record says {rec.isoformat()} (unverified)"
+                why.append(note)
+                review.append(f"{jp.get('project')}: {note}: read the signing date on the paper itself before relying on it")
             else:  # a look-back window and no quote-backed date: the project cannot count
                 if status in ("match", "close"):
                     undated_status = status
