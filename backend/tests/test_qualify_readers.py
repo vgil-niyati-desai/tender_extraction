@@ -12,6 +12,7 @@ from backend.app.qualify import amounts as A
 from backend.app.qualify import choices as CH
 from backend.app.qualify import experience as X
 from backend.app.qualify import own_paper as O
+from backend.app.qualify import patterns as PT
 from backend.app.qualify import periods as R
 from backend.app.qualify import places as PL
 from backend.app.qualify import single as SG
@@ -365,3 +366,51 @@ def test_two_conditions_of_one_sentence_are_each_read(text, types, phrases, want
     assert before["verdict"] == "Meets", before["explanation"]  # the row's own check says so; the second condition is not lost and does not block it
     after = SG.hold(ctx, crit, before, listed, K.pipeline._judge_row)
     assert after["verdict"] == want, after["explanation"]
+
+
+# ---------------------------------------------------------------- which date of a certificate is which
+
+def _days(text):
+    return {k: v["date"].isoformat() for k, v in PT.labelled_dates(text).items()}
+
+
+@pytest.mark.parametrize("text, want", [
+    # label and date in pairs, on one line and one below the other: a surveillance date is neither issue nor expiry
+    ("Issue Date : 19-March-2026 1st Surveillance Due : 18-February-2027 2nd Surveillance Due: 18-February-2028 Expiry Date : 18-March-2029",
+     {"issued": "2026-03-19", "surveillance": "2027-02-18", "expiry": "2029-03-18"}),
+    ("Registration Date :\n25 July 2024\nIssue Date\n05 November 2025\nSurveillance Audit Date:\n24 July 2026\nRecertification Due :\n24 July 2027",
+     {"initial": "2024-07-25", "issued": "2025-11-05", "surveillance": "2026-07-24", "surveillance_or_expiry": "2026-07-24", "recertification_due": "2027-07-24"}),
+    # a row of labels with its row of dates below or above it
+    ("Date of initial registration    Date of this Certificate    Surv. audit on or before / Certificate expiry    Recertification Due\n26 October 2024    01 November 2025    25 October 2026    25 October 2027",
+     {"initial": "2024-10-26", "issued": "2025-11-01", "surveillance_or_expiry": "2026-10-25", "recertification_due": "2027-10-25"}),
+    ("26 October 2024\n31 October 2026\n25 October 2027\n25 October 2027\nDate of initial registration\nDate of this Certificate\nSurv. audit on or before / Certificate expiry\nRecertification Due",
+     {"initial": "2024-10-26", "issued": "2026-10-31", "surveillance_or_expiry": "2027-10-25", "recertification_due": "2027-10-25"}),
+    ("Date of Certification\n1st Surveillance Audit Due\n2nd Surveillance Audit Due\n17th September 2026\n16th September 2027\n16th September 2028\nCertificate Expiry (subject to the company maintaining its\n16th September 2029",
+     {"issued": "2026-09-17", "surveillance": "2027-09-16", "expiry": "2029-09-16"}),
+    # a date the scan spoiled is nobody's: no label takes its neighbour's
+    ("Issue Date\n+ 19-March-2026\n1st Surveillance Due : 18-February-2027\nExpiry Date\n:18-Maceh 2008", {"issued": "2026-03-19", "surveillance": "2027-02-18", "surveillance_or_expiry": "2027-02-18"}),
+    ("Issue Date : 19-Mxrch-2026\nSurveillance Due : 18-February-2027\nExpiry Date : 18-March-2029", {"surveillance": "2027-02-18", "expiry": "2029-03-18"}),
+    ("Date of initial registration | Date of this Certificate | Recertification Due\n26 October 2024 | 25 October 2027", {}),
+    ("Issue Date : 19-March-2026\nExpiry Date : 18-March-2008", {"issued": "2026-03-19"}),
+    ("Date of this Certificate 01 March 2026\nDate of initial registration\nDate of this Certificate\nRecertification Due\n01 March 2020\n01 March 2021\n28 February 2023",
+     {"initial": "2020-03-01", "issued": "2021-03-01", "recertification_due": "2023-02-28"}),
+    ("Valid from 01/04/2025 to 31/03/2028", {"issued": "2025-04-01", "expiry": "2028-03-31"}),
+    ("This Certificate remains valid subject to satisfactory surveillance audits.\nIssued on 12 March 2025", {"issued": "2025-03-12"})])
+def test_every_date_belongs_to_its_own_label(text, want):
+    assert _days(text) == want
+
+
+@pytest.mark.parametrize("bid, want", [("2026-03-11", "Unable to Verify"), ("2026-11-20", "Meets"), ("2028-01-10", "Meets"), ("2029-04-01", "Unable to Verify")])
+def test_a_certificate_is_in_force_from_its_issue_to_its_expiry(bid, want):
+    page = (f"This is to certify that {K.NAME}\nhas been found in compliance with ISO 45001:2018\nIssue Date : 19-March-2026 1st Surveillance Due : 18-February-2027 "
+            "2nd Surveillance Due: 18-February-2028 Expiry Date : 18-March-2029")
+    paper = K.D("iso45001", "ISO Certificate", "ISO 45001-2018.pdf", page, category="Certifications")
+    v = K.judge_row(K.row("The bidder must have a valid ISO 45001:2018 certificate.", "certification"), swap(paper), bid=date.fromisoformat(bid))
+    assert v["verdict"] == want, v["explanation"]
+
+
+@pytest.mark.parametrize("text, values", [
+    ("Rs. 2 to 5 Crore", [2, 5]), ("5to15 Crores", [5, 15]), ("Rs. 5 - 10 Crore: 5 marks", [5, 10]), ("between Rs. 10 and 20 crore", [10, 20]), ("two to five crore", [2, 5]), ("Rs. 2.5 to 5 Cr.", [2.5, 5]),
+    ("Rs. 50 Lakhs to 1 Crore", [.5, 1]), (">5Crores, 5to15 Crores", [5, 5, 15]), ("2 to 5 projects of Rs. 3 crore", [3]), ("for FY 2023-24 Rs. 5 crore", [5]), ("two projects and five crore", [5]), ("5 to 10 lakh users", [])])
+def test_the_unit_of_a_range_belongs_to_both_ends(text, values):
+    assert [a.inr / CR for a in A.read_amounts(text, twice=True)] == values and not A.asked(text, "value").open
