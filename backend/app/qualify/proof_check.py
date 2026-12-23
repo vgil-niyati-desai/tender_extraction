@@ -12,6 +12,7 @@ from datetime import date
 from typing import Any
 
 from . import proof_figures as F
+from . import proof_text as X
 from .quotes import verify_quote
 
 AROUND, MOST = 1500, 30000  # characters of a page shown around a quote; of all papers together
@@ -137,12 +138,12 @@ def _toks(text: str) -> list[tuple[str, int, int]]:
     return [(m[0].lower(), m.start(), m.end()) for m in _TOKEN.finditer(text or "")]
 
 
-def _find(words: str, tokens: list[tuple[str, int, int]], taken: set[int] = frozenset()) -> list[int] | None:
+def _find(words: str, tokens: list[tuple[str, int, int]], taken: set[int] = frozenset(), fold: bool = False) -> list[int] | None:
     """Where words stand in a text, token by token (spacing and punctuation do not count). Pieces joined with '...' each stand in it."""
     out: list[int] = []
     names = [t[0] for t in tokens]
     for piece in re.split(r"…|\.{3,}", words or ""):
-        want = [t[0] for t in _toks(piece)]
+        want = [X.fold(t[0]) if fold else t[0] for t in _toks(piece)]
         if not want:
             continue
         at = [i for i in range(len(names) - len(want) + 1) if names[i] == want[0] and names[i:i + len(want)] == want]
@@ -190,12 +191,17 @@ def hand_in(condition: str, proof_asked: str) -> set[int]:
     return out if left else set()
 
 
+_NEGATIONS = {X.fold(w) for w in ("not", "no", "cancelled", "suspended", "withdrawn", "except", "without", "never")}
+
+
 class Paper:
     """One quoted paper: the text the judge read, and what is known about whose it is."""
 
-    def __init__(self, shown: dict[str, Any], record: dict[str, Any], bidder: dict[str, Any] | None):
-        self.n, self.type, self.text = shown["n"], str(shown["type"] or ""), shown["text"]
-        self.tokens = _toks(self.text)
+    def __init__(self, shown: dict[str, Any], record: dict[str, Any], bidder: dict[str, Any] | None, condition: str = ""):
+        known = re.findall(r"[A-Za-z]{3,}", f"{(bidder or {}).get('name') or ''} {record.get('client') or ''} {condition}")
+        self.n, self.type, self.text = shown["n"], str(shown["type"] or ""), X.repair(shown["text"], known)
+        self.kind = X.kind(self.type, self.text)
+        self.tokens = [(X.fold(w), a, b) for w, a, b in _toks(self.text)]
         self.date = next((d for _, _, d in F.dates(str(shown.get("date") or ""))), None)
         self.key = str(record.get("project") or record.get("client") or "") or None
         self.client = record.get("client")
@@ -206,7 +212,7 @@ class Paper:
         cells = F.plain_amounts(words)
         if len(cells) != 1 or not re.search(r"[A-Za-z]{3,}", words[:cells[0][0]]):
             return None
-        label, value = [t[0] for t in _toks(words[:cells[0][0]])], [t[0] for t in _toks(words[cells[0][0]:cells[0][1]])]
+        label, value = [X.fold(t[0]) for t in _toks(words[:cells[0][0]])], [t[0] for t in _toks(words[cells[0][0]:cells[0][1]])]
         names = [t[0] for t in self.tokens]
         for i in range(len(names) - len(label) + 1):
             if names[i:i + len(label)] == label:
@@ -232,7 +238,7 @@ class Paper:
     def stitched(self, words: str) -> list[int] | None:
         """Pieces of one place joined without dots: in order, at most four, close together, and no 'not' or 'cancelled' left out between them.
         What is calculated is the page's own text from the first piece to the last."""
-        want, names = [t[0] for t in _toks(words)], [t[0] for t in self.tokens]
+        want, names = [X.fold(t[0]) for t in _toks(words)], [t[0] for t in self.tokens]
         if len(want) < 4:
             return None
         for start in (i for i, n in enumerate(names) if n == want[0]):
@@ -244,7 +250,7 @@ class Paper:
                 else:
                     pair = want[k:k + 2]
                     jump = next((j for j in range(at, min(at + 40, len(names))) if names[j:j + len(pair)] == pair), None)
-                    if jump is None or pieces == 4 or {"not", "no", "cancelled", "suspended", "withdrawn", "except", "without"} & set(names[at:jump]):
+                    if jump is None or pieces == 4 or _NEGATIONS & set(names[at:jump]):
                         break
                     got.append(jump)
                     pieces += 1
@@ -254,7 +260,8 @@ class Paper:
         return None
 
     def quote(self, words: str) -> tuple[int, int] | None:
-        at = _find(words, self.tokens) or self.cell(words) or self.year_row(words) or self.stitched(words)
+        words = X.repair(words)
+        at = _find(words, self.tokens, fold=True) or self.cell(words) or self.year_row(words) or self.stitched(words)
         if not at and len(_toks(words)) >= 2 and _find(words, _toks(self.type)):
             return 0, 0  # what kind of paper it is: the judge was told so in its heading; it proves no figure and no name
         if not at:  # a scan that misread letters: the app's own matcher, which refuses a changed figure, name or 'not'
@@ -282,7 +289,7 @@ class Paper:
                     return None
         other = _COMPANY.search(self.text)
         person = re.search(r"\bName\s*:\s*[A-Z][A-Z .]{3,40}|\b(?:Mr|Mrs|Ms|Shri|Smt)\.?\s+[A-Z][\w.]*(?:\s+[A-Z][\w.]*)*", self.text)
-        if _COMPANY_PAPERS.search(self.type) and (other or person):
+        if (self.kind in ("founding", "accounts", "assessed", "auditor") or _COMPANY_PAPERS.search(self.type)) and (other or person):
             return (other or person)[0].strip()[:80]
         client = set(re.findall(r"[a-z]{4,}", str(self.client or "").lower())) - {"limited", "private", "bank", "company"}
         others = [m[0].strip() for m in _COMPANY.finditer(self.text) if not client & set(re.findall(r"[a-z]{4,}", m[0].lower()))]
@@ -291,40 +298,34 @@ class Paper:
     def dead(self, bid: date | None) -> str | None:
         """Why a certificate does not count on the bid date (DECISIONS.md, 14: a certificate that is renewed or assessed must be issued by then)."""
         said = F.dates(self.text)
-        if bid and re.search(r"\bCA\b|chartered|auditor|solvency|ISO|CMMI", self.type, re.I):
+        if bid and self.kind in ("assessed", "auditor"):
             issued = [d for a, _, d in said if re.search(r"(?:date\s+of\s+issue|issue\s+date|issued\s+on|\bdated?)\s*[:\-]?\s*$", self.text[max(0, a - 24):a], re.I)]
             late = min(issued, default=None) if issued else self.date if self.date and (not said or min(d for _, _, d in said) > bid or
-                                                                                        not re.search("ISO|CMMI", self.type, re.I) and self.date in [d for _, _, d in said]) else None
+                                                                                        self.kind == "auditor" and self.date in [d for _, _, d in said]) else None
             if late and late > bid:  # the record's own date may be the day a certificate ends: it counts only when the paper does not say otherwise
                 return f"it is dated {late:%d.%m.%Y}, after the last day for bids"
-        last = [d for a, _, d in F.dates(self.text) if _ENDS.search(self.text[max(0, a - 60):a])]
-        if bid and last and max(last) < bid and re.search(r"attorney|authori[sz]|resolution", self.type, re.I):
-            return f"it ended on {max(last):%d.%m.%Y}, before the bid date"
-        if not re.search(r"certificate|registration", self.type, re.I) or re.search(r"\bCA\b|completion|go-?live|installation", self.type, re.I):
+        if self.kind in ("work", "accounts", "auditor"):
             return None
+        last = [d for a, _, d in F.dates(self.text) if _ENDS.search(self.text[max(0, a - 60):a])]
+        if bid and last and max(last) < bid:
+            return f"it ended on {max(last):%d.%m.%Y}, before the bid date"
         m = re.search(r"\b(?:is|status\s*:?|stands?|been|certificate)\s+(?:\w+\s+){0,2}?(suspended|cancelled|canceled|withdrawn|revoked)\b", self.text, re.I)
         if m:
             return f"the paper says '{m[0]}'"
-        every = [d for _, _, d in F.dates(self.text)]
-        if bid and every and min(every) > bid and re.search(r"solvency|ISO|CMMI", self.type, re.I):
-            return f"it is dated {min(every):%d.%m.%Y}, after the last day for bids"
-        ends = [d for a, _, d in F.dates(self.text) if _ENDS.search(self.text[max(0, a - 60):a])]
-        if bid and ends and max(ends) < bid and re.search(r"ISO|CMMI", self.type, re.I):
-            return f"it ended on {max(ends):%d.%m.%Y}, before the bid date"
         return None
 
 
 _COMPANY = re.compile(r"\b(?:[A-Z][A-Za-z&.]*\s+){1,6}(?:PRIVATE\s+LIMITED|Private\s+Limited|PVT\.?\s+LTD|Pvt\.?\s+Ltd|LIMITED|Limited|LTD|Ltd|LLP)\b")
 _COMPANY_PAPERS = re.compile(r"\bCA\b|chartered|auditor|turnover|net\s*worth|\bISO\b|CMMI|\bGST|\bPAN\b|income\s*tax|\bITR\b|solvency|bank|incorporation|provident|\bE?PF\b|\bESIC?\b|"
                              r"financial\s+statement|balance\s+sheet|udyam|msme", re.I)  # the type is free text
-_ENDS = re.compile(r"(?:expir\w*|valid(?:ity)?\s*(?:up\s*to|until|till|to|upto)|valid\s+through|renewal\s+due)(?:\s+(?:date|on))?\W*$", re.I)
+_ENDS = re.compile(r"(?:expir\w*|valid(?:ity)?\s*(?:is\s+)?(?:up\s*to|until|till|to|upto|thru|through)|renewal\s+due|valid\s+from\b[^\n]{4,30}\bto)(?:\s+(?:date|on|the))?\W*$", re.I)
 
 
 # ---------------------------------------------------------------- figures: code calculates, the judge only copies
 
 _METRICS = {
-    "turnover": re.compile(r"turn\s*-?\s*over|revenue\s+from\s+operations?|gross\s+(?:receipts|revenue)|\bsales\b|total\s+(?:income|revenue)", re.I),
-    "net worth": re.compile(r"net\s*-?\s*worth|share\s*holders?['’]?\s*(?:funds?|equity)|total\s+equity", re.I),
+    "turnover": re.compile(r"turn\s*-?\s*over|\brevenues?\b|gross\s+receipts|income\s+from\s+operations|\bsales\b|total\s+income", re.I),
+    "net worth": re.compile(r"net\s*-?\s*worth|(?:share\s*holders?|owners?|proprietors?)['’]?\s*(?:funds?|equity)|total\s+equity", re.I),
     "profit": re.compile(r"\bprofit(?:s|ab\w+)?\b|\bPAT\b|loss[\s-]making", re.I),
     "solvency": re.compile(r"solven\w+|liquid\s+assets?|credit\s+(?:limit|facilit\w+)|working\s+capital|overdraft", re.I),
     "capital": re.compile(r"(?:paid[\s-]*up|authori[sz]ed)\s+(?:share\s+)?capital", re.I),
@@ -624,7 +625,6 @@ _LEVEL = re.compile(r"\b(?:Level|ML|SEI[\s-]*CMM)\s*[-–:]?\s*(?P<n>\d|V|IV|III
 _ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5}
 _AGE = re.compile(r"existence|in\s+(?:the\s+)?(?:\w+\s+){0,3}business|operat\w+|incorporat\w+|establish\w*|registered|experience|\bfield\b|since|track\s+record|standing|presence|continuous\w*|\bheld\b|holding|working\s+in|engaged|years?\s+old", re.I)
 _TRADE = re.compile(r"\b(?:sector|field|industry|domain)\b|\bline\s+of\b|\bexperience\s+(?:in|of|with)\b|\bbusiness\s+of\b|\bengaged\s+in\b", re.I)
-_FOUNDING = re.compile(r"incorporation|\bGST|\bPAN\b|memorandum|articles\s+of|udyam|registration|establishment", re.I)
 _RETURNS = re.compile(r"\breturns?\b|\bITRs?\b|balance\s+sheets?|audited\s+(?:accounts|financial)|P\s*&\s*L|profit\s*(?:&|and)\s*loss", re.I)
 _ORDINARY = set("""bidder bidders tenderer agency company companies firm firms the a an and or of in on at by for from to with as is should shall must have has
 government govt govt. central state public private sector psu psus psa pse limited ltd ltd. pvt pvt. llp act acts indian india partnership proprietorship
@@ -844,7 +844,7 @@ def check_figures(fig: Figures, entries: list[dict[str, Any]], skip: list[tuple[
                 fig.bad(a, b, "no quoted paper for each of these years")
             continue
         trade = _TRADE.search(near)  # the age of the company never shows years in a line of work
-        usable = lambda ps: [p for p in ps if not (trade and _FOUNDING.search(p["paper"].type))]  # noqa: E731
+        usable = lambda ps: [p for p in ps if not trade or p["paper"].kind == "work"]  # noqa: E731
         by = _proof_dates(usable(e["proofs"]))
         if not any(by.values()):
             by = _proof_dates(usable(proofs))
@@ -1059,7 +1059,7 @@ def verify(condition: str, answer: Any, papers: list[Paper], bid: date | None, p
     for e in entries:
         if e["hand_in"] or not shown(e):
             continue
-        texts = " ".join(p["paper"].text for p in e["proofs"])
+        texts = " ".join(p["paper"].type + " " + p["paper"].text for p in e["proofs"])
         names = list(dict.fromkeys(_names(e["words"])))
         missing = [n for n in names if not _named(n, texts)]
         if _choice(e["words"]) or e.get("choice_of"):  # one option is enough: any short form of the entry that a paper names
@@ -1180,7 +1180,7 @@ def objection(condition: str, answer: Any, checked: dict[str, Any], proof_asked:
         rest = [i for i in at if i not in away and (tokens[i][0] in _TIGHT or tokens[i][0] not in _FREE)]
         figures = [i for i in rest if any(a <= tokens[i][1] < b for a, b in checked["spans_ok"])]
         plain = {"average", "annual", "turnover", "net", "worth", "years", "year", "financial", "last", "period", "during", "experience", "existence", "each", "all", "every", "positive", "making", "since", "date", "submission", "respective"}
-        if any(F.CIN.search(p["paper"].text) or re.search("incorporation", p["paper"].type, re.I) for e in checked["entries"] for p in e["proofs"]):
+        if any(F.CIN.search(p["paper"].text) or p["paper"].kind == "founding" for e in checked["entries"] for p in e["proofs"]):
             plain |= {"registered", "incorporated", "companies", "act", "1956", "2013", "1913"}  # a company of the older Act is one of the newer Act
         counted = lambda i: tokens[i][0] in plain or bool(figures) and re.fullmatch(_THINGS.pattern, tokens[i][0], re.I) is not None  # noqa: E731
         if not rest and not set(at) & away and any(tokens[i][0] in _WHO for i in at):
@@ -1213,7 +1213,7 @@ def may_stand(llm: Any, condition: str, papers: list[dict[str, Any]], bid: date 
     calls = 0
     try:
         shown = shown_papers(papers)
-        read = [Paper(s, r, bidder) for s, r in zip(shown, papers)]
+        read = [Paper(s, r, bidder, condition) for s, r in zip(shown, papers)]
         user = message(condition, bid, bidder_line(bidder), shown, f"Rs {estimate:,.0f}" if estimate else None)
         calls += 1
         listed = llm.json_call("proof_list", LIST_SYSTEM, user, model=llm.judge_model, max_tokens=4000, section=section)

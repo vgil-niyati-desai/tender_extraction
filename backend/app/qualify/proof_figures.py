@@ -23,6 +23,7 @@ DATES = [re.compile(r"(?<!\d)(?P<y>(?:19|20)\d\d)-(?P<m>\d\d)-(?P<d>\d\d)(?!\d)"
          re.compile(r"(?<!\d)(?P<d>\d{1,2})\s*[./-]\s*(?P<m>\d{1,2})\s*[./-]\s*(?P<y>(?:19|20)\d\d)(?!\d)"),
          re.compile(r"(?<!\d)(?P<d>\d{1,2})\s*(?:st|nd|rd|th)?\s*(?:day\s+of\s+)?[\s,.\-/]*" + _M.format("mon") + r"['’]?[\s,.\-/]*(?P<y>(?:19|20)\d\d)(?!\d)", re.I),
          re.compile(_M.format("mon") + r"\s+(?P<d>\d{1,2})(?:st|nd|rd|th)?\s*,?\s*(?P<y>(?:19|20)\d\d)(?!\d)", re.I),
+         re.compile(r"(?<!\d)(?P<d>\d{1,2})(?:st|nd|rd|th)?[\s.\-/]*" + _M.format("mon") + r"[\s,.\-/]*['’]?(?P<y>\d\d)(?![\d,])", re.I),
          re.compile(r"(?<![\d.,/-])(?P<d>\d{1,2})[./-](?P<m>\d{1,2})[./-](?P<y>\d\d)(?![\d.,/-]*\d)")]
 MONTH_YEAR = re.compile(_M.format("mon") + r"['’]?[\s,.\-/]*(?P<y>(?:19|20)\d\d)(?!\d)", re.I)
 FY = re.compile(r"(?<![\d/.-])(?:FY\s*:?\s*|F\.\s?Y\.?\s*)?(?P<a>(?:19|20)?\d\d)\s*[-–—/]\s*(?P<b>(?:19|20)?\d\d)(?![\d/-]|\.\d)", re.I)
@@ -95,6 +96,9 @@ def years(text: str) -> list[tuple[int, int, int]]:
         first = int(a) if len(a) == 4 else 2000 + int(a)
         if (first + 1) % 100 == int(b) % 100 and 1990 <= first <= 2045 and (len(a) == 4 or re.search(r"(?:19|20)\d\d\s*[-–—/]\s*\d\d|F\.?\s?Y|financial", text, re.I)):
             out.append((m.start(), m.end(), first))
+    for m in re.finditer(r"\b(?:FY|F\.\s?Y\.?)\s*['’]?\s*(?:20)?(\d\d)(?!\s*[-–—/]?\s*\d)", text, re.I):  # 'FY24' ends in March 2024
+        if not any(a < m.end() and m.start() < b for a, b, _ in out):
+            out.append((m.start(), m.end(), 1999 + int(m[1])))
     for a, b, d in dates(text) + month_years(text):
         if (d.month, d.day) == (3, 31):
             out.append((a, b, d.year - 1))
