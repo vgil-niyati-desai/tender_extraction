@@ -280,6 +280,14 @@ def condition_sentences(text: str) -> list[str]:
     return [x.strip() for x in out if x.strip()]
 
 
+# sentences that state no condition of the bidder's own to prove: prohibitions / declarations, permissions ('may have
+# a tie-up'), and consistency rules for the submitted papers ('names on all documents should be the same')
+_NOT_A_STATED_CONDITION = re.compile(r"\b(?:not|never|no)\s+(?:be\s+)?(?:allowed|permitted|accepted|involved|engaged)|"
+                                     r"\bshall\s+not\b|\bwill\s+not\s+be\b|\b(?:may|can)\s+(?:have|be|also|"
+                                     r"submit|engage|tie)\b|names?\s+(?:appearing\s+)?(?:on|in)\s+(?:all\s+)?"
+                                     r"(?:these|the)\s+documents|should\s+be\s+(?:the\s+)?same\s+or\s+linked", re.I)
+
+
 def uncovered_condition_parts(crit: dict[str, Any], types: list[str]) -> list[dict[str, Any]]:
     """A paragraph with several conditions: a condition sentence that none of the row's checks reads is shown as not
     checked (Unable to Verify, needs_review), never silently dropped. The subject (who may meet it) is set aside."""
@@ -307,7 +315,8 @@ def uncovered_condition_parts(crit: dict[str, Any], types: list[str]) -> list[di
                  f"the row ('{name}') has no check of its own; review by hand", decided_by="none",
                  gaps=[f"not checked automatically: {name[:100]}"])
         p["needs_review"] = [f"condition not checked automatically: {name[:100]}"]
-        p["unchecked_condition"] = name
+        if not (_DECLARATION.search(name) or _NOT_A_STATED_CONDITION.search(name)):
+            p["unchecked_condition"] = name  # a substantive condition: the row cannot read Meets (policy.finalize)
         p["formality"] = True  # shown and flagged for review; it does not lower the verdict of the checked parts
         out.append(p)
     return out

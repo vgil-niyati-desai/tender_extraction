@@ -176,6 +176,10 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
             actions.insert(0, DECLARATION_ACTION)
     else:
         verdict = combine(substantive)
+        unchecked = [p["unchecked_condition"] for p in parts if p.get("unchecked_condition")]
+        if verdict == MEETS and unchecked:  # proven parts stay Meets; the row never reads Meets past an unchecked one
+            verdict = PARTIAL
+            flags = flags + [f"at most Partially Meets: a stated condition is not checked ({unchecked[0][:100]})"]
         if basis is None:
             basis = "evidence" if any(p.get("evidence_ids") for p in parts) else "no_evidence"
     gaps = [g for p in parts for g in p.get("gaps", [])]

@@ -197,3 +197,37 @@ def test_condition_holder_with_mixed_subjects(req, holder):
     crit = {"category": "turnover", "requirement": req}
     assert C.condition_holder(crit) == holder
     assert _types(crit)[0] == "turnover"
+
+
+# ---------------------------------------------------------------- an unchecked stated condition caps the row
+
+def test_an_unchecked_substantive_condition_caps_the_row_at_partial():
+    from backend.app.qualify.context import EvidenceBag
+    from backend.app.qualify.policy import finalize
+    bag = EvidenceBag("X")
+    eid = bag.add_quote({"_id": "d1", "file_name": "copyright.pdf", "document_type": "Copyright Registration"},
+                        {1: "Title of the work: Core Banking Solution"}, "Title of the work: Core Banking Solution",
+                        page=1, extracted_by="pattern", fact="copyright", supports="product")
+    proven = C.part("Bidder owns the product", "product_ownership", "Meets", "copyright held", [eid])
+    unchecked = C.part("Condition not checked: designed for the co-operative sector", "other", "Unable to Verify",
+                       "not checked automatically")
+    unchecked["formality"] = True
+    unchecked["unchecked_condition"] = "The software should be designed for the co-operative banking sector."
+    out = finalize({"id": "X"}, [proven, unchecked], bag.items)
+    assert out["verdict"] == "Partially Meets" and any("not checked" in f for f in out["flags"])
+    assert out["parts"][0]["verdict"] == "Meets"  # the proven part itself is not lowered
+    formal = dict(unchecked)
+    formal.pop("unchecked_condition")
+    assert finalize({"id": "Y"}, [dict(proven), formal], bag.items)["verdict"] == "Meets"  # formality only: no cap
+
+
+@pytest.mark.parametrize("sentence, substantive", [
+    ("The proposed software should be a web-based, ready-made solution designed for co-operative banks.", True),
+    ("DC/DR should be in two different seismic zones.", True),
+    ("The names appearing on all these documents and tender documents should be the same or linked.", False),
+    ("Bidder may have tie up with technically qualified partner.", False),
+    ("Third-party CBS or outsourced switch platforms will not be accepted.", False),
+    ("Sub-contracting shall not be allowed.", False),
+])
+def test_which_unchecked_sentences_are_substantive(sentence, substantive):
+    assert (not (C._DECLARATION.search(sentence) or C._NOT_A_STATED_CONDITION.search(sentence))) is substantive
