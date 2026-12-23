@@ -502,7 +502,7 @@ _ROLE_BEFORE = [  # label immediately before the date -> role
     ("start", re.compile(r"(?:Contract|Agreement|Project|Engagement)\s+Period\s*:?\s*From\s*[_\s:]*$", re.I)),
     ("start", re.compile(r"\b(?:commenc\w*|start(?:ed|ing)?|since|w\.e\.f\.?)\s*(?:on|from|date)?\s*[:\-]?\s*$", re.I)),
     ("end", re.compile(r"\bFrom\s*[_\s]*\S+[_\s]*To\s*[_\s:]*$", re.I)),
-    ("end", re.compile(r"\b(?:completed|completion|till|until|up\s*to|ended)\s*(?:on|date)?\s*[:\-]?\s*$", re.I)),
+    ("end", re.compile(r"\b(?:co(?:m|rn)pleted|co(?:m|rn)pletion|till|until|up\s*to|ended)\s*(?:on|date)?\s*[:\-]?\s*$", re.I)),
     # dates of letters, e-mails, tenders and references are 'reference' dates: shown, never an experience anchor
     ("reference", re.compile(r"(?:\bRef(?:erence)?\.?\s*(?:No\.?)?|\b(?:your|our)\s+(?:letter|e-?mail)|\b(?:letter|e-?mail|"
                              r"tender(?:\s+notice)?|RFP|NIT|bid|proposal|quotation)\b)[^\n]{0,40}?\bdated\s*[:\-]?\s*$",

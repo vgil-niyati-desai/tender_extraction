@@ -4376,22 +4376,42 @@ def unjudged_rubric_parts(crit: dict[str, Any]) -> list[str]:
     return out
 
 
-# two places of the tender state the condition differently: '... states "A", but the portal notice ... states "B"'
-_TWO_VERSIONS = re.compile(r"['‘“\"][^'’”\"]{12,}['’”\"].{0,220}?\b(?:but|while|whereas|however)\b.{0,220}?['‘“\"][^'’”\"]{4,}['’”\"]", re.I | re.S)
-_CONTRADICTS = re.compile(r"(?<!not\s)(?<!than\sa\s)\b(?:contradict(?:s|ory|ion|ing)?|conflict(?:s|ing)?|inconsistent)\b(?!\s+in\s+value)", re.I)
+# a place of the tender: 'Clause 3.2', 'the eligibility table in Annexure II', 'the checklist', 'p.25', '03_portal_notice.html'
+_PLACE = re.compile(r"\b(?:clause|section|sec\.|annexure|annex|appendix|schedule|corrigendum|addendum|form(?:at)?|table|check-?\s?list|portal(?:\s+notice)?|"
+                    r"notice|cover\s+page|page|p\.|pp\.|nit|data\s+sheet|bid\s+document|main\s+body)\b\.?\s*[\w.]*|\b[\w-]+\.(?:html|pdf|docx?|xlsx?)\b", re.I)
+_AGAINST = re.compile(r"\b(?:but|whereas|while|however|contradict\w*|conflict\w*|inconsisten\w*|differ(?:s|ent|ently)?|mismatch|restricts?|instead|"
+                      r"do(?:es)?\s+not\s+(?:match|agree|tally)|cannot\s+follow\s+both|under\s+the\s+other|on\s+the\s+other\s+hand)\b", re.I)
+# the reader says that the places agree, or remarks on spelling, numbering or one unclear phrase
+_NO_CONFLICT = re.compile(r"\b(?:same\s+(?:condition|requirement|value|figure|amount|meaning|thing|in\s+substance)|in\s+substance|agree(?:s)?\b(?<!not agree)|"
+                          r"not\s+(?:a\s+)?contradict\w*|rather\s+than\s+a\s+contradiction|typo\w*|misprint|spelling|spelt|grammatical\w*|"
+                          r"number(?:ed|ing)|identical|consistent\s+with|no\s+(?:real\s+)?(?:difference|conflict))\b", re.I)
 
 
 def tender_contradictions(crit: dict[str, Any], ambiguities: list[dict[str, Any]]) -> list[str]:
-    """The contradictions extraction recorded about this row's own sentence: two places of the tender state it with
-    different words. A remark on unclear wording or a misprint is none."""
-    own = _words(crit.get("requirement") or "")
+    """The contradictions extraction recorded about this row's own condition: the remark sets two places of the tender
+    against each other. A remark on spelling, numbering or one unclear phrase is none, nor is one on another row's
+    condition."""
+    own = _content(crit.get("requirement") or "")
     out = []
     for a in ambiguities or []:
-        quote, issue = _words(str(a.get("quote") or "")), " ".join(str(a.get("issue") or "").split())
-        if len(quote) >= 5 and len(quote & own) / len(quote) >= 0.8 and _CONTRADICTS.search(issue) and _TWO_VERSIONS.search(issue) \
-                and not re.match(r"The\s+(?:phrase|wording|term|word)\b", issue):  # a remark on one wording
+        quote, issue = _content(str(a.get("quote") or "")), " ".join(str(a.get("issue") or "").split())
+        shared = len(quote & own)
+        if len(quote) < 3 or shared < 3 or shared / min(len(quote), len(own)) < 0.7:
+            continue
+        places = {re.sub(r"\W+", "", m.group(0).lower()) for m in _PLACE.finditer(issue)}
+        if len(places) >= 2 and _AGAINST.search(issue) and not _NO_CONFLICT.search(issue):
             out.append(issue)
     return list(dict.fromkeys(out))
+
+
+_FILLER_WORDS = set("the and for from with shall should must will may not than any all such has have been being bidder bidders tenderer agency "
+                    "are was were its their this that which who during least minimum considered allowed entertained required".split())
+
+
+def _content(text: str) -> set[str]:
+    """Content words and numbers, cut to a stem ('allowed' and 'filler' words left out)."""
+    return {(w[:-1] if len(w) > 3 and w.endswith("s") else w)[:6] for w in re.findall(r"[a-z]{3,}|\d+", (text or "").lower())
+            if w not in _FILLER_WORDS}
 
 
 def carry_variants(crit: dict[str, Any], verdict: dict[str, Any], ambiguities: list[dict[str, Any]] | None = None) -> None:

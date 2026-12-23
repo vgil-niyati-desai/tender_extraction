@@ -30,3 +30,18 @@ def test_versions_carried_on_the_row_are_not_said_twice():
     v = {"verdict": "Meets", "explanation": "e"}
     carry_variants({**ROW, "variants": [{"text": "registered society in Lakeside State", "governs": True}]}, v, [{"quote": QUOTE, "issue": TWO}])
     assert "WARNING" not in v["explanation"] and "more than one version" in str(v["review_reasons"])
+
+
+@pytest.mark.parametrize("requirement, quote, issue", [
+    ("At least 40 engineers on the payroll.", "The bidder must have minimum 40 engineers on its payroll.",
+     "The table asks for 40 engineers, the checklist at page 9 speaks of 60. The two do not match."),
+    ("Joint ventures are not allowed for this work.", "Bids from a joint venture for this work shall not be entertained.",
+     "Section 2 bars joint ventures, while Section 7 permits one with two members."),
+])
+def test_a_contradiction_in_other_words(requirement, quote, issue):
+    assert tender_contradictions({"requirement": requirement}, [{"quote": quote, "issue": issue}]) == [issue]
+
+
+def test_places_that_agree_are_no_contradiction():
+    issue = "Clause 4 says five years, while the checklist says 5 years. Both ask for the same condition."
+    assert tender_contradictions(ROW, [{"quote": QUOTE, "issue": issue}]) == []
