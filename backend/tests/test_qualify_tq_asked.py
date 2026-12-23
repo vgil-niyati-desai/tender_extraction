@@ -55,7 +55,8 @@ def test_words_the_row_does_not_have_are_refused():
 
 
 @pytest.mark.parametrize("phrase, why, back", [
-    ("Only work in the State of Goa counts", "explanation", True), ("At least 12 welders", "heading", True), ("Go-live certificates from at least ten (10) clients", "papers", True),
+    ("Only work in the State of Goa counts", "explanation", True), ("At least 12 welders", "heading", True), ("Roll out in dairy unions / milk federations", "heading", True),
+    ("Technical Capability and Legal Status", "heading", False), ("The System Integrator should have", "explanation", False), ("(Rupees Five Crores only)", "explanation", False), ("Go-live certificates from at least ten (10) clients", "papers", True),
     ("Balance sheets of the last three years", "papers", False), ("See the format in Annexure", "explanation", False)])
 def test_a_phrase_of_weight_filed_as_not_asked_comes_back(phrase, why, back):
     got = A.checklist(Says({"asked": [entry("Tax portal")], "not_asked": [{"words": phrase, "why": why}]}), "", "Tax portal. " + phrase)

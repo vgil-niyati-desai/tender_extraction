@@ -125,7 +125,7 @@ def checklist(llm: Any, title: str, text: str, parent: str = "", *, model: str |
                   "scope": a.get("scope") if a.get("scope") in ("each project", "all projects", "bidder") else "each project", "of": _number(a.get("of")), "either": m.group(0) if (m := re.match(r"[a-z]\d{1,2}$", str(a.get("either") or "").strip().lower())) else None}
                  for n, a in enumerate((x for x in raw.get("asked") or [] if isinstance(x, dict)), 1)]
         rest = [{"words": " ".join(str(a.get("words") or "").split()).strip(" ;,"), "why": a.get("why") if a.get("why") in WHY else "explanation"} for a in raw.get("not_asked") or [] if isinstance(a, dict)]
-        got = {"asked": [a for a in asked if a["words"] and not _SAYS_NOTHING.fullmatch(a["words"])], "not_asked": [a for a in rest if a["words"]]}
+        got = {"asked": [a for a in asked if a["words"]], "not_asked": [a for a in rest if a["words"]]}
         bad = _list_problems(row, got)
         if best is None or len(bad) < len(best["problems"]):
             best = {**got, "problems": bad, "tries": attempt}
@@ -134,6 +134,7 @@ def checklist(llm: Any, title: str, text: str, parent: str = "", *, model: str |
         note = "\n\nYour last answer: " + json.dumps(raw, ensure_ascii=False) + "\nWrong with it: " + "; ".join(bad) + ". Give the whole object again, corrected."
     if best is None:
         return {"asked": [], "not_asked": [], "problems": ["no answer"], "tries": 3, "ok": False}
+    best["asked"] = [a for a in best["asked"] if not _SAYS_NOTHING.fullmatch(a["words"])]
     marks = {a["either"] for a in best["asked"] if a["either"]}
     for a in best["asked"]:  # one branch alone is no choice: then it is asked
         if a["either"] and not any(m[0] == a["either"][0] and m != a["either"] for m in marks):
@@ -150,25 +151,38 @@ def _list_problems(row: str, got: dict[str, Any]) -> list[str]:
     # by place, not by word: 'awarded' in the heading does not say that the 'awarded' of the sentence was seen. A phrase not asked covers one place only, an asked one every place.
     rest, whole = text, {flat(a["words"]) for a in got["asked"]}
     for p in sorted({flat(p) for p in phrases}, key=len, reverse=True):
-        rest = rest.replace(p, " | ", -1 if p in whole else 1)
+        rest = rest.replace(p, " | ", -1 if p in whole else 2 if text.startswith(f"{p} {p}") else 1)  # the title is often printed twice
     placed = {w.lower() for a in got["asked"] for w in _WORD.findall(a["words"])}
     left = list(dict.fromkeys(w for w in _WORD.findall(rest) if w.lower() not in placed and (w.lower() not in _LIGHT or w[0].isdigit()) and not re.fullmatch(r"[a-hivx]{1,4}|\d{1,2}[.)]", w.lower())))
     return out + (["words of the row in no phrase: " + ", ".join(left[:16])] if left else [])
 
 
 _LIGHT = set("a an the of or and in on for to with by from at as is are be been being was were has have had having it its their this that these those which who such any per etc viz then also if when should shall must "
-             "may will would can could bidder bidders bidder's tenderer firm agency company agency's required necessary essential mandatory".split())
+             "may will would can could bidder bidders bidder's tenderer firm agency company agency's required necessary essential mandatory "
+             "considered counted eligible experience project projects work works listed below above following mentioned given criteria".split())
 
 
 _SAYS_NOTHING = re.compile(r"(?:(?:is|are|be|shall|should|must|will|also)\s+)*(?:required|necessary|essential|mandatory|considered|counted|eligible)", re.I)
 
 
+# words of headings that name no thing: 'Technical Capability', 'Legal Status', 'Manpower Strength'
+_HEADING = _words("legal status entity type age vintage duration strength manpower staff profitability financial finance capability capabilities capacity criteria criterion profile standing eligibility eligible "
+                  "quality certificate certification registration blacklisting non-blacklisting presence local performance technical general coverage scale size compliance similar sector sectors sectoral covered "
+                  "handling handled declaration declarations form preference exception exceptions annual average turnover net worth years year pre-qualification qualification requirement requirements minimum "
+                  "evaluation parameter parameters credentials credential details detail part section clause annexure bid tender scoring score marks points business operations operation existence facility facilities "
+                  "implemented implementation successfully big")
+_OPENING = re.compile(r"[^.;:]{0,70}\b(?:should|shall|must|has\s+to|have\s+to|may|will)(?:\s+(?:also|have|be|show|possess|submit|itself|been|executed)){0,4}\s*[-:]?|\(?\s*rupees\b[^()]*\)?|\(?\w{1,3}[.)]?|[\d.]+", re.I)
+
+
 def _give_back(got: dict[str, Any]) -> None:
-    """A phrase filed as heading, explanation or marks that holds something of weight said by no asked phrase goes back to the asked ones."""
+    """A phrase filed as not asked that says something no asked phrase says goes back to the asked ones as 'unclear': a heading that names a thing ('Live implementation in urban co-op
+    banks' over a text that only counts them), an explanation with a number, a place or a limiting word, a paper that asks for a number of clients."""
     said = _words(" ".join(a["words"] for a in got["asked"]))
     for a in list(got["not_asked"]):
         new = _words(a["words"]) - said
-        # 'go-live certificates from at least ten clients' names papers and asks for ten clients
-        if a["why"] in ("heading", "explanation") and new and _WEIGHT.search(a["words"]) or a["why"] == "papers" and new and _A_NUMBER.search(a["words"]):
+        if not new or _OPENING.fullmatch(a["words"]):
+            continue
+        if a["why"] == "heading" and {w for w in new if not w.isdigit()} - _HEADING or a["why"] == "explanation" and _WEIGHT.search(a["words"]) \
+                or a["why"] == "papers" and _A_NUMBER.search(a["words"]):  # 'go-live certificates from at least ten clients'
             got["not_asked"].remove(a)
-            got["asked"].append({"n": len(got["asked"]) + 1, "words": a["words"], "kind": "unclear", "scope": "each project", "of": None, "either": None})
+            got["asked"].append({"n": max([x["n"] for x in got["asked"]], default=0) + 1, "words": a["words"], "kind": "unclear", "scope": "each project", "of": None, "either": None})
