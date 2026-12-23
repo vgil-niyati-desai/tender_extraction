@@ -2915,6 +2915,30 @@ ROLE_KEYWORDS = [
 ]
 
 
+# words of a role that every such job title implies; what remains must stand in the designation ('Java' of a Java developer)
+_ROLE_COMMON = set("""expert experts specialist specialists engineer engineers professional professionals officer officers staff personnel executive senior junior sr jr lead leads team member members
+resource resources consultant consultants head in-charge incharge associate assistant qualified certified experienced dedicated full time fulltime regular permanent onsite on-site and of the for a an with
+software application applications it ict system systems technical administrator administrators key""".split())
+_TITLE_SAME = {"dba": "database", "qa": "test", "quality": "test", "assurance": "test", "testing": "test", "tester": "test", "programmer": "develop", "programming": "develop", "ui": "design", "ux": "design",
+               "info": "information", "infosec": "security"}
+
+
+def _role_words(text: str) -> set[str]:
+    out = set()
+    for w in re.findall(r"[a-z]+(?:[+#.][a-z0-9+#]+)*[+#]*", (text or "").lower()):
+        if w not in _ROLE_COMMON:
+            out.add(re.sub(r"(?<=[a-z]{4})(?:ers?|ment|ing|s)$", "", _TITLE_SAME.get(w, w)))
+    return out
+
+
+def _holds_role(role: str, designation: str) -> bool:
+    """The designation says the whole role: every word of it that is not common to all such titles ('information security' is not shown
+    by SECURITY GUARD, 'Java developer' not by PHP DEVELOPER). Of 'IT professionals / software developers' one is enough."""
+    have = _role_words(designation)
+    role = re.split(r"\s[-–:]\s|\(", role or "")[0]  # 'Development Lead - Finance module': the title, then where it is used
+    return any(need <= have for alt in re.split(r"/|,|\bor\b", role or "") if (need := _role_words(alt))) or not _role_words(role)
+
+
 # a headcount: the number is the requirement ('50 technically qualified employees on payroll', 'a team of 50-100
 # experts', '200 IT professionals'); a range counts from its lower end
 _HEAD_ADJ = (r"(?:permanent|full[\s-]?time|regular|on-?roll|technical(?:ly)?|qualified|IT|ICT|skilled|professional|"
@@ -3576,11 +3600,17 @@ def _role_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
                 parts.append(untested)
             continue
         total, sample, records = 0, [], []
+        other_title, late = [], 0
         for kw in kws:
             res = ctx.pms.get("staff", designation=kw, company=company)
-            total += int(res.get("count") or 0)
-            records += list(res.get("staff") or [])
-            sample += [s.get("designation") for s in (res.get("staff") or [])[:200]]
+            found = list(res.get("staff") or [])
+            fits = [s for s in found if _holds_role(role, str(s.get("designation") or kw))]
+            other_title += [str(s.get("designation")) for s in found if s not in fits]
+            in_time = [s for s in fits if not (ref and (j := P.parse_tender_date(str(s.get("date_of_joining") or ""))) and j > ref)]
+            late += len(fits) - len(in_time)  # joined after the date the staff is counted on
+            total += int(res.get("count") or 0) - (len(found) - len(in_time))
+            records += in_time
+            sample += [s.get("designation") for s in in_time[:200]]
         designations = sorted({s for s in sample if s})
         need = int(count) if isinstance(count, (int, float)) and count else 1
         key = tuple(kws)
@@ -3623,6 +3653,8 @@ def _role_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
             else:
                 p = part(role, "personnel", UTV if free == 0 else PARTIAL,
                          f"only {avail}{total} found on the staff register (needed {need})"
+                         + (f"; not counted: {len(other_title)} with another title ({', '.join(sorted(set(other_title))[:3])})" if other_title else "")
+                         + (f"; not counted: {late} who joined after the date asked" if late else "")
                          + ("; the same people cannot be counted for two roles" if taken else ""),
                          [ev] if free else [], gaps=[f"{role}: staff register shows {free}"])
         parts.append(p)
@@ -4330,6 +4362,23 @@ def _key_words(text: str) -> set[str]:
     return words
 
 
+def _named_together(words: set[str], text: str) -> bool:
+    """The words of the product's name stand side by side: 'Contract Labour Management' is not 'Contract Management'."""
+    names = _name_words(words)
+    run: set[str] = set()
+    for w in re.findall(r"[a-z]+", text.lower()):
+        run = run | {w} if w in names else run if w in _PRODUCT_STOP or w in _REGISTRATION_BOILERPLATE else set()
+        if run >= set(names):
+            return True
+    return not names
+
+
+def _name_words(words: set[str]) -> set[str]:
+    """The words that make the product's name: neither an abbreviation of them ('CBS') nor how it is built ('web based')."""
+    longer = {w for w in words if len(w) > 3} - {"based", "cloud", "online", "enabled", "integrated", "ready", "made", "proven", "native", "browser", "latest", "version"}
+    return longer or words
+
+
 def check_product_ownership(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """The bidder owns the product (OEM / in-house): a copyright / IPR registration of a product of that kind held in
     the company's name. A product with no registration in PMS is Unable to Verify; nothing here proves the absence
@@ -4364,8 +4413,9 @@ def check_product_ownership(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
             scored = sorted(((len(words & kw), (d, meta, pages)) for d, meta, pages, kw in held), key=lambda x: -x[0])
             hit = scored[0][1] if scored and scored[0][0] >= 2 else None
         else:
-            hit = next(((d, meta, pages) for d, meta, pages, kw in held
-                        if words and len(words & kw) >= min(2, len(words))), None)
+            hit = next(((d, meta, pages) for d, meta, pages, kw in held if words and _name_words(words) <= kw and _named_together(words, f"{d.get('file_name')} {meta.get('title') or ''} {' '.join(pages.values())[:3000]}")), None) or next(
+                ((d, meta, pages) for d, meta, pages, kw in held if words and len(words & kw) >= min(2, len(words))), None)
+            whole = bool(hit) and _name_words(words) <= _key_words(near := f"{hit[0].get('file_name')} {hit[1].get('title') or ''} {' '.join(hit[2].values())[:3000]}") and _named_together(words, near)
         if not hit:
             p = part(label, "product_ownership", UTV, f"no copyright / IPR registration for '{item[:80]}' in PMS",
                      gaps=[f"ownership of '{item[:60]}' not shown"],
@@ -4381,7 +4431,11 @@ def check_product_ownership(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
         ids = [bag.add_quote(meta, pages, line, page=n, extracted_by="pattern",
                              fact=f"{d.get('document_type')}: {line[:120]}", supports=label)] if line else []
         ids = [i for i in ids if i]
-        if ids:
+        if ids and not tender_product and not whole:  # only some words of the product's name: perhaps another product
+            p = part(label, "product_ownership", PARTIAL, f"{d.get('document_type')} held ({d.get('file_name')}), but its title does not name the whole product '{item[:60]}'", ids,
+                     gaps=[f"a registration that names '{item[:60]}'"])
+            p["needs_review"] = [f"decide whether {d.get('file_name')} is the registration of '{item[:60]}'"]
+        elif ids:
             p = part(label, "product_ownership", MEETS, f"{d.get('document_type')} held ({d.get('file_name')})", ids)
         else:  # matched by the document's name in PMS; the product name could not be quoted from its page
             title = str(meta.get("title") or d.get("title") or "")
