@@ -264,7 +264,7 @@ _DONE_SYSTEM = (
 def _named_plainly(name: str, page: str) -> bool:
     """The name stands in the text as its own words, whatever the case, hyphens and spaces ('cKYC', 'C-KYC', 'e KYC')."""
     letters = re.sub(r"[^a-z0-9]", "", name.lower())
-    return len(letters) >= 3 and bool(re.search(r"(?<![a-z0-9])" + r"[^a-z0-9]{0,3}".join(map(re.escape, letters)) + r"(?![a-z0-9])", page.lower()))
+    return len(letters) >= 2 and bool(re.search(r"(?<![a-z0-9])" + r"[^a-z0-9]{0,3}".join(map(re.escape, letters)) + r"(?![a-z0-9])", page.lower()))
 
 
 def named_when_done(ctx: Ctx, units: list[dict[str, Any]], row_id: str) -> dict[int, dict[str, dict[str, Any] | None]] | None:
@@ -303,9 +303,29 @@ def named_when_done(ctx: Ctx, units: list[dict[str, Any]], row_id: str) -> dict[
             check = verify_quote(words, pages, meta.get("file_name") or "")
             if not check["verified"]:  # a module list prints bare names ('* cKYC'), too short for the quote check
                 check = _bare_name(words, pages) or check
+            if not _abbreviations_there(t, " ".join(pages.values())):
+                continue  # an IMPS letter is no letter about an ATM switch, whatever the model says
             if check["verified"] and (not units[n]["named"] or _named_plainly(t, check["text"]) or _other_name(t, check["text"])):
                 out[n][t] = {"quote": check["text"], "page": check["page"], "pms_doc_id": d, "file_name": meta.get("file_name")}
     return out
+
+
+def _abbreviations_there(thing: str, paper: str) -> bool:
+    """Every abbreviation the asked thing prints (outside brackets: those are examples) stands in the paper, short or written out."""
+    for a in set(re.findall(r"\b[A-Z][A-Z0-9]{1,6}\b", re.sub(r"\([^()]*\)|\be\.?g\.?.*$", " ", thing))) - {"AND", "OR", "OF", "THE", "IT"}:
+        if not _named_plainly(a, paper) and not re.search(r"\b" + r"[a-z]*[\s-]+(?:(?:and|of|for|the)\s+)?".join(re.escape(c) for c in a) + r"[a-z]*\b", paper, re.I):
+            return False
+    return True
+
+
+_STATE_ONLY = set("live operational operation running in use status go completed completion complete successful successfully implemented state production "
+                  "certified certification working stable".split())
+
+
+def _is_state(thing: str) -> bool:
+    """'Live/Operational status' says how a thing stands, not what it is."""
+    words = re.findall(r"[a-z]+", re.sub(r"\([^()]*\)", " ", thing.lower()))
+    return bool(words) and all(w in _STATE_ONLY for w in words)
 
 
 def _bare_name(words: str, pages: dict[int, str]) -> dict[str, Any] | None:
@@ -463,7 +483,7 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
         _hold_to_completion(ctx, units, str(verdict.get("id")), printed_list)
     dropped: list[str] = []
     for u in units:
-        if u.pop("_part_only") and not u.get("named_when_done"):  # a part of what is asked counts only when it is itself proven
+        if u.pop("_part_only") and not any(not _is_state(t) for t in u.get("named_when_done") or {}):  # a part of what is asked counts only when it is itself proven
             u["status"] = "dropped"
             dropped.append(f"{u['unit']}: {'; '.join(u['why'])}")
         u.pop("_core", None), u.pop("_missing", None)

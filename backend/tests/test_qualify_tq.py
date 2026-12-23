@@ -681,3 +681,16 @@ def test_a_proven_part_of_several_things_counts_and_names_the_rest(monkeypatch, 
     assert row["evidence_verdict"] == (I.PARTIAL if possible else I.UTV) and row["proven_marks"] == 0.0
     if possible:
         assert "payment reconciliation" in row["to_get"][0]
+
+
+@pytest.mark.parametrize("thing, paper, there", [
+    ("ATM switch integration", "completed the integration of IMPS Switch services", False), ("ATM switch integration", "ATM EFT Payments Switch", True),
+    ("CBS implementation", "delivered the Core Banking Solution", True), ("ERP implementation", "an Enterprise Resource Planning system", True),
+    ("Interbank integration (e.g., NFS)", "integration with other banks", True), ("Payroll software", "a payroll module", True)])
+def test_an_abbreviation_of_the_asked_thing_stands_in_the_paper(thing, paper, there):
+    assert E._abbreviations_there(thing, paper) is there
+
+
+@pytest.mark.parametrize("thing, state", [("Live/Operational status", True), ("Successfully completed", True), ("ATM switch live", False), ("Reconciliation module", False)])
+def test_a_state_is_no_thing(thing, state):
+    assert E._is_state(thing) is state
