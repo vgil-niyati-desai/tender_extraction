@@ -64,10 +64,13 @@ def cut_negation(piece: str, page: str, quote: str) -> bool:
     if at < 0 or negations(quote):
         return False
     before = re.split(r"[.;:!?•*]\s|\n\s*\n", page[max(0, at - 40):at])[-1]
-    after = re.split(r"[.;:!?•*]\s|\n\s*\n", page[at + len(piece):at + len(piece) + 30])[0]
-    beside = " ".join(before.split()[-2:]) + " | " + " ".join(after.split()[:1])
-    return bool(set(negations(beside)) - {"excluding", "without", "except"}) or \
-        bool(re.search(r"\b(?:without|except|excluding)\s*\|", beside, re.I))
+    after = re.split(r"(?<!\b[Nn]o)(?<!\bNO)[.;:!?•*]\s|\n\s*\n", page[at + len(piece):at + len(piece) + 30])[0]
+    # read with the words that follow, so that 'No 1' and 'Quotation No. 7' stay number labels
+    near = _NUMBER_LABEL.sub("#", " ".join(before.split()[-2:]) + " | " + " ".join(after.split()[:3]))
+    left, right = near.split("|", 1)
+    said = {"not", "no", "non", "nor", "never", "neither", "cannot"}
+    return bool(set(negations(left)) & said) or bool(set(negations(" ".join(right.split()[:1]))) & said) or \
+        bool(re.search(r"\b(?:without|except|excluding)\s*$", left, re.I))
 
 
 @lru_cache(maxsize=1)

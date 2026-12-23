@@ -138,3 +138,14 @@ def test_a_quote_cut_at_a_negation_is_refused(quote, taken):
 ])
 def test_a_real_word_is_never_a_misreading_of_another(quote, page, taken):
     assert verify_quote(quote, {1: page}, "f.pdf", 1, allow_garbled=True)["verified"] is taken
+
+
+@pytest.mark.parametrize("quote, page", [
+    ("Interface for ticket sales with mobile payment", "| Interface for ticket sales with mobile payment No 1 25,000/- 4,500/- |"),
+    ("as per the specifications stated in the sanctioned quotation", "as per the specifications stated in the sanctioned quotation No. "
+     "THE VENDOR/PM/7 of last year"),
+    ("The tenure of this agreement is five years from the start date", "The tenure of this agreement is five years from the start date "
+     "unless terminated sooner"),
+])
+def test_a_number_label_or_a_later_condition_beside_a_quote_is_no_cut(quote, page):
+    assert verify_quote(quote, {1: page}, "f.pdf", 1, allow_garbled=True)["verified"]
