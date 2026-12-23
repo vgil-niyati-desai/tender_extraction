@@ -55,6 +55,53 @@ _EXPERIENCE = re.compile(r"\bexperience\b", re.I)
 _FIN_DOCS = re.compile(r"audited|balance\s+sheet|profit\s*(?:&|and)\s*loss|income\s*tax\s*returns?|\bITRs?\b", re.I)
 _NET_WORTH = re.compile(r"net[\s-]*worth", re.I)
 SOLVENCY_RX = re.compile(r"\bsolvency\b", re.I)
+# solvency asked as a thing to show (a bank's solvency certificate, an amount), not the word in another condition
+# ('no legal case that may affect the solvency / existence of the firm')
+SOLVENCY_ASKED = re.compile(r"solvency\s+(?:certificate|letter|statement)|solvency\s+(?:of|for|amounting\s+to|worth|"
+                            r"not\s+less\s+than)\s+(?:(?:at\s+least|minimum|a\s+minimum\s+of|not\s+less\s+than)\s+)?"
+                            r"(?:₹|Rs\.?|INR|\d)|solvency[^.;]{0,40}?(?:₹|Rs\.?|INR)\s*[\d,.]+|"
+                            r"bank(?:er)?'?s?\s+solvency|solvency\s+(?:from|issued\s+by)\s+(?:a\s+|any\s+|the\s+)?"
+                            r"(?:\w+\s+){0,2}bank|^\s*(?:bank\s+)?solvency\s*(?:certificate)?\s*\.", re.I)
+# the row's accepted proof is a self-declaration / undertaking ...
+_DECL_PROOF = re.compile(r"(?:self[\s-]*)?(?:declar\w*|undertaking|affidavit)(?:\s+(?:certificate|letter|form|format|"
+                         r"on\s+(?:the\s+)?(?:company'?s?\s+|bidder'?s?\s+)?letter\s*head))?|self[\s-]*certifi\w*",
+                         re.I)
+# ... unless it also names real documentary proof
+_REAL_PROOF = re.compile(r"certificate|cop(?:y|ies)|audited|annual\s+reports?|balance\s+sheets?|work\s+orders?|"
+                         r"purchase\s+orders?|\bP\.?O\.?s?\b|completion|contracts?|agreements?|invoices?|"
+                         r"\bITRs?\b|returns?|registration|licen[cs]e|statements?|letters?\s+of|client|"
+                         r"supporting\s+documents?|documentary|proof|evidence|\bCA\b|chartered|reports?|"
+                         r"\bMAF\b|authori[sz]ation|empanelment|accreditation|\blist\s+of|enclos\w*|attach\w*|\bPAN\b|"
+                         r"\bGST\b", re.I)
+# real documents named in the requirement's own text (a list of papers to submit besides the declaration)
+_REQ_DOCS = re.compile(r"certificates?\b|cop(?:y|ies)\b|\bPAN\s+card|work\s+orders?|purchase\s+orders?|audited|"
+                       r"balance\s+sheets?|annual\s+reports?|\blist\s+of|documentary\s+evidence|supporting\s+documents?",
+                       re.I)
+
+
+def declaration_proof(crit: dict[str, Any]) -> bool:
+    """The row's own accepted-proof field (evidence_required) is a self-declaration / undertaking and names no real
+    document: the tender accepts the bidder's word, so the row is a declaration before any PMS search."""
+    ev = str(crit.get("evidence_required") or "").strip()
+    if not ev or not _DECL_PROOF.search(ev):
+        return False
+    rest = _DECL_PROOF.sub(" ", ev)
+    return not _REAL_PROOF.search(rest) and not _REQ_DOCS.search(_DECL_PROOF.sub(" ", crit.get("requirement") or ""))
+
+
+_FORMALITY_WORDS = re.compile(r"consortium|joint[\s-]+ventures?|\bJVs?\b|sub-?\s?contract\w*|blacklist|debar|"
+                              r"declar\w*|undertak\w*|affidavit|conflict\s+of\s+interest|legal\s+cases?|litigation|"
+                              r"not\s+(?:be\s+)?(?:permitted|allowed|eligible|entertained)|integrity\s+pact", re.I)
+
+
+def _formality_sentence(crit: dict[str, Any]) -> bool:
+    """A sentence of the row states a formality of its own (no consortium / JV / sub-contracting, an undertaking)
+    apart from the OEM / authorisation wording."""
+    for sent in re.split(r"(?<=[.;])\s+", crit.get("requirement") or ""):
+        if _FORMALITY_WORDS.search(sent) and not re.search(r"\bOEM\b|authori[sz]|manufacturer|power\s+of\s+attorney|"
+                                                          r"board\s+resolution|solvency|liquid", sent, re.I):
+            return True
+    return False
 # words a requirement must contain for a check type that can give Does Not Meet (the type must match the requirement)
 TYPE_WORDS = {
     "turnover": r"turnover|revenue", "net_worth": r"net[\s-]*worth", "profit": r"profit|loss",
@@ -198,6 +245,80 @@ def unchecked_parts(crit: dict[str, Any], types: list[str]) -> list[dict[str, An
             p["needs_review"] = [f"condition not checked automatically: {name}"]
             p["unchecked_condition"] = name
             out.append(p)
+    return out + uncovered_condition_parts(crit, types)
+
+
+# words that show a sentence's condition is one the row's checks read (per check type)
+_COVER_WORDS = {
+    "oem": r"\bOEMs?\b|authori[sz]|partner|manufacturer|providers?|\bown(?:s|er|ed)?\b|\bIPR\b|copyright|MAF",
+    "declaration": _FORMALITY_WORDS.pattern,
+    "similar_experience": r"experience|implement|projects?|works?\b|orders?|clients?|customers?|executed|completed|"
+                          r"engaged|providing|supplied|deliver",
+    "certification": TYPE_WORDS["certification"] + r"|certified|\btier\b|PCI|CMMI",
+    "authorisation_document": r"attorney|resolution|authori[sz]",
+}
+_COVER_WORDS["compliance_experience"] = _COVER_WORDS["similar_experience"]
+_CONDITION_SENTENCE = re.compile(r"\b(?:should|must|shall|will|required|eligible|permitted|allowed|limited\s+to|only)\b",
+                                 re.I)
+# sentences that are no condition of their own: notes, examples, conditional clauses, counting rules, proof lists
+_NOT_OWN_CONDITION = re.compile(r"^\W*(?:note|n\.b|for\s+example|e\.g|i\.e|if|in\s+(?:this|that|such|the)\s+case|"
+                                r"in\s+case|in\s+respect|where|whereas|failure|benefits?|\d)\b|documentary\s+"
+                                r"(?:evidence|proof)|\b(?:produced|uploaded|enclosed|attached|furnished|submitted)\b|"
+                                r"\bconsidered\b|non-?responsive|photo-?cop|\bmeans\b|\bshall\s+mean\b|refers?\s+to|"
+                                r"\bshall\s+be\s+(?:the|deemed|treated|taken)\b|purview", re.I)
+_ABBREV_END = re.compile(r"\b(?:Rs|i\.e|e\.g|No|Nos|viz|approx|Ltd|Pvt|Sr|Cl|\d+(?:\.\d+)*)\.$", re.I)
+
+
+def condition_sentences(text: str) -> list[str]:
+    """Sentences of a requirement ('Rs. 2 Crores', 'i.e.', '5.4.' are not sentence ends)."""
+    out: list[str] = []
+    for chunk in re.split(r"(?<=[.;])\s+", text or ""):
+        if out and (_ABBREV_END.search(out[-1]) or not re.match(r"\W*[A-Z]", chunk)):
+            out[-1] = f"{out[-1]} {chunk}"
+        else:
+            out.append(chunk)
+    return [x.strip() for x in out if x.strip()]
+
+
+# sentences that state no condition of the bidder's own to prove: prohibitions / declarations, permissions ('may have
+# a tie-up'), and consistency rules for the submitted papers ('names on all documents should be the same')
+_NOT_A_STATED_CONDITION = re.compile(r"\b(?:not|never|no)\s+(?:be\s+)?(?:allowed|permitted|accepted|involved|engaged)|"
+                                     r"\bshall\s+not\b|\bwill\s+not\s+be\b|\b(?:may|can)\s+(?:have|be|also|"
+                                     r"submit|engage|tie)\b|names?\s+(?:appearing\s+)?(?:on|in)\s+(?:all\s+)?"
+                                     r"(?:these|the)\s+documents|should\s+be\s+(?:the\s+)?same\s+or\s+linked", re.I)
+
+
+def uncovered_condition_parts(crit: dict[str, Any], types: list[str]) -> list[dict[str, Any]]:
+    """A paragraph with several conditions: a condition sentence that none of the row's checks reads is shown as not
+    checked (Unable to Verify, needs_review), never silently dropped. The subject (who may meet it) is set aside."""
+    if not types or set(types) <= {"declaration"} or "other" in types:
+        return []
+    sents = [x for x in condition_sentences(condition_text(crit)) if _CONDITION_SENTENCE.search(x)
+             and len(x.split()) > 4 and not _NOT_OWN_CONDITION.search(x) and not _RULE_ONLY.search(x)]
+    if len(sents) < 2:
+        return []
+    rx = []
+    for t in types:
+        key = "oem" if t in ("own_or_oem", "oem_authorisation", "product_ownership") else t
+        w = _COVER_WORDS.get(key) or TYPE_WORDS.get(key)
+        if w:
+            rx.append(w)
+    if len(rx) < len(types):
+        return []  # a check with no word list: coverage cannot be judged, nothing is claimed
+    cover = re.compile("|".join(f"(?:{w})" for w in rx), re.I)
+    out = []
+    for sent in sents:
+        if cover.search(predicate_text(sent)):
+            continue
+        name = " ".join(sent.split())[:160]
+        p = part(f"Condition not checked: {name[:80]}", "other", UTV, f"not checked automatically: this condition of "
+                 f"the row ('{name}') has no check of its own; review by hand", decided_by="none",
+                 gaps=[f"not checked automatically: {name[:100]}"])
+        p["needs_review"] = [f"condition not checked automatically: {name[:100]}"]
+        if not (_DECLARATION.search(name) or _NOT_A_STATED_CONDITION.search(name)):
+            p["unchecked_condition"] = name  # a substantive condition: the row cannot read Meets (policy.finalize)
+        p["formality"] = True  # shown and flagged for review; it does not lower the verdict of the checked parts
+        out.append(p)
     return out
 
 
@@ -251,34 +372,161 @@ _EXPERIENCE_OF_WORK = re.compile(r"experience\s+(?:of\s+\d+\s*years?\s+)?(?:in|o
 
 
 def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[str], str]:
-    """(check types, how): deterministic mapping first; the LLM only when the category says nothing."""
+    """(check types, how): deterministic mapping first; the LLM only when the category says nothing.
+
+    A keyword rule (solvency, power of attorney, liquid assets, OEM authorisation / ownership) may ADD a part to the
+    check of the row's extracted category; it never replaces that check silently (see classification_notes). Who must
+    meet a condition (the subject: 'the OEM and/or authorised partner should ...') never chooses the check."""
     cat = str(criterion.get("category") or "").lower()
     req = criterion.get("requirement") or ""
     text = f"{criterion.get('title') or ''}. {req}"
-    types: list[str] = []
     threshold = bool(_THRESHOLD.search(req))
-    if SOLVENCY_RX.search(text):  # a bank solvency certificate is its own document check, never net worth
-        return ["solvency"] + (["net_worth"] if _NET_WORTH.search(req) else []), "rule"
     if _NOT_A_CONDITION_ROW(req):  # the buyer's rights or counting rules only: nothing the bidder must hold
         return ["declaration"], "rule"
     if len(_PARTICULARS.findall(req)) >= 3 and (not threshold or len(_PARTICULARS.findall(req)) >= 5):
         return ["declaration"], "rule"  # a form of particulars (name, address, phone ...) the bidder fills
-    if (_AUTH_DOC.search(str(criterion.get("title") or "")) or len(req.split()) <= 30 and _AUTH_DOC.search(req)
-            or _AUTH_DOC.search(req[:120])) \
+    if declaration_proof(criterion):  # the row's own accepted proof is a self-declaration / undertaking
+        return ["declaration"], "rule"
+    base = _category_types(criterion, cat, req, text, threshold)
+    keyword = _keyword_types(criterion, req, text, threshold)
+    if not keyword:
+        types = base
+    elif not base or base == keyword:
+        types = keyword
+    elif base == ["declaration"]:
+        # a formality row (consortium, undertaking) that also asks for an authorisation / a solvency proof: the
+        # keyword check decides, the declaration stays as an action when the row states a formality of its own
+        types = keyword + (["declaration"] if _formality_sentence(criterion) else [])
+    elif keyword == ["declaration"]:  # 'authorisation letter, if applicable' inside a substantive row: the
+        types = base                  # row's own check decides; nothing to add
+    elif keyword[0] == "solvency" and base[0] in ("turnover", "net_worth", "profit", "financial_documents"):
+        types = keyword  # a bank solvency certificate is its own document check, never net worth / turnover
+    elif type_matches(base[0], criterion):
+        types = base + [t for t in keyword if t not in base]  # both conditions are checked
+    else:
+        types = keyword  # the category's own words are not in the row: the keyword check is the row's check
+    if types and not (not base and keyword and oem_branches(criterion)["auth_proof_only"]):
+        return types, "rule"
+    # an authorisation named only in the accepted-proof field of a row whose category says nothing: the row's own
+    # check is still chosen (LLM), the authorisation is added to it
+    extra = keyword if types else []
+    if ctx is not None and ctx.llm.enabled:
+        got = ctx.llm.json_call(
+            "classify",
+            "You classify one tender eligibility criterion into exactly one check type. Reply with JSON "
+            '{"check_type": "<one of the allowed types>", "reason": "<short>"}.',
+            f"Allowed types: {', '.join(LLM_TYPES)}.\n\nCriterion title: {criterion.get('title')}\n"
+            f"Requirement: {criterion.get('requirement')}\nEvidence required: {criterion.get('evidence_required')}",
+            max_tokens=200, section=criterion.get("id"))
+        if got and got.get("check_type") in LLM_TYPES and type_matches(got["check_type"], criterion):
+            return [got["check_type"]] + [t for t in extra if t != got["check_type"]], "llm"  # the LLM cannot route a
+            # criterion to a check its words do not ask
+    if extra:
+        return extra, "rule"
+    return ["other"], "default"
+
+
+# checks a row's wording can name whatever its category (see _keyword_types)
+KEYWORD_TYPES = ("solvency", "authorisation_document", "liquid_assets", "own_or_oem", "oem_authorisation",
+                 "product_ownership")
+
+
+def classification_notes(crit: dict[str, Any], types: list[str]) -> list[str]:
+    """Review reasons where the wording's check and the extracted category disagree: the category's check is not run
+    (the wording's check replaced it), or the wording added a check of its own to the category's."""
+    cat = str(crit.get("category") or "").lower()
+    cat_type = CATEGORY_MAP.get(cat)
+    kw = [t for t in types if t in KEYWORD_TYPES]
+    if not cat_type or not kw or types == ["declaration"]:
+        return []
+    if cat_type not in types and not ({cat_type, *types} <= {"turnover", "net_worth", "profit", "solvency",
+                                                             "financial_documents", "liquid_assets"}):
+        return [f"classification: the extracted category ({cat}) asks for a {cat_type} check, the wording for "
+                f"{', '.join(kw)}; only {', '.join(types)} was checked"]
+    if cat_type in types:
+        return [f"classification: besides the {cat_type} check of the category ({cat}), the wording also asks for "
+                f"{', '.join(kw)}; both are checked"]
+    return []
+
+
+# --- who must meet the condition (the subject) vs what must be shown (the check)
+_HOLDER_NOUN = (r"(?:(?:principal|lead|prime|sole|main)\s+)?(?:bidders?|tenderers?|applicants?|SIs?|system\s+integrators?|"
+                r"(?:CBS\s+|IT\s+|cloud\s+)?service\s+providers?|OEMs?|original\s+equipment\s+manufacturers?|"
+                r"manufacturers?|vendors?|agency|agencies|MSPs?|firms?|compan(?:y|ies)|"
+                r"(?:authori[sz]ed\s+)?(?:implementation\s+)?(?:partners?|representatives?|resellers?|dealers?|"
+                r"distributors?))(?:\s*\(\s*(?:OEM|SI|MSP|CSP)\s*\))?")
+_HOLDER_JOIN = r"\s*(?:/|,|&|\band\s*/\s*or\b|\bor\b|\band\b)\s*(?:the\s+|its\s+|their\s+|his\s+|an?\s+)?"
+_HOLDER_SUBJECT = re.compile(rf"^\s*(?:the\s+|an?\s+)?{_HOLDER_NOUN}(?:{_HOLDER_JOIN}{_HOLDER_NOUN})*", re.I)
+_HOLDER_PAREN = re.compile(rf"\(\s*(?:the\s+)?{_HOLDER_NOUN}(?:{_HOLDER_JOIN}{_HOLDER_NOUN})*\s*\)", re.I)
+
+
+def predicate_text(text: str) -> str:
+    """Each sentence without its subject when that subject only names who may meet it ('The bidder/OEM or authorised
+    partner must have ...' -> 'must have ...'), and without bracketed lists of such holders ('(OEM or partner)')."""
+    out = []
+    for sent in re.split(r"(?<=[.;:])\s+|\n+", text or ""):
+        sent = _HOLDER_PAREN.sub(" ", sent)
+        m = _HOLDER_SUBJECT.match(sent)
+        if m and re.match(r"\s*(?:'s\b|’s\b)", sent[m.end():]) is None:
+            sent = sent[m.end():]
+        out.append(sent)
+    return " ".join(out)
+
+
+# the authorisation itself is what must be shown: a MAF, an authorisation letter / certificate from the OEM, a partner
+# certificate, a partner 'certified by the OEM'
+_AUTH_PROOF = re.compile(r"\bbe\s+authori[sz]ed\s+(?:by|from)\s+(?:the\s+|its\s+|an?\s+)?(?:\w+\s+){0,3}?(?:OEMs?|"
+                         r"manufacturers?|vendors?|principals?|service\s+providers?)\b|\bMAF\b|manufacturer'?s?\s+authori[sz]ation|authori[sz]ation\s+(?:letter|certificate|form)|"
+                         r"letter\s+of\s+authori[sz]ation|(?:OEM|vendor|principal)'?s?\s+authori[sz]ation|"
+                         r"partner(?:ship)?\s+certificate|authori[sz]ed\s+partners?\W+(?:\w+\W+){0,3}?certified\s+by|"
+                         r"(?:partners?|resellers?|distributors?)\W+(?:\w+\W+){0,3}?certified\s+by\s+(?:the\s+)?"
+                         r"(?:\w+\s*/\s*)?(?:OEM|original\s+equipment|manufacturer|principal)", re.I)
+# 'the OEM or its authorised partner' / 'authorised partner or the OEM': the bidder's own product meets the first branch
+_OEM_OR_PARTNER = re.compile(r"(?:OEM|manufacturer|in-?house|\bown\b|providers?)\W+(?:\w+\W+){0,6}?or\W+"
+                             r"(?:\w+\W+){0,4}?(?:authori[sz]ed|partner|reseller|dealer)|authori[sz]ed\W+(?:\w+\W+){0,6}?"
+                             r"or\W+(?:\w+\W+){0,4}?(?:OEM|manufacturer|in-?house)", re.I)
+
+
+def oem_branches(crit: dict[str, Any]) -> dict[str, bool]:
+    """Which OEM checks the row's own words ask for, read with the subject (who) set aside:
+    auth: an authorisation / partner status is the thing shown; own: the bidder must own the product;
+    either: 'OEM or authorised partner', so the bidder's own product satisfies without a letter."""
+    req = crit.get("requirement") or ""
+    title = str(crit.get("title") or "")
+    pred = predicate_text(f"{title}. {req}")
+    ev = str(crit.get("evidence_required") or "")
+    in_text = bool(_OEM_PARTNER.search(pred) or _AUTH_PROOF.search(pred) or _AUTH_PROOF.search(req))
+    in_proof = bool(_AUTH_PROOF.search(ev))
+    own = bool(_OEM_SELF.search(pred))
+    either = bool(_OEM_OR_PARTNER.search(f"{title}. {req}"))
+    return {"auth": in_text or in_proof, "auth_proof_only": in_proof and not in_text, "own": own, "either": either}
+
+
+def _keyword_types(crit: dict[str, Any], req: str, text: str, threshold: bool) -> list[str]:
+    """The check a row's wording names whatever its category (solvency certificate, power of attorney, liquid
+    assets, OEM authorisation / ownership); [] when none is named."""
+    title = str(crit.get("title") or "")
+    if SOLVENCY_ASKED.search(text):  # a bank solvency certificate is its own document check
+        return ["solvency"] + (["net_worth"] if _NET_WORTH.search(req) else [])
+    if (_AUTH_DOC.search(title) or len(req.split()) <= 30 and _AUTH_DOC.search(req) or _AUTH_DOC.search(req[:120])) \
             and not threshold and not re.search(r"\bOEM\b|manufacturer|vendor", text, re.I):
-        return ["authorisation_document"], "rule"  # POA / board resolution: proved only by that document
-    if _LIQUID.search(str(criterion.get("title") or "")) or (_LIQUID.search(req) and not _NET_WORTH.search(text)
-                                                              and not re.search(r"turnover", text, re.I)):
-        return ["liquid_assets"], "rule"
-    if _OEM_PARTNER.search(text) and _OEM_SELF.search(text) and re.search(
-            r"(?:OEM|manufacturer|in-?house|own\s+product)\W+(?:\w+\W+){0,6}?or\W+(?:\w+\W+){0,4}?(?:authori[sz]ed|"
-            r"partner|reseller|dealer)|authori[sz]ed\W+(?:\w+\W+){0,6}?or\W+(?:\w+\W+){0,4}?(?:OEM|manufacturer|"
-            r"in-?house)", text, re.I):
-        return ["own_or_oem"], "rule"  # 'the OEM or its authorised partner': either one satisfies
-    if _OEM_PARTNER.search(text):
-        return (["declaration"] if _IF_APPLICABLE.search(text) else ["oem_authorisation"]), "rule"
-    if _OEM_SELF.search(text):
-        return ["product_ownership"], "rule"
+        return ["authorisation_document"]  # POA / board resolution: proved only by that document
+    if _LIQUID.search(title) or (_LIQUID.search(req) and not _NET_WORTH.search(text)
+                                 and not re.search(r"turnover", text, re.I)):
+        return ["liquid_assets"]
+    b = oem_branches(crit)
+    if b["auth"] and b["either"]:
+        return ["own_or_oem"]  # 'the OEM or its authorised partner': either one satisfies
+    if b["auth"]:
+        return ["declaration"] if _IF_APPLICABLE.search(text) else ["oem_authorisation"]
+    if b["own"]:
+        return ["product_ownership"]
+    return []
+
+
+def _category_types(criterion: dict[str, Any], cat: str, req: str, text: str, threshold: bool) -> list[str]:
+    """The check of the row's extracted category (and the parts its own words add)."""
+    types: list[str] = []
     if (_SELF_DECLARATION.search(req) or _FORM.search(req)) and not threshold:
         types = ["declaration"]
     elif cat in FORMALITY_CATEGORIES:
@@ -324,19 +572,7 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
             re.search(r"\d[\d,]*\s+(?:employees|staff|personnel|workers)\s+on\s+(?:its|the|their)\s+(?:payroll|rolls?)",
                       req, re.I):
         types.append("personnel")  # 'with not less than 300 employees on its payroll' is a part of its own
-    if types:
-        return types, "rule"
-    if ctx is not None and ctx.llm.enabled:
-        got = ctx.llm.json_call(
-            "classify",
-            "You classify one tender eligibility criterion into exactly one check type. Reply with JSON "
-            '{"check_type": "<one of the allowed types>", "reason": "<short>"}.',
-            f"Allowed types: {', '.join(LLM_TYPES)}.\n\nCriterion title: {criterion.get('title')}\n"
-            f"Requirement: {criterion.get('requirement')}\nEvidence required: {criterion.get('evidence_required')}",
-            max_tokens=200, section=criterion.get("id"))
-        if got and got.get("check_type") in LLM_TYPES and type_matches(got["check_type"], criterion):
-            return [got["check_type"]], "llm"  # the LLM cannot route a criterion to a check its words do not ask
-    return ["other"], "default"
+    return types
 
 
 # ---------------------------------------------------------------- legal entity / years in business
@@ -2370,7 +2606,8 @@ _PRODUCT_STOP = {"the", "a", "an", "of", "for", "and", "or", "be", "must", "shou
                  "software", "system", "web", "based", "proposed", "oem", "original", "equipment", "manufacturer",
                  "in", "house", "developed", "own", "product", "ready", "made", "proven", "specifically", "designed",
                  "sector", "with", "its", "is", "to", "by", "copy", "certificate", "ipr", "copyright", "all", "both",
-                 "from", "one", "single", "company", "no", "partner", "solutions", "allowed", "third", "party"}
+                 "from", "one", "single", "company", "no", "partner", "solutions", "allowed", "third", "party",
+                 "tier", "eligible", "participate", "individual", "entities", "entity", "authorized", "authorised"}
 # words every copyright / IPR registration prints whatever the work is ('Copyright Office', 'Registrar of
 # Copyrights', 'Government of India'): never evidence that the registered work is the product asked for
 _REGISTRATION_BOILERPLATE = {"office", "registrar", "copyrights", "registration", "registered", "register", "government",
@@ -2386,6 +2623,9 @@ def _product_items(req: str) -> list[str]:
     body = re.sub(r"\([^()]*\)", " ", m.group(1) if m else req)  # '(ATM, POS, UPI)' details one item
     body = re.split(r"(?<=[.])\s+(?=[A-Z])", body)[0] if not re.search(r"\d+\.\d+\.\d+", body) else body
     items = [i.strip(" .;,()") for i in re.split(r"\s*(?:\d+(?:\.\d+){1,3}|;|,|\band\b|\(|\))\s*", body)]
+    # 'Tier-1 CBS solutions are eligible to participate': the product is the noun phrase, not the clause after it
+    items = [re.split(r"\s+(?:are|is|should|must|shall|will|having|has|have|can|may)\b", i, maxsplit=1, flags=re.I)[0]
+             for i in items]
     items = [i for i in items if len([w for w in re.findall(r"[A-Za-z]+", i) if w.lower() not in _PRODUCT_STOP]) >= 1
              and not re.search(r"copyright|intellectual\s+property|\bIPR\b|\bon\s+its\s+name\b", i, re.I)]
     return items[:8] or [req]
