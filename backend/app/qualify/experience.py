@@ -993,6 +993,14 @@ def flagged(e: dict | None) -> bool:
     return bool(e) and (e.get("template") or {}).get("level") == "template"
 
 
+def completion_proof(ids: list[str], by_id: dict[str, dict]) -> tuple[list[str], list[str]]:
+    """(real, template): the completion-type papers (completion / go-live certificate, client testimonial) among
+    ``ids``, split into real ones and ones that look like an unfilled template ('[Bank Name]'). A template completion
+    letter next to a real order proves the order, never the completion. Shared by the PQ and TQ matchers."""
+    done = [i for i in ids if i in by_id and PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1]
+    return [i for i in done if not flagged(by_id[i])], [i for i in done if flagged(by_id[i])]
+
+
 def template_ref(e: dict) -> str:
     sig = ((e.get("template") or {}).get("signals") or [{}])[0]
     trigger = f" (p.{sig.get('page')}: '{sig.get('quote')}')" if sig.get("quote") else ""
@@ -1872,8 +1880,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         pending = [i for i in ids if PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1
                    and PENDING.search(by_id[i]["quote"])]
         pending_docs = {by_id[i].get("pms_doc_id") for i in pending}
-        done_ids = [i for i in ids if PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1
-                    and by_id[i].get("pms_doc_id") not in pending_docs]
+        real_done, template_done = completion_proof(ids, by_id)
+        done_ids = [i for i in real_done if by_id[i].get("pms_doc_id") not in pending_docs]
         if status in ("match", "close") and pending and not done_ids:
             if status == "match":
                 status, rule_applied = "close", True
@@ -1882,7 +1890,13 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                        "is not shown")
         elif status == "match" and needs_completion and not done_ids:
             status, rule_applied = "close", True
-            why.append("only award documents (LoI / work order / contract): award is shown, completed work is not")
+            if template_done:
+                refs = sorted({template_ref(by_id[i]) for i in template_done})
+                why.append("its completion paper " + "; ".join(refs) + " looks like an unfilled template; signed copy "
+                           "not confirmed: the award is shown, completed work is not")
+                template_fixes.extend(f"get the signed copy of {by_id[i].get('file_name')}" for i in template_done)
+            else:
+                why.append("only award documents (LoI / work order / contract): award is shown, completed work is not")
         if status == "match" and ids and all(flagged(by_id[i]) for i in ids):
             status, rule_applied = "close", True
             refs = sorted({template_ref(by_id[i]) for i in ids})
