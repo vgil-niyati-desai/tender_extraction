@@ -796,3 +796,27 @@ def with_estimate(requirement: str, estimate: float | None) -> str:
         lakh = float(m.group(1)) * estimate / 100 / 1e5
         return f"{m.group(0)} (= Rs {lakh:,.2f} lakh)".replace(".00 lakh", " lakh")
     return _PCT_OF_ESTIMATE.sub(add, requirement or "")
+
+
+# a corrigendum change of the bid submission deadline ('NIB End date of Bid submission', 'Last date of submission',
+# 'Bid due date'), not of the bid opening, pre-bid meeting or document sale
+_SUBMISSION_CLAUSE = re.compile(r"(?:end|last|closing|due)\s+date[^|]{0,30}?(?:bid\s+)?submission|submission\s+"
+                                r"(?:end|last|closing|due)?\s*date|bid\s+due\s+date|last\s+date\s+(?:and\s+time\s+)?"
+                                r"(?:for|of)\s+(?:receipt|submission)", re.I)
+
+
+def amended_bid_date(meta_date: date | None, changes: list | None) -> date | None:
+    """The latest bid submission date: tender_meta's final date, or a later one that a corrigendum change sets for
+    the submission deadline (each corrigendum's 'after' date). Never moves the date earlier."""
+    best = meta_date
+    for ch in changes or []:
+        if not isinstance(ch, dict) or not _SUBMISSION_CLAUSE.search(f"{ch.get('clause_ref') or ''} "
+                                                                      f"{ch.get('before') or ''}"):
+            continue
+        if re.search(r"open|pre-?bid|meeting|sale|download", str(ch.get("clause_ref") or ""), re.I):
+            continue
+        m = _DATE_ANY.search(str(ch.get("after") or ""))
+        d = parse_tender_date(m.group(0)) if m else None
+        if d and (best is None or d > best):
+            best = d
+    return best

@@ -852,3 +852,24 @@ def test_a_row_deleted_by_corrigendum_is_recognised(crit, changes):
 ])
 def test_other_rows_and_amendments_are_not_deleted(crit, changes):
     assert C.deleted_by_corrigendum(crit, changes) is None
+
+
+# ---------------------------------------------------------------- the latest amended submission date is the bid date
+
+@pytest.mark.parametrize("changes, want", [
+    ([{"clause_ref": "NIB End date of Bid submission", "after": "21.08.2026 at 03:00 PM"},
+      {"clause_ref": "NIB End date of Bid submission", "after": "31.08.2026 at 03:00 PM"},
+      {"clause_ref": "NIB Date/Time/Place of Technical Bid Opening", "after": "05.09.2026 at 03:30 PM"}], date(2026, 8, 31)),
+    ([{"clause_ref": "Last date of submission of bids", "after": "15/09/2026 17:00"}], date(2026, 9, 15)),
+])
+def test_a_corrigendum_extension_moves_the_bid_date(changes, want):
+    assert C.P.amended_bid_date(date(2026, 8, 21), changes) == want
+
+
+@pytest.mark.parametrize("changes", [
+    [{"clause_ref": "Pre-bid meeting date", "after": "30.09.2026"}],
+    [{"clause_ref": "Date of technical bid opening", "after": "30.09.2026"}],
+    [{"clause_ref": "Last date of submission", "after": "10.08.2026"}],  # never earlier than tender_meta
+])
+def test_other_dates_never_move_the_bid_date(changes):
+    assert C.P.amended_bid_date(date(2026, 8, 21), changes) == date(2026, 8, 21)
