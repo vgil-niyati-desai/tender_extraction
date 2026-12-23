@@ -287,7 +287,9 @@ def _own_product_asked(ctx: Ctx, crit: dict[str, Any], products: list[str]) -> b
     # the demand must be about this product: 'own software ... . It is interfaced with the dispensers' asks nothing of the dispensers
     clauses = [" ".join(re.findall(r"\w+", x.lower())) for x in re.split(r"(?<=[a-z)])[.;]\s+", str(crit.get("requirement") or ""))]
     names = {w.lower() for p in products for w in p.split()}
-    return any((plain[0] in c or c in plain[0]) and names & set(c.split()) for c in clauses if c)
+    # its own clause, or the one just before ('Telemedicine platform: ... . Platforms taken from partners are not eligible')
+    return any((plain[0] in c or c in plain[0]) and names & set((clauses[n - 1] + " " + c if n else c).split())
+               for n, c in enumerate(clauses) if c)
 
 
 def other_provider_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:

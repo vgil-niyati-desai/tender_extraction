@@ -68,6 +68,11 @@ def test_must_not_warn(req, answer, enabled, types_):
     assert provider(req, answer, enabled, types_)[0] == []
 
 
+def test_the_demand_may_follow_the_sentence_that_names_the_product():
+    req = "The gateway is offered by the bidder as sole developer. Products taken from partners are not eligible."
+    assert len(provider(req, {"own_product_only": True, "words": "Products taken from partners are not eligible"})[0]) == 1
+
+
 def test_the_demand_must_be_about_the_product_the_paper_names():
     req = "The billing software must be built and owned by the bidder. It is interfaced with the gateway of the board."
     assert provider(req, {"own_product_only": True, "words": "must be built and owned by the bidder"})[0] == []
