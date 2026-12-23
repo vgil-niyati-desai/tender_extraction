@@ -85,3 +85,15 @@ def test_only_what_is_no_condition_of_one_project_is_taken_out(condition, others
     row = "Data migration for urban banks, satisfactory audits. A list with year and phone number shall be enclosed."
     got = {"ok": True, "asked": [], "not_asked": [{"words": "A list with year and phone number shall be enclosed", "why": "papers"}]}
     assert A.not_asked_of_a_project(condition, others, row, got) == why
+
+
+@pytest.mark.parametrize("asked, marks, back", [
+    ("ERP experience", "10 Marks per project under a single work order", True), ("ERP experience", "5 marks for each completed project for a municipal body", True),
+    ("ERP experience", "2 marks per project of Rs 2 crore or more", True), ("ERP experience", "2 marks per project in the last 5 years", True),
+    ("Past experience", "Count only those projects which are live: 5 marks each", True), ("web portals", "3 universities: 10 marks; 1 university: 4 marks", True),
+    ("web portals for universities", "3 universities: 10 marks; 1 university: 4 marks", False), ("ERP projects", "1-2 projects: 5 marks; 3 or more projects: 10 marks", False),
+    ("ERP projects", "5 marks per project (Max 4 Projects)", False), ("ERP projects", "Full marks if complied, otherwise zero", False), ("ERP projects", "maximum score as 25 marks", False),
+    ("ERP projects", "Marks: 10 (ten) for compliance, partial marks not admissible", False), ("Years in business", "5 to 10 yrs = 5 marks; > 10 yrs = 10 marks", False)])
+def test_a_condition_filed_under_marks_is_asked_and_plain_marking_is_not(asked, marks, back):
+    got = A.checklist(Says({"asked": [entry(asked)], "not_asked": [{"words": marks, "why": "marks"}]}), "", f"{asked}. {marks}")
+    assert got["ok"] and ([a["words"] for a in got["asked"] if a["kind"] == "unclear"] == [marks]) is back

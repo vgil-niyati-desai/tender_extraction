@@ -24,6 +24,7 @@ from backend.app.qualify.quotes import verify_quote
 from . import items as I
 from . import own_words as O
 from . import scheme as S
+from . import whole_row
 
 PROVEN, POSSIBLE = "proven", "possible"
 _EXP = ("similar_experience", "compliance_experience")
@@ -47,6 +48,8 @@ def conditions(item: dict[str, Any]) -> str:
     words = {w for w in re.findall(r"[a-z]{4,}", title.lower())}
     same = words and len(words & set(re.findall(r"[a-z]{4,}", body.lower()))) >= 0.7 * len(words)
     out = body if same else f"{title}. {body}".strip(" .") if body else title
+    won = whole_row.from_marks(item, f"{title}. {out}")  # what stands only in the marks sentence: '5 marks per ERP project under a single work order'
+    out = f"{out.rstrip(' .')}. {won}" if won else out
     parent = str(item.get("_parent_text") or "").strip()
     return f"{parent.rstrip('.')}. {out}" if parent else out
 

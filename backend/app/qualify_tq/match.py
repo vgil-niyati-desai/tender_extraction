@@ -30,6 +30,8 @@ from . import items as I
 from . import lists as L
 from . import reading
 from . import scheme as S
+from . import whole_row
+from .asked import checklist
 
 SCHEMA = "qualify_tq/2"
 CR = 1e7
@@ -56,8 +58,14 @@ class Result:
         self.pq: list[dict[str, Any]] = []
         self.rejected: list[str] = []
         self.basis: str | None = None
+        self.measured: list[str] = []  # words and figures of the row a check used without asking PQ
         self.below_lowest = False
         self.person_reason: str | None = None
+
+    def ask(self, ctx: Ctx, item: dict[str, Any], requirement: str, category: str, **kw: Any) -> dict[str, Any]:
+        """Put a question to PQ and remember its words: what no question holds was not checked (_nothing_unasked)."""
+        self.measured.append(requirement)
+        return E.ask_pq(ctx, item, requirement, category, **kw)
 
     def take(self, v: dict[str, Any]) -> dict[str, Any]:
         """Keep PQ's own verdict and reasons for the reader."""
@@ -100,7 +108,7 @@ def experience(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     by_value = s.get("measure") == "rupees" and s["kind"] in ("bands", "all_or_nothing", "proportional")
     lows = [b["lo"] for b in s["bands"]] if by_value and s["kind"] == "bands" else []
     floor = min(options) if options else min(lows) if lows and all(lows) else s.get("target") if by_value else None
-    v = E.ask_pq(ctx, E.with_search_words(item, text, ctx.tender), E.experience_requirement(text, s, floor, ctx.tender), "experience_similar_works")
+    v = r.ask(ctx, E.with_search_words(item, text, ctx.tender), E.experience_requirement(text, s, floor, ctx.tender), "experience_similar_works")
     clients = s.get("measure") == "clients"
     r.units, r.rejected = E.project_units(ctx, v, count_clients=clients, want_value=by_value or bool(options))
     r.take(v)
@@ -173,12 +181,13 @@ def _listed(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], listed: dict[str,
     """Marks for a list of things: all of them, each on its own, or how many of them one project covers. PQ reads the
     list as alternatives and records, with quoted words, which of them each project shows."""
     things = listed["things"]
+    r.measured += [*things, "module modules service services item items system systems channel channels"]  # asked under their short names
     short = {t: E.short_name(t) for t in things} if s["kind"] != "named" else {t: t for t in things}
     if len(set(short.values())) < len(things):
         short = {t: t for t in things}
     asked = L.question(listed, short) if listed["asked"] else E.list_requirement(str(item.get("title") or ""), list(short.values()))
     parent = str(item.get("_parent_text") or "").strip()
-    v = E.ask_pq(ctx, item, f"{parent.rstrip('.')}. {asked}" if parent else asked, "experience_similar_works")
+    v = r.ask(ctx, item, f"{parent.rstrip('.')}. {asked}" if parent else asked, "experience_similar_works")
     r.notes.append(f"asked as a list ({listed['source']}): {asked}")
     units, r.rejected = E.project_units(ctx, v, count_clients=False, printed_list=True)
     r.take(v)
@@ -218,6 +227,27 @@ def _listed(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], listed: dict[str,
     return r
 
 
+def _all_of(cond: str) -> list[str]:
+    """The certificates of a condition that each must be held: 'ISO 9001 and ISO 27001', 'ISO 9001, 27001 & CMMI Level 3'. A choice ('A or B', 'A / B') stays one entry; [] when there is no
+    more than one to show."""
+    text = re.sub(r"(ISO\s*(?:/\s*IEC\s*)?\d{4,5}(?:\s*:\s*\d{4})?(?:\s*(?:,|&|and|or|/)\s*(?:ISO\s*)?\d{4,5}\b)+)",
+                  lambda m: re.sub(r"(?<![\d:])(?<!ISO )(?<!IEC )(\d{4,5})\b(?!\s*ISO)", r"ISO \1", re.sub(r"ISO\s*(?:/\s*IEC\s*)?", "", m.group(1), flags=re.I)), cond, flags=re.I)
+    found = [m.span() for m in E._CERT_TOKEN.finditer(text)]
+    groups: list[list[str]] = []
+    mixed = any(re.search(r"\bor\b", text[a[1]:b[0]], re.I) for a, b in zip(found, found[1:])) and not any(
+        re.search(r"\band\b|&", text[a[1]:b[0]], re.I) for a, b in zip(found, found[1:]))  # 'A, B or C': the comma is an 'or' too
+    for n, (a, b) in enumerate(found):
+        between = text[found[n - 1][1]:a] if n else ""
+        choice = n and (re.search(r"\bor\b|/", between, re.I) or mixed or re.search(r"\bany\s+(?:one|1)\b|\beither\b", text, re.I))
+        (groups[-1].append if choice else lambda x: groups.append([x]))(" ".join(text[a:b].split()))
+    family = lambda c: re.sub(r"\D", "", c)[:5] if re.match(r"ISO", c, re.I) and re.match(r"\D*\d{5}", c) else re.sub(r"\D", "", c)[:4] if re.match(r"ISO", c, re.I) else c.lower()  # noqa: E731
+    out: dict[str, str] = {}
+    for g in groups:  # 'ISO 9001, ISO 9001:2015': one certificate in two spellings
+        key = " or ".join(sorted({family(c) for c in g}))
+        out[key] = max(out.get(key, ""), " or ".join(dict.fromkeys(g)), key=len)
+    return list(out.values()) if len(out) > 1 else []
+
+
 def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     r = Result()
     title, body = str(item.get("title") or ""), str(item.get("description") or "")
@@ -229,6 +259,7 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         r.units = [E.cert_unit(ctx, item, b["label"], n, b["marks"]) for n, b in enumerate(s["bands"], 1)]
     elif s.get("measure") == "certificates" and s["kind"] in ("bands", "per_unit", "proportional", "base_increment") or \
             s.get("target") and s.get("measure") == "certificates":
+        r.measured.append(f"{S.top_need(s) or ''}".removesuffix(".0"))
         for n, (name, asked) in enumerate(E.held_certificates(ctx, whole), 1):
             u = E.cert_unit(ctx, item, name, n)
             if not asked and u["status"] == E.PROVEN:
@@ -238,11 +269,15 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
                 r.units.append(u)
     else:
         cond = s.get("condition") or I.strip_marking(whole) or title
+        r.measured += [m.group(0) for m in E._CERT_TOKEN.finditer(cond)]  # each of them is tried
         named = [m.group(0) for m in E._CERT_TOKEN.finditer(cond)] or [m.group(0) for m in E._CERT_TOKEN.finditer(title)]
         if s["kind"] == "person" and not named:
             generic = [k for k in ("ISO", "CMMI") if re.search(rf"\b{k}\b", whole)]
             named = [n for n, _ in E.held_certificates(ctx, "")] if generic else []
-        if s["kind"] == "person" and named:
+        every = _all_of(cond) or _all_of(title)
+        if every:  # joined by 'and': each one is asked for, and only all of them meet the row
+            r.units = [E.cert_unit(ctx, item, name, n) for n, name in enumerate(every, 1)]
+        elif s["kind"] == "person" and named:
             r.units = [E.cert_unit(ctx, item, name, n) for n, name in enumerate(dict.fromkeys(named), 1)]
         else:
             r.units = [E.cert_unit(ctx, item, cond if E._CERT_TOKEN.search(cond) or not E._CERT_TOKEN.search(title) else title, 1)]
@@ -264,7 +299,8 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     else:
         one = s["kind"] == "all_or_nothing" and s.get("measure") != "certificates"  # 'Level 3' is no count of certificates
         full = {**s, "target": None} if one else s
-        _set(r, S.marks_for(full, p) if p else 0.0, S.marks_for(full, m) if m else 0.0)
+        whole_p, whole_m = (p == len(r.units), m == len(r.units)) if one and len(r.units) > 1 else (p, m)  # all or nothing: all of them
+        _set(r, S.marks_for(full, p) if whole_p else 0.0, S.marks_for(full, m) if whole_m else 0.0)
     r.basis = f"{p} certificate(s) in force on the bid date" if p else None
     return r
 
@@ -275,6 +311,13 @@ def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     t = E.turnover(ctx, item, s, text)
     r.open += t["open"]
     r.notes.append(f"financial years: {t['period_how']}")
+    r.measured += [str(t.get("segment") or ""), " ".join(t["fys"]), str(t["period_how"]), *[m.group(0) for m in P.PERIOD_RX.finditer(text)]]
+    if re.search(r"\bnet[\s-]*worth\b", text, re.I) and t["measure"] is not None:  # 'turnover with positive net worth': asked too, by PQ's own check
+        when = P.PERIOD_RX.search(text)
+        v = r.take(r.ask(ctx, item, f"The bidder should have a positive net worth{f' in the {when.group(0)}' if when else ''}.", "net_worth", part=".n"))
+        if v["verdict"] != I.MEETS:
+            t["open"].append(f"positive net worth: {v['explanation'][:200]}")
+            r.open.append(t["open"][-1])
     figures = [e for e in t["_evidence"] if (e.get("values") or {}).get("fy")]
     r.units = [{"unit": f"FY {fy}", "status": E.POSSIBLE if t["open"] else E.PROVEN, "turnover_inr": val,
                 "evidence_ids": [e["id"] for e in figures if e["values"]["fy"] == fy and "net worth" not in str(e.get("fact"))],
@@ -312,7 +355,7 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     text = E.conditions(item)
     top = S.top_need(s) or 1
     field = E.field_of_work(text)
-    age_v = r.take(E.ask_pq(ctx, item, f"The company should be in business for at least {int(top)} years.", "years_in_business",
+    age_v = r.take(r.ask(ctx, item, f"The company should be in business for at least {int(top)} years.", "years_in_business",
                             part=".a", proof=""))
     inc = ctx.identity.get("incorporated")
     ref = P.reference_date(text, ctx.bid_date)[0]
@@ -328,7 +371,7 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         possible_y = age
         proven_y = None if field else age
     if field:
-        v = r.take(E.ask_pq(ctx, item, f"The bidder should have minimum {int(top)} years of experience in {field}.",
+        v = r.take(r.ask(ctx, item, f"The bidder should have minimum {int(top)} years of experience in {field}.",
                             "experience_similar_works", part=".b"))
         ev = E.evidence_of(v)
         p = next((p for p in v["parts"] if p.get("duration")), None)
@@ -400,7 +443,7 @@ def by_threshold(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], category: st
         steps = [S.top_need(s)] if S.top_need(s) else [None]
     proven = possible = 0.0
     for n, step in enumerate(steps, 1):
-        v = r.take(E.ask_pq(ctx, item, ask(step), category, part=f".s{n}"))
+        v = r.take(r.ask(ctx, item, ask(step), category, part=f".s{n}"))
         ids = list(dict.fromkeys(i for p in v["parts"] for i in p.get("evidence_ids") or []))
         by_id = E.evidence_of(v)
         full = v["verdict"] == I.MEETS and not E.open_conditions(v, tuple(v.get("check_types") or []))
@@ -462,13 +505,14 @@ def _beyond_ownership(ctx: Ctx, item: dict[str, Any], text: str, r: Result) -> N
     based and in use is shown by client papers; that it fits this tender by the bidder's own compliance statement."""
     ask = E.use_question(text, ctx.tender)
     if ask:
-        v = r.take(E.ask_pq(ctx, item, ask, "experience_similar_works", part=".u", proof="completion certificates, client certificates or work orders"))
+        v = r.take(r.ask(ctx, item, ask, "experience_similar_works", part=".u", proof="completion certificates, client certificates or work orders"))
         units, r.rejected = E.project_units(ctx, v, count_clients=False)
         best = sorted(units, key=lambda u: u["status"] != E.PROVEN)[:3]
         r.units += [{**u, "marks": 0.0} for u in best if u["status"] == best[0]["status"]] or [
             {"unit": ask, "marks": 0.0, "status": "not shown", "evidence_ids": [], "why": [v["explanation"][:300]],
              "to_get": "a client paper that says so"}]
-    if E._FITS_TENDER.search(text):
+    if m := E._FITS_TENDER.search(text):
+        r.measured += [m.group(0), "functional requirements specified rfp tender compliance"]
         r.units.append({"unit": "fits this tender's requirements", "marks": 0.0, "status": "not shown", "evidence_ids": [],
                         "why": ["no past paper can show it: it is the bidder's own statement for this tender"],
                         "to_get": "the filled compliance statement (matrix) for this tender's requirements"})
@@ -479,7 +523,7 @@ def ownership(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     text = E.conditions(item)
     if not I.asks_ownership(item):
         # 'the maker is a Leader in a ranking': the row's own sentence, never a question about our own product
-        v = r.take(E.ask_pq(ctx, item, text, ""))
+        v = r.take(r.ask(ctx, item, text, ""))
         by_id = E.evidence_of(v)
         ids = list(dict.fromkeys(i for p in v["parts"] for i in p.get("evidence_ids") or [] if i in by_id))
         proven = v["verdict"] == I.MEETS and ids and not E.open_conditions(v, tuple(v.get("check_types") or []))
@@ -503,7 +547,7 @@ def ownership(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
                                "evidence_required": item.get("evidence_required")})
         if not set(types) & {"product_ownership", "own_or_oem", "oem_authorisation"}:
             req = f"The bidder should be the owner of the proposed software. {req}"
-        v = r.take(E.ask_pq(ctx, item, req, "", part=f".o{n}"))
+        v = r.take(r.ask(ctx, item, req, "", part=f".o{n}"))
         by_id = E.evidence_of(v)
         ids = list(dict.fromkeys(i for p in v["parts"] for i in p.get("evidence_ids") or [] if i in by_id))
         open_ = E.open_conditions(v, ("product_ownership", "own_or_oem", "oem_authorisation"))
@@ -540,6 +584,41 @@ def registration(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     """GST, PAN, incorporation ...: PQ checks each one the row names as a part of its own."""
     return by_threshold(ctx, item, {**s, "kind": "all_or_nothing", "bands": [], "target": None} if s["kind"] != "person" else s,
                         "tax_registration", lambda _: "The bidder should have: " + E.conditions(item))
+
+
+_MEASURED = {  # what a check looks at without a question to PQ, in words
+    I.CERT: "certification certificates certified certificate valid validity in force current quality product company maturity level leve lev iso iec cmmi cmm appraisal standard security audit report",
+    I.TURNOVER: "annual average cumulative aggregate total consecutive turnover over each any one financial fiscal years last previous preceding three audited statement balance sheet profit loss account chartered accountant statutory auditor ca certificate till",
+    I.YEARS: "years since inception incorporation in business operation operations existence established incorporated registered presence company firm experience domain field industry",
+    I.OTHER_FIN: "financial fiscal years last three net worth positive profit after tax pat solvency bank banker certificate audited balance sheet",
+    I.HEADCOUNT: "employees staff on payroll rolls manpower strength full time permanent regular",
+    I.OWNERSHIP: "owner ownership oem original equipment manufacturer developer proposed software solution product ready made",
+    I.REGISTRATION: "registration registrations regulatory statutory"}
+
+
+def _nothing_unasked(ctx: Ctx, item: dict[str, Any], kind: str, r: Result) -> None:
+    """A word or figure of the row that restricts something and stood in no question was not checked: then nothing in the row is proven, and the words are named."""
+    if not any(u["status"] == E.PROVEN for u in r.units) and not r.proven_marks:
+        return
+    asked = [_MEASURED.get(kind, "")] + [str(u["unit"]) for u in r.units] + r.measured
+    left = whole_row.unasked(item, asked)
+    if left and ctx.llm.enabled:  # the list of things asked says which of them ask something; without a whole list all of them do
+        got = checklist(ctx.llm, str(item.get("title") or ""), str(item.get("description") or item.get("source_quote") or ""), str(item.get("_parent_text") or ""), section=item["id"])
+        if got["ok"]:
+            said = whole_row.limits(" ".join(a["words"] for a in got["asked"]))
+            left = [w for w in left if whole_row.limits(w) & said]
+    if not left:
+        return
+    why = f"the row also says '{', '.join(left[:8])}', which no check has looked at"
+    r.open.append(why)
+    for u in r.units:
+        if u["status"] == E.PROVEN:
+            u.update(status=E.POSSIBLE, why=list(u.get("why") or []) + [why], to_get=u.get("to_get") or f"a paper that shows: {', '.join(left[:8])}"[:200])
+    if r.proven_marks is not None:
+        _set(r, 0.0, r.possible_total or 0.0)
+    r.below_lowest = False
+    if r.evidence_verdict == I.MEETS:
+        r.evidence_verdict = I.PARTIAL
 
 
 CHECKS = {I.REGISTRATION: registration, I.EXPERIENCE: experience, I.YEARS: years, I.TURNOVER: turnover, I.OTHER_FIN: other_financial, I.CERT: certification,
@@ -589,6 +668,7 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         row.update(needs_person_marks=maxm, person_reason=kind["why"], seconds=round(time.monotonic() - t0, 2))
         return row
     r = CHECKS[kind["type"]](ctx, item, s)
+    _nothing_unasked(ctx, item, kind["type"], r)
     row["needs_review"] += [f"marking scheme: {f}" for f in s["flags"]]
     by_person = bool(kind.get("marks_by_person"))
     calculated = r.proven_marks is not None and s["readable"] and not by_person

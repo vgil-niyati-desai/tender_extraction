@@ -172,6 +172,25 @@ _HEADING = _words("legal status entity type age vintage duration strength manpow
                   "handling handled declaration declarations form preference exception exceptions annual average turnover net worth years year pre-qualification qualification requirement requirements minimum "
                   "evaluation parameter parameters credentials credential details detail part section clause annexure bid tender scoring score marks points business operations operation existence facility facilities "
                   "implemented implementation successfully big")
+# a phrase about marks without its words about marks: '5 marks for each completed ERP project of Rs 2 crore' leaves 'completed ERP project of Rs 2 crore'
+_ABOUT_MARKS = re.compile(r"\b(?:max(?:imum)?|subject\s+to(?:\s+a)?|up\s*to|upto)\b[^.;,()]{0,25}?\d[\d.]*\s*(?:marks?|points?|pts)\b|\b\d[\d.]*\s*(?:\(\w+\)\s*)?(?:marks?|points?|pts)\b|\b(?:marks?|points?|score)\s*(?:[:=-]|of|as)*\s*\d[\d.]*|"
+                          r"[:=-]\s*\d[\d.]*(?=\s*(?:[;,.)]|$))|\bmax(?:imum)?\W+\d+\s+(?:projects?|assignments?|orders?|works?|clients?)\b", re.I)
+_MARKS_WORDS = _words("mark marks point points score scores scoring scored slab slabs basis marking max full partial partly nil zero no award awarded awarding given give allot allotted allocated carry carries get gets earn additional extra "
+                      "remaining otherwise else proportionate proportionately pro rata complied compliance comply count counts counted counting total criterion considered basis based subject respectively bidder bidders "
+                      "client clients order orders contract contracts assignment assignments number numbers equal per cent admissible highest lowest documentary proof proofs committee evaluation evaluated year years yr yrs admissible one two three four five six seven eight nine ten twelve fifteen twenty")
+_A_SLAB = re.compile(r"^\W*(?:(?:up\s*to|above|below|more\s+than|less\s+than|at\s*least|minimum|between|from|any|>=|<=|[<>\u2265\u2264])\s*)*\d+(?:\s*(?:-|\u2013|to|and|&)\s*[<>]?=?\s*\d+)?(?:\s*(?:\+|or\s+more|and\s+above|or\s+above))?\s*(?=[A-Za-z])", re.I)
+
+
+_LIMIT_FIGURE = re.compile(r"\d[\d,.]*\s*(?:crores?|cr\b|lakhs?|lacs?|%|branches|users|beds|months?)|\b(?:last|past|previous|preceding)\s+(?:\w+\s+)?\(?\d+\)?\s+(?:\w+\s+)?years?", re.I)
+
+
+def _restricts(marks: str) -> bool:
+    """Does a phrase filed under 'marks' also say which projects count? '10 marks per project under a single work order' does, '1-2 projects: 5, 3 or more: 10' does not."""
+    rest = _ABOUT_MARKS.sub(" ; ", marks)
+    rest = " ".join(_A_SLAB.sub("", x) for x in re.split(r"[;|\n]", rest))
+    return bool(_LIMIT_FIGURE.search(rest)) or bool({w for w in _words(rest) if not w[0].isdigit()} - _MARKS_WORDS)
+
+
 _OPENING = re.compile(r"[^.;:]{0,70}\b(?:should|shall|must|has\s+to|have\s+to|may|will)(?:\s+(?:also|have|be|show|possess|submit|itself|been|executed)){0,4}\s*[-:]?|\(?\s*rupees\b[^()]*\)?|\(?\w{1,3}[.)]?|[\d.]+", re.I)
 
 
@@ -181,6 +200,12 @@ def _give_back(got: dict[str, Any]) -> None:
     said = _words(" ".join(a["words"] for a in got["asked"]))
     for a in list(got["not_asked"]):
         new = _words(a["words"]) - said
+        if a["why"] == "marks" and new and _restricts(a["words"]):  # by the words no asked phrase has
+            left = " ".join(w for w in _WORD.findall(_ABOUT_MARKS.sub(" ", a["words"])) if _words(w) - said - _MARKS_WORDS and not w[0].isdigit())
+            if left or _LIMIT_FIGURE.search(a["words"]):
+                got["not_asked"].remove(a)
+                got["asked"].append({"n": max([x["n"] for x in got["asked"]], default=0) + 1, "words": a["words"], "kind": "unclear", "scope": "each project", "of": None, "either": None})
+            continue
         if not new or _OPENING.fullmatch(a["words"]):
             continue
         if a["why"] == "heading" and {w for w in new if not w.isdigit()} - _HEADING or a["why"] == "explanation" and _WEIGHT.search(a["words"]) \
