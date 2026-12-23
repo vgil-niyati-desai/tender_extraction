@@ -881,6 +881,10 @@ def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
             got = _llm_turnover(ctx, crit, meta, pages, bag)
             if got:
                 certs.append(got)
+    bid = ctx.bid_date
+    if bid and any(c.get("issued") and c["issued"] <= bid and set(window) <= set(c["values"]) for c in certs):
+        # a certificate dated on or before the bid date covers the years: one dated after the bid is not used
+        certs = [c for c in certs if not (c.get("issued") and c["issued"] > bid)]
     any_year = bool(re.search(r"\b(?:in\s+)?any\s+(?:one|1)\s*(?:\(\s*\w+\s*\)\s*)?(?:financial\s+)?(?:year\s+)?(?:of|in|out\s+of)\s+"
                               r"(?:the\s+)?(?:last|preceding|past|previous)", requirement, re.I))
     res = turnover_verdict(window, threshold, average, certs, any_year=any_year and not average)
@@ -2056,11 +2060,18 @@ def _itr_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any
         later = sorted({f["fy"] for d in ctx.company_docs_of("Income Tax Return") for _, t in ctx.doc(d["id"])[1].items()
                         for f in P.itr_facts(t) if f["fy"] > need})
         window += later[:1]  # a later return is up to date as well
-        found_any = _itr_window(ctx, bag, window)
+        late: dict[str, tuple[date, list[str]]] = {}
+        found_any = _itr_window(ctx, bag, window, late)
         if found_any:
             fy = max(found_any)
             return part(f"Income-tax return (up to date as on {ref.isoformat()})", "tax_registration", MEETS,
                         f"ITR acknowledgement for FY {fy} ({how})", [found_any[fy]])
+        if late and ctx.bid_date:
+            fy, (filed, ids) = min(late.items())
+            return part(f"Income-tax return (up to date as on {ref.isoformat()})", "tax_registration", UTV,
+                        f"the FY {fy} return was filed on {filed.isoformat()}, after the bid date "
+                        f"{ctx.bid_date.isoformat()} ({how})", ids, gaps=[f"ITR for FY {need} filed after the bid date"],
+                        fixable=[f"ITR acknowledgement for FY {need} filed on or before the bid date"])
         return part(f"Income-tax return (up to date as on {ref.isoformat()})", "tax_registration", UTV,
                     f"no ITR acknowledgement for FY {need} or later in PMS ({how})",
                     gaps=[f"ITR for FY {need} not in PMS"], fixable=[f"ITR acknowledgement for FY {need}"])
@@ -2070,41 +2081,74 @@ def _itr_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any
         p = part("Income-tax returns", "tax_registration", UTV, f"the financial years could not be set: {how}",
                  gaps=["financial years not determined"])
         return ctx.bid_date_review(p, "the financial years of the income-tax returns could not be set")
-    found: dict[str, str] = {}
-    for d in ctx.company_docs_of("Income Tax Return"):
-        meta, pages = ctx.doc(d["id"])
-        for n, t in sorted(pages.items()):
-            for f in P.itr_facts(t):
-                if f["fy"] in window and f["fy"] not in found:
-                    ev = bag.add_quote(meta, pages, f["quote"], page=n, extracted_by="pattern",
-                                       fact=f"income-tax return for AY {f['ay']} (FY {f['fy']})", supports="ITR")
-                    if ev:
-                        found[f["fy"]] = ev
-    missing = [fy for fy in window if fy not in found]
+    late: dict[str, tuple[date, list[str]]] = {}
+    found = _itr_window(ctx, bag, window, late)
+    late = {fy: v for fy, v in late.items() if fy not in found}
+    missing = [fy for fy in window if fy not in found and fy not in late]
     label = f"Income-tax returns for FY {', '.join(window)}"
+    after = "; ".join(f"FY {fy} return filed on {d.isoformat()}, after the bid date {ctx.bid_date.isoformat()}"
+                      for fy, (d, _) in sorted(late.items())) if late and ctx.bid_date else ""
+    late_ids = [i for _, ids in late.values() for i in ids]
+    late_kw = dict(notes=["a return filed after the bid date cannot show the condition on the bid date"],
+                   gaps=[f"ITR for FY {fy} filed after the bid date" for fy in sorted(late)]) if late else {}
     if not found:
+        if late:
+            return part(label, "tax_registration", UTV, f"no return filed by the bid date in PMS ({after})"
+                        + (f"; FY {', '.join(missing)} not in PMS" if missing else ""), late_ids,
+                        fixable=[f"ITR acknowledgement filed on or before the bid date for FY {', '.join(sorted(late))}"],
+                        **late_kw)
         return part(label, "tax_registration", UTV, "no income-tax return acknowledgement for these years in PMS",
                     gaps=[f"ITR for FY {', '.join(window)} not in PMS"], fixable=["ITR acknowledgements"])
-    if missing:
-        return part(label, "tax_registration", PARTIAL, f"ITR acknowledgements for FY {', '.join(found)}; FY "
-                    f"{', '.join(missing)} not in PMS", list(found.values()),
-                    gaps=[f"ITR for FY {', '.join(missing)} not in PMS"], fixable=[f"ITR acknowledgement for FY "
-                                                                                  f"{', '.join(missing)}"])
+    if missing or late:
+        why = "; ".join(x for x in (after, f"FY {', '.join(missing)} not in PMS" if missing else "") if x)
+        p = part(label, "tax_registration", PARTIAL, f"ITR acknowledgements for FY {', '.join(found)}; {why}",
+                 list(found.values()) + late_ids,
+                 gaps=([f"ITR for FY {', '.join(missing)} not in PMS"] if missing else []) + late_kw.get("gaps", []),
+                 fixable=[f"ITR acknowledgement for FY {', '.join(missing or sorted(late))}"],
+                 notes=late_kw.get("notes", []))
+        return p
     return part(label, "tax_registration", MEETS, f"ITR acknowledgements for FY {', '.join(window)} ({how})",
                 list(found.values()))
 
 
-def _itr_window(ctx: Ctx, bag: EvidenceBag, window: list[str]) -> dict[str, str]:
+_ITR_FILED = re.compile(r"Date\s+of\s+filing\s*[:\-]?\s*(\d{1,2}[\s\-/.](?:[A-Za-z]{3,9}|\d{1,2})[\s\-/.]\d{4})", re.I)
+
+
+def itr_filing_date(text: str) -> tuple[date, str] | None:
+    """The filing date an income-tax return acknowledgement prints ('Date of filing : 30-Dec-2025'), with its quote."""
+    m = _ITR_FILED.search(text or "")
+    if not m:
+        return None
+    raw = m.group(1)
+    d = P.parse_date(re.sub(r"(\d{1,2})[\-/.]([A-Za-z]{3,9})[\-/.](\d{4})", r"\1 \2 \3", raw))
+    return (d, m.group(0)) if d else None
+
+
+def _itr_window(ctx: Ctx, bag: EvidenceBag, window: list[str],
+                late: dict[str, tuple[date, list[str]]] | None = None) -> dict[str, str]:
+    """{fy: evidence id} of the returns for ``window`` filed on or before the bid date. A return whose
+    acknowledgement prints a filing date after the bid date cannot show the condition on the bid date: it is not
+    counted, and is put in ``late`` ({fy: (filing date, evidence ids)}) so the part can name it. A return filed on
+    time for the same year is preferred to a later one."""
     found: dict[str, str] = {}
     for d in ctx.company_docs_of("Income Tax Return"):
         meta, pages = ctx.doc(d["id"])
         for n, t in sorted(pages.items()):
+            filed = itr_filing_date(t)
             for f in P.itr_facts(t):
-                if f["fy"] in window and f["fy"] not in found:
-                    ev = bag.add_quote(meta, pages, f["quote"], page=n, extracted_by="pattern",
-                                       fact=f"income-tax return for AY {f['ay']} (FY {f['fy']})", supports="ITR")
-                    if ev:
-                        found[f["fy"]] = ev
+                if f["fy"] not in window or f["fy"] in found:
+                    continue
+                if filed and ctx.bid_date and filed[0] > ctx.bid_date:
+                    if late is not None and f["fy"] not in late:
+                        ids = [bag.add_quote(meta, pages, q, page=n, extracted_by="pattern", fact=fact, supports="ITR")
+                               for q, fact in ((f["quote"], f"income-tax return for AY {f['ay']} (FY {f['fy']})"),
+                                               (filed[1], f"return filed on {filed[0].isoformat()}"))]
+                        late[f["fy"]] = (filed[0], [i for i in ids if i])
+                    continue
+                ev = bag.add_quote(meta, pages, f["quote"], page=n, extracted_by="pattern",
+                                   fact=f"income-tax return for AY {f['ay']} (FY {f['fy']})", supports="ITR")
+                if ev:
+                    found[f["fy"]] = ev
     return found
 
 
