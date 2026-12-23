@@ -722,7 +722,10 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
     (nothing in them is judged); a harvested bid condition is checked (stage), then placed by ``relate_rows``."""
     from .harvest import MERGE_NOTES, combine_topics, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
+    from .separate import separate_rows  # noqa: PLC0415
 
+    table, cut_t = separate_rows(table)  # a paragraph that states several conditions: a row for each
+    harvested, cut_h = separate_rows(harvested)
     bid = [dict(r, id=f"PQ-H{len(table) + k + 1}") for k, r in enumerate(harvested) if is_bid(r)]
     bid_keys = {id(r) for r in harvested if is_bid(r)}
     other = [r for r in harvested if id(r) not in bid_keys]
@@ -773,7 +776,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
             used.add(r["id"])
         seen.add(str(r["id"]))
     return rows, {"merged_as_duplicates": dup, "merged": list(MERGE_NOTES.get()), "verify": verdicts, "topics_combined": topics,
-                  "scored_not_required": scored, "relations": stats}
+                  "scored_not_required": scored, "separated": cut_t + cut_h, "relations": stats}
 
 
 _JV_WORD = r"(?:consorti\w+|joint\s+ventures?|jvs?|sub-?\s?contract\w*|sub-?\s?lett?ing)"
