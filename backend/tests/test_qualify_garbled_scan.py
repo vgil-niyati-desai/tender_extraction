@@ -125,3 +125,16 @@ def test_a_quote_cut_at_a_negation_is_refused(quote, taken):
             "penalty for the hours lost: see annexure. The agency shall not operate the help desk of the harbour office during public "
             "holidays. Overtime is not paid. Maintain the ferry ticketing portal of the harbour office.")
     assert verify_quote(quote, {1: page}, "f.pdf", 1, allow_garbled=True)["verified"] is taken
+
+
+@pytest.mark.parametrize("quote, page, taken", [
+    ("The vendor provides hosting services for the ferry portal", "The vendor provides testing services for the ferry portal", False),
+    ("The vendor provides hosting services for the ferry portal", "The vendor provides hosling services for the ferry portal", True),
+    ("licence renewal module for the ferry office with online forms", "licence removal module for the ferry office with online forms", False),
+    ("We are released to certify that the vendor runs the ferry portal", "We are pleased to certify that the vendor runs the ferry portal",
+     False),
+    ("supply of a port system for the ferry office and its staff", "supply of a report system for the ferry office and its staff", False),
+    ("application for the ferry office and all its landing places", "applications z . for the ferry office and all its landing places", True),
+])
+def test_a_real_word_is_never_a_misreading_of_another(quote, page, taken):
+    assert verify_quote(quote, {1: page}, "f.pdf", 1, allow_garbled=True)["verified"] is taken

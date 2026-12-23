@@ -50,7 +50,8 @@ def verify_quote(quote: str, pages: dict[int, str], file_name: str = "", claimed
     # an aligned quote may differ from the page in ordinary words only: a figure, name or negation that is not the page's
     # own makes it another statement
     joined = " … ".join(s["text"] for s in snapped["spans"]) if snapped else ""
-    if snapped and garbled.kept_exactly(quote, joined) and garbled.in_order(quote, joined) and \
+    same = snapped and garbled.kept_exactly(quote, joined) and garbled.in_order(quote, joined)
+    if same and garbled.word_by_word(quote, joined) and \
             not any(garbled.cut_negation(s["text"], pages[s["page"]], quote) for s in snapped["spans"]):
         spans = snapped["spans"]
         return {"verified": True, "page": spans[0]["page"], "text": joined,

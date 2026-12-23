@@ -5,7 +5,9 @@ it only when ALL of this holds:
   * it is one contiguous span of the page the quote names, with at least 90% of the quote's characters in order;
   * every figure, date, reference number, name, acronym and negation of the quote stands there letter for letter
     (only spaces between letters may be lost), and the span holds no negation and no larger figure the quote leaves out;
-  * every other word is there with at most a few misread letters.
+  * every other word stands at its own place in the span, letter for letter; scraps the scan put between words are passed
+    over. A changed letter (two in a long word) is allowed only where the page's own word is no real word: 'applicutions'
+    is a misread 'applications', but 'testing' is never a misread 'hosting'.
 What is kept is always the page's own text of the span, never the model's wording. When only a protected word is garbled on the
 page, the result says so: the fact it carries cannot be read here.
 """
@@ -13,6 +15,8 @@ from __future__ import annotations
 
 import re
 from difflib import SequenceMatcher
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 MIN_CHARS, MIN_DENSITY, MIN_LENGTH = 0.90, 0.85, 25
@@ -64,6 +68,64 @@ def cut_negation(piece: str, page: str, quote: str) -> bool:
     beside = " ".join(before.split()[-2:]) + " | " + " ".join(after.split()[:1])
     return bool(set(negations(beside)) - {"excluding", "without", "except"}) or \
         bool(re.search(r"\b(?:without|except|excluding)\s*\|", beside, re.I))
+
+
+@lru_cache(maxsize=1)
+def _real_words() -> frozenset[str]:
+    """Common words of public tender texts (real_words.txt): a page word found here is not a misreading."""
+    return frozenset(Path(__file__).with_name("real_words.txt").read_text(encoding="utf-8").split())
+
+
+def _edits(a: str, b: str) -> int:
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        new = [i]
+        for j, y in enumerate(b, 1):
+            new.append(min(row[j] + 1, new[-1] + 1, row[j - 1] + (x != y)))
+        row = new
+    return row[-1]
+
+
+STRAY = 30  # letters and digits of scan scraps passed over between two words of a quote
+
+
+def word_by_word(quote: str, found: str) -> bool:
+    """Every word of the quote stands in the page text, one after the other: letter for letter (spaces inside may be lost),
+    or misread by a letter or two where the page's word is no real word. Small words (the, of) may be garbled away."""
+    text, starts, ends = "", {}, set()
+    for m in re.finditer(r"[a-z0-9]+", found.lower()):
+        starts[len(text)] = m.group(0)
+        text += m.group(0)
+        ends.add(len(text))
+
+    def exact(word: str, reach: int) -> int | None:
+        """Where the word ends, when it stands within reach: from the start of a page word (or glued to the word before)."""
+        i = text.find(word, at, at + reach + len(word))
+        while i >= 0:
+            if i in starts or i == at:
+                return i + len(word)
+            i = text.find(word, i + 1, at + reach + len(word))
+        return None
+
+    at, inside = 0, False  # inside: the last word ended within a page word, so the next one must follow at once
+    for w in re.findall(r"[a-z0-9]+", quote.lower()):
+        end = exact(w, 0 if inside else 3 if w in _SMALL else STRAY)
+        if end is None and inside and text[at:at + 1] == "s" and at + 1 in ends:  # 'application' of 'applications'
+            at, inside = at + 1, False
+            end = exact(w, 3 if w in _SMALL else STRAY)
+        if end is not None:
+            at, inside = end, end not in ends
+            continue
+        if inside:
+            return False
+        if w in _SMALL:
+            continue
+        misread = next((k for k in sorted(starts) if at <= k <= at + STRAY and len(w) >= 4 and starts[k] not in _real_words()
+                        and _edits(w, starts[k]) <= (2 if len(w) >= 8 else 1)), None)
+        if misread is None:
+            return False
+        at = misread + len(starts[misread])
+    return not inside or (text[at:at + 1] == "s" and at + 1 in ends)
 
 
 def in_order(quote: str, found: str, least: float = 0.8) -> bool:
@@ -165,8 +227,6 @@ def match(quote: str, page: str) -> dict[str, Any] | None:
         else:
             garbled = _close(token.lower(), words, 0.6)
         return {"ok": False, "unreadable": token} if garbled else None
-    joined = _flat(span)
-    for w in quoted:
-        if len(w) >= 4 and w.isalpha() and w not in joined and not _close(w, words, 0.7):
-            return None
+    if not word_by_word(quote, span):
+        return None
     return {"ok": True, "text": span, "coverage": round(found["chars"], 3)}
