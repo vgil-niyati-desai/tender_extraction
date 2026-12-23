@@ -152,6 +152,18 @@ def award_quotes(ctx: Ctx, pid: str | None) -> list[dict[str, Any]]:
     return out[:12]
 
 
+def _clients_state(client: str, ev: list[dict[str, Any]], bidder: str) -> list[str]:
+    """The state a project counts for is its CLIENT's: from the client's name, else the project's title, else its papers when they print one state only, the bidder's own address left out.
+    [] when that does not tell: the project may then stand for any state, so it is possible only."""
+    for text in (client, " ".join(dict.fromkeys(str(e.get("project_title") or "") for e in ev))):
+        if len(got := _states(text)) == 1:
+            return got
+    lines = [q for e in ev for q in re.split(r"[\n;]|(?<=[a-z)])\.\s", str(e["quote"])) if not (bidder and re.search(r"\W+".join(map(re.escape, re.findall(r"\w+", bidder)[:2])), q, re.I))
+             and not re.search(r"\b(?:registered\s+office|contractor|vendor|service\s+provider|bidder|agency)\b", q, re.I)]
+    got = _states(" ".join(lines))
+    return got if len(got) == 1 else []
+
+
 def _states(text: str) -> list[str]:
     return sorted({s for s in P.STATES if re.search(rf"\b{re.escape(s)}\b", text or "", re.I)})
 
@@ -785,7 +797,7 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
             ev.append(best)
         units.append({"unit": a["project"], "client": client, "project_id": a.get("project_id"), "status": status,
                       "evidence_ids": [e["id"] for e in ev], "_evidence": ev, "why": why, "value_without_tax": clean,
-                      "value_any": anyv, "states": _states(" ".join([client] + [e["quote"] for e in ev])),
+                      "value_any": anyv, "states": _clients_state(client, ev, str(ctx.identity.get("legal_name") or "")),
                       "dates": a.get("dates"), "judge_reason": a.get("judge_reason"),
                       "shown_items": [x["option"] for x in a.get("alternatives_quoted") or []],
                       "_late": a["status"] == "close" and a.get("work_type") == "same" and not a.get("missing") and not open_ and not a.get("disputed")
@@ -983,6 +995,12 @@ def cert_unit(ctx: Ctx, item: dict[str, Any], label: str, n: int, marks: float |
     return best[1]
 
 
+def certificate_family(name: str) -> str:
+    """One key per certificate whatever its edition: 'ISO 9001:2008', 'ISO 9001:2015' and 'ISO/IEC 9001' are one, ISO 20000-1 is ISO 20000."""
+    m = re.search(r"(?<!\d)(\d{4,5})(?!\d)", name) if re.match(r"\W*ISO", name, re.I) else None
+    return m.group(1) if m else re.sub(r"\W", "", name).lower()
+
+
 def held_certificates(ctx: Ctx, text: str) -> list[tuple[str, bool]]:
     """(certificate, named by the row): those the row names; when its list is open ('e.g.', 'etc.') every other ISO standard
     and the CMMI level the company holds may be offered, but only the buyer can say that they count (named False). A row that
@@ -991,12 +1009,12 @@ def held_certificates(ctx: Ctx, text: str) -> list[tuple[str, bool]]:
     slash = re.search(r"ISO\s*(\d{4,5})((?:\s*(?:/|,|and|&)\s*\d{4,5})+)", text)  # 'ISO 9001 / 20000 / 27001'
     if slash:
         named += [f"ISO {n}" for n in re.findall(r"\d{4,5}", slash.group(2))]
-    key = lambda s: re.sub(r"\D", "", s)[:5] if re.match(r"ISO", s, re.I) else re.sub(r"\W", "", s).lower()  # noqa: E731
+    key = lambda s: certificate_family(s)  # noqa: E731 - 'ISO 9001' and 'ISO 9001:2015' are one certificate
     out = {key(n): (n, True) for n in named}
     if not named or re.search(r"\be\.?g\b|\betc\b|such\s+as|any\s+other|or\s+similar|\bor\s+equivalent", text, re.I):
         for h in C._held_iso(ctx, None):
             fam = str(h["family"])
-            out.setdefault(re.sub(r"\D", "", fam)[:5], (f"ISO {fam}", not named))
+            out.setdefault(certificate_family(f"ISO {fam}"), (f"ISO {fam}", not named))
         if not any("cmm" in k for k in out) and ctx.company_docs_of("CMMI"):
             out["cmmi"] = ("CMMI Level 1", not named)
     return list(out.values())

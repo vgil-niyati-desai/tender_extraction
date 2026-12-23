@@ -132,3 +132,25 @@ REGISTER = "Extracts from the Register of Copyrights. Class and description of t
 def test_a_software_copyright_shows_years_in_its_own_field_only(field, shown):
     ctx = SimpleNamespace(company_docs=lambda: [{"id": "c1", "document_type": "Copyright Registration", "file_name": "c.pdf"}], doc=lambda *a, **k: ({"file_name": "c.pdf"}, {1: REGISTER}))
     assert bool(E.registered_since(ctx, field)) is shown
+
+
+def test_two_editions_are_one_certificate(monkeypatch):
+    monkeypatch.setattr(E.C, "_held_iso", lambda ctx, x: [{"family": "9001:2008"}, {"family": "9001:2015"}, {"family": "20000-1"}])
+    ctx = SimpleNamespace(company_docs_of=lambda *a: [])
+    assert [n for n, _ in E.held_certificates(ctx, "ISO 9001:2015, ISO 9001 etc.")] == ["ISO 9001", "ISO 20000-1"]
+
+
+@pytest.mark.parametrize("client, quotes, state", [
+    ("Goa State Co-operative Bank", ["Alpha Ltd, Nagpur, Maharashtra"], ["Goa"]), ("City Bank Ltd", ["M/s Alpha Software Ltd, Nagpur, Maharashtra", "City Bank, Mysuru, Karnataka"], ["Karnataka"]),
+    ("City Bank Ltd", ["M/s Alpha Software Ltd, Nagpur, Maharashtra"], []), ("City Bank Ltd", ["branches in Kerala and Goa"], [])])
+def test_a_project_counts_for_its_clients_state_not_the_bidders(client, quotes, state):
+    assert E._clients_state(client, [{"quote": q, "project_title": ""} for q in quotes], "Alpha Software Ltd") == state
+
+
+@pytest.mark.parametrize("text, marks", [("Full marks if all modules are implemented in a single project.", 0.0), ("Full marks if all modules are implemented.", 10.0)])
+def test_a_single_project_is_not_made_of_two(monkeypatch, text, marks):
+    units = [{"unit": n, "status": "proven", "shown_items": x, "proven_items": x, "evidence_ids": [], "_evidence": [], "why": [], "to_get": None} for n, x in (("A", ["Payroll", "Stores"]), ("B", ["Accounts"]))]
+    monkeypatch.setattr(E, "project_units", lambda *a, **k: ([dict(u) for u in units], []))
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: {"id": "x", "requirement": req, "check_types": [], "verdict": "Meets", "explanation": "", "parts": [], "evidence": [], "review_reasons": []})
+    row = M.evaluate_item(CTX, item("Modules (Payroll, Stores, Accounts)", text, proof="", evidence_required="work order"))
+    assert row["proven_marks"] == marks and (row["evidence_verdict"] == "Meets") is (marks > 0)

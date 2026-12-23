@@ -181,6 +181,9 @@ def _noun(s: dict[str, Any]) -> str:
             "employees": "people"}.get(str(s.get("measure")), str(s.get("measure") or "something the row does not name"))
 
 
+_ONE_PROJECT = re.compile(r"\b(?:(?:a\s+)?single|the\s+same|(?:in|within|under|by|through|from)\s+(?:any\s+)?one(?:\s+single)?)\s+(?:such\s+)?(?:project|work\s+order|purchase\s+order|order|contract|assignment|client|bank|installation)\b", re.I)
+
+
 def _listed(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], listed: dict[str, Any], r: Result) -> Result:
     """Marks for a list of things: all of them, each on its own, or how many of them one project covers. PQ reads the
     list as alternatives and records, with quoted words, which of them each project shows."""
@@ -202,6 +205,9 @@ def _listed(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], listed: dict[str,
         return {clean.get(re.sub(r"\W+", " ", x.lower()).strip(), x) for x in got} & set(things)
     proven_units = [u for u in units if u["status"] == E.PROVEN]
     have, could = shown(proven_units, "proven_items"), shown(units)
+    if _ONE_PROJECT.search(f"{item.get('title')} {item.get('description')}"):  # 'all modules in a single project': two projects do not make it together
+        have = max((shown([u], "proven_items") for u in proven_units), key=len, default=set())
+        could = max((shown([u]) for u in units), key=len, default=set()) | have
     missing = [t for t in things if t not in could]
     r.units = units
     r.evidence_verdict = I.MEETS if have == set(things) else I.PARTIAL if could else I.UTV
@@ -244,10 +250,9 @@ def _all_of(cond: str) -> list[str]:
         between = text[found[n - 1][1]:a] if n else ""
         choice = n and (re.search(r"\bor\b|/", between, re.I) or mixed or re.search(r"\bany\s+(?:one|1)\b|\beither\b", text, re.I))
         (groups[-1].append if choice else lambda x: groups.append([x]))(" ".join(text[a:b].split()))
-    family = lambda c: re.sub(r"\D", "", c)[:5] if re.match(r"ISO", c, re.I) and re.match(r"\D*\d{5}", c) else re.sub(r"\D", "", c)[:4] if re.match(r"ISO", c, re.I) else c.lower()  # noqa: E731
     out: dict[str, str] = {}
     for g in groups:  # 'ISO 9001, ISO 9001:2015': one certificate in two spellings
-        key = " or ".join(sorted({family(c) for c in g}))
+        key = " or ".join(sorted({E.certificate_family(c) for c in g}))
         out[key] = max(out.get(key, ""), " or ".join(dict.fromkeys(g)), key=len)
     return list(out.values()) if len(out) > 1 else []
 
