@@ -91,12 +91,49 @@ def _targets(change: dict, passage: str, rows: list[dict], deletion: bool) -> li
     return found
 
 
+def _pages_of(name: Any, amendments: list[tuple[str, list[dict]]]) -> list[dict] | None:
+    n = str(name or "").lower()
+    return next((p for f, p in amendments if f.lower() == n), None) or (next((p for f, p in amendments if n and (n in f.lower() or f.lower() in n)), None))
+
+
+NOT_THE_AUTHORITY = "the authority's reply keeps the tender as it is (a bidder's query is no amendment)"
+
+
+def _rows_of(pages: list[dict]) -> list[dict]:
+    """The table rows of an amendment file, read once per run."""
+    from .qa import table_rows  # noqa: PLC0415
+
+    key = (id(pages), len(pages))
+    if key not in _ROWS:
+        if len(_ROWS) > 40:
+            _ROWS.clear()
+        _ROWS[key] = (pages, table_rows(pages))  # the list itself is held, so its id is not used again
+    return _ROWS[key][1]
+
+
+_ROWS: dict[tuple[int, int], tuple[list[dict], list[dict]]] = {}
+
+
+def who_says(changes: list[dict], amendments: list[tuple[str, list[dict]]]) -> None:
+    """Marks every change that is not the authority's own word: ``not_a_change`` (the reply keeps the tender) or
+    ``speaker: unclear``. Neither rewrites a row or a date."""
+    from .authority import verdict  # noqa: PLC0415
+
+    for c in changes:
+        if c.get("not_a_change") or c.get("speaker"):
+            continue
+        pages = _pages_of(c.get("source_file"), amendments)
+        v = verdict(c, pages, _rows_of(pages)) if pages else "unclear"
+        if v == "no":
+            c["not_a_change"] = NOT_THE_AUTHORITY
+        elif v == "unclear":
+            c["speaker"] = "unclear"
+
+
 def _printed(change: dict, passage: str, amendments: list[tuple[str, list[dict]]]) -> dict | None:
     """Where the amendment prints the deletion: the deleting words close to the clause number or to the deleted text."""
     name = str(change.get("source_file") or "")
-    pages = next((p for n, p in amendments if n == name), None)
-    if pages is None:
-        pages = next((p for n, p in amendments if name and (name.lower() in n.lower() or n.lower() in name.lower())), None)
+    pages = _pages_of(name, amendments)
     if pages is None:
         return None
     m = re.search(r"\d+", str(change.get("page") or ""))
@@ -236,11 +273,13 @@ def apply_changes(rubric: dict, amendments: list[tuple[str, list[dict]]] | None 
     pq = [r for r in rubric.get("pq_criteria") or [] if isinstance(r, dict)]
     tq = [r for r in rubric.get("tq_criteria") or [] if isinstance(r, dict)]
     order = {n: i for i, (n, _) in enumerate(amendments or [])}
+    if amendments is not None:
+        who_says([c for c in rubric.get("corrigenda_changes") or [] if isinstance(c, dict)], amendments)
     applied = 0
     merged: set[int] = set()
     for c in sorted(rubric.get("corrigenda_changes") or [], key=lambda c: order.get(str(c.get("source_file") or ""), -1)):
         after = str(c.get("after") or "").strip()
-        if not after:
+        if not after or c.get("not_a_change"):
             continue
         impact, ref = str(c.get("impact") or "").lower(), str(c.get("clause_ref") or "")
         passage = str(c.get("before") or "").strip()
@@ -254,11 +293,17 @@ def apply_changes(rubric: dict, amendments: list[tuple[str, list[dict]]] | None 
         scoring = bool(_SCORING.search(ref)) and not _ELIGIBILITY.search(ref)
         hits = [] if scoring else [r for r in _targets(c, passage, pq, deletion) if id(r) not in merged]
         if not hits:
-            if not deletion:  # a scoring row records the amendment
+            if not deletion and c.get("speaker") != "unclear":  # a scoring row records the amendment
                 named = [r for r in tq if _row_label(r) in {x.lower() for x in labels_of(ref)}]
                 if len(named) == 1 and not [r for r in pq if not scoring and _row_label(r) == _row_label(named[0])]:
                     named[0]["amendment_text"] = c["after"]
                     applied += 1
+            continue
+        if c.get("speaker") == "unclear":  # the text stays; the change is listed beside it for a person to decide
+            for r in hits:
+                if not (flat(after) and flat(after) in flat(r.get("requirement"))):
+                    r["amendment_text"] = c.get("after")
+                    _review(r, f"{c.get('source_file')} may change this clause, but it is not clear that the authority says so: \"{after[:160]}\"")
             continue
         where = {"file": c.get("source_file"), "page": c.get("page"), "quote": after}
         if deletion and amendments is not None:
@@ -285,6 +330,89 @@ def apply_changes(rubric: dict, amendments: list[tuple[str, list[dict]]] | None 
             if r.get("harvested") and twin is not None and not deletion:
                 fold_same(twin, r)
                 merged.add(id(r))
+    if amendments is not None:
+        _check_model_edits(pq, amendments)
     if merged:
         rubric["pq_criteria"] = [r for r in rubric["pq_criteria"] if id(r) not in merged]
     return applied
+
+
+def _check_model_edits(rows: list[dict], amendments: list[tuple[str, list[dict]]]) -> None:
+    """A row the model wrote as amended: its text must be the authority's too."""
+    from .authority import verdict  # noqa: PLC0415
+
+    for r in rows:
+        if not r.get("amended_by") or r.get("amendment_text") or r.get("requirement_before"):
+            continue
+        pages = _pages_of(r["amended_by"], amendments)
+        if pages and verdict({"after": r.get("requirement"), "before": ""}, pages, _rows_of(pages)) == "no":
+            _review(r, f"the amended text comes from a query in {r['amended_by']} that the authority did not accept; check it against the RFP")
+
+
+_DATE_KINDS = (
+    ("submission", "original_submission_date", "final_submission_date",
+     re.compile(r"(?i)\bsubmi(?:ssion|t)|\blast\s+date|\bdue\s+date|\bclosing|\bdeadline|\bend\s+date|\breceipt\s+of")),
+    ("opening", "original_bid_open_date", "final_bid_open_date", re.compile(r"(?i)\bopen(?:ing|ed)?\b")))
+_OTHER_DATE = re.compile(r"(?i)\bpre-?\s?bid|\bclarif|\bquer(?:y|ies)|\bpublish|\bpublication|\bvalid|\bdownload|\bstart|\bsale\b|\bpresentation|\bwebsite|\bcompletion|\bdemonstration|\bfinancial\s+bid\s+open|\bprice\s+bid\s+open")
+
+
+def apply_dates(rubric: dict, names: list[str], base: dict[str, list], quoted: dict[str, list] | None = None) -> list[str]:
+    """The final date = the last amendment that moves it; the original = the date the first one replaces, as the RFP prints it.
+    Only accepted changes count, and a date is only moved later. ``quoted``: the dates the amendment files themselves print as this
+    deadline - when the uploaded RFP is the revised one, the date it had before is printed only there."""
+    from .validate import dates_in  # noqa: PLC0415
+
+    meta = rubric.setdefault("tender_meta", {})
+    order = {n: i for i, n in enumerate(names)}
+    said: list[str] = []
+    changes = sorted((c for c in rubric.get("corrigenda_changes") or [] if isinstance(c, dict) and not c.get("not_a_change") and c.get("speaker") != "unclear"),
+                     key=lambda c: order.get(str(c.get("source_file") or ""), -1))
+    for k, (kind, first_field, final_field, label) in enumerate(_DATE_KINDS):
+        other = _DATE_KINDS[1 - k]
+        steps: list[tuple[Any, Any, str]] = []
+        for c in changes:
+            after, before = dates_in(c.get("after")), dates_in(c.get("before"))
+            if not after:
+                continue
+            ref = f"{c.get('clause_ref') or ''}"
+            words = f"{ref} {c.get('before') or ''} {c.get('after') or ''}"
+            if _OTHER_DATE.search(words):
+                continue
+            mine, theirs = bool(label.search(ref) or label.search(words)), bool(other[3].search(ref) or not label.search(ref) and other[3].search(words))
+            new = after[0]
+            if mine and theirs:
+                if len(after) < 2:
+                    if other[3].search(ref) and not label.search(ref):
+                        continue
+                    if kind == "opening" and other[3].search(ref):
+                        continue
+                else:
+                    new = after[0] if kind == "submission" else after[-1]
+            elif not mine:
+                known = set(base.get(kind) or []) | set(dates_in(meta.get(first_field)))
+                if theirs or not before or before[0] not in known or before[0] in (base.get(other[0]) or []):
+                    continue  # not said to be this date, and not the date it replaces
+            old = before[0] if before else None
+            if old and new < old or steps and new < steps[-1][1]:
+                continue
+            steps.append((old, new, str(c.get("after"))))
+        if not steps:
+            continue
+        final, text = steps[-1][1], steps[-1][2]
+        have = dates_in(meta.get(final_field))
+        olds = {o for o, _, _ in steps if o} | {n for _, n, _ in steps[:-1]}
+        if have[:1] != [final] and (not have or have[0] < final or have[0] in olds):
+            meta[f"{final_field}_by_model"] = meta.get(final_field)
+            meta[final_field] = text if len(text) <= 40 and len(dates_in(text)) == 1 else final.strftime("%d.%m.%Y")
+            said.append(f"tender_meta.{final_field} set to {meta[final_field]!r}: the last amendment that moves it (was {meta[f'{final_field}_by_model']!r})")
+        printed = base.get(kind) or []
+        first = steps[0][0] if steps[0][0] and (steps[0][0] in printed or not printed) else printed[0] if len(printed) == 1 else steps[0][0]
+        if first is None and final not in printed:
+            older = sorted({d for d in (quoted or {}).get(kind) or [] if d < steps[0][1]})
+            first = older[0] if len(older) == 1 else None
+        have = dates_in(meta.get(first_field))
+        if first and have[:1] != [first] and have and have[0] in {n for _, n, _ in steps} and have[0] not in printed:  # an amended date is no original
+            meta[f"{first_field}_by_model"] = meta.get(first_field)
+            meta[first_field] = first.strftime("%d.%m.%Y")
+            said.append(f"tender_meta.{first_field} set to {meta[first_field]!r}: the date before the first amendment (was {meta[f'{first_field}_by_model']!r})")
+    return said

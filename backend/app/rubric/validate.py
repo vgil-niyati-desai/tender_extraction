@@ -1223,7 +1223,9 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         before, after = c.get("before"), c.get("after")
         reason = ""
         kind_ = file_kind(c.get("source_file"), sources)
-        if same_meaning(before, after):
+        if c.get("not_a_change"):
+            reason = str(c["not_a_change"])
+        elif same_meaning(before, after):
             reason = "restated: before and after mean the same"
         elif non_change_reply(after):
             reason = "reply without new text (as per RFP / no change / refer corrigendum)"
@@ -1300,6 +1302,16 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
         if impact and impact != "date" and not find_text(c.get("after") or "", sources.amendments[ai][1]):
             rep.add("amendment_change", f"{tag}: {impact} change that {amend_names[ai]} does not actually contain")
     meta = rubric.get("tender_meta") or {}
+    if sources.amendments:
+        from .amend import apply_dates  # noqa: PLC0415
+
+        quoted: dict[str, list] = {}
+        for _, pgs in sources.amendments:
+            for kind_, ds in schedule("\n".join(p.text for p in pgs)).items():
+                quoted.setdefault(kind_, []).extend(ds)
+        for note in apply_dates(rubric, amend_names, sched_base, quoted):
+            corrections["dates_from_accepted_changes"] += 1
+            rep.add("final_dates", note, severity="info")
     key_dates: dict[str, Any] = {}
     for kind, fld in (("submission", "final_submission_date"), ("opening", "final_bid_open_date")):
         chain = chains.get(kind) or []
@@ -1329,7 +1341,10 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
     # E: no amendment text and no recorded change extends the deadline -> the original deadline is the final one
     sub_chain = {d for _, d in chains.get("submission") or []}
     finals = dates_in(meta.get("final_submission_date"))
-    recorded = finals and any(finals[0] in dates_in(c.get("after")) and dates_in(c.get("before")) for c in changes)
+    # an entry that gives the final date records an extension, with or without the date it replaces; and an original date the
+    # RFP prints as its deadline is right
+    recorded = finals and any(finals[0] in dates_in(c.get("after")) for c in changes) or \
+        bool(sources.amendments) and dates_in(meta.get("original_submission_date"))[:1] and dates_in(meta.get("original_submission_date"))[0] in (sched_base.get("submission") or [])
     if finals and len(sub_chain) <= 1 and not recorded and dates_in(meta.get("original_submission_date"))[:1] != finals[:1]:
         meta["original_submission_date_by_model"] = meta.get("original_submission_date")
         meta["original_submission_date"] = meta["final_submission_date"]

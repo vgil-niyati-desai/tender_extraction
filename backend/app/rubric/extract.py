@@ -616,9 +616,20 @@ def run_amendment_section(session: Session, amend_ctxs: list[tuple[str, Context]
                 c["source_file"] = c.get("source_file") or name
                 c["extracted_by"] = "amendments_section"
                 changes.append(c)
+    from .amend import who_says  # noqa: PLC0415
+
+    texts: dict[str, list[dict]] = {}
+    for name, ctx in amend_ctxs:
+        texts.setdefault(name, []).extend(ctx.pages or [])
+    who_says(changes, list(texts.items()))  # a bidder's query is never handed on as an amendment
+    for c in changes:
+        if c.get("speaker") == "unclear":
+            c.pop("speaker")  # judged again on the whole file before any row is touched
+            c["_unclear"] = True
+    changes = [c for c in changes if not c.get("not_a_change")]
     if changes:
         listing = json.dumps([{k: c.get(k) for k in ("source_file", "clause_ref", "before", "after", "impact")}
-                              for c in changes], ensure_ascii=False)[:30_000]
+                              for c in changes if not c.pop("_unclear", False)], ensure_ascii=False)[:30_000]
         suffix = ("\n\nAMENDMENT CHANGES ALREADY EXTRACTED (apply these amendments to the rows they name):\n" + listing)
         for ctx in ctxs.values():
             ctx.user += suffix

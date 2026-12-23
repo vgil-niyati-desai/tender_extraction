@@ -11,6 +11,7 @@ import html
 import re
 from dataclasses import dataclass, field
 
+from .authority import row_verdict
 from ..settings import RUBRIC_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
 
@@ -102,6 +103,10 @@ def classify_rows(name: str, rows: list[dict], gw: Gateway, cfg: Settings) -> QA
             for x in answers:
                 res.by_class[x["class"]] = res.by_class.get(x["class"], 0) + 1
                 if x["class"] == "amendment" and str(x.get("after") or "").strip():
+                    n0 = int(x["n"]) - 1 if str(x.get("n") or "").isdigit() else -1
+                    if 0 <= n0 < len(body) and row_verdict(body[n0]["cells"], header["cells"] if header else None, x.get("before"), x.get("after")) == "no":
+                        res.by_class["query_not_accepted"] = res.by_class.get("query_not_accepted", 0) + 1
+                        continue  # the bidder asked for it; the authority's reply keeps the tender as it is
                     n = int(x["n"]) - 1 if str(x.get("n") or "").isdigit() else -1
                     page = body[n]["page"] if 0 <= n < len(body) else None
                     res.changes.append({"source_file": name, "clause_ref": x.get("clause_ref"), "before": x.get("before"),
