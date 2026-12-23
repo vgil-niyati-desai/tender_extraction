@@ -1018,6 +1018,23 @@ def turnover_years(ctx: Ctx, text: str) -> dict[str, Any]:
     return per
 
 
+# 'Alpha Software Technologies Pvt. Ltd.': a company's name says nothing about what its turnover comes from
+_COMPANY_NAME = re.compile(r"\b(?:M/s\.?\s*)?(?:[A-Z][\w&.'-]*\s+){1,7}?(?:\(\s*(?:India|I)\s*\)\s*)?(?:Pvt\b\.?\s*|Private\s+)?(?:Ltd\b\.?|Limited\b|LLP\b|PVT\b\.?\s*LTD\b\.?|LIMITED\b)")
+
+
+def states_the_segment(page: str, words: list[str], company: str = "") -> bool:
+    """The certificate itself says that the turnover is FROM this line of business: 'turnover from software development'. The words in the company's name do not say it."""
+    text = " ".join((page or "").split())
+    if company:
+        text = re.sub(re.escape(" ".join(company.split())), " ", text, flags=re.I)
+    text = _COMPANY_NAME.sub(" ", text)
+    for m in re.finditer(r"\b(?:turnover|revenue|receipts|sales)\b[^.;]{0,80}?\b(?:from|of|in\s+respect\s+of|on\s+account\s+of|towards|arising\s+out\s+of|derived\s+from)\b([^.;]{0,140})", text, re.I):
+        found = [w for w in words if re.search(rf"\b{re.escape(w)}", m.group(1), re.I)]
+        if 2 * len(found) >= len(words):
+            return True
+    return False
+
+
 def turnover(ctx: Ctx, item: dict[str, Any], scheme: dict[str, Any], text: str) -> dict[str, Any]:
     """The turnover figure the row measures (average, cumulative, or the lowest year when each year must reach it)."""
     per = turnover_years(ctx, text)
@@ -1051,8 +1068,7 @@ def turnover(ctx: Ctx, item: dict[str, Any], scheme: dict[str, Any], text: str) 
         words = [w for w in re.findall(r"[A-Za-z]{3,}", segment) if w.lower() not in (
             "from", "business", "services", "sector", "related", "and", "the", "work", "works", "projects")]
         pages = [(ctx.doc(e["pms_doc_id"], max_chars=60000)[1].get(e["page"]) or "") for e in out["_evidence"]]
-        if not words or not all(re.search(r"turnover[^.]{0,120}\b(?:" + "|".join(map(re.escape, words)) + r")\b", p, re.I)
-                                for p in pages):
+        if not words or not pages or not all(states_the_segment(p, words, str(ctx.identity.get("legal_name") or "")) for p in pages):
             out["open"].append(f"the certificates give total turnover; turnover from {segment} is not separated")
     if re.search(r"net[\s-]*worth", text, re.I):  # 'turnover ... with positive net worth': a condition of its own
         nw = ask_pq(ctx, item, f"The bidder should have a positive net worth in each of FY {', '.join(fys)}.", "net_worth",
@@ -1087,18 +1103,31 @@ def asks_time_in_field(text: str) -> bool:
 _SOFTWARE_FIELD = re.compile(r"software|application|\bERP\b|\bIT\b|information\s+technology|programming|e-?governance|computer", re.I)
 
 
+# a field that any software of the company's own shows (DECISIONS 8); anything beyond these words names a kind of software
+_ANY_SOFTWARE = set("software softwares development developing developer developers developed design designing application applications app apps it ites information technology technologies programming computer computers computerisation "
+                    "computerization solution solutions system systems service services product products domain field industry sector business company firm and or of in the for related customisation customization implementation "
+                    "implementing maintenance support experience work works area line engineering enabled".split())
+_WRITTEN_OUT = {"erp": r"\bERP\b|enterprise\s+resource\s+planning", "cbs": r"\bCBS\b|core\s+banking", "gis": r"\bGIS\b|geographic", "his": r"\bHIS\b|hospital\s+information", "hmis": r"\bHMIS\b|hospital\s+(?:management|information)",
+                "e-governance": r"e-?\s?governance", "egovernance": r"e-?\s?governance"}
+
+
+def _field_word_there(word: str, text: str) -> bool:
+    return bool(re.search(_WRITTEN_OUT.get(word.lower(), r"\b" + re.escape(re.sub(r"(?:ies|es|s|y)$", "", word)) ), text, re.I))
+
+
 def registered_since(ctx: Ctx, field: str) -> dict[str, Any] | None:
     """{year, evidence}: the earliest first publication of a software work of the company in the Copyright Register, when the field asked is software.
     A dated official paper that shows the activity in that year; the register gives a year only, so the year counts from its end."""
     if not _SOFTWARE_FIELD.search(field or ""):
         return None
+    special = [w for w in re.findall(r"[A-Za-z][A-Za-z-]+", field) if w.lower() not in _ANY_SOFTWARE]  # 'GIS software', 'e-governance': the registered work must be of that kind
     best = None
     for d in ctx.company_docs():
         if not re.search(r"copyright", f"{d.get('document_type')} {d.get('file_name')}", re.I):
             continue
         meta, pages = ctx.doc(d["id"])
         for n, text in sorted(pages.items()):
-            if not re.search(r"software\s+work", text, re.I):
+            if not re.search(r"software\s+work", text, re.I) or special and not all(_field_word_there(w, text) for w in special):
                 continue
             line = re.search(r"year\s+and\s+country\s+of\s+first(?:(?!\n\W*1[01]\W).){0,400}?\b((?:19|20)\d{2})\s+IN[DI]\w*", text, re.I | re.S)
             clear = bool(line) and "publication" in line.group(0).lower()  # of two extracts of one year, the one whose line can be read

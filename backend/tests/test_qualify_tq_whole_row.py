@@ -115,3 +115,20 @@ def test_numbers_in_words_and_joining_words_raise_no_alarm(monkeypatch):
     for text in ("The agency should have at least 500 employees. For having five hundred employees full 10 marks, else nil.", "At least 75 employees on its payroll. It is a yes/no criterion: 10 marks."):
         row = M.evaluate_item(CTX, item("Manpower strength", text))
         assert [u["status"] for u in row["units"]] == ["proven"], row["to_confirm"]
+
+
+@pytest.mark.parametrize("page, says", [
+    ("The annual turnover of M/s Alpha Software Technologies Pvt. Ltd. for FY 2023-24 is Rs. 12 crore.", False),                            # only its name
+    ("The annual turnover of Alpha Software Ltd from software development and implementation for FY 2023-24 is Rs. 12 crore.", True),
+    ("Turnover for FY 2023-24 is Rs. 12 crore. The company also sells software.", False), ("Revenue from development of software: Rs. 9 crore", True)])
+def test_a_turnover_limit_is_not_proven_by_the_companys_name(page, says):
+    assert E.states_the_segment(page, ["software", "development"], "Alpha Software Technologies Pvt. Ltd.") is says
+
+
+REGISTER = "Extracts from the Register of Copyrights. Class and description of the work: Computer Software Work. Title of the work: HOSPITAL SMART. Year and country of first publication: 2008 IND"
+
+
+@pytest.mark.parametrize("field, shown", [("software development", True), ("IT services", True), ("hospital software", True), ("GIS software", False), ("ERP", False), ("e-governance applications", False), ("road works", False)])
+def test_a_software_copyright_shows_years_in_its_own_field_only(field, shown):
+    ctx = SimpleNamespace(company_docs=lambda: [{"id": "c1", "document_type": "Copyright Registration", "file_name": "c.pdf"}], doc=lambda *a, **k: ({"file_name": "c.pdf"}, {1: REGISTER}))
+    assert bool(E.registered_since(ctx, field)) is shown

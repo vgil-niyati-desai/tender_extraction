@@ -319,12 +319,14 @@ def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     r.open += t["open"]
     r.notes.append(f"financial years: {t['period_how']}")
     r.measured += [str(t.get("segment") or ""), " ".join(t["fys"]), str(t["period_how"]), *[m.group(0) for m in P.PERIOD_RX.finditer(text)]]
-    if re.search(r"\bnet[\s-]*worth\b", text, re.I) and t["measure"] is not None:  # 'turnover with positive net worth': asked too, by PQ's own check
+    if t.get("net_worth"):  # 'turnover with positive net worth' was asked beside it (evidence.turnover)
+        r.measured.append("positive net worth")
+        r.questions.append("net_worth")
         when = P.PERIOD_RX.search(text)
         least = re.search(r"\bnet[\s-]*worth\b[^.;\d]{0,40}(" + _AMOUNT_PRINTED.pattern + ")", S.normalise(text), re.I)
-        v = r.take(r.ask(ctx, item, f"The bidder should have a {f'net worth of not less than {least.group(1).strip()}' if least else 'positive net worth'}{f' in the {when.group(0)}' if when else ''}.", "net_worth", part=".n"))
-        if v["verdict"] != I.MEETS:
-            t["open"].append(f"positive net worth: {v['explanation'][:200]}")
+        v = r.take(r.ask(ctx, item, f"The bidder should have a net worth of not less than {least.group(1).strip()}{f' in the {when.group(0)}' if when else ''}.", "net_worth", part=".w")) if least else None
+        if v and v["verdict"] != I.MEETS:
+            t["open"].append(f"net worth of {least.group(1).strip()}: {v['explanation'][:200]}")
             r.open.append(t["open"][-1])
     figures = [e for e in t["_evidence"] if (e.get("values") or {}).get("fy")]
     r.units = [{"unit": f"FY {fy}", "status": E.POSSIBLE if t["open"] else E.PROVEN, "turnover_inr": val,
