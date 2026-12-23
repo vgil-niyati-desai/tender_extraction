@@ -51,6 +51,11 @@ def repair(text: str, more: list[str] = ()) -> str:
 
 _WORK = re.compile(r"work\s*order|purchase\s*order|supply\s*order|letter\s+of\s+(?:award|intent)|\bL\.?O\.?[IA]\b|completion|go-?\s?live|experience\s+(?:certificate|letter)|performance\s+certificate|"
                    r"successfully\s+(?:implemented|completed|delivered|executed)|\bagreement\b|\bcontract\b|testimonial|installation", re.I)
+# the name of a paper is short: one of these words in it is enough ('Work Done Certificate', 'Execution Order', 'PO copy')
+_WORK_NAME = re.compile(r"\b(?:works?|orders?|P\.?O|contracts?|agreements?|projects?|completion|award|intent|LO[IA]|testimonial|performance|experience|delivery|installation|go-?live)\b", re.I)
+_NAMES = [("assessed", re.compile(r"quality\s+certif|appraisal|management\s+system|banker'?s\s+certificate", re.I)),
+          ("accounts", re.compile(r"financial\s+(?:accounts|reports?)|statement\s+of\s+accounts", re.I)),
+          ("founding", re.compile(r"\bGST\b|provident\s+fund|\bE?PF\b|\bmemorandum\b|certificate\s+of\s+formation", re.I)), ("work", _WORK_NAME)]
 _FOUNDING = re.compile(r"certificate\s+of\s+incorporation|incorporation\s+certificate|\bCOI\b|registrar\s+of\s+compan|corporate\s+identity\s+number|memorandum\s+of|articles\s+of\s+association|\bMoA\b|"
                        r"GST\s*REG|GST\s+registration|\bGSTIN\b|goods\s+and\s+services\s+tax|permanent\s+account\s+number|\be?-?PAN\b|udyam|shops?\s+(?:and|&)\s+establishment|gumasta|"
                        r"provident\s+fund\s+code|\bEPFO?\b|\bPF\s+registration|\bESIC?\b", re.I)
@@ -68,6 +73,10 @@ def kind(paper_type: str, text: str) -> str:
             return "accounts"
         if _FOUNDING.search(source) and not (only and re.search(r"work\s*order|purchase\s*order|TO\s+WHOM|agreement|implement|ISO\b", source, re.I)):
             return "founding"
+        if not only:
+            named = next((k for k, rx in _NAMES if rx.search(source)), None)
+            if named:
+                return named
         if _WORK.search(source) and not (only and _AUDITOR.search(source)):
             return "work"
         if _AUDITOR.search(source):

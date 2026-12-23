@@ -220,3 +220,15 @@ def test_repeated_questions_are_counted():
             return super().json_call(purpose, system, user)
     got = pc.judge(case(T.format(60)), Counting({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS)]}))
     assert got["model_calls"] == 3 and got["remark"]["model_calls"] == 2
+
+
+@pytest.mark.parametrize("names,kind", [
+    (["Work Order", "Work Done Certificate", "Execution Order", "PO copy", "Letter of Intent", "Service Agreement", "Project Completion Certificate", "Experience letter"], "work"),
+    (["Certificate of Incorporation", "COI", "GST Certificate", "Form GST REG-06", "PAN Card Copy", "e-PAN", "MOA"], "founding"),
+    (["ISO Quality Certificate", "CMMI appraisal letter", "Bank Solvency Certificate"], "assessed"),
+    (["Audited Accounts", "Balance sheet and P&L", "Annual Financial Statements"], "accounts"),
+    (["CA Certificate", "Chartered Accountant Certificate", "Auditor's certificate of turnover"], "auditor"),
+])
+def test_what_a_paper_is_by_its_usual_names(names, kind):
+    from backend.app.qualify import proof_text as X
+    assert {n: X.kind(n, "") for n in names} == {n: kind for n in names}
