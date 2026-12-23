@@ -901,6 +901,67 @@ def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
     return part("Years in business", "years_in_business", UTV, "incorporation date not found on a page")
 
 
+# the line of work a number of years is asked in: 'in the business of software development for the last three years'
+_FIELD_YEARS = re.compile(
+    r"\b(?:in\s+the\s+(?:business|field|domain|area)\s+of|engaged\s+in(?:\s+the\s+business\s+of)?|experience\s+(?:in|of)|presence\s+in)\s+(?:the\s+)?"
+    r"(?P<a>[A-Za-z][\w /&,\-]{2,90}?)(?=\s*(?:,\s*)?(?:\b(?:for|since|during|over|as\s+on|of\s+at\s+least|with|offering)\b|[.;(]|$))|"
+    r"\bin\s+the\s+(?P<b>[A-Za-z][\w /&\-]{2,60}?)\s+(?:sector|field|domain|industry|business)\b", re.I)
+_FIELD_NONE = re.compile(r"^\W*(?:same|similar|its|their|this|any|(?:\d+|\w+)\s+years?)\b|\bIndia\b\W*$", re.I)
+_SOFTWARE_WORK = re.compile(r"\bsoftware\b|\bERP\b|core\s+banking|\bCBS\b|application\s+development|web\s*-?\s*portal|website|mobile\s+app|"
+                            r"information\s+technology|\bIT\b|\bITES\b|\bICT\b|e-?governance", re.I)
+MAX_FIELD_DOCS = 12
+
+
+def field_of_years(text: str) -> str | None:
+    """The line of work in which the condition asks for years ('software development'); None when only the company's age is asked."""
+    if not re.search(r"\byears?\b", text or "", re.I):
+        return None
+    for m in _FIELD_YEARS.finditer(text or ""):
+        field = " ".join((m.group("a") or m.group("b")).split()).strip(" ,-")
+        if not _FIELD_NONE.search(field) and re.search(r"\byears?\b", text[max(0, m.start() - 80):m.end() + 120], re.I):
+            return field
+    return None
+
+
+def field_years_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any] | None:
+    """Years in a line of work (DECISIONS 8a): a client's dated paper shows since when it was done; the incorporation date does not.
+    For software and IT the client papers in PMS can show it; for any other line of work nothing here reads it."""
+    text = crit.get("requirement") or ""
+    field = field_of_years(text)
+    if not field or set(crit.get("check_types") or []) & {"similar_experience", "compliance_experience"}:
+        return None  # the past-work check asks for the years itself
+    from . import experience as X
+
+    label, ref = f"Years in the line of work: {field[:80]}", P.reference_date(text, ctx.bid_date)[0]
+    m = re.search(r"\b(\d{1,2}|" + "|".join(P.NUM_WORDS) + r")\s*(?:\(\s*\w+\s*\)\s*)?(?:\w+\s+)?years?\b", text, re.I)
+    n = (int(m.group(1)) if m.group(1).isdigit() else P.NUM_WORDS[m.group(1).lower()]) if m else 0
+    gap = part(label, "years_in_business", UTV, f"not checked: the age of the company does not show {n or 'the'} years in {field[:80]}",
+               gaps=[f"{n or 'the'} years in {field[:80]} not shown"], fixable=["the earliest work order or client certificate of this work"])
+    gap["needs_review"] = [f"not checked: {n or 'the'} years in {field[:80]}"]
+    if not n or not ref or not _SOFTWARE_WORK.search(field):
+        return gap
+    start = P.years_before(ref, n)
+    docs = [(str(d.get("document_date") or ""), d, p) for p in ctx.projects() for d in p.get("documents") or []
+            if str(d.get("document_date") or "9")[:10] <= start.isoformat() and PROOF_RANK.get(d.get("document_type"), 9) <= 4]
+    for _, d, p in sorted(docs, key=lambda x: x[0], reverse=True)[:MAX_FIELD_DOCS]:
+        try:
+            meta, pages = ctx.doc(d["id"], pages="1-4", max_chars=7000)
+        except PMSError:
+            continue
+        for page, t in sorted(pages.items()):
+            days = [f for f in P.date_facts(t) + X.order_date_facts(t) if f["date"] <= start and f["role"] in ("award", "start", "document")]
+            work = next((line.strip() for line in t.splitlines() if _SOFTWARE_WORK.search(line) and len(line.strip()) >= 12), None)
+            if not days or not work or (ctx.template_scan(d["id"]) or {}).get("level") == "template":
+                continue
+            meta.setdefault("client_name", p.get("client"))
+            ids = [bag.add_quote(meta, pages, work[:300], page=page, extracted_by="pattern", fact=f"work of this kind for {p.get('client')}", supports=label),
+                   bag.add_quote(meta, pages, days[0]["quote"], page=page, extracted_by="pattern", fact=f"dated {days[0]['date'].isoformat()}", supports=label)]
+            if all(ids):
+                return part(label, "years_in_business", MEETS, f"a client's paper of {days[0]['date'].isoformat()} shows this work, {n} years or more before "
+                            f"{ref.isoformat()}: {meta.get('file_name')}", ids)
+    return gap
+
+
 # ---------------------------------------------------------------- turnover
 
 def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
@@ -993,6 +1054,31 @@ _INDIA_ONLY = re.compile(r"\b(?:exclusively|only|solely)\s+(?:from|through|in)\s
                          re.I)
 
 
+# any 'from X' (or 'in X', 'the X turnover') that says where the money must come from, however far from the amount it stands
+_MONEY = r"\b(?:turnover|turn\s+over|revenues?|profit\w*|PAT)\b"
+_MONEY_FROM = re.compile(_MONEY + r"[^.;]*?\bfrom\s+(?:the\s+|their\s+|its\s+|such\s+)?(?P<x>[A-Za-z][\w/&\- ]{2,80}?)(?=\s*(?:[.,;]|$|\b(?:in\s+the\s+last|in\s+last|"
+                         r"during|for\s+the|for\s+last|over\s+the|of\s+the\s+last|in\s+each|in\s+any|as\s+per|including|as\s+on|should|shall|must)\b))", re.I)
+_MONEY_IN = re.compile(_MONEY + r"[^.;]*?(?:crores?|cr\b|lakhs?|lacs?|\d)\s*(?:and\s+above\s+|or\s+more\s+)?(?:in|from|through)\s+(?:the\s+)?(?P<x>(?!last|past|each|any|"
+                       r"every|india\b|FY|F\.Y|financial|preceding|previous|two|three|five|respective)[A-Za-z][\w/&\- ]{2,60}?)(?=\s*(?:[.,;]|$|\b(?:in|during|for|over|as)\b))", re.I)
+_MONEY_KIND = re.compile(r"\bannual\s+(?P<x>(?!average|total|gross|net|financial|minimum|sales|aggregate|turn)[a-z][\w\-]{2,30})\s+turnover\b", re.I)
+_MONEY_WHOLE = re.compile(r"^(?:all|any|total|overall|whole|business|core)\s+(?:sources|operations?|business|activities)|^(?:operations?|audited|financial|FY|the\s+year|"
+                          r"statutory|practi[cs]ing|chartered|CA|registered|commencement|and|or|\w+\s+20\d\d)\b|\b(?:years?|statements?|certificates?|accounts?|sheets?)\b", re.I)
+
+
+def money_scope(requirement: str) -> str | None:
+    """Where turnover or profit must come from ('Information Technology and Software Services', 'India operations'); None when the
+    whole company's figure is asked."""
+    text = re.sub(r"\([^()]*\)", " ", requirement or "")
+    text = re.sub(r"\b(Rs|INR|No|approx|Cr)\.\s*", r"\1 ", re.sub(r"(\d)\.(\d)", r"\1\2", text), flags=re.I)
+    text = re.sub(r",?\s*(?:namely|i\.?e\.?)?,?\s*(?:FY|F\.Y\.?)?\s*(?:20\d\d\s*[-–]\s*(?:20)?\d\d)(?:\s*(?:,|and|&|to)\s*(?:FY\s*)?(?:20\d\d\s*[-–]\s*(?:20)?\d\d))*,?", " ", text)
+    for rx in (_MONEY_FROM, _MONEY_IN, _MONEY_KIND):
+        for m in rx.finditer(" ".join(text.split())):
+            x = m.group("x").strip(" ,-")
+            if not _MONEY_WHOLE.search(x):
+                return "Indian operations" if re.fullmatch(r"(?:India|Indian|domestic)\s+(?:operations?|business)", x, re.I) else x
+    return None
+
+
 def turnover_segment(requirement: str) -> str | None:
     """The business segment the turnover must come from ('from IT/Software services', 'of related services')."""
     if _INDIA_ONLY.search(requirement or ""):
@@ -1002,7 +1088,7 @@ def turnover_segment(requirement: str) -> str | None:
         return (m.group(1) or m.group(2) or "").strip()
     text = re.sub(r"\b(Rs|INR|No|approx)\.\s*", r"\1 ", requirement or "", flags=re.I)  # 'Rs. 40 Crore' is no sentence end
     m = _SEGMENT_FROM.search(text)  # 'turnover ... from IT/ITeS/Application Development Work in the last'
-    return " ".join(m.group(1).split()).strip(" /,") if m else None
+    return " ".join(m.group(1).split()).strip(" /,") if m else money_scope(requirement)
 
 
 def _turnover_segment(ctx: Ctx, segment: str, bag: EvidenceBag, requirement: str = "") -> dict[str, Any]:
@@ -1218,6 +1304,19 @@ def fy_period(ctx: Ctx, req: str, p_default: str | None = "last three financial 
             per["how"] = f"no period stated; {per['how']}"
             per["assumed"] = True
     return per
+
+
+def profit_scope_parts(crit: dict[str, Any]) -> list[dict[str, Any]]:
+    """'profit from the India operations': the accounts in PMS state the profit of the whole company."""
+    text = crit.get("requirement") or ""
+    m = re.search(r"\bprofit\w*\b.*", text, re.I | re.S)
+    scope = money_scope(m.group(0)) if m else None
+    if not scope:
+        return []
+    p = part(f"Profit is from {scope}", "profit", UTV, f"the audited statements and CA certificates in PMS give the profit of the whole company; none states the profit "
+             f"from {scope}", gaps=[f"profit from {scope} not stated separately"], fixable=[f"CA certificate stating the profit from {scope}"])
+    p["needs_review"] = [f"not checked: profit from {scope}"]
+    return [p]
 
 
 def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
@@ -1496,6 +1595,8 @@ def _required_certs(crit: dict[str, Any]) -> list[tuple[str, str | None, str]]:
         plain = [(m.start(), m.end(), m.group(1), None, m.group(0)) for m in _ISO_UNDATED.finditer(t)
                  if not any(a <= m.start() < b for a, b, *_ in dated)]
         out += [(fam, ver, label) for _, _, fam, ver, label in sorted(dated + plain)]
+        out += [(x.group(1), x.group(2), f"ISO {x.group(0).strip()}") for m in _ISO_LIST.finditer(t)
+                for x in re.finditer(r"\b((?!(?:19|20)\d\d\b)\d{4,5}(?:-\d)?)(?:\s*[:\-]\s*((?:19|20)\d{2}))?", m.group(1))]
     seen, uniq = set(), []
     with_year = {fam for fam, ver, _ in out if ver}
     for fam, ver, label in out:
@@ -1505,6 +1606,9 @@ def _required_certs(crit: dict[str, Any]) -> list[tuple[str, str | None, str]]:
     return uniq
 
 
+# 'ISO 9001:2015, 27001:2022 and 22301:2019': the later standards of a list without the word ISO
+_ISO_LIST = re.compile(r"\bISO\s*(?:/\s*IEC\s*)?[:\-]?\s*\d{4,5}(?:-\d)?(?:\s*[:\-]\s*(?:19|20)\d{2})?((?:\s*(?:,|/|&|and)\s*(?:(?!(?:19|20)\d\d\b)\d{4,5}(?:-\d)?"
+                       r"(?:\s*[:\-]\s*(?:19|20)\d{2})?))+)", re.I)
 _ISO_UNDATED = re.compile(r"\bISO\s*(?:/\s*IEC\s*)?[:\-]?\s*(\d{4,5}(?:-\d(?!\d))?)(?!\d)")
 _ISO_ANY = r"ISO\s*(?:/\s*IEC\s*)?[:\-]?\s*\d{4,5}(?:-\d(?!\d))?(?:\s*[:\-]\s*(?:19|20)\d{2})?"
 # 'ISO 9001 / ISO 27001 / CMMI or equivalent', 'ISO 9001 or ISO 27001': any one of them satisfies. A slash alone
@@ -1513,17 +1617,20 @@ _ISO_ALTERNATIVES = re.compile(rf"{_ISO_ANY}(?:\s*(?:/|,)\s*(?:{_ISO_ANY}|CMMI[^
                                rf"(?:{_ISO_ANY}|CMMI\b|(?:an?\s+|any\s+)?(?:other\s+)?(?:equivalent|similar))", re.I)
 
 
-def iso_alternatives(text: str) -> bool:
-    """The ISO standards of the row are alternatives of one list (two or more of them, joined by 'or')."""
+def iso_alternatives(text: str) -> set[str]:
+    """The standards of the row that are alternatives of one list (two or more of them, joined by 'or'); empty when there are none.
+    'ISO 9001 and ISO 22301 or ISO 14001' offers a choice between the last two only."""
     m = _ISO_ALTERNATIVES.search(text or "")
-    return bool(m) and len({x.split("-")[0] for x in re.findall(r"\d{4,5}(?=\D|$)", re.sub(
-        r"[:\-]\s*(?:19|20)\d{2}\b", " ", m.group(0)))}) >= 2
+    named = {x.split("-")[0] for x in re.findall(r"\d{4,5}(?=\D|$)", re.sub(r"[:\-]\s*(?:19|20)\d{2}\b", " ", m.group(0)))} if m else set()
+    return named if len(named) >= 2 else set()
 
 
 def _required_cmmi(crit: dict[str, Any]) -> int | None:
     texts = [f"{c.get('type') or ''} {c.get('standard') or ''}" for c in crit.get("certifications") or []
              if re.search(r"CMMI", f"{c.get('type')} {c.get('standard')}", re.I)]
     for t in texts + [crit.get("requirement") or ""]:
+        t = re.sub(r"\b((?:level|ML)\s*[-:–]?\s*)(V|IV|III|II)\b", lambda m: m.group(1) + {"V": "5", "IV": "4", "III": "3", "II": "2"}[m.group(2).upper()],
+                   t, flags=re.I)  # 'CMMI Level V'
         m = re.search(r"CMMI[^.\n]{0,40}?(?:level|ML)\s*[-:]?\s*(\d)|(?:level|ML)\s*(\d)[^.\n]{0,20}CMMI", t, re.I) or \
             (re.search(r"Level\s*(\d)", t, re.I) if re.search(r"CMMI", t, re.I) else None)
         if m:
@@ -1682,12 +1789,14 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         if issuer and issuer["kind"] == "accreditation" and chosen:
             _apply_issuer(p, issuer, [(chosen["meta"], chosen["pages"], chosen["page"])], bag, label)
         parts.append(p)
-    if len(parts) > 1 and iso_alternatives(crit.get("requirement") or ""):
+    choice = iso_alternatives(crit.get("requirement") or "")
+    among = [p for p, (fam, _, _) in zip(parts, required) if fam.split("-")[0] in choice]
+    if len(among) > 1:
         order = {MEETS: 0, PARTIAL: 1, UTV: 2, DNM: 3}
-        best = min(parts, key=lambda p: order[p["verdict"]])
+        best = min(among, key=lambda p: order[p["verdict"]])
         best["notes"].append("the row accepts any one of these certificates; the others: " + "; ".join(
-            f"{p['part']} ({p['verdict']})" for p in parts if p is not best))
-        parts = [best]
+            f"{p['part']} ({p['verdict']})" for p in among if p is not best))
+        parts = [p for p in parts if p is best or p not in among]
     if cmmi:
         cp = check_cmmi(ctx, cmmi, bag)
         src = cp.pop("_src", None)
@@ -2119,17 +2228,30 @@ def _cert_evidence(h: dict[str, Any], bag: EvidenceBag, label: str) -> list[str]
 
 # ---------------------------------------------------------------- tax registration, local presence, IDs
 
+PRINTED_LATER = "_printed_later"  # the day a certificate copy was printed, when that is after the bid date
+
+
 def _gst_cert(ctx: Ctx) -> tuple[dict, dict[int, str], int, dict] | None:
-    best = None
+    """The GST certificate: the latest copy issued on or before the bid date (a later one cannot have been in the bid), else the
+    earliest later one, marked under PRINTED_LATER in its metadata."""
+    copies = []
     for d in ctx.company_docs_of("GST Registration"):
         meta, pages = ctx.doc(d["id"])
         for n, text in pages.items():
             g = P.gst_certificate(text)
             if g:
-                issued = P.parse_date(str(d.get("issue_date") or "")) or date.min
-                if best is None or issued > best[4]:
-                    best = (meta, pages, n, g, issued)
-    return best[:4] if best else None
+                day = re.match(r"\d{4}-\d\d-\d\d", str(d.get("issue_date") or ""))
+                issued = date.fromisoformat(day.group(0)) if day else P.parse_date(str(d.get("issue_date") or ""))
+                copies.append((meta, pages, n, g, issued))
+                break
+    if not copies:
+        return None
+    bid = ctx.bid_date
+    in_time = [c for c in copies if c[4] is None or bid is None or c[4] <= bid]
+    if in_time:
+        return max(in_time, key=lambda c: c[4] or date.min)[:4]
+    meta, pages, n, g, issued = min(copies, key=lambda c: c[4])
+    return {**meta, PRINTED_LATER: issued.isoformat()}, pages, n, g
 
 
 REGISTRATIONS = [  # (label, requirement pattern, company document types)
@@ -2174,7 +2296,9 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
                 parts.append(part("GST registration", "tax_registration", MEETS,
                                   f"registered under GST, GSTIN {g['gstin']}, valid from {g.get('validity', {}).get('from')} "
                                   f"to {to or 'not stated'}", ids,
-                                  notes=["active status on the GST portal on the bid date is not checked"]))
+                                  notes=["active status on the GST portal on the bid date is not checked"]
+                                  + ([f"the copy in PMS was printed on {meta[PRINTED_LATER]}, after the bid date: attach the copy that "
+                                      "was held on the bid date"] if meta.get(PRINTED_LATER) else [])))
     if re.search(r"\bPAN\b", text):
         parts.append(_pan_part(ctx, bag))
     if re.search(r"income\s*-?\s*tax\s+returns?|\bITRs?\b", text, re.I):
@@ -2182,6 +2306,11 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
     if re.search(r"GST\s+returns?", text, re.I):
         parts.append(_document_part(ctx, bag, "GST returns", ("GST Return",), r"GSTR|GST\s*R-?\d|return",
                                     fix="GST return filing status from the GST portal"))
+        asked = re.search(r"GST\s+returns?[^.;]{0,30}?\b(?:for|of)\s+([^.;]{0,60}?(?:quarter|months?|years?|FY|20\d\d)[^.;,]{0,30})", text, re.I)
+        if asked and parts[-1]["verdict"] == MEETS:
+            period = " ".join(asked.group(1).split())
+            parts[-1].update(verdict=PARTIAL, explanation=f"{parts[-1]['explanation']}; not checked: whether the returns are for {period}")
+            parts[-1]["needs_review"] = [f"not checked: GST returns for {period}"]
     for label, rx, types in REGISTRATIONS:
         if re.search(rx, text, re.I):
             parts.append(_document_part(ctx, bag, label, types, None, fix=f"{label} certificate"))
@@ -2620,6 +2749,32 @@ def check_registered_office_place(ctx: Ctx, crit: dict[str, Any], bag: EvidenceB
     return p
 
 
+_ASKED_FACILITY = re.compile(r"\b(?:(?:own|proper|adequate|necessary|required)\s+)?(?:data\s*cent(?:re|er)s?|(?:[\w-]+\s+){0,2}(?:support|service|development|delivery|training|"
+                       r"operations?|call|repair|testing|research)\s+cent(?:re|er)s?|facilit(?:y|ies)|laborator(?:y|ies)|labs?|warehouses?|workshops?|godowns?|plants?|"
+                       r"factor(?:y|ies)|R\s*&\s*D(?:\s+\w+)?|C?SOC)\b", re.I)
+_OFFICE_WORD = re.compile(r"\b(?:offices?|branch(?:es)?|presence|place\s+of\s+business|headquarters?)\b", re.I)
+_PLACES_COUNT = re.compile(r"\boffices?\b[^.;]{0,30}?\b(\d{1,3}|two|three|four|five|six|seven|eight|ten)\s+(?:\(\s*\w+\s*\)\s*)?(?:different\s+)?(?:states|cities|districts|"
+                           r"locations|places|regions)\b|\b(\d{1,3}|two|three|four|five|six|seven|eight|ten)\s+(?:\(\s*\w+\s*\)\s*)?(?:[a-z]+\s+){0,2}offices\b", re.I)
+
+
+def office_not_shown(ctx: Ctx, crit: dict[str, Any], requirement: str, states: list[str], found: set[str]) -> str | None:
+    """What the condition asks beyond one office in the State or country: a facility, several offices, every one of several States,
+    or a named town the address does not name. A registered address shows none of these."""
+    facility = _ASKED_FACILITY.search(requirement)
+    if facility and not _OFFICE_WORD.search(requirement):
+        return f"the {' '.join(facility.group(0).split())} asked for"
+    if m := _PLACES_COUNT.search(requirement):
+        return f"'{' '.join(m.group(0).split())}'"
+    if len(states) > 1 and not re.search(r"\bor\b|/|\bany\b", requirement, re.I) and any(s not in found for s in states):
+        return "an office in " + ", ".join(s for s in states if s not in found)
+    towns = [p for p in office_places(crit) if p.title() not in P.STATES and p not in P.STATES]
+    if towns:
+        texts = [_doc_address_text(ctx, d) for d in ctx.company_docs_of("GST Registration", "Incorporation", "ISO Certificate")]
+        if not any(re.search(rf"\b{re.escape(t)}\b", x, re.I) for t in towns for x in texts):
+            return f"an office in {' / '.join(towns)}"
+    return None
+
+
 def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
     reg = check_registered_office_place(ctx, crit, bag)
     if reg:
@@ -2664,6 +2819,12 @@ def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> di
     pref_note = [f"preference, not a condition: '{' '.join(pref.group(0).split())[:120]}'"] if pref else []
     if hit or (in_india and found_states & set(P.STATE_CODES.values())):
         where_ok = ", ".join(hit) if hit else f"{', '.join(sorted(found_states))} (India)"
+        lacking = office_not_shown(ctx, crit, requirement, states, found_states)
+        if lacking:
+            p = part("Office within the required area", "local_presence", PARTIAL, f"registered office / principal place of business in {where_ok}; "
+                     f"not shown: {lacking}", ids, notes=pref_note, gaps=[f"not shown: {lacking}"], fixable=[f"a paper that shows {lacking}"])
+            p["needs_review"] = [f"not checked: {lacking}; the company's address alone does not show it"]
+            return p
         return part("Office within the required area", "local_presence", MEETS,
                     f"registered office / principal place of business in {where_ok}", ids, notes=pref_note)
     undertaking = re.search(r"\bundertaking\b[^.;]{0,200}?\b(?:will|shall)\s+(?:establish|open|set\s*up)[^.;]{0,160}|"
@@ -2946,6 +3107,42 @@ def mark_shortfall(p: dict[str, Any], required: int, shown: int, source: str, pe
     return p
 
 
+_STAFF_KIND = re.compile(r"\b\d[\d,]*\s*\)?" + _COUNT_TAIL + r"\s+(?P<k>(?:(?:" + _HEAD_ADJ[3:-1] + r")\s+){0,3})(?P<n>" + _HEAD_NOUN[3:-1] + r"|engineers|developers)\b", re.I)
+_ANY_STAFF = re.compile(r"\b(?:permanent|full[\s-]?time|regular|on-?roll|in-?house|dedicated|domain)\b", re.I)
+_BY_DESIGNATION = ("DEVELOPER", "TEST", "QA", "DESIGNER", "DATABASE", "NETWORK", "SECURITY", "SUPPORT")
+
+
+def staff_kind(text: str) -> str | None:
+    """The kind of staff a headcount asks for ('technically qualified', 'IT professionals'); None for a plain headcount. 'N employees,
+    including technical and support personnel' describes the total."""
+    if _TOTAL_INCLUDING.search(text or ""):
+        return None
+    m = _STAFF_KIND.search(text or "")
+    if not m:
+        return None
+    adj = " ".join(_ANY_STAFF.sub(" ", m.group("k")).split())
+    noun = m.group("n").lower()
+    return f"{adj} {noun}".strip() if adj or noun in ("professionals", "experts", "engineers", "developers") else None
+
+
+def _staff_of_kind(ctx: Ctx, kind: str, company: str | None, need: int, bag: EvidenceBag, label: str) -> dict[str, Any]:
+    """Designations on the register show who does software or IT work; they never show a qualification or certificate."""
+    if re.search(r"qualified|certified|skilled|trained|experienced", kind, re.I) or not re.search(r"\b(?:IT|ICT|software|technical|developers?|engineers?)\b", kind, re.I):
+        return {"why": "the register and the EPF return do not state it"}
+    people: set[str] = set()
+    try:
+        for word in _BY_DESIGNATION:
+            res = ctx.pms.get("staff", designation=word, company=company)
+            people |= {str(s.get("id") or f"{word}{k}") for k, s in enumerate(res.get("staff") or [])}
+    except PMSError:
+        return {"why": "the designations could not be read"}
+    if len(people) < need:
+        return {"why": f"{len(people)} have such a designation on the register"}
+    ev = bag.add_record("staff", f"PMS staff register ({company or 'all companies'}): {len(people)} people with a software or IT designation",
+                        fact=f"{len(people)} people with a software or IT designation", supports=label, values={"count": len(people)})
+    return {"ids": [ev], "why": f"{len(people)} people on the register have a software or IT designation"}
+
+
 def _headcount_parts(ctx: Ctx, crit: dict, bag: EvidenceBag, counts: list[tuple[int, str]], company: str | None,
                      by_company: dict) -> list[dict[str, Any]]:
     """'Minimum of 250 employees on the rolls': the total staff register vs the EPF return for the period asked.
@@ -3004,6 +3201,16 @@ def _headcount_parts(ctx: Ctx, crit: dict, bag: EvidenceBag, counts: list[tuple[
                      f"{members if ecr else 'no'} EPF members: {n} not shown (the register may be incomplete)",
                      ids, gaps=[f"{n} employees not shown"],
                      fixable=["HR/CA certificate of employee strength with EPF records"])
+        kind = staff_kind(req)
+        if kind and p["verdict"] == MEETS:  # both counts are of everybody on the payroll
+            shown = _staff_of_kind(ctx, kind, company, n, bag, label)
+            if shown.get("ids"):
+                p["evidence_ids"] += shown["ids"]
+                p["explanation"] += f"; {shown['why']}"
+            else:
+                p.update(verdict=PARTIAL, explanation=f"{p['explanation']}; not checked: whether {n} of them are {kind} ({shown['why']})")
+                p["gaps"] = [*p["gaps"], f"{n} {kind} staff not shown"]
+                p["needs_review"] = [*(p.get("needs_review") or []), f"not checked: that {n} of the staff are {kind}"]
         if ecr and members < n:
             mark_shortfall(p, n, members, ecr["doc"]["file_name"], ecr["period"], "the EPF ECR return")
         if ecr and ecr["note"]:
@@ -4556,7 +4763,7 @@ _ANY_N_OF = re.compile(r"\bany\s+(\d|one|two|three|four|five)\s+(?:\(\s*\w+\s*\)
 def any_n_proof_parts(ctx: Ctx, crit: dict[str, Any]) -> list[dict[str, Any]]:
     """'Work order & any two documents out of: payment receipts, release of performance security, final payment,
     completion certificate': N different kinds must exist. A kind of document PMS does not hold at all cannot be one
-    of the N, so fewer kinds held than N is a part of its own (Unable to Verify)."""
+    of the N; they must be about one work, so they are counted project by project, and the order asked beside them too."""
     text = f"{crit.get('requirement') or ''}\n{crit.get('evidence_required') or ''}"
     m = _ANY_N_OF.search(text)
     if not m:
@@ -4573,18 +4780,32 @@ def any_n_proof_parts(ctx: Ctx, crit: dict[str, Any]) -> list[dict[str, Any]]:
                 break
     if len(kinds) < 2 or n < 2 or n > len(kinds):
         return []
-    types_held = " | ".join(str(d.get("document_type") or "") for p in ctx.projects()
-                            for d in p.get("documents") or []) + " | " + \
-        " | ".join(str(d.get("document_type") or "") for d in ctx.company_docs())
-    held = [name for name, have in kinds if re.search(have, types_held, re.I)]
-    if len(held) >= n:
+    release = re.compile(r"releas|return|refund|discharg", re.I)
+
+    def held_by(p: dict[str, Any]) -> list[str]:
+        papers = [f"{d.get('document_type') or ''} {d.get('file_name') or ''}" for d in p.get("documents") or []]
+        return [name for name, have in kinds if any(  # a guarantee in force is no proof that it was released
+            re.search(have, t, re.I) and (not name.startswith("performance security") or release.search(t)) for t in papers)]
+
+    lead = text[max(0, m.start() - 80):m.start()]
+    award_need, award_have = next((need, have) for name, need, have in EXECUTION_PROOFS if name == "award document")
+    order_too = bool(re.search(award_need, lead, re.I)) and "award document" not in (k[0] for k in kinds)
+    best: tuple[int, str, list[str]] = (0, "", [])
+    for p in ctx.projects():  # the papers must be about one and the same work
+        if order_too and not any(re.search(award_have, str(d.get("document_type") or ""), re.I) for d in p.get("documents") or []):
+            continue
+        held = held_by(p)
+        if len(held) > best[0]:
+            best = (len(held), str(p.get("title") or ""), held)
+    if best[0] >= n:
         return []
-    absent = [name for name, _ in kinds if name not in held]
-    p = part(f"Any {n} proofs of execution", "other", UTV,
-             f"the row asks for any {n} of: {', '.join(k[0] for k in kinds)}; PMS holds only "
-             f"{len(held)} of these kinds ({', '.join(held) or 'none'}), so {n} cannot be shown",
-             decided_by="rule", gaps=[f"no {a} in PMS" for a in absent], fixable=absent)
-    p["needs_review"] = [f"only {len(held)} of the {n} proofs of execution asked for are held in PMS"]
+    absent = [name for name, _ in kinds if name not in best[2]]
+    p = part(f"Any {n} proofs of execution", "other", "Partially Meets" if best[0] else UTV,
+             f"the row asks for any {n} of: {', '.join(k[0] for k in kinds)}, for the same work; "
+             + (f"the best project in PMS ({best[1]}) holds only {best[0]} ({', '.join(best[2])})" if best[0] else
+                "no project in PMS holds any of them") + f", so {n} cannot be shown",
+             decided_by="rule", gaps=[f"no {a} with the project in PMS" for a in absent], fixable=absent)
+    p["needs_review"] = [f"no project holds {n} of the proofs of execution asked for; the best holds {best[0]}"]
     return [p]
 
 

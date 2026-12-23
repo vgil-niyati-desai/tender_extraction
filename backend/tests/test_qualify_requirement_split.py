@@ -415,3 +415,11 @@ def test_frozen_replay_of_saved_readings(key):
         assert [a["check"] for a in res["code_checked"]] == ["code"]
     else:  # data migration shown, regulatory reporting by no project
         assert "not shown by any project: Regulatory Reporting" in gaps
+
+
+def test_an_ampersand_joins_the_words_of_one_item():
+    from backend.app.qualify.alternatives import joined_lists
+    got = joined_lists("ERP covering all major modules of Finance / PPC/ Production / QA & QC / Proc. & Inv. / Sales & Dist. (enclose copy).")
+    assert got[0]["options"] == ["Finance", "PPC", "Production", "QA & QC", "Proc. & Inv", "Sales & Dist"]
+    text = "at least five modules out of the listed modules: Financial Accounting and Control, Production Planning, Inventory, Sales"
+    assert not any("Control" in x["options"] for x in joined_lists(text))

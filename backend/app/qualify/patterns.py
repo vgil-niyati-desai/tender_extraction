@@ -336,6 +336,12 @@ def required_amount_inr(requirement: str, numeric_rule: dict | None) -> float | 
     m = re.search(r"(?:₹|Rs\.?|INR)\s*([\d,.]+)\s*(lacs?|lakhs?|crores?|cr)\b", requirement or "", re.I)
     if m:
         return float(m.group(1).replace(",", "")) * units[m.group(2).lower()]
+    m = re.search(r"(?:₹|Rs\.?|INR)\s*(\d{1,3}(?:,\d{2,3}){2,}|\d{7,})(?:\.\d+)?(?![\d,])", requirement or "", re.I)  # 'Rs. 100,00,00,000/-'
+    if m:
+        return float(m.group(1).replace(",", ""))
+    m = re.search(r"(?<![\d.,])(\d[\d,]*(?:\.\d+)?)\s*(?:\(\s*[A-Za-z ]+\)\s*)?(lacs?|lakhs?|crores?|cr)\b", requirement or "", re.I)  # 'of 100 Crores'
+    if m:
+        return float(m.group(1).replace(",", "")) * units[m.group(2).lower()]
     return None
 
 
@@ -526,7 +532,8 @@ DATE_TOKEN = re.compile(
     r"|(?<![\d/.-])(?P<d2>\d{1,2})[./-](?P<m2>\d{1,2})[./-](?P<y2>(?:19|20)\d{2})(?!\d|[/.-]\d)", re.I)
 _ROLE_BEFORE = [  # label immediately before the date -> role
     ("start", re.compile(r"(?:Contract|Agreement|Project|Engagement)\s+Period\s*:?\s*From\s*[_\s:]*$", re.I)),
-    ("start", re.compile(r"\b(?:commenc\w*|start(?:ed|ing)?|since|w\.e\.f\.?)\s*(?:on|from|date)?\s*[:\-]?\s*$", re.I)),
+    ("start", re.compile(r"\b(?:commenc\w*|start(?:ed|ing)?|since|w\.e\.f\.?|with\s+effect|effective|(?:com(?:e|es|ing)|came)\s+into\s+(?:effect|force))"
+                         r"\s*(?:on|from|date)?\s*[:\-]?\s*(?:the\s+)?$", re.I)),
     ("end", re.compile(r"\bFrom\s*[_\s]*\S+[_\s]*To\s*[_\s:]*$", re.I)),
     ("end", re.compile(r"\b(?:co(?:m|rn)pleted|co(?:m|rn)pletion|till|until|up\s*to|ended)\s*(?:on|date)?\s*[:|\-]?\s*$", re.I)),
     # dates of letters, e-mails, tenders and references are 'reference' dates: shown, never an experience anchor
@@ -539,6 +546,14 @@ _ROLE_BEFORE = [  # label immediately before the date -> role
                          r"Agreement|Contract)[^\n]{0,40}?\bDated?\s*[-:]?\s*$", re.I)),
     ("document", re.compile(r"(?:^|\n)\s*Dated?\s*[:\-]?\s*$|[.|]\s+(?-i:Dated?|DATED?)\s*[:\-]\s*$", re.I)),
 ]
+
+
+_TO = re.compile(r"[\s_|,)]*(?:to|till|until|up\s*to|and\s+ending(?:\s+on)?)\s*[_\s:]*(?:the\s+|date\s+)*$", re.I)
+_FROM = re.compile(r"\bfrom\s*[_\s:]*(?:the\s+|date\s+)*$", re.I)
+# the validity of a guarantee, an insurance or a price is not the period of the work
+_OTHER_PERIOD = re.compile(r"guarantee|\bB\.?\s?G\.?\b|\bPBG\b|\bEMD\b|insurance|policy|claim\s+period|validity|warrant(?:y|ies)|tax\s+period|"
+                           r"(?:charges?|rates?|prices?)\s+(?:shall|will|are|is)\b", re.I)
+_NEW_NAME = re.compile(r"formerly|previously|erstwhile|known\s+as|\bname\s+(?:has\s+been\s+)?change|change\s+(?:of|in)\s+(?:the\s+)?name|renamed|convert(?:ed|sion)|public\s+limited", re.I)
 
 
 def _token_date(m: re.Match) -> date | None:
@@ -554,13 +569,27 @@ def date_facts(text: str) -> list[dict[str, Any]]:
     experience anchor), document (the page's own 'Date:'). Each comes with the exact page substring (label + date)
     to quote. Unlabelled dates are not returned."""
     out = []
-    for m in DATE_TOKEN.finditer(text):
+    tokens = list(DATE_TOKEN.finditer(text))
+    period: dict[int, str] = {}  # 'from <date> to <date>': both ends, whatever stands before the period
+    for a, b in zip(tokens, tokens[1:]):
+        if b.start() - a.end() <= 40 and _TO.fullmatch(text[a.end():b.start()]) and _FROM.search(text[max(0, a.start() - 30):a.start()]):
+            period[a.start()], period[b.start()] = "start", "end"
+    for m in tokens:
         value = _token_date(m)
         if not value:
             continue
         before = text[max(0, m.start() - 80):m.start()]
+        near = re.split(r"\n\s*\n|;\s|(?<!No)(?<!Rs)\.\s+(?=[A-Z])", text[max(0, m.start() - 160):m.start()])[-1]
+        if (m.start() in period or re.search(r"(?:till|until|up\s*to)\s*[:\-]?\s*$", before, re.I)) and _OTHER_PERIOD.search(near):
+            continue
+        if period.get(m.start()) == "start":
+            lm = _FROM.search(before)
+            out.append({"date": value, "role": "start", "quote": text[m.start() - (len(before) - lm.start()):m.end()].strip()})
+            continue
         for role, rx in _ROLE_BEFORE:
             lm = rx.search(before)
+            if lm and role == "start" and _NEW_NAME.search(text[max(0, m.start() - 160):m.start()]):
+                break  # the day the company's own name or form changed
             if lm:
                 start = m.start() - (len(before) - lm.start())
                 quote = text[start:m.end()].strip()
@@ -720,6 +749,10 @@ def certificate_issuer(text: str, req: dict[str, Any]) -> dict[str, Any]:
     if m:
         return {"status": "other", "quote": m.group(0).strip()}
     return {"status": "unreadable", "quote": None}
+
+
+def years_before(day: date, n: int) -> date:
+    return date(day.year - n, day.month, min(day.day, 28) if day.month == 2 else day.day)
 
 
 def reference_date(text: str, bid_date: date | None) -> tuple[date | None, str]:
