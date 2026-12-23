@@ -565,7 +565,57 @@ def table_heading(row: dict) -> bool:
 
 _COMPONENT = re.compile(r"(?i)^\W*(?:\d[\d.)]*\s*)?(?:the\s+|all\s+|each\s+|every\s+|any\s+)?(?:proposed\s+|offered\s+|supplied\s+|quoted\s+)?(?:\w+\s+){0,2}?"
                         r"(?:databases?|dbms|rdbms|servers?|operating\s+systems?|switch(?:es)?|routers?|firewalls?|storage|appliances?|hypervisors?|middleware|load\s+balancers?|ups|"
-                        r"printers?|desktops?|laptops?|cameras?|racks?|web\s+application\s+firewall)\s+(?:\([^)]*\)\s*)?(?:must|shall|should|has\s+to|is\s+to)\b")
+                        r"printers?|desktops?|laptops?|cameras?|racks?|web\s+application\s+firewall|devices?|tablets?|scanners?|(?:touch\s+)?kiosks?|sensors?|readers?|terminals?|monitors?|displays?|screens?|"
+                        r"batter(?:y|ies)|machines?|handhelds?|gps(?:\s+units?)?|phones?|smartphones?|projectors?|access\s+points?|workstations?)\s+(?:\([^)]*\)\s*)?(?:must|shall|should|has\s+to|is\s+to)\b")
+
+
+_MEASURED = re.compile(r"(?i)\b\d+(?:\.\d+)?\s*(?:gb|tb|mb|mhz|ghz|inch(?:es)?|mah|dpi|mp|megapixels?|ppm|rpm|watts?|volts?|kva|kg|mm|mbps|gbps|fps|nits|lumens?|cores?)\b|\bip\s?[56]\d\b|\bandroid\s+\d|\busb\b|\bbluetooth\b|\bwi-?fi\b|\bprocessor\b|\bram\b")
+
+
+def device_sheet(row: dict) -> bool:
+    """'Tablet: 10 inch display, 4 GB RAM, 6000 mAh battery, IP65': two or more measured properties of a thing, no word about the
+    bidder: what is to be supplied."""
+    req = str(row.get("requirement") or "")
+    return len({m.group(0).lower() for m in _MEASURED.finditer(req)}) >= 2 and not _SPEAKS_OF_BIDDER.search(req) and not re.search(r"(?i)\boem\b|\bdata\s+cent(?:re|er)\b|\bexperience\b|\bturnover\b", req)
+
+
+# which projects or papers count as proof - not whose: 'credentials of the parent company shall not be considered' is a condition
+_COUNTED = re.compile(r"(?i)\b(?:projects?|works?|work\s*-?\s*orders?|purchase\s+orders?|orders?|agreements?|certificates?|experience|assignments?|contracts?|credentials|documents?|proofs?|copies)\b[^.;]{0,160}?"
+                      r"\b(?:(?:shall|will|should|may|must)\s+(?:only\s+|not\s+|also\s+)?be|(?:is|are)\s+(?:not\s+)?(?:to\s+be\s+)?)\s*(?:only\s+|not\s+|also\s+)?(?:considered|counted|accepted|taken|treated|evaluated|valid|reckoned|eligible)\b"
+                      r"|\bonly\s+(?:those\s+|such\s+)?(?:\w+\s+){0,3}?(?:projects?|works?|orders?|certificates?|experience)\b[^.;]{0,120}?\b(?:considered|counted|accepted|taken)\b")
+_WHOSE = re.compile(r"(?i)\b(?:parent|holding|subsidiar\w+|group|sister|associates?|affiliates?)\b")
+
+
+def counting_rule(row: dict) -> bool:
+    """'Only completed projects with a client certificate will be counted': every sentence says what counts as proof."""
+    req = re.sub(r"\s+", " ", str(row.get("requirement") or "")).strip()
+    sents = [x for x in re.split(r"(?<=[.;])\s+(?=[A-Z(])", req) if len(_content(x)) >= 3]
+    return bool(sents) and all(_COUNTED.search(x) for x in sents) and not _WHOSE.search(req) and not _DEMAND.search(req) \
+        and not re.search(r"(?i)\b(?:bids?|tenders?|offers?|proposals?|consorti\w+|joint\s+ventures?)\b[^.;]{0,60}\b(?:considered|accepted)|\bbids?\s+(?:from|of|by)\b|\breject|\bminimum\b|\bat\s+least\b|\bdebar|\bblack-?\s?list", req)
+
+
+_CLAIMS = re.compile(r"(?i)^\W*(?:\d[\d.)]*\s*)?(?:in\s+(?:the\s+)?case|if|where|when)\b[^,.;]{0,120}?\b(?:seek\w*|claim\w*|avail\w*|want\w*|wish\w*|desir\w*|opt\w*|eligible)\b[^,.;]{0,80}?\b(?:exempt\w*|relax\w*|benefits?|concessions?|preference|waiver)")
+
+
+def optional_claim(row: dict) -> bool:
+    """'In case a bidder is seeking exemption from turnover, the supporting documents must be uploaded': only who claims it."""
+    return bool(_CLAIMS.search(str(row.get("requirement") or "")))
+
+
+_PRICE_BIDS = re.compile(r"(?i)\b(?:financial|price|commercial)\s+(?:bids?|proposals?|offers?|evaluation|part)\b|\bl\s?-?\s?1\b|\blowest\s+(?:\w+\s+){0,2}?(?:bid|price|quot|offer|rate|cost)|\bquoted\s+(?:price|rate|amount)")
+_PROCEDURE = re.compile(r"(?i)\b(?:(?:shall|will|may|would)\s+(?:then\s+|only\s+|also\s+)?be\s+(?:\w+ly\s+)?(?:opened|evaluated|compared|ranked|considered|determined|declared|selected|awarded|calculated|computed|worked\s+out|invited|added|loaded)|"
+                        r"evaluation\s+(?:of|shall|will)|(?:shall|will)\s+(?:open|evaluate|compare|rank|award|negotiate|select))\b")
+
+
+def price_evaluation(row: dict) -> bool:
+    """'The financial bids of the qualified bidders shall be opened and the lowest one ranked L1': what the buyer does later."""
+    from .harvest import bid_by_wording  # noqa: PLC0415
+    from .separate import _ONLY_ONE_BID, bars_partners  # noqa: PLC0415
+
+    req = str(row.get("requirement") or "")
+    asked = re.sub(r"(?i)\b(?:of|from|for|to)\s+(?:the\s+|all\s+)?(?:\w+\s+){0,4}?(?:bidders?|firms?|tenderers?|agenc(?:y|ies)|compan(?:y|ies))\b", " ", req)  # 'the bids of the qualified bidders shall be opened'
+    return any(_PRICE_BIDS.search(x) and _PROCEDURE.search(x) for x in re.split(r"(?<=[.;])\s+(?=[A-Z(])", req)[:2]) and not _COMMITMENT.search(req) and not _DEMAND.search(asked) and not bid_by_wording(req) and not bars_partners(req) and not _ONLY_ONE_BID.search(req) \
+        and not re.search(r"(?i)\bdebar|\bblack-?\s?list|\bturn-?\s?over\b|\bnet\s*-?\s*worth\b|\bone\s+bid\b", req)
 
 
 def component_spec(row: dict) -> bool:
@@ -852,6 +902,27 @@ def join_declarations(rows: list[dict]) -> tuple[list[dict], int]:
     return [r for r in rows if id(r) not in gone], len(gone)
 
 
+def place_counting_rules(rows: list[dict]) -> tuple[list[dict], int]:
+    """A rule on which projects or papers count goes to the experience rows it is about, as their ``counting_rules`` and proof."""
+    owners = [r for r in rows if is_bid(r) and category(r) == "experience_similar_works" and not counting_rule(r)]
+    if not owners:
+        return rows, 0
+    gone = set()
+    for r in rows:
+        if not (r.get("harvested") and is_bid(r) and counting_rule(r)):
+            continue
+        text = re.sub(r"\s+", " ", str(r["requirement"])).strip()
+        for o in owners:
+            if flat(text) in flat(f"{o.get('requirement') or ''} {o.get('evidence_required') or ''}"):
+                continue
+            o["evidence_required"] = f"{str(o.get('evidence_required') or '').rstrip('.; ')}; {text} ({r.get('rfp_page') or ''})".lstrip("; ")
+            if not o.get("counting_rules"):
+                o["counting_rules"] = text
+        fold_same(owners[0], r)
+        gone.add(id(r))
+    return [r for r in rows if id(r) not in gone], len(gone)
+
+
 def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: Settings, tq_rows: list[dict] | None = None,
                     pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
@@ -879,9 +950,9 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     for r in bid:
         if r.get("list_item"):
             continue
-        if names_a_document(r) or component_spec(r) or garbled(r) or hosting_spec(r, lists) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts):
+        if names_a_document(r) or component_spec(r) or device_sheet(r) and not in_eligibility_list(r, lists) or optional_claim(r) or garbled(r) or hosting_spec(r, lists) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts):
             r["stage"] = "submission"
-        elif earns_marks(r) or scored_not_required(r, tq_rows or [], page_texts):
+        elif price_evaluation(r) or earns_marks(r) or scored_not_required(r, tq_rows or [], page_texts):
             r["stage"] = "later_stage"
             scored += 1
     bid, verdicts = verify_new_rows(bid, gw, cfg)
@@ -914,6 +985,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
             placed.append(r)
     rows, stats = relate_rows(fixed, placed, gw, cfg)
     rows, stats["declarations_joined"] = join_declarations(rows)
+    rows, stats["counting_rules"] = place_counting_rules(rows)
     rows, dup = merge_rows(rows, other)
     used: set[str] = {str(r.get("id") or "") for r in rows}
     seen: set[str] = set()
@@ -947,9 +1019,10 @@ _ONLY_FOR = {  # who the sentence is about: the subject at its start, or "in cas
 
 _JV = r"(?:consorti\w+|joint\s+ventures?|jvs?)"
 _ONLY_IF_JV = re.compile(rf"(?i)\b{_JV}\b[^.;]{{0,40}}\b(?:where|wherever|if|when|in\s+case)\s+(?:so\s+)?(?:it\s+is\s+|they\s+are\s+)?(?:permitted|allowed|permissible|applicable)"
-                         rf"|^\W*(?:\d[\d.)]*\s*)?(?:in\s+(?:the\s+)?case\s+(?:of|the\s+bidder\s+is)|if\s+the\s+bidder\s+is|where\s+the\s+bidder\s+is)\s+(?:a\s+|an\s+|any\s+)?{_JV}\b")
+                         rf"|^\W*(?:\d[\d.)]*\s*)?(?:in\s+(?:the\s+)?case|if|where|when|for)\b[^,.;]{{0,60}}?\b{_JV}\b"
+                         rf"|^\W*(?:\d[\d.)]*\s*)?(?:the\s+|all\s+(?:the\s+)?|each\s+|every\s+)?(?:lead\s+|other\s+|individual\s+)?(?:members?|partners?)\s+of\s+(?:the\s+|a\s+|any\s+)?{_JV}\b|^\W*(?:\d[\d.)]*\s*)?(?:the\s+)?lead\s+(?:member|partner)\b")
 _ONLY_IF_GOODS = re.compile(r"(?i)\b(?:in\s+(?:the\s+)?case\s+of|for|if\s+the\s+tender\s+is\s+for)\s+(?:the\s+)?(?:procurement|supply|purchase|tenders?)\s+(?:of|for)\s+goods\b|\bin\s+case\s+of\s+goods\b")
-_GOODS = re.compile(r"(?i)\b(?:supply|procurement|purchase)\s+(?:of|and)\b|\bhardware\b|\bequipment\b|\bgoods\b")
+_GOODS = re.compile(r"(?i)\b(?:supply|purchase)\s+(?:of|and)\b|\bprocurement\s+of\s+(?!(?:\w+\s+){0,3}?(?:services?|agency|software|solution|consultan\w+|system\s+integrator|service\s+provider|application|portal|erp)\b)|\bhardware\b|\bequipment\b|\bgoods\b")
 _SERVICES = re.compile(r"(?i)\bselection\s+of\s+(?:an?\s+)?(?:\w+\s+){0,3}(?:agency|consultant|service\s+provider|system\s+integrator|firm|vendor)|\bservices?\b|\bdevelopment\b|\bimplementation\b|\bconsultancy\b")
 
 
@@ -965,6 +1038,9 @@ def mark_not_applicable(rubric: dict) -> int:
         return is_bid(r) and not r.get("variants") and not _ONLY_IF_JV.search(req) and bars_partners(req) and any(re.search(rf"(?i){_JV}", m.group(0)) for m in _NO_PARTNERS.finditer(req))
 
     barred = [r for r in rows if bars(r)]
+    said = (rubric.get("tender_meta") or {}).get("consortium_jv_allowed")
+    if not barred and isinstance(said, dict) and said.get("allowed") is False and bars_partners(str(said.get("conditions") or "")):
+        barred = [{"id": "tender details", "rfp_page": "consortium not allowed"}]  # printed, but in no row of its own
     allows = any(is_bid(r) and re.search(rf"(?i)\b{_JV}\b[^.;]{{0,60}}\b(?:is|are|shall\s+be|may\s+be)\s+(?:allowed|permitted|eligible)\b|\bbids?\s+(?:can|may)\s+be\s+submitted\s+by\s+(?:a\s+)?{_JV}", str(r.get("requirement") or "")) for r in rows)
     meta = rubric.get("tender_meta") or {}
     about = f"{meta.get('title') or ''} {meta.get('executive_brief') or ''}"

@@ -83,3 +83,10 @@ def test_a_list_goes_on_after_a_page_break():
     text = page(LEADS[0], PAPERS, "1.")[0]["text"].split("5. Audited")
     pages = [{"file": "rfp.pdf", "page": 7, "text": text[0] + "\nSignature of the Bidder with seal\nPage 7 of 40"}, {"file": "rfp.pdf", "page": 8, "text": "5. Audited" + text[1]}]
     assert [i.page for i in listed_documents(pages)] == [7] * 4 + [8] * 6
+
+
+def test_a_condition_known_as_another_version_is_not_added_again():
+    text = "The bidder must hold a valid ISO 9001 or CMMI certificate."
+    have = row("PQ-1", "The bidder must hold ISO 27001:2022 and PCI DSS.", cat="certification", variants=[{"text": "The bidder must hold ISO 27001:2022 and PCI DSS.", "governs": True}, {"text": text, "governs": False}])
+    pages = [{"file": "a.pdf", "page": 1, "text": f"Documents to be submitted\n1. {text}\n2. Copy of the tender document"}]
+    assert use_listed_documents([have], pages)[1]["added"] == 0

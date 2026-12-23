@@ -171,7 +171,7 @@ def _items(lines: list[tuple[str, int, str]], at: int, file: str, lead: str) -> 
 
 
 def _states(row: dict, kind: str) -> bool:
-    text = f"{row.get('title') or ''} {row.get('requirement') or ''} {row.get('evidence_required') or ''}"
+    text = " ".join([str(row.get(k) or "") for k in ("title", "requirement", "evidence_required")] + [str(v.get("text") or "") for v in row.get("variants") or [] if isinstance(v, dict)])
     entry = next((e for e in _RX if e[0] == kind), None)
     if entry is None:
         return kind in standards(text)
@@ -220,7 +220,7 @@ def use_listed_documents(rows: list[dict], pages: list[dict]) -> tuple[list[dict
                 proof = str(row.get("evidence_required") or "").strip().rstrip(".;")
                 row["evidence_required"] = f"{proof}; {item.text} ({label})" if proof else f"{item.text} ({label})"
                 stats["attached"] += 1
-        if not missing or missing == ["entity"] and len(kinds) > 1 or not short and len(missing) < len(kinds):
+        if not missing or missing == ["entity"] and len(kinds) > 1 or not paper and len(missing) < len(kinds):
             continue
         same = next((r for r in out if str(r.get("stage") or "") == "submission" and str(r.get("status") or "active") == "active" and flat(item.text)[:60] in flat(r.get("requirement"))
                      and len(str(r.get("requirement") or "")) <= 2 * len(item.text) + 60), None)
