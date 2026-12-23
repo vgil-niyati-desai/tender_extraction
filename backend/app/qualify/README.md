@@ -107,7 +107,12 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
      return for the period the requirement asks for (else the latest, said so); a payroll proof showing fewer people
      than required gets a structured `shortfall` entry, a first line in the explanation and the gaps, and
      needs_review (its verdict mapping is unchanged); conditions on where staff studied ("Premier Institutes",
-     "NIRF") are recognised as qualification conditions the register cannot answer, CMMI level and validity, a
+     "NIRF") are recognised as qualification conditions the register cannot answer; staff counted by the
+     certificates they hold ("at least 5 certified professionals", "N staff holding <certificate> (or any OEM
+     certification)") are distinct people whose register certifications field names the certificate (any
+     professional certification when none is named; courses, trainings and degree papers do not count; people who
+     joined after the reference date do not count; a partly returned register search is said), never a job-title
+     search; Meets only when the count is reached, else Partially Meets with the count or Unable to Verify; CMMI level and validity, a
      certificate's scope when the requirement names one ("ISO 9001 ... in providing housekeeping services"), the
      segment a turnover must come from ("of related services"), a criterion's own reference date ("as on
      31.03.2026"), an "or undertaking" alternative as an action. A formality inside a substantive criterion is an

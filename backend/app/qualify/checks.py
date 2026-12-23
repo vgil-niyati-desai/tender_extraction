@@ -2768,6 +2768,226 @@ def _at_place(p: dict[str, Any], place: str) -> dict[str, Any]:
     return p
 
 
+# ---------------------------------------------------------------- staff counted by the certificates they hold
+
+# '5 certified professionals', '10 OEM certified engineers': a count of people holding a certificate, not a job title
+_CERT_NOUN = r"(?:professionals?|engineers?|experts?|specialists?|personnel|staff|employees|resources|members|people|persons)"
+_CERTIFIED_TEXT = re.compile(rf"(\d[\d,]*)\s*\+?\s*\)?\s+(?!(?:years?|yrs?)\b)(?:\w+\s+){{0,3}}?(?:certified|accredited)\s+(?:\w+\s+){{0,2}}?"
+                             rf"{_CERT_NOUN}\b(?P<rest>[^.;]{{0,120}})", re.I)
+# '10 staff holding CCNA certification', '8 engineers having valid ITIL certificates (or any OEM certification)'
+_HOLDING_TEXT = re.compile(rf"(\d[\d,]*)\s*\+?\s*\)?\s+(?:\w+\s+){{0,3}}?{_CERT_NOUN}\s+(?:each\s+)?(?:holding|having|"
+                           r"possessing|with)\s+(?P<cert>[^.;()]{2,80}?)\s+certific(?:ation|ate)s?\b(?P<rest>[^.;]{0,80})",
+                           re.I)
+_CERTIFIED_ROLE = re.compile(r"\b(?:certified|accredited)\b", re.I)
+# 'or any OEM certification', 'or equivalent certification': any certificate also counts
+_ANY_CERT_ALT = re.compile(r"\b(?:or|and/or)\s+(?:any\s+)?(?:other\s+)?(?:OEM|vendor|equivalent|relevant|industry|"
+                           r"recogni[sz]ed|professional|technical)\b[\w\s/-]{0,25}?certifi\w*", re.I)
+_CERT_FILLER = {"certified", "certification", "certifications", "certificate", "certificates", "certifi", "valid",
+                "any", "other", "the", "a", "an", "of", "in", "holding", "having", "with", "possessing", "each",
+                "oem", "vendor", "equivalent", "relevant", "industry", "recognised", "recognized", "professional",
+                "professionals", "technical", "it", "staff", "personnel", "engineer", "engineers", "experts", "people",
+                "persons", "employees", "resources", "members", "or", "and", "from", "by", "accredited", "level",
+                "such", "as", "like", "eg", "e", "g"}
+# a course, training or academic record is not a certification ('CCNA course', 'Introduction to AWS', 'MCA passing
+# certificate'); the register's certifications field holds all of these
+_COURSE_ENTRY = re.compile(r"\b(?:courses?|training|workshops?|bootcamp|boot\s+camp|masterclass|preparation|tutorials?|"
+                           r"beginners?|essentials|introduction|intro|introductory|basics?|101|completion|passing|marks?\s+"
+                           r"statements?|degree|diploma|webinar|simulation|awareness|orientation|fundamental\s+of)\b",
+                           re.I)
+_CERT_GRADE = re.compile(r"\bcertifi(?:ed|cation)\b|\b(?:associate|professional|expert|practitioner|architect|"
+                         r"specialist|foundation)\b|\b(?:AWS|OCP|OCA|RHCSA|RHCE|MCSA|MCSE|MCP|MCTS|CKA|CKAD|ISTQB|"
+                         r"AZ-\d{3}|PL-\d{3}|DP-\d{3}|SC-\d{3}|CompTIA|GCP)\b", re.I)
+
+
+def _cert_words(text: str) -> list[str]:
+    words = (re.sub(r"-(?:certified|certification|certificate)s?$", "", w)
+             for w in re.findall(r"[a-z0-9][a-z0-9+#.-]*", (text or "").lower()))
+    return [w for w in words if w and w not in _CERT_FILLER]
+
+
+def _cert_names(text: str) -> tuple[list[str], bool, bool]:
+    """(named certificates, any certificate also counts, every name is needed) from a qualification / certificate
+    phrase: 'CCNA / CCNP or any OEM certification' -> (['CCNA', 'CCNP'], True, False); 'Certified' -> ([], True, False)."""
+    text = text or ""
+    any_ok = bool(_ANY_CERT_ALT.search(text))
+    core = re.sub(r"[()\[\]]", " ", _ANY_CERT_ALT.sub(" ", text))
+    every = bool(re.search(r",|\band\b", core)) and not re.search(r"/|\bor\b", core, re.I)
+    names = []
+    for piece in re.split(r"\s*(?:/|,|\bor\b|\band\b|;)\s*", core, flags=re.I):
+        if not piece.strip():
+            continue
+        kept = [k for w in piece.split() if (k := re.sub(r"-(?:certified|certification|certificate)s?$", "", w,
+                                                         flags=re.I)) and k.lower().strip(".:-") not in _CERT_FILLER]
+        if kept and _cert_words(" ".join(kept)):
+            names.append(" ".join(kept).strip(" .:-"))
+        else:
+            any_ok = True  # 'any OEM certification', 'Certified': any certificate counts
+    return names, any_ok or not names, every and len(names) > 1
+
+
+def _cert_count_ask(p: dict[str, Any]) -> dict[str, Any] | None:
+    """A personnel role counted by the certificates its people hold ('Certified Professional' x 5, 'Staff' with
+    certifications CCNA): no job title of the register to search. A role with a designation keyword ('certified
+    network engineer') stays a designation search with a certificate condition."""
+    role = str(p.get("role") or "")
+    if not role or any(re.search(rx, role, re.I) for rx, _ in ROLE_KEYWORDS):
+        return None
+    certs = [str(c) for c in p.get("certifications") or [] if str(c).strip()]
+    qual = str(p.get("qualification") or "")
+    named_in_qual = bool(_CERT_NAMED.search(qual)) or bool(_CERT_WORD.search(qual))
+    if not (_CERTIFIED_ROLE.search(role) or (_GENERIC_ROLE.search(role) and (certs or named_in_qual))):
+        return None
+    if _QUALIFIER.search(f"{role} {qual}"):
+        return None
+    phrase = " / ".join(certs) if certs else (qual if named_in_qual else "")
+    names, any_ok, every = _cert_names(phrase)
+    count = p.get("count")
+    return {"role": role, "count": int(count) if isinstance(count, (int, float)) and count else 1, "names": names,
+            "any": any_ok, "every": every}
+
+
+def _certified_counts(crit: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """(certificate counts, the rest of the row for the usual personnel reading, or None when nothing is left)."""
+    req = crit.get("requirement") or ""
+    if _QUALIFIER.search(req):
+        return [], crit
+    roles = [p for p in crit.get("personnel") or [] if p.get("role")]
+    asks, rest_roles = [], []
+    for p in roles:
+        a = _cert_count_ask(p)
+        if a:
+            asks.append(a)
+        else:
+            rest_roles.append(p)
+    spans = []
+    for rx in (_HOLDING_TEXT, _CERTIFIED_TEXT):
+        for m in rx.finditer(req):
+            if any(m.start() < e and s < m.end() for s, e in spans):
+                continue
+            spans.append((m.start(), m.end()))
+            if asks or rest_roles:
+                continue  # the role list already says who is counted; the sentence is not counted twice
+            cert = m.groupdict().get("cert") or ""
+            names, any_ok, every = _cert_names(f"{cert} {m.group('rest') if _ANY_CERT_ALT.search(m.group('rest')) else ''}")
+            label = m.group(0)[:m.end(0) - m.start(0) - len(m.group("rest"))].strip()
+            asks.append({"role": label[0].upper() + label[1:], "count": int(m.group(1).replace(",", "")),
+                         "names": names, "any": any_ok, "every": every})
+    if not asks:
+        return [], crit
+    left = req
+    for s, e in sorted(spans, reverse=True):
+        left = left[:s] + " " + left[e:]
+    if rest_roles or _HEADCOUNT.search(left) or _ON_PAYROLL.search(left):
+        return asks, {**crit, "personnel": rest_roles, "requirement": left}
+    return asks, None
+
+
+def _cert_query_key(name: str) -> str:
+    """The word the PMS staff search ('cert=' matches part of an entry) is given: a certificate acronym, else the
+    first all-capitals word, else the first significant word."""
+    m = _CERT_NAMED.search(name)
+    if m:
+        return m.group(1)
+    caps = [w for w in re.findall(r"\b[A-Z][A-Z0-9-]{1,}\b", name) if w.lower() not in _CERT_FILLER]
+    words = _cert_words(name)
+    return caps[0] if caps else (max(words, key=len) if words else name)
+
+
+def _initials(text: str) -> str:
+    return "".join(w[0] for w in re.findall(r"[A-Za-z][A-Za-z]*", text or "")).upper()
+
+
+def _entry_holds(entry: str, name: str) -> bool:
+    """The register entry names the certificate: every significant word of the name is in it, or the name is the
+    acronym of the entry's words ('CCNA' in 'Cisco Certified Network Associate') or the other way round."""
+    if _COURSE_ENTRY.search(entry):
+        return False
+    low = entry.lower()
+    words = _cert_words(name)
+    if words and all(re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", low) for w in words):
+        return True
+    acr = re.sub(r"[^A-Z0-9]", "", name.upper())
+    if len(acr) >= 4 and name.strip().isupper() and acr in _initials(entry):
+        return True
+    full = _initials(name)
+    return len(full) >= 4 and re.search(rf"\b{re.escape(full)}\b", entry.upper()) is not None
+
+
+def _is_certification(entry: str) -> bool:
+    """A professional certification, not a course, training or academic record."""
+    return not _COURSE_ENTRY.search(entry) and bool(_CERT_GRADE.search(entry) or _CERT_NAMED.search(entry))
+
+
+def _certified_part(ctx: Ctx, ask: dict[str, Any], company: str | None, ref: date | None,
+                    bag: EvidenceBag) -> dict[str, Any]:
+    """Distinct people on the staff register whose certifications field names the certificate (or any
+    certification when none is named, or when 'or any OEM certification' is allowed)."""
+    from .pms_client import PMSError
+    role, need, names = ask["role"], ask["count"], ask["names"]
+    what = (" / ".join(names) if not ask["every"] else " and ".join(names)) if names else "a certification"
+    if names and ask["any"]:
+        what += " (or any certification)"
+    keys = list(dict.fromkeys(_cert_query_key(n) for n in names))
+    if ask["any"] or not names:
+        keys.append("certif")
+    records: dict[str, dict] = {}
+    short: list[str] = []
+    try:
+        for k in keys:
+            res = ctx.pms.get("staff", cert=k, company=company)
+            got = list(res.get("staff") or [])
+            if int(res.get("count") or 0) > len(got):
+                short.append(f"'{k}': {len(got)} of {res.get('count')} matching records returned")
+            for r in got:
+                records.setdefault(str(r.get("id") or r.get("employee_code") or r.get("full_name") or id(r)), r)
+    except PMSError as error:
+        return part(role, "personnel", UTV, f"the staff register could not be read for {what}: {error}",
+                    gaps=[f"{role}: staff certificates not read"], fixable=[f"certificates of the {role}"])
+
+    def held(r: dict) -> list[str]:
+        entries = [str(c) for c in r.get("certifications") or []]
+        if names:
+            hits = [e for e in entries if any(_entry_holds(e, n) for n in names)]
+            if ask["every"] and not all(any(_entry_holds(e, n) for e in entries) for n in names):
+                hits = []
+            if hits or not ask["any"]:
+                return hits
+        return [e for e in entries if _is_certification(e)]
+
+    late, holders = 0, []
+    for r in records.values():
+        h = held(r)
+        if not h:
+            continue
+        joined = P.parse_tender_date(str(r.get("date_of_joining") or "")) if r.get("date_of_joining") else None
+        if ref and joined and joined > ref:
+            late += 1  # joined after the date the staff is counted on
+            continue
+        holders.append((r, h))
+    shown = [f"emp {r.get('employee_code') or r.get('id')}: {h[0]}" for r, h in holders[:need]]
+    partial = f"; the staff register search was partly returned ({'; '.join(short)}), so more people may hold it" \
+        if short else ""
+    late_note = f"; {late} more joined after {ref:%d.%m.%Y} and are not counted" if late and ref else ""
+    ev = bag.add_record("staff", f"PMS staff register ({company or 'all companies'}), certifications field searched for "
+                        f"{', '.join(repr(k) for k in keys)}: {len(holders)} people hold {what}",
+                        fact=f"{len(holders)} people on the staff register hold {what} ({'; '.join(shown[:6])})",
+                        supports=role, values={"count": len(holders), "read": len(records), "late": late,
+                                               "partial": bool(short), "certificates": shown})
+    basis = (f"{len(holders)} distinct people on the staff register hold {what}, named in their records "
+             f"(needed {need}): {'; '.join(shown)}" if holders else
+             f"no one on the staff register holds {what} in the records read (needed {need})") + late_note + partial
+    if len(holders) >= need:
+        p = part(role, "personnel", MEETS, basis, [ev])
+    else:
+        p = part(role, "personnel", PARTIAL if holders else UTV, basis + ("" if short else
+                 " (the register may be incomplete)"), [ev] if holders else [],
+                 gaps=[f"{role}: {what} shown for {len(holders)} of {need}"],
+                 fixable=[f"certificates of the {role}"])
+    if short:
+        p["needs_review"] = [f"{role}: staff register search partly returned ({'; '.join(short)})"]
+    return p
+
+
 def check_personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     parts = _personnel_parts(ctx, crit, bag)
     place = staff_place(crit.get("requirement") or "")
@@ -2775,6 +2995,17 @@ def check_personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
 
 
 def _personnel_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
+    asks, rest = _certified_counts(crit)
+    if not asks:
+        return _role_parts(ctx, crit, bag)
+    parts = _role_parts(ctx, rest, bag) if rest is not None else []
+    stats = ctx.pms.get("staff_stats")
+    company = "VGIL" if "VGIL" in dict((c, n) for c, n in stats.get("by_company") or []) else None
+    ref = P.reference_date(crit.get("requirement") or "", ctx.bid_date)[0]
+    return parts + [_certified_part(ctx, a, company, ref, bag) for a in asks]
+
+
+def _role_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     roles = [(p.get("role"), p.get("count")) for p in crit.get("personnel") or [] if p.get("role")]
     stats = ctx.pms.get("staff_stats")
     by_company = dict((c, n) for c, n in stats.get("by_company") or [])
@@ -2921,7 +3152,10 @@ def _generic_asks(crit: dict[str, Any], generic: list[tuple]) -> list[dict[str, 
 
 def personnel_mode(crit: dict[str, Any]) -> tuple[str, list]:
     """How a personnel row is read, without PMS: ('headcount', counts), ('roles', role names), ('mixed', both),
-    ('qualifier', ...) or ('none', [])."""
+    ('certified', counts of certificate holders), ('qualifier', ...) or ('none', [])."""
+    asks, rest = _certified_counts(crit)
+    if asks:  # people counted by the certificates they hold, with or without other roles / a headcount
+        return ("certified", [a["role"] for a in asks]) if rest is None else ("mixed", [a["role"] for a in asks])
     roles = [(p.get("role"), p.get("count")) for p in crit.get("personnel") or [] if p.get("role")]
     req = crit.get("requirement") or ""
     text_counts = [int(m.group(1).replace(",", "")) for m in _HEADCOUNT.finditer(req)] or \
