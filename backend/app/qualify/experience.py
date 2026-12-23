@@ -1137,9 +1137,9 @@ _ORDER_ENOUGH = re.compile(r"\b(?:received|awarded|been\s+awarded|secured|obtain
 
 
 def asks_work_done(text: str) -> bool:
-    """The condition asks for work that WAS done ('should have implemented ...'). A contract copy the tender accepts as
-    proof still shows the award only; conditions about orders received or ongoing work are met by the order."""
-    return bool(_WORK_DONE.search(text or "")) and not _ORDER_ENOUGH.search(text or "")
+    """The condition asks for work that WAS done ('should have implemented ...', 'experience of hosting ...'). A contract copy the
+    tender accepts as proof still shows the award only; conditions about orders received or ongoing work are met by the order."""
+    return bool(_WORK_DONE.search(text or "") or re.search(r"\bexperienced?\b|\bexpertise\b|\btrack\s+record\b", text or "", re.I)) and not _ORDER_ENOUGH.search(text or "")
 
 
 _FILLER = re.compile(r"not (?:specified|stated|mentioned)|\(any\)|^\W*(?:n/?a|none|any)\W*$", re.I)

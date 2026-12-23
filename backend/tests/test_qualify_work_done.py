@@ -44,7 +44,8 @@ def test_a_contract_copy_shows_the_award_only():
 @pytest.mark.parametrize("text, done", [
     ("The bidder should have implemented a control centre", True), ("must have successfully executed one ERP project", True),
     ("Experience of successful completion of two works", True), ("The bidder should have received at least two orders for software", False),
-    ("should have executed or be executing on-going works", False), ("The bidder should have experience in IT services", False),
+    ("should have executed or be executing on-going works", False), ("The bidder should have experience of hosting for a government body", True), ("Bidder must show expertise in web portals", True),
+    ("Bidder should have experience, with two orders received or on-going", False), ("Copies of two agreements", False),
 ])
 def test_which_conditions_ask_for_work_done(text, done):
     assert asks_work_done(text) is done
