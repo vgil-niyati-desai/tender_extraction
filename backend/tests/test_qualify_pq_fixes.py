@@ -228,7 +228,7 @@ def test_classification_routes_new_check_types():
     assert "cbs" in C._key_words("E-BANKER Core Banking Solution")
     cond = {"category": "oem_authorization", "requirement": "Bidder should provide applicable ERP Product Vendor's "
             "Authorization Letter, if applicable. Bidder should be an Authorized representative of the ERP vendor."}
-    assert C.classify(cond)[0] == ["declaration"]
+    assert C.classify(cond)[0] == ["letter_if_applicable"]  # a declaration unless the bidder owns such a product
     form = {"category": "registration_class", "requirement": "Details of Main Bidder: 1. Name of the company 2. Title of "
             "the Project 3. Official address 4. Phone No. and Fax No. 7. Web Site Address"}
     assert C.classify(form)[0] == ["declaration"]
