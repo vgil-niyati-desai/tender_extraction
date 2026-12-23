@@ -126,7 +126,7 @@ _MARK_HEAD = re.compile(r"\b(?:(?:basis\s+of|method\s+of)\s+marking|marking\s+(?
 def strip_marking(text: str) -> str:
     """A row's text without the clauses that only say how marks are given. A condition inside a marking clause ('full
     marks if all modules are implemented') stays, without the marks."""
-    t = S.normalise(text)
+    t = re.sub(rf"\(?\s*\bmax(?:imum)?\.?\s*(?:marks?|points?|score)\s*(?:[:=-]|is|of)*\s*{S._N}\s*(?:{S._MK})?\s*\)?\s*[.;]?", " ", S.normalise(text), flags=re.I)  # 'Maximum Marks: 15'
     head = _MARK_HEAD.search(t)
     if head and len(t[:head.start()].split()) >= 4:
         t = t[:head.start()]

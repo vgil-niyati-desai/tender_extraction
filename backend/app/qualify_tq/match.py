@@ -90,6 +90,11 @@ def _count(units: list[dict[str, Any]], *status: str) -> int:
     return sum(1 for u in units if u["status"] in status)
 
 
+def _most(s: dict[str, Any], value: float | None) -> float:
+    """The highest marks a number may earn: where the tender prints two slabs for it, the certain marks are the lower and these the higher (S.marks_range)."""
+    return S.marks_range(s, value)[1] if value is not None and s.get("readable") else 0.0
+
+
 def _set(r: Result, proven: float, total: float) -> None:
     r.proven_marks, r.possible_total = proven, max(proven, total)
 
@@ -150,19 +155,19 @@ def experience(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     if by_value:
         total = _SUM_VALUE.search(f"{item.get('title')} {item.get('description')}")
 
-        def marks(units: list[dict[str, Any]], key: str) -> float:
+        def marks(units: list[dict[str, Any]], key: str, of=S.marks_for) -> float:
             vals = [u[key] for u in units]
             if total:
-                return S.marks_for(s, sum(vals)) if vals else 0.0
+                return of(s, sum(vals)) if vals else 0.0
             # an order whose value is not shown still earns what the lowest open-ended slab gives any order
-            return max((S.marks_for(s, v if v else 1.0) for v in vals), default=0.0)
-        _set(r, marks(proven, "value_without_tax"), max(marks(r.units, "value_any"), marks(r.units, "value_without_tax")))
+            return max((of(s, v if v else 1.0) for v in vals), default=0.0)
+        _set(r, marks(proven, "value_without_tax"), max(marks(r.units, "value_any", _most), marks(r.units, "value_without_tax", _most)))
         r.basis = "; ".join(f"{u['unit']}: ₹{u['value_any'] / CR:.2f} Cr" for u in proven) or None
         return r
     if s.get("measure") == "states":
         ps = {x for u in proven for x in u["states"][:1]}
         extra = {x for u in r.units for x in u["states"][:1]} | {f"?{i}" for i, u in enumerate(r.units) if not u["states"]}
-        _set(r, S.marks_for(s, len(ps)), S.marks_for(s, len(ps | extra)))
+        _set(r, S.marks_for(s, len(ps)), _most(s, len(ps | extra)))
         r.basis = f"{len(ps)} state(s): {', '.join(sorted(ps))}" if ps else None
         return r
     counted = s.get("measure") in ("projects", "clients") or (s["kind"] == "all_or_nothing" and not s.get("target")) or \
@@ -171,7 +176,7 @@ def experience(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         r.person_reason = f"the marks count {_noun(s)}, which no check of past documents counts"
         return r
     if s["kind"] in ("proportional", "bands", "per_unit", "base_increment", "all_or_nothing"):
-        _set(r, S.marks_for(s, len(proven)) if proven else 0.0, S.marks_for(s, len(r.units)) if r.units else 0.0)
+        _set(r, S.marks_for(s, len(proven)) if proven else 0.0, _most(s, len(r.units)) if r.units else 0.0)
         r.basis = f"{len(proven)} {'client(s)' if clients else 'project(s)'} proven" if proven else None
     return r
 
@@ -225,7 +230,7 @@ def _listed(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], listed: dict[str,
                 return max((len(a & b) for a, b in combinations(sets, 2)), default=0)
             return max((len(x) for x in sets), default=0)
         n, m = best(proven_units, "proven_items"), best(units)
-        _set(r, S.marks_for(s, n) if n else 0.0, max((S.marks_for(s, k) for k in range(1, m + 1)), default=0.0))
+        _set(r, S.marks_for(s, n) if n else 0.0, max((_most(s, k) for k in range(1, m + 1)), default=0.0))
         r.basis = f"{n} of the listed modules proven, {m} with the orders" if m else None
         r.evidence_verdict = None
     elif s["kind"] == "all_or_nothing":
@@ -309,7 +314,7 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         one = s["kind"] == "all_or_nothing" and s.get("measure") != "certificates"  # 'Level 3' is no count of certificates
         full = {**s, "target": None} if one else s
         whole_p, whole_m = (p == len(r.units), m == len(r.units)) if one and len(r.units) > 1 else (p, m)  # all or nothing: all of them
-        _set(r, S.marks_for(full, p) if whole_p else 0.0, S.marks_for(full, m) if whole_m else 0.0)
+        _set(r, S.marks_for(full, p) if whole_p else 0.0, _most(full, m) if whole_m else 0.0)
     r.basis = f"{p} certificate(s) in force on the bid date" if p else None
     return r
 
@@ -357,11 +362,13 @@ def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         r.measured += [f"{x / u:g}" for x in amounts if x <= m for u in (1, CR, 1e5)]
     if s["kind"] == "person":
         return r
-    if s.get("measure") not in (None, "rupees") and s["kind"] != "all_or_nothing":
-        r.person_reason = f"the marks count {_noun(s)}"
+    if s.get("measure") not in (None, "rupees"):  # 'turnover from at least 3 government clients': rupees are never held against a number of clients
+        r.person_reason = f"the marks count {_noun(s)}, not the turnover alone"
+        r.evidence_verdict = I.PARTIAL
+        r.open.append(f"the row also counts {_noun(s)}; the turnover does not show them")
         return r
     marks = S.marks_for(s, m)
-    _set(r, 0.0 if t["open"] else marks, marks)
+    _set(r, 0.0 if t["open"] else marks, _most(s, m))
     los = [b["lo"] for b in s["bands"] if b.get("lo") is not None and b["marks"] > 0] or [s.get("target") or 0]
     r.below_lowest = not t["open"] and m < min(los)
     if t["open"] and r.units:
@@ -450,7 +457,7 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         if s.get("measure") not in (None, "years"):
             r.person_reason = f"the marks count {_noun(s)}"
             return r
-        _set(r, S.marks_for(s, proven_y) if proven_y else 0.0, S.marks_for(s, possible_y) if possible_y else 0.0)
+        _set(r, S.marks_for(s, proven_y) if proven_y else 0.0, _most(s, possible_y) if possible_y else 0.0)
     r.basis = r.units[0]["unit"] if r.units else None
     return r
 
@@ -523,6 +530,14 @@ _STAFF_AFTER = re.compile(r"\b(?:employees?|staff|manpower|personnel|persons)\b[
 
 def headcount(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     text = I.strip_marking(f"{item.get('title') or ''}. {item.get('description') or ''}")
+    share = re.search(r"\d+(?:\.\d+)?\s*(?:%|per\s*cent|percent)", text, re.I)
+    if s.get("measure") == "percent" or share:  # 'at least 50% of the staff' is no number of employees
+        r = Result()
+        r.measured.append(text)
+        r.evidence_verdict = I.UTV
+        r.person_reason = "the marks depend on a share of the staff; PMS shows the number of employees, not who they are"
+        r.open.append(f"a share of the staff is asked ({share.group(0) if share else 'percent'}): an HR certificate that states it is needed")
+        return r
     kind = _QUALIFIED_STAFF.search(text)
     cap = (f"the staff register and the EPF return do not say who is '{kind.group(0)}'; an HR certificate that lists them is "
            "needed") if kind else None
@@ -744,7 +759,9 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         row["notes"].append(f"the marks need a person: {row['person_reason']}; tender wording: {s['wording']}")
     elif s.get("unprinted") and proven + possible >= maxm - s["unprinted"] - 1e-9:
         person = s["unprinted"]  # the top printed band is reached; what the tender does not explain is not called missing
-        row["person_reason"] = f"the tender does not print how the last {person:g} marks are earned"
+        # the reader of the marking says why: a slab that also asks something else, or a lower maximum in the row's own words
+        why = next((f for f in reversed(s["flags"]) if re.search(r"also asks:|stop at|allows? [\d.]+ marks", f)), None)
+        row["person_reason"] = why or f"the row's own words give at most {maxm - person:g} of its {maxm:g} marks; how the other {person:g} are earned is not printed"
     elif s.get("partial") and r.units and proven + possible < maxm - 1e-9:
         person = maxm - proven - possible
         row["person_reason"] = "partial marks are promised without a number; something is shown, a person decides how much it earns"
@@ -810,6 +827,17 @@ def totals(rows: list[dict[str, Any]], printed: float | None, check: dict[str, A
     return out
 
 
+def estimated_cost(meta: dict[str, Any]) -> float | None:
+    """The tender's estimated value in rupees from its facts ('1.85 Cr.', '3,00,00,000', 'Rs. 24,00,000/-'); None when it is not stated."""
+    text = str(meta.get("estimated_value") or "").strip()
+    m = re.search(r"(\d[\d,]*(?:\.\d+)?)\s*(crores?|cr\b|lakhs?|lacs?)?", text, re.I)
+    if not m:
+        return None
+    unit = (m.group(2) or "").lower()
+    value = float(m.group(1).replace(",", "")) * (1e7 if unit.startswith("cr") else 1e5 if unit else 1.0)
+    return value if value >= 1e5 else None
+
+
 def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[str] | None = None,
         replay_dirs: list[Path] | None = None, offline: bool = False) -> dict[str, Any]:
     t0 = time.monotonic()
@@ -821,6 +849,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     pms = ReadOnlyPMS(out_dir / "pms_cache", offline=offline, replay_dirs=replay_dirs, min_interval=1.2)  # shared token
     llm = QualifyLLM(enabled=use_llm)
     ctx = Ctx(pms, llm, bid_date, meta)
+    estimate = estimated_cost(meta)
     ctx.ambiguities = [a for a in rubric.get("ambiguities") or [] if isinstance(a, dict)]  # a condition stated in two versions: the lower answer (DECISIONS 11)
     try:
         C.id_crosscheck(ctx)
@@ -830,6 +859,8 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     for item in with_parents([x for x in rubric.get("tq_criteria") or [] if (x.get("status") or "active") == "active"]):
         if only and item["id"] not in only:
             continue
+        if estimate and not item.get("bases"):  # '80% of the estimated cost'
+            item = {**item, "bases": {"estimated cost": estimate}}
         try:
             rows.append(evaluate_item(ctx, item))
         except Exception as error:  # noqa: BLE001 - one row failing is reported, never turned into marks

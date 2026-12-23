@@ -16,6 +16,7 @@ _N, _MK = S._N, S._MK
 _CLAUSE = re.compile(r"(?<=[;\n])|(?<!Rs)(?<!No)(?<!Nos)(?<!Cr)(?<!cr)(?<!viz)(?<!Lev)\.\s+(?=[A-Z0-9(<>*])")
 _NOTE = re.compile(r"\(?\s*note\s*:.*$|\(\s*\*.*$|\bno\s+(?:slab|sub-?criteria|marking)[^.;]*\b(?:provided|given|printed)\b.*$", re.I | re.S)  # the extraction's or the tender's remark on its own table
 _MARKS_TALK = [re.compile(p, re.I) for p in (
+    rf"\(?\s*\bmax(?:imum)?\.?\s*(?:marks?|points?|score)\s*(?:[:=-]|is|of)*\s*{_N}\s*(?:{_MK})?\s*\)?",
     rf"\(?\s*\b(?:subject\s+to\s+)?(?:an?\s+|the\s+)?(?:with\s+)?(?:overall\s+)?(?:max(?:imum)?\.?|ceiling|cap(?:ped)?)\b(?:\s+(?:of|at|to|score|marks?|points?|as|a|total|is|:|-))*\s*{_N}\s*(?:{_MK}|projects?|assignments?|orders?|works?)?\s*\)?",
     rf"\b(?:subject\s+to\s+)?up\s*to\s*(?:an?\s+)?(?:max(?:imum)?\s+(?:of\s+)?)?{_N}\s*{_MK}",
     rf"\b(?:score|marks?|points?)\s+(?:as|of|:|=|-)\s*{_N}\s*(?:{_MK})?",
@@ -168,8 +169,9 @@ def unasked(item: dict[str, Any], asked: list[str], tested: list[str] = ()) -> l
         c = limits(w)
         if c and not c <= have:
             out.append(w)
-    counted = [m.group(2).lower() for x in slabs for m in _SIZE.finditer(x) if not re.search(r"lakh|crore", m.group(0), re.I)] if len(slabs) > 1 else []
-    # '2 buildings: 4 marks; 5 buildings: 12 marks' counts buildings, the scheme tests it; '300 beds' stands in one slab only
+    counted = [m.group(2).lower() for x in slabs for m in _SIZE.finditer(x) if not re.search(r"lakh|crore", m.group(0), re.I)
+               and (c := _COUNT.match(x)) and m.start(1) < c.end()] if len(slabs) > 1 else []  # the label begins with its count
+    # '2 buildings: 4 marks; 5 buildings: 12 marks' counts buildings, the scheme tests it; 'a fleet of 100 ambulances: 6 marks; of 50: 3' is the size of one project
     sizes = [m.group(1) for m in _SIZE.finditer(whole) if counted.count(m.group(2).lower()) < 2]
     for w, known in [(w, figures | set(tested)) for w in re.findall(r"(?<![\d.,])\d[\d,.]*", plain)] + [(w, figures) for w in sizes]:
         n = w.strip(".,").replace(",", "")

@@ -75,6 +75,7 @@ def test_a_kind_of_staff_is_not_proven_by_a_number_of_employees(monkeypatch, tex
 @pytest.mark.parametrize("title, text, asked, left", [
     ("School buildings", "1-2 buildings: 4 marks; 3-4 buildings: 8 marks", ["School buildings"], []),                                     # what the slabs count
     ("Hospital software", "1 hospital of 300 beds: 4 marks; 2 hospitals: 8 marks", ["Hospital software"], ["beds", "300"]),               # a size in one slab
+    ("Ambulance fleet", "Fleet with 100 ambulances: 6 marks; fleet with 50 ambulances: 3 marks", ["Ambulance fleet"], ["100", "50"]),
     ("Turnover", "Turnover with a net worth of Rs. 90 crore: 5 marks.", ["turnover with a positive net worth"], ["90"]),                 # one label is no scale
     ("Core banking", "Core banking | 2 projects - 4 marks | 3 projects - 7 marks (only projects in scheduled banks count)", ["Core banking"], ["scheduled", "banks"])])
 def test_what_a_flattened_table_prints_is_not_lost(title, text, asked, left):
@@ -154,3 +155,30 @@ def test_a_single_project_is_not_made_of_two(monkeypatch, text, marks):
     monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: {"id": "x", "requirement": req, "check_types": [], "verdict": "Meets", "explanation": "", "parts": [], "evidence": [], "review_reasons": []})
     row = M.evaluate_item(CTX, item("Modules (Payroll, Stores, Accounts)", text, proof="", evidence_required="work order"))
     assert row["proven_marks"] == marks and (row["evidence_verdict"] == "Meets") is (marks > 0)
+
+
+def turnover_of(crore):
+    return lambda ctx, it, s, text: {"fys": ["2023-24"], "period_how": "", "how": "average", "segment": None, "values": {"2023-24": crore * 1e7}, "open": [], "missing": [], "measure": crore * 1e7, "_evidence": []}
+
+
+@pytest.mark.parametrize("text, proven", [("Average annual turnover from at least 3 government clients: 10 marks", 0.0), ("Average annual turnover of at least Rs. 3 crore: 10 marks", 10.0)])
+def test_rupees_are_never_held_against_a_number_of_clients(monkeypatch, text, proven):
+    monkeypatch.setattr(E, "turnover", turnover_of(9))
+    row = M.evaluate_item(CTX, item("Average annual turnover", text))
+    assert (row["proven_marks"] or 0.0) == proven and (row["evidence_verdict"] == "Meets") is (proven > 0)
+
+
+def test_a_share_of_the_staff_is_no_number_of_employees(monkeypatch):
+    asked = []
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: asked.append(req))
+    row = M.evaluate_item(CTX, item("Staff on payroll", "At least 50% of the staff on payroll should be women: 10 marks"))
+    assert not asked and not row["proven_marks"] and row["evidence_verdict"] == "Unable to Verify" and "share of the staff" in row["person_reason"]
+
+
+@pytest.mark.parametrize("printed, rupees", [("1.85 Cr.", 1.85e7), ("3,00,00,000", 3e7), ("Rs. 24,00,000/-", 2.4e6), ("455130680.2", 455130680.2), ("0", None), (None, None), ("Refer document", None)])
+def test_the_estimated_cost_comes_from_the_tenders_facts(printed, rupees):
+    assert M.estimated_cost({"estimated_value": printed}) == (pytest.approx(rupees) if rupees else None)
+
+
+def test_the_rows_maximum_is_no_part_of_the_question():
+    assert "15" not in E.conditions(item("ERP projects", "ERP projects for dairies in Goa. Maximum Marks: 15", 15)) and "Goa" in E.conditions(item("ERP projects", "ERP projects for dairies in Goa. Maximum Marks: 15", 15))
