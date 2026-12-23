@@ -10,7 +10,7 @@ from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_
 from backend.app.rubric.marks import minimum_in_each
 from backend.app.rubric.pointers import fields, follow_pointers
 from backend.app.settings import settings
-from backend.app.rubric.relations import bare_paper, completes, contract_representation, in_eligibility_list, lift_conditions, only_who_signs, relate_rows, other_subject, same_matter, settle, signatory_authority, split_records, subject, withdrawing_this_bid, years_beside_works
+from backend.app.rubric.relations import bare_paper, completes, contract_representation, earns_marks, in_eligibility_list, lift_conditions, only_who_signs, relate_rows, other_subject, same_matter, settle, signatory_authority, split_records, subject, withdrawing_this_bid, years_beside_works
 
 
 def row(rid, text, **k):
@@ -583,3 +583,10 @@ def test_the_audit_keeps_the_currency_with_the_amount():
     r = row("PQ-1", "The firm shall have a yearly turnover of")
     page = "The firm shall have a yearly turnover of Rs. 4.50 Crore in the last year."
     assert place_facts("Rs. 4.50 Crore", r, [r], page)[0] == "Rs. 4.50 Crore"
+
+
+def test_steps_with_points_are_scored_and_no_condition():
+    assert earns_marks(row("PQ-H1", "Work for State bodies. >=2 to <5 projects 03; >=5 to <10 projects 06; >=10 projects 10"))
+    assert earns_marks(row("PQ-H2", "Work for State bodies as per Form 7.", rfp_sl_no="TQ 2"))
+    for asked in ("The firm shall have more than 40 engineers and 3 depots.", "Turnover above Rs. 5 crore in 3 years and net worth above 2 crore.", "3 works above 40%, or 2 works above 50%, of the cost."):
+        assert not earns_marks(row("PQ-H3", asked))

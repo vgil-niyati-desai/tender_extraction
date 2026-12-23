@@ -776,9 +776,14 @@ def in_eligibility_list(row: dict, rows: list[dict]) -> bool:
 _OWN_MARKS = re.compile(r"(?i)\b\d{1,3}(?:\.\d+)?\s*marks?\b|\b(?:max(?:imum)?\.?|full)\s+marks?\b|\bmarks?\s*[:=-]\s*\d|\b\d{1,3}\s*points?\s+(?:each|per|for|will|shall)\b|\b(?:max(?:imum)?\.?|score\s+of)\s+\d{1,3}\s+points?\b")
 
 
+_SLAB = re.compile(r"(?i)(?:>=?|<=?|\u2265|\u2264|\babove|\bmore\s+than|\bupto|\bup\s+to|\bbetween)\s*\d[\d.,]*\s*(?:(?:to|and|-)\s*(?:<=?|\u2264)?\s*\d[\d.,]*\s*)?(?:\w+\s+){0,3}?\d{1,2}(?=\s*(?:marks?|points?|[;,.]|$|>=?|<=?|\u2265|\babove|\bmore))")
+
+
 def earns_marks(row: dict) -> bool:
     """The row's own text says what it scores ('... 5 marks'): a scoring parameter, whatever table it was read from."""
     req = str(row.get("requirement") or "")
+    if re.match(r"(?i)\W*tq\W*\d", str(row.get("rfp_sl_no") or "")) or len(_SLAB.findall(req)) >= 2:
+        return True  # numbered in the technical table, or steps with their points: '>=2 to <5 projects 03; >=5 to <10 projects 06'
     return len(req) <= 600 and bool(_OWN_MARKS.search(req))  # a longer text only mentions marks somewhere
 
 
