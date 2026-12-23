@@ -201,6 +201,75 @@ def out_of_time(ctx: Ctx, a: dict[str, Any], requirement: str) -> str | None:
     return None
 
 
+# what kind of bank a client is stands in its name, never in a quote: (the kind as a row asks it, a name of that kind, a name of another)
+_COOP_BANK = r"(?:co-?\s*op(?:erative)?\.?|sahakari)\b.*\bbank\b|\bbank\b.*(?:co-?\s*op(?:erative)?|sahakari)"
+_NAMED_KINDS = (
+    (re.compile(r"\burban\s+co-?\s*op\w*\.?\s+(?:credit\s+)?banks?\b|\bUCBs?\b|\bnagari\s+(?:sahakari\s+)?banks?\b", re.I), re.compile(_COOP_BANK, re.I),
+     re.compile(r"district\s+central|\bDCC\b|\bDCCB\b|zilla\s+madhyavarti|\bstate\s+co-?\s*op|\bapex\b|societ|patsanstha|saccos|\bcredit\s+union", re.I)),
+    (re.compile(r"\bdistrict\s+(?:central\s+)?co-?\s*op\w*\.?\s+banks?\b|\bDCCBs?\b", re.I), re.compile(r"district\s+central|\bDCC\b|\bDCCB\b|zilla\s+madhyavarti", re.I), None),
+)
+
+
+def client_is(asked: str, client: str) -> bool | None:
+    """Is the client of the kind of bank the condition names? From its name; None when the condition is about something else or the
+    name does not tell. An 'urban co-operative bank' is a co-operative bank that is no state, apex or district central one."""
+    client = re.sub(r"\([^()]*\)", " ", client).split(",")[0]  # 'Project X (World Bank), Dept. of Co-operation' is no bank
+    for kind, yes, no in _NAMED_KINDS:
+        if kind.search(asked) and client:
+            return bool(yes.search(client)) and not (no and no.search(client))
+    return None
+
+
+_ONLY_CLIENT = re.compile(r"\b(?:client|customer|type\s+of|kind\s+of|organi[sz]ation|bank|banks|UCBs?)\b", re.I)
+_WORK_WORDS = re.compile(r"implement|integrat|migrat|software|solution|system|deploy|develop|\blive\b|support|install", re.I)
+
+
+def settle_client_kind(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], requirement: str) -> None:
+    """The judge reads quotes only, so 'client is an urban co-operative bank' is never shown and an apex bank may pass. Code reads the
+    client's name: a condition that is only about the kind of client is shown by it, or the project is of another kind."""
+    names = {a["n"]: a["text"] for a in part.get("attributes") or []}
+    about = [n for n, t in names.items() if _ONLY_CLIENT.search(t) and not _WORK_WORDS.search(t) and client_is(t, "x bank") is not None]
+    asked = client_is(requirement, "x bank") is not None
+    for a in part.get("assessments") or []:
+        client = next((str(by_id[i].get("client")) for i in a.get("evidence_ids") or [] if i in by_id and by_id[i].get("client")), "")
+        if not asked or not client or a.get("work_type") == "different":
+            continue
+        if not client_is(requirement, client):
+            if a["status"] in ("match", "close"):
+                a["status"] = "related"
+            a["caveats"] = list(a.get("caveats") or []) + [f"client {client} is not of the kind asked: excluded by its name"]
+            continue
+        _now_shown(ctx, a, [n for n in a.get("missing") or [] if n in about], requirement)
+
+
+def _now_shown(ctx: Ctx, a: dict[str, Any], gone: list[int], requirement: str) -> None:
+    """Conditions code has settled leave the project's list; with nothing left it counts, if its dates allow and nothing else spoke
+    against it. Its completion paper is still asked for (_hold_to_completion)."""
+    if not gone:
+        return
+    a["missing"] = [n for n in a["missing"] if n not in gone]
+    a["shows"] = sorted({*(a.get("shows") or []), *gone})
+    if a["missing"] or a["status"] != "related" or a.get("work_type") not in ("same", "close") or _SETTLED.search(" ".join(a.get("caveats") or [])):
+        return
+    late = out_of_time(ctx, a, requirement)
+    if late:
+        a["caveats"] = list(a.get("caveats") or []) + [late]
+    else:
+        a["status"] = "match" if a["work_type"] == "same" else "close"
+
+
+_HOW_MANY_ATTR = re.compile(r"\W*(?:(?:the\s+)?(?:minimum|min\.?|required|total)\s+)?(?:number|no\.?|count|quantity)\s+of\s+(?:\w+\s+){0,3}?(?:projects?|clients?|customers?|"
+                            r"banks?|societies|assignments?|works?|orders?|implementations?|institutions?|bodies|corporations?|states?)\b\W*(?:\(?\s*(?:at\s+least|"
+                            r"minimum|min\.?|not\s+less\s+than|>=?|≥)?\s*\d*\+?\s*(?:\w+)?\s*\)?)?\W*", re.I)
+
+
+def settle_counts(ctx: Ctx, part: dict[str, Any], requirement: str) -> None:
+    """How many projects or clients are needed is counted in code; no single project can show it."""
+    counts = [a["n"] for a in part.get("attributes") or [] if _HOW_MANY_ATTR.fullmatch(a["text"])]
+    for a in part.get("assessments") or []:
+        _now_shown(ctx, a, [n for n in a.get("missing") or [] if n in counts], requirement)
+
+
 def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_id: str, requirement: str) -> None:
     """PQ sets a project aside when a core condition is not shown, whether its papers contradict it or only do not say it. For
     marks the difference matters: work of the right kind whose papers leave at most MAX_OPEN SIDE conditions unsaid (its scale, its
@@ -373,8 +442,53 @@ def one_client_each(groups: list[list[dict]], by_id: dict[str, dict]) -> list[li
     return out
 
 
-_ORDERS_ASKED = re.compile(r"\b(?:orders?|contracts?|projects?|works?|assignments?)\s+(?:received|awarded|bagged|won|in\s+hand|secured|ongoing)\b|"
-                           r"\bongoing\b|\bon-going\b", re.I)
+_ORDERS_ASKED = re.compile(r"\b(?:orders?|contracts?|projects?|works?|assignments?)\s+(?:received|awarded|bagged|won|in\s+hand|secured)\b", re.I)
+
+
+_ITEM_SYSTEM = (
+    "A tender asks for past work on any of several named things. For each project you get quotes from its papers and the names a reader "
+    "found in them. A name can stand in a quote without the asked work: a report called after a regulator, its guidelines or standards to be "
+    "followed, its fees, future modules it may ask for, cards it approves. For each name decide 'ordered' when the quotes say that the "
+    "asked work with THAT thing was ordered, is in the scope or was done, else 'mentioned'. A thing that is itself a line of the order's list of "
+    "modules, features, services or prices is 'ordered'; a line that only carries its name in the name of something else ('X Returns', 'X "
+    "compliance report') is not. When unsure 'mentioned'. Reply with JSON "
+    "{\"answers\": [{\"project\": <number>, \"name\": \"...\", \"answer\": \"ordered|mentioned\", \"why\": \"<under 12 words>\"}]}.")
+
+
+def only_mentioned(ctx: Ctx, units: list[dict[str, Any]], requirement: str, row_id: str) -> dict[tuple[int, str], str]:
+    """{(unit number, listed thing): why} for things whose name stands in the project's quotes without the asked work."""
+    asked = [(n, u) for n, u in enumerate(units) if u["shown_items"]]
+    if not asked or not ctx.llm.enabled:
+        return {}
+    lines = [f"Project {k}: {u['unit']} | names: {', '.join(u['shown_items'])}\n  quotes: " + " / ".join(
+        " ".join(str(e["quote"]).split())[:300] for e in u["_evidence"] if e.get("extracted_by") != "pattern")[:2500] for k, (_, u) in enumerate(asked, 1)]
+    got = ctx.llm.json_call("tq_item", _ITEM_SYSTEM, f"Asked: {requirement}\n\n" + "\n".join(lines), model=ctx.llm.judge_model if ITEM_JUDGE else None,
+                            max_tokens=min(5000, 300 + 60 * sum(len(u["shown_items"]) for _, u in asked)), section=row_id)
+    said = {}
+    for x in (got or {}).get("answers") or []:
+        try:
+            said[(int(x["project"]), str(x.get("name")).lower())] = (str(x.get("answer")), str(x.get("why") or ""))
+        except (KeyError, TypeError, ValueError):
+            continue
+    out = {}
+    for k, (n, u) in enumerate(asked, 1):
+        for t in u["shown_items"]:
+            answer, why = said.get((k, t.lower()), ("", ""))  # no answer decides nothing: the thing stays possible
+            if answer == "mentioned":
+                out[(n, t)] = why
+    return out
+
+
+ITEM_JUDGE = False
+
+
+def _drop_mentions(ctx: Ctx, units: list[dict[str, Any]], requirement: str, row_id: str) -> None:
+    for (n, t), why in only_mentioned(ctx, units, requirement, row_id).items():
+        u = units[n]
+        u["shown_items"] = [x for x in u["shown_items"] if x != t]
+        u["why"].append(f"{t} is only mentioned: {why}")
+        if not u["shown_items"]:
+            u["status"] = "dropped"
 
 
 def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, printed_list: bool) -> None:
@@ -429,6 +543,8 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
                                                          r"total branches", g)]
     doubted = {r.split(": the judge's own reason")[0] for r in verdict.get("review_reasons") or []
                if ": the judge's own reason" in r}
+    settle_counts(ctx, p, str(verdict.get("requirement") or ""))
+    settle_client_kind(ctx, p, by_id, str(verdict.get("requirement") or ""))
     one_step_short(ctx, p, by_id, str(verdict.get("id")), str(verdict.get("requirement") or ""))
     needs_done = needs_completion_proof(verdict.get("evidence_required"))
     counted = [a for a in p["assessments"] if a["status"] in ("match", "close") and a.get("evidence_ids")]
@@ -479,9 +595,11 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
                                 and not (x.get("options") and a.get("alternatives_quoted"))],
                       "to_get": (f"the signed completion paper of {a['project']}" if "unfilled template" in " ".join(why) else
                                  to_get({**a, "caveats": why}, client)) if status == POSSIBLE else None})
+    if printed_list:
+        _drop_mentions(ctx, units, str(verdict.get("requirement") or ""), str(verdict.get("id")))
     if needs_done or not _ORDERS_ASKED.search(str(verdict.get("requirement") or "")):
         _hold_to_completion(ctx, units, str(verdict.get("id")), printed_list)
-    dropped: list[str] = []
+    dropped = [f"{u['unit']}: {'; '.join(u['why'])}" for u in units if u["status"] == "dropped"]
     for u in units:
         if u.pop("_part_only") and not any(not _is_state(t) for t in u.get("named_when_done") or {}):  # a part of what is asked counts only when it is itself proven
             u["status"] = "dropped"
@@ -497,7 +615,6 @@ _COUNT_NOUN = {"clients": "clients", "states": "projects", "projects": "projects
 
 
 MAX_SILENT_COUNT = 4
-_URBAN_BANK = re.compile(r"\burban\s+co-?\s*op(?:erative)?\.?\s+(?:credit\s+)?banks?\b(?!\s*\()|\bUCBs?\b(?!\s*\()", re.I)
 _NO_THING = set("live implementation implementations implemented implementing deployment deployments deployed installation installations installed "
                 "experience experienced number numbers count successful successfully completed completion running operational client clients "
                 "customer customers bank banks urban rural co-op coop co-operative cooperative ucb ucbs society societies credit district central "
@@ -537,7 +654,6 @@ def experience_requirement(text: str, scheme: dict[str, Any], floor: float | Non
         if product:
             done = re.search(r"\b(?:implement\w*|deploy\w*|install\w*|roll-?\s?outs?|commission\w*)\b", out, re.I)
             out = f"{out[:done.end()]} of {product}{out[done.end():]}" if done else f"{product}: {out}"
-    out = _URBAN_BANK.sub(lambda m: f"{m.group(0)} (co-operative banks other than state, apex or district central ones)", out, count=1)
     need = S.top_need(scheme) if scheme.get("measure") in ("projects", "clients", "states") or \
         scheme["kind"] in ("compound", "per_unit") else None
     # a judge can take 'at least 4 projects' for a condition of EACH project, so the number is added only when it makes PQ read

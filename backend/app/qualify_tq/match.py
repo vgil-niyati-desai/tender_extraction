@@ -105,6 +105,9 @@ def experience(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     r.units, r.rejected = E.project_units(ctx, v, count_clients=clients, want_value=by_value or bool(options))
     r.take(v)
     r.evidence_verdict = I.PARTIAL if r.units and v["verdict"] in (I.UTV, I.MEETS) and not _count(r.units, E.PROVEN) else v["verdict"]
+    if r.units and _count(r.units, E.PROVEN) and v["verdict"] == I.UTV:  # settled here, after PQ: the kind of client, read from its name
+        need = S.top_need(s) if s.get("measure") in ("projects", "clients", "states") else None
+        r.evidence_verdict = I.MEETS if _count(r.units, E.PROVEN) >= (need or 1) else I.PARTIAL
     if not r.units:
         r.notes.append(next((p["explanation"][:400] for p in v["parts"] if p.get("check_type") in E._EXP), v["explanation"][:400]))
     minimum = E.S.bounds(m.group(1)) if (m := re.search(

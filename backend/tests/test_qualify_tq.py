@@ -703,3 +703,56 @@ def test_a_level_read_as_a_count_still_earns_the_marks(monkeypatch, text):
     n = float(__import__("re").search(r"\d", text).group(0))
     r = M.certification(ctx, item("CMMI maturity level", text, 10), {**S.read(item("x", "Full marks if held.", 10)), "kind": "all_or_nothing", "measure": "certificates", "target": n})
     assert (r.evidence_verdict, r.proven_marks) == (I.MEETS, 10.0)
+
+
+@pytest.mark.parametrize("asked, client, is_kind", [
+    ("Core banking live in Urban Co-operative Banks", "Shivaji Nagari Sahakari Bank Ltd, Karad", True), ("live in UCBs", "The Merchant's Co-op. Bank Ltd", True),
+    ("live in UCBs", "The Satara District Central Co-operative Bank Ltd", False), ("live in UCBs", "Sikkim State Co-operative Bank Ltd", False),
+    ("live in UCBs", "Tripura Co-operative Apex Bank Ltd", False), ("live in UCBs", "Jai Hind Credit Co-operative Society Ltd", False),
+    ("live in UCBs", "Water Project (World Bank), Dept. of Co-operation", False), ("live at District Central Co-operative Banks", "Satara DCC Bank", True),
+    ("live at commercial clients", "Shivaji Nagari Sahakari Bank Ltd", None)])
+def test_the_kind_of_bank_follows_from_its_name(asked, client, is_kind):
+    assert E.client_is(asked, client) is is_kind
+
+
+@pytest.mark.parametrize("client, verdict", [("Karad Nagari Sahakari Bank Ltd", I.PARTIAL), ("The Satara District Central Co-operative Bank Ltd", I.UTV)])
+def test_a_kind_of_bank_no_quote_states_is_settled_by_the_name(monkeypatch, client, verdict):
+    v = pq([{**assessed("CBS", "p1", ["e1"], "related", missing=[2]), "shows": [1]}], [ev("e1", "p1", client)], "Unable to Verify")
+    v["requirement"] = "Live implementation of Core Banking Solution in Urban Co-op Banks."
+    v["parts"][0]["attributes"] = [{"n": 1, "text": "Live implementation of CBS", "core": True}, {"n": 2, "text": "Client is an Urban Co-op Bank", "core": True}]
+    ask(monkeypatch, v)
+    row = M.evaluate_item(CTX, item("Live implementation in Urban Co-op Banks", "3 banks: 5 marks; 1 bank: 2 marks", 5, proof="Client certificates"))
+    assert row["evidence_verdict"] == verdict and bool(row["units"]) == (verdict == I.PARTIAL)
+
+
+def test_a_name_that_is_only_mentioned_is_no_evidence(monkeypatch):
+    bands = {"earns": "experience", "kind": "all_or_nothing", "counts": "other", "target": None}
+    ask(monkeypatch, pq([assessed("A", "p1", ["e1"], options=["UPI", "IMPS"])], [ev("e1", "p1")]))
+    ctx = paper_ctx("IMPS is live.", {1: "IMPS is live"}, bands)
+    old = ctx.llm.json_call
+    ctx.llm.json_call = lambda purpose, *a, **k: {"answers": [{"project": 1, "name": "UPI", "answer": "mentioned", "why": "only its guidelines"},
+                                                              {"project": 1, "name": "IMPS", "answer": "ordered"}]} if purpose == "tq_item" else old(purpose)
+    u = M.evaluate_item(ctx, LIST_ROW)["units"][0]
+    assert u["shown_items"] == ["IMPS"] and u["proven_items"] == ["IMPS"] and any("only mentioned" in w for w in u["why"])
+
+
+@pytest.mark.parametrize("text, count", [
+    ("Minimum number of clients: 11", True), ("Minimum number of projects: At least 4", True), ("Number of banks (at least 20)", True),
+    ("Total number of similar projects", True), ("Number of users: 500", False), ("Number of branches at least 100", False),
+    ("Client is a Municipal Corporation", False), ("Number of projects in cloud based ERP", False)])
+def test_how_many_is_counted_in_code_and_no_condition_of_one_project(monkeypatch, text, count):
+    v = pq([{**assessed("Tax portal", "p1", ["e1"], "related", missing=[2]), "shows": [1]}], [ev("e1", "p1")], "Unable to Verify")
+    v["parts"][0]["attributes"] = [{"n": 1, "text": "Tax portal", "core": True}, {"n": 2, "text": text, "core": True}]
+    ask(monkeypatch, v)
+    row = M.evaluate_item(CTX, SLABS)
+    assert (row["proven_marks"] > 0) is count
+
+
+def test_an_order_does_not_prove_an_ongoing_work(monkeypatch):
+    v = pq([assessed("Portal", "p1", ["e1"])], [ev("e1", "p1", dtype="LOI")])
+    v["requirement"] = "Experience in ongoing/completed similar works."
+    ask(monkeypatch, v)
+    ctx = paper_ctx("", {})
+    row = M.experience(ctx, item("Experience in ongoing/completed similar works", "1 project: 8 marks; 2 or more projects: 10 marks.", 10, proof="Work orders or completion certificates"),
+                       S.read(SLABS))
+    assert [u["status"] for u in row.units] == ["possible"] and row.evidence_verdict == I.PARTIAL
