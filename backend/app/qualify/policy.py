@@ -158,7 +158,9 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
              explanation: str = "", not_used: dict[str, str] | None = None) -> dict[str, Any]:
     flags = list(flags or [])
     actions = list(actions or [])
-    parts = [enforce_part(dict(p), evidence) for p in parts]
+    # a report of the papers a row names is no judgement: shown as written, it changes neither verdict nor basis
+    parts = [{"needs_review": [], "consistency": "ok", **p} if p.get("report") else enforce_part(dict(p), evidence)
+             for p in parts]
     # a formality inside a substantive criterion (an undertaking it accepts, a declaration it adds) is an action for
     # the bidder, never an evidence failure: it does not lower the verdict of the evidence parts
     for p in parts:
@@ -182,7 +184,7 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
             verdict = PARTIAL
             flags = flags + [f"at most Partially Meets: a stated condition is not checked ({unchecked[0][:100]})"]
         if basis is None:
-            basis = "evidence" if any(p.get("evidence_ids") for p in parts) else "no_evidence"
+            basis = "evidence" if any(p.get("evidence_ids") for p in parts if not p.get("report")) else "no_evidence"
     gaps = [g for p in parts for g in p.get("gaps", [])]
     fixable = [f for p in parts for f in p.get("fixable", [])]
     if not explanation:
