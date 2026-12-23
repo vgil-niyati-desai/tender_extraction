@@ -271,6 +271,7 @@ def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         cited = {i for p in parts for i in p.get("evidence_ids", [])}
         ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
     scan_notes(parts, bag, asks_value=bool(min_value(experience_text(crit))))
+    checks.only_if_available(crit, parts)
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
     verdict["proof_papers"] = paper_lines
     checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict

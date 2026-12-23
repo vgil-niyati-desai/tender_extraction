@@ -291,6 +291,13 @@ def test_certificate_and_certification_are_one_word():
     assert R._content("certifications") == R._content("certificates")
 
 
+@pytest.mark.parametrize("words", ["in operation", "operating", "operational"])
+def test_in_operation_is_read_as_the_age_and_says_so(tmp_path, words):
+    text = f"The bidder should be {words} for at least 3 years."
+    _, after, _ = _row(tmp_path, text, ["years_in_business"], [words, ("for at least 3 years", "period", 1)])
+    assert not _said(after) and f"'{words}' is read as the age of the company" in after["explanation"]
+
+
 def test_the_name_of_a_part_is_no_sign_that_its_words_were_read():
     """'At least 50 employees of whom 20 are certified ethical hackers': the check names its part so and counts the 50 only."""
     row = "The bidder should have at least 50 employees of whom 20 are certified ethical hackers."

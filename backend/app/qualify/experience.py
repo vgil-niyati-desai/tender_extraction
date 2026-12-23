@@ -3529,7 +3529,7 @@ def _shown_done(ctx: Ctx, crit: dict, res: dict, kind: str, targets: list, detai
                     continue
             start = DN.service_start(ctx.llm, DN.order_windows(pages), award_day, bid, crit.get("id"), plans) if pages else None
             if start:
-                ok, why = start["began"], start["why"] if not got or got["state"] in ("nothing", "unclear") else f"{why}; {start['why']}"
+                ok, why = start["began"], start["why"] if not got or got["state"] in ("nothing", "unclear", "unasked") else f"{why}; {start['why']}"
         if not got and not why and p["held"]:  # a completion paper was cited, but none could be read and asked about: not proven
             why = f"its completion paper ({p['forms'][0]}) looks like a form that was not filled in: possible, not proven" if p["forms"] else \
                 "its completion paper could not be read for the asked work: possible, not proven"
