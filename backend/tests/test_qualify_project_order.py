@@ -26,3 +26,29 @@ def test_rare_words_of_the_condition_in_a_title_weigh_most():
     w = title_weight("Experience of implementing data centre, cloud or GPU cluster", many)
     assert w["cloud"] >= 2 and w["bank"] == 0 and w["m1"] == 0
     assert title_weight("a portal", many)["m1"] < 1
+
+
+def _pick(answer, enabled=True):
+    from types import SimpleNamespace
+
+    from backend.app.qualify.experience import pick_projects
+    seen = []
+
+    class _LLM:
+        def json_call(self, purpose, system, user, **k):
+            seen.append(user)
+            return answer
+    ctx = SimpleNamespace(llm=_LLM(), tender={}, doc=lambda i, **k: ({}, {1: "This is to certify that the firm delivered the cKYC module and it is live."}))
+    projects = [{**p, "documents": [{"id": "d", "document_type": "Completion Certificate"}] if p["id"] == "board" else [{"id": "e", "document_type": "Agreement"}]}
+                for p in P]
+    return pick_projects(ctx, {"id": "X"}, "live integration with CKYC", projects, WHY), seen
+
+
+def test_projects_left_out_are_added_by_what_their_own_papers_say():
+    got, seen = _pick({"2": [2], "1": [3], "0": [1, 4]})
+    assert [i for i, _ in got] == ["board"] and "cKYC module" in seen[0] and "only orders or contracts" in seen[0]
+
+
+def test_a_project_without_a_grade_is_added_and_no_answer_adds_nothing():
+    assert [i for i, _ in _pick({"2": [2], "1": [], "0": [1, 4]})[0]] == ["board", "dept"]
+    assert _pick(None)[0] == []

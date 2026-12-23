@@ -94,7 +94,7 @@ def test_work_dated_after_the_reference_date_does_not_count():
     assert r["verdict"] == UTV and "after 2025-12-31" in str(r["assessments"][0]["caveats"])
     reading["projects"][0].update(project="Early Urban Bank", evidence_ids=[ids["early"]])
     assert assess(text, reading, bag, window=None, bid_date=BID, years_n=None, proof="Purchase Orders",
-                  alts=None)["verdict"] == MEETS
+                  alts=None)["verdict"] == PARTIAL  # in time, but an order does not show that the system is live
 
 
 # ---------------------------------------------------------------- G2: 'including one ...' is a condition on the set
@@ -496,7 +496,23 @@ _HELD = _Docs(["Work Order", "Purchase Order", "Completion Certificate", "Client
 ])
 def test_any_n_proofs_needs_n_kinds_held_in_pms(text):
     got = C.any_n_proof_parts(_HELD, {"requirement": text})
-    assert got and got[0]["verdict"] == UTV and "proofs of execution" in got[0]["part"]
+    assert got and got[0]["verdict"] == "Partially Meets" and "proofs of execution" in got[0]["part"]
+
+
+def test_any_n_proofs_are_counted_for_one_and_the_same_work():
+    text = "Work order and any two of: payment receipts, completion certificate, release of performance security."
+    docs = _Docs([])
+    ask = lambda *projects, company=(): (setattr(docs, "_p", [{"title": f"P{n}", "documents": [{"document_type": t} for t in ts]} for n, ts in  # noqa: E731
+                                                             enumerate(projects)]), setattr(docs, "_c", [{"document_type": t} for t in company]),
+                                         C.any_n_proof_parts(docs, {"requirement": text}))[-1]
+    assert ask(["Work Order", "Completion Certificate", "Payment Receipt"]) == []
+    # spread over two works, or only somewhere in the company's papers
+    assert ask(["Work Order", "Completion Certificate"], ["Work Order", "Payment Receipt"])[0]["verdict"] == "Partially Meets"
+    assert ask(["Work Order", "Completion Certificate"], company=["Bank Guarantee", "Invoice"])[0]["verdict"] == "Partially Meets"
+    # a guarantee in force is not its release; the order asked beside them must be there; none held at all
+    assert ask(["Work Order", "Completion Certificate", "Bank Guarantee"])[0]["verdict"] == "Partially Meets"
+    assert ask(["Work Order", "Completion Certificate", "Release of Bank Guarantee"]) == []
+    assert ask(["Completion Certificate", "Payment Receipt"])[0]["verdict"] == ask(["Work Order"])[0]["verdict"] == UTV
 
 
 def test_any_n_proofs_is_silent_when_pms_holds_enough_kinds_or_one_is_asked():

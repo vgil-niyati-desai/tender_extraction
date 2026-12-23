@@ -17,6 +17,8 @@ from typing import Any
 
 KEY = "_doubtful"  # where a paper's doubtful values stand in its metadata
 
+PMS_PAGES = "_pms_pages"  # PMS's own text of the pages the better text replaced
+
 
 def folder() -> Path | None:
     name = os.environ.get("PQ_TEXT_DIR") or ""

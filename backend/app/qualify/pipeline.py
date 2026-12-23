@@ -48,13 +48,14 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
                 entity = None  # the row's own conditions are other checks' parts; no entity part to show
             return ([entity] if entity else []) + ([place] if place else []), None, [], {}
         if t == "years_in_business":
-            return [checks.check_years_in_business(ctx, crit, bag)], None, [], {}
+            field = checks.field_years_part(ctx, crit, bag)  # the company's age never shows years in a line of work
+            return [checks.check_years_in_business(ctx, crit, bag)] + ([field] if field else []), None, [], {}
         if t == "turnover":
             return checks.check_turnover(ctx, crit, bag), None, [], {}
         if t == "net_worth":
             return checks.check_net_worth(ctx, crit, bag), None, [], {}
         if t == "profit":
-            return checks.check_profit(ctx, crit, bag), None, [], {}
+            return checks.check_profit(ctx, crit, bag) + checks.profit_scope_parts(crit), None, [], {}
         if t == "solvency":
             return checks.check_solvency(ctx, crit, bag), None, [], {}
         if t == "financial_documents":

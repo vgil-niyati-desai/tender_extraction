@@ -75,7 +75,10 @@ class Ctx:
             meta = dict(data.get("document") or {})
             meta.setdefault("_id", doc_id)
             meta["_pages_available"] = data.get("pages_available") or []
-            pages, doubtful = second_text.overlay(doc_id, pages_of(data))
+            own = pages_of(data)
+            pages, doubtful = second_text.overlay(doc_id, own)
+            if any(pages[n] != own.get(n) for n in pages):
+                meta[second_text.PMS_PAGES] = own  # PMS's own text stays at hand: the dates of both are read (experience._dates)
             if doubtful:
                 meta[second_text.KEY] = doubtful
             self._docs[key] = (meta, pages)
