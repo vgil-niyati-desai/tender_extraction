@@ -671,3 +671,33 @@ def test_a_rule_of_an_eligibility_clause_is_not_lost_when_it_is_skipped_twice(sa
 @pytest.mark.parametrize("text", ["Credentials of a parent or sister company shall not be considered.", "A member of a consortium may join only one lead bidder."])
 def test_whose_record_counts_is_a_rule(text):
     assert H.states_a_rule(row("PQ-H1", text))
+
+
+# alternatives read apart ----------------------------------------------------------------------------------------------------
+
+
+ALTERNATIVES = ("6. Earlier Work: The firm must have finished similar jobs in the last four years: -\n1. Three jobs of 30% (thirty) of the value; or\n"
+                "2. Two jobs of 45% (forty-five) of the value; or\n3. One job of 70% (seventy) of the value.\n")
+
+
+def read(*parts):
+    return [{"rfp_sl_no": "6", "title": f"Jobs Option {n}", "start": a, "end": b} for n, (a, b) in enumerate(parts, 1)]
+
+
+def test_alternatives_returned_apart_are_one_condition_with_their_sentence():
+    c = Clause("6", "t.pdf", [4], ALTERNATIVES)
+    one, = H.one_row_per_choice(read(("Three jobs of 30%", "30% (thirty)"), ("Two jobs of 45%", "45% (forty-five)"), ("One job of 70%", "70% (seventy)")), [c])
+    assert one["whole_choice"].startswith("The firm must have finished") or "last four years" in one["whole_choice"]
+    assert one["whole_choice"].count("; or") == 2 and one["whole_choice"].rstrip(".").endswith("70% (seventy) of the value") and one["title"] == "Jobs"
+
+
+def test_items_that_all_hold_stay_apart():
+    c = Clause("6", "t.pdf", [4], ALTERNATIVES.replace("; or", ";"))
+    rows = read(("Three jobs of 30%", "30% (thirty)"), ("Two jobs of 45%", "45% (forty-five)"), ("One job of 70%", "70% (seventy)"))
+    assert len(H.one_row_per_choice(rows, [c])) == 3
+
+
+def test_same_is_not_believed_when_a_threshold_would_vanish():
+    a = row("PQ-H1", "Engineers of the group: not less than 55% of the team from the lead firm.", category="personnel")
+    b = row("PQ-2", "The firm shall have minimum 12 engineers in its team.", category="personnel")
+    assert settle(a, b, "same", False, "")[0] == "different"

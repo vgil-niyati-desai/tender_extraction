@@ -1098,6 +1098,43 @@ def within_its_row(text: str, passage: str, letters: set[str] | None = None) -> 
     return passage if stop is None else text[at:stop].rstrip()
 
 
+_OR_BETWEEN = re.compile(r"(?is)^[^.]{0,140}?\bor\b[\s;,:]*(?:\(?\w{1,4}[.)]|[-\u2022\uf0b7])?\s*$")
+_OPENS_LIST = re.compile(r"[:\-\u2013]\s*(?:\(?\w{1,4}[.)]|[-\u2022\uf0b7])?\s*$")
+
+
+def one_row_per_choice(rows: list[dict], group: list[Clause]) -> list[dict]:
+    """'... must have completed: 1. three works of 40%; or 2. two works of 50%; or 3. one work of 80%' returned as three rows: read apart
+    each would be asked, read together without the 'or' all three. They are one row again, from the sentence before them to the last."""
+    at: list[tuple[Clause, int, int, int]] = []
+    for k, r in enumerate(rows):
+        text, src = _passage(r, group, [str(x["start"]) for x in rows if x is not r and x.get("start") and x["start"] != r.get("start")])
+        if text and src is not None and src.text.count(text) == 1:
+            at.append((src, src.text.index(text), src.text.index(text) + len(text), k))
+    gone: set[int] = set()
+    out = [dict(r) for r in rows]
+    for c in {id(x[0]): x[0] for x in at}.values():
+        mine = sorted((a, b, k) for src, a, b, k in at if src is c)
+        chain: list[tuple[int, int, int]] = []
+        for n, this in enumerate([*mine, None]):
+            if this and chain and (this[0] >= chain[-1][1] and _OR_BETWEEN.match(c.text[chain[-1][1]:this[0]]) or this[0] < chain[-1][1] and _OR_END.search(re.sub(r"\(?\w{1,4}[.)]\s*$", "", c.text[chain[-1][0]:this[0]]))):
+                chain.append(this)
+                continue
+            if len(chain) >= 2:
+                first, stop = chain[0][0], sentence_end(c.text, max(b for _, b, _ in chain))
+                before = c.text[:first]
+                if _OPENS_LIST.search(before):  # the sentence that opens the list, back to the end of the one before it
+                    ends = [m.end() for m in re.finditer(r"(?<!\bRs)(?<!\bNo)(?<!\bi\.e)(?<!\be)[.;]\s+(?=[A-Z])|\n\s*\n", before[:-1])]
+                    first = max([0, *[e for e in ends if first - e >= 12]])
+                whole = c.text[first:stop]
+                words = _WORD.findall(whole)
+                keep = out[chain[0][2]]
+                keep.update(start=" ".join(words[:12]), end=" ".join(words[-12:]), title=re.sub(r"(?i)\W*\b(?:option|alternative|choice)\s*\w{0,3}$", "", str(keep.get("title") or "")) or keep.get("title"))
+                keep["whole_choice"] = whole
+                gone |= {k for _, _, k in chain[1:]}
+            chain = [this] if this else []
+    return [r for k, r in enumerate(out) if k not in gone]
+
+
 _GOES_ON = re.compile(r"(?i)[\s;,.]*(?:and\s*/\s*)?\bor\b")
 
 
@@ -1462,7 +1499,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 return extract(group[:half], retry=False) + extract(group[half:], retry=False)
             return []
         rows = [r for r in ans.get("pq_criteria") or [] if isinstance(r, dict)]
-        rows = one_row_per_list(rows, group)
+        rows = one_row_per_choice(one_row_per_list(rows, group), group)
         ids = {c.id for c in group}
         for r in rows:
             r["harvested"] = True
@@ -1471,6 +1508,10 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             if str(r.get("rfp_sl_no") or "") not in ids and len(group) == 1:
                 r["rfp_sl_no"] = group[0].id
             passage, src = _passage(r, group, [str(x['start']) for x in rows if x is not r and x.get('start') and x['start'] != r.get('start')])
+            choice = r.pop("whole_choice", None)
+            if choice:
+                src = next((c for c in group if choice in c.text), src)
+                passage = choice if src is not None and choice in src.text else passage
             if passage and src is not None:
                 passage = within_its_row(src.text, passage, letters.get(src.file))
             if passage:
@@ -2041,7 +2082,7 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
     for r in ask:  # a prohibition, a threshold or a stated commitment is no matter of how the bid is handed in
         req, st = str(r.get("requirement") or ""), r.get("verified_stage")
         around = f"{r.get('section_heading') or ''} {str(r.get('clause_text') or '')[:200]}"
-        if r.get("list_item") or st not in (None, "bid") and (_NOT_ALLOWED.search(req) or bid_by_wording(req)) or st in ("submission", "later_stage") and states_a_rule(r) \
+        if r.get("list_item") or st not in (None, "bid") and (_NOT_ALLOWED.search(req) or bid_by_wording(req) or _NOT_COUNTED.search(req) or _ONE_LEAD.search(req)) or st in ("submission", "later_stage") and states_a_rule(r) \
                 or st == "post_award" and _GIVES_UNDERTAKING.search(req) and not _ONCE_CHOSEN.search(req) \
                 or st in ("post_award", "later_stage") and (r.get("signed_form") or _CERTIFIES.match(req) and _COMMITS.search(req)) \
                 or st == "later_stage" and _DEMANDS.search(req) and re.search(r"(?i)\beligib|\bpre-?\s?qualif", around):
