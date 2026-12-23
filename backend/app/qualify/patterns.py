@@ -336,6 +336,12 @@ def required_amount_inr(requirement: str, numeric_rule: dict | None) -> float | 
     m = re.search(r"(?:₹|Rs\.?|INR)\s*([\d,.]+)\s*(lacs?|lakhs?|crores?|cr)\b", requirement or "", re.I)
     if m:
         return float(m.group(1).replace(",", "")) * units[m.group(2).lower()]
+    m = re.search(r"(?:₹|Rs\.?|INR)\s*(\d{1,3}(?:,\d{2,3}){2,}|\d{7,})(?:\.\d+)?(?![\d,])", requirement or "", re.I)  # 'Rs. 100,00,00,000/-'
+    if m:
+        return float(m.group(1).replace(",", ""))
+    m = re.search(r"(?<![\d.,])(\d[\d,]*(?:\.\d+)?)\s*(?:\(\s*[A-Za-z ]+\)\s*)?(lacs?|lakhs?|crores?|cr)\b", requirement or "", re.I)  # 'of 100 Crores'
+    if m:
+        return float(m.group(1).replace(",", "")) * units[m.group(2).lower()]
     return None
 
 
@@ -743,6 +749,10 @@ def certificate_issuer(text: str, req: dict[str, Any]) -> dict[str, Any]:
     if m:
         return {"status": "other", "quote": m.group(0).strip()}
     return {"status": "unreadable", "quote": None}
+
+
+def years_before(day: date, n: int) -> date:
+    return date(day.year - n, day.month, min(day.day, 28) if day.month == 2 else day.day)
 
 
 def reference_date(text: str, bid_date: date | None) -> tuple[date | None, str]:

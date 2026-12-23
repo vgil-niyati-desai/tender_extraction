@@ -131,7 +131,10 @@ def test_place_in_india_and_preference_and_no_place_named(tmp_path):
     india = {"id": "A", "requirement": "Bidder should have Application Development Centre in India and preferably Head "
              "/ Branch Office in Kolkata;. Trade License copy to be submitted"}
     p = C.check_local_presence(ctx, india, EvidenceBag("A"))
-    assert p["verdict"] == MEETS and any("preference" in n for n in p["notes"])
+    assert p["verdict"] == PARTIAL and any("preference" in n for n in p["notes"])  # an address in India is no development centre
+    assert "Application Development Centre" in p["explanation"]
+    office = {"id": "A2", "requirement": "Bidder should have an office in India and preferably a branch in Kolkata."}
+    assert C.check_local_presence(ctx, office, EvidenceBag("A2"))["verdict"] == MEETS
     state = {"id": "B", "requirement": "The bidder must have an operational support office in Kerala."}
     assert C.check_local_presence(ctx, state, EvidenceBag("B"))["verdict"] == UTV
     none = {"id": "C", "requirement": "The bidder must specify the nearest support centre, provide contact persons, and "

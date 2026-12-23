@@ -14,6 +14,7 @@ import re
 from typing import Any, Callable
 
 from . import checks
+from . import patterns as P
 from .context import Ctx, part
 from .policy import DNM, MEETS, PARTIAL, UTV, blocked
 
@@ -60,6 +61,24 @@ def by_figure(own: str, issue: str) -> str | None:
     return own[:a] + new + own[b:]
 
 
+_ON_THAT_DAY = re.compile(r"(?:as\s+(?:of|on)\s+)?(?:the\s+)?(?:last\s+)?date\s+of\s+(?:the\s+)?(?:issue|publication|publishing|release|submission|bid\w*|opening)"
+                          r"(?:\s+of\s+(?:this|the)\s+(?:RFP|tender|NIT|bid|EOI|document))?", re.I)
+
+
+def by_date(own: str, issue: str) -> list[str]:
+    """The versions of a condition when the two places differ only in a DATE ('date of issue': 27 May on the cover, 1 July in the
+    clause): the condition judged on each of the two days. [] when the remark does not name exactly two days."""
+    days = list(dict.fromkeys(d for m in P.DATE_TOKEN.finditer(issue or "") if (d := P._token_date(m))))
+    if len(days) != 2:
+        return []
+    stated = [m for m in P.DATE_TOKEN.finditer(own or "") if P._token_date(m) in days]
+    if len({P._token_date(m) for m in stated}) == 1:
+        m, other = stated[0], next(d for d in days if d != P._token_date(stated[0]))
+        return [f"{own[:m.start()]}{other:%d.%m.%Y}{own[m.end():]}"]
+    m = _ON_THAT_DAY.search(own or "")
+    return [f"{own[:m.start()]}as on {d:%d.%m.%Y}{own[m.end():]}" for d in sorted(days)] if m and not stated else []
+
+
 def other_condition(ctx: Ctx, crit: dict[str, Any], issue: str) -> str | None:
     """The row's condition as the other place states it, or None when it cannot be said with certainty."""
     if not ctx.llm.enabled:
@@ -91,11 +110,17 @@ def judge_versions(ctx: Ctx, crit: dict[str, Any], judge: Callable[[dict[str, An
         return verdict
     plain = {k: v for k, v in crit.items() if k not in _FROM_TEXT}
     own = verdict["verdict"]
-    for issue in issues:
-        other = other_condition(ctx, crit, issue)
+    todo = [(issue, None) for issue in issues]
+    while todo:
+        issue, other = todo.pop(0)
+        dated = by_date(" ".join(str(crit.get("requirement") or "").split()), issue) if other is None else []
+        if dated:  # the two places differ in a day only: judged on each of them
+            todo = [(issue, x) for x in dated] + todo
+            continue
+        other = other or other_condition(ctx, crit, issue)
         second = judge({**plain, "requirement": other}) if other else None
         if second and not set(second.get("check_types") or []) & {"similar_experience", "compliance_experience"} and \
-                _signature(second) == _signature(judge(plain)):
+                _signature(second) == _signature(judge(plain)) and not by_date(" ".join(str(crit.get("requirement") or "").split()), issue):
             second = None  # the checks give the same parts for both texts: they did not see the difference
         head = f"WARNING: the tender states this condition in two versions: {issue[:420]}"
         if second is None:

@@ -119,7 +119,10 @@ def ask_window(ctx: Ctx, crit: dict, text: str) -> dict[str, Any] | None:
     model copies the words, code takes number and dates from those words only. Same shape as ``lookback``."""
     if not ctx.llm.enabled or not _A_TIME.search(_YEARS.sub(" ", text or "")):
         return None
-    got = ctx.llm.json_call("window", WINDOW_SYSTEM, f"Condition: {text}", max_tokens=200, section=crit.get("id")) or {}
+    got = ctx.llm.json_call("window", WINDOW_SYSTEM, f"Condition: {text}", max_tokens=200, section=crit.get("id"))
+    if got is None:  # no answer: the limit is unknown, never 'no limit'
+        return {"kind": None, "n": None, "financial": False, "fys": [], "start": None, "how": "not determined", "assumed": False,
+                "problem": "the question whether it limits when the work was done gave no answer", "not_yet_audited": None}
     words = " ".join(str(got.get("words") or "").split())
     if got.get("limit") is not True or len(words) < 8 or words.lower() not in " ".join((text or "").split()).lower():
         return None
@@ -1415,11 +1418,65 @@ _CODE_CHECKED = re.compile(r"\byears?\b[^.]{0,30}\bexperience\b|\bexperience\b[^
                            r"^\W*(?:\d+\W+)?(?:required\s+)?proof\b|completion certificates?\b|work orders?\b", re.I)
 
 
+_N_OF_YEARS = r"(\d{1,2}|" + "|".join(NUM_WORDS) + r")\s*\+?\s*(?:\(\s*\w+\s*\)\s*)?\+?\s*years?\b['’]?"
+_AT_LEAST = r"(?:(?:a|the|minimum|min\.?|period|at\s*least|more\s+than|not\s+less\s+than|exceeding|of|over|last|past)\s+){0,5}"
+# the same demand in other word orders: '5+ years of proven experience', 'experience in X for at least 5 years', 'in the business
+# of X for the last three years'
+_YEARS_OTHER = (
+    re.compile(_N_OF_YEARS + r"\s+(?:of\s+)?(?:[\w-]+\s+){0,3}?(?:experience|practice)\b", re.I),
+    re.compile(r"\bexperience\b[^.;]{0,160}?\b(?:for|of|over|with|minimum|at\s*least|exceeding|not\s+less\s+than|more\s+than)\s+" + _AT_LEAST
+               + _N_OF_YEARS, re.I),
+    re.compile(r"\b(?:in\s+the\s+(?:business|field|domain)\s+of|engaged\s+in|(?:been|working|operating|presence)\s+in\s+(?:the\s+)?[\w/&\- ]{2,60}?\s"
+               r"(?:field|business|sector|industry|domain))\b[^.;]{0,160}?\b(?:for|over|since|exceeding)\s+" + _AT_LEAST + _N_OF_YEARS, re.I))
+_WITHIN_YEARS = re.compile(r"\b(?:last|past|preceding|previous|within|every|each|per)\s+(?:the\s+)?(?:\w+\s+)?$", re.I)
+_CONTRACT_YEARS = re.compile(r"\b(?:contract|agreement|warranty|tenure|duration|validity|valid|AMC|CMC)\b[^.;]{0,30}$", re.I)
+
+
+def _years_match(text: str) -> re.Match | None:
+    text = text or ""
+    if m := _YEARS.search(text):
+        return m
+    for k, rx in enumerate(_YEARS_OTHER):
+        for m in rx.finditer(text):
+            before = text[:m.start(1)]
+            if not _CONTRACT_YEARS.search(before) and (k == 2 or not _WITHIN_YEARS.search(before)):
+                return m
+    return None
+
+
 def required_years(text: str) -> int | None:
-    m = _YEARS.search(text or "")
+    m = _years_match(text)
     if not m:
         return None
     return int(m.group(1)) if m.group(1).isdigit() else NUM_WORDS.get(m.group(1).lower())
+
+
+_NOT_WORK_YEARS = re.compile(r"\b(?:contract|agreement|warranty|tenure|duration|validity|valid|AMC|CMC|maintenance|support|O\s*&\s*M|renew\w*|"
+                             r"turnover|profit|net\s*-?\s*worth|balance\s+sheets?|statements?|returns?)\b", re.I)
+_NOT_WORK_MONEY = re.compile(r"\b(?:turnover|net\s*-?\s*worth|EMD|earnest|solvency|estimated|tender\s+(?:value|fee)|processing|guarantee|security|"
+                             r"penalt\w*|capital|credit)\b", re.I)
+
+
+def unread_figures(text: str, attrs: list[dict] | None = None, window_years: int | None = None) -> list[str]:
+    """Years and amounts a condition about past work states that no rule reads and no condition of the judge holds: nobody has
+    checked them, so the row cannot be met on them (never silently the looser condition)."""
+    text, held, out = text or "", " | ".join(a["text"] for a in attrs or []), []
+    known = [m.span() for rx in (WINDOW_RX, P.PERIOD_RX) for m in rx.finditer(text)]
+    known += [m.span() for m in (P.reversed_period(text), _years_match(text)) if m]
+    for m in re.finditer(r"\b" + _N_OF_YEARS, text, re.I):
+        n = int(m.group(1)) if m.group(1).isdigit() else NUM_WORDS[m.group(1).lower()]
+        near = text[max(0, m.start() - 60):m.end() + 30]
+        if any(a < m.end() and m.start() < b for a, b in known) or n == window_years or _NOT_WORK_YEARS.search(near):
+            continue
+        if not re.search(rf"\b(?:{n}|{m.group(1)})\b[^|]{{0,20}}years?", held, re.I):
+            out.append(" ".join(m.group(0).split()))
+    if value_threshold(text) is None and not count_options(text):
+        for m in _AMOUNT.finditer(text):
+            if max(quoted_amounts([m.group(0)]) or [0]) >= 1e5 and not _NOT_WORK_MONEY.search(text[max(0, m.start() - 90):m.start()]):
+                digits = re.escape((m.group(1) or m.group(3) or "").strip())
+                if not re.search(rf"(?<![\d.]){digits}(?![\d])", held):
+                    out.append(" ".join(m.group(0).split()))
+    return list(dict.fromkeys(out))
 
 
 # the documents asked as proof are checked in code (needs_completion_proof), never as an attribute of the work
@@ -1756,6 +1813,11 @@ _VALUE_REQ = re.compile(_VALUE_WORD + r"[^.;]{0,60}?(?:not\s+less\s+than|at\s*le
 # 'of value Rs. 2 crore or more', 'project fee INR 200 lakh and above'
 _VALUE_REQ_AFTER = re.compile(_VALUE_WORD + r"\b[^.;]{0,40}?(?:Rs\.?|INR|₹)\s*([\d,.]+)\s*(crores?|cr\b|lakhs?|lacs?)?"
                               r"\s*(?:/-\s*)?(?:or|and)\s+(?:more|above)\b", re.I)
+# 'an ERP project valued at ₹20 crore or more', 'one work order of minimum Rs. 20 Crore'
+_VALUE_REQ_WORK = re.compile(r"\b(?:projects?|works?|orders?|contracts?|assignments?|engagements?|solutions?|systems?|software|implementations?)\b[^.;]{0,60}?"
+                             r"\b(?:valued|valuing|worth|costing|amounting|above|over|exceeding|minimum|of)\s+(?:(?:a|the|at|to|of|value|minimum|above|"
+                             r"more\s+than|at\s*least|not\s+less\s+than)\s+){0,4}(?:Rs\.?|INR|₹)\s*([\d,.]+)\s*(crores?|cr\b|lakhs?|lacs?)?", re.I)
+_COMPONENT_VALUE = re.compile(r"(?:Rs\.?|INR|₹)\s*[\d,.]+[^;]{0,60}?\bfor\s+(?:the\s+)?([\w &/,\-]{3,80}?)\s+(?:component|portion|part)\b", re.I)
 _AMOUNT = re.compile(r"(?:Rs\.?|INR|₹)\s*([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(crores?|cr\b|lakhs?|lacs?)?|"
                      r"([\d,]+(?:\.\d+)?)\s*(crores?|lakhs?|lacs?)\b", re.I)
 _UNIT = {"crore": 1e7, "crores": 1e7, "cr": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5}
@@ -1772,7 +1834,8 @@ def min_value(text: str) -> float | None:
 def value_threshold(text: str) -> float | None:
     """'each of value not less than Rs.250 Lakhs' -> 25,000,000 (INR); also 'project fee at least INR 2 Crores' and
     'of value Rs. 2 crore or more'."""
-    m = _VALUE_REQ.search(text or "") or _VALUE_REQ_AFTER.search(text or "")
+    m = _VALUE_REQ.search(text or "") or _VALUE_REQ_AFTER.search(text or "") or next(
+        (x for x in _VALUE_REQ_WORK.finditer(text or "") if not _NOT_WORK_MONEY.search((text or "")[max(0, x.start() - 120):x.end()])), None)
     if not m:
         return None
     try:
@@ -1817,7 +1880,8 @@ _SERVICE_ONLY = re.compile(r"\b(?:hosting|cloud\s+server|co-?location|data\s*cen
 
 _COUNT_NOUN = (r"(?:projects?|works?|assignments?|contracts?|orders?|implementations?|deployments?|installations?|"
                r"engagements?|services?|clients?|customers?|apps?|applications?|portals?|websites?|systems?|"
-               r"banks?|societ(?:y|ies)|UCBs?|institutions?)")
+               r"banks?|societ(?:y|ies)|UCBs?|institutions?|" + (_ORG_NOUN := r"corporations|departments|governments|municipalities|ULBs|"
+               r"PSUs|hospitals|universities|colleges|authorities|ministries|undertakings") + r")")  # plural only: 'two government projects'
 _COUNT_NUM = r"((?!(?:19|20)\d\d\b)\d{1,5}|one|two|three|four|five|six|seven|eight|nine|ten)"
 # '15+ satisfied urban co-operative banks', '100 Co-op. Banks': a '+' after the number and abbreviated words count
 _COUNT_BEFORE = re.compile(r"(?<![\d.,₹])(?<!Rs\.)(?<!Rs)(?<!INR)\b" + _COUNT_NUM + r"\b\+?\s*(?:\(\s*(?:\d{1,2}|[a-z]+)\s*\)\s*)?"
@@ -1959,6 +2023,15 @@ _COMPLETION_WINDOW = re.compile(
     r"[^.;]{0,30}?\bcomplet(?:ed|ion)\b(?!\s+certificates?)", re.I)
 
 
+_ORDERS_IN_PERIOD = re.compile(r"\b(?:received|awarded|secured|obtained|bagged|won)\b[^.;]{0,200}?\b(?:last|past|preceding|previous)\s+(?:\w+\s+){0,2}?"
+                               r"(?:\(\s*\w+\s*\)\s*)?(?:\w+\s+)?years?\b", re.I)
+
+
+def orders_in_period(text: str, kind: str) -> bool:
+    """The condition asks for orders RECEIVED in a period: only the date of the order places a project in it, never its completion."""
+    return kind == "orders" and (award_window(text) or bool(_ORDERS_IN_PERIOD.search(text or "")))
+
+
 def continuing_window(text: str) -> bool:
     """The look-back window is on work done or ongoing work ('executed ... in the last three years'), so a continuing
     order of the same project (O&M / maintenance / extension) may supply the date that places it in the window. Not
@@ -2087,7 +2160,7 @@ def required_counts(text: str) -> list[int]:
 
 
 _NUMBER_OF = re.compile(r"\b((?!(?:19|20)\d\d\b)\d{1,5})\b\+?\s*(?:nos?\.?\s*(?:of\s+)?)?((?:(?!\d)[A-Za-z/&.()-]+\s+){0,5}?)(banks?|societies|UCBs?|DCCBs?|clients?|"
-                        r"customers?|projects?|institutions?|organi[sz]ations?|universities|colleges)\b", re.I)
+                        r"customers?|projects?|institutions?|organi[sz]ations?|" + _ORG_NOUN + r")\b", re.I)
 
 
 def _asked_numbers(text: str) -> list[int]:
@@ -2128,7 +2201,7 @@ def project_count(text: str) -> dict[str, Any]:
 # 'at least 100 co-operative banks', '15+ satisfied clients': the requirement counts CLIENTS, not projects, so several
 # projects of one client count once
 _CLIENT_COUNT_NOUN = re.compile(r"\b(?:banks?|societ(?:y|ies)|UCBs?|clients?|customers?|institutions?|"
-                                r"organi[sz]ations?)\b", re.I)
+                                r"organi[sz]ations?|" + _ORG_NOUN + r")\b", re.I)
 
 
 def counts_clients(text: str) -> bool:
@@ -2420,7 +2493,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
            years_n: int | None, proof: str | None, alts: dict | None,
            pms_dates: dict[str, str | None] | None = None, exclusion: str | None = None,
            own_ref: str | None = None, state: str | None = None, kind: str | None = None,
-           done: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+           done: dict[str, dict[str, Any]] | None = None, unchecked: tuple[str, ...] = (), window_years: int | None = None) -> dict[str, Any]:
     """Compute the experience verdict in code from the judge's structured reading and quote-backed dates, then write
     the explanation, gaps and fixes from that verdict. Pure function (no PMS, no LLM).
 
@@ -2595,6 +2668,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             elif got_t:  # one option is enough (any), or the kind of work for a list asked of the bidder (all)
                 shows.add(t["n"])
         threshold = min(o["value"] for o in cinfo["options"]) if cinfo["options"] else value_threshold(text)
+        named = _COMPONENT_VALUE.search(text)
+        component = "|".join(re.escape(w) for w in re.findall(r"[A-Za-z]{5,}", named.group(1))) if named and threshold else ""
         # the largest quote-backed amount of the project (its award, not a later renewal / O&M contract)
         award_values = project_values(bag.items, ids, pid)
         best_amount, value_eid = award_values[0] if award_values else (0.0, None)
@@ -2639,6 +2714,14 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             if under_value:  # the passing value is on an award outside the window (said above)
                 shows -= value_attrs
             elif best >= threshold:
+                if component and not re.search(rf"(?:{component})(?:(?!\btotal\b|\bcontract\b)[^;]){{0,60}}?(?:Rs\.?|INR|₹|\d)",
+                                                str((by_id.get(value_eid) or {}).get("quote") or ""), re.I):
+                    # the condition asks for the value of one component: the total of a larger contract does not show it
+                    value_conflict = (f"₹{best / 1e5:,.2f} lakh is the value of the whole contract; the value of the part asked "
+                                      "for is not stated separately")
+                    why.append(value_conflict)
+                    review.append(f"{jp.get('project')}: {value_conflict}")
+                    rule_applied = True
                 if value_eid and value_eid not in ids:  # the award amount the judge did not cite is cited here
                     value_ids.append(value_eid)
                 shows |= value_attrs
@@ -2648,7 +2731,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 lower = [(v, i, award_relation(by_id[value_eid], by_id[i])) for v, i in award_values[1:]
                          if v < threshold and value_eid in by_id and i in by_id]
                 lower = [x for x in lower if x[2] != "separate"]
-                if lower:
+                if lower and not value_conflict:
                     how = "the same award" if lower[0][2] == "same" else "the same award or not (cannot tell)"
                     value_conflict = (f"two values for {how}: ₹{best / 1e5:,.2f} lakh ({value_eid}) reaches "
                                       f"₹{threshold / 1e5:,.0f} lakh, ₹{lower[0][0] / 1e5:,.2f} lakh ({lower[0][1]}) "
@@ -2786,13 +2869,15 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             why.append("its own dates (" + ", ".join(d.isoformat() for d, _, _ in own_dates[:3]) + ") do not place it in time; the date "
                        "that does belongs to another contract of the same client")
         if window and status in ("match", "close"):
-            inside = [d for d in dates if d[0] >= window]
+            order_dates = [d for d in dates if d[2] in ("award", "start")]
+            on_order = orders_in_period(text, kind)
+            inside = [d for d in (order_dates if on_order else dates) if d[0] >= window]
             clean_inside = [d for d in inside if not flagged(by_id.get(d[1]))]
             if inside and status == "match" and not clean_inside:
                 status, rule_applied = "close", True
                 why.append(f"its only look-back date is on {template_ref(by_id[inside[-1][1]])}")
                 template_fixes.append(f"get the signed copy of {by_id[inside[-1][1]].get('file_name')}")
-            cont = continuing_dates(bag, pid) if not inside and continuing_window(text) else []
+            cont = continuing_dates(bag, pid) if not inside and not on_order and continuing_window(text) else []
             cont_in = [d for d in cont if d[0] >= window and (not cutoff or d[0] <= cutoff)]
             # an order that began by the reference date and runs past it: the work is ongoing in the window
             ongoing = [d for d in cont if cutoff and d[0] > cutoff] if any(
@@ -2810,6 +2895,12 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 why.append(f"continuing order of the same project ({by_id[use[3]].get('file_name')}, which names it) "
                            f"dated to {use[0].isoformat()} places the work in the look-back window (from "
                            f"{window.isoformat()}); {own}")
+            elif on_order and dates and not order_dates:  # its work is dated, the order itself is not
+                status, rule_applied = "close", True
+                why.append(f"the date of its order is not shown (the condition asks for orders received from {window.isoformat()})")
+            elif on_order and dates:
+                status, rule_applied = "related", True
+                why.append(f"its order is dated {order_dates[-1][0].isoformat()}, before the period the condition asks for (from {window.isoformat()})")
             elif dates:  # proven outside the window: whatever the judge read, the project cannot count
                 status, rule_applied = "related", True
                 why.append(f"latest quote-backed date {dates[-1][0].isoformat()} is before the look-back start "
@@ -2948,6 +3039,10 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     if unread and verdict_value == MEETS:
         verdict_value, rule_applied = PARTIAL, True
         review.append(f"the number {', '.join(map(str, unread))} of the condition was not checked")
+    open_points = list(unchecked) + [f"'{x}'" for x in unread_figures(text, attrs, window_years)]
+    if open_points and verdict_value == MEETS:  # what nobody checked is never taken as met
+        verdict_value, rule_applied = PARTIAL, True
+    review += [f"not checked: {x}" for x in open_points]
     # ---- number of projects (in code): distinct projects that pass every per-project condition ('match');
     # close projects never count towards the number
     count = {"required": cinfo["n"], "options": cinfo["options"], "counted": [], "satisfied_option": None,
@@ -3140,6 +3235,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             lines.append("Template check: " + g + ".")
         gaps.extend(template_gaps)
         fixable.extend(dict.fromkeys(template_fixes))
+    if open_points:
+        lines.append("Not checked: " + "; ".join(open_points) + ".")
+        gaps.extend(f"not checked: {x}" for x in open_points)
     if verdict_value == UTV:
         related = [a for a in assessed if a["status"] == "related" and a["work_type"] in ("same", "close")]
         related += [a for a in assessed if a["status"] == "related" and a["work_type"] == "different"
@@ -3329,6 +3427,7 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     per = lookback(text, ctx.bid_date) or ask_window(ctx, crit, text)
     window = per["start"] if per else None
     window_problem = per["problem"] if per else None
+    unchecked = [f"the period of the condition ({window_problem})"] if window_problem else []
     years_n = required_years(text)
     alts = split_alternatives(text, ctx.llm if ctx.llm.enabled else None, crit.get("id"))
     cutoff = status_date(text) or P.reference_date(text, ctx.bid_date)[0]
@@ -3389,6 +3488,8 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
                 second = {**second, "attributes": first.get("attributes")}
         readings = [r for r in (first, second) if r]
         verdict = readings[0] if readings else None
+    if first and not second:  # the verdict never rests on one judge sample
+        unchecked.append("the second independent reading of the evidence, which gave no answer")
     info["fact_check"] = fact_counts
     if ids and not verdict:
         return [part(text, check_type, UTV, "the LLM judge did not answer; evidence was found but not judged",
@@ -3409,7 +3510,8 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
 
     def one(r: dict) -> dict:
         return assess(text, r, bag, window=window, bid_date=ref_date, years_n=years_n, proof=proof, alts=alts,
-                      pms_dates=pms_dates, exclusion=exclusion, own_ref=(ctx.tender or {}).get("reference_no"), kind=kind, done=done)
+                      pms_dates=pms_dates, exclusion=exclusion, own_ref=(ctx.tender or {}).get("reference_no"), kind=kind, done=done,
+                      unchecked=tuple(unchecked), window_years=(per or {}).get("n"))
 
     duties: dict[str, set[int]] = {}
 
