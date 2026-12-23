@@ -532,12 +532,16 @@ def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, prin
     that paper names; a listed thing that only the order names is possible. Without a list, every asked work must be named."""
     asked = []
     for u in units:
-        if u["status"] != PROVEN and not u["_part_only"]:
+        if u["status"] == "dropped":
             continue
+        info = u["status"] != PROVEN and not u["_part_only"]  # already only possible: its paper is read to SHOW the part it proves
         by_id = {e["id"]: e for e in u["_evidence"]}
         done = [by_id[i] for i in completion_proof(list(by_id), by_id)[0]]
         things = list(u["shown_items"]) or [t for t in u["_core"] if about_the_work(t)]
-        if not done:  # also when the tender's proof list accepts work orders: they show the award (DECISIONS 2)
+        if info:
+            if done and things:
+                asked.append((u, {"done": done, "things": things, "project": u["unit"], "named": printed_list, "info": True}))
+        elif not done:  # also when the tender's proof list accepts work orders: they show the award (DECISIONS 2)
             u.update(status=POSSIBLE, to_get=f"completion / go-live certificate of {u['unit']}",
                      why=list(dict.fromkeys(u["why"] + ["only award documents: the award is shown, completed work is not"])))
         elif things:  # the things of a printed list must stand there by name; a kind of work may be named by a member of it
@@ -547,6 +551,8 @@ def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, prin
     answers = named_when_done(ctx, [x for _, x in asked], row_id)
     if answers is None:
         for u, x in asked:
+            if x.get("info"):
+                continue
             u.update(status=POSSIBLE, to_get=f"a look at the completion paper of {u['unit']}: does it name {', '.join(x['things'])}?"[:300],
                      why=u["why"] + ["whether its completion paper names what the row asks could not be checked"])
             if u["shown_items"]:
@@ -558,6 +564,8 @@ def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, prin
         if u["shown_items"]:
             u["proven_items"] = [t for t, w in got.items() if w]
         u["named_when_done"] = {t: w for t, w in got.items() if w}
+        if asked[n][1].get("info"):
+            continue
         if open_:
             u["why"].append(f"its completion paper does not name {', '.join(open_)}: only the order does")
             u["to_get"] = f"a completion or go-live paper of {u['unit']} that names {', '.join(open_ + (u['_missing'] if u['_part_only'] else []))}"[:300]

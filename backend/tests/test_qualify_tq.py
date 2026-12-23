@@ -830,3 +830,13 @@ def test_the_evidence_answer_counts_what_the_row_asks_for(monkeypatch, n, slabs,
     row = M.evaluate_item(CTX, item("ERP projects executed", slabs, 20, proof="Completion certificates"))
     assert row["evidence_verdict"] == verdict
     assert any("of the 2" in x for x in row["notes"]) is (verdict == I.PARTIAL)
+
+
+@pytest.mark.parametrize("words, shown", [("The tax portal is live", True), (None, False)])
+def test_a_possible_project_shows_the_part_its_letter_proves_and_stays_possible(monkeypatch, words, shown):
+    a = {**assessed("Portal", "p1", ["e1"], "close", missing=[2]), "shows": [1]}
+    v = pq([a], [ev("e1", "p1")], "Partially Meets")
+    v["parts"][0]["attributes"] = [{"n": 1, "text": "tax portal", "core": True}, {"n": 2, "text": "payment gateway", "core": False}]
+    ask(monkeypatch, v)
+    u = M.evaluate_item(paper_ctx("The tax portal is live.", {1: words}), SLABS)["units"][0]
+    assert u["status"] == "possible" and bool(u["named_when_done"]) is shown and not any("does not name" in w for w in u["why"])
