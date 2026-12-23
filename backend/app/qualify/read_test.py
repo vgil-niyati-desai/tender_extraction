@@ -47,10 +47,10 @@ FINDING_SYSTEM = (
 
 def _content(text: str) -> set[str]:
     out = set()
-    for w in _WORDS.findall(str(text or "").lower().replace("organiz", "organis").replace("authoriz", "authoris")):
+    for w in _WORDS.findall(str(text or "").lower().replace("organiz", "organis").replace("authoriz", "authoris").replace("indian", "india")):
         w = w.strip(".,").replace(",", "")
         if w and (w not in _LIGHT) and (len(w) > 1 or w.isdigit()):
-            out.add(w if w[0].isdigit() else re.sub(r"(?<=[a-z]{3})(?:ments?|ations?|ions?|ing|ed|ies|es|s|y|e)$", "", w))
+            out.add(w if w[0].isdigit() else re.sub(r"(?<=[a-z]{3})(?:ments?|ations?|ates?|ions?|ing|ed|ies|es|s|y|e)$", "", w))
     return out
 
 
@@ -197,17 +197,22 @@ def findings(verdict: dict[str, Any], names: bool = False) -> list[str]:
 
 
 def _ask_findings(ctx: Ctx, crit: dict[str, Any], open_: list[dict[str, Any]], said: list[str]) -> None:
-    if not open_ or not said or not ctx.llm.enabled:
+    if not open_:
+        return
+    for a in open_:  # until the model has said something about it: the question was not answered, which is not 'nobody read it'
+        a["no_answer"] = True
+    if not said or not ctx.llm.enabled:
         return
     told = "\n".join(f"- {x[:700]}" for x in said)[:9000]
     got = ctx.llm.json_call("read_test", FINDING_SYSTEM, f"CONDITION: {str(crit.get('requirement') or '')[:3000]}\n\nFINDINGS:\n{told}\n\nPHRASES:\n"
                             + "\n".join(f"{n}. {a['words']}" + (f"   (the word in '{a['in']}')" if a.get("in") else "") for n, a in enumerate(open_, 1)), max_tokens=110 * len(open_) + 300, section=crit.get("id"),
-                            model=ctx.llm.judge_model) or {}  # the fast model leaves twice as many needless phrases (measured)
+                            model=ctx.llm.judge_model)  # the fast model leaves twice as many needless phrases (measured)
     plain = re.sub(r"\W+", " ", told).lower()
-    for x in got.get("phrases") or []:
+    for x in (got.get("phrases") if isinstance(got, dict) else None) or []:
         if not isinstance(x, dict) or not str(x.get("n")).isdigit() or not 1 <= int(x["n"]) <= len(open_):
             continue
         a = open_[int(x["n"]) - 1]
+        a.pop("no_answer", None)
         if x.get("fails") is not False:
             a["example"] = str(x.get("example") or "")[:200]
             continue

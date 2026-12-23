@@ -98,21 +98,36 @@ def _signature(verdict: dict[str, Any]) -> list[tuple]:
     return [(p.get("part"), p.get("verdict"), p.get("explanation")) for p in verdict.get("parts") or [] if not p.get("report")]
 
 
+def stated_versions(crit: dict[str, Any]) -> list[tuple[str, str]]:
+    """[(what differs, the other text)] of a row the reading merged from several places: the other places that state the same condition. A blank
+    form or a sentence on another matter that was merged with it is no version of it."""
+    own = " ".join(str(crit.get("requirement") or "").split())
+    mine, out = checks._content(own), []
+    for v in crit.get("variants") or []:
+        text = " ".join(str(v.get("text") or v.get("quote") or "").split()) if isinstance(v, dict) else ""
+        theirs = checks._content(text)
+        if text and theirs != mine and not re.search(r"_{3,}|-{4,}|\.{5,}", text) and len(mine & theirs) >= max(3, 0.6 * len(mine), 0.6 * len(theirs)):
+            out.append((" ".join(str(v.get("difference") or "two places of the tender differ").split()), text))
+    return list(dict.fromkeys(out))
+
+
 def judge_versions(ctx: Ctx, crit: dict[str, Any], judge: Callable[[dict[str, Any]], dict[str, Any]]) -> dict[str, Any]:
     """``judge(crit)`` for a row with one version; for a row the tender states in two, the answer of the stricter one."""
     verdict = judge(crit)
     remarks = [] if crit.get("variants") else checks.linked_remarks(crit, ctx.ambiguities)
     issues = checks.ask_two_versions(ctx, crit, remarks) if ctx.llm.enabled else \
         checks.tender_contradictions(crit, ctx.ambiguities) if remarks else []
-    if not issues or verdict.get("basis") == "declaration":
+    stated = stated_versions(crit) if verdict.get("basis") != "declaration" else []
+    if (not issues and not stated) or verdict.get("basis") == "declaration":
         for issue in issues:
             _say(verdict, f"WARNING: the tender states this condition in two versions: {issue[:420]}")
         return verdict
     plain = {k: v for k, v in crit.items() if k not in _FROM_TEXT}
     own = verdict["verdict"]
-    todo = [(issue, None) for issue in issues]
+    todo = [(issue, None) for issue in issues] + stated
     while todo:
         issue, other = todo.pop(0)
+        given = (issue, other) in stated
         dated = by_date(" ".join(str(crit.get("requirement") or "").split()), issue) if other is None else []
         if dated:  # the two places differ in a day only: judged on each of them
             todo = [(issue, x) for x in dated] + todo
@@ -123,6 +138,8 @@ def judge_versions(ctx: Ctx, crit: dict[str, Any], judge: Callable[[dict[str, An
                 _signature(second) == _signature(judge(plain)) and not by_date(" ".join(str(crit.get("requirement") or "").split()), issue):
             second = None  # the checks give the same parts for both texts: they did not see the difference
         head = f"WARNING: the tender states this condition in two versions: {issue[:420]}"
+        if second is None and given:
+            continue  # both texts are known and the checks decide them alike; the row names its versions (checks.carry_variants)
         if second is None:
             text = f"the other version ('{(other or 'not stated clearly in the remark')[:220]}') could not be judged with certainty"
             p = part("The other version of this condition", "other", UTV, text, decided_by="rule",

@@ -65,48 +65,94 @@ def turnover_table(text: str) -> list[dict[str, Any]]:
 
 ISO_STD = re.compile(r"\bISO\s*(?:/\s*IEC\s*)?(\d{4,5}(?:-\d)?)\s*[:\-]\s*((?:19|20)\d{2})\b", re.I)
 CERT_NO = re.compile(r"Certificate\s*(?:No\.?|Number)\s*[:\s]*:*\s*([A-Z0-9][A-Z0-9/\-]{4,})", re.I)
-DATE_LABELS = [
-    ("initial", r"Date of initial registration"),
-    ("issued", r"Date of this Certificate|Date of Issue|Issue Date|Issued on"),
-    ("surveillance_or_expiry", r"Surv\.?\s*audit on or before\s*/\s*Certificate expiry"),
-    ("recertification_due", r"Recertification Due"),
-    ("expiry", r"(?:Certificate\s+)?Expiry\s+Date|Valid\s+(?:until|upto|up to|till)|Date of Expiry"),
+DATE_LABELS = [  # what a certificate calls its dates; a surveillance date is neither the issue nor the expiry
+    ("surveillance_or_expiry", r"Surv(?:eillance|\.)?\s*audit on or before\s*/\s*Certificate expiry"),
+    ("initial", r"(?:Date\s+of\s+)?(?:initial|first|original)\s+(?:registration|certification|issue|approval)(?:\s+date\b(?!\s+of))?|Date\s+of\s+registration|Registration\s+Date|Originally\s+(?:registered|certified|issued)(?:\s+on)?|"
+                r"(?:Registered|Certified)\s+since"),
+    ("surveillance", r"(?:(?:1st|2nd|3rd|first|second|third|next)\s+)?Surv(?:eillance|\.)\s*(?:audit\s*)?(?:(?:due|[o0]ue|date(?!\s+of)|by|on\s+or\s+before)\b\s*)+"),
+    ("recertification_due", r"Re-?\s?certification\s*(?:audit\s*)?(?:due|date)\b(?:\s+(?:date\b(?!\s+of)|by\b|on\b))?|Renewal\s+(?:due|date)\b(?:\s+(?:date\b(?!\s+of)|on\b))?"),
+    ("issued", r"Date\s+of\s+(?:this\s+Certificate|(?:re-?\s?)?issue\b|Certification)|(?:Re-?\s?)?Issued?\s+(?:Date|on)\b|Certification\s+Date|Valid\s+from"),
+    ("expiry", r"(?:Certificate\s+)?Expiry(?:\s+Date\b(?!\s+of))?|Date\s+of\s+Expiry|Expir(?:es|ing)(?:\s+on)?|Valid\s+(?:until|upto|up\s+to|till|through|thru)"),
 ]
+_DATE_LABEL = re.compile("|".join(f"(?P<{k}>{rx})" for k, rx in DATE_LABELS), re.I)
+_LABEL_REACH = 200  # how far from its label a date may stand ('Certificate Expiry (subject to the company maintaining its ... ')
+
+
+def _together(text: str, days: list[tuple[int, int, str | None]]) -> list[tuple[int, int, str | None]]:
+    """The dates that follow the first one of ``days`` with nothing but spaces and marks between them."""
+    out = days[:1]
+    for d in days[1:]:
+        a, b = sorted((out[-1], d))
+        if re.search(r"[A-Za-z0-9]", text[a[1]:b[0]]):
+            break
+        out.append(d)
+    return out
+
+
+def labelled_dates(text: str) -> dict[str, dict[str, Any]]:
+    """The dates of a certificate, each by its own label: {initial, issued, surveillance, surveillance_or_expiry, recertification_due, expiry}.
+    'Label: date' pairs and rows of labels with a row of as many dates (after or before them) are read. A label whose own date cannot be
+    read stays without one: it never takes the date of the next label. Dates that cannot be right (a certificate that ends before it is
+    issued: a misread scan) are left out. Of several surveillance dates the first after the issue is given."""
+    text = text or ""
+    marks = [(m.start(), m.end(), m.lastgroup) for m in _DATE_LABEL.finditer(text)] + [(m.start(), m.end(), None) for m in _DATE_ANY.finditer(text)]
+    runs: list[list[tuple[int, int, str | None]]] = []
+    for x in sorted(marks):  # labels and dates in runs: L D L D ..., L L L D D D or D D D L L L
+        spoiled = runs and x[2] and runs[-1][-1][2] and re.search(r"\d", text[runs[-1][-1][1]:x[0]])  # a date the scan spoiled stands between two labels
+        if runs and (runs[-1][-1][2] is None) == (x[2] is None) and not spoiled:
+            runs[-1].append(x)
+        else:
+            runs.append([x])
+    got: list[tuple[str, date, dict[str, Any]]] = []
+    used: set[int] = set()
+
+    def take(label: tuple, day: tuple, beside: bool) -> None:
+        d = parse_date(text[day[0]:day[1]])
+        if d:
+            said = text[day[0]:day[1]]
+            got.append((label[2], d, {"date": d, "text": said, "label_quote": text[label[0]:day[1]] if beside else text[label[0]:label[1]], "date_quote": said}))
+            used.add(day[0])
+    for k, run in enumerate(runs):
+        if run[0][2] is None:
+            continue
+        after, before = runs[k + 1] if k + 1 < len(runs) and runs[k + 1][0][2] is None else [], [x for x in runs[k - 1] if x[2] is None and x[0] not in used] if k else []
+        after = after if after and after[0][0] - run[-1][1] <= _LABEL_REACH else []
+        before = before if before and run[0][0] - before[-1][1] <= _LABEL_REACH else []
+        if len(run) == 1:
+            if after:
+                take(run[0], after[0], after[0][0] - run[0][1] <= 40)
+                if len(after) > 1 and re.match(r"valid\s+from", text[run[0][0]:run[0][1]], re.I) and re.fullmatch(r"\s*(?:to|till|until|up\s*to|[-–])\s*", text[after[0][1]:after[1][0]], re.I):
+                    take((run[0][0], run[0][1], "expiry"), after[1], False)
+        else:  # as many dates as labels, standing together; with one more or less (a misread one) nobody can say which is whose
+            row = next((c for c in (_together(text, after), _together(text, before[::-1])[::-1]) if len(c) == len(run)), [])
+            for label, day in zip(run, row):
+                take(label, day, False)
+    out: dict[str, dict[str, Any]] = {}
+    for key, _, v in got:
+        if key != "surveillance":
+            out.setdefault(key, v)
+    ends = [v["date"] for k, v in out.items() if k in ("expiry", "surveillance_or_expiry", "recertification_due")]
+    fits = next((v for key, d, v in got if key == "issued" and ends and d <= min(ends)), None)
+    if fits:  # the label stands twice on the page: the date that fits the certificate's own end is its issue
+        out["issued"] = fits
+    begun = (out.get("issued") or out.get("initial") or {}).get("date")
+    if begun:
+        out = {k: v for k, v in out.items() if k in ("initial", "issued") or v["date"] >= begun}
+        if out.get("initial") and out["initial"]["date"] > begun:
+            del out["initial"]
+    audits = sorted((d, i) for i, (key, d, _) in enumerate(got) if key == "surveillance" and (not begun or d >= begun))
+    if audits:
+        out["surveillance"] = got[audits[0][1]][2]
+        if not {"expiry", "surveillance_or_expiry"} & set(out):  # no end is readable: it runs at least to its first audit
+            out["surveillance_or_expiry"] = out["surveillance"]
+    return out
 
 
 def certificate_facts(text: str) -> dict[str, Any]:
     """Standards (family, version), certificate number and labelled dates from one certificate page."""
     standards = [{"family": m.group(1), "version": m.group(2), "quote": m.group(0).strip()} for m in ISO_STD.finditer(text)]
     cert = CERT_NO.search(text)
-    labels: list[tuple[str, int, int]] = []
-    for key, pattern in DATE_LABELS:
-        for m in re.finditer(pattern, text, re.I):
-            if not any(a <= m.start() < b for _, a, b in labels):
-                labels.append((key, m.start(), m.end()))
-                break
-    labels.sort(key=lambda x: x[1])
-    dates = [(m.group(0), m.start(), m.end()) for m in _DATE_ANY.finditer(text)]
-    found: dict[str, dict[str, Any]] = {}
-    # Table layout: n labels in a row and n dates in a row (either order) -> zip them in order.
-    if len(labels) >= 2 and len(dates) >= len(labels):
-        best = None
-        for i in range(len(dates) - len(labels) + 1):
-            window = dates[i:i + len(labels)]
-            if window[-1][1] - window[0][1] > 300:
-                continue
-            distance = min(abs(window[0][1] - labels[-1][2]), abs(labels[0][1] - window[-1][2]))
-            if best is None or distance < best[0]:
-                best = (distance, window)
-        if best and best[0] < 400:
-            for (key, la, lb), (dtext, da, db) in zip(labels, best[1]):
-                found[key] = {"date": parse_date(dtext), "text": dtext, "label_quote": text[la:lb], "date_quote": dtext}
-    for key, la, lb in labels:  # inline layout: 'Valid until: 12 March 2027'
-        if key in found:
-            continue
-        near = [d for d in dates if lb <= d[1] <= lb + 40]
-        if near:
-            found[key] = {"date": parse_date(near[0][0]), "text": near[0][0], "label_quote": text[la:near[0][2]],
-                          "date_quote": near[0][0]}
+    found = labelled_dates(text)
     return {"standards": standards, "certificate_number": cert.group(1) if cert else None,
             "certificate_number_quote": cert.group(0).strip() if cert else None, "dates": found}
 
@@ -364,24 +410,15 @@ def cmmi_facts(text: str) -> dict[str, Any] | None:
     if not m:
         return None
     out: dict[str, Any] = {"level": int(m.group(1)), "quote": m.group(0)}
-    exp = re.search(r"(?:Certificate\s+Expiry|Expiry\s+Date|Valid\s+(?:until|upto|up\s+to|till))", text, re.I)
-    if exp:
-        d = _DATE_ANY.search(text, exp.end(), exp.end() + 200)
-        if d:
-            out["valid_until"] = parse_date(d.group(0))
-            out["valid_until_quote"] = d.group(0)
-            out["valid_until_label"] = exp.group(0)
+    days = labelled_dates(text)
+    if end := days.get("expiry"):
+        out["valid_until"], out["valid_until_quote"], out["valid_until_label"] = end["date"], end["date_quote"], "Certificate Expiry" if "expiry" in end["label_quote"].lower() else " ".join(end["label_quote"].split())[:40]
     cert = re.search(r"Certificate\s*(?:No\.?|Number)\s*[:\-]?\s*([A-Z0-9][A-Z0-9 \-/]{4,})", text)
     if cert:
         out["certificate_number_quote"] = cert.group(0).strip()
-    for key, rx in (("initial", r"Date\s+of\s+initial\s+(?:registration|certification)"),
-                    ("issued", r"Date\s+of\s+(?:this\s+Certificate|Certification|issue)\b")):
-        lab = re.search(rx, text, re.I)
-        if lab:
-            d = _DATE_ANY.search(text, lab.end(), lab.end() + 200)
-            if d and parse_date(d.group(0)):
-                out[key] = parse_date(d.group(0))
-                out[key + "_quote"] = d.group(0)
+    for key in ("initial", "issued"):
+        if key in days:
+            out[key], out[key + "_quote"] = days[key]["date"], days[key]["date_quote"]
     return out
 
 

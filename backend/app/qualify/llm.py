@@ -26,7 +26,7 @@ class QualifyLLM:
                  fast_model: str = FAST_MODEL, unguarded: str = ""):
         self.enabled = enabled
         # why this run shows on purpose what the rules alone say (tests, rule measurements): only then may a Meets pass without
-        # the safeguard of single.py. Never set by the app or the command line: without a model no row reads Meets
+        # the last check (stand.py). Never set by the app or the command line: without a model no row reads Meets
         self.unguarded = unguarded
         self._gateway = gateway
         self.judge_model = judge_model

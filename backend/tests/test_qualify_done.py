@@ -33,7 +33,7 @@ def test_the_models_reading_counts_only_with_the_papers_own_words():
     assert _ask("asked", "has successfully implemented the core banking solution") == "asked"
     assert _ask("asked", "has successfully implemented the ERP system") == "unclear"
     assert _ask("part", "implementation of an EFT Payments Switch", SWITCH) == "part" and _ask("maybe", "x") == "unclear"
-    assert D.ask_papers(_LLM(), "x", [{"key": "p", "papers": [("a", LETTER)]}])["p"]["state"] == "unclear"  # no answer
+    assert D.ask_papers(_LLM(), "x", [{"key": "p", "papers": [("a", LETTER)]}])["p"]["state"] == "unasked"  # no answer
 
 
 def test_a_paper_that_names_the_contract_must_name_this_one():

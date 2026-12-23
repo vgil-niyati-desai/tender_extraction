@@ -11,6 +11,7 @@ from . import amounts, choices, own_paper, periods, places, yearly
 from . import patterns as P
 from .balance import balance_sheet, sheet_gap
 from .dates import months_before
+from .enclosed import bidders_own_paper
 from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, not_checked, part
 from .pms_client import PMSError
 from .policy import DNM, MEETS, PARTIAL, UTV
@@ -878,6 +879,9 @@ def check_registration_state(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -
 _BARE_EXPERIENCE = re.compile(r"\byears?['\u2019]?\s+(?:of\s+)?experience\b(?!\s+(?:in|of|with|as|on)\b)", re.I)
 
 
+_OPERATING = re.compile(r"\b(?:in\s+operations?|operating|operational)\b", re.I)
+
+
 def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
     text = crit.get("requirement") or ""
     asked = [a for a in periods.ages(text) if a["about"] != "trade"] or periods.ages(text)
@@ -902,6 +906,8 @@ def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
                     verdict, why = years_in_business(inc, ref, min_years, most)
                     why = why.replace("the bid date", f"the reference date ({ref_how})")
                     why += "; in existence since then" if verdict == MEETS else ""
+                    if verdict == MEETS and (op := _OPERATING.search(text)) and not field_of_years(text):  # how it is read is said, not hidden
+                        why += f"; '{op.group(0)}' is read as the age of the company"
                     if _BARE_EXPERIENCE.search(text) and not field_of_years(text):
                         why += "; the row names no field for the years of experience: read as the company's age"
                     return part("Years in business", "years_in_business", verdict, why, [ev],
@@ -1332,6 +1338,11 @@ def audited_by_bid(ctx: Ctx) -> set[str]:
             dates = [P.parse_date(str(d.get("issue_date") or ""))] + [
                 P.parse_tender_date(str(f.get("date") or "")) for f in d.get("dates_found") or []
                 if re.search(r"\bDated?\s*[:\-]", str(f.get("context") or ""), re.I)]
+            if not any(x and x > ended for x in dates) and ended < ctx.bid_date:  # else the day on the page itself: 'Nagpur, dated the 9th of April 2024'
+                try:
+                    dates.append(own_paper.paper_day(d, ctx.doc(d["id"])[1]))
+                except PMSError:  # the paper cannot be read: its date stays unknown
+                    pass
             signed = sorted(x for x in dates if x and x > ended)
             if signed and signed[0] <= ctx.bid_date:
                 out.add(fy)
@@ -1689,6 +1700,10 @@ _ISO_ALTERNATIVES = re.compile(rf"{_ISO_ANY}(?:\s*(?:/|,)\s*(?:{_ISO_ANY}|CMMI[^
                                rf"(?:{_ISO_ANY}|CMMI\b|(?:an?\s+|any\s+)?(?:other\s+)?(?:equivalent|similar))", re.I)
 
 
+# 'ISO 9001 / ISO 27001', 'ISO 9001, ISO 14001 or equivalent': nothing says whether one of them is enough
+_UNCLEAR_LIST = re.compile(rf"(?:{_ISO_ANY}|\bCMMI\b[^/,.;]{{0,20}})\s*/\s*(?:{_ISO_ANY}|CMMI\b)|\bor\s+(?:an?\s+|any\s+)?(?:other\s+)?(?:equivalent|similar)\b", re.I)
+
+
 def iso_alternatives(text: str) -> set[str]:
     """The standards of the row that are alternatives of one list (two or more of them, joined by 'or'); empty when there are none.
     'ISO 9001 and ISO 22301 or ISO 14001' offers a choice between the last two only."""
@@ -1706,7 +1721,8 @@ def _required_cmmi(crit: dict[str, Any]) -> int | None:
         t = re.sub(r"\b((?:level|ML)\s*[-:–]?\s*)(V|IV|III|II)\b", lambda m: m.group(1) + {"V": "5", "IV": "4", "III": "3", "II": "2"}[m.group(2).upper()],
                    t, flags=re.I)  # 'CMMI Level V'
         m = re.search(r"CMMI[^.\n]{0,40}?(?:level|ML|\bL)\s*[-:]?\s*(\d)|(?:level|ML)\s*(\d)[^.\n]{0,20}CMMI", t, re.I) or \
-            (re.search(r"Level\s*(\d)", t, re.I) if re.search(r"CMMI", t, re.I) else None)
+            (re.search(r"Level\s*(\d)", t, re.I) if re.search(r"CMMI", t, re.I) else None) or \
+            re.search(r"\bCMMI(?:[\s-]*(?:DEV|SVC))?\s*[-:]?\s*([1-5])(?![\d.])", t, re.I)  # 'CMMI 3', not the model version 'CMMI 2.0'
         if m:
             return int(next(g for g in m.groups() if g))
     return None
@@ -1876,9 +1892,12 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         parts.append(p)
     picked = choices.choice(crit.get("requirement"))
     choice = iso_alternatives(crit.get("requirement") or "") if not picked else set()
-    if not picked and not choice and len(parts) > 1 and re.search(r"\bor\s+(?:an?\s+|any\s+)?(?:other\s+)?(?:equivalent|similar)\b", crit.get("requirement") or "", re.I):
-        parts[0]["notes"].append("the row says 'or equivalent': read as an equivalent for each named certificate, so all of them are asked; if one is meant to be enough, "
-                                 "ask the tender's authority")
+    met = [p for p in parts if p["verdict"] == MEETS]
+    if met and len(met) < len(parts) and not choice and _UNCLEAR_LIST.search(crit.get("requirement") or ""):  # all are asked; which reading holds is for a person
+        held = " and ".join(dict.fromkeys(str(p["part"]) for p in met))
+        say = f"the tender may mean any one of these certificates; {held} {'is' if len(met) == 1 else 'are'} held, please confirm with the tender's authority"
+        met[0]["notes"].append(say)
+        met[0]["needs_review"] = [*(met[0].get("needs_review") or []), say]
     among = [p for p, (fam, _, _) in zip(parts, required) if fam.split("-")[0] in choice]
     if len(among) > 1:
         order = {MEETS: 0, PARTIAL: 1, UTV: 2, DNM: 3}
@@ -2421,17 +2440,18 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
                                 fix="a cancelled cheque or the bank's letter on the account")
             bp["formality"] = True
             if bp["verdict"] != MEETS:
-                bp["actions"] = ["arrange a cancelled cheque or the bank's letter on the account"]
+                bp["actions"] = [f"{TO_ENCLOSE}bank account details (a cancelled cheque or the bank's letter)"]
             parts.append(bp)
-        if _PROFILE_DOC.search(text):
+        if any(bidders_own_paper(m.group(0), text, every=False) for m in _PROFILE_DOC.finditer(text)):
             p = part("Company / organisational profile", "declaration", UTV, "a document the bidder prepares (company "
                      "profile); PMS cannot prove it", decided_by="rule")
             p["formality"] = True
-            p["actions"] = ["attach the company / organisational profile"]
+            p["actions"] = [f"{TO_ENCLOSE}company / organisational profile"]
             parts.append(p)
     return parts or [part("Tax registration", "tax_registration", UTV, "tax registration type not recognised")]
 
 
+TO_ENCLOSE = "to enclose with the bid: "  # papers the bidder writes or encloses himself: listed, they never lower a row (DECISIONS 16)
 # the bidder's enterprise class (Micro / Small / Medium), proved by the Udyam registration certificate
 _ENTERPRISE_CLASS = re.compile(r"\bMSEs?\b|\bMSMEs?\b|\bUdyam\b|\b(?:micro|small|medium)\b[^.;]{0,40}?\benterprises?\b", re.I)
 _CLASS_ROW = re.compile(r"(20\d{2}\s*-\s*\d{2})\s+(Micro|Small|Medium)\s+(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})", re.I)
@@ -4831,6 +4851,20 @@ def _content(text: str) -> set[str]:
     """Content words and numbers, cut to a stem ('allowed' and 'filler' words left out)."""
     return {(w[:-1] if len(w) > 3 and w.endswith("s") else w)[:6] for w in re.findall(r"[a-z]{3,}|\d+", (text or "").lower())
             if w not in _FILLER_WORDS}
+
+
+_IF_AVAILABLE = re.compile(r"([^.;\n]{3,80}?)[\s,(\[]*\b(?:if|where|wherever)\s+available\b", re.I)
+
+
+def only_if_available(crit: dict[str, Any], parts: list[dict[str, Any]]) -> None:
+    """What the tender asks for 'if available' can be missing or out of date without refusing the bidder: never Does Not Meet."""
+    text = f"{crit.get('requirement') or ''}\n{crit.get('evidence_required') or ''}"
+    whole = str(crit.get("applies_if") or "").lower().startswith("optional")
+    asked = [_content(" ".join(m.group(1).split()[-5:])) - {"certif", "copy"} for m in _IF_AVAILABLE.finditer(text)]
+    for p in parts:
+        if p.get("verdict") == DNM and (whole or any(x & _content(str(p.get("part"))) for x in asked)):
+            p["verdict"], p["noncompliance_evidence_ids"] = UTV, []
+            p["explanation"] = f"asked for only if available, so it cannot refuse the bidder: {p['explanation']}"
 
 
 def carry_variants(crit: dict[str, Any], verdict: dict[str, Any]) -> None:
