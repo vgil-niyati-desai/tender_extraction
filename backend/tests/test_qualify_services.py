@@ -145,7 +145,16 @@ def test_another_provider_is_shown_as_a_warning_and_decides_nothing(req):
     assert "WARNING: 2 client papers name Northwind Pvt Ltd as the provider of the gateway" in parts[0]["needs_review"][0]
 
 
+@pytest.mark.parametrize("text", [
+    "Item | Qty | OEM\nGateway unit | 4 | Northwind Pvt Ltd\nAll working.",
+    "Name of OEM of the gateway: Northwind Private Limited",
+    "Card Gateway Vendor - Northwind Ltd. The service is good."])
+def test_the_label_in_other_layouts(text):
+    assert "Northwind" in warned(OWN, ("Work Order", "2025-05-26", text))[0]["explanation"]
+
+
 @pytest.mark.parametrize("req, paper", [
+    (OWN, ("Work Order", "2025-05-26", "Item | Qty | OEM\nPrinter | 4 | Northwind Pvt Ltd\nGateway test done by Eastgate Pvt Ltd")),
     ("The bidder must be the OEM of a billing system. It should integrate with the payment gateway of the board.", LETTER),
     ("The bidder should have implemented a gateway for three boards.", LETTER),                       # own product not asked
     (OWN, ("Completion Certificate", "2025-05-26", "Gateway Solution Provider - Lakeside Systems Pvt Ltd")),   # the bidder itself

@@ -216,13 +216,36 @@ def graded_hosting_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> li
 
 # the row accepts only the bidder's own product
 _OWN_ONLY = re.compile(r"\bin-?\s?house\b|\bno\s+partner\b|\b(?:third[\s-]*party|outsourced|partner)\b[^.;]{0,80}?\b(?:not|no)\b[^.;]{0,30}?"
-                       r"\b(?:accept|allow|permit)\w*|\bfrom\s+(?:one|a)\s+single\s+company\b|\bbidder\b[^.;]{0,40}?\b(?:must|shall|should)\s+be\s+"
+                       r"\b(?:accept|allow|permit)\w*|\b(?:from|of)\s+(?:one|a)\s+single\s+company\b|\bbidder\b[^.;]{0,40}?\b(?:must|shall|should)\s+(?:itself\s+|himself\s+)?be\s+"
                        r"(?:an?\s+|the\s+)?(?:OEM|original\s+(?:equipment\s+manufacturer|software\s+developer))\b", re.I)
 _COMPANY = r"(?:M/[sS]\.?\s*)?([A-Z][\w&]*(?:\s+[A-Z][\w&]*){0,4}?\s+(?:Pvt|Private|Ltd|Limited|LLP|Inc)\b\.?(?:\s*(?:Ltd|Limited)\b\.?)?)"
-# 'Switch Solution Provider - North Systems Pvt Ltd'
-_PROVIDER = re.compile(r"\b([A-Z][A-Za-z]+)(?:\s+(?:Solution|Service|Software|Platform|Application|System))?\s+(?:Provider|Vendor|Partner|OEM)"
-                       r"\s*[—–:\-]+\s*" + _COMPANY)
-_NO_PRODUCT = set("solution service software platform application system project technology implementation managed cloud internet".split())
+_LABEL = r"(?:Provider|Vendor|OEM|Manufacturer)"
+_WORDS = r"((?:[A-Za-z][\w-]*[ \t]+){1,5}?)"
+# 'Switch Solution Provider - North Systems Pvt Ltd', 'Name of OEM of the ticket machine: North Systems Pvt Ltd'
+_PROVIDER = (re.compile(r"(?<![\w-])" + _WORDS + _LABEL + r"\s*[—–:\-]+\s*" + _COMPANY),
+             re.compile(_LABEL + r"[ \t]+(?:of|for)[ \t]+(?:the[ \t]+)?((?:[A-Za-z][\w-]*[ \t]*){1,5}?)\s*[—–:\-]+\s*" + _COMPANY))
+_LABEL_CELL = re.compile(r"^\W*(?:name\s+of\s+(?:the\s+)?)?" + _LABEL + r"\W*$", re.I)
+
+
+def _providers(text: str) -> list[tuple[str, str, int, int]]:
+    """[(product words, company, start, end)] a page states as a label or in a table column headed OEM / Vendor / Provider."""
+    out = [(m.group(1), m.group(2), m.start(), m.end()) for rx in _PROVIDER for m in rx.finditer(text)]
+    column, at = None, 0
+    for line in text.splitlines(keepends=True):
+        cells = line.split("|")
+        if len(cells) < 3 and column is not None and "|" not in line:
+            column = None
+        head = next((n for n, c in enumerate(cells) if _LABEL_CELL.match(c)), None) if len(cells) >= 2 else None
+        if head is not None:
+            column = head
+        elif column is not None and column < len(cells) and (m := re.search(_COMPANY, cells[column])):
+            out.append((" ".join(c for n, c in enumerate(cells) if n != column), m.group(1), at, at + len(line.rstrip())))
+        at += len(line)
+    return out
+
+
+_NO_PRODUCT = set("solution solutions service services software platform application system systems project technology implementation managed cloud "
+                  "internet name with from this that bidder company product products provider vendor their other both must shall should".split())
 
 
 def other_provider_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
@@ -236,23 +259,25 @@ def other_provider_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> li
     if not req or not legal:
         return []
     found: dict[tuple[str, str], list[tuple[str, str]]] = {}
-    for r in _papers(ctx, ["solution provider"], limit=100)[0]:
+    for r in _papers(ctx, ["solution provider", "OEM", "vendor"], limit=100)[0]:
         hit: list[tuple[str, str]] = []
 
         def find(text: str) -> str | None:
-            for m in _PROVIDER.finditer(re.sub(r"\s", " ", text)):
-                product, name = m.group(1), " ".join(m.group(2).split())
-                stem = product.lower()
-                if stem in _NO_PRODUCT or len(stem) < 4 or not re.search(rf"\b{re.escape(stem)}", req, re.I) or \
-                        re.sub(r"\W+", " ", name).lower().split()[:len(legal)] == legal:
+            for words, company, start, end in _providers(text):
+                name = " ".join(company.split())
+                product = " ".join(dict.fromkeys(
+                    w for w in re.findall(r"[A-Za-z][\w-]*", words) if w.lower() not in _NO_PRODUCT
+                    and (len(w) >= 4 or (len(w) == 3 and w.isupper())) and re.search(rf"\b{re.escape(w)}", req, re.I)))
+                if not product or re.sub(r"\W+", " ", name).lower().split()[:len(legal)] == legal:
                     continue
                 hit[:] = [(product, re.sub(r"[.\s]+", " ", name).strip())]
-                return _window(text, m, 40, 40)
+                lo, hi = max(0, start - 40), min(len(text), end + 40)
+                return text[lo:hi].split(" ", 1)[-1].rsplit(" ", 1)[0].strip()
             return None
         got = _quoted(ctx, r, find, bag, "another company named as provider", "Own product")
         if got:
             product, name = hit[0]
-            key = next((k for k in found if k[0].lower() == product.lower() and k[1].split()[0].lower() == name.split()[0].lower()),
+            key = next((k for k in found if set(k[0].lower().split()) & set(product.lower().split()) and k[1].split()[0].lower() == name.split()[0].lower()),
                        (product, name))
             found.setdefault(key, []).append(got)
     parts = []

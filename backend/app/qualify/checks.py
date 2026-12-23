@@ -4376,7 +4376,25 @@ def unjudged_rubric_parts(crit: dict[str, Any]) -> list[str]:
     return out
 
 
-def carry_variants(crit: dict[str, Any], verdict: dict[str, Any]) -> None:
+# two places of the tender state the condition differently: '... states "A", but the portal notice ... states "B"'
+_TWO_VERSIONS = re.compile(r"['‘“\"][^'’”\"]{12,}['’”\"].{0,220}?\b(?:but|while|whereas|however)\b.{0,220}?['‘“\"][^'’”\"]{4,}['’”\"]", re.I | re.S)
+_CONTRADICTS = re.compile(r"(?<!not\s)(?<!than\sa\s)\b(?:contradict(?:s|ory|ion|ing)?|conflict(?:s|ing)?|inconsistent)\b(?!\s+in\s+value)", re.I)
+
+
+def tender_contradictions(crit: dict[str, Any], ambiguities: list[dict[str, Any]]) -> list[str]:
+    """The contradictions extraction recorded about this row's own sentence: two places of the tender state it with
+    different words. A remark on unclear wording or a misprint is none."""
+    own = _words(crit.get("requirement") or "")
+    out = []
+    for a in ambiguities or []:
+        quote, issue = _words(str(a.get("quote") or "")), " ".join(str(a.get("issue") or "").split())
+        if len(quote) >= 5 and len(quote & own) / len(quote) >= 0.8 and _CONTRADICTS.search(issue) and _TWO_VERSIONS.search(issue) \
+                and not re.match(r"The\s+(?:phrase|wording|term|word)\b", issue):  # a remark on one wording
+            out.append(issue)
+    return list(dict.fromkeys(out))
+
+
+def carry_variants(crit: dict[str, Any], verdict: dict[str, Any], ambiguities: list[dict[str, Any]] | None = None) -> None:
     """'variants' (other versions of the same condition) and the row's own needs_review from extraction: the review
     flag is kept and the explanation names every version, saying which one governs."""
     variants = [v for v in crit.get("variants") or [] if isinstance(v, dict)]
@@ -4386,6 +4404,10 @@ def carry_variants(crit: dict[str, Any], verdict: dict[str, Any]) -> None:
         verdict["explanation"] = (verdict.get("explanation") or "") + " Not checked (held in the row's parts, not " \
             "judged automatically): " + "; ".join(unjudged) + "."
         reasons.append("conditions in the row's parts were not judged: " + "; ".join(u.split(":")[0] for u in unjudged))
+    for issue in tender_contradictions(crit, ambiguities or []) if not variants else []:
+        warn = f"WARNING: the tender contradicts itself on this condition, and only one version was judged: {issue[:420]}"
+        verdict["explanation"] = f"{warn} | {verdict.get('explanation') or ''}"
+        reasons.insert(0, warn + " Decide which version governs before bidding")
     if crit.get("estimate_note"):
         verdict["explanation"] = (verdict.get("explanation") or "") + f" ({crit['estimate_note']}.)"
     if variants:

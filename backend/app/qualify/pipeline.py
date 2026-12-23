@@ -205,7 +205,7 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     scan_notes(parts, bag)
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
     verdict["proof_papers"] = paper_lines
-    checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict
+    checks.carry_variants(crit, verdict, ctx.ambiguities)  # extraction's conflicting versions and its review flag reach the verdict
     verdict["condition_holder"] = holder or "bidder"
     if crit.get("estimate_note") and "requirement" in verdict:
         verdict["requirement"] = original_requirement  # the row as extracted; the rupee figures are in the explanation
@@ -258,6 +258,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     ctx = Ctx(pms, llm, bid_date, meta)
     criteria = load_criteria(rubric, only)
     ctx.rows = load_criteria(rubric)
+    ctx.ambiguities = [a for a in rubric.get("ambiguities") or [] if isinstance(a, dict)]
     with ctx.stage("identity"):
         try:
             checks.id_crosscheck(ctx)
