@@ -933,8 +933,9 @@ _WT_ORDER = {"different": 0, "close": 1, "part": 2, "same": 3}
 def merge_readings(first: dict, second: dict, bag: EvidenceBag) -> dict:
     """Two readings of the same evidence against the same attributes, merged per project and per attribute: an
     attribute counts as shown only if BOTH readings show it, the work type is the more cautious one, and an
-    alternative counts only if both name it. A project only one reading lists is kept with nothing shown. The merge
-    never shows more than either reading."""
+    alternative counts only if both name it. A project only one reading lists is kept with nothing shown. Where one
+    reading calls a project the same work and the other a different one, it is kept as disputed with what the first shows:
+    possible, never counted (assess). Otherwise the merge never shows more than either reading."""
     by_id = {e["id"]: e for e in bag.items}
 
     def pid_of(jp: dict) -> str | None:
@@ -962,6 +963,13 @@ def merge_readings(first: dict, second: dict, bag: EvidenceBag) -> dict:
                                 {int(x) for x in twin.get("shows") or [] if str(x).isdigit()})
             a, b = str(jp.get("work_type") or "different"), str(twin.get("work_type") or "different")
             m["work_type"] = min((a, b), key=lambda w: _WT_ORDER.get(w, 0))
+            if {a, b} == {"same", "different"}:
+                yes, no = (jp, twin) if a == "same" else (twin, jp)
+                m.update(work_type="disputed", shows=sorted({int(x) for x in yes.get("shows") or [] if str(x).isdigit()}),
+                         options_shown=yes.get("options_shown") or {}, disputed=[str(yes.get("reason") or ""), str(no.get("reason") or "")],
+                         evidence_ids=list(dict.fromkeys((jp.get("evidence_ids") or []) + (twin.get("evidence_ids") or []))))
+                out.append(m)
+                continue
             opts = {}
             for n, entries in (jp.get("options_shown") or {}).items():
                 other = (twin.get("options_shown") or {}).get(n) or (twin.get("options_shown") or {}).get(str(n)) or []
@@ -2284,6 +2292,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         quotes = [by_id[i]["quote"] for i in ids]
         shows = {int(x) for x in jp.get("shows") or [] if str(x).strip().isdigit()} & (valid | set_attrs | bidder_ns)
         work_type = str(jp.get("work_type") or jp.get("kind") or "").lower()
+        disputed = work_type == "disputed"  # one reading says the same work, the other a different one (merge_readings)
+        work_type = "close" if disputed else work_type
         in_larger = work_type == "part"  # a duty of a larger contract: the asked work, but its own completion is not shown
         work_type = "same" if in_larger else work_type if work_type in ("same", "close", "different") else "different"
         if work_type != "different" and service_only(text, quotes):
@@ -2452,7 +2462,13 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             status, rule_applied = "close", True
             why.append("the asked work is one duty of a larger contract; that this part was completed is not stated: counts "
                        "at most as Partially Meets")
-        if status == "close" and work_type == "close":
+        if status == "close" and disputed:
+            rule_applied = True
+            said = [" ".join(x.split())[:160] for x in (jp.get("disputed") or [])[:2]] + ["", ""]
+            why.append(f"the two readings disagree: one calls it the same work ('{said[0]}'), the other a different one ('{said[1]}'): "
+                       "possible, not counted")
+            review.append(f"{jp.get('project')}: decide whether it is the work asked for; the two readings disagree")
+        elif status == "close" and work_type == "close":
             why.append("related but different kind of system (work type close): counts at most as Partially Meets")
         pending = [i for i in ids if PROOF_RANK.get(by_id[i].get("document_type"), 5) <= 1
                    and PENDING.search(by_id[i]["quote"])]

@@ -52,10 +52,18 @@ _STRIKE = re.compile(r"\(?\s*(?:strike|delete|cross)\s+(?:out|off)?\s*(?:whichev
 # ('[Signature]', '[Stamp: ...]', '[Seal]', '[illegible]', '[logo]', '[photo]', '[QR code]') are never placeholders
 _FIELD_WORD = r"(?:name|date|amount|no\.?|number|value|address|designation|place|period|title|details?|year|month|" \
               r"city|state|location|figure|sum|rate|reference|ref\.?)"
+# the words of a field name may be joined by a slash, '&' or a hyphen, with or without spaces ('[Bank / Financial Institution
+# Name]'); a comma or '|' joins field words only ('[Name, Designation]'): before one there may stand a real name that a
+# reader copied from a stamp ('[A. B. Kumar | Designation]')
+_JOIN = r"(?:\s*[/&]\s*|\s+|\s*-\s*)"
+_FIELD_JOIN = r"(?:\s*[/&,|]\s*|\s+)"
+# '[Bank / Financial Institution]': nothing but the kind of party that belongs there
+_PARTY = r"(?:bank|client|customer|company|organi[sz]ation|institution|institute|department|vendor|bidder|agency|firm|society|employer|purchaser)"
 _FIELD_NAME = re.compile(
-    rf"\[\s*(?:[A-Za-z][\w&'./-]*\s+){{0,4}}{_FIELD_WORD}(?:\s+(?:in\s+\w+|of\s+[\w ]{{1,30}}))?\s*\]"
+    rf"\[\s*(?:[A-Za-z][\w&'.-]*{_JOIN}){{0,7}}{_FIELD_WORD}(?:{_FIELD_JOIN}{_FIELD_WORD})*(?:\s+(?:in\s+\w+|of\s+[\w /&]{{1,40}}))?\s*\]"
     rf"|\[\s*{_FIELD_WORD}\s+(?:of|in)\s+[^\]\n]{{1,40}}\]"
-    rf"|<\s*(?:[A-Za-z][\w&'./-]*\s+){{0,4}}{_FIELD_WORD}\s*>", re.I)
+    rf"|\[\s*(?:the\s+)?(?:financial\s+)?{_PARTY}(?:{_JOIN}(?:or\s+)?(?:financial\s+)?{_PARTY})*\s*\]"
+    rf"|<\s*(?:[A-Za-z][\w&'.-]*{_JOIN}){{0,7}}{_FIELD_WORD}\s*>", re.I)
 _SCANNER_MARK = re.compile(r"^[\[<]\s*(?:signature|signed|stamp|seal|illegible|logo|photo|image|qr\s*code|barcode|"
                            r"handwritten|initials?|watermark|emblem|crest)\b", re.I)
 # a blank where a NAME / DATE / AMOUNT belongs is an unfilled form (a blank signature / place line is not)
