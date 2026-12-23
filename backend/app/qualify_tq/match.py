@@ -841,6 +841,34 @@ def marks_note(have: float, printed: float | None, check: dict[str, Any] | None)
     return f"the rows add to {have:g} marks but the tender's total is {printed:g}; the reason is not known, check the marks table"
 
 
+MARK_FIELDS = ("proven_marks", "possible_marks", "needs_person_marks", "not_available_marks")
+
+
+def why_no_marks(rubric: dict[str, Any]) -> str | None:
+    """Why nothing may be scored for this tender, None when its marks can be relied on. The reading says it (evaluation_method.marks_reliable, marks_note: a scheme printed twice for two
+    kinds of bidder). An older rubric without that field is relied on only when the rows' maxima add up to the printed total."""
+    method = rubric.get("evaluation_method") or {}
+    said = method.get("marks_reliable")
+    if said is not None:
+        return None if said is True else str(method.get("marks_note") or "the technical marks of this tender could not be read reliably")
+    have = sum(float(x.get("max_marks") or 0) for x in rubric.get("tq_criteria") or [] if not is_deleted(x))
+    try:
+        printed = float(method.get("total_technical_marks") or 0)
+    except (TypeError, ValueError):
+        printed = 0.0
+    if printed and abs(have - printed) <= 0.5:
+        return None
+    return f"the rows add to {have:g} marks, the tender prints {printed:g}" if printed else f"the tender's total of technical marks is not known (the rows add to {have:g})"
+
+
+def without_marks(row: dict[str, Any], why: str) -> dict[str, Any]:
+    """The row with its evidence and without any marks: a person decides."""
+    out = {**row, **{k: None for k in MARK_FIELDS}, "marks_calculated": False, "verdict": row.get("evidence_verdict"), "person_reason": f"a person decides: {why}"}
+    out["units"] = [{k: v for k, v in u.items() if k != "marks"} for u in row.get("units") or []]
+    out["notes"] = [n for n in row.get("notes") or [] if not str(n).startswith("the marks need a person")]
+    return out
+
+
 def heading_minimums(rows: list[dict[str, Any]], method: dict[str, Any]) -> list[dict[str, Any]]:
     """The least share of the marks a tender asks per heading ('at least 60% in each section') against what is proven and possible: 'reached' on proven marks alone, 'not reached' when even
     all that is open would not do, else 'open'. A minimum whose rows the reading does not name is 'open' too, and says so."""
@@ -913,12 +941,19 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
             rows.append(_failed(item, error))
     method = rubric.get("evaluation_method") or {}
     printed = method.get("total_technical_marks")
+    no_marks = why_no_marks(rubric)
+    if no_marks:  # criteria and evidence are shown, no marks and no total
+        rows = [without_marks(x, no_marks) for x in rows]
+        sums = {"max_marks": None, **{k: None for k in MARK_FIELDS}, "covered_items": sum(1 for x in rows if x.get("covered")), "uncovered_items": sum(1 for x in rows if not x.get("covered")),
+                "tender_total": None, "marks_check": (method.get("marks_check") or {}).get("verdict"), "warnings": [f"No marks are shown for this tender, a person decides: {no_marks}"]}
+    else:
+        sums = totals(rows, float(printed) if printed and not only else None, None if only else method.get("marks_check"))
     out = {"schema_version": SCHEMA, "mode": "hybrid" if llm.enabled else "rules_only",
            "generated_at": datetime.now().isoformat(timespec="seconds"),
            "tender": {"title": meta.get("title"), "rubric": str(rubric_path), "bid_date": bid_date.isoformat() if bid_date else None,
                       "bid_date_source": bid_text},
            "extraction": link.extraction_block(raw, rubric, Path(rubric_path), tender_id=None, tender_id_source=None, only=only),
-           "totals": totals(rows, float(printed) if printed and not only else None, None if only else method.get("marks_check")), "heading_minimums": [] if only else heading_minimums(rows, method), "items": rows,
+           "marks_reliable": not no_marks, "marks_note": no_marks, "totals": sums, "heading_minimums": [] if only or no_marks else heading_minimums(rows, method), "items": rows,
            "metrics": {"seconds": round(time.monotonic() - t0, 1), "stages_seconds": {k: round(v, 1) for k, v in ctx.stage_seconds.items()},
                        "llm": llm.metrics(), "pms": dict(pms.stats)}}
     pms.close()
@@ -928,25 +963,33 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     return out
 
 
+def _marks_table(rows: list[dict[str, Any]]) -> list[str]:
+    lines = ["", "| Row | Type | Max | Evidence | Proven | Possible | Needs a person | Not available |", "|---|---|---|---|---|---|---|---|"]
+    for r in rows:
+        lines.append(f"| {r['id']} {str(r.get('title') or '')[:60]} | {r.get('type')} | {r.get('max_marks'):g} | "
+                     f"{r.get('evidence_verdict') or '-'} | {r.get('proven_marks') or 0:g} | {r.get('possible_marks') or 0:g} | "
+                     f"{r.get('needs_person_marks') or 0:g} | {r.get('not_available_marks') or 0:g} |")
+    return lines
+
+
 def report(out: dict[str, Any]) -> str:
     t = out["totals"]
     lines = [f"# Technical scoring: {out['tender']['title']}", "",
              f"Bid date {out['tender']['bid_date']} ('{out['tender']['bid_date_source']}'). Suggested marks only.", "",
              f"**{t['max_marks']:g} marks: {t['proven_marks']:g} proven, {t['possible_marks']:g} possible, {t['needs_person_marks']:g} "
-             f"need a person, {t['not_available_marks']:g} not available.**", ""]
+             f"need a person, {t['not_available_marks']:g} not available.**" if t["max_marks"] is not None else "**No marks: a person decides.**", ""]
     lines += [f"- {w}" for w in t["warnings"]]
-    lines += ["", "| Row | Type | Max | Evidence | Proven | Possible | Needs a person | Not available |", "|---|---|---|---|---|---|---|---|"]
-    for r in out["items"]:
-        lines.append(f"| {r['id']} {str(r.get('title') or '')[:60]} | {r.get('type')} | {r.get('max_marks'):g} | "
-                     f"{r.get('evidence_verdict') or '-'} | {r.get('proven_marks') or 0:g} | {r.get('possible_marks') or 0:g} | "
-                     f"{r.get('needs_person_marks') or 0:g} | {r.get('not_available_marks') or 0:g} |")
+    if t["max_marks"] is None:
+        lines += ["", "| Row | Type | Evidence |", "|---|---|---|"] + [f"| {r['id']} {str(r.get('title') or '')[:60]} | {r.get('type')} | {r.get('evidence_verdict') or '-'} |" for r in out["items"]]
+    else:
+        lines += _marks_table(out["items"])
     for r in out["items"]:
         lines += ["", f"## {r['id']} {r.get('title')}", "", f"*Type:* {r.get('type')} ({r.get('type_reason') or r.get('error')})"]
         if r.get("person_reason"):
             lines.append(f"- needs a person: {r['person_reason']}")
         if not r.get("covered"):
             continue
-        lines.append(f"*Evidence:* {r['evidence_verdict']}; proven {r['proven_marks']:g}, possible {r['possible_marks']:g} of {r['max_marks']:g}")
+        lines.append(f"*Evidence:* {r['evidence_verdict']}" + (f"; proven {r['proven_marks']:g}, possible {r['possible_marks']:g} of {r['max_marks']:g}" if r["proven_marks"] is not None else ""))
         if r.get("basis"):
             lines.append(f"- basis: {r['basis']}")
         for u in r.get("units") or []:

@@ -86,7 +86,10 @@ def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
     for row in data["items"]:
         counts["items"] += 1
         parts = [float(row.get(k) or 0) for k in ("proven_marks", "possible_marks", "needs_person_marks", "not_available_marks")]
-        if abs(sum(parts) - float(row.get("max_marks") or 0)) > 0.02:
+        if data.get("marks_reliable") is False:
+            if any(row.get(k) is not None for k in ("proven_marks", "possible_marks", "needs_person_marks", "not_available_marks")) or row.get("marks_calculated"):
+                problems.append(f"{row['id']}: marks shown although the tender's marks are not reliable")
+        elif abs(sum(parts) - float(row.get("max_marks") or 0)) > 0.02:
             problems.append(f"{row['id']}: proven, possible, needs a person and not available add to {sum(parts):g}, not "
                             f"{row.get('max_marks')}")
         if not row.get("covered"):
@@ -116,7 +119,7 @@ def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
                 problems.append(f"{row['id']}: proven unit '{u.get('unit')}' cites no evidence")
             if u.get("status") == "possible" and not (u.get("to_get") or u.get("why") or row.get("to_confirm")):
                 problems.append(f"{row['id']}: possible unit '{u.get('unit')}' does not say what is missing")
-        again = recompute(row)
+        again = recompute(row) if data.get("marks_reliable") is not False else None
         counts["marks_recomputed"] += again is not None
         if again is not None and abs(again - float(row["proven_marks"])) > 1e-6:
             problems.append(f"{row['id']}: proven marks {row['proven_marks']} but recomputed {again}")

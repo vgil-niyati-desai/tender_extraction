@@ -256,3 +256,34 @@ def test_a_project_pq_dropped_for_a_hard_fact_stays_dropped(why, comes_back):
     ctx = SimpleNamespace(bid_date=date(2026, 3, 11), llm=SimpleNamespace(enabled=False))
     E.one_step_short(ctx, {"attributes": [{"n": 1, "text": "core banking"}], "assessments": [a]}, {"e1": {"id": "e1", "quote": "core banking"}}, "TQ-1", "Core banking in urban banks")
     assert (a["status"] == "close") is comes_back
+
+
+ROWS = [{"id": "TQ-1", "title": "Quality certification", "description": "Valid ISO 9001 certificate: 60 marks.", "max_marks": 60}, {"id": "TQ-2", "title": "Presentation", "description": "Presentation: 40 marks", "max_marks": 40}]
+
+
+@pytest.mark.parametrize("method, extra, note", [
+    ({"marks_reliable": True, "total_technical_marks": 520}, [], None), ({"marks_reliable": False, "marks_note": "the scheme is printed twice", "total_technical_marks": 100}, [], "the scheme is printed twice"),
+    ({"marks_reliable": False, "total_technical_marks": 100}, [], "could not be read reliably"), ({"total_technical_marks": 100}, [], None), ({"total_technical_marks": 520}, [], "add to 100 marks, the tender prints 520"),
+    ({}, [], "total of technical marks is not known"), ({"marks_reliable": None, "total_technical_marks": "100"}, [], None),
+    ({"total_technical_marks": 100}, [{"id": "TQ-3", "title": "x", "description": "y", "max_marks": 9, "status": "deleted"}], None)])
+def test_when_nothing_may_be_scored(method, extra, note):
+    got = M.why_no_marks({"evaluation_method": method, "tq_criteria": ROWS + extra})
+    assert got is None if note is None else note in got
+
+
+@pytest.mark.parametrize("reliable", [True, False])
+def test_a_tender_with_unreliable_marks_shows_evidence_and_no_marks(monkeypatch, tmp_path, reliable):
+    import json
+    monkeypatch.setattr(M.C, "id_crosscheck", lambda ctx: None)
+    monkeypatch.setattr(E, "cert_unit", lambda ctx, it, label, n, marks=None: {"unit": label, "marks": marks, "status": "proven", "evidence_ids": ["e1"], "_evidence": [
+        {"id": "e1", "pms_doc_id": "d", "file_name": "iso.pdf", "page": 1, "quote": "ISO 9001"}], "why": [], "to_get": None})
+    method = {"marks_reliable": reliable, "marks_note": "the scheme is printed twice for two kinds of bidder", "total_technical_marks": 100, "category_minimums": [{"name": "All", "criterion_ids": ["TQ-1"], "min_percent": 50}]}
+    (tmp_path / "rubric.json").write_text(json.dumps({"tender_meta": {}, "evaluation_method": method, "tq_criteria": ROWS}))
+    out = M.run(tmp_path / "rubric.json", tmp_path / "out", use_llm=False, offline=True)
+    row, text = out["items"][0], (tmp_path / "out" / "tq_report.md").read_text()
+    assert row["evidence_verdict"] == "Meets" and row["evidence"][0]["file_name"] == "iso.pdf"
+    if reliable:
+        assert row["proven_marks"] == 60.0 and out["totals"]["proven_marks"] == 60.0 and out["heading_minimums"][0]["state"] == "reached"
+    else:
+        assert all(x[k] is None for x in out["items"] for k in M.MARK_FIELDS) and all(out["totals"][k] is None for k in (*M.MARK_FIELDS, "max_marks", "tender_total")) and not out["heading_minimums"]
+        assert "a person decides" in row["person_reason"] and "printed twice" in text and "proven_marks" not in text and " proven," not in text
