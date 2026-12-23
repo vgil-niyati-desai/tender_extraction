@@ -200,6 +200,23 @@ def test_only_a_sum_of_the_judge_is_overruled_by_the_calculation(crore, missing,
 def test_the_remark_says_what_list_and_code_alone_would_have_said():
     asked = {"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS)]}
     got = pc.judge(case(T.format(60)), Model(asked, {"reject": "yes", "words": "The bidder", "reason": "another company's paper"}))
-    assert got["stands"] is False and got["remark"] == {"stands_by_list_and_code_alone": True}
+    assert got["stands"] is False and got["remark"] == {"stands": True, "model_calls": 1}
     got = pc.judge(case(T.format(65)), Model({"asked": [entry("average annual turnover of Rs. 65 crore in the last three financial years", ROWS)]}))
-    assert got["stands"] is False and got["remark"] == {"stands_by_list_and_code_alone": False}
+    assert got["stands"] is False and got["remark"] == {"stands": False, "model_calls": 1}
+
+
+@pytest.mark.parametrize("answer", [None, TimeoutError(), {"asked": []}])
+def test_the_remark_is_always_true_or_false(answer):
+    assert pc.judge(case(T.format(50)), Model(answer))["remark"]["stands"] is False
+    assert pc.judge({}, Model(answer))["remark"]["stands"] is False
+
+
+def test_repeated_questions_are_counted():
+    class Counting(Model):
+        calls: list = []
+
+        def json_call(self, purpose, system, user, **_):
+            self.calls = self.calls + ([1, 1] if purpose == "proof_list" else [1])
+            return super().json_call(purpose, system, user)
+    got = pc.judge(case(T.format(60)), Counting({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS)]}))
+    assert got["model_calls"] == 3 and got["remark"]["model_calls"] == 2

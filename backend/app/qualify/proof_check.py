@@ -1246,22 +1246,27 @@ def may_stand(llm: Any, condition: str, papers: list[dict[str, Any]], bid: date 
     The second question is asked only when the first leaves nothing open. Nothing is written anywhere: no log, no cache, no prompt."""
     if not getattr(llm, "enabled", False):
         return {"stands": False, "unshown": [(condition, "the second judge could not be asked")], "hand_in": [], "calls": 0}
-    calls, first = 0, False
+    first, start = False, len(getattr(llm, "calls", None) or [])
+    counted = lambda least: max(len(getattr(llm, "calls", None) or []) - start, least)  # noqa: E731 - the gateway's own count: a repeated question counts too
+    calls = list_calls = 0
     try:
         shown = shown_papers(papers)
         read = [Paper(s, r, bidder, condition) for s, r in zip(shown, papers)]
         user = message(condition, bid, bidder_line(bidder), shown, f"Rs {estimate:,.0f}" if estimate else None)
-        calls += 1
+        calls = list_calls = 1
         listed = llm.json_call("proof_list", LIST_SYSTEM, user, model=llm.judge_model, max_tokens=4000, section=section)
+        calls = list_calls = counted(1)
         checked = verify(condition, listed, read, bid, proof_asked, estimate)
         if checked["unshown"]:
-            return {"stands": False, "without_objection": False, "unshown": checked["unshown"], "hand_in": checked["hand_in"], "calls": calls}
+            return {"stands": False, "without_objection": False, "unshown": checked["unshown"], "hand_in": checked["hand_in"], "calls": calls, "list_calls": list_calls}
         first = True
-        calls += 1
-        against = objection(condition, llm.json_call("proof_reject", REJECT_SYSTEM, user, model=llm.judge_model, max_tokens=600, section=section), checked, proof_asked)
-        return {"stands": against is None, "without_objection": True, "unshown": [against] if against else [], "hand_in": checked["hand_in"], "calls": calls}
+        calls = list_calls + 1
+        rejected = llm.json_call("proof_reject", REJECT_SYSTEM, user, model=llm.judge_model, max_tokens=600, section=section)
+        calls = counted(list_calls + 1)
+        against = objection(condition, rejected, checked, proof_asked)
+        return {"stands": against is None, "without_objection": True, "unshown": [against] if against else [], "hand_in": checked["hand_in"], "calls": calls, "list_calls": list_calls}
     except Exception as error:  # noqa: BLE001 - whatever goes wrong, the Meets does not stand
-        return {"stands": False, "without_objection": first, "unshown": [(condition, f"the check failed: {type(error).__name__}")], "hand_in": [], "calls": calls}
+        return {"stands": False, "without_objection": first, "unshown": [(condition, f"the check failed: {type(error).__name__}")], "hand_in": [], "calls": calls, "list_calls": list_calls}
 
 
 def judge(case: dict[str, Any], llm: Any = None) -> dict[str, Any]:
@@ -1284,4 +1289,4 @@ def judge(case: dict[str, Any], llm: Any = None) -> dict[str, Any]:
             llm.close()
     return {"stands": got["stands"], "not_shown": [w for w, _ in got["unshown"]], "why": [y for _, y in got["unshown"]],
             "seconds": round(time.monotonic() - started, 2), "model_calls": got["calls"],
-            "remark": {"stands_by_list_and_code_alone": bool(got.get("without_objection"))}}  # a remark beside the answer, never the answer
+            "remark": {"stands": bool(got.get("without_objection")), "model_calls": int(got.get("list_calls") or 0)}}  # a remark beside the answer, never the answer
