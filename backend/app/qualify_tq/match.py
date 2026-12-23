@@ -238,7 +238,9 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         _set(r, min(pick([u["marks"] for u in r.units if u["status"] == E.PROVEN] or [0.0]), s["max_marks"]),
              min(pick([u["marks"] for u in r.units if u["status"] in (E.PROVEN, E.POSSIBLE)] or [0.0]), s["max_marks"]))
     else:
-        _set(r, S.marks_for(s, p) if p else 0.0, S.marks_for(s, m) if m else 0.0)
+        one = s["kind"] == "all_or_nothing" and s.get("measure") != "certificates"  # 'Level 3' is no count of certificates
+        full = {**s, "target": None} if one else s
+        _set(r, S.marks_for(full, p) if p else 0.0, S.marks_for(full, m) if m else 0.0)
     r.basis = f"{p} certificate(s) in force on the bid date" if p else None
     return r
 
@@ -436,7 +438,13 @@ def presence(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     return r
 
 
-CHECKS = {I.EXPERIENCE: experience, I.YEARS: years, I.TURNOVER: turnover, I.OTHER_FIN: other_financial, I.CERT: certification,
+def registration(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
+    """GST, PAN, incorporation ...: PQ checks each one the row names as a part of its own."""
+    return by_threshold(ctx, item, {**s, "kind": "all_or_nothing", "bands": [], "target": None} if s["kind"] != "person" else s,
+                        "tax_registration", lambda _: "The bidder should have: " + E.conditions(item))
+
+
+CHECKS = {I.REGISTRATION: registration, I.EXPERIENCE: experience, I.YEARS: years, I.TURNOVER: turnover, I.OTHER_FIN: other_financial, I.CERT: certification,
           I.OWNERSHIP: ownership, I.PRESENCE: presence, I.HEADCOUNT: headcount}
 
 
@@ -484,13 +492,15 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         return row
     r = CHECKS[kind["type"]](ctx, item, s)
     row["needs_review"] += [f"marking scheme: {f}" for f in s["flags"]]
-    calculated = r.proven_marks is not None and s["readable"]
+    by_person = bool(kind.get("marks_by_person"))
+    calculated = r.proven_marks is not None and s["readable"] and not by_person
     proven = min(r.proven_marks or 0.0, maxm) if calculated else 0.0
     possible = min(r.possible_total or 0.0, maxm) - proven if calculated else 0.0
     person = 0.0
     if not calculated:
         person = maxm
-        row["person_reason"] = r.person_reason or s.get("person_reason") or "the marks could not be calculated"
+        row["person_reason"] = ("people give these marks; the evidence below is what the papers show" if by_person else None) or \
+            r.person_reason or s.get("person_reason") or "the marks could not be calculated"
         row["notes"].append(f"the marks need a person: {row['person_reason']}; tender wording: {s['wording']}")
     elif s.get("unprinted") and proven + possible >= maxm - s["unprinted"] - 1e-9:
         person = s["unprinted"]  # the top printed band is reached; what the tender does not explain is not called missing

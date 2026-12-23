@@ -16,7 +16,8 @@ from . import scheme as S
 
 EXPERIENCE, YEARS, TURNOVER, OTHER_FIN = "experience", "years", "turnover", "other_financial"
 CERT, OWNERSHIP, PRESENCE, HEADCOUNT, PERSON = "certification", "ownership", "presence", "headcount", "person"
-EVIDENCE_TYPES = (EXPERIENCE, YEARS, TURNOVER, OTHER_FIN, CERT, OWNERSHIP, PRESENCE, HEADCOUNT)
+REGISTRATION = "registration"
+EVIDENCE_TYPES = (EXPERIENCE, YEARS, TURNOVER, OTHER_FIN, CERT, OWNERSHIP, PRESENCE, HEADCOUNT, REGISTRATION)
 MEETS, PARTIAL, UTV, DNM = "Meets", "Partially Meets", "Unable to Verify", "Does Not Meet"
 
 # ---- why a person must score a row (the thing scored, not a passing mention)
@@ -81,6 +82,8 @@ _OFFICE = re.compile(r"\b(?:local|branch|registered|head|corporate|regional)?\s*
 _WORK = re.compile(r"\bexperience\b|\bprojects?\b|assignments?|\b(?:work|purchase)\s*orders?|\borders?\b|\bexecuted\b|implement(?:ed|ation)|"
                    r"install\s?ations?|\bintegrat(?:ed|ion|ing)|\bmigrat\w+|\blive\b|clients?\b|clientele|similar\s+works?|credentials?|"
                    r"deploy(?:ed|ments?)|\bdeliver(?:ed|y)\b|worked\s+with|drill", re.I)
+_REGISTRATION = re.compile(r"\bGST(?:IN)?\b|\bPAN\b|certificate\s+of\s+incorporation|\bCOI\b|\bEPFO?\b|\bESIC?\b|"
+                           r"statutory\s+registrations?|regulatory\s+doc\w*|\bMSME\b|\bUdyam\b", re.I)
 _SELF_ONLY = re.compile(r"self[\s-]*(?:certif\w+|declaration)|undertaking|declaration", re.I)
 
 
@@ -144,6 +147,8 @@ def row_type(item: dict[str, Any], scheme: dict[str, Any] | None = None) -> dict
     def got(t: str, why: str, sure: bool = True) -> dict[str, Any]:
         return {"type": t, "sure": sure, "why": why}
 
+    if _REGISTRATION.search(title) or len(set(x.lower() for x in _REGISTRATION.findall(scored))) >= 2:
+        return got(REGISTRATION, "the company's own registrations (GST, PAN, incorporation, EPF ...)")
     on_rolls = bool(_ON_ROLLS.search(whole)) or bool(_STAFF_PROOF.search(proof))
     proposed = re.search(r"\bproposed\b|\bCVs?\b|curriculum|resource\s+person|deploy(?:ed|ment)\s+on\s+this", f"{whole} {proof}", re.I)
     if on_rolls and not proposed and not _WORK_PROOF.search(proof):
@@ -199,6 +204,7 @@ _TYPE_HELP = {
     EXPERIENCE: "past projects, clients, live installations, integrations or migrations the FIRM has done",
     YEARS: "how many years the firm has existed or worked in a field",
     TURNOVER: "the firm's turnover / revenue", OTHER_FIN: "net worth, profit, solvency or other financial figures",
+    REGISTRATION: "the company's own registrations: GST, PAN, certificate of incorporation, EPF, ESI, Udyam",
     CERT: "certificates or empanelments held by the bidder or its product (ISO, CMMI, STQC ...)",
     OWNERSHIP: "the bidder owns or makes the product (OEM, IPR, copyright) or is authorised by its maker",
     PRESENCE: "an office, centre or team at a place", HEADCOUNT: "number of employees on the firm's rolls",

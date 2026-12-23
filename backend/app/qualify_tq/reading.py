@@ -21,7 +21,7 @@ _SYSTEM = (
     "You read one row of a tender's technical marking table and write down (1) WHAT EARNS THE MARKS and (2) the printed rule "
     "that turns it into marks. Use only what the row prints; never invent a mark, a limit or a step. Reply with one JSON "
     "object:\n"
-    '{"earns": "<experience|years|turnover|other_financial|certification|ownership|presence|headcount|person>", "kind": "<bands|per_unit|base_plus|all_or_nothing|proportional|named|options|none>", '
+    '{"earns": "<experience|years|turnover|other_financial|certification|ownership|presence|headcount|registration|person>", "kind": "<bands|per_unit|base_plus|all_or_nothing|proportional|named|options|none>", '
     '"counts": "<projects|clients|states|certificates|years|employees|offices|rupees|other>", ...}\n'
     "with the fields of its kind:\n"
     '- bands: marks per range of one number. "bands": [{"from": "<figure>"|null, "from_included": true|false, "to": "<figure>"|null, '
@@ -270,6 +270,12 @@ def read(item: dict[str, Any], llm=None) -> tuple[dict[str, Any], dict[str, Any]
         kind = {"type": b["type"], "sure": False, "why": f"{I._TYPE_HELP[b['type']]} (the readings differ: {', '.join(votes)})"}
     else:
         kind = {**kind, "sure": False}
+    # who gives the marks and what could prove the row are two questions: 'a person' answers only the first
+    kind["marks_by_person"] = kind["type"] == I.PERSON
+    if kind["type"] == I.PERSON:
+        provable = [v for v in ((b or {}).get("type"), votes[0], (a or {}).get("type")) if v and v != I.PERSON]
+        if provable:
+            kind.update(type=provable[0], why=f"{I._TYPE_HELP[provable[0]]}; people give the marks, the evidence is checked all the same")
     # scheme: two of three, compared by the marks they give
     sa, sb = (x["scheme"] if x and x.get("scheme") and uses_every_mark(x["scheme"], item) else None for x in (a, b))
     rules_vote = uses_every_mark(rules, item)

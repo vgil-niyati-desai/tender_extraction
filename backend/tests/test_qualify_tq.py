@@ -472,3 +472,47 @@ def test_readings_that_differ_only_at_a_limit_give_the_lower_marks():
            {"from": "15", "to": "25", "marks": 4}, {"from": "5", "to": "15", "marks": 2}]}
     s, _, _ = R.read(row, llm_says(raw, raw))
     assert [S.marks_for(s, n) for n in (5, 6, 15, 16, 26)] == [0, 2, 2, 4, 6]
+
+
+# ---------------------------------------------------------------- evidence never depends on who gives the marks
+
+PEOPLE = {"earns": "person", "kind": "all_or_nothing", "counts": "other", "target": None}
+
+
+def voting_ctx(answer):
+    return SimpleNamespace(**{**CTX.__dict__, "llm": SimpleNamespace(enabled=True, fast_model="f", judge_model="j", json_call=lambda purpose, *a, **k:
+                                                                     answer if purpose == "tq_read" else None)})
+
+
+@pytest.mark.parametrize("title, text", [
+    ("Disaster recovery set-up and drills", "Full marks if a DR drill was done with audit trail; partial if done but no audit."),
+    ("UPI, IMPS, BBPS, e-KYC", "Full marks if all modules implemented and compliant."),
+    ("Hospital modules rolled out", "Full marks for live implementation at a client.")])
+def test_people_give_the_marks_but_the_evidence_is_still_checked(monkeypatch, title, text):
+    calls = ask(monkeypatch, pq([assessed("A", "p1", ["e1"], options=["UPI"])], [ev("e1", "p1")]))
+    row = M.evaluate_item(voting_ctx(PEOPLE), item(title, text, 3, proof="Client completion letters"))
+    assert calls and row["verdict"] and row["evidence_verdict"] and row["evidence"]
+    assert (row["proven_marks"], row["needs_person_marks"], row["marks_calculated"]) == (0.0, 3.0, False)
+    assert "people give these marks" in row["person_reason"]
+    adds_up(row)
+
+
+@pytest.mark.parametrize("title, text", [("Technical presentation", "Presentation before the committee."),
+                                         ("Project Manager", "CV of the proposed Project Manager."), ("Work plan", "Quality of the work plan.")])
+def test_rows_only_people_can_judge_get_no_verdict(monkeypatch, title, text):
+    calls = ask(monkeypatch, pq([], []))
+    row = M.evaluate_item(voting_ctx(PEOPLE), item(title, text, 10, mode="committee_hitl"))
+    assert not calls and row["verdict"] is None and row["needs_person_marks"] == 10
+
+
+def test_company_registrations_are_evidence(monkeypatch):
+    calls = ask(monkeypatch, {**cert("Meets"), "check_types": ["tax_registration"]})
+    row = M.evaluate_item(voting_ctx(PEOPLE), item("Regulatory documentation (GST, PAN, COI)", "Marks for submission of GST, PAN and COI.", 5))
+    assert calls and row["type"] == I.REGISTRATION and row["verdict"] == I.MEETS
+
+
+def test_a_certificate_level_is_no_number_of_certificates(monkeypatch):
+    ask(monkeypatch, cert("Meets"))
+    ctx = SimpleNamespace(**{**CTX.__dict__, "doc": lambda *a, **k: ({}, {1: "Lead Appraiser: X"})})
+    row = M.evaluate_item(ctx, item("CMMI maturity level 3 or above", "CMMI Leve 3 or above = 10 Marks.", 10))
+    assert (row["verdict"], row["proven_marks"]) == (I.MEETS, 10.0)

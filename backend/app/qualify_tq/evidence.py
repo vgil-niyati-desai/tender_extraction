@@ -17,7 +17,7 @@ from backend.app.qualify import checks as C
 from backend.app.qualify import patterns as P
 from backend.app.qualify import pipeline
 from backend.app.qualify.context import PROOF_RANK, Ctx
-from backend.app.qualify.experience import (AWARD_DOCS, DONE_DOCS, award_amounts, by_client, distinct_projects, flagged, lookback,
+from backend.app.qualify.experience import (AWARD_DOCS, award_amounts, by_client, distinct_projects, completion_proof, lookback,
                                             needs_completion_proof, required_counts, status_date)
 
 from . import items as I
@@ -252,11 +252,11 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
         if status == PROVEN and a["project"] in doubted:
             status = POSSIBLE
             why.append("the judge's own reason contradicts its reading")
-        done = [e for e in ev if e.get("document_type") in DONE_DOCS]
-        if status == PROVEN and done and all(flagged(e) for e in done):
+        done, forms = completion_proof([e["id"] for e in ev], {e["id"]: e for e in ev})  # PQ's own check
+        if status == PROVEN and forms and not done:
             # a real order next to a completion letter that is still a form proves the order, not the completion
             status = POSSIBLE
-            why.append(f"its completion paper ({done[0].get('file_name')}) looks like an unfilled template")
+            why.append(f"its completion paper ({next(e.get('file_name') for e in ev if e['id'] == forms[0])}) looks like an unfilled template")
         if a.get("open_conditions") and needs_done and not done:
             why.append("only award documents: completed work is not shown")
         if status == PROVEN and open_:
