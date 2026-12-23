@@ -30,7 +30,7 @@ def told(text: Any) -> str:
             clause = re.sub(r"^\s*(?:Meets|Partially Meets|Does Not Meet|Unable to Verify)\s*:\s*", "", clause)
             if clause.strip() and not _VERDICT_WORD.search(clause):
                 kept.append(clause.strip())
-    return " ".join(kept)
+    return re.sub(r"\bProven:", "Found:", " ".join(kept))  # the engine's word for its own judgement
 
 
 def _told_all(values: Any) -> list[str]:
@@ -86,7 +86,11 @@ def gate_pq_row(row: dict[str, Any], ok: set[str]) -> dict[str, Any]:
     kinds = pq_kinds(row)
     closed = [k for k in kinds if k not in ok]
     row.update(app_verdict=row.get("verdict"), kinds=kinds, kinds_not_passed=closed, person_decides=False)
-    if not closed or row.get("basis") == "deleted_by_corrigendum":  # a deleted row is no condition any more
+    if row.get("basis") == "deleted_by_corrigendum":  # a deleted row is no condition any more
+        return row
+    if not closed:
+        if row.get("verdict") == UTV and row.get("basis") != "declaration" and row.get("evidence") and not row.get("error"):
+            row.update(person_decides=True, documents_found=documents_found(row))  # papers were found, only not everything is settled: never 'no proof found'
         return row
     row["person_decides"] = True
     row["documents_found"] = documents_found(row)
@@ -123,6 +127,8 @@ def gate_tq_row(row: dict[str, Any], ok: set[str]) -> dict[str, Any]:
     kinds = tq_kinds(row)
     closed = [k for k in kinds if k not in ok]
     row.update(app_verdict=row.get("verdict"), app_evidence_verdict=row.get("evidence_verdict"), kinds=kinds, kinds_not_passed=closed, person_decides=bool(closed))
+    if not closed and not row.get("error") and tq_answer(row) == UTV and row.get("units"):
+        row.update(person_decides=True, documents_found=documents_found(row))
     if not closed or row.get("error"):
         return row
     row["documents_found"] = documents_found(row)

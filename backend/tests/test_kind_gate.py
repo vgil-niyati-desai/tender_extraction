@@ -107,6 +107,16 @@ def test_a_row_follows_its_weakest_part_and_a_passed_part_keeps_its_answer():
     assert g["verdict"] == "Unable to Verify" and [p["verdict"] for p in g["parts"]] == ["Meets", "Unable to Verify"] and g["kinds_not_passed"] == ["net_worth_profit"]
 
 
+def test_an_open_row_of_a_passed_kind_with_papers_goes_to_a_person_and_never_reads_no_proof_found():
+    held = {**row(part("turnover")), "verdict": "Unable to Verify", "explanation": "Not checked: 'from port services'. Proven: average 80 crore."}
+    g = G.gate_pq_row(held, {"turnover"})
+    assert g["person_decides"] and g["documents_found"] and g["kinds_not_passed"] == [] and g["verdict"] == "Unable to Verify" and g["explanation"] == held["explanation"]
+    assert G.told(held["explanation"]) == "Not checked: 'from port services'. Found: average 80 crore."
+    empty = {**held, "evidence": [], "considered_not_used": []}
+    assert not G.gate_pq_row(empty, {"turnover"})["person_decides"]
+    assert G.gate_tq_row(tq(proven=0.0, possible=10.0, verdict="Unable to Verify", evidence_verdict="Unable to Verify"), {"past_work"})["person_decides"]
+
+
 def test_conditions_no_check_covers_and_unknown_kinds_never_pass():
     for check in ("other", "something_new"):
         assert G.gate_pq_row(row(part(check)), set(K.KINDS) - K.NEVER)["verdict"] == "Unable to Verify"
