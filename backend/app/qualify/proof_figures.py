@@ -127,7 +127,7 @@ def plain_amounts(text: str) -> list[tuple[int, int, float]]:
     """Numbers of a table cell that are amounts by their form: 58,00,00,000 or 5,800.00 or (1,23,456). Bracketed or minus = negative."""
     skip = [(a, b) for a, b, _ in dates(text)] + [(a, b) for a, b, _ in years(text)]
     out = []
-    for m in re.finditer(r"(?<![\w.,/-])(?P<s>[(\-])?(?P<n>\d{1,3}(?:,\s?\d{2,3})+(?:\.\d+)?|\d+\.\d{1,2}|\d{5,})(?![\w/-]|[.,]\d)\s*\)?", text):
+    for m in re.finditer(r"(?<![\w.,/-])(?P<s>[(\-])?(?P<n>\d{1,3}(?:,\s?\d{2,3})+(?:\.\d+)?|\d+\.\d{1,2}|\d{5,})(?!\w|/(?!\s*-)|-|[.,]\d)\s*\)?", text):
         if any(a < m.end("n") and m.start("n") < b for a, b in skip):
             continue
         out.append((m.start("n"), m.end("n"), float(re.sub(r"[,\s]", "", m["n"])) * (-1 if m["s"] else 1)))
