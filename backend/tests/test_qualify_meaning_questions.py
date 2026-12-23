@@ -6,6 +6,7 @@ import pytest
 
 from backend.app.qualify import checks as C
 from backend.app.qualify import services as SV
+from backend.app.qualify import versions as V
 from backend.app.qualify.context import Ctx, EvidenceBag
 
 from backend.tests.test_qualify_services import LETTER, PMS
@@ -24,23 +25,65 @@ ROW = {"id": "A", "requirement": "The bidder must have a local office in the dis
 REMARK = [{"quote": "Local office in the district is mandatory on the bid date", "issue": "Condition 14 lets the bidder open the office after award."}]
 
 
-@pytest.mark.parametrize("answer, warned", [
-    ({"remarks": [{"n": 1, "two_versions": True, "one_place": "office on the bid date", "other_place": "office after award"}]}, True),
-    ({"remarks": [{"n": 1, "two_versions": False, "one_place": "a", "other_place": "b"}]}, False),
-    ({"remarks": [{"n": 1, "two_versions": True, "one_place": "same", "other_place": "Same"}]}, False),   # no two versions given
-    ({"remarks": [{"n": 4, "two_versions": True, "one_place": "a", "other_place": "b"}]}, False),         # no such remark
-    (None, False),
+class Two:
+    """Answers the two questions of versions.py."""
+    enabled = True
+
+    def __init__(self, remarks, other=None):
+        self.remarks, self.other, self.asked = remarks, other, []
+
+    def json_call(self, purpose, system, user, **_):
+        self.asked.append(purpose)
+        return self.remarks if purpose == "two_versions" else {"other_condition": self.other}
+
+
+YES = {"remarks": [{"n": 1, "two_versions": True, "one_place": "office on the bid date", "other_place": "office after award"}]}
+OTHER = "The bidder must open the local office in the district after award."
+
+
+def versions(remarks, other=None, own="Meets", second="Unable to Verify", seen=True, ambiguities=REMARK):
+    """own / second: what the checks answer for the row's text and for the other version; seen: they notice the difference."""
+    def judge(c):
+        mine = c["requirement"] == ROW["requirement"]
+        v = own if mine or not seen else second
+        return {"verdict": v, "basis": "evidence", "requirement": c["requirement"], "explanation": "e", "check_types": ["local_presence"],
+                "parts": [{"part": "Office" if mine or not seen else "Office after award", "verdict": v, "explanation": "x"}], "review_reasons": ["r"], "actions": []}
+    llm = Two(remarks, other)
+    return V.judge_versions(types.SimpleNamespace(llm=llm, ambiguities=ambiguities), ROW, judge), llm.asked
+
+
+@pytest.mark.parametrize("own, second, expected", [
+    ("Meets", "Does Not Meet", "Does Not Meet"), ("Meets", "Unable to Verify", "Unable to Verify"), ("Meets", "Meets", "Meets"),
+    ("Partially Meets", "Meets", "Partially Meets"), ("Does Not Meet", "Meets", "Does Not Meet"),
 ])
-def test_two_versions(answer, warned):
-    v = {"verdict": "Meets", "explanation": "e"}
-    C.carry_variants(ROW, v, REMARK, types.SimpleNamespace(llm=LLM(answer)))
-    assert v["verdict"] == "Meets" and ("WARNING" in v["explanation"]) is warned
+def test_the_stricter_version_governs(own, second, expected):
+    v, _ = versions(YES, OTHER, own, second)
+    assert v["verdict"] == expected and v["requirement"] == ROW["requirement"] and v["needs_review"]
+    assert own in v["explanation"] and "after award" in v["explanation"] and V.ASK_AUTHORITY in v["actions"]
+
+
+@pytest.mark.parametrize("other, seen", [
+    (None, True),                                                               # the other version is not known
+    ("The bidder must have a local office in Lakeside City on the bid date.", True),   # a word the remark does not have
+    (OTHER, False),                                                             # the checks do not see the difference
+])
+def test_an_uncertain_other_version_is_never_a_meets(other, seen):
+    for own in ("Meets", "Partially Meets"):
+        assert versions(YES, other, own, seen=seen)[0]["verdict"] == "Unable to Verify"
+    assert versions(YES, other, "Does Not Meet", seen=seen)[0]["verdict"] == "Does Not Meet"
+
+
+@pytest.mark.parametrize("answer", [
+    {"remarks": [{"n": 1, "two_versions": False, "one_place": "a", "other_place": "b"}]},
+    {"remarks": [{"n": 1, "two_versions": True, "one_place": "same", "other_place": "Same"}]},
+    {"remarks": [{"n": 4, "two_versions": True, "one_place": "a", "other_place": "b"}]}, None])
+def test_one_version_leaves_the_row_as_it_is(answer):
+    v, asked = versions(answer, OTHER)
+    assert v["verdict"] == "Meets" and "WARNING" not in v["explanation"] and asked == ["two_versions"]
 
 
 def test_no_question_without_a_remark_on_this_row():
-    llm = LLM({"remarks": []})
-    C.carry_variants(ROW, {"verdict": "Meets"}, [{"quote": "Average turnover of Rs 5 crore in three years", "issue": "x"}], types.SimpleNamespace(llm=llm))
-    assert llm.asked == []
+    assert versions(YES, OTHER, ambiguities=[{"quote": "Average turnover of Rs 5 crore in three years", "issue": "x"}])[1] == []
 
 
 def provider(req, answer, enabled=True, types_=("other",)):

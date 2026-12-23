@@ -129,6 +129,14 @@ def combine(parts: list[dict[str, Any]]) -> str:
     return UTV
 
 
+def blocked(verdict: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
+    """A finished verdict with one more part that decides the row: Unable to Verify, unless it is already Does Not Meet."""
+    p = {**p, "blocks": True}
+    return {**verdict, "parts": [*(verdict.get("parts") or []), p], "gaps": [*(verdict.get("gaps") or []), *(p.get("gaps") or [])],
+            "verdict": verdict["verdict"] if verdict["verdict"] == DNM else UTV,
+            "confidence": verdict.get("confidence") if verdict["verdict"] == DNM else "low"}
+
+
 def decided_by(parts: list[dict[str, Any]]) -> str:
     kinds = {p.get("decided_by") for p in parts if p.get("decided_by") in ("rule", "llm", "rule+llm")}
     if not kinds:
@@ -179,6 +187,8 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
             actions.insert(0, DECLARATION_ACTION)
     else:
         verdict = combine(substantive)
+        if verdict != DNM and any(p.get("blocks") for p in substantive):
+            verdict = UTV  # an open point that decides the whole row (another company's product, a stricter version)
         unchecked = [p["unchecked_condition"] for p in parts if p.get("unchecked_condition")]
         if verdict == MEETS and unchecked:  # proven parts stay Meets; the row never reads Meets past an unchecked one
             verdict = PARTIAL

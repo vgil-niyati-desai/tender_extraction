@@ -11,7 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks, link, papers, services
+from . import checks, link, papers, services, versions
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience
 from .llm import QualifyLLM
@@ -109,6 +109,11 @@ def scan_notes(parts: list[dict[str, Any]], bag: EvidenceBag) -> None:
 
 
 def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
+    """The verdict of a row; of a condition the tender states in two versions, that of the stricter one (versions.py)."""
+    return versions.judge_versions(ctx, crit, lambda c: _judge_row(ctx, c))
+
+
+def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     started = time.monotonic()
     bag = EvidenceBag(crit["id"])
     with ctx.stage("classify"):
@@ -205,7 +210,7 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     scan_notes(parts, bag)
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
     verdict["proof_papers"] = paper_lines
-    checks.carry_variants(crit, verdict, ctx.ambiguities, ctx)  # extraction's conflicting versions and its review flag reach the verdict
+    checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict
     verdict["condition_holder"] = holder or "bidder"
     if crit.get("estimate_note") and "requirement" in verdict:
         verdict["requirement"] = original_requirement  # the row as extracted; the rupee figures are in the explanation

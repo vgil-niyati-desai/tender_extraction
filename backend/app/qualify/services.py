@@ -342,5 +342,6 @@ def other_provider_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> li
                  [i for i, _ in got[:3]], decided_by="rule", gaps=[f"the {product.lower()} is provided by {name} on past projects"],
                  fixable=[f"proof that the bidder itself owns the {product.lower()} offered, or the buyer's written consent"])
         p["needs_review"] = [f"{warn}: decide before bidding"]
+        p["blocks"] = True  # neither met nor partly met until somebody says whether that company counts as the bidder
         parts.append(p)
     return parts

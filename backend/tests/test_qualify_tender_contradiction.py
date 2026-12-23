@@ -1,18 +1,21 @@
 """A contradiction the extraction recorded about a row's own sentence is shown on that row; remarks on wording are not."""
+import types
+
 import pytest
 
 from backend.app.qualify.checks import carry_variants, tender_contradictions
+from backend.app.qualify.versions import judge_versions
 
 ROW = {"id": "A", "requirement": "The bidder must be a registered society in India, operating for the last five years on the bid date."}
 QUOTE = "must be a registered society in India, operating for the last five years"
 TWO = "Page 12 states 'registered society in India', but the portal notice states 'registered society in Lakeside State'. This is contradictory."
 
 
-def test_the_warning_comes_first_and_changes_no_verdict():
-    v = {"verdict": "Meets", "explanation": "registered in 1999", "review_reasons": ["x"]}
-    carry_variants(ROW, v, [{"quote": QUOTE, "issue": TWO}])
-    assert v["verdict"] == "Meets" and v["explanation"].startswith("WARNING: the tender contradicts itself") and v["needs_review"]
-    assert "Lakeside State" in v["review_reasons"][0] and v["review_reasons"][1] == "x"
+def test_without_a_model_the_row_is_not_shown_to_be_met():
+    ctx = types.SimpleNamespace(llm=types.SimpleNamespace(enabled=False), ambiguities=[{"quote": QUOTE, "issue": TWO}])
+    v = judge_versions(ctx, ROW, lambda c: {"verdict": "Meets", "basis": "evidence", "explanation": "registered in 1999", "parts": [], "review_reasons": ["x"]})
+    assert v["verdict"] == "Unable to Verify" and v["explanation"].startswith("WARNING: the tender states this condition in two versions")
+    assert "Lakeside State" in v["review_reasons"][0] and v["review_reasons"][1] == "x" and v["needs_review"]
 
 
 @pytest.mark.parametrize("quote, issue", [
@@ -27,9 +30,12 @@ def test_must_not_warn(quote, issue):
 
 
 def test_versions_carried_on_the_row_are_not_said_twice():
+    row = {**ROW, "variants": [{"text": "registered society in Lakeside State", "governs": True}]}
+    ctx = types.SimpleNamespace(llm=types.SimpleNamespace(enabled=False), ambiguities=[{"quote": QUOTE, "issue": TWO}])
     v = {"verdict": "Meets", "explanation": "e"}
-    carry_variants({**ROW, "variants": [{"text": "registered society in Lakeside State", "governs": True}]}, v, [{"quote": QUOTE, "issue": TWO}])
-    assert "WARNING" not in v["explanation"] and "more than one version" in str(v["review_reasons"])
+    assert judge_versions(ctx, row, lambda c: v) is v
+    carry_variants(row, v)
+    assert "more than one version" in str(v["review_reasons"])
 
 
 @pytest.mark.parametrize("requirement, quote, issue", [

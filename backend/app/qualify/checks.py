@@ -4452,8 +4452,7 @@ def _content(text: str) -> set[str]:
             if w not in _FILLER_WORDS}
 
 
-def carry_variants(crit: dict[str, Any], verdict: dict[str, Any], ambiguities: list[dict[str, Any]] | None = None,
-                   ctx: Ctx | None = None) -> None:
+def carry_variants(crit: dict[str, Any], verdict: dict[str, Any]) -> None:
     """'variants' (other versions of the same condition) and the row's own needs_review from extraction: the review
     flag is kept and the explanation names every version, saying which one governs."""
     variants = [v for v in crit.get("variants") or [] if isinstance(v, dict)]
@@ -4463,15 +4462,6 @@ def carry_variants(crit: dict[str, Any], verdict: dict[str, Any], ambiguities: l
         verdict["explanation"] = (verdict.get("explanation") or "") + " Not checked (held in the row's parts, not " \
             "judged automatically): " + "; ".join(unjudged) + "."
         reasons.append("conditions in the row's parts were not judged: " + "; ".join(u.split(":")[0] for u in unjudged))
-    issues: list[str] = []
-    if not variants:
-        remarks = linked_remarks(crit, ambiguities or [])
-        # with the model its reading decides; the word rule is what remains without it
-        issues = ask_two_versions(ctx, crit, remarks) if ctx and ctx.llm.enabled else tender_contradictions(crit, ambiguities or [])
-    for issue in issues:
-        warn = f"WARNING: the tender contradicts itself on this condition, and only one version was judged: {issue[:420]}"
-        verdict["explanation"] = f"{warn} | {verdict.get('explanation') or ''}"
-        reasons.insert(0, warn + " Decide which version governs before bidding")
     if crit.get("estimate_note"):
         verdict["explanation"] = (verdict.get("explanation") or "") + f" ({crit['estimate_note']}.)"
     if variants:
