@@ -617,7 +617,7 @@ def registration(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
 
 
 _MEASURED = {  # what a check looks at without a question to PQ, in words
-    I.CERT: "certification certificates certified certificate process possess valid validity in force current quality product company maturity level leve lev iso iec cmmi cmm appraisal standard security audit report",
+    I.CERT: "name accreditation accreditations accredited recognition certification certificates certified certificate process possess valid validity in force current quality product company maturity level leve lev iso iec cmmi cmm appraisal standard security audit report",
     I.TURNOVER: "annual average cumulative aggregate total consecutive turnover over each any one financial fiscal years last previous preceding three audited statement balance sheet profit loss account chartered accountant statutory auditor ca certificate till",
     I.YEARS: "age years since inception incorporation in business operation operations existence established incorporated registered presence company firm experience domain field industry",
     I.OTHER_FIN: "financial fiscal years last three net worth positive profit after tax pat solvency bank banker certificate audited balance sheet",
