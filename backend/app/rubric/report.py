@@ -89,6 +89,9 @@ def _evidence(row: dict) -> str:
         "found_on_other_page": "Found word for word; page corrected",
         "not_found_in_source": "NOT FOUND in source - review",
     }.get(row.get("evidence_status"), row.get("evidence_status") or "")
+    if row.get("status") == "deleted":
+        by = row.get("deleted_by") or {}
+        status = f"DELETED by {by.get('file') or 'an amendment'} {by.get('page') or ''}: {by.get('quote') or ''}".strip() + f"\n{status}"
     if row.get("verification_status") == "visual_source_verification_required":
         status += " (image page: check visually)"
     if row.get("page_cited_by_model"):
