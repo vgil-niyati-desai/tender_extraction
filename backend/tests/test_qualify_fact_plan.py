@@ -213,7 +213,7 @@ def test_add_keeps_the_rules_check_the_plan_does_not_name():
     c = crit("The applicant shall have been in operation for 12 years.")
     s = F.supplement(c, _plan(fact("in operation for 12 years", "years_in_business")), ["similar_experience"])
     assert s["types"] == ["similar_experience", "years_in_business"] and s["added"] == ["years_in_business"]
-    got = F.add_to_rules(s, [part("Work", "similar_experience", UTV, ""), part("Years", "years_in_business", MEETS, "", ["X1/E1"])])
+    got = F.add_to_rules(c, s, [part("Work", "similar_experience", UTV, ""), part("Years", "years_in_business", MEETS, "", ["X1/E1"])])
     assert verdict(got) == PARTIAL and "similar experience only in the rules" in got[0]["needs_review"][0]
 
 
@@ -230,7 +230,7 @@ def test_add_changes_nothing_when_both_agree(monkeypatch):
 def test_add_uncovered_fact_is_named_and_only_blocks_meets(start, end):
     c = crit("The applicant shall employ 60 divers at its Goa base.")
     s = F.supplement(c, _plan(fact("shall employ 60 divers", "headcount"), fact("at its Goa base")), ["personnel"])
-    got = F.add_to_rules(s, [part("Staff", "personnel", start, "", ["X1/E1"])])
+    got = F.add_to_rules(c, s, [part("Staff", "personnel", start, "", ["X1/E1"])])
     assert verdict(got) == end and "Goa base" in got[-1]["gaps"][0]
 
 
@@ -238,14 +238,14 @@ def test_add_does_not_name_again_what_a_rule_already_shows():
     c = crit("The applicant shall hold GST registration and give a cancelled cheque.")
     s = F.supplement(c, _plan(fact("hold GST registration", "registration"), fact("a cancelled cheque")), ["tax_registration"])
     bank = {**part("Bank account proof (cancelled cheque)", "tax_registration", UTV, ""), "formality": True}
-    got = F.add_to_rules(s, [part("GST", "tax_registration", MEETS, "", ["X1/E1"]), bank])
+    got = F.add_to_rules(c, s, [part("GST", "tax_registration", MEETS, "", ["X1/E1"]), bank])
     assert len(got) == 2 and verdict(got) == MEETS
 
 
 def test_add_never_refutes_from_the_bidders_papers_for_a_third_party():
     c = crit("The hosting partner shall have a turnover of 900 crore.")
     s = F.supplement(c, _plan(fact("shall have a turnover of 900 crore", "turnover", holder="cloud_provider")), ["other"])
-    got = F.add_to_rules(s, [part("Turnover", "turnover", DNM, "below", ["X1/E1"], noncompliance=["X1/E1"])])
+    got = F.add_to_rules(c, s, [part("Turnover", "turnover", DNM, "below", ["X1/E1"], noncompliance=["X1/E1"])])
     assert s["types"] == ["turnover"] and verdict(got) == UTV
 
 
@@ -257,3 +257,63 @@ def test_the_switch_is_off_by_default():
     import inspect
     from backend.app.qualify.pipeline import run
     assert inspect.signature(run).parameters["plan_mode"].default == "off"
+
+
+# ---------------------------------------------------------------- whose condition, and the maker's letter
+
+@pytest.mark.parametrize("words,either", [
+    ("The OEM or its authorised dealer shall run a paint shop", True),
+    ("The bidder / OEM shall run a paint shop", True),
+    ("The applicant or the cloud service provider shall run a paint shop", True),
+    ("The Principal Bidder/OEM or Authorised partner shall run a paint shop", True),
+    ("The OEM shall run a paint shop", False),
+    ("The cloud service provider shall run a paint shop", False),
+    ("The bidder shall attach the brochure of the OEM", False)])
+def test_wording_that_allows_either_party_is_the_bidders(words, either):
+    c = crit(words + ".")
+    assert F.either_party(c["requirement"], words) is either
+    s = settle(c, [fact(words, "experience", holder="oem")])
+    assert bool(s["holder"]) is not either
+
+
+def test_either_party_reads_the_facts_own_sentence_only():
+    c = crit("The OEM or its authorised dealer shall run a paint shop. The OEM shall have sold 400 lathes.")
+    assert not F.either_party(c["requirement"], "shall have sold 400 lathes")
+    assert F.either_party(c["requirement"], "shall run a paint shop")
+
+
+def _letter_row(req, evidence="", words="should have a yearly turnover of 30 crore", verdicts=(MEETS, UTV)):
+    c = crit(req, evidence_required=evidence)
+    s = F.supplement(c, _plan(fact(words, "turnover")), ["oem_authorisation"])
+    got = F.add_to_rules(c, s, [part("Letter", "oem_authorisation", verdicts[1], ""),
+                                part("Turnover", "turnover", verdicts[0], "", ["X1/E1"],
+                                     noncompliance=["X1/E1"] if verdicts[0] == DNM else None)])
+    return got
+
+
+BASE = "OEM and/or authorised dealer should have a yearly turnover of 30 crore."
+
+
+def test_letter_part_is_shown_but_not_counted_when_the_row_asks_for_no_letter():
+    got = _letter_row(BASE)
+    assert verdict(got) == MEETS and len(got) == 2 and any(p.get("needs_review") for p in got)
+    assert verdict(_letter_row(BASE, verdicts=(UTV, UTV))) == UTV      # the turnover still needs its own proof
+    assert verdict(_letter_row(BASE, verdicts=(DNM, UTV))) == DNM
+
+
+@pytest.mark.parametrize("req,evidence", [
+    (BASE, "MAF"), (BASE, "Authorisation letter"), (BASE, "certificate from the OEM"), (BASE, "OEM's partner certificate"),
+    (BASE + " It should be duly certified by the OEM.", ""),
+    (BASE + " Stock of spare parts nearby.", "")])   # a passage the plan leaves out
+def test_letter_part_counts_when_a_paper_is_asked_or_a_word_is_left_out(req, evidence):
+    assert verdict(_letter_row(req, evidence)) == PARTIAL
+
+
+def test_one_certificate_does_not_stand_for_its_neighbours():
+    c = crit("The applicant should hold ISO 22000 and PCI-DSS.")
+    s = F.supplement(c, _plan(fact("ISO 22000", "certification"), fact("PCI-DSS", "certification")), ["other"])
+    one = F.add_to_rules(c, s, [part("ISO 22000", "certification", MEETS, "", ["X1/E1"])])
+    assert verdict(one) == PARTIAL and "PCI-DSS" in one[-1]["gaps"][0]
+    both = F.add_to_rules(c, s, [part("ISO 22000", "certification", MEETS, "", ["X1/E1"]),
+                                 part("PCI DSS certificate", "certification", MEETS, "", ["X1/E2"])])
+    assert verdict(both) == MEETS

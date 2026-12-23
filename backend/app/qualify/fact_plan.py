@@ -300,6 +300,28 @@ def _short(words: str, n: int = 160) -> str:
     return words if len(words) <= n else words[:n].rsplit(" ", 1)[0] + " ..."
 
 
+# 'the OEM and/or its authorised partner', 'the bidder / OEM', 'the cloud provider or the bidder': the words let the
+# bidder satisfy it, so the bidder's own proof counts
+_THIRD = (r"(?:OEM|original\s+equipment\s+manufacturer|manufacturer|principal|cloud\s+(?:service\s+)?provider|CSP|"
+          r"sub-?\s?contractor)s?(?:\s*\([^)]{0,30}\))?")
+_OWN = (r"(?:(?:lead\s+|prime\s+|principal\s+|sole\s+)?(?:bidder|tenderer|applicant)|(?:its\s+|their\s+|the\s+|an?\s+)?"
+        r"(?:authori[sz]ed|certified|implementation)\s+(?:\w+\s+)?(?:partner|representative|dealer|reseller))s?"
+        r"(?:\s*\([^)]{0,30}\))?")
+_OR = r"\s*(?:and\s*/\s*or|or|/)\s*(?:the\s+|an?\s+|its\s+|their\s+)?"
+_EITHER_PARTY = re.compile(rf"(?:\b(?:the\s+)?(?:{_OWN}){_OR})?\b(?:the\s+)?(?:{_THIRD}{_OR}{_OWN}|{_OWN}{_OR}{_THIRD})\b", re.I)
+
+
+def either_party(requirement: str, words: str) -> bool:
+    """The sentence that states the fact lets the bidder or a third party satisfy it."""
+    if _EITHER_PARTY.search(words):
+        return True
+    at = (requirement or "").find(words)
+    if at < 0:
+        return False
+    starts = [m.end() for m in _SENTENCE_END.finditer(requirement, 0, at)]
+    return bool(_EITHER_PARTY.search(requirement[starts[-1] if starts else 0:at + len(words)]))
+
+
 def plan_all(llm: Any, criteria: list[dict[str, Any]], workers: int = 3) -> dict[str, dict[str, Any]]:
     """The verified plan of every row, read before the checks run (the calls are independent of each other)."""
     if not llm.enabled or not criteria:
@@ -321,7 +343,10 @@ def settle(crit: dict[str, Any], plan: dict[str, Any] | None, rule_types: list[s
             f, t = {**f, "kind": "none"}, None   # a facility, not an office
         if t == "similar_experience" and "compliance_experience" in rule_types:
             t = "compliance_experience"
-        facts.append({**f, "check": t})
+        holder = f["holder"]
+        if holder in THIRD_PARTIES and either_party(crit.get("requirement") or "", f["words"]):
+            holder = "bidder"
+        facts.append({**f, "holder": holder, "check": t})
     if any(f["check"] in ("similar_experience", "compliance_experience") for f in facts):
         # a further condition on the projects themselves is read by the experience judge, which sees the whole row
         facts = [f for f in facts if f["check"] or f["nature"] != "prove" or not _ON_PROJECTS.search(f["words"])]
@@ -351,7 +376,7 @@ def settle(crit: dict[str, Any], plan: dict[str, Any] | None, rule_types: list[s
     if members and _IF_ANY.search(crit.get("requirement") or ""):
         members = []
     years = {n["value"] for f in prove if f["kind"] == "years_in_business" for n in f["numbers"] if n["what"] == "years"}
-    return {"types": types, "holder": held, "facts": facts, "blockers": blockers, "members": members, "either": either,
+    return {"types": types, "holder": held, "facts": facts, "all_facts": plan["facts"], "blockers": blockers, "members": members, "either": either,
             "declares": declares, "min_years": years.pop() if len(years) == 1 else None,
             "differs": sorted(set(types) ^ set(rule_types))}
 
@@ -385,7 +410,49 @@ def _already_named(words: str, parts: list[dict[str, Any]]) -> bool:
     return False
 
 
-def add_to_rules(settled: dict[str, Any], parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+# any paper from or about the maker that the row could be asking for
+_MAKER_PAPER = re.compile(r"authori[sz]ation|letter\s+of\s+authori|\bMAF\b|\b(?:letter|certificate|undertaking|confirmation|"
+                          r"agreement)s?\s+(?:\w+\s+){0,2}?(?:from|by|of|with)\s+(?:the\s+)?(?:\w+\s+)?(?:OEM|principal|"
+                          r"manufacturer|vendor)|(?:OEM|partner(?:ship)?|manufacturer|vendor|principal)(?:'s|s')?\s+(?:\w+\s+)?"
+                          r"(?:letter|certificate|undertaking|agreement|form)|certified\s+by\s+(?:the\s+)?(?:OEM|principal|"
+                          r"manufacturer|vendor)", re.I)
+
+
+def no_maker_letter(crit: dict[str, Any], settled: dict[str, Any]) -> bool:
+    """The rules sent the row to the OEM-letter check, but the plan accounts for every word of it (the either-party
+    subject aside), names another check, and neither the plan nor the row's own words ask for a paper of the maker."""
+    req = crit.get("requirement") or ""
+    if "oem_authorisation" not in settled.get("rules_only", []) or not settled["added"] or \
+            _MAKER_PAPER.search(f"{req}\n{crit.get('evidence_required') or ''}"):
+        return False
+    hay = _tokens(req)
+    seen: set[int] = set()
+    for f in settled["all_facts"]:
+        for words in (f["words"], f["period"], f["proof"], *f["qualifiers"]):
+            seen |= _find(words, hay) or set() if words else set()
+    subject = [m.span() for m in _EITHER_PARTY.finditer(req)]
+    return all(i in seen or t in _STOP or any(a <= start < b for a, b in subject) for i, (t, start, _) in enumerate(hay))
+
+
+_PAPER_NAME = re.compile(r"(?<=ISO\s)\d{4,5}|(?<=ISO)\d{4,5}|(?<=IEC\s)\d{4,5}|\b(?:CMMI|PCI|SOC|STQC|GST|PAN|TAN|EPF|ESI|"
+                         r"TIA)(?=\b|IN\b|C\b|-|\d)", re.I)
+
+
+def _unproved_papers(settled: dict[str, Any], parts: list[dict[str, Any]]) -> list[str]:
+    """Certificates and registrations the plan lists by name that no part of the checks speaks of: one certificate
+    found must not stand for its neighbours in the list."""
+    said = " ".join(f"{p.get('part')} {p.get('explanation')}" for p in parts if p.get("check_type") in
+                    ("certification", "tax_registration")).upper()
+    out = []
+    for f in settled["facts"]:
+        if f["nature"] == "prove" and f["check"] in ("certification", "tax_registration") and not f["either_group"]:
+            names = {n.upper() for n in _PAPER_NAME.findall(f["words"])}
+            if names and not any(n in said for n in names):
+                out.append(f["words"])
+    return out
+
+
+def add_to_rules(crit: dict[str, Any], settled: dict[str, Any], parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Mode 'add', on the parts of the rules' checks and the added ones: a fact no check covers is named and blocks
     Meets; a disagreement on the kind of check is flagged. Nothing the rules returned is changed or removed."""
     out = []
@@ -393,12 +460,21 @@ def add_to_rules(settled: dict[str, Any], parts: list[dict[str, Any]]) -> list[d
         holder = settled["holder"].get(p.get("check_type")) if p.get("check_type") in settled["added"] else None
         out += checks.third_party_parts({}, [p], holder) if holder else [p]
     if settled["types"] != ["other"]:
-        open_facts = [f["words"] for f in settled["blockers"] if not f["either_group"]]
+        met = {p.get("check_type") for p in out if p.get("verdict") == MEETS}
+        other_way = {f["either_group"] for f in settled["facts"] if f["either_group"] and f["check"] in met}
+        open_facts = [f["words"] for f in settled["blockers"] if f["either_group"] not in other_way] + \
+            _unproved_papers(settled, out)
         out += [_unchecked(w, "no automatic check verifies this fact", "condition not checked automatically")
                 for w in open_facts if not _already_named(w, parts)]
         if settled["members"]:
             out.append(_unchecked("; ".join(settled["members"]), "every consortium member must satisfy this on its own, "
                                   "and only the bidder's papers are in PMS", "to be shown for every member"))
+    if no_maker_letter(crit, settled):
+        for p in out:
+            if p.get("check_type") == "oem_authorisation" and p.get("verdict") != MEETS:
+                p["formality"] = True   # shown, not counted
+                p["notes"] = list(p.get("notes") or []) + ["not counted: the row asks for no letter or certificate of the "
+                                                           "maker"]
     if settled["differs"] and out:
         out[0].setdefault("needs_review", []).append(_disagreement(settled["added"], settled["rules_only"]))
     return out
@@ -453,6 +529,8 @@ def apply(crit: dict[str, Any], settled: dict[str, Any], parts: list[dict[str, A
     for b in blockers:
         b.pop("either_group", None)
     out += blockers
+    if not whole_row_open:
+        out += [_unchecked(w, "no check found this paper", "not found by any check") for w in _unproved_papers(settled, out)]
     if settled["members"]:
         out.append(_unchecked("; ".join(settled["members"]), "every consortium member must satisfy this on its own, and "
                               "only the bidder's papers are in PMS", "to be shown for every member"))

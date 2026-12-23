@@ -138,7 +138,7 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
                                                     "requirement does not ask for was set aside")
     parts = checks.facility_certificate_parts(crit, parts)  # certificates asked of a proposed DC / DRC / facility
     if settled:  # facts no check verifies, facts of others and of every member hold the verdict back
-        parts = fact_plan.add_to_rules(settled, parts) if adding else fact_plan.apply(crit, settled, parts)
+        parts = fact_plan.add_to_rules(crit, settled, parts) if adding else fact_plan.apply(crit, settled, parts)
     elif plan and parts:  # the planner's reading did not pass the checks in code: the rules stand, a person looks
         parts[0].setdefault("needs_review", []).append("the requirement could not be split into facts reliably; the "
                                                        "rules' reading was used")
