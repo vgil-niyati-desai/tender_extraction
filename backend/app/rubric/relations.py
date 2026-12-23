@@ -653,7 +653,8 @@ def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[s
     """A harvested row read from a scoring table (or the form that repeats it): it earns marks, it does not decide who may
     bid. Needs both: the row's words are a technical row's words, and its page is a scoring page."""
     text = f"{row.get('title') or ''} {row.get('requirement') or ''}"
-    words = _content(str(row.get("requirement") or ""))
+    asked = re.split(r"(?i)\b(?:documents?|papers?|proofs?|evidence)\s+(?:required|needed|to\s+be\s+\w+)\b", str(row.get("requirement") or ""))[0]  # the item, not the papers that show it
+    words = _content(asked if len(_content(asked)) >= 3 else str(row.get("requirement") or ""))
     if len(words) < 3 or not tq_rows:
         return False
     file, page = _file_page(row)
@@ -665,7 +666,8 @@ def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[s
             continue
         share_ = len(words & _content(f"{q.get('title') or ''} {q.get('description') or ''} {q.get('source_quote') or ''}")) / len(words)
         gap = min(abs(a - b) for a in q_nums for b in nums)
-        if gap == 0 and share_ >= 0.8 or gap == 1 and share_ >= 0.9:  # the model's page of a scoring row can be one off
+        same_number = str(row.get("rfp_sl_no") or "").strip(" .") and str(row.get("rfp_sl_no")).strip(" .") == str(q.get("rfp_sl_no") or "").strip(" .")
+        if gap == 0 and (share_ >= 0.8 or same_number and share_ >= 0.7) or gap == 1 and share_ >= 0.9:  # the model's page of a scoring row can be one off
             return True
     on_page = [t for (f, p), t in page_texts.items() if p in nums and (not file or f == file)]
     if any(re.search(r"(?i)\b\d{1,3}\s*(?:points|marks)\b", t) for t in on_page):  # the table goes on from the page before

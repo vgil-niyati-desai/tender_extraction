@@ -7,6 +7,7 @@
 The verdict is kept in ``evaluation_method.marks_check``."""
 from __future__ import annotations
 
+import copy
 import re
 from itertools import combinations
 from typing import Any
@@ -271,3 +272,86 @@ def minimum_in_each(rubric: dict, pages: list[dict]) -> list[dict]:
     em["category_minimums"] = [{"name": f"{h}: {rows[0].get('title') or ''}" if len(rows) == 1 else h, "criterion_ids": [t["id"] for t in rows], "min_percent": float(m.group(1)),
                                 "page": f"p.{p.get('page')}", "quote": m.group(0)} for h, rows in heads.items()]
     return em["category_minimums"]
+
+
+def marks_from_steps(rubric: dict, sources: Any) -> int:
+    """A row read with 0 marks whose own steps give marks ('5 modules: 2, more than 8 modules: 5') is worth its highest step - also one
+    taken for the heading of its parts (1.2 beside 1.2(b)) when no part has these steps. Tried on a copy and kept only when all rows,
+    with a scaled section if the tender has one, then add up to the printed total."""
+    from .repair import marks_conflict, scale_groups  # noqa: PLC0415
+
+    if not marks_conflict(rubric):
+        return 0
+    trial = copy.deepcopy(rubric)
+    done = 0
+    for t in trial.get("tq_criteria") or []:
+        if not isinstance(t, dict) or float(t.get("max_marks") or 0) > 0:
+            continue
+        steps = [float(x["marks"]) for x in t.get("slabs") or [] if isinstance(x, dict) and isinstance(x.get("marks"), (int, float))]
+        own = str(t.get("rfp_sl_no") or "").strip()
+        parts = [o for o in trial["tq_criteria"] if o is not t and isinstance(o, dict) and own and str(o.get("rfp_sl_no") or "").startswith(own) and o.get("slabs")]
+        if not steps or max(steps) <= 0 or any(p["slabs"] == t["slabs"] for p in parts):
+            continue
+        t["max_marks"], t["max_marks_from_steps"] = max(steps), True
+        t.pop("is_group", None)
+        done += 1
+    if not done:
+        return 0
+    if marks_conflict(trial):
+        scale_groups(trial, sources)
+    if marks_conflict(trial):
+        return 0
+    rubric["tq_criteria"] = trial["tq_criteria"]
+    return done
+
+
+_WEIGHTED_STAGE = re.compile(r"(?i)\b(stage|section|part|phase)\s+([A-Z]|[IVX]{1,4}|\d)\s*\(\s*(\d{1,2})\s*%\s*(?:in\s+)?weight")
+
+
+def scoring_tables(pages: list[dict]) -> list[str]:
+    """Where a tender prints its scoring scheme more than once: 'Stage A (40% weight ...)' on page 7 for one kind of bidder and again on
+    page 14 for another. [] for one scheme."""
+    seen: dict[str, list[tuple[str, int]]] = {}
+    for p in pages:
+        for m in _WEIGHTED_STAGE.finditer(re.sub(r"\s+", " ", str(p.get("text") or ""))):
+            seen.setdefault(f"{m.group(1).lower()} {m.group(2).upper()}", []).append((str(p.get("file") or ""), int(p.get("page") or 0)))
+    for places in seen.values():
+        starts = [places[0]]
+        for f, n in places[1:]:
+            if f != starts[-1][0] or n - starts[-1][1] >= 3:
+                starts.append((f, n))
+        if len(starts) > 1:
+            return [f"p.{n}" for _, n in starts]
+    return []
+
+
+def say_if_reliable(rubric: dict, pages: list[dict]) -> bool | None:
+    """``evaluation_method.marks_reliable``: False when nothing may be scored on the technical marks, with ``marks_note`` in plain
+    words; None when the tender scores nothing or prints no total to compare with."""
+    from .repair import marks_conflict  # noqa: PLC0415
+
+    em = rubric.get("evaluation_method")
+    tq = [t for t in rubric.get("tq_criteria") or [] if isinstance(t, dict)]
+    if not isinstance(em, dict):
+        return None
+    tables, problem = scoring_tables(pages) if tq else [], marks_conflict(rubric)
+    note = ""
+    if tables:
+        note = (f"The tender prints its scoring scheme {len(tables)} times ({', '.join(tables)}), so there is more than one scoring table, as a rule for different kinds of bidder. "
+                "The rows here do not say which table they belong to: do not score on them.")
+    elif problem:
+        note = f"The technical marks are not reliable: {problem}. Do not score on them before the marks table has been checked."
+    em["marks_reliable"] = False if note else True if tq and em.get("total_technical_marks") else None
+    em.pop("marks_note", None)
+    if note:
+        em["marks_note"] = note
+    for t in tq:
+        reasons = [x for x in t.get("review_reasons") or [] if x != _NOT_RELIABLE]
+        if note:
+            t["needs_review"], t["review_reasons"] = True, [*reasons, _NOT_RELIABLE]
+        elif len(reasons) != len(t.get("review_reasons") or []):
+            t["review_reasons"], t["needs_review"] = reasons, bool(reasons)
+    return em["marks_reliable"]
+
+
+_NOT_RELIABLE = "the technical marks of this tender are not reliable (see evaluation_method.marks_note)"

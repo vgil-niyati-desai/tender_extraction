@@ -24,7 +24,7 @@ from .confidence import apply_opinions
 from .bds_join import enrich_rubric_rows
 from .consolidate import consolidate_bid_rows, filter_other_noise
 from .documents import use_listed_documents
-from .marks import minimum_in_each, settle_marks
+from .marks import marks_from_steps, minimum_in_each, say_if_reliable, settle_marks
 from .fact_enrich import enrich_missing_facts
 from .derive import derive_thresholds
 from .amend import apply_changes
@@ -150,10 +150,12 @@ def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple
     _fix_core_bid_stages(rubric)
     n_bds = enrich_rubric_rows(rubric, base_pages + [pg for _, pgs in amendments for pg in pgs])
     n_derived = derive_thresholds(rubric)  # R-C2a: '20% of the estimated cost' -> the rupee figure, computed in code
+    marks_from_steps(rubric, Sources(base_pages, amendments))
     n_scaled = scale_groups(rubric, Sources(base_pages, amendments))
     (rubric.get("evaluation_method") or {}).pop("marks_check", None)
     minimum_in_each(rubric, base_pages)
     settle_marks(rubric, base_pages)  # a wrong total, a missed row or the tender's own contradiction
+    say_if_reliable(rubric, base_pages)
     fix_polarity_titles(rubric)
     mark_who_applies(rubric)
     mark_not_applicable(rubric)
