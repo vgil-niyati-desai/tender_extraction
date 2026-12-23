@@ -118,7 +118,8 @@ NOT = {"part": "ISO 9001", "check_type": "certification", "verdict": "Unable to 
 
 @pytest.mark.parametrize("change, group, says", [
     ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_confirmed": ["in Bihar"], "gaps": HELD["gaps"]}, "unconfirmed", "Papers found; not confirmed by the second check: 'in Bihar'. Please look at these."),
-    ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_checked": ["Meets the rule"]}, "unconfirmed", "not confirmed by the second check: see below. Please look at these."),
+    ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_confirmed": ["Meets the rule"]}, "unconfirmed", "not confirmed by the second check: see below. Please look at these."),
+    ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_checked": ["in Bihar"]}, "open", "Open point: nobody has checked 'in Bihar'. Please check."),
     ({"verdict": "Unable to Verify", "parts": [OK, {**NOT, "gaps": ["ISO 9001 certificate not in PMS"]}]}, "not_found", "Not found: ISO 9001 certificate not in PMS."),
     ({"verdict": "Partially Meets", "parts": [OK, {**NOT, "gaps": ["not shown: the proper facilities"]}]}, "not_found", "Not found: the proper facilities."),
     ({"verdict": "Unable to Verify", "parts": [{**NOT, "gaps": ["x not in PMS"]}, HELD], "not_confirmed": ["in Bihar"]}, "not_found", "Not found: x not in PMS."),  # known to be missing goes before not confirmed

@@ -253,10 +253,10 @@ def hint_group(row: dict[str, Any]) -> tuple[str, list[str]]:
     against = [f"{t.rstrip(' .:;')}, as the tender asks it" for p in own if p.get("verdict") == "Does Not Meet" and not p.get("gaps") and (t := told(p.get("part")))]
     if what := list(dict.fromkeys([re.sub(r"^\s*not (?:shown|found)\s*:\s*", "", g, flags=re.I).rstrip(" .;") for g in _told_all(gaps) if _LOOKED.search(g)] + against)):
         return "not_found", what
-    words = _told_all([*(row.get("not_confirmed") or []), *(row.get("not_checked") or [])])
-    if (row.get("not_confirmed") or row.get("not_checked")) and own and row.get("evidence") and all(p.get("verdict") == "Meets" for p in own):
+    words = _told_all(row.get("not_confirmed"))
+    if row.get("not_confirmed") and own and row.get("evidence") and all(p.get("verdict") == "Meets" for p in own):
         return "unconfirmed", [f"'{w}'" for w in words]
-    points = [t.rstrip(" .;") for t in _told_all(gaps)]
+    points = [t.rstrip(" .;") for t in _told_all(gaps)] + [f"nobody has checked '{w}'" for w in _told_all(row.get("not_checked"))]  # the second check was not asked about these
     for p in own:
         if p.get("verdict") != "Meets" and not p.get("gaps"):  # no gap is named: what the part itself says
             name, why = told(p.get("part")).rstrip(" .:;"), told(p.get("explanation")).rstrip(" .;")
