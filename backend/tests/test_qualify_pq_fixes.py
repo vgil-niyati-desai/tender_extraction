@@ -79,6 +79,7 @@ def test_generic_iso_or_cmmi_is_any_valid_certificate_and_none_held_is_unable_to
     docs = [{"id": "iso", "document_type": "ISO Certificate", "category": "Certifications", "file_name": "ISO 9001.jpg",
              "certificate_number": "IN58347A"}]
     ctx = _ctx(tmp_path, docs, {"iso": _fixture("iso9001_jpg.json")})
+    ctx.bid_date = date(2026, 5, 1)  # before this edition's audit date
     crit = {"id": "A", "requirement": "Either The Main Bidder or the Consortium Partner must have a valid ISO/CMMI "
             "certification", "certifications": [{"type": "ISO/CMMI", "standard": "ISO/CMMI"}]}
     p = C.check_certification(ctx, crit, EvidenceBag("A"))[0]

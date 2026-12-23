@@ -155,7 +155,7 @@ def test_a_named_vendor_absent_from_the_page_gives_no_partial():
 
 def test_a_product_specification_found_in_a_past_order_stays_unable_to_verify():
     page = "Supply of thin clients: the proposed terminal shall have 8 GB RAM and a quad-core processor."
-    pms = _PMS({"8 GB RAM": [_hit("PO-2", "Purchase Order", page)]}, {"PO-2": page})
+    pms = _PMS({"GB RAM": [_hit("PO-2", "Purchase Order", page)]}, {"PO-2": page})
     crit = _crit("The proposed terminal should have 8 GB RAM.", cat="spec_compliance")
     parts, _, _ = C.no_check_parts(_ctx(pms), crit, EvidenceBag("R9"))
     assert parts[0]["verdict"] == UTV and "specification of the offered product" in parts[0]["explanation"]
@@ -200,3 +200,14 @@ def test_a_consortium_holder_does_not_make_a_declaration():
                  "seismic zones.")
     parts, basis, _ = C.no_check_parts(_ctx(pms), crit, EvidenceBag("R9"))
     assert basis is None and [c for c in pms.calls if c[0] == "search"]
+
+
+def test_a_grade_named_by_the_row_must_be_on_the_page():
+    crit = _crit("The bidder should have at least 3 different Tier 3 Rated Data Centres in India.")
+    wide = "Networking for all branches, Head Office, Data Centre and Disaster Recovery Centre, 3 sites."
+    pms = _PMS({"Tier": [_hit("AG-1", "Agreement", wide)]}, {"AG-1": wide})
+    assert C.no_check_parts(_ctx(pms), crit, EvidenceBag("R9"))[0][0]["verdict"] == UTV
+    good = "The bank's systems run from three Tier-III rated Data Centres of the vendor."
+    pms = _PMS({"Tier": [_hit("AG-2", "Agreement", good)]}, {"AG-2": good})
+    assert C.no_check_parts(_ctx(pms), crit, EvidenceBag("R9"))[0][0]["verdict"] == PARTIAL
+    assert not C._distinctive("3") and C._distinctive("27001") and C._distinctive("24x7")

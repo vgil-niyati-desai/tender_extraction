@@ -100,6 +100,9 @@ def scan_notes(parts: list[dict[str, Any]], bag: EvidenceBag) -> None:
         garbled = sorted({f"{by_id[i].get('file_name')} p.{by_id[i].get('page')}" for i in p.get("evidence_ids") or []
                           if by_id.get(i, {}).get("scan_garbled")})
         notes = [f"scan garbled, read the page itself: {x}" for x in garbled[:MAX_SCAN_NOTES]]
+        said = {f"PMS note on {e.get('file_name')} ({e['pms_note']['kind']}): '{e['pms_note']['quote']}'"
+                for i in p.get("evidence_ids") or [] if (e := by_id.get(i, {})).get("pms_note")}
+        notes += sorted(said)[:MAX_SCAN_NOTES]
         if p.get("assessments") and p.get("verdict") != "Meets":
             counted = {a.get("project_id") for a in p["assessments"] if a.get("status") in ("match", "close")}
             notes += list(dict.fromkeys(r["reason"] for r in bag.rejected if r.get("unreadable")

@@ -1782,7 +1782,7 @@ def _lapse_quotes(res: dict, bag: EvidenceBag, label: str, bid: date) -> tuple[l
     def dated(h: dict, keys: tuple[str, ...], when: date) -> dict | None:
         return next((d for k in keys if (d := h["facts"]["dates"].get(k)) and d.get("date") == when), None)
     start_key = "initial" if nxt.get("initial") else "issued"
-    end = dated(old, ("recertification_due", "expiry", "surveillance_or_expiry"), old["valid_until"])
+    end = dated(old, ("recertification_due", "expiry", "surveillance_or_expiry"), old.get("cycle_end") or old["valid_until"])
     start = dated(nxt, (start_key,), nxt[start_key])
     if not end or not start:
         return None
@@ -1956,12 +1956,12 @@ def _held_iso(ctx: Ctx, families: list[str] | None) -> list[dict[str, Any]]:
             facts = P.certificate_facts(text)
             for std in facts["standards"]:
                 dates = facts["dates"]
-                end = (dates.get("recertification_due") or dates.get("expiry") or {}).get("date")
-                surv = (dates.get("surveillance_or_expiry") or {}).get("date")
-                if end is None and surv is not None:
-                    end = surv
+                # the 'Surv. audit on or before / Certificate expiry' date is the one this edition runs to; the
+                # recertification date is only the end of the three-year cycle
+                cycle = (dates.get("recertification_due") or dates.get("expiry") or {}).get("date")
+                end = (dates.get("surveillance_or_expiry") or dates.get("expiry") or {}).get("date") or cycle
                 held.append({"family": std["family"], "version": std["version"], "valid_until": end,
-                             "surveillance": surv if surv != end else None,
+                             "cycle_end": cycle or end,
                              "issued": (dates.get("issued") or {}).get("date"),
                              "initial": (dates.get("initial") or {}).get("date"),
                              "certificate_number": facts["certificate_number"], "meta": meta, "pages": pages,
@@ -2033,7 +2033,8 @@ def check_named_certificate(ctx: Ctx, crit: dict, name: str, scope_reqs: list[di
         meta, pages = ctx.doc(d["id"], max_chars=60000)
         page_n, text = min(pages.items()) if pages else (1, "")
         facts = P.certificate_facts(text)
-        end = (facts["dates"].get("recertification_due") or facts["dates"].get("expiry") or {}).get("date")
+        end = (facts["dates"].get("surveillance_or_expiry") or facts["dates"].get("expiry")
+               or facts["dates"].get("recertification_due") or {}).get("date")
         if not end and d.get("expiry_date"):
             end = None  # a PMS record date alone does not show validity
         valid = None if end is None else end >= bid
@@ -2046,7 +2047,7 @@ def check_named_certificate(ctx: Ctx, crit: dict, name: str, scope_reqs: list[di
     if name_line:
         ids.append(bag.add_quote(meta, pages, name_line.group(0).strip(), page=page_n, extracted_by="pattern",
                                  fact=f"{name} certificate", supports=label))
-    for k in ("recertification_due", "expiry"):
+    for k in ("surveillance_or_expiry", "expiry", "recertification_due"):
         dd = facts["dates"].get(k)
         if dd and dd.get("date"):
             ids.append(bag.add_quote(meta, pages, dd["date_quote"], page=page_n, extracted_by="pattern",
@@ -3713,7 +3714,10 @@ NO_CHECK_MAX_DOCS = 3
 
 
 def _distinctive(word: str) -> bool:
-    """A word with a digit or an acronym in capitals ('24x7', 'SOC', 'EFT'): specific enough to search alone."""
+    """A word of letters and digits, a standard's number or an acronym in capitals ('24x7', '27001', 'SOC'): specific
+    enough to search alone. A bare count or grade ('3') names nothing."""
+    if re.fullmatch(r"\d{1,3}", word):
+        return False
     return bool(re.search(r"\d", word)) or (word.isupper() and len(word) > 1)
 
 
@@ -3728,6 +3732,19 @@ def _formality_condition(crit: dict[str, Any]) -> bool:
                                                            r"board\s+resolution|solvency|liquid", pred, re.I):
             return True
     return False
+
+
+_ROMAN = {"1": "i", "2": "ii", "3": "iii", "4": "iv", "5": "v"}
+_GRADE = re.compile(r"\b(tier|level|grade|class|category|type|stage|phase)[\s-]*(\d|i{1,3}|iv|v)\b", re.I)
+
+
+def _grades(text: str) -> list[str]:
+    """Patterns of the grades a condition names ('Tier 3', 'Level III'): the word with its number, in digits or Roman."""
+    out = []
+    for word, n in _GRADE.findall(text or ""):
+        d = next((k for k, v in _ROMAN.items() if n.lower() in (k, v)), n)
+        out.append(rf"\b{word.lower()}[\s-]*(?:{d}|{_ROMAN.get(d, d)})\b")
+    return list(dict.fromkeys(out))
 
 
 def _norm_247(text: str) -> str:
@@ -3759,7 +3776,8 @@ def no_check_subject(crit: dict[str, Any]) -> dict[str, Any]:
     queries: at most two PMS searches}. The subject is the object of the row's first condition, with the holder
     ('The bidder / consortium partner should be') and the verbs of capability set aside."""
     first, phrase_text = _first_condition(crit)
-    phrase = [w for w in re.findall(r"[A-Za-z0-9][\w+-]*", phrase_text) if w.lower() not in _SUBJECT_STOP][:4]
+    phrase = [w for w in re.findall(r"[A-Za-z0-9][\w+-]*", phrase_text)
+              if w.lower() not in _SUBJECT_STOP and not re.fullmatch(r"\d{1,3}", w)][:4]
     if not phrase and not (crit.get("requirement") or "").strip():  # no requirement text: the title names it
         phrase = [w for w in re.findall(r"[A-Za-z0-9][\w+-]*", _norm_247(crit.get("title") or ""))
                   if w.lower() not in _SUBJECT_STOP][:4]
@@ -3777,13 +3795,15 @@ def no_check_subject(crit: dict[str, Any]) -> dict[str, Any]:
         queries.append(" ".join(names[:2]))
     elif any(w.lower() == "24x7" for w in phrase):  # PMS text writes it '24 x 7', '24*7', '24/7' as often as '24x7'
         queries.append(" ".join("24 x 7" if w.lower() == "24x7" else w for w in phrase if w.lower() != "technical"))
-    return {"phrase": phrase, "names": names, "queries": [q for q in queries if q.strip()][:2]}
+    return {"phrase": phrase, "names": names, "queries": [q for q in queries if q.strip()][:2],
+            "grades": _grades(phrase_text)}
 
 
-def subject_window(text: str, phrase: list[str], names: list[str] | None = None) -> str | None:
+def subject_window(text: str, phrase: list[str], names: list[str] | None = None,
+                   grades: list[str] | None = None) -> str | None:
     """The page's own text (about 300 characters) that shows the subject: the last subject word (its head), every
-    word with a digit or in capitals near it, and half of the other words (rounded down) just before it; a vendor
-    name the row names must be on the same page; a mention under 'not / excluding / without' is not one."""
+    specific word near it, and half of the other words (rounded down) just before it - at least two words of the
+    subject always stand together, unless it is a single specific one; a vendor name the row names must be on the same page; a mention under 'not / excluding / without' is not one."""
     if not phrase or not text:
         return None
     if names and not any(re.search(_token_rx(w), text, re.I) for n in names for w in n.split()[:1]):
@@ -3794,10 +3814,10 @@ def subject_window(text: str, phrase: list[str], names: list[str] | None = None)
     for m in re.finditer(_token_rx(head), text, re.I):
         lo, hi = max(0, m.start() - 150), min(len(text), m.end() + 150)
         win = text[lo:hi]
-        if not all(re.search(_token_rx(w), win, re.I) for w in must):
+        if not all(re.search(_token_rx(w), win, re.I) for w in must) or not all(re.search(g, win, re.I) for g in grades or []):
             continue
         before = text[max(0, m.start() - 60):m.start()]  # plain modifiers stand just before their head word
-        if sum(1 for w in rest if re.search(_token_rx(w), before, re.I)) < len(rest) // 2:
+        if sum(1 for w in rest if re.search(_token_rx(w), before, re.I)) < max(len(rest) // 2, 1 if rest and not must else 0):
             continue
         anchors = [m.start()] + [lo + x.start() for w in must for x in [re.search(_token_rx(w), win, re.I)] if x]
         if any(_NEGATED.search(text[max(0, a - 80):a]) for a in anchors):
@@ -3841,7 +3861,7 @@ def no_check_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> tuple[li
     seen: set[str] = set()
     for q in queries:
         try:
-            res = ctx.pms.get("search", q=q, limit=10)
+            res = ctx.pms.get("search", q=q, limit=100)
         except PMSError as error:
             trace["no_check_search"]["unavailable"].append(f"'{q}': {error}")
             continue
@@ -3878,7 +3898,7 @@ def no_check_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> tuple[li
                 continue
             read = read or bool(pages)
             for n in sorted(pages, key=lambda n: (n != page, n)):
-                quote = subject_window(pages[n], phrase, names)
+                quote = subject_window(pages[n], phrase, names, subject.get("grades"))
                 if quote:
                     ev = bag.add_quote({**meta, **meta_doc, "_id": r["id"]}, pages, quote, page=n,
                                        fact=f"the row's subject ({' '.join(phrase)}) in a {r.get('document_type')}",

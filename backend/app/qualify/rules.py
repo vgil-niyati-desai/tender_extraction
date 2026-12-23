@@ -43,7 +43,7 @@ def certificate_gap(held: list[dict[str, Any]], bid_date: date) -> tuple[dict[st
     in force, so it is never part of a gap. Items: {valid_until, issued, initial} dates."""
     expired, nxt = [], []
     for h in held:
-        end, start = h.get("valid_until"), h.get("initial") or h.get("issued")
+        end, start = h.get("cycle_end") or h.get("valid_until"), h.get("initial") or h.get("issued")
         if end is not None and end < bid_date:
             expired.append(h)
         elif start is not None and start > bid_date and (end is None or end >= bid_date):
@@ -52,7 +52,7 @@ def certificate_gap(held: list[dict[str, Any]], bid_date: date) -> tuple[dict[st
             return None
     if not expired or not nxt:
         return None
-    return (max(expired, key=lambda h: h["valid_until"]),
+    return (max(expired, key=lambda h: h.get("cycle_end") or h["valid_until"]),
             min(nxt, key=lambda h: h.get("initial") or h["issued"]))
 
 
@@ -64,7 +64,8 @@ def same_standard(held: str | None, required: str) -> bool:
 
 def certificate_verdict(required_family: str, required_version: str | None, held: list[dict[str, Any]],
                         bid_date: date) -> dict[str, Any]:
-    """``held``: [{family, version, valid_until (date|None), issued (date|None), surveillance (date|None), ...}].
+    """``held``: [{family, version, valid_until (date|None), issued (date|None), cycle_end (date|None), ...}].
+    ``valid_until`` is the audit / expiry date of that edition, ``cycle_end`` the recertification date.
 
     Returns {verdict, explanation, chosen (held item or None), notes, noncompliance (held items)}.
     """
@@ -105,7 +106,7 @@ def certificate_verdict(required_family: str, required_version: str | None, held
         old, nxt = gap
         start = nxt.get("initial") or nxt.get("issued")
         return {"verdict": DNM, "explanation": f"{required_family} certificate {old.get('certificate_number') or ''} "
-                f"expired on {old['valid_until'].isoformat()}, before the bid date {bid_date.isoformat()}, and the next "
+                f"expired on {(old.get('cycle_end') or old['valid_until']).isoformat()}, before the bid date {bid_date.isoformat()}, and the next "
                 f"one {nxt.get('certificate_number') or ''} is dated {start.isoformat()}, after it; PMS holds both and "
                 f"nothing in between, so no {required_family} certificate was in force on the bid date",
                 "chosen": nxt, "notes": [], "noncompliance": [old, nxt], "lapse": gap}
@@ -119,13 +120,22 @@ def certificate_verdict(required_family: str, required_version: str | None, held
     ok_version, version_note = acceptable(best)
     is_valid = valid(best)
     notes = [version_note] if version_note else []
-    surv = best.get("surveillance")
-    if is_valid and surv and surv < bid_date and surv != best.get("valid_until"):
-        later = [h for h in same if h is not best and h.get("certificate_number") == best.get("certificate_number")
-                 and (h.get("issued") or date.min) > surv]
-        if not later:
-            notes.append(f"surveillance audit was due {surv.isoformat()}, before the bid date: confirm it was passed")
+    if is_valid:
+        # an edition printed after the bid date shows the audit passed: the one before it must reach the bid date
+        before = [h for h in same if h is not best and h.get("certificate_number") == best.get("certificate_number")
+                  and h.get("valid_until") and h.get("issued") and h["issued"] <= bid_date]
+        if best.get("issued") and best["issued"] > bid_date and before and max(h["valid_until"] for h in before) < bid_date:
+            notes.append(f"the edition in force before it ran to {max(h['valid_until'] for h in before).isoformat()}; the "
+                         f"next is dated {best['issued'].isoformat()}, after the bid date: confirm the audit was passed in time")
     if is_valid is False:
+        running = [h for h in same if (h.get("cycle_end") or h["valid_until"]) >= bid_date]
+        if running:
+            # its audit / expiry date has passed but not its three-year cycle: only a later edition shows the audit passed
+            h = max(running, key=lambda h: h["valid_until"])
+            return {"verdict": UTV, "explanation": f"{required_family} certificate {h.get('certificate_number') or ''} was "
+                    f"to be audited (or expired) by {h['valid_until'].isoformat()}, before the bid date "
+                    f"{bid_date.isoformat()}, and PMS holds no later edition of it", "chosen": h, "notes": notes,
+                    "noncompliance": [], "later_edition": True}
         if all(valid(h) is False for h in same):
             return {"verdict": DNM, "explanation": f"every {required_family} certificate found expired before the bid "
                     f"date (latest valid until {max(h['valid_until'] for h in same).isoformat()})", "chosen": best,

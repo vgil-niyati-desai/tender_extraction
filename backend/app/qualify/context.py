@@ -77,13 +77,14 @@ class Ctx:
 
     def template_scan(self, doc_id: str) -> dict[str, Any]:
         """Unfilled-template check over the WHOLE document text (one full read per document, cached)."""
-        from .template import scan
+        from .template import read_note, scan
 
         with self._lock:
             cached = self._templates.get(doc_id)
         if cached is None:
-            meta, pages = self.doc(doc_id, pages=None, max_chars=60000)
-            cached = {**scan(meta, pages), "file_name": meta.get("file_name"), "pms_doc_id": doc_id}
+            record, pages = self.doc(doc_id, pages=None, max_chars=60000)
+            cached = {**scan(record, pages), "file_name": record.get("file_name"), "pms_doc_id": doc_id,
+                      "pms_note": read_note(record.get("notes"))}
             with self._lock:
                 self._templates[doc_id] = cached
         return cached
@@ -102,6 +103,8 @@ class Ctx:
             e["template"] = {"level": res["level"], "note": res["note"],
                              "signals": [s for s in res["signals"] if s["strength"] == "strong"][:4]
                              or res["signals"][:3]}
+            if res.get("pms_note"):
+                e["pms_note"] = res["pms_note"]
 
     def projects(self) -> list[dict[str, Any]]:
         return self.pms.get("projects", limit=500).get("projects") or []

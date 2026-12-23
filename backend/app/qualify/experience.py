@@ -29,6 +29,7 @@ from . import patterns as P
 from .patterns import date_facts
 from .pms_client import PMSError
 from .policy import MEETS, NEGATIVE, PARTIAL, UTV
+from .template import doubt, flagged
 
 SYNONYMS = {
     "website": ["website", "web portal", "portal", "web application", "web solution"],
@@ -396,13 +397,12 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
     keyword_top = [p["id"] for p, sc in scored[:KEYWORD_ALWAYS] if sc > 0]  # never crowded out by the shortlist
     rest = sorted((pid for pid in reasons if pid not in det and pid not in llm_first and pid not in keyword_top),
                   key=lambda pid: (-len(reasons[pid]), -_score(by_id[pid].get("title") or "", terms)))
-    chosen = []
-    for pid in det + keyword_top + llm_first + rest:  # the deterministic set is never displaced
-        if pid not in chosen:
-            chosen.append(pid)
-    chosen = chosen[:max(len(det), MAX_PROJECTS + KEYWORD_ALWAYS + VALUE_CANDIDATES, bound or 0)]
+    chosen = list(dict.fromkeys(det + keyword_top + llm_first + rest))  # the deterministic set is never displaced
+    limit = max(len(det), MAX_PROJECTS + KEYWORD_ALWAYS + VALUE_CANDIDATES, bound or 0)
+    chosen, unread = chosen[:limit], chosen[limit:]
     return {"terms": terms, "queries": queries, "projects": [by_id[pid] for pid in chosen],
             "reasons": {pid: reasons[pid] for pid in chosen}, "structured": det, "matched": matched,
+            "unread": [by_id[pid] for pid in unread],
             "loose_docs": list(loose_docs.values())[:MAX_LOOSE_DOCS]}
 
 
@@ -1255,11 +1255,6 @@ def _years(a: date, b: date) -> float:
     return (b - a).days / 365.25
 
 
-def flagged(e: dict | None) -> bool:
-    """The evidence comes from a document that looks like an unfilled template (template.py)."""
-    return bool(e) and (e.get("template") or {}).get("level") == "template"
-
-
 def completion_proof(ids: list[str], by_id: dict[str, dict]) -> tuple[list[str], list[str]]:
     """(real, template): the completion-type papers (completion / go-live certificate, client testimonial) among
     ``ids``, split into real ones and ones that look like an unfilled template ('[Bank Name]'). A template completion
@@ -1270,8 +1265,9 @@ def completion_proof(ids: list[str], by_id: dict[str, dict]) -> tuple[list[str],
 
 def template_ref(e: dict) -> str:
     sig = ((e.get("template") or {}).get("signals") or [{}])[0]
-    trigger = f" (p.{sig.get('page')}: '{sig.get('quote')}')" if sig.get("quote") else ""
-    return f"{e.get('file_name')}{trigger}"
+    trigger = f" (p.{sig.get('page')}: '{sig.get('quote')}')" if sig.get("quote") and \
+        (e.get("template") or {}).get("level") == "template" else ""
+    return f"{e.get('file_name')}, {doubt(e)}{trigger}"
 
 
 def _activity_dates(bag: EvidenceBag, pid: str | None, unflagged_only: bool = False) -> list[tuple[date, str, str]]:
@@ -2337,21 +2333,29 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             status, rule_applied = "close", True
             if template_done:
                 refs = sorted({template_ref(by_id[i]) for i in template_done})
-                why.append("its completion paper " + "; ".join(refs) + " looks like an unfilled template; signed copy "
-                           "not confirmed: the award is shown, completed work is not")
+                why.append("its completion paper " + "; ".join(refs) + ": the award is shown, completed work is not")
                 template_fixes.extend(f"get the signed copy of {by_id[i].get('file_name')}" for i in template_done)
             else:
                 why.append("only award documents (LoI / work order / contract): award is shown, completed work is not")
         if status == "match" and ids and all(flagged(by_id[i]) for i in ids):
             status, rule_applied = "close", True
             refs = sorted({template_ref(by_id[i]) for i in ids})
-            why.append("rests only on " + "; ".join(refs) + ", which looks like an unfilled template; signed copy "
-                       "not confirmed")
+            why.append("rests only on " + "; ".join(refs))
             template_fixes.extend(f"get the signed copy of {by_id[i].get('file_name')}" for i in ids)
         date_ids: list[str] = []
         undated_status = None  # the status it would have if a quote-backed date placed it in the window
         cutoff = status_date(text) or bid_date
-        if cutoff and dates and status in ("match", "close") and min(d for d, _, _ in dates) > cutoff:
+        dated_docs = {by_id[eid].get("pms_doc_id") for _, eid, _ in dates if eid in by_id}
+        early = [i for i in ids if cutoff and by_id[i].get("document_type") in AWARD_DOCS and by_id[i].get("pms_doc_id") not in dated_docs
+                 and (rec := _when(by_id[i].get("document_date"))) and rec <= cutoff and (not window or rec >= window)]
+        if cutoff and dates and status in ("match", "close") and min(d for d, _, _ in dates) > cutoff and early:
+            # its order is in time by the PMS record, only its later paper shows a date on the page: possible, not proven
+            status, rule_applied = "close", True
+            e = by_id[early[0]]
+            why.append(f"no date can be read on its order ({e.get('file_name')}); only the PMS record says {str(e.get('document_date'))[:10]} (unverified)")
+            review.append(f"{jp.get('project')}: read the date of the order on {e.get('file_name')}; its other paper is dated after the bid")
+            dates = []
+        elif cutoff and dates and status in ("match", "close") and min(d for d, _, _ in dates) > cutoff:
             status, rule_applied = "related", True  # every quote-backed date of the work is after the reference date
             why.append(f"its earliest quote-backed date {min(d for d, _, _ in dates).isoformat()} is after "
                        f"{cutoff.isoformat()}, the date the requirement is judged at")
@@ -2382,8 +2386,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             clean_inside = [d for d in inside if not flagged(by_id.get(d[1]))]
             if inside and status == "match" and not clean_inside:
                 status, rule_applied = "close", True
-                why.append(f"its only look-back date is on {template_ref(by_id[inside[-1][1]])}, which looks like an "
-                           "unfilled template; signed copy not confirmed")
+                why.append(f"its only look-back date is on {template_ref(by_id[inside[-1][1]])}")
                 template_fixes.append(f"get the signed copy of {by_id[inside[-1][1]].get('file_name')}")
             cont = continuing_dates(bag, pid) if not inside and continuing_window(text) else []
             cont_in = [d for d in cont if d[0] >= window and (not cutoff or d[0] <= cutoff)]
@@ -2474,8 +2477,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             e = by_id[anchor_flagged[1]]
             rule_applied = True
             template_gaps.append(f"the start date that gives {years_n} years ({anchor_flagged[0].isoformat()}, "
-                                 f"{_years(anchor_flagged[0], bid_date):.1f} years) is only on {template_ref(e)}, which "
-                                 "looks like an unfilled template; signed copy not confirmed")
+                                 f"{_years(anchor_flagged[0], bid_date):.1f} years) is only on {template_ref(e)}")
             template_fixes.append(f"get the signed copy of {e.get('file_name')} (or another signed document that "
                                   f"states the {anchor_flagged[0].isoformat()} start)")
         deciding = matches if (anchor_meets and _years(anchor_meets[0], bid_date or anchor_meets[0]) >= years_n) \
@@ -2817,6 +2819,8 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
                    "why": found["reasons"].get((p or {}).get("id"), [d.get("why")])} for d, p in targets]
     info = {"queries": found["queries"], "candidates": candidates, "alternatives": alts,
             "structured_candidates": found.get("structured") or [],
+            "projects_left_unread": [{"project_id": q["id"], "project": q.get("title"), "client": q.get("client")}
+                                     for q in found["unread"]],
             "candidate_reasons": {pid: why for pid, why in (found.get("reasons") or {}).items()}}
     if not ctx.llm.enabled:
         p = part(text, check_type, UTV, f"{len(candidates)} candidate documents retrieved; similarity is not judged "
@@ -2931,6 +2935,11 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     p.update(assessments=res["assessments"], attributes=res["attributes"], duration=res["duration"],
              alternatives=res["alternatives"], needs_review=res["needs_review"], govt_exclusion=res["exclusion"],
              project_count=res.get("project_count"))
+    if found["unread"]:  # the reading has a limit: the row says what it left out
+        names = "; ".join(str(q.get("client") or q.get("title")) for q in found["unread"][:3])
+        more = (f"PMS has {len(found['unread'])} more projects that fit the search; {len(found['projects'])} were read. "
+                f"Next in line: {names}")
+        (p["notes"] if res["verdict"] == MEETS else p["needs_review"]).append(more)
     if window_problem:
         ctx.bid_date_review(p, "the look-back window could not be set, so older projects were not excluded")
     if ctx.bid_date is None and years_n:
