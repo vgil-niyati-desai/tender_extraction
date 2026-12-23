@@ -130,7 +130,7 @@ class EvidenceBag:
     def add_quote(self, meta: dict[str, Any], pages: dict[int, str], quote: str, *, fact: str, supports: str,
                   extracted_by: str, page: int | None = None, values: dict | None = None) -> str | None:
         """Verify ``quote`` against the document's page text; keep it only when it is on the page."""
-        check = verify_quote(quote, pages, meta.get("file_name") or "", page)
+        check = verify_quote(quote, pages, meta.get("file_name") or "", page, allow_garbled=extracted_by == "llm")
         ref = doc_ref(meta)
         with self._lock:
             return self._keep(ref, check, quote, page, fact, supports, extracted_by, values)
@@ -138,7 +138,10 @@ class EvidenceBag:
     def _keep(self, ref, check, quote, page, fact, supports, extracted_by, values) -> str | None:
         if not check["verified"]:
             self.rejected.append({**ref, "claimed_page": page, "quote": quote[:300], "fact": fact,
-                                  "extracted_by": extracted_by, "reason": "quote not found on the page text"})
+                                  "extracted_by": extracted_by, "project_id": (values or {}).get("project_id"),
+                                  "reason": "quote not found on the page text" if not check.get("unreadable") else
+                                  f"scan not readable here: {ref.get('file_name')} p.{page} ('{check['unreadable']}')",
+                                  **({"unreadable": check["unreadable"]} if check.get("unreadable") else {})})
             return None
         for item in self.items:  # same doc, page, quote and fact: one item
             if item["pms_doc_id"] == ref["pms_doc_id"] and item["page"] == check["page"] and \
@@ -149,6 +152,10 @@ class EvidenceBag:
                 "fact": fact, "supports_part": supports, "extracted_by": extracted_by, "values": values or {}}
         if page is not None and page != check["page"]:
             item["verification"]["claimed_page"] = page
+        if check["method"] in ("snap", "scan_garbled"):
+            item["verification"]["quote_as_written"] = quote[:500]  # the model's wording, for replays; never shown as proof
+        if check["method"] == "scan_garbled":
+            item["scan_garbled"] = True  # the words are the page's own, misread by the scan: a person checks the page
         item["composite"] = check["method"] == "snap" and " … " in check["text"]  # fragments joined with …
         if check.get("pages") and check["pages"] != [check["page"]]:
             item["verification"]["pages"] = check["pages"]  # a quote that runs over a page break

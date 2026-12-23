@@ -1,0 +1,151 @@
+"""A quote whose ordinary words the scan garbled ('Hosting o/ ihe overall solution' for 'Hosting of the overall solution').
+
+The model often writes a badly scanned sentence cleanly, and the exact check then drops a true quote. This check accepts
+it only when ALL of this holds:
+  * it is one contiguous span of the page the quote names, with at least 90% of the quote's characters in order;
+  * every figure, date, reference number, name, acronym and negation of the quote stands there letter for letter
+    (only spaces between letters may be lost), and the span holds no negation and no larger figure the quote leaves out;
+  * every other word is there with at most a few misread letters.
+What is kept is always the page's own text of the span, never the model's wording. When only a protected word is garbled on the
+page, the result says so: the fact it carries cannot be read here.
+"""
+from __future__ import annotations
+
+import re
+from difflib import SequenceMatcher
+from typing import Any
+
+MIN_CHARS, MIN_DENSITY, MIN_LENGTH = 0.90, 0.85, 25
+_NEGATIONS = {"not", "no", "non", "nor", "never", "except", "without", "excluding", "neither", "cannot", "unless"}
+# scan readings of a negation: a leftover word like this may be a 'not' the quote dropped
+_NEGATION_LIKE = re.compile(r"n[o0cae][tlfi1r]|n0|[hm]ot|w[il1][tl]h[o0]u[tl]|exc[ec]p[tl]", re.I)
+_SMALL = set("the of and for in on to a an is by at with as or be from this that are has have its all".split())
+_WORD = re.compile(r"[^\W_]+(?:[.,/:\-][^\W_]+)*")
+_FIGURE = re.compile(r"\d[\d.,/\-]*\d|\d")
+
+
+def _flat(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+# 'Work Order No. 45', 'P.O. No: 7', 'order no NWB/114': a number label, not a negation
+_NUMBER_LABEL = re.compile(r"\bno\b(?=\s*[.:,;/\-]|\s+of\b|\s+[\w/().\-]*\d)", re.I)
+
+
+def negations(text: str) -> list[str]:
+    """The negations a text holds, in alphabetical order ('No.' before a number is a label)."""
+    return sorted(w for w in re.findall(r"[a-z]+", _NUMBER_LABEL.sub(" ", text or "").lower()) if w in _NEGATIONS)
+
+
+def contradicts(claim: str, quote: str) -> bool:
+    """A summary that says the opposite of its quote: it holds a negation the quote does not have, or it claims, without a
+    negation, what the quote negates ('operates the call centre' of 'shall not operate the call centre'). A negation the
+    summary merely leaves out ('... without extra cost') contradicts nothing."""
+    plain = re.sub(r"\bexclusives?\s+of\b", "excluding", quote or "", flags=re.I)
+    if negations(claim):
+        return not negations(plain)
+    said = [w for w in re.findall(r"[a-z]{4,}", (claim or "").lower())]
+    text = _NUMBER_LABEL.sub(" ", plain).lower()
+    for m in re.finditer(r"\b(?:" + "|".join(sorted(_NEGATIONS)) + r")\b((?:\W+[a-z]+){1,3})", text):
+        for w in re.findall(r"[a-z]{4,}", m.group(1)):
+            if any(w[:5] == c[:5] for c in said):
+                return True
+    return False
+
+
+def kept_exactly(quote: str, found: str) -> bool:
+    """Every figure, date, reference number, name, acronym and negation of the quote stands letter for letter in the page
+    text found for it, and that text holds no negation (or misread one) that the quote leaves out."""
+    if negations(quote) != negations(found):
+        return False
+    quoted = {m.group(0).lower() for m in _WORD.finditer(quote)}
+    if any(_NEGATION_LIKE.fullmatch(m.group(0)) and m.group(0).lower() not in quoted for m in _WORD.finditer(found)):
+        return False
+    return all(_exact(t, found) for t in _protected(quote))
+
+
+def _protected(quote: str) -> list[str]:
+    """The parts of a quote that must be on the page letter for letter."""
+    out = []
+    labels = {m.start() for m in _NUMBER_LABEL.finditer(quote)}
+    for m in _WORD.finditer(quote):
+        w, low = m.group(0), m.group(0).lower()
+        if m.start() in labels:
+            continue
+        currency = re.fullmatch(r"(?:rs|inr)\.?(\d.*)", w, re.I)
+        if currency:
+            out.append(currency.group(1))
+        elif any(c.isdigit() for c in w) or low in _NEGATIONS:
+            out.append(w)
+        elif low not in _SMALL and w[0].isupper():
+            first = not quote[:m.start()].strip(" \"'“”‘’(") or re.search(r"[.!?:]\s*$", quote[:m.start()])
+            if (w.isupper() and len(w) >= 2) or not first:
+                out.append(w)
+    return out
+
+
+def _span(quote: str, page: str) -> dict[str, Any] | None:
+    at = [i for i, c in enumerate(page) if c.isascii() and c.isalnum()]
+    text, q = "".join(page[i].lower() for i in at), _flat(quote)
+    if len(q) < MIN_LENGTH or not text:
+        return None
+    seed = SequenceMatcher(None, text, q, autojunk=False).find_longest_match()
+    if seed.size < 6:
+        return None
+    low = max(0, seed.a - seed.b - 15)
+    blocks = [b for b in SequenceMatcher(None, text[low:low + len(q) + 40], q, autojunk=False).get_matching_blocks()
+              if b.size > 1]
+    if not blocks:
+        return None
+    start, end = low + blocks[0].a, low + blocks[-1].a + blocks[-1].size
+    same = sum(b.size for b in blocks)
+    a, b = at[start], at[end - 1] + 1
+    while a > 0 and page[a - 1].isalnum():
+        a -= 1
+    while b < len(page) and page[b].isalnum():
+        b += 1
+    return {"text": page[a:b], "chars": same / len(q), "density": same / max(1, end - start)}
+
+
+def _exact(token: str, span: str) -> bool:
+    if any(c.isdigit() for c in token):  # the whole figure, never a part of a longer one
+        return re.search(r"(?<!\d)(?<!\d[.,/\-])" + re.escape(token) + r"(?!\d)(?![.,/\-]\d)", span, re.I) is not None
+    if token.lower() in _NEGATIONS:
+        return token.lower() in negations(span)
+    return re.search(r"\s*".join(map(re.escape, token)), span, re.I) is not None
+
+
+def _close(word: str, others: list[str], least: float) -> bool:
+    return any(abs(len(o) - len(word)) <= 2 and SequenceMatcher(None, o, word, autojunk=False).ratio() >= least
+               for o in others)
+
+
+def match(quote: str, page: str) -> dict[str, Any] | None:
+    """{ok: True, text, coverage} for an accepted quote; {ok: False, unreadable: word} when the sentence is on the page but
+    a protected word of it is garbled there; None when the quote is not on the page."""
+    found = _span(quote, page or "")
+    if not found or found["chars"] < MIN_CHARS or found["density"] < MIN_DENSITY:
+        return None
+    span = found["text"]
+    if negations(quote) != negations(span):
+        return None
+    words = [m.group(0).lower() for m in _WORD.finditer(span)]
+    quoted = {m.group(0).lower() for m in _WORD.finditer(quote)}
+    if any(_NEGATION_LIKE.fullmatch(w) and w not in quoted for w in words):
+        return {"ok": False, "unreadable": "a word that may be a negation"}
+    figures = {re.sub(r"\D", "", f) for f in _FIGURE.findall(quote)}
+    if any(len(re.sub(r"\D", "", f)) >= 3 and re.sub(r"\D", "", f) not in figures for f in _FIGURE.findall(span)):
+        return None  # another figure stands inside the sentence (a table column): it is not this sentence alone
+    for token in _protected(quote):
+        if _exact(token, span):
+            continue
+        if any(c.isdigit() for c in token):  # letters among the digits: misread. Clean other digits: another figure
+            garbled = any(re.search(r"\d", w) and re.search(r"[a-z]", w) and _close(token.lower(), [w], 0.4) for w in words)
+        else:
+            garbled = _close(token.lower(), words, 0.6)
+        return {"ok": False, "unreadable": token} if garbled else None
+    joined = _flat(span)
+    for w in quoted:
+        if len(w) >= 4 and w.isalpha() and w not in joined and not _close(w, words, 0.7):
+            return None
+    return {"ok": True, "text": span, "coverage": round(found["chars"], 3)}
