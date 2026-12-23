@@ -1,0 +1,208 @@
+"""Rows about a service the bidder delivers, shown by the words of its own client papers (rules only, no model).
+
+* ``service_parts``: a row that names two or more services in one phrase ('onsite and ongoing support'). One search and
+  one part per service; a paper counts for a service only where its page shows THAT service's own words.
+* ``graded_hosting_parts``: the bidder must host from a data centre of a stated tier. A client's hosting paper that
+  states the tier shows such hosting was contracted; the site's certificate stays the paper to get.
+
+Both give at most Partially Meets: a client paper that names a service does not check every word of the condition.
+Papers dated after the bid date are not used.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Any
+
+from .context import PROOF_RANK, Ctx, EvidenceBag, part
+from .pms_client import PMSError
+from .policy import PARTIAL, UTV
+
+CLIENT_PAPERS = {t for t in PROOF_RANK if t != "CA Certificate"}
+CONFIRMATIONS = ("Completion Certificate", "Client Testimonial")  # a client's own words, searched on their own
+MAX_PAPERS = 3
+# a staff profile bound into a contract ('Role played: ... Activities performed: ...') tells of a person, not of the work
+_PROFILE = re.compile(r"\brole\s+p\w*ayed\b|\bactivities\s+performed\b|\bcurriculum\s+vitae\b|\bpositions?\s+held\b", re.I)
+_NEGATED = re.compile(r"\b(?:not|no|excluding|excludes?|excluded|without|except)\b[^.;]{0,60}$", re.I)
+_SUPPORT = r"(?:support|engineers?|staff|personnel|resources?|maintenance)"
+
+# (word of the row, words a page must show, searches)
+SERVICES = (
+    ("onsite", re.compile(r"\bon-?\s?site\b|\bresident\b", re.I),
+     re.compile(rf"\bon-?\s?site\b\W+(?:(?!training)[\w-]+\W+){{0,3}}{_SUPPORT}\b|\b{_SUPPORT}\b[^.;\n]{{0,25}}\bon-?\s?site\b|"
+                rf"\bresident\s+(?:engineers?|staff|support)\b", re.I),
+     ["onsite support", "onsite engineer", "resident engineer"]),
+    ("ongoing", re.compile(r"\bon-?going\b|\bcontinu(?:ous|ed|ing)\b|\bpost[\s-]*implementation\b", re.I),
+     re.compile(r"\bon-?going\s+(?:[a-z]+\s+){0,3}(?:support|maintenance)\b|\bcontinu\w+\s+(?:to\s+)?(?:support|maintenance)\b|"
+                r"\bannual\s+(?:maintenance|technical\s+support)\b|\bAMC\b|"
+                r"\bsupport\s+services?\s+(?:being\s+|are\s+)?(?:provided|received|rendered)\b|\bcontinues?\s+to\s+support\b|"
+                r"\boperations?\s+(?:and|&)\s+maintenance\s+support\b|\btechnical\s+support\s+whenever\b", re.I),
+     ["ongoing support", "support services provided", "annual maintenance support"]),
+)
+
+
+def named_services(phrase: str) -> list[tuple[str, re.Pattern, list[str]]]:
+    """[(name, words a page must show, searches)] when the phrase joins two or more services that each have words of
+    their own ('Onsite & Ongoing Support'); [] otherwise, and the row's subject is searched as one phrase."""
+    pieces = [x.strip(" .,") for x in re.split(r"\s*(?:&|\band\b|/|,)\s*", phrase or "") if x.strip(" .,")]
+    if len(pieces) < 2 or not re.search(rf"\b{_SUPPORT}\b", pieces[-1], re.I):
+        return []
+    head = pieces[-1].split()[-1]
+    out = []
+    for piece in pieces:
+        kind = next((s for s in SERVICES if s[1].search(piece)), None)
+        if not kind:
+            return []
+        out.append((piece if re.search(rf"\b{_SUPPORT}\b", piece, re.I) else f"{piece} {head}", kind[2], kind[3]))
+    return out
+
+
+def _window(text: str, m: re.Match, before: int = 120, after: int = 120) -> str:
+    lo, hi = max(0, m.start() - before), min(len(text), m.end() + after)
+    while lo > 0 and not text[lo - 1].isspace():
+        lo -= 1
+    while hi < len(text) and not text[hi].isspace():
+        hi += 1
+    return text[lo:hi].strip()
+
+
+def after_bid(ctx: Ctx, r: dict[str, Any]) -> bool:
+    """A paper dated after the bid date could not be submitted with the bid."""
+    m = re.match(r"(20\d{2}|19\d{2})-(\d{2})-(\d{2})", str(r.get("document_date") or ""))
+    return bool(m) and date(*map(int, m.groups())) > (ctx.bid_date or date.today())
+
+
+def _papers(ctx: Ctx, queries: list[str], limit: int = 25) -> tuple[list[dict[str, Any]], list[str]]:
+    """Client papers the searches find, a client's confirmation before an order; none dated after the bid date."""
+    seen: dict[str, dict[str, Any]] = {}
+    failed = []
+    asks = [{"q": q} for q in queries] + [{"q": queries[0], "type": t} for t in CONFIRMATIONS]
+    for ask in asks:
+        try:
+            res = ctx.pms.get("search", limit=limit, **ask)
+        except PMSError as error:
+            failed.append(f"'{ask['q']}': {error}")
+            continue
+        for r in res.get("results") or []:
+            if r.get("document_type") in CLIENT_PAPERS and not r.get("tender_id") and r.get("category") != "Tender":
+                seen.setdefault(r["id"], r)
+    out = [r for r in seen.values() if not after_bid(ctx, r)]
+    return sorted(out, key=lambda r: PROOF_RANK.get(r.get("document_type"), 5)), failed
+
+
+def _quoted(ctx: Ctx, r: dict[str, Any], find, bag: EvidenceBag, fact: str, supports: str) -> tuple[str, str] | None:
+    """(evidence id, 'paper p.N') of the first page of the paper where ``find(page text)`` gives a quote."""
+    try:
+        meta, pages = ctx.doc(r["id"], pages=None)
+    except PMSError:
+        return None
+    meta = {**r, **meta, "_id": r["id"], "client_name": r.get("client")}
+    for n in sorted(pages):
+        quote = find(pages[n])
+        if quote:
+            ev = bag.add_quote(meta, pages, quote, page=n, fact=f"{fact} in a {r.get('document_type')} of {r.get('client')}",
+                               supports=supports, extracted_by="pattern")
+            if ev:
+                return ev, f"{r.get('document_type')} {r.get('file_name')} p.{n}"
+    return None
+
+
+def service_parts(ctx: Ctx, title: str, services: list, bag: EvidenceBag) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    parts, trace = [], {"services": []}
+    for name, words, queries in services:
+        label = f"{title}: {name}"
+
+        def find(text: str) -> str | None:
+            return next((_window(text, m) for m in words.finditer(text)
+                         if not _NEGATED.search(text[max(0, m.start() - 80):m.start()])
+                         and not _PROFILE.search(text[max(0, m.start() - 600):m.end() + 600])), None)
+        papers, failed = _papers(ctx, queries)
+        hits = []
+        for r in papers:
+            got = _quoted(ctx, r, find, bag, name, label)
+            hits += [(got, r)] if got else []
+            if len(hits) == MAX_PAPERS:
+                break
+        asked = ", ".join(f"'{q}'" for q in queries)
+        trace["services"].append({"service": name, "queries": queries, "hits": [h[0][1] for h in hits], "unavailable": failed})
+        if hits:
+            confirmed = any(PROOF_RANK.get(r.get("document_type"), 5) <= 1 for _, r in hits)
+            where = " | ".join(h[0][1] for h in hits)
+            p = part(label, "other", PARTIAL, f"client papers name {name}: {where}. "
+                     + ("At least one is the client's own confirmation" if confirmed else
+                        "They are orders or agreements: the duty is shown, not that it was carried out")
+                     + "; not every word of the condition is judged", [h[0][0] for h in hits], decided_by="rule",
+                     gaps=[f"{name}: named in client papers, the full condition is not judged"],
+                     fixable=[] if confirmed else [f"a client letter that confirms {name}"])
+            p["unchecked_condition"] = name  # never Meets (policy.finalize)
+            p["needs_review"] = [f"{name}: read the quoted client papers, no automatic check"]
+        else:
+            p = part(label, "other", UTV, f"PMS searched for {asked}: no client paper dated up to the bid date shows this "
+                     "service in its own words", decided_by="none", gaps=[f"{name}: not shown in PMS"],
+                     fixable=[f"a client letter that confirms {name}"])
+            p["needs_review"] = [f"{name}: not shown, condition not checked automatically"]
+        parts.append(p)
+    return parts, trace
+
+
+# ------------------------------------------------------------------------------- hosting from a graded data centre
+
+# 'Tier 3 / Tier 4', 'Tier-III / IV': either one will do, so only the lower grade is stated
+_GRADE = re.compile(r"\btier[\s\-–]*(iv|iii|ii|i|[1-4])\b(?:\s*(?:/|\bor\b)\s*(?:tier[\s\-–]*)?(iv|iii|ii|i|[1-4])\b)?", re.I)
+_NUM = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "1": 1, "2": 2, "3": 3, "4": 4}
+_ROMAN = {1: "I", 2: "II", 3: "III", 4: "IV"}
+_DR = re.compile(r"\bDRC?\b|disaster", re.I)
+_SITE = re.compile(r"data\s*cent(?:re|er)|\bDCs?\b|\bDRC?\b|disaster\s+recovery|co-?location", re.I)
+# the bidder hosts the service there: not a certificate asked of a site on offer, not centres it must own
+_BIDDER_HOSTS = re.compile(r"\b(?:bidder|vendor|tenderer|agency|service\s+provider)\b[^.;]{0,60}?\b(?:must|shall|should|will)\b"
+                           r"[^.;]{0,30}?\bhost(?:s|ed|ing)?\b[^.;]{0,80}?\b(?:from|in|at)\b[^.;]{0,60}?\btier\b", re.I)
+_INTENDS = re.compile(r"\b(?:intends?|proposes?|plans?|wishes)\b[^.;]{0,160}$", re.I)
+
+
+def _sites(text: str) -> list[tuple[str, int, re.Match]]:
+    """[(DC | DR, tier, match)]: each tier with the site named nearest before it, else right after it."""
+    out = []
+    for m in _GRADE.finditer(text):
+        before = list(_SITE.finditer(text[max(0, m.start() - 60):m.start()]))
+        after = _SITE.search(text[m.end():m.end() + 30])
+        site = before[-1].group(0) if before else after.group(0) if after else None
+        if site:
+            out.append(("DR" if _DR.search(site) else "DC", min(_NUM[g.lower()] for g in m.groups() if g), m))
+    return out
+
+
+def graded_hosting_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
+    """[] unless the row says the bidder must host from a data centre of a tier; else one part, at most Partially Meets."""
+    m = _BIDDER_HOSTS.search(crit.get("requirement") or "")
+    if not m:
+        return []
+    asked: dict[str, int] = {}
+    for site, tier, _ in _sites(crit["requirement"]):
+        asked[site] = max(tier, asked.get(site, 0))
+    if not asked:
+        return []
+    label = "Past hosting from a data centre of the tier asked"
+    want = ", ".join(f"{s} at Tier {_ROMAN[t]}" + ("" if t == 4 else " or higher") for s, t in sorted(asked.items()))
+    papers, _ = _papers(ctx, [f"Tier {_ROMAN[t]} data center hosting" for t in sorted(set(asked.values()), reverse=True)])
+    shown: dict[str, list[tuple[str, str]]] = {}
+    for r in papers:
+        for site, tier in asked.items():
+            def find(text: str, site=site, tier=tier) -> str | None:
+                return next((_window(text, g, 140, 60) for s, t, g in _sites(text) if s == site and t >= tier
+                             and not _INTENDS.search(text[max(0, g.start() - 200):g.start()])
+                             and not _NEGATED.search(text[max(0, g.start() - 80):g.start()])), None)
+            if len(shown.get(site, [])) < 2 and (got := _quoted(ctx, r, find, bag, f"{site} at the tier asked", label)):
+                shown.setdefault(site, []).append(got)
+    certs = "the data centre's tier certificates and the DC / DR addresses"
+    if not shown:
+        return [part(label, "other", UTV, f"no client paper dated up to the bid date states hosting at the tier asked ({want})",
+                     decided_by="rule", gaps=["hosting at the tier asked not shown"], fixable=[certs])]
+    missing = [s for s in asked if s not in shown]
+    where = "; ".join(f"{s}: {', '.join(w for _, w in v)}" for s, v in sorted(shown.items()))
+    p = part(label, "other", PARTIAL, f"client papers state hosting at the tier asked ({want}): {where}"
+             + (f"; {' and '.join(missing)} not shown" if missing else "") + ". They show what was contracted for that client; "
+             "the certificate of the site itself is not in PMS", list(dict.fromkeys(i for v in shown.values() for i, _ in v)),
+             decided_by="rule", gaps=["tier certificate of the hosting site not in PMS"], fixable=[certs])
+    p["unchecked_condition"] = "tier certificate of the hosting site"  # never Meets
+    p["needs_review"] = ["confirm that this bid will use a site of the tier the client paper states, and that it is in India"]
+    return [p]

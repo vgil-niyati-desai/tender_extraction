@@ -12,6 +12,7 @@ from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, part
 from .pms_client import PMSError
 from .policy import DNM, MEETS, PARTIAL, UTV
 from . import scope as S
+from . import services as SV
 from .rules import same_standard, certificate_gap, certificate_verdict, gstin_pan_consistent, id_variants, turnover_verdict, years_in_business
 
 CHECK_TYPES = ("legal_entity", "years_in_business", "turnover", "net_worth", "profit", "solvency", "financial_documents",
@@ -3712,10 +3713,8 @@ def _token_rx(tok: str) -> str:
     return rf"\b{stem}\w{{0,4}}\b"
 
 
-def no_check_subject(crit: dict[str, Any]) -> dict[str, Any]:
-    """{phrase: subject words in order, names: vendor / product names the row names after 'of / from / by',
-    queries: at most two PMS searches}. The subject is the object of the row's first condition, with the holder
-    ('The bidder / consortium partner should be') and the verbs of capability set aside."""
+def _first_condition(crit: dict[str, Any]) -> tuple[str, str]:
+    """(the row's first condition, the words of its object)."""
     req = _norm_247(condition_text(crit) or crit.get("requirement") or "")
     own = [s for s in condition_sentences(req) if not _NOT_OWN_CONDITION.search(s) and not _RULE_ONLY.search(s)]
     sents = [s for s in own if _CONDITION_SENTENCE.search(s)] or own
@@ -3723,7 +3722,18 @@ def no_check_subject(crit: dict[str, Any]) -> dict[str, Any]:
     m = _MODAL.search(first[:120])  # the holder ('The bidder / consortium partner should be') is set aside
     tail = first[m.end():] if m else first
     tail = _SUBJECT_LEAD.sub("", tail)
-    phrase_text = _SUBJECT_END.split(tail, maxsplit=1)[0]
+    return first, _SUBJECT_END.split(tail, maxsplit=1)[0]
+
+
+def no_check_phrase(crit: dict[str, Any]) -> str:
+    return _first_condition(crit)[1].strip(" .")
+
+
+def no_check_subject(crit: dict[str, Any]) -> dict[str, Any]:
+    """{phrase: subject words in order, names: vendor / product names the row names after 'of / from / by',
+    queries: at most two PMS searches}. The subject is the object of the row's first condition, with the holder
+    ('The bidder / consortium partner should be') and the verbs of capability set aside."""
+    first, phrase_text = _first_condition(crit)
     phrase = [w for w in re.findall(r"[A-Za-z0-9][\w+-]*", phrase_text) if w.lower() not in _SUBJECT_STOP][:4]
     if not phrase and not (crit.get("requirement") or "").strip():  # no requirement text: the title names it
         phrase = [w for w in re.findall(r"[A-Za-z0-9][\w+-]*", _norm_247(crit.get("title") or ""))
@@ -3784,6 +3794,13 @@ def no_check_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> tuple[li
     if _formality_condition(crit) or _DECLARATION.search(text) or _COMPLIANCE_STATEMENT.search(text):
         got, _ = check_declaration(ctx, crit, bag)
         return got, "declaration", {"no_check": "formality: declaration"}
+    services = SV.named_services(no_check_phrase(crit))
+    if services:  # 'onsite and ongoing support': each service is searched and shown by its own words
+        got, trace = SV.service_parts(ctx, title, services, bag)
+        return got, None, trace
+    hosting = SV.graded_hosting_parts(ctx, crit, bag)
+    if hosting:
+        return hosting, None, {"graded_hosting": True}
     subject = no_check_subject(crit)
     phrase, names, queries = subject["phrase"], subject["names"], subject["queries"]
     trace: dict[str, Any] = {"no_check_search": {**subject, "hits": [], "unavailable": []}}
@@ -3805,7 +3822,7 @@ def no_check_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> tuple[li
             continue
         for r in res.get("results") or []:
             if r["id"] in seen or r.get("document_type") in EXCLUDED_TYPES or r.get("category") == "Tender" or \
-                    r.get("tender_id"):
+                    r.get("tender_id") or SV.after_bid(ctx, r):
                 continue
             hit = next(((mt.get("page"), w) for mt in r.get("matches") or []
                         for w in [subject_window(mt.get("text") or "", phrase)] if w), None)

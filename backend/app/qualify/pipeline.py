@@ -11,7 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks, link, papers
+from . import checks, link, papers, services
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience
 from .llm import QualifyLLM
@@ -170,6 +170,11 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
             p.setdefault("needs_review", []).append(f"Does Not Meet from a {p.get('check_type')} check that the "
                                                     "requirement does not ask for was set aside")
     parts = checks.facility_certificate_parts(crit, parts)  # certificates asked of a proposed DC / DRC / facility
+    if "certification" in types:  # the bidder must host from a graded data centre: a client's hosting paper is partial proof
+        try:
+            parts += services.graded_hosting_parts(ctx, crit, bag)
+        except PMSError as error:
+            notes.append(f"past hosting could not be searched: {error}")
     holder = checks.condition_holder(crit)
     if holder:  # whose condition: a third party's is never decided from the bidder's own documents
         parts = checks.third_party_parts(crit, parts, holder)
