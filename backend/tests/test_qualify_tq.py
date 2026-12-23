@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from backend.app.qualify_tq import evidence as E
+from backend.app.qualify_tq import lists as L
 from backend.app.qualify_tq import items as I
 from backend.app.qualify_tq import match as M
 from backend.app.qualify_tq import reading as R
@@ -331,13 +332,20 @@ def test_either_of_two_certificates_is_enough(monkeypatch):
     assert row["proven_marks"] == 5.0 and len(calls) == 2 and "20000" in calls[1]
 
 
-@pytest.mark.parametrize("page, proven", [("CMMI Institute Partner. Lead Appraiser: X", 5.0),
-                                          ("Certificate of Compliance issued by Some Certification Limited", 0.0)])
-def test_cmmi_shown_only_by_a_certification_body_is_possible(monkeypatch, page, proven):
+BODY = "Certificate of Compliance issued by Some Certification Limited"
+
+
+@pytest.mark.parametrize("page, text, proven", [
+    ("CMMI Institute Partner. Lead Appraiser: X", "CMM Lev. 3 & up = 5 marks.", 5.0),
+    (BODY, "CMM Lev. 3 & up = 5 marks.", 5.0),  # any certification body, its name shown to the reader
+    (BODY, "CMMI Level 3 appraised by the CMMI Institute = 5 marks.", 0.0), (BODY, "CMMI Level 3, listed on PARS = 5 marks.", 0.0)])
+def test_who_issued_a_cmmi_level_matters_only_when_the_tender_asks(monkeypatch, page, text, proven):
     ask(monkeypatch, cert("Meets"))
     ctx = SimpleNamespace(**{**CTX.__dict__, "doc": lambda *a, **k: ({}, {1: page})})
-    row = M.evaluate_item(ctx, item("Quality certifications - CMM Lev. 3 & up", "CMM Lev. 3 & up = 5 marks.", 5))
-    assert row["proven_marks"] == proven and row["proven_marks"] + row["possible_marks"] == 5.0
+    row = M.evaluate_item(ctx, item("Quality certifications - CMM Lev. 3 & up", text, 5))
+    assert row["proven_marks"] == proven and row["evidence_verdict"] == (I.MEETS if proven else I.UTV)
+    if page == BODY:
+        assert "does not name the CMMI Institute" in " ".join(row["needs_review"] + row["units"][0]["why"])
 
 
 def test_age_of_the_firm_does_not_prove_years_in_a_field(monkeypatch):
@@ -580,3 +588,77 @@ def test_a_certificate_the_row_does_not_name_is_the_buyers_choice(monkeypatch, t
     ctx = SimpleNamespace(**{**CTX.__dict__, "company_docs_of": lambda *a: []})
     row = M.evaluate_item(ctx, item(title, "Full marks for 3 or more valid certifications, otherwise proportionate.", 3))
     assert (row["proven_marks"], row["possible_marks"]) == (proven, possible)
+
+
+# ---------------------------------------------------------------- the question asked is the row's own
+
+@pytest.mark.parametrize("title, text, asked", [
+    ("Integration with Regulators (RBI, NPCI, UIDAI etc.)", "Full marks if proven live integration with all.", "Proven live integration with RBI, NPCI or UIDAI."),
+    ("Property Tax, Water Billing, Trade Licence", "Full marks if all modules implemented and in use.", "Property Tax, Water Billing or Trade Licence implemented and in use."),
+    ("Hospital system (OPD, IPD, Pharmacy)", "Full marks if all modules are in production in a Government hospital.",
+     "OPD, IPD or Pharmacy are in production in a Government hospital."),
+    ("Channels: ATM, POS, Micro ATM & Kiosk", "Full marks if all are live.", None),  # one item or two: not for the rule to say
+    ("Portal for Central Govt, State Govt, PSU", "5 marks per project.", None)])
+def test_a_plain_list_takes_the_place_of_all(title, text, asked):
+    got = L.by_rule(title, text)
+    assert (L.question(got) if got else None) == asked
+
+
+ROW = "Delivery channels\nThe bidder should have integrated ATM Switch, SMS Gateway and Micro ATM with the CBS of a co-operative bank, live since one year. 5 marks."
+
+
+@pytest.mark.parametrize("things, asked, wrong", [
+    (["ATM Switch", "SMS Gateway", "Micro ATM"], "integrated {LIST} with the CBS of a co-operative bank, live since one year", None),
+    (["ATM Switch", "SMS Gateway"], "integrated {LIST} with the CBS of a co-operative bank, live since one year", "left out|lost"),
+    (["ATM Switch", "SMS Gateway", "Micro ATM"], "integrated {LIST} with the CBS", "conditions lost"),
+    (["ATM Switch", "SMS Gateway", "Micro ATM"], "successfully integrated {LIST} with the CBS of a co-operative bank, live since one year", "does not use"),
+    (["ATM Switch", "SMS Gateway", "UPI"], "integrated {LIST} with the CBS of a co-operative bank, live since one year", "not printed"),
+    (["ATM Switch", "SMS Gateway", "Micro ATM"], "integrated with the CBS of a co-operative bank, live since one year", "must hold")])
+def test_a_models_list_question_is_checked_against_the_row(things, asked, wrong):
+    got = "; ".join(L.problems(ROW, things, asked))
+    assert (not got) if wrong is None else __import__("re").search(wrong, got), got
+
+
+@pytest.mark.parametrize("text, tender, asked", [
+    ("Live implementation in Urban Co-op Banks", "RFP for Implementation of Core Banking Solution (CBS)", "of Core Banking Solution in Urban"),
+    ("Successful deployment at Municipal Corporations", "Selection of agency for Property Tax System", "deployment of Property Tax System at"),
+    ("Live implementation of payroll software in Urban Co-op Banks", "Implementation of Core Banking Solution", "of payroll software in Urban"),
+    ("Experience in Municipal Corporations", "Selection of agency for Property Tax System", "Experience in Municipal Corporations")])
+def test_a_row_that_names_no_software_means_the_tenders(text, tender, asked):
+    got = E.experience_requirement(text, S.read(item(text, "", 5)), None, {"title": tender})
+    assert asked in got and ("Property Tax" in got) == ("Property Tax" in asked)
+
+
+@pytest.mark.parametrize("text, field", [("Experience in years of completed similar works in India", "similar works in India"),
+                                         ("Years of similar projects", "similar projects"), ("Years of experience in India in payroll software", "payroll software")])
+def test_a_place_is_no_field_of_work(text, field):
+    assert E.field_of_work(text) == field
+
+
+def test_the_number_is_added_only_when_more_projects_must_be_read():
+    small, large = (S.read(item("ERP projects", t, 20)) for t in ("5 marks per project, max 4 projects.", "1 mark per project, max 20 projects."))
+    assert "At least" not in E.experience_requirement("ERP projects", small, None)
+    assert "At least 20 projects" in E.experience_requirement("ERP projects", large, None)
+
+
+@pytest.mark.parametrize("client, status", [("Riverside Smart City Ltd", "possible"), ("Riverside Municipal Corporation", "proven"), ("Nagar Nigam Riverside", "proven")])
+def test_a_company_is_not_the_municipal_body_it_works_for(monkeypatch, client, status):
+    v = pq([assessed("Stores software", "p1", ["e1"])], [ev("e1", "p1", client)])
+    v["requirement"] = "Experience in Municipal Corporations."
+    ask(monkeypatch, v)
+    row = M.evaluate_item(CTX, item("Experience in Municipal Corporations", "1 project: 8 marks; 2 or more projects: 10 marks.", 10, proof="Completion certificates"))
+    assert row["units"][0]["status"] == status
+
+
+def test_a_ranking_of_the_maker_is_not_answered_by_our_copyright(monkeypatch):
+    calls = ask(monkeypatch, {**cert("Unable to Verify"), "check_types": ["other"]})
+    r = M.ownership(CTX, item("OEM Leadership (e.g. a published ranking)", "Full marks if the router OEM is listed as Leader.", 5), S.read(item("x", "Full marks if listed.", 5)))
+    assert r.evidence_verdict == I.UTV and not r.proven_marks and "owner of the proposed software" not in " ".join(calls)
+
+
+def test_ownership_alone_does_not_prove_web_based_and_in_use(monkeypatch):
+    calls = ask(monkeypatch, {**cert("Meets"), "check_types": ["product_ownership"]})
+    r = M.ownership(CTX, item("Ready-made and proven web based software", "The bidder should be the OEM of a web-based solution that complies with the "
+                              "functional requirements of the RFP.", 5, proof="Copyright certificate"), S.read(item("x", "Full marks if met.", 5)))
+    assert any("web based" in c or "web-based" in c for c in calls[1:]) and r.evidence_verdict == I.PARTIAL and not r.proven_marks
+    assert any("compliance statement" in str(u.get("to_get")) for u in r.units)

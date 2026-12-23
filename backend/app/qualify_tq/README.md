@@ -39,9 +39,15 @@ Its maximum is split into four figures that always add up to it:
 * A list that must be complete ("all modules", "with all") is given to PQ as alternatives, so each thing needs its own quoted
   words; one missing thing means no marks, and it is named.
 * A minimum or slab reached only with tax included is possible, not proven.
-* A CMMI level shown only by a certification body's certificate is possible: it is not a CMMI Institute appraisal.
-* Work of the right kind whose papers leave at most two conditions unsaid is possible and names them; a condition the papers
-  contradict means it does not count (LLMThing decides which; no answer means contradicted).
+* A CMMI level on any certification body's certificate counts, the issuer named for the reader; when the tender asks for the CMMI
+  Institute, PARS or an appraisal report, it does not.
+* Work of the right kind is possible when its papers leave at most two SIDE conditions unsaid (scale, the client's size, the previous
+  vendor, the date), and names them. The work or thing asked, the kind of client and its place are never merely unsaid.
+* Proven needs a completion or go-live paper that names the asked thing, with its words quoted; what only the order names is possible.
+* A list ("all", "each of the following") is asked in the row's own words, the things in the place of "all" (`lists.py`); partly
+  proven is Partially Meets.
+* A limited company whose work a municipal body or university uses is not itself that body: possible.
+* An ownership paper answers only a row that asks who owns the software; web based, in use and fit for this tender are asked apart.
 * A completion letter that is still an unfilled template proves nothing, also next to a real order.
 * A certificate the row does not name is possible, not proven, also when its list is open ("e.g.", "etc."): only the buyer can say.
 * Projects of different clients are never one project, however alike their titles.

@@ -26,10 +26,15 @@ from . import scheme as S
 
 PROVEN, POSSIBLE = "proven", "possible"
 _EXP = ("similar_experience", "compliance_experience")
+_CMMI_ASKED = re.compile(r"CMMI\s+Institute|\bPARS\b|\bSCAMPI\b|apprais", re.I)
 _CMMI_ISSUER = {"kind": "cmmi_institute", "bodies": ["CMMI Institute"]}
 
 
 # ---------------------------------------------------------------- the row as a PQ criterion
+
+
+_SCORING_LEAD = re.compile(r"^\s*(?:slab[\s-]*(?:based|wise)\s+)?(?:scoring|marking|evaluation|marks)\s+(?:is\s+|will\s+be\s+)?(?:based\s+)?on\s+(?:the\s+)?"
+                           r"(?:number\s+of\s+)?", re.I)
 
 
 def conditions(item: dict[str, Any]) -> str:
@@ -37,6 +42,7 @@ def conditions(item: dict[str, Any]) -> str:
     does not repeat it, and its text without marking clauses."""
     title = " ".join(str(item.get("title") or "").split()).strip(" .:")
     body = I.strip_marking(str(item.get("description") or item.get("source_quote") or ""))
+    body = _SCORING_LEAD.sub("", body)
     words = {w for w in re.findall(r"[a-z]{4,}", title.lower())}
     same = words and len(words & set(re.findall(r"[a-z]{4,}", body.lower()))) >= 0.7 * len(words)
     out = body if same else f"{title}. {body}".strip(" .") if body else title
@@ -126,10 +132,16 @@ def _states(text: str) -> list[str]:
     return sorted({s for s in P.STATES if re.search(rf"\b{re.escape(s)}\b", text or "", re.I)})
 
 
+_PUBLIC_BODY = re.compile(r"\bmunicipal\s+(?:corporations?|councils?|bod(?:y|ies))|\bmunicipalit(?:y|ies)|\buniversit(?:y|ies)\b|\burban\s+local\s+bod", re.I)
+_COMPANY = re.compile(r"\b(?:ltd|limited|pvt)\b", re.I)  # a 'Smart City Ltd' or a contractor whose work a municipal body uses
+
+
 def to_get(a: dict[str, Any], client: str) -> str:
     """The paper that would turn a possible project into a proven one."""
     name = a["project"] + (f" ({client})" if client and client.lower() not in a["project"].lower() else "")
     why = " ".join(a.get("caveats") or [])
+    if "not itself the kind of body" in why:
+        return f"the buyer's word that work ordered by {client} counts, or a paper of the body itself"
     if "only award documents" in why:
         return f"completion / go-live certificate of {name}"
     if a.get("open_conditions"):
@@ -408,6 +420,10 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
             # a real order next to a completion letter that is still a form proves the order, not the completion
             status = POSSIBLE
             why.append(f"its completion paper ({next(e.get('file_name') for e in ev if e['id'] == forms[0])}) looks like an unfilled template")
+        if status == PROVEN and _PUBLIC_BODY.search(str(verdict.get("requirement") or "")) and _COMPANY.search(client) \
+                and not _PUBLIC_BODY.search(client):
+            status = POSSIBLE
+            why.append(f"its client is {client}, a company, not itself the kind of body the row names")
         if a.get("open_conditions") and needs_done and not done:
             why.append("only award documents: completed work is not shown")
         if status == PROVEN and open_:
@@ -426,7 +442,7 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
                       "_core": [x["text"] for x in p.get("attributes") or [] if x.get("core") and x["n"] in (a.get("shows") or [])
                                 and not x.get("options")],
                       "to_get": (f"the signed completion paper of {a['project']}" if "unfilled template" in " ".join(why) else
-                                 to_get(a, client)) if status == POSSIBLE else None})
+                                 to_get({**a, "caveats": why}, client)) if status == POSSIBLE else None})
     if needs_done:
         _hold_to_completion(ctx, units, str(verdict.get("id")))
     for u in units:
@@ -439,16 +455,53 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
 _COUNT_NOUN = {"clients": "clients", "states": "projects", "projects": "projects"}
 
 
-def experience_requirement(text: str, scheme: dict[str, Any], floor: float | None) -> str:
+MAX_SILENT_COUNT = 4
+_URBAN_BANK = re.compile(r"\burban\s+co-?\s*op(?:erative)?\.?\s+(?:credit\s+)?banks?\b(?!\s*\()|\bUCBs?\b(?!\s*\()", re.I)
+_NO_THING = set("live implementation implementations implemented implementing deployment deployments deployed installation installations installed "
+                "experience experienced number numbers count successful successfully completed completion running operational client clients "
+                "customer customers bank banks urban rural co-op coop co-operative cooperative ucb ucbs society societies credit district central "
+                "state apex municipal corporation corporations municipality municipalities council councils body bodies local government govt "
+                "department departments psu psus public sector private organisation organization organisations organizations institution "
+                "institutions company companies university universities college colleges hospital hospitals industry industries in at of for "
+                "with to by from the a an and or any all other bidder bidder's has have having had should must shall be been is are project "
+                "projects work works reference references sites site india minimum least more than during last years year no nos on as".split())
+
+
+def _NAMES_A_THING(text: str) -> bool:
+    """The row says WHAT was implemented; False when it only says that something is live, how often and for whom."""
+    words = re.findall(r"[A-Za-z][A-Za-z'\-]*", re.sub(r"\bco[\s-]+op", "co-op", text, flags=re.I))
+    states = {w.lower() for x in P.STATES for w in x.split()}
+    if not re.search(r"\b(?:live|implement|deploy|install)", text, re.I):
+        return True  # 'Experience in Municipal Corporations': any work counts
+    return any(w.lower() not in _NO_THING and w.lower() not in states for w in words)
+
+
+def tender_product(tender: dict[str, Any] | None) -> str | None:
+    """The software a tender buys, from its title: 'Core Banking Solution', 'ERP Software'."""
+    title = " ".join(str((tender or {}).get("title") or "").split())
+    m = re.search(r"\b((?:(?!(?:Implementation|Procurement|Supply|Maintenance|Development|Design|Selection|Customi[sz]ation|Providing|Of|For|And|"
+                  r"The)\b)[A-Z][\w-]*\s+){1,4}(?:Software|Solutions?|Systems?|Application|Platform|Portal))\b", title)
+    return m.group(1) if m else "ERP software" if re.search(r"\bERP\b", title) else None
+
+
+def experience_requirement(text: str, scheme: dict[str, Any], floor: float | None, tender: dict[str, Any] | None = None) -> str:
     """The row's conditions plus how many are worth finding, so that PQ reads every plausible project (it bounds its
     search by the number asked), and the smallest order value any slab accepts."""
     out = text
     if scheme.get("measure") == "states":  # the number of states is counted in code; no single project shows it
         out = re.sub(r"\s*(?:in|across|from)\s+(?:different|two\s+or\s+more|2\s+or\s+more|multiple|various|several)\s+"
                      r"states?(?:\s*/\s*UTs?)?\b", "", out, flags=re.I)
+    if not _NAMES_A_THING(out):  # 'Live implementation in urban co-op banks': of the software this tender buys
+        product = tender_product(tender)
+        if product:
+            done = re.search(r"\b(?:implement\w*|deploy\w*|install\w*|roll-?\s?outs?|commission\w*)\b", out, re.I)
+            out = f"{out[:done.end()]} of {product}{out[done.end():]}" if done else f"{product}: {out}"
+    out = _URBAN_BANK.sub(lambda m: f"{m.group(0)} (co-operative banks other than state, apex or district central ones)", out, count=1)
     need = S.top_need(scheme) if scheme.get("measure") in ("projects", "clients", "states") or \
         scheme["kind"] in ("compound", "per_unit") else None
-    if need and need >= 2 and not required_counts(out):
+    # a judge can take 'at least 4 projects' for a condition of EACH project, so the number is added only when it makes PQ read
+    # more candidates than it reads anyway (count_bound: 2n + 4 against 12)
+    if need and need > MAX_SILENT_COUNT and not required_counts(out):
         noun = "projects"
         if scheme.get("measure") == "clients":
             m = re.search(r"\b(banks|UCBs|societies|unions|clients|customers|institutions|organi[sz]ations)\b", text, re.I)
@@ -531,20 +584,24 @@ def cert_unit(ctx: Ctx, item: dict[str, Any], label: str, n: int, marks: float |
             else "not shown"
         why, get = [v["explanation"][:300]], None
         if _CMM.search(opt) and status == PROVEN:
-            # a level is appraised by the CMMI Institute's partners; a certification body's 'certificate of compliance' is not
-            # that appraisal, so the buyer may refuse it
+            # DECISIONS 3: any certification body's certificate of the level counts and its issuer is named for the reader; when the
+            # tender itself asks for the CMMI Institute, PARS or an appraisal report, that certificate is not enough
             issuer = [P.certificate_issuer(ctx.doc(e["pms_doc_id"], max_chars=60000)[1].get(e["page"]) or "", _CMMI_ISSUER)
                       for e in ev if e.get("pms_doc_id")]
             if not any(x["status"] == "named" for x in issuer):
-                status = POSSIBLE
                 seen = next((x["quote"] for x in issuer if x.get("quote")), None)
-                why.append("the certificate does not name the CMMI Institute or a lead appraiser"
-                           + (f" (it names '{seen}')" if seen else ""))
-                get = "the CMMI Institute appraisal record (or the listing on its site) for the level"
+                note = "the certificate does not name the CMMI Institute or a lead appraiser" + (f" (it names '{seen}')" if seen else "")
+                if _CMMI_ASKED.search(" ".join(str(item.get(k) or "") for k in ("title", "description", "evidence_required"))):
+                    status = "not shown"
+                    why.append(note + ", and the tender asks for that appraisal")
+                    get = "the CMMI Institute appraisal record (PARS) for the level"
+                else:
+                    why.append(note)
+                    v["review_reasons"] = (v.get("review_reasons") or []) + [f"{opt}: {note}; the tender does not ask who issued it"]
         if status == POSSIBLE and not get:
             get = "; ".join(v.get("fixable") or open_)[:200] or f"proof that settles: {why[0][:120]}"
         if status == "not shown":
-            get = f"{opt} certificate, if held"
+            get = get or f"{opt} certificate, if held"
         u = {"unit": opt if len(options) > 1 else label, "marks": marks, "status": status, "evidence_ids": [e["id"] for e in ev],
              "_evidence": ev, "why": why, "to_get": get, "needs_review": v.get("review_reasons") or []}
         rank = {PROVEN: 0, POSSIBLE: 1}.get(status, 2)
@@ -652,11 +709,15 @@ def field_of_work(text: str) -> str | None:
     words = [w for w in re.findall(r"[A-Za-z]{2,}", t) if w.lower() not in _GENERIC_YEARS]
     if not [w for w in words if len(w) > 2 or w.isupper()]:
         return None
+    similar = re.search(r"\bsimilar\s+(?:nature\s+of\s+)?(?:works?|projects?|assignments?|services?|jobs?)\b(?:\s+(?:in|for)\s+[A-Za-z ]{2,40}?(?=\s*(?:[.,;:]|$)))?", t, re.I)
+    if similar:  # work like this tender's: the words after 'in' are its place, not its kind
+        return " ".join(similar.group(0).split())
+    places = {x.lower() for x in P.STATES} | {"india", "abroad", "the country"}
     best = ""
     for m in re.finditer(r"\b(?:in|of)\s+(?:the\s+)?(?:(?:field|area)\s+of\s+)?(?=([A-Za-z /&-]{2,80}?)\s*(?:\b(?:domain|business|field|"
                          r"sector|for|in|during)\b|[.,;]|$))", t):
         phrase = " ".join(m.group(1).split())
-        if phrase and not any(w.lower() in _GENERIC_YEARS - {"and", "the", "of"} for w in re.findall(r"[A-Za-z]+", phrase)):
+        if phrase and phrase.lower() not in places and not any(w.lower() in _GENERIC_YEARS - {"and", "the", "of"} for w in re.findall(r"[A-Za-z]+", phrase)):
             best = phrase  # the last phrase that names a kind of work and nothing else
     return best or " ".join(t.split())[:120]
 
@@ -668,6 +729,20 @@ _NO_PRODUCT = set("the a an of be is being should must shall bidder oem original
                   "system application proposed offered quoted said ready made readymade proven fully web based cloud native that "
                   "which complies comply compliant with functional requirements requirement specified in rfp tender eoi document "
                   "this its for and or vest have has holding valid ownership certificate registration name by to as per compliance".split())
+
+
+_WEB = re.compile(r"\b(?:fully\s+)?(?:web|browser|cloud)[\s-]*(?:based|native|enabled)\b", re.I)
+_IN_USE = re.compile(r"\bproven\b|\bready[\s-]*made\b|\blive\b|\bin\s+use\b", re.I)
+_FITS_TENDER = re.compile(r"\b(?:compl(?:y|ies|iant|iance)|meets?|conforms?)\b[^.;]{0,60}\b(?:requirements?|specifications?)\b", re.I)
+
+
+def use_question(text: str, tender: dict[str, Any] | None) -> str | None:
+    """'Ready-made and proven fully web based software': what an ownership paper cannot show and client papers can."""
+    web, used = _WEB.search(text), _IN_USE.search(text)
+    if not web and not used:
+        return None
+    said = [f"{' '.join(web.group(0).split())}"] if web else []
+    return f"The bidder's {tender_product(tender) or 'software'} is {' and '.join(said + ['in use at clients'])}."
 
 
 def names_no_product(text: str) -> bool:

@@ -87,6 +87,11 @@ _REGISTRATION = re.compile(r"\bGST(?:IN)?\b|\bPAN\b|certificate\s+of\s+incorpora
 _SELF_ONLY = re.compile(r"self[\s-]*(?:certif\w+|declaration)|undertaking|declaration", re.I)
 
 
+def asks_ownership(item: dict[str, Any]) -> bool:
+    """The row, or the proof it accepts, asks who owns or makes the software, or the maker's authorisation."""
+    return bool(_OWN.search(f"{item.get('title') or ''}. {item.get('description') or ''}") or _OWN_PROOF.search(printed_proof(item)))
+
+
 def printed_proof(item: dict[str, Any]) -> str:
     return " ".join(str(item.get("evidence_required") or "").split())
 

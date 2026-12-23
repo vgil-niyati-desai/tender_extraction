@@ -100,7 +100,7 @@ def experience(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     by_value = s.get("measure") == "rupees" and s["kind"] in ("bands", "all_or_nothing", "proportional")
     lows = [b["lo"] for b in s["bands"]] if by_value and s["kind"] == "bands" else []
     floor = min(options) if options else min(lows) if lows and all(lows) else s.get("target") if by_value else None
-    v = E.ask_pq(ctx, item, E.experience_requirement(text, s, floor), "experience_similar_works")
+    v = E.ask_pq(ctx, item, E.experience_requirement(text, s, floor, ctx.tender), "experience_similar_works")
     clients = s.get("measure") == "clients"
     r.units, r.rejected = E.project_units(ctx, v, count_clients=clients, want_value=by_value or bool(options))
     r.take(v)
@@ -410,9 +410,42 @@ def headcount(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
                         cap=cap)
 
 
+def _beyond_ownership(ctx: Ctx, item: dict[str, Any], text: str, r: Result) -> None:
+    """'Ready-made, proven, web based software that complies with the RFP': a copyright shows the owner only. That it is web
+    based and in use is shown by client papers; that it fits this tender by the bidder's own compliance statement."""
+    ask = E.use_question(text, ctx.tender)
+    if ask:
+        v = r.take(E.ask_pq(ctx, item, ask, "experience_similar_works", part=".u", proof="completion certificates, client certificates or work orders"))
+        units, r.rejected = E.project_units(ctx, v, count_clients=False)
+        best = sorted(units, key=lambda u: u["status"] != E.PROVEN)[:3]
+        r.units += [{**u, "marks": 0.0} for u in best if u["status"] == best[0]["status"]] or [
+            {"unit": ask, "marks": 0.0, "status": "not shown", "evidence_ids": [], "why": [v["explanation"][:300]],
+             "to_get": "a client paper that says so"}]
+    if E._FITS_TENDER.search(text):
+        r.units.append({"unit": "fits this tender's requirements", "marks": 0.0, "status": "not shown", "evidence_ids": [],
+                        "why": ["no past paper can show it: it is the bidder's own statement for this tender"],
+                        "to_get": "the filled compliance statement (matrix) for this tender's requirements"})
+
+
 def ownership(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     r = Result()
     text = E.conditions(item)
+    if not I.asks_ownership(item):
+        # 'the maker is a Leader in a ranking': the row's own sentence, never a question about our own product
+        v = r.take(E.ask_pq(ctx, item, text, ""))
+        by_id = E.evidence_of(v)
+        ids = list(dict.fromkeys(i for p in v["parts"] for i in p.get("evidence_ids") or [] if i in by_id))
+        proven = v["verdict"] == I.MEETS and ids and not E.open_conditions(v, tuple(v.get("check_types") or []))
+        if ids and v["verdict"] in (I.MEETS, I.PARTIAL):
+            r.units.append({"unit": str(item.get("title")), "marks": s["max_marks"], "status": E.PROVEN if proven else E.POSSIBLE, "evidence_ids": ids,
+                            "_evidence": [by_id[i] for i in ids], "why": [v["explanation"][:300]],
+                            "to_get": None if proven else "; ".join(v.get("fixable") or [])[:200] or "see the reason"})
+        else:
+            r.notes.append(v["explanation"][:400])
+        r.evidence_verdict = I.MEETS if proven else I.PARTIAL if r.units else I.UTV
+        if s["kind"] != "person":
+            _set(r, s["max_marks"] if proven else 0.0, s["max_marks"] if r.units else 0.0)
+        return r
     rows = [(b["label"], b["marks"]) for b in s["bands"]] if s["kind"] == "named" else [(None, s["max_marks"])]
     for n, (label, marks) in enumerate(rows, 1):
         req = text if label is None else f"The bidder should be the {re.sub(r'^bidder is (?:the |an? )?', '', label, flags=re.I)}."
@@ -435,6 +468,11 @@ def ownership(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     p = [u["marks"] for u in r.units if u["status"] == E.PROVEN]
     m = [u["marks"] for u in r.units if u["status"] in (E.PROVEN, E.POSSIBLE)]
     r.evidence_verdict = I.MEETS if p else I.PARTIAL if m else I.UTV
+    if len(rows) == 1 and rows[0][0] is None:  # what else the row says of the software, each fact with its own paper
+        _beyond_ownership(ctx, item, text, r)
+        if any(u["status"] != E.PROVEN for u in r.units):
+            r.evidence_verdict = I.PARTIAL if any(u["status"] in (E.PROVEN, E.POSSIBLE) for u in r.units) else I.UTV
+            p, m = [], [rows[0][1]] if r.evidence_verdict == I.PARTIAL else []
     if s["kind"] != "person":
         _set(r, max(p, default=0.0), max(m, default=0.0))
     return r
