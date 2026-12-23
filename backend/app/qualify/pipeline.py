@@ -11,7 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks, link, papers, services, versions
+from . import checks, link, papers, read_test, services, versions
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience, experience_text, min_value
 from .llm import QualifyLLM
@@ -21,6 +21,7 @@ from .pms_client import PMSError, ReadOnlyPMS
 from .policy import UTV, finalize
 from .report import write_outputs
 from .template import flagged
+from ..qualify_tq.asked import checklist
 
 SCHEMA_VERSION = "qualify/2"  # /2 adds the "extraction" block and criterion_fingerprint (link.py)
 
@@ -139,15 +140,23 @@ def scan_notes(parts: list[dict[str, Any]], bag: EvidenceBag, asks_value: bool =
 
 def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     """The verdict of a row; of a condition the tender states in two versions, that of the stricter one (versions.py)."""
-    return versions.judge_versions(ctx, crit, lambda c: _judge_row(ctx, c))
+    verdict = versions.judge_versions(ctx, crit, lambda c: _judge_row(ctx, c))
+    if verdict.get("verdict") == "Meets" and ctx.llm.enabled:  # the general guard: everything asked was read (read_test.py)
+        listed = checklist(ctx.llm, crit.get("title") or "", str(crit.get("requirement") or ""), section=crit.get("id"))
+        types = verdict.get("check_types") or []
+        verdict = read_test.guard(ctx, {**crit, "_types": types}, verdict, listed, _judge_row)
+    return verdict
 
 
 def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     started = time.monotonic()
     bag = EvidenceBag(crit["id"])
     with ctx.stage("classify"):
-        types, how = checks.classify(crit, ctx)
-        types = checks.routed_types(crit, types)
+        if crit.get("_types"):  # decided again on a shorter text (read_test): the same checks look at it
+            types, how = [t for t in crit["_types"] if t not in ("similar_experience", "compliance_experience")], "rule"
+        else:
+            types, how = checks.classify(crit, ctx)
+            types = checks.routed_types(crit, types)
     original_requirement = crit.get("requirement")
     crit = {**crit, "check_types": types}
     estimate = P.estimate_inr((ctx.tender or {}).get("estimated_value"))

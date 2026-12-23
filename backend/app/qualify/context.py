@@ -37,6 +37,7 @@ class Ctx:
         self.id_flags: list[str] = []
         self.identity: dict[str, Any] = {}
         self._templates: dict[str, dict[str, Any]] = {}
+        self.replays: dict[tuple, dict[str, Any]] = {}  # (row, check): the past-work decision on another wording (read_test.py)
         self.named_providers: list | None = None  # services._named_providers, read once per tender
         self.ambiguities: list[dict[str, Any]] = []  # what extraction noted as unclear or contradictory in the tender
         self.rows: list[dict[str, Any]] = []  # every bid-stage row of the tender, for a row that refers to another
