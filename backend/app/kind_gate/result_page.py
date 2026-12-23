@@ -24,6 +24,7 @@ h1{font-size:25px;line-height:1.25;margin:0 0 4px}h2{font-size:19px;margin:36px 
 table{border-collapse:collapse;width:100%;margin:8px 0}td,th{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}th{background:var(--soft)}
 .row{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:12px 0;break-inside:avoid-page}
 .head{display:flex;gap:12px;justify-content:space-between;align-items:baseline}.head b{font-size:16px}
+.first{font-weight:600;margin:8px 0}
 .tag{white-space:nowrap;border-radius:5px;padding:2px 9px;font-weight:600;font-size:14px}
 .ok{background:#dff3e4;color:#14532d}.part{background:#fdf0cf;color:#6b4300}.bad{background:#fbdedb;color:#7f1d1d}.open{background:#e8eaee;color:#374151}.person{background:#e2e8fb;color:#243b86}
 blockquote{margin:6px 0;padding-left:12px;border-left:3px solid var(--line);color:#3b4252}ul{margin:4px 0;padding-left:20px}h3{font-size:14px;margin:10px 0 2px}
@@ -110,9 +111,10 @@ def technical(run: dict[str, Any]) -> str:
             name, tone = ANSWERS.get(str(tq_answer(r)), ANSWERS["Unable to Verify"])
         marks = f"{g(r.get('proven_marks'))} proven, {g(r.get('possible_marks'))} possible of {g(r.get('max_marks'))}" if r.get("covered") else f"{g(r.get('max_marks'))} marks"
         units = [f"<b>{_t(u.get('unit'), 200)}</b> ({_t(u.get('status'))}): {_t('; '.join(map(str, u.get('why') or [])), 400) or 'shown by its papers'}" for u in r.get("units") or []]
+        first = f'<p class="first">{_t(r["summary"], 700)}</p>' if r.get("summary") and r.get("covered") else ""  # what was found and why it is only possible
         why = [_t(r.get("person_reason"), 300)] if r.get("person_reason") else []
         out.append(f'<div class="row"><div class="head"><span><b>{_t(r.get("title"), 160)}</b> <span class="grey">{_t(r["id"])}{" · tender " + _t(r["rfp_page"]) if r.get("rfp_page") else ""} · '
-                   f'{marks}</span></span><span class="tag {tone}">{name}</span></div><blockquote>{_t(r.get("requirement"))}</blockquote>{_list("Why a person", why)}'
+                   f'{marks}</span></span><span class="tag {tone}">{name}</span></div>{first}<blockquote>{_t(r.get("requirement"))}</blockquote>{_list("Why a person", why)}'
                    f"{_list('What was found', units[:10])}{_papers(r) if r.get('covered') else ''}{_list('What is missing', [_t(x, 300) for x in r.get('to_get') or []])}</div>")
     return head + "".join(out)
 

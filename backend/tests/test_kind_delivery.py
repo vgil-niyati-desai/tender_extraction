@@ -64,6 +64,13 @@ def test_the_page_names_every_condition_the_paper_with_its_page_and_what_is_miss
     assert ">Met<" not in text and "Meets" not in text and "SECRET" not in text
 
 
+def test_the_first_line_of_a_technical_row_stands_before_everything_else():
+    item = {"id": "TQ-1", "type": "experience", "covered": True, "title": "Projects", "requirement": "THE TEXT", "max_marks": 10.0, "proven_marks": 5.0, "possible_marks": 0.0, "units": [],
+            "evidence": [], "pq": [], "verdict": "Partially Meets", "evidence_verdict": "Partially Meets", "summary": "Proven: Alpha Board."}
+    text = P.page({"tender_meta": {"title": "T"}}, {}, {"items": [item], "totals": {}})
+    assert text.index("Found by the app, a person confirms it: Alpha Board.") < text.index("THE TEXT") and "Proven: Alpha" not in text
+
+
 def test_a_passed_kind_shows_its_answer_and_an_ungated_run_never_does(monkeypatch, tmp_path):
     rubric, run = _run()
     (tmp_path / "s.json").write_text(json.dumps({"kinds": {"turnover": {"eligibility": "passed"}}}))

@@ -180,6 +180,15 @@ def test_technical_marks_of_a_closed_kind_are_possible_never_proven():
     assert G.gate_tq_row(tq(type="new", pq=[]), ALL)["proven_marks"] == 0.0  # a type nobody mapped
 
 
+def test_the_first_line_of_a_closed_kind_calls_nothing_proven():
+    says = "Proven: Alpha Board. That alone is below the lowest step. Found, not proven: Beta; Gamma; up to 5 of 10 marks are possible. Why only possible: no completion paper."
+    g = G.gate_tq_row(tq(summary=says, step="1 project"), set())
+    assert g["summary"] == "Found by the app, a person confirms it: Alpha Board. Found, not proven: Beta; Gamma. Why only possible: no completion paper." and g["step"] is None
+    assert "Proven:" not in M.report(G.gate_tq({"schema_version": "x", "tender": {"title": "T", "bid_date": None, "bid_date_source": ""}, "items": [tq(summary=says)],
+                                                "totals": M.totals([tq()], 10.0)}, set()))
+    assert G.gate_tq_row(tq(summary=says), {"past_work"})["summary"] == says and G._restore(json.loads(json.dumps(g)))["summary"] == says
+
+
 def test_technical_kinds_and_rows_people_score():
     assert K.tq_kinds(tq(type="turnover", pq=[{"check_types": ["turnover"]}, {"check_types": ["net_worth"]}])) == ["turnover", "net_worth_profit"]
     years = lambda *t: K.tq_kinds(tq(type="years", pq=[{"check_types": [x]} for x in t]))  # noqa: E731

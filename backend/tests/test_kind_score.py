@@ -163,6 +163,18 @@ def test_the_answer_of_a_technical_row_follows_its_proven_marks(name, row, accep
     assert says in "; ".join(got["why"]) and got["fewer_marks"] is (name == "right word, fewer marks")
 
 
+def test_the_share_of_too_careful_rows_stands_in_the_table_of_its_kind(tmp_path):
+    d = tmp_path / "r"
+    d.mkdir()
+    (d / "tq_verdicts.json").write_text(json.dumps({"items": [{**tq("Partially Meets", 2.0 if n < 3 else 5.0), "id": f"TQ-{n}"} for n in range(1, 11)], "totals": {}}))
+    want = [{"tender": "T", "row": f"TQ-{n}", "side": "technical", "accepted": ["Partially Meets"], "proven_marks": 5, "proof": [["a.pdf"]]} for n in range(1, 11)]
+    res = S.score(S.load_answers([answers(tmp_path, want)]), {"T": [d]})
+    past = res["kinds"]["technical"]["past_work"]
+    assert past["passed"] and past["counting"]["too_careful"] == 2
+    line = next(x for x in S.report(res).split("## Technical rows")[1].splitlines() if x.startswith("| Past work"))
+    assert "2 of 10 (20 %); live round no rows" in line and "Too careful" not in S.report(res).split("## Technical rows")[0]
+
+
 def test_a_failed_row_is_not_judged_and_a_row_people_score_is_unable_to_verify():
     want = {"tender": "T", "row": "TQ-1", "source": "unseen", "tuned_on": False, "accepted": ["Unable to Verify"], "proof": [], "kind": "staff"}
     assert S.score_row("technical", want, [{"id": "TQ-1", "type": "error", "error": "x", "verdict": None}])["got"] == ["not judged"]

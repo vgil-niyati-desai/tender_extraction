@@ -153,7 +153,8 @@ def score_row(side: str, want: dict[str, Any], runs: list[dict[str, Any] | None]
 
 def _count(rows: list[dict[str, Any]]) -> dict[str, int]:
     return {"rows": len(rows), "verdict_right": sum(r["verdict_right"] for r in rows), "both_right": sum(r["proof_right"] for r in rows),
-            "false_meets": sum(r["false_meets"] for r in rows), "false_dnm": sum(r["false_dnm"] for r in rows)}
+            "false_meets": sum(r["false_meets"] for r in rows), "false_dnm": sum(r["false_dnm"] for r in rows),
+            "too_careful": sum(bool(r.get("fewer_marks")) for r in rows)}
 
 
 def _enough(c: dict[str, int]) -> bool:
@@ -191,17 +192,23 @@ def _md(s: Any, n: int = 110) -> str:
     return " ".join(str(s or "").split()).replace("|", "/")[:n]
 
 
+def _share(c: dict[str, int]) -> str:
+    return f"{c['too_careful']} of {c['rows']} ({round(100 * c['too_careful'] / c['rows'])} %)" if c["rows"] else "no rows"
+
+
 def report(res: dict[str, Any]) -> str:
     out = ["# Which kinds of condition the app may decide", "", res["rule"] + ". Only rows nobody tuned on count for passing; a false Meets or a false Does Not "
            "Meet in the live round blocks a kind also on a tuned row. A row counts in every kind it has.", ""]
     for side in SIDES:
         used = {k: v for k, v in res["kinds"][side].items() if v["all"]["rows"] or k not in NEVER}
         out += [f"## {side.capitalize()} rows", "", "| Kind | Result | Rows that count | Verdict right | Verdict and proof right | False Meets | False Does Not Meet | "
-                "Live round: right of rows | Tuned rows, only listed: right of rows | Why not passed |", "|" + "---|" * 10]
+                "Live round: right of rows | Tuned rows, only listed: right of rows | " + ("Too careful: right word, fewer marks than the key | " if side == "technical" else "") + "Why not passed |",
+                "|" + "---|" * (11 if side == "technical" else 10)]
         for k, v in used.items():
             c = v["counting"]
             out.append(f"| {KINDS[k]} | {'**PASSED**' if v['passed'] else 'not passed'} | {c['rows']} | {c['verdict_right']} | {c['both_right']} | {c['false_meets']} | "
-                       f"{c['false_dnm']} | {v['live']['both_right']} of {v['live']['rows']} | {v['tuned']['both_right']} of {v['tuned']['rows']} | {'; '.join(v['why_not'])} |")
+                       f"{c['false_dnm']} | {v['live']['both_right']} of {v['live']['rows']} | {v['tuned']['both_right']} of {v['tuned']['rows']} | "
+                       + (f"{_share(c)}; live round {_share(v['live'])} | " if side == "technical" else "") + f"{'; '.join(v['why_not'])} |")
         few = [f"{KINDS[k]} ({v['counting']['rows']})" for k, v in used.items() if k not in NEVER and v["counting"]["rows"] < MIN_ROWS]
         out += ["", f"Fewer than {MIN_ROWS} rows that count: {', '.join(few) or 'none'}.", ""]
         if side == "technical" and (n := sum(r.get("fewer_marks", False) for r in res["rows"] if r["side"] == side)):

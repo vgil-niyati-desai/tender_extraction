@@ -110,6 +110,13 @@ def _found(text: Any) -> str:
     return re.sub(r"\bproven\b", "found", told(text))
 
 
+def _first_line(text: Any) -> str:
+    """The technical matcher's one sentence without its own judgement: what it calls proven is found, and a person confirms it."""
+    s = re.sub(r"^Proven:", "Found by the app, a person confirms it:", str(text or ""))
+    s = re.sub(r" That alone is below the lowest step\.|; up to [\d.]+ of [\d.]+ marks are possible", "", s)
+    return told(s)
+
+
 def gate_tq_row(row: dict[str, Any], ok: set[str]) -> dict[str, Any]:
     """One technical row: proven marks of a kind that has not passed become possible marks, its proven projects and papers possible ones."""
     row = _restore(copy.deepcopy(row))
@@ -128,6 +135,10 @@ def gate_tq_row(row: dict[str, Any], ok: set[str]) -> dict[str, Any]:
             _change(u, why=_told_all(u.get("why")))
     proven, possible = float(row.get("proven_marks") or 0), float(row.get("possible_marks") or 0)
     marks = {"proven_marks": 0.0, "possible_marks": round(proven + possible, 2)} if row.get("proven_marks") is not None else {}
+    if row.get("summary"):
+        _change(row, summary=_first_line(row["summary"]))
+    if row.get("step") is not None:
+        _change(row, step=None)
     _change(row, verdict=UTV, evidence_verdict=UTV, basis=_found(row.get("basis")) or None, pq=[], notes=[t for n in row.get("notes") or [] if (t := _found(n))],
             needs_review=[why, *(t for r in row.get("needs_review") or [] if not str(r).startswith("proven experience marks") and (t := _found(r)))],
             to_get=list(dict.fromkeys([u["to_get"] for u in row.get("units") or [] if u.get("to_get")] + list(row.get("to_get") or [])))[:12], **marks)
