@@ -1157,3 +1157,24 @@ def test_separated_conditions_reach_the_rubric_as_rows_of_their_own():
     for table, harvested in (([row("PQ-1", text, sl="Intro")], []), ([], [dict(row(None, text, sl="Intro"), harvested=True)])):
         rows, info = place_harvested(table, harvested, Relate(), None)
         assert len(rows) == 3 and info["separated"] == 2 and len({r["id"] for r in rows}) == 3
+
+
+@pytest.mark.parametrize("text,end,want", [
+    ("A consortium of three members may bid. Sub-contracting of any part of the work is not\npermitted. The MoU shall be enclosed.", "part of the work is not", "is not\npermitted."),
+    ("Bids of firms debarred on the date of opening shall\nbe rejected; others are evaluated.", "on the date of opening shall", "be rejected;"),
+    ("The bidder must own two cranes. The cranes must be insured.", "must own two cranes", "two cranes."),
+    ("Bids are filed on the site of the State www.tenders.gov.in. Late bids are ignored.", "of the State www.tenders.gov.in", "gov.in."),
+])
+def test_a_passage_never_ends_in_the_middle_of_its_sentence(text, end, want):
+    from backend.app.rubric.harvest import cut_text
+    assert cut_text(text, " ".join(text.split()[:5]), end).endswith(want)
+
+
+@pytest.mark.parametrize("req,cat,kept", [
+    ("Technical team of 10 professionals: not less than 51% of the proposed team", "manpower_strength", True),
+    ("The lead member shall execute at least 51% of the implementation", "jv_consortium", False),
+])
+def test_a_share_of_something_else_is_not_the_same_condition(req, cat, kept):
+    into = row("PQ-1", "The lead member shall execute not less than 51% of the core implementation responsibilities", cat="jv_consortium")
+    out, _ = relate_rows([into], [row("PQ-H1", req, "p.9", "14", cat)], Relate({req[:20]: ("same", "core implementation", "same")}), None)
+    assert (len(out) == 2) is kept

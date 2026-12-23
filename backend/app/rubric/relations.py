@@ -350,16 +350,26 @@ def asks_for_papers(row: dict) -> bool:
     return bool(_PAPERS.search(req[:260])) and not quantities(req) & {"money", "percent", "count"}
 
 
+def _matter(text: Any) -> set[str]:
+    """The words that say what a condition is about: without its numbers and 'not less than', which two thresholds share by chance."""
+    return {w for w in _content(text) if not re.search(r"\d", w)} - {"not", "less", "least", "more", "than", "minimum", "maximum", "bidder", "bidders", "shall", "must", "should"}
+
+
 def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference: str, others: str | None = None) -> tuple[str, bool, str]:
     """The model's answer about ``row`` against ``into``, corrected by what code can tell:
     - 'same', but limited to one State the other text does not name -> a version;
     - 'version', but a mere list of papers or two words ('Not permitted.') -> the same;
+    - 'same', but an amount or share of its own on another matter with hardly a word in common -> different;
     - which version is harder: code's answer (``harder``) before the model's;
     - 'version', but the text that would govern lacks a kind of threshold only the other states -> different rows."""
     req, other = str(row.get("requirement") or ""), str(into.get("requirement") or "")
     if relation == "same" and category(row) == category(into) and places(req) - places(other) \
             and len(_content(req) & _content(other)) >= 0.6 * len(_content(other)):
         relation, difference = "version", "limited to " + ", ".join(sorted(places(req))).title()
+    own = _matter(req)
+    if relation == "same" and is_bid(row) and category(row) != category(into) and quantities(req) & {"money", "percent", "count"} \
+            and own and len(own & _matter(f"{into.get('title') or ''} {full_text(into)}")) < 0.34 * len(own):
+        return "different", False, difference  # its own threshold on another matter: '51 % of the team' is not '51 % of the work'
     if relation == "same" and is_bid(row) and adds_something(req, others if others is not None else full_text(into), full_text(into)):
         relation = "different"
     if relation != "different" and category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and other_subject(req, other):
