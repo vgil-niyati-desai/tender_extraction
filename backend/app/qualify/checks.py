@@ -1159,6 +1159,18 @@ def audited_by_bid(ctx: Ctx) -> set[str]:
     return out
 
 
+def _flag_assumed_audit(ctx: Ctx, req: str, per: dict[str, Any]) -> None:
+    """'Audited' years whose latest year ended three to six months before the bid date, with no audited statement
+    dated by the bid date in PMS: counted on the common audit timetable, and said so."""
+    if not ctx.bid_date or not per.get("fys") or not P.says_audited(req):
+        return
+    last = max(per["fys"])
+    end_year = int(last[:4]) + 1
+    if P.audit_assumed(end_year, ctx.bid_date) and last not in audited_by_bid(ctx):
+        per["how"] = (f"{per.get('how') or ''}; FY {last} ended less than six months before the bid date and no "
+                      "audited statement dated by then is in PMS: its audit by the bid date is assumed").strip("; ")
+
+
 def fy_period(ctx: Ctx, req: str, p_default: str | None = "last three financial years") -> dict[str, Any]:
     """The shared period resolver for financial checks; 'last three financial years' only when the requirement names
     no period at all (said so). Audited years ('last three audited financial years') are the years that could be
@@ -1169,6 +1181,7 @@ def fy_period(ctx: Ctx, req: str, p_default: str | None = "last three financial 
             got = P.period(text, ctx.bid_date, financial=True, audited=audited, audited_fys={got["not_yet_audited"]})
         return got
     per = resolve(req, None)
+    _flag_assumed_audit(ctx, req, per)
     if not per["fys"] and not per["problem"] and per["kind"] is None and p_default:
         per = resolve(p_default, P.says_audited(req))
         if per["fys"]:

@@ -384,8 +384,15 @@ def says_audited(text: str, at: int | None = None) -> bool:
 
 
 def auditable_by(fy_end_year: int, bid_date: date) -> bool:
-    """The financial year ending 31 March ``fy_end_year`` could be audited by ``bid_date`` (six months after it ends)."""
-    return date(fy_end_year, 9, 30) <= bid_date
+    """The financial year ending 31 March ``fy_end_year`` could be audited by ``bid_date``: from three months after it
+    ends (audits of Indian companies are commonly signed from June; the statutory limit is the AGM by 30 September,
+    so a bid in July-September is flagged by ``audit_assumed``). A year ended weeks before the bid is never audited."""
+    return date(fy_end_year, 6, 30) <= bid_date
+
+
+def audit_assumed(fy_end_year: int, bid_date: date) -> bool:
+    """The year counts as audited by the bid date only on the common timetable, not on the statutory limit."""
+    return date(fy_end_year, 6, 30) <= bid_date < date(fy_end_year, 9, 30)
 
 
 def period(text: str, bid_date: date | None, *, financial: bool = False, audited: bool | None = None,

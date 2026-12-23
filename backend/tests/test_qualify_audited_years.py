@@ -55,12 +55,19 @@ def test_an_audited_statement_dated_by_the_bid_keeps_the_just_ended_year():
 
 
 @pytest.mark.parametrize("bid, fys", [
-    (date(2025, 9, 29), ["2021-22", "2022-23", "2023-24"]),
-    (date(2025, 9, 30), ["2022-23", "2023-24", "2024-25"]),  # six months after 31 March: auditable
+    (date(2025, 4, 15), ["2021-22", "2022-23", "2023-24"]),  # two weeks after the year end: not auditable
+    (date(2025, 6, 29), ["2021-22", "2022-23", "2023-24"]),
+    (date(2025, 6, 30), ["2022-23", "2023-24", "2024-25"]),  # three months after 31 March: auditable
     (date(2025, 12, 1), ["2022-23", "2023-24", "2024-25"]),
 ])
-def test_six_months_after_the_year_end_the_year_is_auditable(bid, fys):
+def test_three_months_after_the_year_end_the_year_is_auditable(bid, fys):
     assert P.period(AUDITED3, bid, financial=True)["fys"] == fys
+
+
+@pytest.mark.parametrize("bid, assumed", [(date(2024, 9, 12), True), (date(2024, 7, 1), True),
+                                          (date(2024, 9, 30), False), (date(2024, 6, 1), False)])
+def test_a_bid_three_to_six_months_after_the_year_end_assumes_the_audit(bid, assumed):
+    assert P.audit_assumed(2024, bid) is assumed
 
 
 @pytest.mark.parametrize("bid, fys", [(BID, ["2023-24"]), (date(2025, 12, 1), ["2024-25"])])
