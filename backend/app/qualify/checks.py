@@ -111,7 +111,8 @@ TYPE_WORDS = {
     r"worker|engineer|professional|resource|team", "local_presence": r"office|presence|located|branch|premises",
     "tax_registration": r"\bGST|\bPAN\b|\bTAN\b|EPF|\bPF\b|ESI|tax|registration|\bITR",
     "liquid_assets": r"liquid\s+assets?|working\s+capital|current\s+assets", "product_ownership": r"OEM|original\s+"
-    r"equipment|in-?house|own\s+product|IPR|copyright|proprietary", "oem_authorisation": r"OEM|authori[sz]",
+    r"equipment|in-?house|own\s+product|IPR|copyright|proprietary|original\s+software\s+developer|\bOSDs?\b|"
+    r"owners?\b|developers?\s+of", "oem_authorisation": r"OEM|authori[sz]",
     "legal_entity": r"compan|firm|registered|partnership|proprietor|LLP|societ|entity|incorporat",
 }
 
@@ -341,10 +342,18 @@ PROFIT_RX = re.compile(r"profit[\s-]*making|\bprofitable\b|net\s+profit|\bPAT\b|
 
 _LIQUID = re.compile(r"liquid\s+assets?|working\s+capital\s+of|current\s+assets?\s+(?:less|minus)\s+current\s+"
                      r"liabilit", re.I)
+# the bidder must be the software's developer / owner ('Only Original Software Developer (OSD) shall be eligible',
+# 'the bidder should be the IPR owner / product owner / developer of the proposed software'): proved by a copyright
+# registration of the product, not by the company's registration
+_DEVELOPER_SELF = re.compile(r"\bonly\s+(?:the\s+|an?\s+)?original\s+software\s+developers?\b|\b(?:be|is|being)\s+"
+                             r"(?:an?\s+|the\s+)?(?:original\s+software\s+developers?\b|OSDs?\b|(?:IPR|product|software)\s+"
+                             r"owners?\b|owners?\s+of\s+(?:the\s+)?(?:proposed|offered|quoted)\s+(?:software|product|solution|"
+                             r"application)|(?:original\s+)?developers?\s+of\s+(?:the\s+)?(?:proposed|offered|quoted)\s+"
+                             r"(?:software|product|solution|application))", re.I)
 # the bidder itself must own the product ('be the OEM of', 'in-house developed', 'own product', 'IPR')
 _OEM_SELF = re.compile(r"\b(?:be|is|being)\s+(?:an?\s+|the\s+)?(?:OEM|original\s+equipment\s+manufacturer)\b|"
                        r"\bin-?house\s+(?:developed|built)\b|\bown\s+(?:developed\s+)?product\b|"
-                       r"\bowner\s+of\s+(?:the\s+)?(?:IPR|intellectual|source\s+code)", re.I)
+                       r"\bowner\s+of\s+(?:the\s+)?(?:IPR|intellectual|source\s+code)|" + _DEVELOPER_SELF.pattern, re.I)
 # an authorisation from the product's maker ('authorised implementation partner of the OEM', 'MAF')
 _OEM_PARTNER = re.compile(r"(?:OEM|vendor|manufacturer|principal)'?s?\W+(?:\w+\W+){0,3}authori[sz]ed\s+"
                           r"(?:implementation\s+)?(?:partner|representative|dealer|reseller|service\s+provider|"
@@ -3035,6 +3044,11 @@ _REGISTRATION_BOILERPLATE = {"office", "registrar", "copyrights", "registration"
                              "nationality", "publication", "published", "unpublished", "language", "rights", "deputy"}
 
 
+# words of a developer / owner condition that name no product ('Only Original Software Developer shall bid')
+_DEVELOPER_ROLE_WORDS = {"only", "osd", "osds", "developer", "developers", "owner", "owners", "submit", "bid", "bids",
+                         "bidders", "may", "shall", "should", "must", "can", "will", "are"}
+
+
 def _product_items(req: str) -> list[str]:
     """The products the bidder must own: the list after 'OEM ... for' / 'in-house developed', split per item."""
     m = re.search(r"(?:OEM|original\s+equipment\s+manufacturer|in-?house\s+developed|own)\b[^:]{0,40}?"
@@ -3075,11 +3089,26 @@ def check_product_ownership(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
                                                 f"{title.group(1) if title else text[:600]}")
                      - _REGISTRATION_BOILERPLATE))
     parts = []
-    for item in _product_items(req):
+    items = _product_items(req)
+    tender_product = None
+    named = [i for i in items if i != req and not _DEVELOPER_SELF.search(i) and
+             {w.lower() for w in re.findall(r"[A-Za-z]+", i)} - _PRODUCT_STOP - _DEVELOPER_ROLE_WORDS]
+    if not named and _DEVELOPER_SELF.search(req):
+        # 'Only the Original Software Developer may bid' names no product: the product is the one this tender buys
+        t = ctx.tender or {}
+        tender_product = " ".join(str(t.get(k) or "") for k in ("title", "scope_summary")).strip() or None
+        items = [tender_product] if tender_product else items
+    for item in items:
         words = _key_words(item) - _REGISTRATION_BOILERPLATE
-        label = f"Bidder owns the product: {item[:80]}"
-        hit = next(((d, meta, pages) for d, meta, pages, kw in held if words and len(words & kw) >= min(2, len(words))),
-                   None)
+        label = f"Bidder owns the product: {item[:80]}" if not tender_product else \
+            f"Bidder is the original developer of the tender's software " \
+            f"({str((ctx.tender or {}).get('scope_summary') or item)[:80]})"
+        if tender_product:  # many words: the registration sharing the most of them, at least two
+            scored = sorted(((len(words & kw), (d, meta, pages)) for d, meta, pages, kw in held), key=lambda x: -x[0])
+            hit = scored[0][1] if scored and scored[0][0] >= 2 else None
+        else:
+            hit = next(((d, meta, pages) for d, meta, pages, kw in held
+                        if words and len(words & kw) >= min(2, len(words))), None)
         if not hit:
             p = part(label, "product_ownership", UTV, f"no copyright / IPR registration for '{item[:80]}' in PMS",
                      gaps=[f"ownership of '{item[:60]}' not shown"],
@@ -3089,7 +3118,9 @@ def check_product_ownership(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
             continue
         d, meta, pages = hit
         n, t = min(pages.items())
-        line = next((ln.strip() for ln in t.splitlines() if words & _key_words(ln)), None)
+        line = next((ln.strip() for ln in t.splitlines() if words & _key_words(ln)), None) if not tender_product else \
+            max((ln.strip() for ln in t.splitlines() if words & (_key_words(ln) - _REGISTRATION_BOILERPLATE)),
+                key=lambda ln: len(words & _key_words(ln)), default=None)
         ids = [bag.add_quote(meta, pages, line, page=n, extracted_by="pattern",
                              fact=f"{d.get('document_type')}: {line[:120]}", supports=label)] if line else []
         ids = [i for i in ids if i]
