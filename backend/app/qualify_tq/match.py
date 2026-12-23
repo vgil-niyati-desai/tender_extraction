@@ -769,7 +769,9 @@ def first_line(row: dict[str, Any]) -> str:
         unread += " But a question to the model was not answered, so this may change: run this row again."
     if proven:
         short = " That alone is below the lowest step." if row.get("step") and not row.get("proven_marks") and row.get("marks_calculated") else ""
-        return f"Proven: {names(proven)}." + short + (f" Found, not proven: {names(possible)}{marks}.{why}" if possible else "") + unread
+        things = list(dict.fromkeys(str(t) for u in proven for t in u.get("proven_items") or []))  # of a list, the things that are proven, not only by whom
+        what = f"{', '.join(things[:8])}{f' and {len(things) - 8} more' if len(things) > 8 else ''} ({names(proven)})" if things else names(proven)
+        return f"Proven: {what}." + short + (f" Found, not proven: {names(possible)}{marks}.{why}" if possible else "") + unread
     if possible:
         return f"Found, but not proven: {names(possible)}{marks}.{why}{unread}"
     if unread and not units:

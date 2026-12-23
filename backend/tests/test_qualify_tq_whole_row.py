@@ -342,6 +342,8 @@ def shown(name, status, why=()):
 @pytest.mark.parametrize("row, begins, holds, never", [
     ({"units": [shown("Alpha Bank", "possible", ["only award documents: completed work is not shown"]), shown("Beta Bank", "possible", ["only award documents: completed work is not shown"])], "possible_marks": 10.0, "max_marks": 10},
      "Found, but not proven: Alpha Bank; Beta Bank; up to 10 of 10 marks are possible.", "only award documents", "Nothing found"),
+    ({"units": [{**shown("Alpha Bank", "proven"), "proven_items": ["IMPS"], "shown_items": ["IMPS", "UPI"]}, shown("Beta Bank", "possible", ["only award documents"])], "proven_marks": 0.0, "possible_marks": 0.0, "max_marks": 5,
+      "marks_calculated": False, "person_reason": "people give these marks; see below"}, "Proven: IMPS (Alpha Bank). Found, not proven: Beta Bank.", "A person scores it: people give these marks", "UPI"),
     ({"units": [], "possible_marks": 0.0, "max_marks": 10}, "Nothing found in PMS", "", "Found, but"), ({"units": [shown("x", "not shown")], "possible_marks": 0.0, "max_marks": 10}, "Nothing found in PMS", "", "Proven"),
     ({"units": [shown("Alpha Bank", "proven")], "proven_marks": 0.0, "possible_marks": 0.0, "max_marks": 5, "step": {"text": ""}, "marks_calculated": True}, "Proven: Alpha Bank.", "below the lowest step", "Nothing found"),
     ({"units": [shown(n, "possible", ["the row also says 'Goa', which no check has looked at"]) for n in "ABCDE"], "possible_marks": 4.0, "max_marks": 10}, "Found, but not proven: A; B; C and 2 more; up to 4 of 10", "Goa", "Nothing found"),
