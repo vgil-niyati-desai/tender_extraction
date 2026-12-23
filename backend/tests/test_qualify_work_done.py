@@ -106,3 +106,14 @@ def test_an_installation_certificate_and_a_panel_letter_are_read_but_prove_no_co
 def test_a_choice_of_proofs_accepts_the_order_only_where_one_choice_is_the_order_alone(proof, needed):
     from backend.app.qualify.experience import needs_completion_proof
     assert needs_completion_proof(proof) is needed
+
+
+@pytest.mark.parametrize("text, proof, kind", [
+    ("experience of completed/ongoing software projects", "Any one of: 1. Work Order + Completion Certificate OR 2. Work Order + Certificate from the client", "build"),
+    ("experience of completed/ongoing software projects", "Copies of work orders", "orders"),
+    ("experience of software development", "Work order along with completion certificate", "completed"),
+    ("experience of software development", "Work order or completion certificate", "build"),
+    ("experience of hosting and maintenance", "Work order", "service"), ("should have received two orders for software", "Copies of work orders", "orders")])
+def test_the_kind_of_condition_and_a_certificate_the_tender_demands(text, proof, kind):
+    from backend.app.qualify.experience import work_kind
+    assert work_kind(text, proof) == kind

@@ -1387,8 +1387,9 @@ def work_kind(text: str, proof: str | None, kind: str | None = None) -> str:
     """What the condition asks of the work (done.KINDS). A completion paper the tender itself demands beside the order asks for finished
     work; that it merely lists an order among the papers it accepts changes nothing."""
     kind = kind or DN.condition_kind(text)
-    if kind in ("service", "build") and (proof or "").strip() and _PROOF_COMPLETION.search(proof or "") and needs_completion_proof(proof):
-        return "completed"
+    if (proof or "").strip() and _PROOF_COMPLETION.search(proof or "") and needs_completion_proof(proof):
+        # ongoing work may count, but the client's certificate asked beside the order must still show that it is under way
+        return "build" if kind == "orders" else "completed"
     return kind
 
 
