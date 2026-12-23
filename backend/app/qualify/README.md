@@ -47,17 +47,21 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
    prescribed format") or a formality category (consortium, bid security/EMD, land border, integrity pact ...) is a
    declaration whatever its category. Net worth, audited statements/ITRs, headcount and statutory registrations
    have checks of their own. The LLM is asked only when the category maps to nothing.
-   * **Fact plan** (`fact_plan.py`, hybrid mode): before the checks run, one `qwen3.8-27b` call per row (JSON schema,
-     temperature 0, three at a time) lists the separate facts the row asks for: verbatim words, the check that could
-     prove each one or `none`, whose condition it is, numbers, period, qualifiers, accepted proof, either/or, and
-     whether it is a fact to prove, a declaration or paperwork. The planner sees no company document and gives no
-     verdict. Code verifies that the words and numbers are in the row and that no substantial passage is left out;
-     otherwise it asks once more, then the rules above stand and the row is flagged. A verified plan replaces the rule
-     types; named financial proofs are still added by rule. Guards: a fact no check verifies, or one every member must
-     satisfy alone, is an Unable to Verify part, so the row cannot be Meets; a third party's fact never gives Does Not
-     Meet; a row of rules and undertakings only is a declaration; one satisfied side of "A or B" is enough. The plan
-     and its difference from the rules are in `verdicts.json` -> `criteria[].fact_plan`. `run --no-plan` switches it
-     off.
+   * **Fact plan** (`fact_plan.py`, switch `run --fact-plan off|add|replace`, **off by default**): one `qwen3.8-27b`
+     call per row (JSON schema, temperature 0, three at a time) lists the separate facts the row asks for: verbatim
+     words, the check that could prove each one or `none`, whose condition it is, numbers, period, qualifiers, proof,
+     either/or, and whether it is a fact to prove, a declaration or paperwork. The planner sees no company document and
+     gives no verdict. Code verifies that the words and numbers are in the row and that no substantial passage is left
+     out; otherwise it asks once more, then the rules stand and the row is flagged.
+     * `add`: the rules' types and parts stay as they are. A kind of check only the plan names runs as a further part;
+       the row is flagged when the two disagree on the kind; a fact no check verifies, or one every member must satisfy
+       alone, is named in a part of its own and blocks Meets (nothing else changes: it never lowers a Partially Meets
+       or gives Does Not Meet).
+     * `replace`: a verified plan decides the types; one satisfied side of "A or B" is enough; a row of rules and
+       undertakings only is a declaration.
+
+     In both, a third party's fact never gives Does Not Meet through a check the plan asked for. The plan and its
+     difference from the rules are in `verdicts.json` -> `criteria[].fact_plan`.
 2. **Retrieve** per check type: `company full=1` documents (GST, PAN, incorporation, CA certificates, financial
    statements, ISO/CMMI, MoA, EPF returns), `staff` / `staff_stats`, and for experience: `projects` (all), `search`
    (deterministic keywords + synonyms, plus up to 4 LLM queries), an LLM shortlist over the project list, and
@@ -126,7 +130,15 @@ Default run folder: `~/apps/tender-extraction-bakeoff/qualify/<tender>/<timestam
    * experience extras: the judge is told what the tender is for ("similar" = similar to this tender); a minimum
      contract value is checked in code against amounts quoted on the project's pages (an LoI/work order is read too
      when a value matters); "work order & go-live certificate" needs both; a judge reason that contradicts its own
-     "match" is flagged for review; "with N employees on its payroll" becomes a headcount part.
+     "match" is flagged for review; "with N employees on its payroll" becomes a headcount part. When the
+     requirement says "similar work" without naming the kind of work, retrieval adds keyword terms from the tender's
+     title / brief and the judge names the type-of-work attribute at the level of the scope's system or service
+     category (not the tender's own client or programme words). A minimum value given only per count option ("one
+     work of Rs 2 Cr OR two of Rs 1.5 Cr") also makes award documents be read to page 10 for their value. In "should
+     have experience of A and must have experience of B for at least N clients", A is a condition on the set (one
+     project must show it), not on every counted project.
+   * quotes on scanned pages: a quote whose words appear in order on the page with only missing whitespace between
+     them (OCR "oneMEITYempaneled") is verified (`substring_ocr`), whole words only, quotes of 25+ characters.
    * **look-back window and hard guards**: "last N years" counts back from the criterion's own "as on" date (else
      the bid date); "last N financial / fiscal years" starts on 1 April of the first of the last N completed FYs; an
      explicit FY list starts on 1 April of its first year. Whatever the judge read, a project whose latest

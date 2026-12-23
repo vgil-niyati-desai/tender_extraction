@@ -27,6 +27,7 @@ class Ctx:
         self.bid_date = bid_date
         self.tender = tender
         self.fact_plans: dict[str, dict[str, Any]] = {}  # criterion id -> verified plan (fact_plan.py)
+        self.plan_mode = "replace"  # how a plan is used when there is one; run() sets it ("off": none is made)
         self.bid_text = str((tender or {}).get("final_submission_date") or (tender or {}).get("original_submission_date")
                             or "")
         self.stage_seconds: dict[str, float] = {}

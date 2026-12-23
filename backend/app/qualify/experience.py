@@ -106,6 +106,40 @@ def keyword_terms(crit: dict[str, Any], text: str) -> list[str]:
     return out[:10]
 
 
+# words that never name a kind of work: a requirement whose own terms are only these ('similar work', 'estimated
+# cost', 'work order') does not say what 'similar' is
+_GENERIC_WORK = set("similar work works nature estimated cost value order orders copy copies project projects "
+                    "assignment assignments contract contracts executed completed job jobs kind type same such related "
+                    "detailed below each least completion certificate certificates proof purchase letter award "
+                    "intent".split())
+
+
+# keyword-table entries that name the tender's client, not a kind of work
+_CLIENT_KEYS = {"educational", "institute"}
+
+
+def own_work_terms(terms: list[str]) -> list[str]:
+    """The search terms that name a kind of work (not 'similar work', 'estimated cost', numbers or percentages)."""
+    return [t for t in terms if not re.search(r"\d|%", t)
+            and any(w not in _GENERIC_WORK and w not in _STOP for w in re.findall(r"[a-z]+", t.lower()))]
+
+
+def scope_terms(tender: dict[str, Any] | None) -> list[str]:
+    """Search terms for the kind of work the tender itself is for (its title and brief), at the level of the
+    keyword table ('Academic ERP System' -> 'ERP'): used when a requirement asks for 'similar' work and does not say
+    what that is. Retrieval only."""
+    t = tender or {}
+    low = f"{t.get('title') or ''}. {t.get('executive_brief') or ''}".lower()
+    terms = [x for key, syns in SYNONYMS.items() if key not in _CLIENT_KEYS
+             and re.search(rf"\b{re.escape(key)}(?:s|es)?\b", low) for x in syns]
+    return list(dict.fromkeys(terms))[:10]
+
+
+def similar_undefined(text: str, terms: list[str]) -> bool:
+    """'similar work(s)' with no kind of work named in the requirement's own words or search terms."""
+    return bool(_SIMILAR.search(text or "")) and not own_work_terms(terms)
+
+
 def _score(title: str, terms: list[str]) -> int:
     low = title.lower()
     return sum(2 if len(t) > 4 else 1 for t in terms if t.lower() in low)
@@ -116,8 +150,10 @@ def _llm_queries(ctx: Ctx, crit: dict, text: str) -> list[str]:
         "queries",
         "You write short search queries (2-4 words each) to find a company's past project documents (work orders, "
         "completion certificates, contracts) that would prove a tender experience requirement. Include synonyms "
-        "(e.g. website/web portal). Reply with JSON {\"queries\": [\"...\", ...]} with at most 4 queries.",
-        f"Requirement: {text}", max_tokens=200, section=crit.get("id"))
+        "(e.g. website/web portal). When the requirement only says 'similar work', the queries name the kind of "
+        "work the tender is for (e.g. 'ERP software', 'mobile app development'), never 'similar work' itself. Reply "
+        "with JSON {\"queries\": [\"...\", ...]} with at most 4 queries.",
+        f"{_tender_context(ctx, text)}Requirement: {text}", max_tokens=200, section=crit.get("id"))
     return [str(q)[:60] for q in (got or {}).get("queries") or [] if isinstance(q, str)][:4]
 
 
@@ -133,7 +169,7 @@ def _llm_shortlist(ctx: Ctx, crit: dict, text: str, projects: list[dict]) -> lis
         "an ERP for a college is relevant to 'educational institutes'), but skip clearly unrelated work. Reply with "
         "JSON {\"projects\": [{\"id\": \"<project id>\", \"why\": \"<short>\"}]} with at most 10 projects, most "
         "relevant first. Use only ids from the list.",
-        f"Requirement: {text}\n\nProjects (id | start | title | client | document types):\n{lines}",
+        f"{_tender_context(ctx, text)}Requirement: {text}\n\nProjects (id | start | title | client | document types):\n{lines}",
         max_tokens=900, section=crit.get("id"))
     ids = {p["id"] for p in projects}
     return [(str(x.get("id")), str(x.get("why") or "")) for x in (got or {}).get("projects") or []
@@ -153,7 +189,7 @@ def value_candidates(text: str, projects: list[dict]) -> list[str]:
     """Projects to READ when the requirement sets a minimum contract value: PMS record value at or above it and a
     client whose name fits the client types the requirement lists. The record value only chooses what to read; the
     verdict uses amounts quoted on the pages."""
-    threshold = value_threshold(text)
+    threshold = min_value(text)
     if not threshold:
         return []
     kinds = [k for k, rx in _CLIENT_WORDS.items() if re.search(k[:5], text, re.I)]
@@ -246,6 +282,8 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
     candidates and the LLM's suggestions (queries, shortlist) only ADD to it, up to the overall bound. Every
     candidate carries the reasons it was included."""
     terms = keyword_terms(crit, text)
+    if similar_undefined(text, terms):  # 'similar work' undefined: search for the kind of work the tender is for
+        terms = list(dict.fromkeys(scope_terms(ctx.tender) + terms))[:10]
     queries = list(terms[:5])
     if ctx.llm.enabled:
         for q in _llm_queries(ctx, crit, text):
@@ -394,13 +432,13 @@ def _read(ctx: Ctx, doc_id: str, value: bool = False) -> tuple[dict, dict[int, s
 
 
 def _extract(ctx: Ctx, crit: dict, text: str, doc: dict, project: dict | None, bag: EvidenceBag) -> list[str]:
-    meta, pages = _read(ctx, doc["id"], value=bool(value_threshold(text)) and doc.get("document_type") in AWARD_DOCS)
+    meta, pages = _read(ctx, doc["id"], value=bool(min_value(text)) and doc.get("document_type") in AWARD_DOCS)
     if not pages:
         return []
     meta.setdefault("project_title", (project or {}).get("title"))
     meta.setdefault("client_name", (project or {}).get("client"))
     body = "\n\n".join(f"=== Page {n} ===\n{t}" for n, t in sorted(pages.items()))[:24000]
-    value_note = VALUE_EXTRACT_NOTE if value_threshold(text) else ""
+    value_note = VALUE_EXTRACT_NOTE if min_value(text) else ""
     got = ctx.llm.json_call(
         "extract", EXTRACT_SYSTEM,
         f"{_tender_context(ctx, text)}Tender requirement: {text}\n{value_note}\nDocument: {meta.get('file_name')} ({meta.get('document_type')}, client "
@@ -482,7 +520,11 @@ def _tender_context(ctx: Ctx, text: str | None = None) -> str:
     if not title and not brief:
         return ""
     return (f"This tender is for: {title}. {brief[:400]}\n'Similar' / 'related' work in the requirement means work "
-            "similar to THIS tender's scope, not to the bidder's own line of business.\n\n")
+            "similar to THIS tender's scope, not to the bidder's own line of business. If the requirement does not "
+            "itself say what kind of work is similar, the type-of-work attribute is the kind of work this tender's "
+            "scope is for, named at the level of its system or service category (e.g. 'ERP software development', "
+            "'mobile app development', 'cloud hosting and O&M'), without this tender's own client, sector, programme "
+            "or module names; that kind of system or service done for another client or sector is 'same'.\n\n")
 
 
 _WT_ORDER = {"different": 0, "close": 1, "same": 2}
@@ -601,10 +643,41 @@ _INCLUDING = re.compile(r"\(\s*including\s+(?:at\s+least\s+)?(?:one\s+|1\s+|a\s+
                         r"([^;]{3,160})", re.I)
 
 
+# 'should have experience of A and must have experience of B for at least 2 clients': two experience clauses, only
+# one of which is counted. The uncounted one (A) is a condition of the bidder's work as a whole (any one project
+# shows it), not of every counted project.
+_AND_MODAL = re.compile(r"\s+(?:and|&)\s+(?:also\s+)?(?:(?:the\s+)?(?:bidder|firm|agency|company|tenderer)\s+)?"
+                        r"(?:must|should|shall)\s+(?:also\s+)?(?:have|possess)\b", re.I)
+_EXPERIENCE_OF = re.compile(r"\b(?:have|possess)\s+(?:the\s+|an?\s+|prior\s+|proven\s+|relevant\s+)?experiences?\s+"
+                            r"(?:of|in|on|with)\s+", re.I)
+
+
+def _uncounted_clause(text: str) -> str | None:
+    for sentence in re.split(r"(?<=[.;])\s+", text or ""):
+        m = _AND_MODAL.search(sentence)
+        if not m:
+            continue
+        left, right = sentence[:m.start()], sentence[m.start():]
+        counted_left, counted_right = bool(required_counts(left)), bool(required_counts(right))
+        if counted_left == counted_right:
+            continue
+        free = right if counted_left else left
+        e = _EXPERIENCE_OF.search(free)
+        if not e:
+            continue
+        got = WINDOW_RX.split(free[e.end():])[0]
+        got = re.sub(r"\s+(?:during|in|within|over)(?:\s+the)?\s*$", "", got).strip(" ,;.")
+        if len(got) >= 3:
+            return " ".join(got.split())
+    return None
+
+
 def set_condition(text: str) -> str | None:
+    """What the SET of projects must include ('including one for a PSU'), or an uncounted experience clause next
+    to a counted one ('experience of working on cross platforms and ... for at least 2 clients')."""
     m = _INCLUDING.search(text or "")
     if not m:
-        return None
+        return _uncounted_clause(text)
     got = re.split(r"\.\s+(?=[A-Z])|\.$", m.group(1) or m.group(2))[0]
     return " ".join(got.split()) or None
 
@@ -844,6 +917,14 @@ _VALUE_REQ_AFTER = re.compile(_VALUE_WORD + r"\b[^.;]{0,40}?(?:Rs\.?|INR|₹)\s*
 _AMOUNT = re.compile(r"(?:Rs\.?|INR|₹)\s*([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(crores?|cr\b|lakhs?|lacs?)?|"
                      r"([\d,]+(?:\.\d+)?)\s*(crores?|lakhs?|lacs?)\b", re.I)
 _UNIT = {"crore": 1e7, "crores": 1e7, "cr": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5}
+
+
+def min_value(text: str) -> float | None:
+    """The lowest project value the requirement accepts: its minimum value, or the smallest value among its
+    count/value options ('one work of Rs 2 crore OR two of Rs 1.5 crore ...'). Decides whether award documents are
+    read for their value; the verdict checks each option in assess()."""
+    options = count_options(text)
+    return min(o["value"] for o in options) if options else value_threshold(text)
 
 
 def value_threshold(text: str) -> float | None:
@@ -1155,7 +1236,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         alt_attr["core"] = True
     client_attr = bool(options) and sum(bool(_CLIENT_OPTION.search(o)) for o in options) * 2 >= len(options)
     set_text = set_condition(text)
-    set_attrs = {a["n"] for a in attrs if set_text and not a["options"] and _overlap(a["text"], set_text) >= 0.6}
+    # an attribute with a single 'option' (the attribute itself) has no alternatives: it can be the set condition
+    set_attrs = {a["n"] for a in attrs if set_text and len(a["options"] or []) <= 1 and
+                 _overlap(a["text"], set_text) >= 0.6}
     for a in attrs:
         if a["n"] in set_attrs:
             a["core"] = False
@@ -1419,6 +1502,10 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         deciding = matches if verdict_value == MEETS else used_projects
         if not any(set(a["set_shown"]) & set_attrs for a in deciding):
             set_gap = f"none of the projects shows {set_text} (the projects must include one)"
+            elsewhere = [a for a in assessed if a not in deciding and set(a["set_shown"]) & set_attrs]
+            if elsewhere:  # shown, but by a project that does not count (e.g. outside the look-back window)
+                set_gap += (f"; shown only by {elsewhere[0]['project']}, which does not count ("
+                            + ("; ".join(elsewhere[0]["caveats"]) or "it fails another condition") + ")")
             if verdict_value == MEETS:
                 verdict_value, rule_applied = PARTIAL, True
     # ---- text generated from the verdict
@@ -1541,7 +1628,7 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         targets: list[tuple[dict, dict | None]] = []
         details: dict[str, dict] = {}
         for p in found["projects"]:
-            detail, docs = _proof_docs(ctx, p, want_value=bool(value_threshold(text)))
+            detail, docs = _proof_docs(ctx, p, want_value=bool(min_value(text)))
             details[p["id"]] = detail
             targets += [(d, p) for d in docs]
         if count_bound(text):
@@ -1561,7 +1648,7 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         return [p], info
     with ctx.stage("extract"):
         for d, p in targets:  # read every candidate's pages first (PMS is sequential, rate-limited)
-            _read(ctx, d["id"], value=bool(value_threshold(text)) and d.get("document_type") in AWARD_DOCS)
+            _read(ctx, d["id"], value=bool(min_value(text)) and d.get("document_type") in AWARD_DOCS)
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda t: _extract(ctx, crit, text, t[0], t[1], bag), targets))
         for d, p in targets:

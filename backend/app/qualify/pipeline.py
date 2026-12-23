@@ -42,7 +42,10 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
     with ctx.stage("retrieve+rules"):
         if t == "legal_entity":
             place = checks.check_registration_state(ctx, crit, bag)
-            return [checks.check_legal_entity(ctx, crit, bag)] + ([place] if place else []), None, [], {}
+            entity = checks.check_legal_entity(ctx, crit, bag)
+            if entity.get("no_entity_condition") and len(crit.get("check_types") or []) > 1:
+                entity = None  # the row's own conditions are other checks' parts; no entity part to show
+            return ([entity] if entity else []) + ([place] if place else []), None, [], {}
         if t == "years_in_business":
             return [checks.check_years_in_business(ctx, crit, bag)], None, [], {}
         if t == "turnover":
@@ -89,9 +92,10 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         types, how = checks.classify(crit, ctx)
         types = checks.routed_types(crit, types)
         plan, rule_types = ctx.fact_plans.get(crit["id"]), types
-        settled = fact_plan.settle(crit, plan, rule_types)  # None: the rules' types stand
+        adding = ctx.plan_mode == "add"
+        settled = (fact_plan.supplement if adding else fact_plan.settle)(crit, plan, rule_types)  # None: rules stand
         if settled:
-            types, how = settled["types"], "plan"
+            types, how = settled["types"], how if adding else "plan"
     original_requirement = crit.get("requirement")
     crit = {**crit, "check_types": types}
     estimate = P.estimate_inr((ctx.tender or {}).get("estimated_value"))
@@ -108,6 +112,10 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
             got, basis_t, notes_t, retrieval_t = [part(crit.get("title") or "Requirement", t, UTV,
                                                        f"PMS data not available: {error}", decided_by="none",
                                                        gaps=["PMS read failed"])], None, [], {}
+        if t == "declaration" and len(types) > 1:  # an undertaking that also encloses proof: the undertaking is an
+            for p in got:                            # action for the bidder, the proof parts decide
+                p["formality"] = True
+            basis_t = None
         parts += got
         basis = basis_t or basis
         notes += notes_t
@@ -128,8 +136,9 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
             p["noncompliance_evidence_ids"] = []
             p.setdefault("needs_review", []).append(f"Does Not Meet from a {p.get('check_type')} check that the "
                                                     "requirement does not ask for was set aside")
+    parts = checks.facility_certificate_parts(crit, parts)  # certificates asked of a proposed DC / DRC / facility
     if settled:  # facts no check verifies, facts of others and of every member hold the verdict back
-        parts = fact_plan.apply(crit, settled, parts)
+        parts = fact_plan.add_to_rules(settled, parts) if adding else fact_plan.apply(crit, settled, parts)
     elif plan and parts:  # the planner's reading did not pass the checks in code: the rules stand, a person looks
         parts[0].setdefault("needs_review", []).append("the requirement could not be split into facts reliably; the "
                                                        "rules' reading was used")
@@ -151,8 +160,9 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
     checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict
-    verdict["condition_holder"] = holder or next(iter((settled or {}).get("holder", {}).values()), "bidder")
-    verdict["fact_plan"] = fact_plan.describe(plan, settled, rule_types)
+    of_plan = {} if adding else (settled or {}).get("holder", {})
+    verdict["condition_holder"] = holder or next(iter(of_plan.values()), "bidder")
+    verdict["fact_plan"] = fact_plan.describe(plan, settled, rule_types, ctx.plan_mode)
     if crit.get("estimate_note") and "requirement" in verdict:
         verdict["requirement"] = original_requirement  # the row as extracted; the rupee figures are in the explanation
     verdict["template_checks"] = [
@@ -191,7 +201,7 @@ def _fact_counts(results: list[dict[str, Any]]) -> dict[str, int]:
 
 def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[str] | None = None,
         replay_dirs: list[Path] | None = None, offline: bool = False, pms: ReadOnlyPMS | None = None,
-        llm: QualifyLLM | None = None, tender_id: str | None = None, use_plan: bool = True) -> dict[str, Any]:
+        llm: QualifyLLM | None = None, tender_id: str | None = None, plan_mode: str = "off") -> dict[str, Any]:
     t0 = time.monotonic()
     tender_id, tender_id_source = link.resolve_tender_id(rubric_path, tender_id)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -208,7 +218,8 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
             checks.id_crosscheck(ctx)
         except Exception as error:  # noqa: BLE001 - a cross-check failure must not stop the run
             ctx.id_flags = [f"ID cross-check failed: {error}"]
-    if use_plan:
+    ctx.plan_mode = plan_mode
+    if plan_mode != "off":
         with ctx.stage("fact_plan"):
             ctx.fact_plans = fact_plan.plan_all(llm, criteria)
     results = []

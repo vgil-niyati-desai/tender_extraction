@@ -182,7 +182,10 @@ def _held(family, version, until, issued=date(2026, 1, 1), surveillance=None, nu
 def test_certificate_equivalence_newer_version_meets_with_a_note_after_the_transition():
     res = certificate_verdict("27001", "2013", [_held("27001", "2022", date(2027, 10, 25))], BID)
     assert res["verdict"] == MEETS and "supersedes" in res["notes"][0]
-    early = certificate_verdict("27001", "2013", [_held("27001", "2022", date(2027, 10, 25))], date(2024, 6, 1))
+    # issued before the early bid date, so only the version question is tested (a certificate first issued after the
+    # bid date is Unable to Verify on its own: see test_a_certificate_edition_issued_after_the_bid_date_...)
+    early = certificate_verdict("27001", "2013", [_held("27001", "2022", date(2027, 10, 25), issued=date(2023, 1, 1))],
+                                date(2024, 6, 1))
     assert early["verdict"] == PARTIAL  # before the transition ended, :2013 was still certifiable
     older = certificate_verdict("9001", "2015", [_held("9001", "2008", date(2027, 1, 1))], BID)
     assert older["verdict"] == PARTIAL

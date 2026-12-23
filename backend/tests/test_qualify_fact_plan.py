@@ -152,18 +152,24 @@ class NoPMS:
         return {}
 
 
-def _evaluate(monkeypatch, c, plan):
+def _evaluate(monkeypatch, c, plan, mode="replace", verdicts=None):
     from backend.app.qualify import pipeline as PL
     from backend.app.qualify.context import Ctx
     from backend.app.qualify.llm import QualifyLLM
     ctx = Ctx(NoPMS(), QualifyLLM(enabled=False), None, {})
     if plan is not None:
         ctx.fact_plans[c["id"]] = plan
+    ctx.plan_mode = mode
     ran = []
 
     def check(ctx, crit, bag, t):
         ran.append(t)
         ev = bag.add_record("staff", "register", fact="72 divers", supports="staff")
+        if verdicts:
+            v = verdicts[t]
+            ids = [bag.add_quote({"_id": "d", "file_name": "d.pdf"}, {1: "a quoted line of proof"}, "a quoted line of proof",
+                                 page=1, fact="a quoted line of proof", supports=t, extracted_by="pattern")]
+            return [part(t, t, v, "", ids, noncompliance=ids if v == DNM else None)], None, [], {}
         return [part("Staff", "personnel", MEETS, "72 on the register", [ev])], None, [], {}
     monkeypatch.setattr(PL, "_run_check", check)
     return PL.evaluate(ctx, c), ran
@@ -186,3 +192,68 @@ def test_pipeline_without_a_plan_is_the_rules_and_a_failed_plan_is_flagged(monke
     out, ran = _evaluate(monkeypatch, c, failed)
     assert ran == ["personnel"] and out["verdict"] == MEETS and out["needs_review"]
     assert out["fact_plan"]["source"] == "rules"
+
+
+# ---------------------------------------------------------------- mode 'add': the rules' plan plus the planner's
+
+def _plan(*facts, ok=True):
+    return {"facts": list(facts), "ok": ok, "problems": [] if ok else ["x"], "attempts": 1}
+
+
+def test_add_runs_both_kinds_and_flags_the_row(monkeypatch):
+    c = crit("The maker or its authorised dealer shall have a turnover of 30 crore.", category="turnover")
+    p = _plan(fact("shall have a turnover of 30 crore", "turnover"), fact("its authorised dealer", "oem_authorisation"))
+    out, ran = _evaluate(monkeypatch, c, p, "add", {"turnover": MEETS, "oem_authorisation": UTV, "personnel": UTV})
+    assert set(ran) == {"turnover", "oem_authorisation"} and out["verdict"] == PARTIAL
+    assert any("read this row differently" in r for r in out["review_reasons"])
+    assert out["fact_plan"]["source"] == "rules+plan"
+
+
+def test_add_keeps_the_rules_check_the_plan_does_not_name():
+    c = crit("The applicant shall have been in operation for 12 years.")
+    s = F.supplement(c, _plan(fact("in operation for 12 years", "years_in_business")), ["similar_experience"])
+    assert s["types"] == ["similar_experience", "years_in_business"] and s["added"] == ["years_in_business"]
+    got = F.add_to_rules(s, [part("Work", "similar_experience", UTV, ""), part("Years", "years_in_business", MEETS, "", ["X1/E1"])])
+    assert verdict(got) == PARTIAL and "similar experience only in the rules" in got[0]["needs_review"][0]
+
+
+def test_add_changes_nothing_when_both_agree(monkeypatch):
+    c = crit("The applicant shall employ at least 60 divers.", category="personnel")
+    p = _plan(fact("shall employ at least 60 divers", "headcount"))
+    with_plan, ran = _evaluate(monkeypatch, c, p, "add")
+    rules, _ = _evaluate(monkeypatch, c, None)
+    assert ran == ["personnel"] and with_plan["verdict"] == rules["verdict"] == MEETS
+    assert with_plan["parts"] == rules["parts"] and not with_plan["needs_review"]
+
+
+@pytest.mark.parametrize("start,end", [(MEETS, PARTIAL), (PARTIAL, PARTIAL), (UTV, UTV), (DNM, DNM)])
+def test_add_uncovered_fact_is_named_and_only_blocks_meets(start, end):
+    c = crit("The applicant shall employ 60 divers at its Goa base.")
+    s = F.supplement(c, _plan(fact("shall employ 60 divers", "headcount"), fact("at its Goa base")), ["personnel"])
+    got = F.add_to_rules(s, [part("Staff", "personnel", start, "", ["X1/E1"])])
+    assert verdict(got) == end and "Goa base" in got[-1]["gaps"][0]
+
+
+def test_add_does_not_name_again_what_a_rule_already_shows():
+    c = crit("The applicant shall hold GST registration and give a cancelled cheque.")
+    s = F.supplement(c, _plan(fact("hold GST registration", "registration"), fact("a cancelled cheque")), ["tax_registration"])
+    bank = {**part("Bank account proof (cancelled cheque)", "tax_registration", UTV, ""), "formality": True}
+    got = F.add_to_rules(s, [part("GST", "tax_registration", MEETS, "", ["X1/E1"]), bank])
+    assert len(got) == 2 and verdict(got) == MEETS
+
+
+def test_add_never_refutes_from_the_bidders_papers_for_a_third_party():
+    c = crit("The hosting partner shall have a turnover of 900 crore.")
+    s = F.supplement(c, _plan(fact("shall have a turnover of 900 crore", "turnover", holder="cloud_provider")), ["other"])
+    got = F.add_to_rules(s, [part("Turnover", "turnover", DNM, "below", ["X1/E1"], noncompliance=["X1/E1"])])
+    assert s["types"] == ["turnover"] and verdict(got) == UTV
+
+
+def test_add_failed_plan_leaves_the_rules():
+    assert F.supplement(crit("Anything."), _plan(ok=False), ["turnover"]) is None
+
+
+def test_the_switch_is_off_by_default():
+    import inspect
+    from backend.app.qualify.pipeline import run
+    assert inspect.signature(run).parameters["plan_mode"].default == "off"

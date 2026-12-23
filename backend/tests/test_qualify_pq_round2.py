@@ -363,7 +363,10 @@ def test_a_cmmi_certificate_dated_after_the_bid_is_not_in_force(tmp_path):
     assert p["verdict"] == MEETS and "2026-06-08" in p["explanation"]  # the certificate in force on the bid date
     only = _cmmi_ctx(tmp_path / "b", {"later": CMMI_LATER}, date(2025, 10, 9))
     q = C.check_cmmi(only, 3, EvidenceBag("B"))
-    assert q["verdict"] == PARTIAL and "after the bid date" in q["explanation"]
+    # changed from Partially Meets: only a certificate first issued after the bid date is in PMS, so nothing shows one
+    # in force on the bid date -> Unable to Verify (missing proof), with the later certificate still quoted
+    assert q["verdict"] == UTV and "after the bid date" in q["explanation"] and q["evidence_ids"]
+    assert not q["noncompliance_evidence_ids"] and q["gaps"]
 
 
 def test_a_named_proof_kind_absent_from_pms_is_a_part(tmp_path):
@@ -583,3 +586,244 @@ def test_third_party_parts_never_decide_from_own_documents():
     assert got[0]["noncompliance_evidence_ids"] == [] and "condition on the CSP" in got[0]["explanation"]
     oem = C.third_party_parts({}, [dict(meets), dict(dnm)], "OEM")
     assert [p["verdict"] for p in oem] == [MEETS, UTV] and oem[0]["needs_review"]
+
+
+# ---------------------------------------------------------------- B: certificate in force on the bid date
+
+def _iso(issued, initial=None, until=date(2028, 1, 1), fam="9001", ver="2015"):
+    return {"family": fam, "version": ver, "valid_until": until, "issued": issued, "initial": initial,
+            "certificate_number": "N1"}
+
+
+@pytest.mark.parametrize("held", [
+    [_iso(date(2026, 9, 1))],                                   # first issued after the bid date, no initial date
+    [_iso(date(2026, 9, 1), initial=date(2026, 8, 20))],        # its cycle began after the bid date
+    [_iso(date(2026, 9, 1), fam="27001", ver="2022")],          # another standard, same rule
+    [_iso(date(2026, 9, 1)), _iso(date(2023, 1, 1), until=date(2026, 1, 1))],  # the earlier one lapsed before the bid
+])
+def test_a_certificate_first_issued_after_the_bid_date_is_unable_to_verify(held):
+    from backend.app.qualify.rules import certificate_verdict
+    res = certificate_verdict(held[0]["family"], held[0]["version"], held, date(2026, 8, 3))
+    assert res["verdict"] == UTV and "after the bid date" in res["explanation"] and res["noncompliance"] == []
+
+
+@pytest.mark.parametrize("held", [
+    [_iso(date(2026, 9, 1), initial=date(2024, 5, 1))],         # a re-print of a cycle running on the bid date
+    [_iso(date(2026, 8, 3))],                                   # issued on the bid date itself
+    [_iso(date(2026, 9, 1)), _iso(date(2025, 2, 1))],           # the edition in force on the bid date is also held
+])
+def test_a_certificate_in_force_on_the_bid_date_still_meets(held):
+    from backend.app.qualify.rules import certificate_verdict
+    assert certificate_verdict("9001", "2015", held, date(2026, 8, 3))["verdict"] == MEETS
+
+
+def test_a_lapsed_cmmi_and_a_later_one_leave_the_bid_date_unproven(tmp_path):
+    ctx = _cmmi_ctx(tmp_path, {"later": CMMI_LATER, "early": CMMI_EARLY}, date(2026, 8, 3))
+    p = C.check_cmmi(ctx, 3, EvidenceBag("A"))
+    assert p["verdict"] == UTV and not p["noncompliance_evidence_ids"]  # a gap in cover, not quoted non-compliance
+
+
+# ---------------------------------------------------------------- B: applicability is not certificate scope
+
+@pytest.mark.parametrize("text", [
+    "The Bidder shall possess CMMI Development Level 3 or above (or equivalent) if software development is included "
+    "in the scope.",
+    "The bidder should have CMMI Level 3 certification, in case application development forms part of the scope of "
+    "work.",
+    "CMMI ML3 or higher (where software development is part of the scope of work) shall be submitted.",
+    "Bidder must hold ISO 27001 certificate if hosting is within the scope of this contract.",
+    "The bidder must have a valid CMMI Level 5 certificate wherever the scope of work includes custom software "
+    "development.",
+    "The bidder must possess CMMI level 3 when development is covered under the scope.",
+])
+def test_an_applicability_clause_is_not_a_certificate_scope(text):
+    from backend.app.qualify import scope as S
+    assert S.applicability_clauses(text) and S.unrecognised_scope(text) is None and S.required_scopes(text) == []
+
+
+def test_a_real_scope_is_still_read_or_flagged_next_to_an_applicability_clause():
+    from backend.app.qualify import scope as S
+    got = S.required_scopes("ISO 27001 certificate for data centre services if hosting is included in the scope.")
+    assert [(r["scope"], r["quote"]) for r in got] == [("data centre services", "for data centre services")]
+    assert S.required_scopes("CMMI Level 3 certificate whose scope shall include software development.")[0]["scope"] \
+        == "software development"
+    assert S.applicability_clauses("ISO 27001 certificate with scope covering data centre operations.") == []
+    # a scope asked in wording the reader cannot parse stays 'unclear', never a silent pass
+    assert S.unrecognised_scope("ISO 9001 certificate, the scope of which shall include software development.")
+
+
+def test_cmmi_with_an_applicability_clause_meets_with_a_note(tmp_path):
+    ctx = _cmmi_ctx(tmp_path, {"later": CMMI_LATER}, date(2026, 11, 3))
+    crit = {"id": "A", "requirement": "The Bidder shall possess CMMI Level 3 or above if software development is "
+            "included in the scope."}
+    parts = C.check_certification(ctx, crit, EvidenceBag("A"))
+    assert [p["verdict"] for p in parts] == [MEETS] and not parts[0].get("needs_review")
+    assert any("applies only" in n for n in parts[0]["notes"])
+
+
+# ---------------------------------------------------------------- B: registry listings are visible unchecked parts
+
+@pytest.mark.parametrize("crit", [
+    {"requirement": "Bidder should be compliant with CMMI Level 3.",
+     "evidence_required": "CMMI Level 3 Certificate (verified from CMMI Institute)"},
+    {"requirement": "The Bidder shall possess CMMI Level 3 or above.", "evidence_required": "A valid CMMI Level 3 "
+     "status officially verified through the CMMI Published Appraisal Results System (PARS) database."},
+    {"requirement": "The bidder must be CMMI ML3 appraised and the appraisal must be listed on PARS."},
+    {"requirement": "CMMI Level 5 certification; the appraisal should appear on the CMMI Institute website."},
+    {"requirement": "Valid CMMI level 3 certificate.",
+     "evidence_required": "Copy of certificate and printout from CMMI Institute's portal"},
+    {"requirement": "ISO 27001 certificate verifiable on IAF CertSearch."},
+])
+def test_a_registry_listing_is_a_visible_unchecked_part(crit):
+    got = C.unchecked_parts(crit, ["certification"])
+    assert len(got) == 1 and got[0]["verdict"] == UTV and got[0]["needs_review"] and got[0]["unchecked_condition"]
+
+
+@pytest.mark.parametrize("crit", [
+    {"requirement": "The bidder must have a valid CMMI Level 3 certificate. Copy of the certificate to be uploaded."},
+    {"requirement": "CMMI Level 3 certificate issued by a CMMI Institute certified lead appraiser.",
+     "evidence_required": "Copy of CMMI certificate"},
+    {"requirement": "ISO 9001:2015 certificate.",
+     "evidence_required": "The certificate shall be uploaded on the e-procurement portal."},
+])
+def test_a_plain_certificate_row_has_no_registry_part(crit):
+    assert C.unchecked_parts(crit, ["certification"]) == []
+    assert C.unchecked_parts({**crit, "requirement": crit["requirement"] + " Listed on PARS."}, ["turnover"]) == []
+
+
+# ---------------------------------------------------------------- registered office demanded in a named place
+
+@pytest.mark.parametrize("req, places", [
+    ("Vendor must have a Registered Office in Mumbai / Navi Mumbai / Thane.", ["Mumbai", "Navi Mumbai", "Thane"]),
+    ("The bidder's registered office should be located in Bengaluru.", ["Bengaluru"]),
+    ("Registered office must be situated in the State of Kerala.", ["Kerala"]),
+    ("The firm shall have its registered office within Pune or Pimpri-Chinchwad municipal limits.",
+     ["Pune", "Pimpri-Chinchwad"]),
+    ("Bidder should have registered office in India and should be managing CSOC setup within India", ["India"]),
+])
+def test_registered_office_places_are_read(req, places):
+    m = C._REG_OFFICE_PLACES.search(req)
+    assert m and not C._REG_OFFICE_OR.search(req) and C._asked_places(m.group(1)) == places
+
+
+@pytest.mark.parametrize("req", [
+    "The bidder should have a registered office or branch office in Mumbai.",
+    "Branch office / registered office in Hyderabad.",
+    "The bidder should have an office in Mumbai.",  # any office: a registered office elsewhere proves nothing
+])
+def test_other_offices_are_not_the_registered_office_rule(req):
+    m = C._REG_OFFICE_PLACES.search(req)
+    assert not m or C._REG_OFFICE_OR.search(req)
+
+
+def test_registered_address_needs_a_place_in_the_quote():
+    text = ("having its registered address at 3, Central Excise Colony,\nBehind Eye Bank, Ring Road, Nagpur - 440015,"
+            " Maharashtra")
+    m = C._REG_ADDRESS.search(text)
+    assert m and "440015" in m.group(0)
+    assert C._REG_ADDRESS.search("registered office at Plot 3, Ring Road") is None  # no PIN: no conclusion
+
+
+# ---------------------------------------------------------------- product ownership: the registered work, not boilerplate
+
+@pytest.mark.parametrize("item", ["the proposed E-Office solution", "Office automation suite", "proposed work-flow system",
+                                  "a registered computer programme"])
+def test_registration_boilerplate_never_names_the_product(item):
+    reg = C._key_words("Copyright Office, Government of India. Registrar of Copyrights. Title of the work: IBS - "
+                       "Integrated Business Suite") - C._REGISTRATION_BOILERPLATE
+    words = C._key_words(item) - C._REGISTRATION_BOILERPLATE
+    assert not (words and len(words & reg) >= min(2, len(words)))
+
+
+def test_a_named_product_still_matches_its_registration():
+    reg = C._key_words("Title of the work: E-BANKER Core Banking Solution") - C._REGISTRATION_BOILERPLATE
+    words = C._key_words("the proposed Core Banking Solution") - C._REGISTRATION_BOILERPLATE
+    assert len(words & reg) >= min(2, len(words))
+
+
+class _RegCtx:
+    def __init__(self, text):
+        self.text = text
+
+    def company_docs_of(self, *types):
+        return [{"id": "ca", "document_type": "CA Certificate", "file_name": "ca.pdf"}]
+
+    def doc(self, doc_id, pages=None, max_chars=12000):
+        return {"_id": "ca", "file_name": "ca.pdf", "document_type": "CA Certificate"}, {1: self.text}
+
+
+_ADDR = ("certify that the company, having registered address at 3, Central Excise Colony,\nBehind Eye Bank, Ring Road, "
+         "Nagpur – 440015,\nMaharashtra, India.\nOn the basis of")
+
+
+@pytest.mark.parametrize("req, verdict", [
+    ("The service provider should have a physically verifiable registered office in India.", MEETS),
+    ("The bidder must have its registered office in Maharashtra.", MEETS),
+    ("Registered office should be located in Nagpur.", MEETS),
+    ("Vendor must have a Registered Office in Mumbai / Navi Mumbai / Thane.", "Does Not Meet"),
+    ("The bidder's registered office must be in the State of Karnataka.", "Does Not Meet"),
+])
+def test_registered_office_place_against_the_quoted_address(req, verdict):
+    p = C.check_registered_office_place(_RegCtx(_ADDR), {"requirement": req}, EvidenceBag("R"))
+    assert p and p["verdict"] == verdict
+    if verdict != MEETS:
+        assert p["noncompliance_evidence_ids"] and p["needs_review"]
+
+
+# ---------------------------------------------------------------- routing: entity registration, company age
+
+@pytest.mark.parametrize("cat, req, want", [
+    ("registration_class", "The interested Agency should be registered as a Firm/Company under the Govt. Registration "
+     "Act or Gumasta.", ["legal_entity"]),
+    ("tax_registration", "Bidder should be a firm registered under the Shops and Establishments Act or a company "
+     "incorporated under the Companies Act.", ["legal_entity"]),
+    ("legal_entity", "The bidder should have minimum of 2 years of establishment.", ["legal_entity", "years_in_business"]),
+    ("legal_entity", "The bidder must be a company registered under the Indian Companies Act, 1956. Having 15 years "
+     "experience.", ["legal_entity", "years_in_business"]),
+    ("legal_entity", "Registered company in existence for 5 years.", ["legal_entity", "years_in_business"]),
+])
+def test_entity_registration_and_company_age_routing(cat, req, want):
+    crit = {"requirement": req, "category": cat, "title": ""}
+    assert C.routed_types(crit, C.classify(crit)[0]) == want
+
+
+@pytest.mark.parametrize("cat, req, want", [
+    ("tax_registration", "Valid GST registration and PAN.", ["tax_registration"]),
+    ("legal_entity", "Registered company with 10 years experience in software development.",
+     ["legal_entity", "similar_experience"]),
+])
+def test_routing_that_must_not_change(cat, req, want):
+    crit = {"requirement": req, "category": cat, "title": ""}
+    assert C.routed_types(crit, C.classify(crit)[0]) == want
+
+
+@pytest.mark.parametrize("text, part", [
+    ("Self-attested PAN, GST, Bank Account document (cancelled cheque or bank letter), Company Profile", True),
+    ("PAN card, GST certificate and a cancelled cheque", True),
+    ("GST Registration Certificate, PAN, and Bank account details", False),  # details are filled in, not proof
+])
+def test_bank_proof_document_vs_details(text, part):
+    assert bool(C._BANK_PROOF.search(text)) is part
+
+
+@pytest.mark.parametrize("req, routed", [
+    ("We hereby undertake that the proposed DC and DRC comply with the following ISO certifications and documentary "
+     "evidence for said compliance are enclosed herewith. 1. ISO 27001:2022 2. ISO/IEC 20000: 2018", True),
+    ("Undertaking that the bidder holds ISO 9001; copies of the certificates attached.", True),
+    ("Undertaking that the system will be ISO 27001 compliant after go-live.", False),  # no certificate enclosed
+])
+def test_an_undertaking_that_encloses_certificates_gets_them_checked(req, routed):
+    assert ("certification" in C.routed_types({"requirement": req}, ["declaration"])) is routed
+
+
+@pytest.mark.parametrize("req, utv", [
+    ("We hereby undertake that the proposed Data Centre (DC) and Disaster Recovery Centre (DRC) comply with ISO "
+     "27001:2022 and documentary evidence is enclosed.", True),
+    ("The offered data centre shall hold a valid ISO 27001 certificate.", True),
+    ("The proposed SOC must be ISO 27001 certified.", True),
+    ("The bidder should hold a valid ISO 27001:2022 certificate.", False),
+])
+def test_certificate_asked_of_a_proposed_facility_is_not_the_bidders(req, utv):
+    meets = C.part("ISO 27001:2022", "certification", MEETS, "27001:2022 valid", ["E1"])
+    got = C.facility_certificate_parts({"requirement": req}, [meets])
+    assert (got[0]["verdict"] == UTV) is utv

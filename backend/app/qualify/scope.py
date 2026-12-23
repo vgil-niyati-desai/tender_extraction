@@ -170,6 +170,13 @@ def required_scopes(requirement: str, evidence: str = "", tender_title: str = ""
                 continue
             for m in _SCOPE_PHRASE.finditer(sentence):
                 scope = m.group("scope").strip()
+                cond = APPLICABILITY.search(scope)
+                quote_text = m.group(0)
+                if cond:  # 'for X if X is included in the scope': the applicability clause is not part of the scope
+                    scope = scope[:cond.start()].strip(" ,")
+                    quote_text = quote_text[:m.start("scope") - m.start() + cond.start()].rstrip(" ,(")
+                    if len(scope) < 3:
+                        continue
                 before = [c for c in certs if c.end() <= m.start() + 1]
                 group = [before[-1] if before else certs[0]]
                 for c in reversed(before[:-1]):  # 'ISO 9001 or ISO 13485 certificate, valid for X': X applies to both
@@ -186,7 +193,7 @@ def required_scopes(requirement: str, evidence: str = "", tender_title: str = ""
                 sites = [x.group("site").strip() for x in _SITE.finditer(sentence)] + \
                     [x.group(1).strip() for x in re.finditer(r"\bsites?\s*\(\s*([A-Z][A-Za-z .-]{2,30}?)\s*\)", sentence)]
                 for c in group:
-                    out.append({"certificate": " ".join(c.group(0).split()), "scope": scope, "quote": m.group(0).strip(),
+                    out.append({"certificate": " ".join(c.group(0).split()), "scope": scope, "quote": quote_text.strip(),
                                 "elements": _elements(re.sub(r"\s*\([^)]*\)", "", scope)), "source": source,
                                 "site": sites[0] if sites else None, "sites": sites})
             for m in _SITE.finditer(sentence):  # a site condition with no other scope phrase
@@ -202,6 +209,23 @@ def required_scopes(requirement: str, evidence: str = "", tender_title: str = ""
     return out
 
 
+# when the requirement applies, not what the certificate must cover: 'if software development is included in the
+# scope', 'where the scope of work involves X', 'in case X forms part of the scope (of work)'
+APPLICABILITY = re.compile(
+    r"\(?\s*\b(?:if|where|wherever|when(?:ever)?|in\s+case|provided\s+that)\b(?:(?!\b(?:if|where|when)\b)[^.;()]){0,100}?"
+    r"(?:\b(?:is|are|be|forms?|being)\s+(?:a\s+)?(?:part\s+of|included\s+(?:in|under)|covered\s+(?:in|under|by)|"
+    r"within)\s+(?:the\s+)?(?:scope|SoW)\b(?:\s+of\s+(?:work|(?:this|the)\s+(?:project|contract|tender|work|bid)))?|"
+    r"\b(?:the\s+)?(?:scope|SoW)(?:\s+of\s+(?:work|(?:this|the)\s+(?:project|contract|tender|work)))?\s+"
+    r"(?:includes?|involves?|covers?|has|contains?)\b[^.;()]{0,80}|\bapplicable\s+(?:to|in)\s+(?:the\s+)?(?:scope|SoW)"
+    r"(?:\s+of\s+work)?)\s*\)?", re.I)
+
+
+def applicability_clauses(text: str) -> list[str]:
+    """Conditions on when a requirement applies ('if software development is included in the scope'): not a
+    certificate scope."""
+    return [" ".join(m.group(0).strip(" ()").split()) for m in APPLICABILITY.finditer(text or "")]
+
+
 _SCOPE_ASKED = re.compile(r"\bscope\b|applicable\s+to|in\s+respect\s+of|(?:shall|should|must)\s+(?:be\s+for|cover|include)|"
                           r"\bvalid\s+for\s+(?!the\s+(?:bid|tender|period)|\d)\w|\bcovering\b", re.I)
 
@@ -211,8 +235,9 @@ def unrecognised_scope(requirement: str) -> str | None:
     not read: the scope result must then be 'unclear' (needs review), never a silent pass."""
     text = re.sub(r"\b([iI])\.\s?([eE])\.,?", r"\1\2", requirement or "")
     for sentence in re.split(r"(?<=[.;])\s+", text):
-        if cert_mentions(sentence) and _SCOPE_ASKED.search(sentence) and not required_scopes(sentence):
-            if _TENDER_SUBJECT.search(sentence):
+        asked = APPLICABILITY.sub(" ", sentence)  # 'if X is included in the scope' says when, not what scope
+        if cert_mentions(asked) and _SCOPE_ASKED.search(asked) and not required_scopes(asked):
+            if _TENDER_SUBJECT.search(asked):
                 continue
             return " ".join(sentence.split())[:240]
     return None

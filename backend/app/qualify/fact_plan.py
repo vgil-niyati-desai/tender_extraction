@@ -356,6 +356,60 @@ def settle(crit: dict[str, Any], plan: dict[str, Any] | None, rule_types: list[s
             "differs": sorted(set(types) ^ set(rule_types))}
 
 
+MODES = ("off", "add", "replace")   # the rules alone | the rules' plan plus what the planner adds | the planner's plan
+_NO_CHECK = {"other", "declaration"}
+
+
+def supplement(crit: dict[str, Any], plan: dict[str, Any] | None, rule_types: list[str]) -> dict[str, Any] | None:
+    """Mode 'add': the rules' types stay. A kind of check only the planner names runs beside them, and the row is
+    flagged when the two disagree on the kind. None: no usable plan, nothing is added."""
+    s = settle(crit, plan, rule_types)
+    if s is None:
+        return None
+    added = [t for t in s["types"] if t not in rule_types and t not in _NO_CHECK]
+    dropped = [t for t in rule_types if t not in s["types"] and t not in _NO_CHECK]
+    # 'other' only says that the rules found no check for the row; it gives way to a check the planner found
+    types = [t for t in rule_types if not (added and t == "other")] + added
+    return {**s, "types": types, "added": added, "differs": sorted(added + dropped), "rules_only": dropped,
+            "min_years": s["min_years"] if "years_in_business" in added else None}
+
+
+def _already_named(words: str, parts: list[dict[str, Any]]) -> bool:
+    """A rule already shows this fact as a part of its own that is unchecked or a formality."""
+    want = {t[0] for t in _tokens(words)} - _STOP
+    for p in parts:
+        if p.get("formality") or p.get("unchecked_condition"):
+            have = {t[0] for t in _tokens(" ".join([p.get("part") or "", *(p.get("actions") or [])]))}
+            if want and len(want & have) >= 0.6 * len(want):
+                return True
+    return False
+
+
+def add_to_rules(settled: dict[str, Any], parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Mode 'add', on the parts of the rules' checks and the added ones: a fact no check covers is named and blocks
+    Meets; a disagreement on the kind of check is flagged. Nothing the rules returned is changed or removed."""
+    out = []
+    for p in parts:   # only the added checks: whose fact it is comes from the plan that asked for them
+        holder = settled["holder"].get(p.get("check_type")) if p.get("check_type") in settled["added"] else None
+        out += checks.third_party_parts({}, [p], holder) if holder else [p]
+    if settled["types"] != ["other"]:
+        open_facts = [f["words"] for f in settled["blockers"] if not f["either_group"]]
+        out += [_unchecked(w, "no automatic check verifies this fact", "condition not checked automatically")
+                for w in open_facts if not _already_named(w, parts)]
+        if settled["members"]:
+            out.append(_unchecked("; ".join(settled["members"]), "every consortium member must satisfy this on its own, "
+                                  "and only the bidder's papers are in PMS", "to be shown for every member"))
+    if settled["differs"] and out:
+        out[0].setdefault("needs_review", []).append(_disagreement(settled["added"], settled["rules_only"]))
+    return out
+
+
+def _disagreement(plan_only: list[str], rules_only: list[str]) -> str:
+    said = [f"{t.replace('_', ' ')} only in the plan" for t in plan_only] + \
+        [f"{t.replace('_', ' ')} only in the rules" for t in rules_only]
+    return f"the plan and the wording rules read this row differently ({', '.join(said)})"
+
+
 def check_row(crit: dict[str, Any], settled: dict[str, Any] | None, check_type: str) -> dict[str, Any]:
     """The row a check reads: the row itself, with the plan's years for a years-in-business fact (a row may state
     several periods, and the check would take the first one)."""
@@ -410,17 +464,18 @@ def apply(crit: dict[str, Any], settled: dict[str, Any], parts: list[dict[str, A
             p["actions"] = [f"declare or accept: {_short(words)}"]
             out.append(p)
     if settled["differs"] and out:   # two readings of the row disagree: the plan is used, a person is told
-        out[0].setdefault("needs_review", []).append(
-            "the plan and the wording rules read this row differently (" + ", ".join(
-                f"{t.replace('_', ' ')} only in the {'plan' if t in settled['types'] else 'rules'}"
-                for t in settled["differs"]) + ")")
+        out[0].setdefault("needs_review", []).append(_disagreement(
+            [t for t in settled["differs"] if t in settled["types"]],
+            [t for t in settled["differs"] if t not in settled["types"]]))
     return out
 
 
-def describe(plan: dict[str, Any] | None, settled: dict[str, Any] | None, rule_types: list[str]) -> dict[str, Any]:
+def describe(plan: dict[str, Any] | None, settled: dict[str, Any] | None, rule_types: list[str],
+             mode: str = "replace") -> dict[str, Any]:
     """The plan as recorded in verdicts.json."""
     if not plan:
         return {"source": "rules"}
-    return {"source": "plan" if settled else "rules", "rule_types": rule_types,
+    source = ("plan" if mode == "replace" else "rules+plan") if settled else "rules"
+    return {"source": source, "rule_types": rule_types, "added": (settled or {}).get("added", []),
             "facts": plan["facts"], "problems": plan["problems"], "attempts": plan["attempts"],
             "differs_from_rules": settled["differs"] if settled else []}
