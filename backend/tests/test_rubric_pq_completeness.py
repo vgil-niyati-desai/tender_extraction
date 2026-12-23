@@ -1178,3 +1178,21 @@ def test_a_share_of_something_else_is_not_the_same_condition(req, cat, kept):
     into = row("PQ-1", "The lead member shall execute not less than 51% of the core implementation responsibilities", cat="jv_consortium")
     out, _ = relate_rows([into], [row("PQ-H1", req, "p.9", "14", cat)], Relate({req[:20]: ("same", "core implementation", "same")}), None)
     assert (len(out) == 2) is kept
+
+
+@pytest.mark.parametrize("req,kept", [
+    ("The quality certifications of clause 4 shall be held by the Lead Member; an Other Member may supplement them.", True),
+    ("Each member of the consortium shall meet the criteria on registration and blacklisting individually.", True),
+    ("The bidder and the consortium partner, if any, should hold a valid ISO 9001 certificate.", False),
+])
+def test_how_consortium_members_share_a_condition_is_a_row_of_its_own(req, kept):
+    out, _ = relate_rows([row("PQ-9", "The Bidder shall possess a valid ISO 9001 certificate.", cat="certification")],
+                         [row("PQ-H1", req, "p.8", "2(vi)", "certification")], Relate({req[:22]: ("same", "shall possess", "same")}), None)
+    assert (len(out) == 2) is kept
+
+
+def test_a_members_rule_repeated_in_a_table_is_still_folded():
+    first = row("PQ-H1", "The Lead Member shall individually meet not less than 75% of the turnover requirement.", cat="jv_consortium")
+    again = row("PQ-H2", "Average annual turnover: Lead Member not less than 75%", "p.26", "D-3", "jv_consortium")
+    out, _ = relate_rows([first], [again], Relate({"Average annual": ("same", "individually meet", "same")}), None)
+    assert len(out) == 1
