@@ -27,7 +27,7 @@ def judged(verdict, b=None):
 
 
 @pytest.mark.parametrize("work_type, shows, expected", [
-    ("same", (1,), "Meets"), ("part", (1,), "Partially Meets"), ("different", (1,), "Unable to Verify"),
+    ("same", (1,), "Partially Meets"), ("part", (1,), "Partially Meets"), ("different", (1,), "Unable to Verify"),
     ("part", (), "Unable to Verify"), ("close", (1,), "Partially Meets"),
 ])
 def test_a_duty_of_a_larger_contract_never_meets_alone(work_type, shows, expected):

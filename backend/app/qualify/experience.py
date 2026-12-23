@@ -853,7 +853,7 @@ def merge_readings(first: dict, second: dict, bag: EvidenceBag) -> dict:
     def pid_of(jp: dict) -> str | None:
         pids = [(by_id.get(i, {}).get("values") or {}).get("project_id") for i in jp.get("evidence_ids") or []]
         pids = [x for x in pids if x]
-        return max(set(pids), key=pids.count) if pids else None
+        return max(dict.fromkeys(pids), key=pids.count) if pids else None
 
     def key(jp: dict) -> tuple:
         return (pid_of(jp), frozenset(jp.get("evidence_ids") or []))
@@ -1094,6 +1094,19 @@ def needs_completion_proof(proof: str | None) -> bool:
                           r"(?:completion|certificate|go-?\s*live|client|performance)", proof, re.I))
 
 
+_WORK_DONE = re.compile(r"\b(?:have|has|having|had)\s+(?:\w+\s+){0,2}?(?:implemented|completed|executed|delivered|commissioned|developed|deployed|"
+                        r"installed|set\s*-?\s*up|carried\s+out|undertaken\s+and\s+completed)\b|\bsuccessful(?:ly)?\s+(?:implement|complet|execut|deliver|"
+                        r"commission|deploy)\w*", re.I)
+_ORDER_ENOUGH = re.compile(r"\b(?:received|awarded|been\s+awarded|secured|obtained)\b[^.;]{0,60}\b(?:orders?|contracts?|projects?|works?)\b|\bon-?going\b|"
+                           r"\bin\s+progress\b|\bunder\s+(?:execution|implementation)\b", re.I)
+
+
+def asks_work_done(text: str) -> bool:
+    """The condition asks for work that WAS done ('should have implemented ...'). A contract copy the tender accepts as
+    proof still shows the award only; conditions about orders received or ongoing work are met by the order."""
+    return bool(_WORK_DONE.search(text or "")) and not _ORDER_ENOUGH.search(text or "")
+
+
 _FILLER = re.compile(r"not (?:specified|stated|mentioned)|\(any\)|^\W*(?:n/?a|none|any)\W*$", re.I)
 # years of experience, the look-back period and the proof format are checked in code, never per project
 # a status asked at a date ('live as of 31.12.2025', 'as on date of bid'): code checks the date, the judge does not
@@ -1249,7 +1262,7 @@ def _why_not(a: dict, attr_list) -> str:
         bits.append("a related but different kind of system")
     bits += [c for c in a.get("caveats") or [] if "excluded by" in c or "not development" in c
              or "another kind of client" in c or c.startswith("date not shown")
-             or "look-back start" in c or "no quoted amount" in c]
+             or "look-back start" in c or "the date the requirement is judged at" in c or "no quoted amount" in c]
     missing = [n for n in a["missing"] if n != a.get("excluded_attr")]
     if missing:
         bits.append("does not show " + attr_list(missing))
@@ -2030,7 +2043,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     """
     pms_dates = pms_dates or {}
     by_id = {e["id"]: e for e in bag.items}
-    needs_completion = needs_completion_proof(proof)
+    needs_completion = needs_completion_proof(proof) or asks_work_done(text)
     attrs = parse_attributes(verdict.get("attributes"))
     cinfo = project_count(text)
     if cinfo["n"] or cinfo["options"]:  # the number of projects is counted in code, not read per project
@@ -2102,7 +2115,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             continue
         ids = [i for i in jp.get("evidence_ids") or [] if i in by_id and by_id[i].get("extracted_by") == "llm"]
         pids = [(by_id[i].get("values") or {}).get("project_id") for i in ids]
-        pid = max(set(pids), key=pids.count) if any(pids) else None
+        pid = max(dict.fromkeys(x for x in pids if x), key=pids.count) if any(pids) else None  # a tie: the first cited
         quotes = [by_id[i]["quote"] for i in ids]
         shows = {int(x) for x in jp.get("shows") or [] if str(x).strip().isdigit()} & (valid | set_attrs | bidder_ns)
         work_type = str(jp.get("work_type") or jp.get("kind") or "").lower()
@@ -2180,7 +2193,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         under_value = False
         award_undated = False
         paired_date: str | None = None
-        dates = _activity_dates(bag, pid)
+        dates = own_dates = _activity_dates(bag, pid)
         for other in dict.fromkeys(x for x in pids if x and x != pid):
             # the cited quotes come from several PMS records (contracts) of the work: a later order of one record
             # never hides the dates of an earlier contract the judge cited for the same work
@@ -2315,6 +2328,14 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 why.append(f"its papers are dated after {cutoff.isoformat()}, the date the requirement is judged at: {late_papers}")
                 review.append(f"{jp.get('project')}: not counted, its papers are dated after the bid ({late_papers}); if a date is wrong in "
                               "PMS, correct it there")
+        # a project the judge put together from two PMS records may not borrow the other record's date: when only that one
+        # places it in time, the work of this record is not shown to be done by then
+        def in_time(ds):
+            return [d for d in ds if (not cutoff or d[0] <= cutoff) and (not window or d[0] >= window)]
+        if status == "match" and own_dates and not in_time(own_dates) and in_time(dates):
+            status, rule_applied = "close", True
+            why.append("its own dates (" + ", ".join(d.isoformat() for d, _, _ in own_dates[:3]) + ") do not place it in time; the date "
+                       "that does belongs to another contract of the same client")
         if window and status in ("match", "close"):
             inside = [d for d in dates if d[0] >= window]
             clean_inside = [d for d in inside if not flagged(by_id.get(d[1]))]
@@ -2356,7 +2377,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                         f"{year_only[0].get('file_name')} p.{year_only[0].get('page')}): day and month are not readable")
                 why.append(note)
                 review.append(f"{jp.get('project')}: {note}; read the date on the page itself")
-            elif status == "match" and (rec := _when(pms_dates.get(pid))) and window <= rec <= (cutoff or rec):
+            elif status in ("match", "close") and work_type == "same" and not missing and (
+                    rec := _when(pms_dates.get(pid))) and window <= rec <= (cutoff or rec):
                 # everything asked is quoted and no paper shows a date: the date is the one side condition left open. The
                 # PMS record's date is not proof: possible, never proven
                 undated_status, rule_applied, status = status, True, "close"

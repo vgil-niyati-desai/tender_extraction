@@ -10,7 +10,7 @@ from datetime import date
 from backend.app.qualify.context import Ctx, EvidenceBag
 from backend.app.qualify.experience import _dates, assess, check_experience, order_date_facts
 from backend.app.qualify.llm import QualifyLLM
-from backend.app.qualify.policy import MEETS, UTV
+from backend.app.qualify.policy import PARTIAL, UTV
 
 BID = date(2026, 12, 18)
 WINDOW = date(2021, 12, 18)
@@ -110,14 +110,15 @@ def test_an_undated_project_stays_uncounted_and_is_named():
     r = _assess(bag, eid)
     assert r["verdict"] == UTV
     a = r["assessments"][0]
-    assert a["status"] == "related" and a["undated_status"] == "match"
+    assert a["status"] == "related" and a["undated_status"] == "close"  # an order shows the award only
     assert "date not shown in the documents" in r["explanation"]
 
 
 def test_the_orders_own_date_places_it_in_the_window():
     bag, eid = _undated_bag("WORK ORDER\nPO No. 4500012345 Dt. 05.01.2025\nTerms")
     r = _assess(bag, eid)
-    assert r["verdict"] == MEETS and r["assessments"][0]["undated_status"] is None
+    assert r["verdict"] == PARTIAL and r["assessments"][0]["undated_status"] is None  # in time; an order is no completion
+    assert "date not shown" not in r["explanation"] and "award is shown, completed work is not" in r["explanation"]
 
 
 def test_an_order_dated_before_the_window_still_does_not_count():
@@ -206,7 +207,7 @@ def _flow(second_copy_page):
 def test_the_date_refetch_reads_an_undated_projects_other_order():
     part, info = _flow("WORK ORDER (signed copy)\nPO No. 4500012345 Dt. 05.01.2025\nERP software")
     assert info["date_documents_fetched"] == 1
-    assert part["verdict"] == MEETS
+    assert part["verdict"] == PARTIAL  # an order is no completion
     assert part["assessments"][0]["dates"] == [("2025-01-05", "award")]
 
 
@@ -238,7 +239,7 @@ def test_an_undated_contract_is_possible_when_the_record_date_fits_and_says_so()
     r = _dated_by_record("2025-02-01")
     assert r["verdict"] == "Partially Meets" and "no date can be read on its papers" in r["explanation"]
     assert any("2025-02-01 (unverified)" in x for x in r["needs_review"])
-    assert r["assessments"][0]["undated_status"] == "match"  # its other papers are still read for a date
+    assert r["assessments"][0]["undated_status"] == "close"  # its other papers are still read for a date
 
 
 def test_must_not_count_an_undated_contract_otherwise():

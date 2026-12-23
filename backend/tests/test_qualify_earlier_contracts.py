@@ -122,7 +122,8 @@ def test_an_earlier_contract_cited_with_a_later_order_places_the_work_before_the
     bag, ids = _bag()
     r = assess(TEXT, _reading([ids["po25"], ids["po25b"], ids["ct22"]]), bag, window=None, bid_date=BID,
                years_n=None, proof=PROOF, alts=None)
-    assert r["verdict"] == MEETS and "2022-03-01" in [d for d, _ in r["assessments"][0]["dates"]]
+    # possible, never proven: the date is the earlier contract's, and an order or contract shows no completion
+    assert r["verdict"] == "Partially Meets" and "2022-03-01" in [d for d, _ in r["assessments"][0]["dates"]]
 
 
 def test_only_a_later_order_still_does_not_count():
