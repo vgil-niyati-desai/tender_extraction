@@ -981,8 +981,17 @@ _SOFTWARE_SEGMENT = re.compile(r"\b(?:IT|ITeS|software|computer|e-?governance|in
                                r"integration)\b", re.I)
 
 
+# 'exclusively from their Indian operations': total turnover includes work done abroad, so it does not show this alone
+_INDIA_ONLY = re.compile(r"\b(?:exclusively|only|solely)\s+(?:from|through|in)\s+(?:their|its|the|the\s+bidder'?s?)?\s*(?:"
+                         r"(?:Indian|domestic)\s+(?:operations?|business)|operations?\s+(?:in|within)\s+India)|\bturnover\b"
+                         r"[^.;]{0,80}?\bfrom\s+(?:their|its)?\s*(?:Indian\s+operations?|operations?\s+(?:in|within)\s+India)",
+                         re.I)
+
+
 def turnover_segment(requirement: str) -> str | None:
     """The business segment the turnover must come from ('from IT/Software services', 'of related services')."""
+    if _INDIA_ONLY.search(requirement or ""):
+        return "Indian operations"
     m = _SEGMENT.search((requirement or "").strip())
     if m:
         return (m.group(1) or m.group(2) or "").strip()
@@ -996,6 +1005,11 @@ def _turnover_segment(ctx: Ctx, segment: str, bag: EvidenceBag, requirement: str
     tenders name; for any other segment ('related services' of a housekeeping tender, 'civil works' ...) PMS has
     only total turnover, so the part cannot be shown."""
     name = f"Turnover is from {segment}" + ("" if re.search(r"services|works?|business", segment, re.I) else " services")
+    if segment == "Indian operations":
+        return part("Turnover is from Indian operations only", "turnover", UTV, "the CA certificates and audited statements in "
+                    "PMS give total turnover; none of them states how much of it was earned in India",
+                    gaps=["turnover from Indian operations not stated separately"],
+                    fixable=["CA certificate stating the turnover from Indian operations for each year asked"])
     if not _SOFTWARE_SEGMENT.search(segment):
         scope = (ctx.tender or {}).get("title") or "this tender"
         return part(name, "turnover", UTV, f"the CA certificates give total turnover only; no turnover from {segment} "
