@@ -111,7 +111,8 @@ TYPE_WORDS = {
     "certification": r"certif|\bISO\b|CMMI|accredit|empanel|STQC|CERT-?In",
     "years_in_business": r"years?|existence|incorporat|establish", "personnel": r"employ|staff|personnel|manpower|"
     r"worker|engineer|professional|resource|team", "local_presence": r"office|presence|located|branch|premises",
-    "tax_registration": r"\bGST|\bPAN\b|\bTAN\b|EPF|\bPF\b|ESI|tax|registration|\bITR",
+    "tax_registration": r"\bGST|\bPAN\b|\bTAN\b|EPF|\bPF\b|ESI|tax|registration|\bITR|"
+    r"\bMSM?Es?\b|\budyam\b|(?:micro|small|medium)\b.{0,40}enterprise",
     "liquid_assets": r"liquid\s+assets?|working\s+capital|current\s+assets", "product_ownership": r"OEM|original\s+"
     r"equipment|in-?house|own\s+product|IPR|copyright|proprietary|original\s+software\s+developer|\bOSDs?\b|"
     r"owners?\b|developers?\s+of", "oem_authorisation": r"OEM|authori[sz]",

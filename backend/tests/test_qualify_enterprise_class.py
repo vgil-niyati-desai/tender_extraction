@@ -8,6 +8,7 @@ import pytest
 from backend.app.qualify import checks as C
 from backend.app.qualify.context import Ctx, EvidenceBag
 from backend.app.qualify.llm import QualifyLLM
+from backend.app.qualify.pipeline import evaluate
 from backend.app.qualify.policy import DNM, MEETS, UTV
 
 from backend.tests.test_qualify_pq_fixes import _pms
@@ -31,6 +32,14 @@ def test_medium_class_does_not_meet_a_micro_small_row(tmp_path, text):
     p = _run(tmp_path, text)
     assert p["verdict"] == DNM and p["noncompliance_evidence_ids"] and "Medium for 2025-26" in p["explanation"]
     assert p["needs_review"]
+
+
+def test_the_class_decides_the_whole_row(tmp_path):
+    docs = [{"id": "u", "document_type": "Udyam Registration Certificate", "file_name": "Udyam.pdf"}]
+    ctx = Ctx(_pms(tmp_path, docs, {"u": {1: PAGE}}), QualifyLLM(enabled=False), date(2026, 2, 1), {})
+    r = evaluate(ctx, {"id": "A", "title": "MSE status", "requirement": "Micro and Small Enterprises (MSE)",
+                       "evidence_required": "Udyam certificate", "category": "registration_class"})
+    assert r["verdict"] == DNM
 
 
 def test_class_on_the_bid_date_is_used_not_the_latest_printed(tmp_path):
