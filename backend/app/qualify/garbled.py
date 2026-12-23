@@ -73,10 +73,15 @@ def cut_negation(piece: str, page: str, quote: str) -> bool:
         bool(re.search(r"\b(?:without|except|excluding)\s*$", left, re.I))
 
 
+# real words the list lacks that stand one or two letters from a claim word
+_ALSO_REAL = frozenset("hoisted hoist hoisting competed compete competes competing boasted roasted coasted toasted posted hosed deigned resigned assigned "
+                       "consigned aligned sported supposed depleted deleted mitigated instigated irritated".split())
+
+
 @lru_cache(maxsize=1)
 def _real_words() -> frozenset[str]:
     """Common words of public tender texts (real_words.txt): a page word found here is not a misreading."""
-    return frozenset(Path(__file__).with_name("real_words.txt").read_text(encoding="utf-8").split())
+    return _ALSO_REAL | frozenset(Path(__file__).with_name("real_words.txt").read_text(encoding="utf-8").split())
 
 
 def _edits(a: str, b: str) -> int:

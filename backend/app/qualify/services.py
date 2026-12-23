@@ -28,12 +28,12 @@ _SUPPORT = r"(?:sup+[o0]rt|engineers?|staff|personnel|resources?|maintenance)"
 
 # (word of the row, words a page must show, searches)
 SERVICES = (
-    ("onsite", re.compile(r"\bon-?\s?site\b|\bresident\b", re.I),
-     re.compile(rf"\bon-?\s?site\b\W+(?:(?!training)[\w-]+\W+){{0,3}}{_SUPPORT}\b|\b{_SUPPORT}\b[^.;\n]{{0,25}}\bon-?\s?site\b|"
+    ("onsite", re.compile(r"\bon-?\s?s[il1]te\b|\bresident\b", re.I),
+     re.compile(rf"\bon-?\s?s[il1]te\b\W+(?:(?!training)[\w-]+\W+){{0,3}}{_SUPPORT}\b|\b{_SUPPORT}\b[^.;\n]{{0,25}}\bon-?\s?s[il1]te\b|"
                 rf"\bresident\s+(?:engineers?|staff|support)\b", re.I),
      ["onsite support", "onsite engineer", "resident engineer"]),
-    ("ongoing", re.compile(r"\bon-?going\b|\bcontinu(?:ous|ed|ing)\b|\bpost[\s-]*implementation\b", re.I),
-     re.compile(r"\bon-?going\s+(?:[a-z]+\s+){0,3}(?:support|maintenance)\b|\bcontinu\w+\s+(?:to\s+)?(?:support|maintenance)\b|"
+    ("ongoing", re.compile(r"\bon-?go[il1]ng\b|\bcontinu(?:ous|ed|ing)\b|\bpost[\s-]*implementation\b", re.I),
+     re.compile(r"\bon-?go[il1]ng\s+(?:[a-z]+\s+){0,3}(?:support|maintenance)\b|\bcontinu\w+\s+(?:to\s+)?(?:support|maintenance)\b|"
                 r"\bannual\s+(?:maintenance|technical\s+support)\b|\bAMC\b|"
                 r"\bsupport\s+services?\s+(?:being\s+|are\s+)?(?:provided|received|rendered)\b|\bcontinues?\s+to\s+support\b|"
                 r"\boperations?\s+(?:and|&)\s+maintenance\s+support\b|\btechnical\s+support\s+whenever\b", re.I),
@@ -155,12 +155,13 @@ _GRADE = re.compile(r"\btier[\s\-–]*(iv|iii|ii|i|[1-4])\b(?:\s*(?:/|\bor\b)\s*
 _NUM = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "1": 1, "2": 2, "3": 3, "4": 4}
 _ROMAN = {1: "I", 2: "II", 3: "III", 4: "IV"}
 _DR = re.compile(r"\bDRC?\b|disaster", re.I)
+_TOWN = re.compile(r"\W*(?:cit(?:y|ies)|towns?|locations?|places?)\b", re.I)  # 'a Tier-III city' is no data centre
 _SITE = re.compile(r"data\s*cent(?:re|er)|\bDCs?\b|\bDRC?\b|disaster\s+recovery|co-?location", re.I)
 # the bidder hosts the service there: not a certificate asked of a site on offer, not centres it must own
 _BIDDER_HOSTS = re.compile(r"\b(?:bidder|vendor|tenderer|agency|service\s+provider)\b[^.;]{0,60}?\b(?:must|shall|should|will)\b"
                            r"[^.;]{0,30}?\bhost(?:s|ed|ing)?\b[^.;]{0,80}?\b(?:from|in|at)\b[^.;]{0,60}?\btier\b", re.I)
-_HOSTED_BY = re.compile(r"\bhosted\s+by\s+(?:the\s+)?(?:successful\s+|selected\s+)?(?:bidder|vendor|tenderer|agency|service\s+provider)\b"
-                        r"[^.;]{0,30}?\b(?:from|in|at)\b[^.;]{0,60}?\btier\b", re.I)
+_HOSTED_BY = re.compile(r"\bhost(?:ed|ing)\b[^.;]{0,60}?\bby\s+(?:the\s+)?(?:successful\s+|selected\s+)?(?:bidder|vendor|tenderer|agency|service\s+provider)\b"
+                        r"[^.;]{0,30}?\b(?:from|in|at)\b[^.;]{0,60}?\btier\b", re.I)  # 'hosted by the bidder', 'hosting shall be done by the bidder'
 _INTENDS = re.compile(r"\b(?:intends?|proposes?|plans?|wishes)\b[^.;]{0,160}$", re.I)
 
 
@@ -168,6 +169,8 @@ def _sites(text: str) -> list[tuple[str, int, re.Match]]:
     """[(DC | DR, tier, match)]: each tier with the site named nearest before it, else right after it."""
     out = []
     for m in _GRADE.finditer(text):
+        if _TOWN.match(text, m.end()):
+            continue
         before = list(_SITE.finditer(text[max(0, m.start() - 60):m.start()]))
         after = _SITE.search(text[m.end():m.end() + 30])
         site = before[-1].group(0) if before else after.group(0) if after else None
@@ -222,7 +225,8 @@ _COMPANY = r"(?:M/[sS]\.?\s*)?([A-Z][\w&]*(?:\s+[A-Z][\w&]*){0,4}?\s+(?:Pvt|Priv
 _LABEL = r"(?:Provider|Vendor|OEM|Manufacturer)"
 _WORDS = r"((?:[A-Za-z][\w-]*[ \t]+){1,5}?)"
 # 'Switch Solution Provider - North Systems Pvt Ltd', 'Name of OEM of the ticket machine: North Systems Pvt Ltd'
-_PROVIDER = (re.compile(r"(?<![\w-])" + _WORDS + _LABEL + r"\s*[—–:\-]+\s*" + _COMPANY),
+_MEANS = r"['’\"”]?\s*(?:[—–:\-]+|means|is|=)\s*"
+_PROVIDER = (re.compile(r"(?<![\w-])" + _WORDS + _LABEL + _MEANS + _COMPANY),
              re.compile(_LABEL + r"[ \t]+(?:of|for)[ \t]+(?:the[ \t]+)?((?:[A-Za-z][\w-]*[ \t]*){1,5}?)\s*[—–:\-]+\s*" + _COMPANY))
 _LABEL_CELL = re.compile(r"^\W*(?:name\s+of\s+(?:the\s+)?)?" + _LABEL + r"\W*$", re.I)
 
@@ -248,37 +252,79 @@ _NO_PRODUCT = set("solution solutions service services software platform applica
                   "internet name with from this that bidder company product products provider vendor their other both must shall should".split())
 
 
+# rows that can be about the product offered (never past work, money, staff or registrations)
+_PRODUCT_ROWS = {"product_ownership", "own_or_oem", "oem_authorisation", "letter_if_applicable", "certification", "declaration", "other"}
+
+
+def _named_providers(ctx: Ctx) -> list[tuple[dict[str, Any], list[tuple[str, str]]]]:
+    """The client papers that name a provider / vendor / OEM: [(paper, [(product words, company)])]; read once per tender."""
+    if ctx.named_providers is None:
+        ctx.named_providers = []
+        for r in _papers(ctx, ["solution provider", "OEM", "vendor"], limit=100)[0]:
+            try:
+                pages = ctx.doc(r["id"], pages=None)[1]
+            except PMSError:
+                continue
+            named = [(w, " ".join(c.split())) for t in pages.values() for w, c, _, _ in _providers(t)]
+            if named:
+                ctx.named_providers.append((r, named))
+    return ctx.named_providers
+
+
+OWN_PRODUCT_SYSTEM = (
+    "You read one condition of a tender and the name of a product. Decide whether the condition accepts ONLY a product that the bidder "
+    "itself makes, developed or owns, so that offering another company's product would fail it. Not so when the bidder may offer a "
+    "third party's product, needs only an authorisation from its maker, must only have supplied or implemented it, or must connect to "
+    "it. Copy the words of the condition that say so. Reply with JSON {\"own_product_only\": true|false, \"words\": \"...\"}.")
+
+
+def _own_product_asked(ctx: Ctx, crit: dict[str, Any], products: list[str]) -> bool:
+    got = ctx.llm.json_call("own_product", OWN_PRODUCT_SYSTEM, f"Condition: {crit.get('requirement')}\nProduct: {', '.join(products)}",
+                            max_tokens=200, section=crit.get("id")) if ctx.llm.enabled else None
+    plain = [" ".join(re.findall(r"\w+", str(x).lower())) for x in ((got or {}).get("words") or "", crit.get("requirement") or "")]
+    return (got or {}).get("own_product_only") is True and len(plain[0].split()) >= 3 and plain[0] in plain[1]
+
+
 def other_provider_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """A row that accepts only the bidder's own product, and a client's paper that names ANOTHER company as the provider of
     that product: quoted as a warning, Unable to Verify. It never decides the row: whether that company counts as the
     bidder is for a person to say. [] when the row has no such condition or no paper names another provider."""
+    whole = crit.get("requirement") or ""
     # only the clauses that ask for the bidder's own product: 'must integrate with an ATM switch' is another matter
-    req = " ; ".join(x for x in re.split(r"(?<=[a-z)])[.;]\s+", (crit.get("requirement") or "").replace(":.", ":"))
-                     if _OWN_ONLY.search(x))
+    req = " ; ".join(x for x in re.split(r"(?<=[a-z)])[.;]\s+", whole.replace(":.", ":")) if _OWN_ONLY.search(x))
+    asked = bool(req)
     legal = re.sub(r"\W+", " ", str((ctx.identity or {}).get("legal_name") or "")).lower().split()[:2]
-    if not req or not legal:
+    if not legal or not asked and not (ctx.llm.enabled and set(crit.get("check_types") or []) & _PRODUCT_ROWS):
+        return []
+    req = req or whole  # the rule sees no such demand: the model is asked below, if a paper names a provider at all
+
+    def product_of(words: str, company: str) -> str:
+        product = " ".join(dict.fromkeys(
+            w for w in re.findall(r"[A-Za-z][\w-]*", words) if w.lower() not in _NO_PRODUCT
+            and (len(w) >= 4 or (len(w) == 3 and w.isupper())) and re.search(rf"\b{re.escape(w)}", req, re.I)))
+        return "" if re.sub(r"\W+", " ", company).lower().split()[:len(legal)] == legal else product
+
+    papers = [(r, named) for r, named in _named_providers(ctx) if any(product_of(w, c) for w, c in named)]
+    if papers and not asked and not _own_product_asked(ctx, crit, sorted({p for _, named in papers for w, c in named
+                                                                         if (p := product_of(w, c))})):
         return []
     found: dict[tuple[str, str], list[tuple[str, str]]] = {}
-    for r in _papers(ctx, ["solution provider", "OEM", "vendor"], limit=100)[0]:
+    for r, _ in papers:
         hit: list[tuple[str, str]] = []
 
         def find(text: str) -> str | None:
             for words, company, start, end in _providers(text):
                 name = " ".join(company.split())
-                product = " ".join(dict.fromkeys(
-                    w for w in re.findall(r"[A-Za-z][\w-]*", words) if w.lower() not in _NO_PRODUCT
-                    and (len(w) >= 4 or (len(w) == 3 and w.isupper())) and re.search(rf"\b{re.escape(w)}", req, re.I)))
-                if not product or re.sub(r"\W+", " ", name).lower().split()[:len(legal)] == legal:
-                    continue
-                hit[:] = [(product, re.sub(r"[.\s]+", " ", name).strip())]
-                lo, hi = max(0, start - 40), min(len(text), end + 40)
-                return text[lo:hi].split(" ", 1)[-1].rsplit(" ", 1)[0].strip()
+                if product := product_of(words, name):
+                    hit[:] = [(product, re.sub(r"[.\s]+", " ", name).strip())]
+                    lo, hi = max(0, start - 40), min(len(text), end + 40)
+                    return text[lo:hi].split(" ", 1)[-1].rsplit(" ", 1)[0].strip()
             return None
         got = _quoted(ctx, r, find, bag, "another company named as provider", "Own product")
         if got:
             product, name = hit[0]
-            key = next((k for k in found if set(k[0].lower().split()) & set(product.lower().split()) and k[1].split()[0].lower() == name.split()[0].lower()),
-                       (product, name))
+            key = next((k for k in found if set(k[0].lower().split()) & set(product.lower().split())
+                        and k[1].split()[0].lower() == name.split()[0].lower()), (product, name))
             found.setdefault(key, []).append(got)
     parts = []
     for (product, name), got in found.items():

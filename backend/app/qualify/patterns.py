@@ -347,6 +347,32 @@ PERIOD_RX = re.compile(
     r"\b(?:last|past|preceding|previous|immediately\s+preceding)\s+(?:(\d{1,2})|([a-z]+))\s*"
     r"(?:\(\s*(?:\d+|[a-z]+)\s*\)\s*)?(?:consecutive\s+)?(?:(?:audited|completed)\s+)?"
     r"(?:(financial|fiscal|calendar)\s+)?(years?|FYs?|F\.\s?Y\.?s?)(?![a-z])", re.I)
+_N_YEARS = (r"(?:(\d{1,2})|(" + "|".join(NUM_WORDS) + r"))\s*(?:\(\s*(?:\d+|[a-z]+)\s*\)\s*)?(?:consecutive\s+)?(?:(?:audited|completed)\s+)?"
+            r"(?:(financial|fiscal|calendar)\s+)?(years?|FYs?|F\.\s?Y\.?s?)(?![a-z])")
+# the same period written the other way round: 'within three years preceding the bid date', 'not older than 5 years as on ...'
+_PERIOD_REVERSED = (
+    re.compile(r"\b" + _N_YEARS + r"['’]?\s+(?:period\s+)?(?:immediately\s+|just\s+)?(?:preceding|prior\s+to|previous\s+to|before|up\s*to)\s+(?:the\s+)?"
+               r"(?:\w+\s+){0,4}?(?:bids?|tenders?|submission|due|closing|opening|dates?|NIT|publication|issue)\b", re.I),
+    re.compile(r"\bnot\s+(?:be\s+)?(?:older|earlier)\s+than\s+" + _N_YEARS, re.I),
+    re.compile(r"\bwithin\s+(?:a\s+period\s+of\s+)?" + _N_YEARS + r"\s+(?:of|from)\s+(?:the\s+)?(?:bid|tender|last\s+date|date\s+of\s+(?:bid|submission))", re.I))
+# '3 years before the bid date' of the company itself is its age, not a window for its projects
+_AGE_BEFORE = re.compile(r"\b(?:at\s+least|minimum(?:\s+of)?|not\s+less\s+than|existence|incorporat\w*|establish\w*|registered|founded|operational|"
+                         r"in\s+(?:the\s+)?business|warranty|defect\w*|since)\b[^.;]{0,60}$", re.I)
+
+
+def period_match(text: str) -> re.Match | None:
+    """The first look-back period a text names, in either word order."""
+    return PERIOD_RX.search(text) or reversed_period(text)
+
+
+def reversed_period(text: str) -> re.Match | None:
+    for rx in _PERIOD_REVERSED:
+        for m in rx.finditer(text):
+            if not _AGE_BEFORE.search(text[max(0, m.start() - 80):m.start()]):
+                return m
+    return None
+
+
 _DATE_TEXT = (r"\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})(?![\d])|\d{1,2}(?:st|nd|rd|th)?\s*[A-Za-z]{3,9}\.?,?\s+\d{4}|"
               r"[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}")
 AS_ON_RX = re.compile(r"\b(?:as\s+(?:on|at|of)|ending(?:\s+on)?|ended(?:\s+on)?)\s+(?:the\s+)?(?:date\s+)?("
@@ -426,7 +452,7 @@ def period(text: str, bid_date: date | None, *, financial: bool = False, audited
         out.update(kind="explicit", n=len(fys), financial=True, fys=fys, start=date(starts[0], 4, 1),
                    how="explicit in the requirement")
         return out
-    m = PERIOD_RX.search(text)
+    m = period_match(text)
     if m:
         n = int(m.group(1)) if m.group(1) else NUM_WORDS.get(m.group(2).lower())
         word = (m.group(3) or "").lower()
@@ -502,7 +528,7 @@ _ROLE_BEFORE = [  # label immediately before the date -> role
     ("start", re.compile(r"(?:Contract|Agreement|Project|Engagement)\s+Period\s*:?\s*From\s*[_\s:]*$", re.I)),
     ("start", re.compile(r"\b(?:commenc\w*|start(?:ed|ing)?|since|w\.e\.f\.?)\s*(?:on|from|date)?\s*[:\-]?\s*$", re.I)),
     ("end", re.compile(r"\bFrom\s*[_\s]*\S+[_\s]*To\s*[_\s:]*$", re.I)),
-    ("end", re.compile(r"\b(?:co(?:m|rn)pleted|co(?:m|rn)pletion|till|until|up\s*to|ended)\s*(?:on|date)?\s*[:\-]?\s*$", re.I)),
+    ("end", re.compile(r"\b(?:co(?:m|rn)pleted|co(?:m|rn)pletion|till|until|up\s*to|ended)\s*(?:on|date)?\s*[:|\-]?\s*$", re.I)),
     # dates of letters, e-mails, tenders and references are 'reference' dates: shown, never an experience anchor
     ("reference", re.compile(r"(?:\bRef(?:erence)?\.?\s*(?:No\.?)?|\b(?:your|our)\s+(?:letter|e-?mail)|\b(?:letter|e-?mail|"
                              r"tender(?:\s+notice)?|RFP|NIT|bid|proposal|quotation)\b)[^\n]{0,40}?\bdated\s*[:\-]?\s*$",
@@ -511,7 +537,7 @@ _ROLE_BEFORE = [  # label immediately before the date -> role
     ("reference", re.compile(r"\b(?:Ref(?:erence)?|tender|RFP|NIT|proposal|quotation|letter)\b[^\n]{0,60}\n\s*(?-i:dated)\s*[:\-]?\s*$", re.I)),
     ("award", re.compile(r"(?:Order\s*No\.?|Work\s*Order|Purchase\s*Order|LO[Il]|Letter of (?:Intent|Award)|"
                          r"Agreement|Contract)[^\n]{0,40}?\bDated?\s*[-:]?\s*$", re.I)),
-    ("document", re.compile(r"(?:^|\n)\s*Dated?\s*[:\-]?\s*$", re.I)),
+    ("document", re.compile(r"(?:^|\n)\s*Dated?\s*[:\-]?\s*$|[.|]\s+(?-i:Dated?|DATED?)\s*[:\-]\s*$", re.I)),
 ]
 
 

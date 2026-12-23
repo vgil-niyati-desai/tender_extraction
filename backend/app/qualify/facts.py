@@ -52,7 +52,7 @@ def _words(s: str) -> list[str]:
 def _has(term: str, q: str, q_words: list[str]) -> bool:
     """Term in the quote: exact prefix match, or each word close to a quote word the scan misread ('ponal' ~ 'portal').
     A real word is never a misreading of another ('cost' is not 'host', 'co-operative' is not 'operate')."""
-    if re.search(rf"\b{re.escape(term)}", q):
+    if re.search(rf"\b{re.escape(term)}" + (r"(?!at)" if term == "design" else ""), q):  # 'designated' is not 'designed'
         return True
     parts = term.split()
     return all(any(len(w) >= 4 and (qw.startswith(w) or (len(qw) >= 4 and _misread(qw) and
@@ -74,7 +74,7 @@ def check_fact(fact: str, quote: str, meta_text: str = "") -> dict[str, Any]:
     f = re.sub(r"\bco[\s-]+operat", "cooperat", norm(fact))  # 'co-operative' says nothing of operating
     q = re.sub(r"\s*…\s*", " ", norm(quote))  # a composite quote's gap is not a word
     q = re.sub(r"\bco[\s-]+operat", "cooperat", q)
-    q_words = re.findall(r"[a-z][a-z\-]+", q)
+    q_words = [w for w in re.findall(r"[a-z][a-z\-]+", q) if not w.startswith("designat")]  # not 'designed'
     q_digits = re.sub(r"\D", " ", re.sub(r"(?<=\d)[,./-](?=\d)", "", q))
     missing_numbers = [d for d in _digits(f) if d not in q_digits.split() and d not in re.sub(r"\D", "", q)]
     missing_terms = []

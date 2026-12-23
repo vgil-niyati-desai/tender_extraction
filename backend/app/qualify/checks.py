@@ -2812,7 +2812,7 @@ def _ecr_docs(ctx: Ctx) -> list[tuple[dict, int, tuple[int, int] | None]]:
 def payroll_period(text: str) -> tuple[int, int] | None:
     """The month a requirement asks the payroll proof for ('EPFO ECR/challan for March 2026'; else 'as on
     31.03.2026')."""
-    m = re.search(rf"(?:ECR|challan|return|payroll|wage|EPF)[^.;]{{0,60}}?\b(?:for|of)\s+(?:the\s+month\s+of\s+)?"
+    m = re.search(rf"(?:ECR|challan|return|payroll|wage|EPF)[^.;]{{0,60}}?\b(?:for|of)\s+(?:the\s+)?(?:(?:wage\s+)?month\s+(?:of\s+)?)?"
                   rf"{_MONTH_RX}\s*[,'-]?\s*(20\d{{2}})", text or "", re.I)
     if m:
         return int(m.group(2)), _MONTH_NAMES.index(next(n for n in _MONTH_NAMES if n.startswith(m.group(1).lower()))) + 1
@@ -4387,21 +4387,53 @@ _NO_CONFLICT = re.compile(r"\b(?:same\s+(?:condition|requirement|value|figure|am
                           r"number(?:ed|ing)|identical|consistent\s+with|no\s+(?:real\s+)?(?:difference|conflict))\b", re.I)
 
 
-def tender_contradictions(crit: dict[str, Any], ambiguities: list[dict[str, Any]]) -> list[str]:
-    """The contradictions extraction recorded about this row's own condition: the remark sets two places of the tender
-    against each other. A remark on spelling, numbering or one unclear phrase is none, nor is one on another row's
-    condition."""
+TWO_VERSIONS_SYSTEM = (
+    "A reader of a tender wrote remarks. You get one condition of the tender and the remarks that quote it. For each remark decide: "
+    "does it report that two places of the tender (clauses, volumes, forms, annexures, notices, replies to queries ...) set THIS "
+    "condition differently, so that a bidder could satisfy one place and fail the other? Not so: a remark on grammar, spelling, "
+    "numbering or unclear wording; a difference that asks the same in substance; a difference about another condition; a remark that "
+    "something is missing or hard to obtain. Write both versions in a few words. Reply with JSON {\"remarks\": [{\"n\": 1, "
+    "\"two_versions\": true|false, \"one_place\": \"<what one place asks>\", \"other_place\": \"<what the other asks>\"}]}.")
+
+
+def ask_two_versions(ctx: Ctx, crit: dict[str, Any], remarks: list[str]) -> list[str]:
+    """The remarks the fast model reads as two versions of this condition, each with both versions written down."""
+    if not remarks or not ctx.llm.enabled:
+        return []
+    got = ctx.llm.json_call("two_versions", TWO_VERSIONS_SYSTEM, f"Condition: {crit.get('requirement')}\n\nRemarks:\n" + "\n".join(
+        f"{n}. {r[:900]}" for n, r in enumerate(remarks, 1)), max_tokens=150 + 120 * len(remarks), section=crit.get("id"))
+    out = []
+    for x in (got or {}).get("remarks") or []:
+        if not isinstance(x, dict) or x.get("two_versions") is not True or str(x.get("n")) not in map(str, range(1, len(remarks) + 1)):
+            continue
+        one, other = (" ".join(str(x.get(k) or "").lower().split()) for k in ("one_place", "other_place"))
+        if one and other and one != other:
+            out.append(remarks[int(x["n"]) - 1])
+    return out
+
+
+def linked_remarks(crit: dict[str, Any], ambiguities: list[dict[str, Any]]) -> list[str]:
+    """What extraction noted about this row's own sentence (the quoted sentence may be worded differently)."""
     own = _content(crit.get("requirement") or "")
     out = []
     for a in ambiguities or []:
         quote, issue = _content(str(a.get("quote") or "")), " ".join(str(a.get("issue") or "").split())
         shared = len(quote & own)
-        if len(quote) < 3 or shared < 3 or shared / min(len(quote), len(own)) < 0.7:
-            continue
+        if issue and len(quote) >= 3 and shared >= 3 and shared / min(len(quote), len(own)) >= 0.7:
+            out.append(issue)
+    return list(dict.fromkeys(out))
+
+
+def tender_contradictions(crit: dict[str, Any], ambiguities: list[dict[str, Any]]) -> list[str]:
+    """The contradictions extraction recorded about this row's own condition: the remark sets two places of the tender
+    against each other. A remark on spelling, numbering or one unclear phrase is none, nor is one on another row's
+    condition."""
+    out = []
+    for issue in linked_remarks(crit, ambiguities):
         places = {re.sub(r"\W+", "", m.group(0).lower()) for m in _PLACE.finditer(issue)}
         if len(places) >= 2 and _AGAINST.search(issue) and not _NO_CONFLICT.search(issue):
             out.append(issue)
-    return list(dict.fromkeys(out))
+    return out
 
 
 _FILLER_WORDS = set("the and for from with shall should must will may not than any all such has have been being bidder bidders tenderer agency "
@@ -4414,7 +4446,8 @@ def _content(text: str) -> set[str]:
             if w not in _FILLER_WORDS}
 
 
-def carry_variants(crit: dict[str, Any], verdict: dict[str, Any], ambiguities: list[dict[str, Any]] | None = None) -> None:
+def carry_variants(crit: dict[str, Any], verdict: dict[str, Any], ambiguities: list[dict[str, Any]] | None = None,
+                   ctx: Ctx | None = None) -> None:
     """'variants' (other versions of the same condition) and the row's own needs_review from extraction: the review
     flag is kept and the explanation names every version, saying which one governs."""
     variants = [v for v in crit.get("variants") or [] if isinstance(v, dict)]
@@ -4424,7 +4457,12 @@ def carry_variants(crit: dict[str, Any], verdict: dict[str, Any], ambiguities: l
         verdict["explanation"] = (verdict.get("explanation") or "") + " Not checked (held in the row's parts, not " \
             "judged automatically): " + "; ".join(unjudged) + "."
         reasons.append("conditions in the row's parts were not judged: " + "; ".join(u.split(":")[0] for u in unjudged))
-    for issue in tender_contradictions(crit, ambiguities or []) if not variants else []:
+    issues: list[str] = []
+    if not variants:
+        remarks = linked_remarks(crit, ambiguities or [])
+        # with the model its reading decides; the word rule is what remains without it
+        issues = ask_two_versions(ctx, crit, remarks) if ctx and ctx.llm.enabled else tender_contradictions(crit, ambiguities or [])
+    for issue in issues:
         warn = f"WARNING: the tender contradicts itself on this condition, and only one version was judged: {issue[:420]}"
         verdict["explanation"] = f"{warn} | {verdict.get('explanation') or ''}"
         reasons.insert(0, warn + " Decide which version governs before bidding")

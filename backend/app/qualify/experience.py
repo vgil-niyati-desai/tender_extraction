@@ -91,7 +91,7 @@ def lookback(text: str, bid_date: date | None) -> dict[str, Any] | None:
     last N (financial) years' ...). 'last N years' counts back from the criterion's own 'as on' date, else the bid
     date; 'last N financial years' starts on 1 April of the first of the last N completed financial years; an explicit
     FY list starts on 1 April of its first year. None when the text names no window."""
-    if not WINDOW_RX.search(text or ""):
+    if not WINDOW_RX.search(text or "") and not P.reversed_period(text or ""):
         return None
     return P.period(text or "", bid_date)
 
