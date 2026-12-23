@@ -55,7 +55,8 @@ BEGAN = {  # what shows that the asked work is under way depends on what is aske
     "service": "the papers show that the asked service itself is running or was running (users served, monthly or quarterly charges for "
                "it, operation since a date). A kick-off, a set-up, a test build or an invoice for the build before it is \"part\", not this.",
     "build": "the papers show that the asked work is under way: a kick-off, an accepted milestone, some modules or a stage of this same "
-             "work delivered or invoiced, but not that it is done."}
+             "work delivered or invoiced, but not that it is done. A letter that only confirms the order, its acceptance or a guarantee, or "
+             "announces a first meeting or a start still to come, is \"pending\", not this."}
 
 START_SYSTEM = (
     "You read parts of an order or contract for a service (hosting, operation, maintenance, support). When does the SERVICE itself begin?\n"
@@ -74,6 +75,14 @@ _SERVICE = re.compile(r"\b(?:hosting|O\s*&\s*M|operations?\s+(?:and|&)\s+mainten
 _BUILD = re.compile(r"\b(?:implement|develop|design|suppl|install|deploy|integrat|customi[sz]|migrat)\w*", re.I)
 _ORDERS = re.compile(r"\b(?:orders?|contracts?)\s+(?:received|awarded|secured|obtained|in\s+hand)\b|\b(?:received|awarded|secured|bagged|obtained)\b[^.;]{0,60}\b(?:orders?|contracts?|projects?|works?)\b|\bon-?going\b|"
                      r"\bin\s+hand\b|\bunder\s+execution\b", re.I)
+
+
+# the condition is about the order itself: 'should have received orders', 'orders must have been obtained', 'be holding a contract'
+_WON = r"(?:received|obtained|awarded|secured|bagged|won|held|been\s+given)"
+_ORDER_ASKED = re.compile(rf"\bhave\s+(?:been\s+)?{_WON}\b[^.;]{{0,80}}\b(?:orders?|contracts?)\b|\b(?:orders?|contracts?)\b[^.;]{{0,120}}\bhave\s+been\s+{_WON}\b|"
+                          r"\b(?:be\s+)?(?:holding|holds?)\b[^.;]{0,60}\b(?:orders?|contracts?)\b", re.I)
+_FINISHED = re.compile(r"\bcomplet\w*|\bexecuted\b|\bsuccessful\w*|\bdelivered\b|\blive\b|\boperational\b|\bcommissioned\b|\b(?:have|has|had|having)\s+(?:\w+\s+){0,2}?"
+                       r"(?:implemented|developed|installed|supplied|built|deployed|set\s*up|carried\s+out)\b|\bgone\s+live\b", re.I)
 
 
 def _plain(s: str) -> str:
@@ -115,7 +124,12 @@ def ask_kind(llm: Any, text: str, section: str | None = None) -> str:
                                                                                          words, re.I)
     if got.get("order_is_enough") is True and on_page(words, text) and said:
         return "orders"
+    asked = _ORDER_ASKED.search(text)
+    if asked and not _FINISHED.search(text) and not re.search(r"cop(?:y|ies)|attach|submit|proof", text[max(0, asked.start() - 40):asked.end()], re.I):
+        return "orders"
     if got.get("kind") in ("service", "build", "completed") and on_page(str(got.get("words") or ""), text):
+        if got["kind"] == "completed" and not _FINISHED.search(str(got.get("words") or "")) and not _FINISHED.search(text):
+            return "build"  # 'experience of implementing ...' does not say that the work must be finished
         return got["kind"]
     return "build" if rule == "orders" else rule
 
@@ -177,7 +191,25 @@ def _after(start: date, months: int) -> date:
     return date(start.year + y, m + 1, min(start.day, monthrange(start.year + y, m + 1)[1]))
 
 
-def service_start(llm: Any, order_text: str, order_date: date | None, bid: date | None, section: str | None = None) -> dict[str, Any]:
+_PLAN = re.compile(r"go-?\s?live[^.|\n]{0,140}?\b(\d{1,2})\s*(?:\(\s*\w+\s*\)\s*)?months?\b|\bT\s*\+\s*(\d{1,2})\s*months?\b[^.\n]{0,60}go-?\s?live|"
+                   r"go-?\s?live[^\n]{0,90}?T\s*\+\s*(\d{1,2})\s*months?|\b(\d{1,2})\s*(?:\(\s*\w+\s*\)\s*)?months?\s+from\s+(?:the\s+)?(?:date\s+of\s+)?"
+                   r"(?:signing|award|agreement|contract|kick-?\s?off)[^.\n]{0,120}?go-?\s?live", re.I)
+
+
+def planned_go_live(pages: dict[int, str], order_date: date | None) -> list[tuple[date, int, str]]:
+    """[(day, page, words)] of every go-live the contract plans a number of months after its signing, earliest first. A plan shows when
+    the service was due, never that it began."""
+    out = {}
+    for n in sorted(pages) if order_date else []:
+        for m in _PLAN.finditer(" ".join(str(pages[n]).split())):
+            months = int(next(g for g in m.groups() if g))
+            if 1 <= months <= 24:
+                out.setdefault(_after(order_date, months), (n, m.group(0)[:120]))
+    return [(d, *out[d]) for d in sorted(out)]
+
+
+def service_start(llm: Any, order_text: str, order_date: date | None, bid: date | None, section: str | None = None,
+                  pages: dict[int, str] | None = None) -> dict[str, Any]:
     """{began: bool, why}: does the order itself show that its service was running at the bid date?"""
     got = (llm.json_call("service_start", START_SYSTEM, f"Order or contract, dated {order_date or 'unknown'}:\n{order_text[:7000]}", max_tokens=260,
                          section=section) if getattr(llm, "enabled", False) else None) or {}
@@ -201,6 +233,13 @@ def service_start(llm: Any, order_text: str, order_date: date | None, bid: date 
             planned = _after(order_date, n)
             late = f", {'after' if bid and planned > bid else 'before'} the bid date" if bid else ""
             return {"began": False, "why": f"its service follows go-live, planned for {planned.isoformat()} ('{src[:120]}'){late}; no paper shows that it began"}
+        plans = planned_go_live(pages or {}, order_date)
+        if plans:
+            days = " and ".join(dict.fromkeys(d.isoformat() for d, _, _ in (plans[0], plans[-1])))
+            late = "" if not bid else ", all after the bid date" if plans[0][0] > bid else ", all before the bid date" if plans[-1][0] <= bid else \
+                f", {'the later one' if len(plans) > 1 else 'that'} after the bid date"
+            return {"began": False, "why": f"its service follows go-live, which the contract plans for {days} (p.{plans[-1][1]}: '{plans[-1][2]}'){late}; "
+                    "no paper shows that it began"}
         return {"began": False, "why": f"its service follows a build or go-live ('{words[:120]}'); no paper shows that it began"}
     return {"began": False, "why": "no paper shows that the service began"}
 

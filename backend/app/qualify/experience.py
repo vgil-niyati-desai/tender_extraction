@@ -3239,6 +3239,10 @@ def _shown_done(ctx: Ctx, crit: dict, res: dict, kind: str, targets: list, detai
     for pid in dict.fromkeys(a["project_id"] for a in want):
         listed = {d["id"]: d for d in (details.get(pid) or {}).get("documents") or []}
         listed.update({d["id"]: d for d, p in targets if (p or {}).get("id") == pid})
+        by_id = {e["id"]: e for e in bag.items}
+        for x in (x for x in want if x["project_id"] == pid):  # and every paper the judge cited, also of the client's other PMS project
+            for e in (by_id[i] for i in x["evidence_ids"] if i in by_id and by_id[i].get("pms_doc_id")):
+                listed.setdefault(e["pms_doc_id"], {"id": e["pms_doc_id"], "document_type": e.get("document_type"), "document_date": e.get("document_date")})
         papers, award = [], None
         for d in listed.values():
             kind_of = d.get("document_type")
@@ -3261,7 +3265,8 @@ def _shown_done(ctx: Ctx, crit: dict, res: dict, kind: str, targets: list, detai
         scope = " | ".join(dict.fromkeys(" ".join(str(by_id[i]["quote"]).split())[:240] for i in a["evidence_ids"] if i in by_id
                                          and by_id[i].get("document_type") in AWARD_DOCS))
         projects.append({"key": pid, "title": (details.get(pid) or {}).get("title") or a["project"], "number": (award or {}).get("reference_number"),
-                         "date": (award or {}).get("document_date"), "scope": scope, "papers": papers, "award": award})
+                         "date": (award or {}).get("document_date"), "scope": scope, "papers": papers, "award": award,
+                         "held": any(by_id[i].get("document_type") in DN.CLIENT_PAPERS for i in a["evidence_ids"] if i in by_id)})
     out: dict[str, dict[str, Any]] = {}
     with_paper = [p for p in projects if p["papers"]]
 
@@ -3278,6 +3283,8 @@ def _shown_done(ctx: Ctx, crit: dict, res: dict, kind: str, targets: list, detai
         for p in with_paper:
             good = {i for i, got in items.items() if DN.proven(kind, got[p["key"]]["state"])}
             out[p["key"]] = {"ok": True, "why": "", "items": sorted(good), "evidence_ids": [e for i in good for e in keep(p, items[i][p["key"]])]}
+        for p in projects:  # no paper that can be asked about names any item
+            out.setdefault(p["key"], {"ok": True, "why": "", "items": [], "evidence_ids": []})
         return out
     said = DN.ask_papers(ctx.llm, "; ".join(asked), with_paper, crit.get("id"), kind) if with_paper else {}
     for p in projects:
@@ -3291,10 +3298,12 @@ def _shown_done(ctx: Ctx, crit: dict, res: dict, kind: str, targets: list, detai
             except PMSError:
                 meta, pages = {}, {}
             award_day = _when(p["award"].get("document_date"))
-            start = DN.service_start(ctx.llm, DN.order_windows(pages), award_day, bid, crit.get("id")) if pages else None
+            start = DN.service_start(ctx.llm, DN.order_windows(pages), award_day, bid, crit.get("id"), pages) if pages else None
             if start:
                 ok, why = start["began"], start["why"] if not got or got["state"] in ("nothing", "unclear") else f"{why}; {start['why']}"
-        if got or kind == "service":
+        if not got and not why and p["held"]:  # a completion paper was cited, but none could be read and asked about: not proven
+            why = "its completion paper could not be read for the asked work: possible, not proven"
+        if got or why or kind == "service":
             out[p["key"]] = {"ok": ok, "why": why, "items": None, "evidence_ids": ids}
     return out
 
