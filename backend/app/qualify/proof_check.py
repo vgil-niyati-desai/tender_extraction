@@ -305,7 +305,7 @@ class Paper:
         """Why a certificate does not count on the bid date (DECISIONS.md, 14: a certificate that is renewed or assessed must be issued by then)."""
         said = F.dates(self.text)
         if bid and self.kind in ("assessed", "auditor"):
-            issued = [d for a, _, d in said if re.search(r"(?:date\s+of\s+issue|issue\s+date|issued\s+on|\bdated?)\s*[:\-]?\s*$", self.text[max(0, a - 24):a], re.I)]
+            issued = [d for a, _, d in said if not _ENDS.search(self.text[max(0, a - 60):a]) and re.search(r"(?:date\s+of\s+issue|issue\s+date|issued\s+on|\bdated?)\s*[:\-]?\s*$", self.text[max(0, a - 24):a], re.I)]
             late = min(issued, default=None) if issued else self.date if self.date and (not said or min(d for _, _, d in said) > bid or
                                                                                         self.kind == "auditor" and self.date in [d for _, _, d in said]) else None
             if late and late > bid:  # the record's own date may be the day a certificate ends: it counts only when the paper does not say otherwise
@@ -324,14 +324,14 @@ class Paper:
 _COMPANY = re.compile(r"\b(?:[A-Z][A-Za-z&.]*\s+){1,6}(?:PRIVATE\s+LIMITED|Private\s+Limited|PVT\.?\s+LTD|Pvt\.?\s+Ltd|LIMITED|Limited|LTD|Ltd|LLP)\b")
 _COMPANY_PAPERS = re.compile(r"\bCA\b|chartered|auditor|turnover|net\s*worth|\bISO\b|CMMI|\bGST|\bPAN\b|income\s*tax|\bITR\b|solvency|bank|incorporation|provident|\bE?PF\b|\bESIC?\b|"
                              r"financial\s+statement|balance\s+sheet|udyam|msme", re.I)  # the type is free text
-_ENDS = re.compile(r"(?:expir\w*|valid(?:ity)?\s*(?:is\s+)?(?:up\s*to|until|till|to|upto|thru|through)|renewal\s+due|valid\s+from\b[^\n]{4,30}\bto)(?:\s+(?:date|on|the))?\W*$", re.I)
+_ENDS = re.compile(r"(?:expir\w*|valid(?:ity)?\s*(?:is\s+)?(?:up\s*to|until|till|to|upto|thru|through|period|date)|renewal\s+due|valid\s+from\b[^\n]{4,30}\bto)(?:\s+(?:date|on|the))?\W*$", re.I)
 
 
 # ---------------------------------------------------------------- figures: code calculates, the judge only copies
 
 _METRICS = {
     "turnover": re.compile(r"turn\s*-?\s*over|\brevenues?\b|gross\s+receipts|income\s+from\s+operations|\bsales\b|total\s+income", re.I),
-    "net worth": re.compile(r"net\s*-?\s*worth|(?:share\s*holders?|owners?|proprietors?)['’]?\s*(?:funds?|equity)|total\s+equity", re.I),
+    "net worth": re.compile(r"net\s*-?\s*worth|net\s+assets?(?:\s+value)?|(?:share\s*holders?|owners?|proprietors?)['’]?\s*(?:funds?|equity)|total\s+equity", re.I),
     "profit": re.compile(r"\bprofit(?:s|ab\w+)?\b|\bPAT\b|loss[\s-]making", re.I),
     "solvency": re.compile(r"solven\w+|liquid\s+assets?|credit\s+(?:limit|facilit\w+)|working\s+capital|overdraft", re.I),
     "capital": re.compile(r"(?:paid[\s-]*up|authori[sz]ed)\s+(?:share\s+)?capital", re.I),
