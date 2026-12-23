@@ -575,6 +575,20 @@ def sentence_start(text: str, at: int) -> int:
     return lo + cut
 
 
+_DANGLING = re.compile(r"(?i)\b(?:not|no|is|are|be|been|was|were|shall|must|should|will|may|can|cannot|has|have|had|the|a|an|of|and|or|to|by|with|at|than|from|under|which|who|its|their)$")
+
+
+def sentence_end(text: str, end: int) -> int:
+    """A passage given to end on a word no sentence ends with ('sub-contracting of the work is not' + 'permitted.' on the next
+    line) runs to the end of that sentence: the word left out can turn the rule round."""
+    if not _DANGLING.search(text[max(0, end - 20):end]) or re.match(r"\s*[.;:]", text[end:]):
+        return end
+    m = re.search(r"[.;](?=\s|$)|\n\s*\n", text[end:end + 400])
+    if m:
+        return end + m.start()
+    return len(text.rstrip()) if len(text.rstrip()) - end <= 400 else end
+
+
 def named_line(text: str) -> str:
     """The first printed line that has a word in it ('9.5' alone on a line is a number, the form's name follows)."""
     lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
@@ -651,8 +665,9 @@ def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = N
         hi = min(hi, item.start() if item else hi)
         return re.sub(r"\s*(?:\d{1,2}[.)]?)?\s*$", "", text[lo:hi]) if hi - lo <= 1500 else text[lo:lo + 1500].rsplit(" ", 1)[0]
     b, a = min(spans, key=lambda x: x[0][1] - x[1][0])
-    tail = text[words[b[1]][2]:words[b[1]][2] + 2]
-    return text[sentence_start(text, words[a[0]][1]):words[b[1]][2]] + (re.match(r"[.;)%]*", tail).group(0))
+    stop = sentence_end(text, words[b[1]][2])
+    tail = text[stop:stop + 2]
+    return text[sentence_start(text, words[a[0]][1]):stop] + (re.match(r"[.;)%]*", tail).group(0))
 
 
 _STRONG = re.compile(r"(?i)\b(?:must|shall|should|minimum|at\s+least|not\s+less\s+than|has\s+to|have\s+to|valid|not\s+be(?:en)?)\b")

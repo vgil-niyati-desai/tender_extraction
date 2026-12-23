@@ -206,6 +206,9 @@ Telemetry records each call's `purpose` and `section` (`all`, `details`, `pq`, `
      `review_reasons` says why. Every quote is checked against its page; a version that is not printed is removed.
    - `pq_criteria[].applies_to_bidder_type` (existing field) is filled when a row binds only one kind of party: `consortium`,
      `cloud_service_provider`, `oem`; empty or `all` = every bidder. A rule against consortia binds every bidder.
+   - A paragraph of running text that states several bidder conditions gives one row for each (`separate.py`), each quoting its own
+     words; `extraction.harvest.separated` counts the rows added. A numbered table item stays one row, except for a prohibition in it.
+   - The EMD / bid security is a row of its own at stage `submission`: a formality, never a judged bid condition.
    - `pq_criteria[].parts` holds only restatements for display: nothing in it needs a verdict of its own.
    - `tq_criteria[].raw_max_marks` and `marks_scale` (`{"raw_total", "scaled_to", "factor"}`): a section scored out of A and scaled to
      B; `max_marks` is the scaled value, slabs keep the printed marks.

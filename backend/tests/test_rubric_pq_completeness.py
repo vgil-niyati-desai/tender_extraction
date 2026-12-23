@@ -1090,3 +1090,109 @@ def test_another_fact_about_the_past_is_not_folded_into_blacklisting(text, kept)
     out, _ = relate_rows([row("PQ-1", "The bidder must not be blacklisted or debarred by any Government department")],
                          [row("PQ-H1", text, "a.pdf p.1", "4")], Relate({text[:12]: ("same", "must not be", "same")}), None)
     assert (len(out) == 2) is kept
+
+
+# A paragraph that states several conditions is one row for each ------------------------------------------------------
+
+
+@pytest.mark.parametrize("text,titles", [
+    ("The Bank invites expressions of interest from reputed software companies having a proven core banking product running in at least ten banks. The applicant should be an individual entity owning a Tier-1 solution. Consortium, joint venture and sub-contracting are not permitted.",
+     ["Experience", "Bidder's legal status", "No consortium, joint venture or sub-contracting"]),
+    ("This hospital intends to buy an information system. Vendors must have a hospital product already live at five or more hospitals; the vendor shall be a single legal entity which owns the platform it offers; no joint venture or sub-contracting of any kind will be entertained.",
+     ["Experience", "Bidder's legal status", "No joint venture or sub-contracting"]),
+    ("The bidder should have implemented a proven billing system in three utilities, should be an independent company with its own enterprise-class software, and consortium or JV bids shall not be accepted.",
+     ["Experience", "Bidder's legal status", "No consortium or joint venture"]),
+    ("Only firms who have completed two metering projects are eligible to apply. The firm must have an average turnover of Rs 5 crore in the last three years. Bidders shall not form a consortium or sub-contract any part of the work.",
+     ["Experience", "Turnover", "No consortium or sub-contracting"]),
+    ("The agency shall hold a valid ISO 27001 certificate. In addition, the agency must have a local office in the district with at least 5 engineers. The agency should not have been blacklisted by any government body. An agency can submit only one bid.",
+     ["Certifications", "Local office", "Non-blacklisting", "One bid per bidder"]),
+    ("Reputed vendors with proven software used by banks are invited to respond. Vendors have to be individual entities offering their own Tier 1 software and cannot be part of a consortium, a joint venture or a sub-contracting arrangement.",
+     ["Experience", "Bidder's legal status", "No consortium, joint venture or sub-contracting"]),
+    ("EOIs are invited from companies whose school management product is in use in at least 20 schools, who are individual entities with a top tier product of their own. Bids by consortiums, joint ventures or through sub-contractors will be rejected.",
+     ["Experience", "Bidder's legal status", "No consortium, joint venture or sub-contracting"]),
+])
+def test_a_paragraph_with_several_conditions_gives_a_row_for_each(text, titles):
+    from backend.app.rubric.separate import separate_rows
+    out, cut = separate_rows([row("PQ-1", text, sl="Introduction", title="Eligibility", evidence_required="Work orders")])
+    assert [r["title"] for r in out] == titles and cut == len(titles) - 1
+    assert all(r["source_quote"] in text for r in out)  # every row quotes printed words
+    assert out[0]["id"] == "PQ-1" and all("id" not in r for r in out[1:])
+
+
+@pytest.mark.parametrize("text", [
+    "The bidder must have implemented a payroll system for at least three government clients in the last five years. Each such project should have covered not less than 500 employees. Copies of work orders and completion certificates shall be submitted as proof. Projects executed for sister concerns shall not be considered.",
+    "The bidder should be a company registered under the Companies Act. For this purpose, a partnership firm registered in India will also be considered. The certificate of incorporation must be enclosed, and the company should have been in existence for five years.",
+    "Consortium, joint venture and sub-contracting are not permitted.",
+    "The bidder shall not have a conflict of interest. A bidder has one if it: (a) shares a director with another bidder; (b) participates in more than one bid; or (c) employs staff of the buyer.",
+    "The bidder must have an average turnover of Rs 25 crore over three years and must be a profit-making company in two of them.",
+    "The bidder should be a registered company. In case of a consortium, the lead member should be a registered company and hold 51 % of the shares.",
+])
+def test_one_condition_with_its_proof_limits_or_list_stays_one_row(text):
+    from backend.app.rubric.separate import separate_rows
+    r = row("PQ-1", text, sl="Introduction")
+    assert separate_rows([r]) == ([r], 0)
+
+
+def test_a_numbered_table_item_stays_whole_except_for_a_prohibition():
+    from backend.app.rubric.separate import separate_rows
+    table = [row("PQ-7", "The bidder should be a cloud provider.", sl="1.7"),
+             row("PQ-8", "The bidder should own a data centre in India. The data centre shall be ISO 27001 certified.", sl="1.8"),
+             row("PQ-9", "The bidder should be a registered company in India. Joint venture shall not be allowed.", sl="1.9")]
+    out, cut = separate_rows(table)
+    assert cut == 1 and out[:2] == table[:2] and [r["title"] for r in out[2:]][1] == "No joint venture"
+
+
+def test_the_title_of_a_ban_names_only_what_is_barred_and_values_go_with_their_condition():
+    from backend.app.rubric.separate import separate_rows
+    text = "The bidder must have completed 3 similar projects. A consortium of three members is allowed. Sub-contracting is not permitted. The bidder must have a turnover of Rs 5 crore."
+    out, _ = separate_rows([row("PQ-1", text, sl="2", numeric_rule={"min_value": 5})])
+    by = {r["title"]: r for r in out}
+    assert "No sub-contracting" in by and not any("consortium" in t.lower() for t in by)
+    assert "numeric_rule" in by["Turnover"] and "numeric_rule" not in by["Experience"]
+
+
+def test_separated_conditions_reach_the_rubric_as_rows_of_their_own():
+    from backend.app.rubric.relations import place_harvested
+    text = "Vendors must have a billing product live at five utilities. The vendor shall be a single legal entity. Consortium or sub-contracting is not permitted."
+    for table, harvested in (([row("PQ-1", text, sl="Intro")], []), ([], [dict(row(None, text, sl="Intro"), harvested=True)])):
+        rows, info = place_harvested(table, harvested, Relate(), None)
+        assert len(rows) == 3 and info["separated"] == 2 and len({r["id"] for r in rows}) == 3
+
+
+@pytest.mark.parametrize("text,end,want", [
+    ("A consortium of three members may bid. Sub-contracting of any part of the work is not\npermitted. The MoU shall be enclosed.", "part of the work is not", "is not\npermitted."),
+    ("Bids of firms debarred on the date of opening shall\nbe rejected; others are evaluated.", "on the date of opening shall", "be rejected;"),
+    ("The bidder must own two cranes. The cranes must be insured.", "must own two cranes", "two cranes."),
+    ("Bids are filed on the site of the State www.tenders.gov.in. Late bids are ignored.", "of the State www.tenders.gov.in", "gov.in."),
+])
+def test_a_passage_never_ends_in_the_middle_of_its_sentence(text, end, want):
+    from backend.app.rubric.harvest import cut_text
+    assert cut_text(text, " ".join(text.split()[:5]), end).endswith(want)
+
+
+@pytest.mark.parametrize("req,cat,kept", [
+    ("Technical team of 10 professionals: not less than 51% of the proposed team", "manpower_strength", True),
+    ("The lead member shall execute at least 51% of the implementation", "jv_consortium", False),
+])
+def test_a_share_of_something_else_is_not_the_same_condition(req, cat, kept):
+    into = row("PQ-1", "The lead member shall execute not less than 51% of the core implementation responsibilities", cat="jv_consortium")
+    out, _ = relate_rows([into], [row("PQ-H1", req, "p.9", "14", cat)], Relate({req[:20]: ("same", "core implementation", "same")}), None)
+    assert (len(out) == 2) is kept
+
+
+@pytest.mark.parametrize("req,kept", [
+    ("The quality certifications of clause 4 shall be held by the Lead Member; an Other Member may supplement them.", True),
+    ("Each member of the consortium shall meet the criteria on registration and blacklisting individually.", True),
+    ("The bidder and the consortium partner, if any, should hold a valid ISO 9001 certificate.", False),
+])
+def test_how_consortium_members_share_a_condition_is_a_row_of_its_own(req, kept):
+    out, _ = relate_rows([row("PQ-9", "The Bidder shall possess a valid ISO 9001 certificate.", cat="certification")],
+                         [row("PQ-H1", req, "p.8", "2(vi)", "certification")], Relate({req[:22]: ("same", "shall possess", "same")}), None)
+    assert (len(out) == 2) is kept
+
+
+def test_a_members_rule_repeated_in_a_table_is_still_folded():
+    first = row("PQ-H1", "The Lead Member shall individually meet not less than 75% of the turnover requirement.", cat="jv_consortium")
+    again = row("PQ-H2", "Average annual turnover: Lead Member not less than 75%", "p.26", "D-3", "jv_consortium")
+    out, _ = relate_rows([first], [again], Relate({"Average annual": ("same", "individually meet", "same")}), None)
+    assert len(out) == 1

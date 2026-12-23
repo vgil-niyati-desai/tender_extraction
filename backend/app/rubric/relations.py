@@ -350,16 +350,38 @@ def asks_for_papers(row: dict) -> bool:
     return bool(_PAPERS.search(req[:260])) and not quantities(req) & {"money", "percent", "count"}
 
 
+_MEMBERS = re.compile(r"(?i)\b(?:lead|other|each|every|all|any\s+one|individual)\s+(?:consortium\s+|jv\s+)?(?:members?|partners?)\b|\b(?:members?|partners?)\s+of\s+(?:the|a|any)\s+(?:consorti\w+|jv|joint\s+venture)\b")
+
+
+def shared_among_members(text: str, into: str) -> bool:
+    """'Certifications shall be held by the lead member' beside 'the bidder shall hold ISO 9001': how the members of a consortium
+    share a condition is a rule of its own, never a restatement of the condition."""
+    return bool(_MEMBERS.search(text)) and not _MEMBERS.search(into)
+
+
+def _matter(text: Any) -> set[str]:
+    """The words that say what a condition is about: without its numbers and 'not less than', which two thresholds share by chance."""
+    return {w for w in _content(text) if not re.search(r"\d", w)} - {"not", "less", "least", "more", "than", "minimum", "maximum", "bidder", "bidders", "shall", "must", "should"}
+
+
 def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference: str, others: str | None = None) -> tuple[str, bool, str]:
     """The model's answer about ``row`` against ``into``, corrected by what code can tell:
     - 'same', but limited to one State the other text does not name -> a version;
     - 'version', but a mere list of papers or two words ('Not permitted.') -> the same;
+    - 'same', but an amount or share of its own on another matter with hardly a word in common -> different;
+    - 'same', but it says how the members of a consortium share a condition the other states for the bidder -> different;
     - which version is harder: code's answer (``harder``) before the model's;
     - 'version', but the text that would govern lacks a kind of threshold only the other states -> different rows."""
     req, other = str(row.get("requirement") or ""), str(into.get("requirement") or "")
     if relation == "same" and category(row) == category(into) and places(req) - places(other) \
             and len(_content(req) & _content(other)) >= 0.6 * len(_content(other)):
         relation, difference = "version", "limited to " + ", ".join(sorted(places(req))).title()
+    if relation == "same" and is_bid(row) and shared_among_members(req, full_text(into)):
+        return "different", False, difference
+    own = _matter(req)
+    if relation == "same" and is_bid(row) and category(row) != category(into) and quantities(req) & {"money", "percent", "count"} \
+            and own and len(own & _matter(f"{into.get('title') or ''} {full_text(into)}")) < 0.34 * len(own):
+        return "different", False, difference  # its own threshold on another matter: '51 % of the team' is not '51 % of the work'
     if relation == "same" and is_bid(row) and adds_something(req, others if others is not None else full_text(into), full_text(into)):
         relation = "different"
     if relation != "different" and category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and other_subject(req, other):
@@ -722,7 +744,10 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
     (nothing in them is judged); a harvested bid condition is checked (stage), then placed by ``relate_rows``."""
     from .harvest import MERGE_NOTES, combine_topics, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
+    from .separate import separate_rows  # noqa: PLC0415
 
+    table, cut_t = separate_rows(table)  # a paragraph that states several conditions: a row for each
+    harvested, cut_h = separate_rows(harvested)
     bid = [dict(r, id=f"PQ-H{len(table) + k + 1}") for k, r in enumerate(harvested) if is_bid(r)]
     bid_keys = {id(r) for r in harvested if is_bid(r)}
     other = [r for r in harvested if id(r) not in bid_keys]
@@ -773,7 +798,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
             used.add(r["id"])
         seen.add(str(r["id"]))
     return rows, {"merged_as_duplicates": dup, "merged": list(MERGE_NOTES.get()), "verify": verdicts, "topics_combined": topics,
-                  "scored_not_required": scored, "relations": stats}
+                  "scored_not_required": scored, "separated": cut_t + cut_h, "relations": stats}
 
 
 _JV_WORD = r"(?:consorti\w+|joint\s+ventures?|jvs?|sub-?\s?contract\w*|sub-?\s?lett?ing)"

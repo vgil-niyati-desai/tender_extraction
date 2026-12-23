@@ -95,7 +95,7 @@ def brief(r: dict, key_dates: dict) -> dict:
 
 _CORE_BID_CATS = frozenset({
     "turnover", "net_worth", "profitability", "bid_capacity", "experience_similar_works",
-    "technical_capacity", "bid_security", "oem_authorization", "product_certification",
+    "technical_capacity", "oem_authorization", "product_certification",
     "certification", "registration_class", "tax_registration", "blacklisting_debarment",
     "conflict_of_interest", "land_border_restriction", "jv_consortium", "equipment",
     "manpower_strength", "legal_entity",
@@ -110,8 +110,9 @@ _PURE_SUBMISSION_RE = re.compile(
 
 
 def _fix_core_bid_stages(rubric: dict) -> int:
-    """W2b: core pass/fail qualification categories (EMD, turnover, GST, OEM auth, experience, registration)
-    mistakenly tagged 'submission' because a table says 'documents to be submitted' belong at stage 'bid'."""
+    """W2b: core pass/fail qualification categories (turnover, GST, OEM auth, experience, registration)
+    mistakenly tagged 'submission' because a table says 'documents to be submitted' belong at stage 'bid'. The EMD / bid
+    security is a formality of handing in the bid: a row of its own at stage 'submission', never a judged condition."""
     fixed = 0
     for row in rubric.get("pq_criteria") or []:
         if not isinstance(row, dict):
@@ -127,27 +128,12 @@ def _fix_core_bid_stages(rubric: dict) -> int:
             continue
         row["stage"] = "bid"
         fixed += 1
-    # Stranded bid_security rescue: if ZERO active bid-stage bid_security row exists, promote the best
-    # single submission-stage bid_security row (excluding post-award performance security).
-    pq_all = [r for r in (rubric.get("pq_criteria") or []) if isinstance(r, dict)]
-    has_bid_emd = any(
-        str(r.get("stage") or "bid").lower() in ("", "bid")
-        and (
-            str((r.get("category")[0] if isinstance(r.get("category"), list) and r.get("category") else r.get("category")) or "").lower() == "bid_security"
-            or re.search(r"(?i)\b(emd|earnest\s+money|bid\s+security)\b", str(r.get("title") or ""))
-        )
-        for r in pq_all
-    )
-    if not has_bid_emd:
-        emd_cands = [
-            r for r in pq_all
-            if str(r.get("stage") or "").lower() == "submission"
-            and str((r.get("category")[0] if isinstance(r.get("category"), list) and r.get("category") else r.get("category")) or "").lower() == "bid_security"
-            and not re.search(r"(?i)performance\s+(?:security|guarantee|bank)", f"{r.get('title') or ''} {str(r.get('requirement') or '')[:160]}")
-        ]
-        if emd_cands:
-            best = max(emd_cands, key=lambda r: (bool(re.search(r"\d", str(r.get("requirement") or ""))), len(str(r.get("requirement") or ""))))
-            best["stage"] = "bid"
+    for row in rubric.get("pq_criteria") or []:
+        if not isinstance(row, dict) or str(row.get("stage") or "bid").lower() != "bid":
+            continue
+        cat = row.get("category")
+        if str(cat[0] if isinstance(cat, list) and cat else cat or "").lower() == "bid_security":
+            row["stage"] = "submission"
             fixed += 1
     return fixed
 

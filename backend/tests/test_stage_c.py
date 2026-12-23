@@ -828,7 +828,7 @@ def test_consolidate_guards_bidder_class_standards_and_direction():
     assert "PQ-H5" in ids and "PQ-H6" in ids
 
 
-def test_normalise_personnel_experience_years_and_stranded_emd_rescue():
+def test_normalise_personnel_experience_years_and_emd_is_a_submission_formality():
     from backend.app.rubric.normalise import normalise
     from backend.app.rubric.pipeline import _fix_core_bid_stages
 
@@ -841,6 +841,8 @@ def test_normalise_personnel_experience_years_and_stranded_emd_rescue():
             {"id": "PQ-H2", "harvested": True, "rfp_sl_no": "6(b)", "title": "Bid Security Submission",
              "stage": "submission", "category": "bid_security",
              "requirement": "Bid security of 2% of estimated cost Rs 16,00,000 must be deposited."},
+            {"id": "PQ-3", "rfp_sl_no": "7", "title": "EMD", "stage": "bid", "category": "bid_security", "requirement": "EMD of Rs 16,00,000"},
+            {"id": "PQ-4", "rfp_sl_no": "8", "title": "Turnover", "stage": "submission", "category": "turnover", "requirement": "Turnover of Rs 2 crore"},
         ],
         "tq_criteria": [],
         "corrigenda_changes": [],
@@ -848,8 +850,9 @@ def test_normalise_personnel_experience_years_and_stranded_emd_rescue():
     normed = normalise(raw)
     assert normed["pq_criteria"][0]["personnel"][0]["experience_years"] == 15
     fixed = _fix_core_bid_stages(normed)
-    assert fixed == 1
-    assert normed["pq_criteria"][1]["stage"] == "bid"
+    assert fixed == 2
+    # the EMD keeps its own row, never judged; a real condition filed under 'documents to be submitted' is still judged
+    assert [r["stage"] for r in normed["pq_criteria"][1:]] == ["submission", "submission", "bid"]
 
 
 def test_validate_parenthesised_synthetic_tq_subrows_collapse():
