@@ -19,7 +19,7 @@ from .extract import (Context, RubricError, amendment_contexts, build_context, b
                       extract_rubric)
 from .metrics import Metrics
 from .harvest import file_roles, harvest
-from .relations import fix_polarity_titles, mark_not_applicable, mark_who_applies, only_who_signs, place_harvested
+from .relations import fix_polarity_titles, mark_not_applicable, mark_who_applies, nothing_lost, only_who_signs, place_harvested
 from .confidence import apply_opinions
 from .bds_join import enrich_rubric_rows
 from .consolidate import consolidate_bid_rows, filter_other_noise
@@ -309,6 +309,7 @@ def run_pipeline(
         with m.stage("consolidate_bid_rows"):
             merged_rows, consol_stats = consolidate_bid_rows(merged_rows, gateway(), cfg)
         placing["other_gate"], placing["consolidated"] = other_stats, consol_stats
+        merged_rows, placing["restored"] = nothing_lost(merged_rows)  # folded away step by step, and judged nowhere any more
         merged_rows, placing["documents"] = use_listed_documents(merged_rows, base_pages + notice_pages)
         ex.rubric["pq_criteria"] = merged_rows
         if ex.raw_first is not None:  # the raw answer carries the same rows (and stages) as the merged rubric

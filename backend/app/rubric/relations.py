@@ -542,6 +542,45 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
     return "version", row_stricter, difference
 
 
+def _rule_kind(text: str) -> str:
+    """The rule a text states about who may bid or whose record counts, by name; '' when it states none."""
+    from .harvest import _BID_APART, _NOT_ALLOWED, _NOT_COUNTED, _ONE_LEAD, conduct_rule, clean_record  # noqa: PLC0415
+
+    return next((n for n, ok in (("not counted", _NOT_COUNTED.search(text)), ("one lead", _ONE_LEAD.search(text)), ("not allowed", _NOT_ALLOWED.search(text)), ("bid apart", _BID_APART.search(text)),
+                                 ("conduct", conduct_rule(text)), ("record", clean_record(text))) if ok), "")
+
+
+def nothing_lost(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The last look at what was folded away. Every step asks whether a text is kept somewhere - and the row that kept it can itself be
+    folded by the next step. So at the end: a folded text whose threshold or rule stands in no judged text any more is a row again."""
+    judged = [r for r in rows if is_bid(r)]
+    texts = [re.sub(r"\s+", " ", str(r.get("requirement") or "")) for r in judged]
+    everything = " ".join(texts)
+    back: list[dict] = []
+    for r in judged:
+        for p in list(r.get("parts") or []):
+            q = re.sub(r"\s+", " ", str(p.get("requirement") or "")).strip() if isinstance(p, dict) else ""
+            if len(q) < 25 or len(q) > 900 or p.get("title") in ("Fact-audit detail", "Value printed in the bid details") or proof_only(dict(r, requirement=q)) or earns_marks({"requirement": q}) or is_form_field({"requirement": q}) or withdrawing_this_bid({"requirement": q}):
+                continue
+            kind = _rule_kind(q)
+            gone = vanishing_thresholds(q, str(r.get("requirement") or ""), everything) or (kind and not any(_rule_kind(t) == kind and (kind in ("not allowed", "bid apart", "one lead") or len(_stems(q) & _stems(t)) >= 0.5 * len(_stems(q))) for t in texts))
+            if not gone or any(restates(q, {"requirement": t}) for t in texts):
+                continue
+            back.append({"title": p.get("title") or q[:70], "requirement": q, "rfp_sl_no": p.get("rfp_sl_no") or r.get("rfp_sl_no"), "rfp_page": p.get("rfp_page") or r.get("rfp_page"), "source_quote": p.get("source_quote") or q[:240],
+                         "stage": "bid", "category": r.get("category") or "other", "harvested": True, **({"source_file": r["source_file"]} if r.get("source_file") else {})})
+            r["parts"] = [x for x in r["parts"] if x is not p]
+            texts.append(q)
+            everything += " " + q
+    used = {str(r.get("id") or "") for r in rows}
+    n = len(rows)
+    for b in back:
+        while f"PQ-H{n}" in used:
+            n += 1
+        b["id"] = f"PQ-H{n}"
+        used.add(b["id"])
+    return rows + back, [{"id": b["id"], "rfp_page": b["rfp_page"], "text": b["requirement"][:160]} for b in back]
+
+
 def relate_rows(fixed: list[dict], new: list[dict], gw: Gateway, cfg: Settings, model: str = RUBRIC_STRONG_MODEL
                 ) -> tuple[list[dict], dict[str, Any]]:
     """The rows with every new row placed: folded as a restatement, kept as another version, or a row of its own."""
