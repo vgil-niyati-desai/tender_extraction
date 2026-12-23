@@ -1,0 +1,111 @@
+"""The second judge (proof_check.py): code trusts nothing it says, and everything that goes wrong means the Meets does not stand."""
+import sys
+
+import pytest
+
+from backend.app.qualify import proof_check as pc
+from backend.app.qualify import proof_figures as F
+
+NAME = "SAMPLE SOFTWARE LIMITED"
+CA = f"We certify the annual turnover of {NAME}:\nFinancial Year | Turnover (Rs.)\n2023-24 | 58,00,00,000\n2024-25 | 61,00,00,000\n2025-26 | 70,00,00,000\n"
+ROWS = [[1, "2023-24 | 58,00,00,000", "2023-24"], [1, "2024-25 | 61,00,00,000", "2024-25"], [1, "2025-26 | 70,00,00,000", "2025-26"]]
+
+
+class Model:
+    enabled, judge_model = True, "made-up"
+
+    def __init__(self, listed, rejected=None):
+        self.answers = {"proof_list": listed, "proof_reject": rejected or {"reason": "", "words": "", "reject": "no"}}
+        self.asked = []
+
+    def json_call(self, purpose, system, user, **_):
+        self.asked.append((purpose, user))
+        got = self.answers[purpose]
+        if isinstance(got, Exception):
+            raise got
+        return got
+
+
+def case(condition, text=CA, kind="CA Certificate", quote="2023-24 | 58,00,00,000", day="2026-08-01"):
+    return {"condition": condition, "proof_asked": "", "bid_date": "2026-11-20", "tender": {}, "bidder": {"name": NAME, "pan": None, "cin": None},
+            "row": {"verdict": "Meets", "explanation": "SECRET VERDICT"}, "pages": {"a.pdf": {"1": text}},
+            "evidence": [{"id": "E1", "paper": "a.pdf", "type": kind, "date": day, "client": None, "project": None, "page": 1, "quote": quote, "fact": "SECRET FACT"}]}
+
+
+def entry(words, proof, shown="yes", **k):
+    return {"words": words, "who": "bidder", "proof": proof, "shown": shown, **k}
+
+
+T = "The bidder should have an average annual turnover of Rs. {} crore in the last three financial years"
+
+
+def test_shown_and_calculated_stands_and_the_first_answer_is_never_seen():
+    m = Model({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS)]})
+    got = pc.judge(case(T.format(60)), m)
+    assert got["stands"] and got["model_calls"] == 2
+    assert not any("SECRET" in user for _, user in m.asked)
+
+
+@pytest.mark.parametrize("condition,asked", [
+    (T.format(65), [entry("average annual turnover of Rs. 65 crore in the last three financial years", ROWS)]),                       # average is 63
+    (T.format(60) + ", with a minimum of Rs. 60 crore in each year", [entry("average annual turnover of Rs. 60 crore in the last three financial years, with a minimum of Rs. 60 crore in each year", ROWS)]),
+    (T.format(50) + " and a certificate from NASSCOM", [entry("average annual turnover of Rs. 50 crore in the last three financial years", ROWS)]),  # a demand nobody lists
+    (T.format(50), [entry("average annual turnover of Rs. 50 crore in the last three financial years", ROWS[:2])]),                     # a year is missing
+    (T.format(50), [entry("average annual turnover of Rs. 50 crore in the last three financial years", [[1, "2025-26 | 99,00,00,000", "2025-26"]])]),  # not in the paper
+    (T.format(50), [entry("average yearly turnover of Rs. 50 crore", ROWS)]),                                                             # not the condition's words
+    (T.format(50), [entry("average annual turnover of Rs. 50 crore in the last three financial years", ROWS, shown="cannot tell")]),
+    (T.format(50), []),
+])
+def test_what_is_not_shown_does_not_stand(condition, asked):
+    got = pc.judge(case(condition), Model({"asked": asked}))
+    assert got["stands"] is False and got["not_shown"] and got["model_calls"] == 1
+
+
+@pytest.mark.parametrize("answer", [None, {}, {"asked": "x"}, {"asked": [1]}, TimeoutError(), ValueError("x")])
+def test_fails_closed(answer):
+    assert pc.judge(case(T.format(50)), Model(answer))["stands"] is False
+
+
+@pytest.mark.parametrize("rejected", [{}, {"reject": "maybe"}, {"reject": "yes", "words": "annual turnover from exports", "reason": "x"}, {"reject": "no", "words": "average annual turnover from exports", "reason": "x"}, TimeoutError()])
+def test_the_second_question_fails_closed(rejected):
+    m = Model({"asked": [entry("average annual turnover of Rs. 50 crore in the last three financial years", ROWS)]})
+    m.answers["proof_reject"] = rejected
+    got = pc.judge(case(T.format(50)), m)
+    assert got["stands"] is False
+
+
+def test_no_model_no_meets():
+    class Off:
+        enabled = False
+    assert pc.judge(case(T.format(50)), Off())["stands"] is False
+
+
+@pytest.mark.parametrize("text,kind,day", [
+    ("KALPATRI DATA PRIVATE LIMITED\nISO/IEC 27001:2022\nExpiry Date: 11/01/2028", "ISO Certificate", None),
+    (f"{NAME}\nISO/IEC 27001:2022\nExpiry Date: 11/01/2025", "ISO Certificate", None),
+    (f"{NAME}\nISO/IEC 27001:2022\nThis certificate is SUSPENDED", "ISO Certificate", None),
+    (f"{NAME}\nISO/IEC 27001:2022\nExpiry Date: 11/01/2028", "ISO Certificate", "2026-12-15"),
+])
+def test_a_paper_that_does_not_count(text, kind, day):
+    m = Model({"asked": [entry("ISO 27001 certificate", [[1, "ISO/IEC 27001:2022", ""]])]})
+    assert pc.judge(case("The bidder must have ISO 27001 certificate", text, kind, "ISO/IEC 27001:2022", day), m)["stands"] is False
+
+
+def test_the_year_of_an_amount_comes_from_the_page_not_from_the_judge():
+    page = "Particulars\n2023-24 2024-25 2025-26\nNet Worth\n4,10,00,000\n5,20,00,000\n6,90,00,000\n"
+    assert [F.table_year(page, page.index(x)) for x in ("4,10", "5,20", "6,90")] == [2023, 2024, 2025]
+
+
+def test_nothing_is_written(monkeypatch):
+    monkeypatch.setenv("ARENA_LOCKED", "1")
+    written, on = [], [True]
+
+    def hook(event, args):
+        if on[0] and event == "open" and isinstance(args[1], str) and set(args[1]) & set("wax+"):
+            written.append(args[0])
+        elif on[0] and event in ("os.mkdir", "os.rename", "subprocess.Popen"):
+            written.append(event)
+    sys.addaudithook(hook)
+    pc.judge(case(T.format(50)), Model({"asked": [entry("average annual turnover of Rs. 50 crore in the last three financial years", ROWS)]}))
+    on[0] = False
+    assert written == []
