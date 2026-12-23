@@ -108,3 +108,10 @@ def test_a_ban_on_influence_the_reader_skips_gets_the_sentence_alone():
 def test_pointers_and_promises_for_later_are_no_condition(text):
     rows, _ = place_harvested([], [dict(row(None, text, "p.4"), harvested=True)], BadModel("bid"), None)
     assert not any(map(is_bid, rows))
+
+
+@pytest.mark.parametrize("title,want", [("NATIONAL INSTITUTE OF EXAMPLE STUDIES", "No canvassing or influence"), ("Integrity and ethical conduct", "Integrity and ethical conduct"), ("Right to reject", "No canvassing or influence")])
+def test_a_conduct_row_is_titled_by_the_conduct_not_by_the_head_of_its_page(title, want):
+    text = "Any attempt by a Bidder to influence the evaluation of bids may result in the rejection of its bid."
+    rows, _ = place_harvested([], [dict(row(None, text, "p.4", title=title), harvested=True)], BadModel("bid"), None)
+    assert [r["title"] for r in rows if is_bid(r)] == [want]

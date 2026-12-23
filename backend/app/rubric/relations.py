@@ -808,7 +808,11 @@ def name_the_conduct(row: dict) -> None:
     from .harvest import _DISQUALIFIES  # noqa: PLC0415
 
     title, req = str(row.get("title") or ""), str(row.get("requirement") or "")
-    if not re.search(r"(?i)\bright\b|\breject|\bcancel", title) or not _DISQUALIFIES.search(req):
+    if not _DISQUALIFIES.search(req):
+        return
+    # a title that shares nothing with the sentence is the head of the page or clause it was read from
+    strange = row.get("harvested") and len(_content(title) & _content(req)) < 0.5 * len(_content(title)) and not re.search(r"(?i)corrupt|fraud|canvass|influenc|misrep|conduct|ethic|integrity|collusi", title)
+    if not strange and not re.search(r"(?i)\bright\b|\breject|\bcancel", title) and len(title) <= 90:
         return
     for rx, name in ((r"misrepresent", "No misrepresentation of facts"), (r"canvass|influenc", "No canvassing or influence"),
                      (r"corrupt|fraud|collusi|coerci|bribe", "No corrupt or fraudulent practice")):
