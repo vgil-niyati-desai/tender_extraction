@@ -77,22 +77,87 @@ def _find_appendix_table_pages(pages_by_file: dict[str, dict[int, str]], kind: s
     return "\n".join(f"--- [Table/Appendix {fn} p.{pg}] ---\n{tx[:3200]}" for _, fn, pg, tx in hits[:2])
 
 
-def own_facts(add: str, row: dict, rows: list[dict], excerpt: str) -> str:
-    """The sentences of a fact-audit answer that belong to this row: printed in the excerpt, not in the row already, and
-    not the text of another row (a neighbouring clause or a note that is a condition of its own)."""
-    flat = lambda t: re.sub(r"[^a-z0-9%]+", " ", str(t or "").lower()).strip()  # noqa: E731
-    page, have = flat(excerpt), flat(row.get("requirement"))
-    others = [flat(" ".join(str(o.get(k) or "") for k in ("requirement", "source_quote"))) for o in rows
-              if o is not row and o.get("id") != row.get("id")]
-    kept = []
-    for part in re.split(r"(?<=[.;])\s+(?=[A-Z(\u20b9\d])", add):
-        f = flat(part)
-        if len(f) < 4 or f in have or f not in page:
+_BLANK = re.compile(r"_{4,}|\u2026{2,}|\.{5,}|(?i:\bletter\s*-?\s*head\b(?!.*\b(?:declar|certif)))|(?i:\bref(?:erence)?\.?\s*(?:no|number)\b)|^(?i:subject|sub|date|place|name)\s*[:.]|(?i:\bpost\s+box\b|\bhead\s+office,)")
+_NEW_LABEL = re.compile(r"(?:^|\s)(?:\(?[a-z]\)|\(?\d{1,2}[.)]|\d{1,2}(?:\.\d{1,2})+\.?|\([ivx]+\)|[\u2022\u25aa\u25cf\u27a2\uf000-\uf0ff])\s*$")
+_CARRIES_ON = re.compile(r"(?i)^(?:for\s+example|similarly|in\s+(?:this|such|that)\s+case|in\s+case|however|provided|further|likewise)\b")
+_PAPER = re.compile(r"(?i)^\W*(?:original\s+|self-?\s?certified\s+|certified\s+|valid\s+|audited\s+)*(?:cop(?:y|ies)|proofs?|certificates?|self-?\s?declaration|declaration|affidavit|undertaking|work\s+orders?|purchase\s+orders?|maf\b|registration\s+certificates?|"
+                    r"turnover\s+certificate|audited|profit|balance\s+sheet|completion|documentary)\b|\bnecessary\s+documents\b")
+
+_FINITE = re.compile(r"(?i)\b(?:is|are|was|were|be|been|has|have|had|shall|must|should|will|may|can)\b")
+_PAPER_NOUN = re.compile(r"(?i)\b(?:certificates?|challans?|cop(?:y|ies)|proofs?|declarations?|affidavit|orders?|returns?|statements?|registration)\b")
+_FEE = re.compile(r"(?i)\b(?:emd|earnest\s+money|bid\s+(?:security|cost|fee)|tender\s+(?:cost|fee)|processing\s+fee|cost\s+of\s+(?:bid|tender))\b")
+
+
+def place_facts(add: str, row: dict, rows: list[dict], excerpt: str) -> tuple[str, str, list[str]]:
+    """(for the judged text, for the proof, dropped) of what the fact audit wants to add. The judged text takes only what belongs to
+    the row's own clause: the rest of a sentence or list it was cut in, its numbered parts, the definition of a term it uses, a
+    threshold printed in it. A paper goes to the proof. The next clause, another ground of the same list, letter heads and
+    reference numbers are dropped: they are other rows or none."""
+    page, req = re.sub(r"\s+", " ", excerpt), re.sub(r"\s+", " ", str(row.get("requirement") or "")).strip()
+    clause = _flat(row.get("clause_text"))
+    others = [_flat(" ".join([str(o.get(k) or "") for k in ("requirement", "source_quote")] + [str(x.get("text") or x.get("requirement") or "") for f in ("variants", "parts") for x in o.get(f) or [] if isinstance(x, dict)]))
+              for o in rows if o is not row and o.get("id") != row.get("id")]
+    text: list[str] = []
+    proof: list[str] = []
+    dropped: list[str] = []
+    sl = re.sub(r"[^0-9.]", "", str(row.get("rfp_sl_no") or "")).strip(".")
+    end = _end_of(req, page)
+    carried = False  # the piece before was a definition: 'For example ...', 'Similarly ...' go with it
+    for piece in (x.strip() for x in re.split(r"(?<=[.;])\s+(?=[A-Z(\u20b9\d])", add)):
+        f = _flat(piece)
+        if len(f) < 4 or f in _flat(f"{req} {row.get('evidence_required') or ''}") or f not in _flat(page):
+            continue
+        if _BLANK.search(piece) and not _PAPER.search(piece):
+            dropped.append(piece)
             continue
         if len(f) >= 25 and any(f in o for o in others):
+            dropped.append(piece)
+            carried = False
             continue
-        kept.append(part.strip())
-    return " ".join(kept)
+        if _PAPER.search(piece) and not re.search(r"(?i)\b(?:bidder|agency|firm)s?\s+(?:must|shall|should)\s+(?:have|be|hold)", piece):
+            proof.append(piece)
+            continue
+        if not _FINITE.search(piece) and _PAPER_NOUN.search(piece) and len(piece) <= 160 and not _NEW_LABEL.search(page[max(0, _find(piece, page) - 12):max(0, _find(piece, page))]):
+            proof.append(piece)
+            continue
+        at = _find(piece, page)
+        before = page[max(0, at - 60):at] if at >= 0 else ""
+        own_part = bool(sl) and bool(re.search(rf"(?<![\d.]){re.escape(sl)}\.\d{{1,2}}\.?\s*$", before) or re.match(rf"{re.escape(sl)}\.\d", piece) or re.search(rf"(?<![\d.]){re.escape(sl)}\.\d", piece[:260]))
+        cut_off = 0 <= end <= at <= end + 40 and not re.match(r"\s*[.]", page[end:end + 3]) and not (_NEW_LABEL.search(page[end:at]) and not re.search(r"(?i)[;,]\s*(?:or|and)?\W*$|\bor\b|\band\b", page[max(0, end - 2):at][:12]))
+        term = re.match(r"(?i)\W*(?:the\s+|an?\s+)?([a-z][\w\s-]{8,60}?)\s+(?:shall\s+be|shall\s+mean|means|is\s+defined|will\s+be|refers\s+to)\b", piece)
+        defines = bool(term) and _flat(term.group(1)) in _flat(req)
+        value = len(piece) <= 30 and bool(re.search(r"\d", piece)) and len(f) >= 5 and _flat(before)[-28:] in _flat(req)
+        threshold = f in clause and len(f) >= 25 and bool(re.search(r"(?i)(?:rs\.?|inr|\u20b9)\s*\d|\d\s*(?:%|per\s?cent|crore|lakh)", piece)) and not _NEW_LABEL.search(before) and not _FEE.search(piece)
+        exact = bool(row.get("split_by_code"))
+        if own_part or not exact and (cut_off or defines or value or threshold) or carried and _CARRIES_ON.search(piece):
+            text.append(piece)
+            carried = defines or carried
+            if cut_off and at >= 0:
+                end = at + len(piece)
+        else:
+            dropped.append(piece)
+            carried = False
+    return " ".join(text), "; ".join(x.rstrip(" .;") for x in proof), dropped
+
+
+def _flat(t: Any) -> str:
+    return re.sub(r"[^a-z0-9%]+", " ", str(t or "").lower()).strip()
+
+
+def _find(piece: str, page: str) -> int:
+    words = re.findall(r"[^\W_]+", piece)[:14]
+    m = re.search(r"(?i)(?<![^\W_])" + r"[\W_]+".join(map(re.escape, words)), page) if words else None
+    return m.start() if m else -1
+
+
+def _end_of(req: str, page: str) -> int:
+    """Where the last words of the judged text end on the page; -1 when they are not printed together."""
+    words = re.findall(r"[^\W_]+", req)
+    whole = re.search(r"(?i)" + r"[\W_]+".join(map(re.escape, words)), page) if 3 <= len(words) <= 400 else None
+    if whole:
+        return whole.end()
+    m = re.search(r"(?i)" + r"[\W_]+".join(map(re.escape, words[-10:])), page) if len(words) >= 10 else None
+    return m.end() if m else -1
 
 
 def enrich_missing_facts(
@@ -139,6 +204,7 @@ def enrich_missing_facts(
 
     batches = [targets[i:i + BATCH_SIZE] for i in range(0, len(targets), BATCH_SIZE)]
     enriched_log: list[dict] = []
+    left_off: list[dict] = []  # printed, but another row's or nobody's condition: never added, listed for the reader of the report
 
     def run_batch(batch: list[dict]) -> list[tuple[dict, dict]]:
         blocks = []
@@ -200,26 +266,30 @@ def enrich_missing_facts(
             rid = str(item.get("id") or "").strip()
             if rid in by_id:
                 excerpt = text_of[rid].split("VERBATIM EXCERPT:", 1)[-1]
-                hits.append((by_id[rid], dict(item, add_facts=own_facts(str(item.get("add_facts") or ""), by_id[rid], out, excerpt))))
+                own, paper, dropped = place_facts(str(item.get("add_facts") or ""), by_id[rid], out, excerpt)
+                hits.append((by_id[rid], dict(item, add_facts=own, add_proof=paper, dropped=dropped)))
         return hits
 
     with cf.ThreadPoolExecutor(3) as ex:
         for batch_hits in ex.map(run_batch, batches):
             for r, item in batch_hits:
                 add = re.sub(r"\s+", " ", str(item.get("add_facts") or "")).strip()
-                # Guard against meta-commentary
-                if add and not re.search(r"(?i)the prompt asks|cut off at", add):
-                    cur_req = str(r.get("requirement") or "")
-                    if len(add) >= 4 and add.lower() not in cur_req.lower():
-                        add_c = add[:900]
-                        r["requirement"] = (cur_req.rstrip(". ") + ". " + add_c).strip() if cur_req else add_c
-                        r.setdefault("parts", []).append({
-                            "title": "Fact-audit detail",
-                            "rfp_sl_no": r.get("rfp_sl_no"),
-                            "rfp_page": r.get("rfp_page"),
-                            "requirement": add_c,
-                        })
-                        enriched_log.append({"id": r["id"], "title": str(r.get("title") or "")[:40], "added": add_c[:120]})
+                if len(add) >= 4:
+                    cur_req = str(r.get("requirement") or "").rstrip()
+                    glue = " " if cur_req.endswith((".", ";", ":", ",")) else ". "
+                    r["requirement"] = f"{cur_req}{glue}{add}" if cur_req else add
+                    r.setdefault("parts", []).append({
+                        "title": "Fact-audit detail",
+                        "rfp_sl_no": r.get("rfp_sl_no"),
+                        "rfp_page": r.get("rfp_page"),
+                        "requirement": add,
+                    })
+                    enriched_log.append({"id": r["id"], "title": str(r.get("title") or "")[:40], "added": add[:120]})
+                if item.get("add_proof"):
+                    have = str(r.get("evidence_required") or "").strip().rstrip(".;")
+                    r["evidence_required"] = f"{have}; {item['add_proof']}" if have else item["add_proof"]
+                    enriched_log.append({"id": r["id"], "proof_added": item["add_proof"][:120]})
+                left_off += [{"id": r["id"], "text": x[:160]} for x in item.get("dropped") or []]
                 pers = item.get("personnel")
                 if isinstance(pers, list) and pers and len(pers) > len(r.get("personnel") or []):
                     r["personnel"] = [p for p in pers if isinstance(p, dict) and (p.get("role") or p.get("name"))]
@@ -229,4 +299,4 @@ def enrich_missing_facts(
                     r["equipment"] = [e for e in eq if isinstance(e, dict) and (e.get("name") or e.get("item"))]
                     enriched_log.append({"id": r["id"], "equipment_added": len(r["equipment"])})
 
-    return out, {"checked": len(targets), "enriched": len(enriched_log), "calls": len(batches), "log": enriched_log}
+    return out, {"checked": len(targets), "enriched": len(enriched_log), "calls": len(batches), "log": enriched_log, "left_off": left_off}

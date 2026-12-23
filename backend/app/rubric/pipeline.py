@@ -24,7 +24,7 @@ from .confidence import apply_opinions
 from .bds_join import enrich_rubric_rows
 from .consolidate import consolidate_bid_rows, filter_other_noise
 from .documents import use_listed_documents
-from .marks import settle_marks
+from .marks import minimum_in_each, settle_marks
 from .fact_enrich import enrich_missing_facts
 from .derive import derive_thresholds
 from .amend import apply_changes
@@ -152,6 +152,7 @@ def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple
     n_derived = derive_thresholds(rubric)  # R-C2a: '20% of the estimated cost' -> the rupee figure, computed in code
     n_scaled = scale_groups(rubric, Sources(base_pages, amendments))
     (rubric.get("evaluation_method") or {}).pop("marks_check", None)
+    minimum_in_each(rubric, base_pages)
     settle_marks(rubric, base_pages)  # a wrong total, a missed row or the tender's own contradiction
     fix_polarity_titles(rubric)
     mark_who_applies(rubric)
@@ -345,6 +346,8 @@ def run_pipeline(
                     if isinstance(rr, dict) and str(rr.get("id") or "") in enr_by_id:
                         src_e = enr_by_id[str(rr["id"])]
                         rr["requirement"] = src_e.get("requirement")
+                        if src_e.get("evidence_required"):
+                            rr["evidence_required"] = src_e["evidence_required"]
                         if src_e.get("parts"):
                             rr["parts"] = copy.deepcopy(src_e["parts"])
                         if src_e.get("personnel"):

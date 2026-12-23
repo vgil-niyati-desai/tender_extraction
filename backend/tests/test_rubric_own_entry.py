@@ -1,0 +1,191 @@
+"""Conditions that were read but did not end as one complete entry: cut at a repeated phrase, hidden in another row, without the value
+they point at, without the sentence that announces them, or with text of a neighbour, a form or a page footer in them."""
+import pytest
+
+from backend.app.rubric import extract as X
+from backend.app.rubric.fact_enrich import place_facts
+from backend.app.rubric.gateway import RETRYABLE, GatewayError
+from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_furniture, strip_signature, with_its_lead, without_furniture
+from backend.app.rubric.marks import minimum_in_each
+from backend.app.rubric.pointers import fields, follow_pointers
+from backend.app.rubric.relations import other_subject, subject
+
+
+def row(rid, text, **k):
+    return {"id": rid, "title": k.pop("title", "x"), "requirement": text, "stage": "bid", **k}
+
+
+# the fact audit ---------------------------------------------------------------------------------------------------------
+
+
+def test_the_audit_completes_a_condition_cut_in_its_list():
+    page = "4.2 The agency shall run a data centre with: 4.2.1 two power feeds 4.2.2 a fire alarm in every hall 4.3 The agency shall own a depot."
+    r = row("PQ-1", "The agency shall run a data centre with: 4.2.1 two power feeds", rfp_sl_no="4.2")
+    text, proof, dropped = place_facts("4.2.2 a fire alarm in every hall", r, [r], page)
+    assert (text, proof, dropped) == ("4.2.2 a fire alarm in every hall", "", [])
+
+
+def test_the_audit_adds_the_definition_of_a_term_the_row_uses():
+    page = ("The bidder shall have a Working Capital Surplus of Rs. 2 crore. 7.4 Working Capital Surplus shall mean current assets less current "
+            "liabilities. For example, a firm with assets of 9 and liabilities of 5 has 4. The bidder shall maintain an office in the State.")
+    r = row("PQ-1", "The bidder shall have a Working Capital Surplus of Rs. 2 crore.")
+    text, _, dropped = place_facts("Working Capital Surplus shall mean current assets less current liabilities. For example, a firm with assets of 9 and "
+                                   "liabilities of 5 has 4. The bidder shall maintain an office in the State.", r, [r], page)
+    assert text.startswith("Working Capital Surplus shall mean") and "has 4." in text
+    assert dropped == ["The bidder shall maintain an office in the State."]  # the next clause: a row of its own or none
+
+
+def test_the_audit_puts_papers_with_the_proof_and_leaves_letter_heads_out():
+    page = "Net worth shall be positive. Certificate signed by the statutory auditor. Ref. No. ________ Subject: Submission of net worth. "
+    r = row("PQ-1", "Net worth shall be positive.")
+    text, proof, dropped = place_facts("Certificate signed by the statutory auditor. Ref. No. ________ Subject: Submission of net worth.", r, [r], page)
+    assert text == "" and proof == "Certificate signed by the statutory auditor" and len(dropped) == 1
+
+
+def test_a_row_cut_by_code_gets_nothing_back():
+    page = "Offers are refused in these cases: a) a contract abandoned b) a partner convicted"
+    r = row("PQ-1", "Offers are refused in these cases: a contract abandoned", split_by_code=True)
+    assert place_facts("b) a partner convicted", r, [r], page)[0] == ""
+
+
+def test_the_audit_does_not_repeat_what_another_row_holds_as_a_version():
+    page = "The firm shall have 40 engineers on its rolls. Joint bids of two or more firms are not accepted by the authority."
+    a = row("PQ-1", "The firm shall have 40 engineers on its rolls.")
+    b = row("PQ-2", "No joint bids", variants=[{"text": "Joint bids of two or more firms are not accepted by the authority."}])
+    assert place_facts("Joint bids of two or more firms are not accepted by the authority.", a, [a, b], page)[0] == ""
+
+
+# passages ---------------------------------------------------------------------------------------------------------------
+
+
+CHOICES = ("4. The firm shall have finished in five years: 1. Four jobs of 30% of the tender value; or 2. Two jobs of 45% of the tender value; or "
+           "3. One job of 70% of the tender value. 5. The firm shall own a depot of 10% of the tender value.")
+
+
+def test_a_passage_runs_to_the_last_of_the_choices():
+    got = cut_text(CHOICES, "The firm shall have finished", "of the tender value")
+    assert got.endswith("One job of 70% of the tender value.")
+
+
+def test_a_passage_never_runs_on_without_an_or():
+    text = "Firm A shall have 3 jobs of the tender value. Firm B shall have 9 jobs of the tender value."
+    assert cut_text(text, "Firm A shall have", "of the tender value") == "Firm A shall have 3 jobs of the tender value."
+    assert cut_text(CHOICES, "The firm shall have finished", "of the tender value", ["Two jobs of 45%"]).endswith("30% of the tender value;")
+
+
+def test_a_list_given_as_growing_pieces_is_one_row():
+    text = "8.3 Licences required: 8.3.1 Trade licence 8.3.2 Labour licence 8.3.3 Fire clearance"
+    c = Clause("8.3", "t.pdf", [4], text)
+    rows = [{"rfp_sl_no": f"8.3.{n}", "title": t, "start": "Licences required", "end": t}
+            for n, t in enumerate(("Trade licence", "Labour licence", "Fire clearance"), 1)]
+    left = one_row_per_list(rows, [c])
+    assert [(r["end"], r["title"], r["rfp_sl_no"]) for r in left] == [("Fire clearance", "Licences required", "8.3")]
+
+
+def test_two_conditions_that_open_alike_stay_two_rows():
+    text = "6.1 The firm shall have a depot. The firm shall have 30 trucks."
+    c = Clause("6.1", "t.pdf", [4], text)
+    rows = [{"title": "a", "start": "The firm shall have a depot", "end": "a depot"}, {"title": "b", "start": "The firm shall have 30 trucks", "end": "30 trucks"}]
+    assert len(one_row_per_list(rows, [c])) == 2
+
+
+def test_a_ground_gets_the_sentence_of_its_own_clause():
+    clause = "7.9 Exclusion\nThe Board may disqualify a tenderer in any of these\nsituations:\n- Late delivery of the bid\n- Record of poor performance in earlier contracts"
+    r = with_its_lead(row("PQ-1", "Record of poor performance in earlier contracts", clause_text=clause, stage="submission"))
+    assert r["requirement"].startswith("The Board may disqualify a tenderer in any of these situations:") and r["stage"] == "bid"
+    late = with_its_lead(row("PQ-2", "Late delivery of the bid", clause_text=clause, stage="submission"))
+    assert late["requirement"] == "Late delivery of the bid" and late["stage"] == "submission"
+
+
+def test_the_footer_between_two_halves_of_a_passage_is_left_out():
+    pages = [{"file": "t.pdf", "page": n, "text": f"text of page {n}\nState Board | Tender for Buses\nPage {n} of 9"} for n in range(1, 10)]
+    f = page_furniture(pages)["t.pdf"]
+    assert without_furniture("The firm shall have run\nState Board | Tender for Buses\nPage 3 of 9\n40 buses", f) == "The firm shall have run\n40 buses"
+
+
+def test_a_short_running_line_can_be_the_end_of_a_sentence():
+    pages = [{"file": "t.pdf", "page": n, "text": f"Tender for Buses\nState Transport Board.\nmatter {n} a\nmatter b\nmatter c\nmatter d"} for n in range(1, 10)]
+    f = page_furniture(pages)["t.pdf"]
+    assert without_furniture("Experience with\nState Transport Board.\nis needed", f) == "Experience with\nState Transport Board.\nis needed"
+
+
+def test_a_signature_line_with_a_department_is_a_signature():
+    assert strip_signature("We have more than 40 drivers on our rolls. Authorised Signatory/Personnel branch: Name of").strip() == "We have more than 40 drivers on our rolls."
+
+
+# whose experience -------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", ["Experience in the rollout of billing software in 15 utilities", "Minimum 6 years of experience in running call centres", "Past experience of similar work"])
+def test_experience_named_without_a_party_is_the_bidders(text):
+    assert subject(text) == "bidder" and other_subject(text, "The offered software should be running in 15 utilities")
+
+
+def test_the_products_own_record_is_not_the_bidders():
+    assert subject("The offered platform should have been in use for 3 years") == "product"
+
+
+# values printed elsewhere ------------------------------------------------------------------------------------------------
+
+
+FIELDS = [{"file": "bid.pdf", "page": 1, "text": "Bid Validity\n90 (Days)\nMinimum Average Annual Turnover of the bidder\n820 Lakh (s)\nYears of Past Experience Required for similar service\n4 Year (s)\nYes"},
+          {"file": "bid.pdf", "page": 3, "text": "terms"}]
+
+
+def test_a_condition_gets_the_value_it_points_at():
+    a = row("PQ-1", "The bidder must have experience of similar service for the number of years as indicated above in bid document.")
+    b = row("PQ-2", "Years of Past Experience Required for similar service 4 Year (s)")
+    c = row("PQ-3", "The average annual turnover of the bidder during the last three years should be as indicated above in the bid document.")
+    rows, n = follow_pointers([a, b, c], FIELDS)
+    assert n == 2 and [r["id"] for r in rows] == ["PQ-1", "PQ-3"]
+    assert rows[0]["requirement"].endswith("4 Year (s)") and rows[1]["requirement"].endswith("820 Lakh (s)")
+    assert rows[0]["parts"][-1]["rfp_page"] == "p.1"
+    assert follow_pointers(rows, FIELDS)[1] == 0  # once
+
+
+def test_a_pointer_without_a_matching_field_stays_as_printed():
+    a = row("PQ-1", "The OEM should have a turnover as mentioned above.")
+    assert follow_pointers([a], FIELDS)[0][0]["requirement"] == a["requirement"]
+    assert len(fields(FIELDS)) == 2
+
+
+# a pass mark for every head ----------------------------------------------------------------------------------------------
+
+
+def test_a_pass_mark_in_each_head_reaches_the_category_minimums():
+    tq = [{"id": f"TQ-{n}", "rfp_sl_no": s, "title": s} for n, s in enumerate(("I. 1", "A", "B-1", "B-2"))][1:]
+    r = {"evaluation_method": {}, "tq_criteria": tq}
+    got = minimum_in_each(r, [{"page": 8, "text": "Bidders must score at least 55% marks in\neach of the evaluation criteria."}])
+    assert [(g["criterion_ids"], g["min_percent"]) for g in got] == [(["TQ-1"], 55.0), (["TQ-2", "TQ-3"], 55.0)]
+    r = {"evaluation_method": {}, "tq_criteria": tq}
+    assert minimum_in_each(r, [{"page": 8, "text": "Bidders must score at least 55% marks overall. Minimum 40% share in each project."}]) == []
+
+
+# the server fails --------------------------------------------------------------------------------------------------------
+
+
+def test_a_server_that_fails_does_not_end_the_run(monkeypatch):
+    assert 520 in RETRYABLE
+    calls = []
+
+    def call(self, purpose, section, think, max_tokens, user, images=None, detail=None, model_override=None):
+        calls.append(purpose)
+        if len(calls) == 1:
+            raise GatewayError("http_520", "LLMThing returned HTTP 520.", 520)
+        return {"pq_criteria": [{"id": "PQ-1"}]}
+    monkeypatch.setattr(X.Session, "call", call)
+    cfg = type("C", (), {"rubric_first_think": False, "rubric_max_tokens": 1, "rubric_retry_max_tokens": 1})()
+    assert X.Session(None, cfg, 6).first_with_fallback("pq", "text")["pq_criteria"] and len(calls) == 2
+
+
+def test_a_text_too_long_for_the_strong_model_goes_to_the_other():
+    asked = []
+
+    class GW:
+        def chat(self, **k):
+            asked.append(k["model"])
+            if len(asked) == 1:
+                raise GatewayError("http_400", "This model's maximum context length is 32768 tokens", 400)
+            return type("R", (), {"content": "{}", "reasoning": "", "finish_reason": "stop", "telemetry": {}})()
+    X.Session(GW(), None, 6).call("rubric_extract", "pq", False, 10, "text")
+    assert asked == [X.RUBRIC_STRONG_MODEL, X.RUBRIC_MODEL]

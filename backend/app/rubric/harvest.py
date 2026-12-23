@@ -16,6 +16,7 @@ import concurrent.futures as cf
 import os
 import re
 import threading
+from collections import Counter
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
@@ -554,8 +555,47 @@ _WORD = re.compile(r"[^\W_]+", re.UNICODE)
 
 
 _SIGNATURE = re.compile(r"(?is)(?:\b(?:date|place|name|designation|signature|seal)\s*[:\-]?\s*[\u2026._]{4,}|\(\s*(?:name|signature)\s*(?:&|and|of)\b|"
-                        r"\byours\s+(?:faithfully|sincerely|truly)|\bthanking\s+you\b|\bauthori[sz]ed\s+signator(?:y|ies)\s*(?:name|signature|:)|"
+                        r"\byours\s+(?:faithfully|sincerely|truly)|\bthanking\s+you\b|\bauthori[sz]ed\s+signator(?:y|ies)\s*(?:name|signature|:|/[\w\s]{2,30}:)|"
                         r"\bfor\s+and\s+on\s+behalf\s+of\b|\bcompany\s+seal\b).*$")
+
+
+_PAGE_NO = re.compile(r"(?i)\bpage\s*(?:no\.?\s*)?\d+(?:\s*(?:of|/)\s*\d+)?|\b\d+\s*\|\s*p\s*a\s*g\s*e\b")
+
+
+def _no_digits(line: str) -> str:
+    return re.sub(r"\d+", "#", re.sub(r"\s+", " ", line).strip().lower())
+
+
+def page_furniture(pages: list[dict]) -> dict[str, set[str]]:
+    """Per file: the running headers and footers - lines among the first or last three of a page that come back, but for their
+    digits, on most pages (five at least), or that count the pages ('... Page 26 of 54' on three)."""
+    seen: dict[str, Counter] = {}
+    total: Counter = Counter()
+    for p in pages:
+        lines = [ln for ln in str(p.get("text") or "").splitlines() if ln.strip()]
+        total[p["file"]] += 1
+        seen.setdefault(p["file"], Counter()).update({_no_digits(ln) for ln in lines[:3] + lines[-3:]})
+    return {f: {ln for ln, n in c.items() if len(ln) > 3 and (n >= max(5, 0.6 * total[f]) or n >= 3 and _PAGE_NO.search(ln.replace("#", "1")))} for f, c in seen.items()}
+
+
+def without_furniture(text: str, furniture: set[str] | None) -> str:
+    """A passage that runs over a page break, without the header and footer printed between its two halves. A short line on its own
+    ('Municipal Corporation.') can be the end of a sentence: it stays unless a page number or another such line stands with it."""
+    if not furniture:
+        return text
+    out: list[str] = []
+    run: list[str] = []
+    for ln in [*text.split("\n"), None]:
+        if ln is not None and (_no_digits(ln) in furniture or run and not ln.strip()):
+            run.append(ln)
+            continue
+        said = [x for x in run if x.strip()]
+        if len(said) == 1 and len(said[0].strip()) < 45 and not _PAGE_NO.search(said[0]):
+            out += run
+        run = []
+        if ln is not None:
+            out.append(ln)
+    return "\n".join(out)
 
 
 def strip_signature(text: str) -> str:
@@ -684,11 +724,29 @@ def named_line(text: str) -> str:
     return next((ln for ln in lines if re.search(r"[A-Za-z]{3}", ln)), lines[0] if lines else "")
 
 
+def own_lead(row: dict, item: str) -> str:
+    """The sentence of the row's own clause that announces the list the item stands in, when the list is of grounds for refusal."""
+    lines = [ln.strip() for ln in str(row.get("clause_text") or "").splitlines()]
+    for n, line in enumerate(lines):
+        if not line.endswith(":") or _one_line(item)[:60] not in _one_line(" ".join(lines[n + 1:])):
+            continue
+        lead = line
+        for up in reversed(lines[:n]):
+            if not up or re.search(r"[.:;]$", up) or _LABEL.match(up) or len(lead) > 300:
+                break
+            lead = f"{up} {lead}"
+        if refused_under(lead, item):
+            return lead
+    return ""
+
+
 def with_its_lead(row: dict) -> dict:
     """'(b) record of poor performance such as abandoning the works ...' says the opposite of what is asked when it is read without
     'they are subject to be disqualified if they have:': the sentence that announces the list goes before the item."""
     lead = _one_line(row.pop("_lead", "") or "").strip()
     req = _one_line(str(row.get("requirement") or ""))
+    if not refused_under(lead, req):
+        lead = own_lead(row, req) or lead
     if lead and not clean_record(req) and refused_for_record(f"{lead} {req}") and re.search(rf"(?i)\b{_POOR}", req) and lead.lower() not in req.lower():
         row["requirement"] = f"{lead} {req}"
         row["title"] = "No record of poor performance or abandoned work"
@@ -727,9 +785,9 @@ def split_grounds(rows: list[dict]) -> list[dict]:
             out.append(r)
             continue
         if rest:
-            out.append(dict(r, requirement=f"{lead} {'; '.join(rest)}", source_quote=rest[0]))
+            out.append(dict(r, requirement=f"{lead} {'; '.join(rest)}", source_quote=rest[0], split_by_code=True))
         for x, title, cat in named:
-            out.append(dict(r, title=title, requirement=f"{lead} {x}", source_quote=x, category=cat, stage="bid"))
+            out.append(dict(r, title=title, requirement=f"{lead} {x}", source_quote=x, category=cat, stage="bid", split_by_code=True))
     return out
 
 
@@ -744,9 +802,12 @@ def split_rules(rows: list[dict]) -> list[dict]:
         if r.get("stage") != "bid" or not own or not (_NOT_ALLOWED.search(rest) or _ONE_BID.search(rest)):
             out.append(r)
             continue
-        out.append(dict(r, requirement=rest, source_quote=first_sentences(rest)))
-        out += [dict(r, title="Bids of related parties", requirement=x, source_quote=first_sentences(x)) for x in own]
+        out.append(dict(r, requirement=rest, source_quote=first_sentences(rest), split_by_code=True))
+        out += [dict(r, title="Bids of related parties", requirement=x, source_quote=first_sentences(x), split_by_code=True) for x in own]
     return out
+
+
+_ITEM_MARK = re.compile(r"(?i)[\s;,.]*(?:\(?(?:\d{1,2}(?:\.\d{1,2})*|[a-z]|[ivx]{1,4})[.)]?\s|[-\u2022\u25aa\u25cf\u27a2\u2713\uf000-\uf0ff])")
 
 
 def one_row_per_list(rows: list[dict], group: list[Clause]) -> list[dict]:
@@ -757,6 +818,18 @@ def one_row_per_list(rows: list[dict], group: list[Clause]) -> list[dict]:
         text, src = _passage(r, group, [str(x["start"]) for x in rows if x is not r and x.get("start") and x["start"] != r.get("start")])
         found.append((with_its_list(text, src.text, []) if text and src else None, src))
     drop: set[int] = set()
+    for i, (a, sa) in enumerate(found):  # 'Certifications required: 1. X' and 'Certifications required: 1. X 2. Y': the list so far, twice
+        longer = [j for j, (b, sb) in enumerate(found) if j != i and a and b and sa is sb and len(b) > len(a) and b.startswith(a)
+                  and re.search(r":\s", a) and _ITEM_MARK.match(b[len(a):]) and not _OR_END.search(a)]
+        if longer:
+            best = max(longer, key=lambda j: len(found[j][0]))
+            drop.add(i)
+            lead = _one_line(re.split(r":\s", found[best][0], maxsplit=1)[0])
+            if 8 <= len(lead) <= 90:
+                rows[best]["title"] = lead[0].upper() + lead[1:]
+            up = os.path.commonprefix([str(rows[i].get("rfp_sl_no") or ""), str(rows[best].get("rfp_sl_no") or "")]).rstrip(".")
+            if up and re.fullmatch(re.escape(up) + r"\.\d{1,2}", str(rows[best].get("rfp_sl_no") or "")):
+                rows[best]["rfp_sl_no"] = up
     for i, (a, sa) in enumerate(found):
         for j, (b, sb) in enumerate(found):
             if i != j and j not in drop and a and b and sa is sb and _ANNOUNCES.search(b) and a in b and (len(a) < len(b) or i > j) \
@@ -764,6 +837,20 @@ def one_row_per_list(rows: list[dict], group: list[Clause]) -> list[dict]:
                 drop.add(i)
                 break
     return [r for k, r in enumerate(rows) if k not in drop]
+
+
+_GOES_ON = re.compile(r"(?i)[\s;,.]*(?:and\s*/\s*)?\bor\b")
+
+
+def _last_choice(text: str, words: list, end: tuple[int, int], ends: list, borders: list[int]) -> tuple[int, int]:
+    """'three works of 40% of the estimated cost; or two works of 50% of the estimated cost; or one ...': the words given as the
+    end are printed after every choice. While 'or' follows and they come again before the next row, the passage goes on."""
+    while _GOES_ON.match(text, words[end[1]][2]):
+        after = next((e for e in ends if e[0] > end[1]), None)
+        if after is None or any(end[1] < b <= after[1] for b in borders) or words[after[1]][2] - words[end[1]][2] > 400:
+            break
+        end = after
+    return end
 
 
 def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = None, strict: bool = False,
@@ -793,6 +880,7 @@ def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = N
     spans = [(next(e for e in ends if e[1] >= st[1] and e[0] >= st[0]), st) for st in starts
              if any(e[1] >= st[1] and e[0] >= st[0] for e in ends)]
     spans = [(e, st) for e, st in spans if not any(st[1] < b <= e[1] for b in borders)]  # never across another row
+    spans = [(_last_choice(text, words, e, ends, borders), st) for e, st in spans]
     if not spans and strict:
         return None
     if not spans:  # the end was misquoted: to the next row or numbered item, else the end of the clause (a page of it at most)
@@ -1060,6 +1148,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         whole.setdefault((c.file, c.group_id), []).append(c)
 
     page_text = {(p["file"], p["page"]): p.get("text") or "" for p in pages}
+    furniture = page_furniture(pages)
 
     def full_clause(c: Clause) -> tuple[str, list[int]]:
         parts = whole.get((c.file, c.group_id)) or [c]
@@ -1092,7 +1181,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             if passage:
                 passage = with_its_list(passage, src.text, [str(x["start"]) for x in rows if x is not r and x.get("start")])
                 covered.setdefault(id(src), []).append(passage)
-                passage = strip_signature(passage)
+                passage = strip_signature(without_furniture(passage, furniture.get(src.file)))
                 r["requirement"] = _one_line(passage)
                 r["source_quote"] = first_sentences(passage)
             src = src or _source_clause(r, group)

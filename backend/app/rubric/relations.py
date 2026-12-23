@@ -71,10 +71,17 @@ _SUBJECTS = {
 _MODAL = re.compile(r"(?i)\b(?:must|shall|should|has|have|is|are|was|were)\b")
 
 
+# 'Experience in the implementation of ERP in 20 banks', 'Minimum 5 years of experience in ...': what the one who bids has done
+_OWN_EXPERIENCE = re.compile(r"(?i)\W*(?:\d[\d.)]*\s+)?(?:(?:must|shall|should)\s+have\s+|having\s+|(?:a\s+)?minimum\s+|at\s*least\s+|prior\s+|past\s+|proven\s+|previous\s+|relevant\s+|\w+\s+(?:\(\w+\)\s+)?years?['\u2019]?\s+(?:of\s+)?)*"
+                             r"experience\s+(?:in|of|with|for)\b")
+
+
 def subject(text: Any) -> str | None:
     """Whose experience or property a sentence states: the last party or thing named before its first verb ('The proposed
     solution should ...' product, 'The bidder should ...' bidder); None when it starts without one."""
     t = re.sub(r"\s+", " ", str(text or "")).strip()
+    if _OWN_EXPERIENCE.match(t):
+        return "bidder"
     m = _MODAL.search(t)
     if not m or m.start() > 160:
         return None
@@ -988,6 +995,10 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     from .harvest import MERGE_NOTES, clean_record, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
     from .separate import separate_rows  # noqa: PLC0415
 
+    from .pointers import follow_pointers  # noqa: PLC0415
+
+    table, _ = follow_pointers(table, pages)
+    harvested, _ = follow_pointers(harvested, pages)
     table, cut_t = separate_rows(table)  # a paragraph that states several conditions: a row for each
     harvested, cut_h = separate_rows(conduct_out_of_price(harvested))
     # called a formality by the reader, a conduct rule would be merged into the conflict-of-interest row and never be judged
