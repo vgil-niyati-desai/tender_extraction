@@ -33,6 +33,14 @@ def told(text: Any) -> str:
     return re.sub(r"\bProven:", "Found:", " ".join(kept))  # the engine's word for its own judgement
 
 
+_NOT_MISSING = re.compile(r"^\s*(?:not confirmed by the second check|check not done)\b", re.I)
+
+
+def _missing(gaps: Any) -> list[str]:
+    """The gaps without those the second check could not confirm or could not ask: these stand among the reasons to look, never under 'What is missing'."""
+    return [g for g in _told_all(gaps) if not _NOT_MISSING.match(g)]
+
+
 def _told_all(values: Any) -> list[str]:
     return list(dict.fromkeys(t for v in values or [] if (t := told(v))))
 
@@ -100,12 +108,12 @@ def gate_pq_row(row: dict[str, Any], ok: set[str]) -> dict[str, Any]:
     for p in parts:  # a part whose own kind has passed keeps its answer; the row follows its weakest part
         if p.get("formality") or p.get("report") or set(pq_kinds({"parts": [p]})) - ok:
             _change(p, verdict=UTV, explanation=told(p.get("explanation")), needs_review=_told_all(p.get("needs_review")),
-                    gaps=_told_all(p.get("gaps")), notes=_told_all(p.get("notes")), policy_notes=[])
+                    gaps=_missing(p.get("gaps")), notes=_told_all(p.get("notes")), policy_notes=[])
     why = f"{MARK}: the app may not yet decide this kind of condition ({names(closed)})."
     found = "; ".join(f"{p.get('part')}: {t.rstrip(' .;')}" for p in parts if (t := told(p.get("explanation"))))
     _change(row, verdict=UTV, explanation=f"{why}\nWhat was found: {found or 'nothing that shows it.'}", needs_review=True,
             review_reasons=[why, *_told_all(row.get("review_reasons"))], flags=_told_all(row.get("flags")),
-            gaps=_told_all(row.get("gaps")) + [f"not checked: '{w}'" for w in row.get("not_checked") or []], not_checked=[],
+            gaps=_missing(row.get("gaps")) + [f"not checked: '{w}'" for w in row.get("not_checked") or []], not_checked=[],
             confidence="low", decided_by="person")
     return row
 
@@ -244,8 +252,8 @@ def hint_group(row: dict[str, Any]) -> tuple[str, list[str]]:
     against = [f"{t.rstrip(' .:;')}, as the tender asks it" for p in own if p.get("verdict") == "Does Not Meet" and not p.get("gaps") and (t := told(p.get("part")))]
     if what := list(dict.fromkeys([re.sub(r"^\s*not (?:shown|found)\s*:\s*", "", g, flags=re.I).rstrip(" .;") for g in _told_all(gaps) if _LOOKED.search(g)] + against)):
         return "not_found", what
-    words = _told_all([*(row.get("not_shown") or []), *(row.get("not_checked") or [])])
-    if (row.get("not_shown") or row.get("not_checked")) and own and row.get("evidence") and all(p.get("verdict") == "Meets" for p in own):
+    words = _told_all([*(row.get("not_confirmed") or []), *(row.get("not_checked") or [])])
+    if (row.get("not_confirmed") or row.get("not_checked")) and own and row.get("evidence") and all(p.get("verdict") == "Meets" for p in own):
         return "unconfirmed", [f"'{w}'" for w in words]
     points = [t.rstrip(" .;") for t in _told_all(gaps)]
     for p in own:

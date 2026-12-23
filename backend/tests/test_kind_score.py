@@ -196,3 +196,11 @@ def test_the_report_counts_every_answer_names_the_false_ones_and_opens_nothing(t
     assert "- FALSE MEETS: T PQ-3 (Turnover; unseen), expected Partially Meets" in text and text.count("- FALSE") == 1
     assert "opens nothing" in text and "PASSED" not in text
     assert "| All parts found, please confirm | 3 | 2 | 0 | 0 | 0 | 0 |" in text and "| An open point, please check | 1 | 0 | 0 | 0 | 0 | 0 |" in text  # PQ-3 looks complete and is not: that is what the hint is worth
+
+
+def test_a_meets_on_papers_a_person_read_as_no_proof_is_named():
+    row = {"id": "PQ-5", "verdict": "Meets", "parts": [], "evidence": [{"id": "E1", "file_name": "a.pdf"}]}
+    want = {"tender": "T", "row": "PQ-5", "source": "live", "tuned_on": True, "accepted": ["Meets"], "proof": [["a.pdf"]], "proof_read": {"right": False, "why": "another line of work"}}
+    got = S.score_row("eligibility", want, [row])
+    assert got["verdict_right"] and not got["proof_right"] and not got["false_meets"] and "MEETS ON WRONG PROOF: T PQ-5" in S.unproven_meets([got])[0]
+    assert S.unproven_meets([S.score_row("eligibility", {**want, "proof_read": {"right": True}}, [row])]) == ["None."]

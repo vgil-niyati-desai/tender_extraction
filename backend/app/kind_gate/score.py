@@ -149,7 +149,8 @@ def score_row(side: str, want: dict[str, Any], runs: list[dict[str, Any] | None]
         kinds |= {want["kind"]}
     return {"side": side, "tender": want["tender"], "row": want["row"], "title": want.get("title"), "source": want["source"], "tuned_on": want["tuned_on"],
             "kinds": [k for k in KINDS if k in (kinds or {UNKNOWN})], "accepted": want["accepted"], "got": got, "verdict_right": ok, "proof_right": proof,
-            "false_meets": "Meets" in wrong, "false_dnm": "Does Not Meet" in wrong, "fewer_marks": fewer, "hints": hints, "why": list(dict.fromkeys(why))}
+            "false_meets": "Meets" in wrong, "false_dnm": "Does Not Meet" in wrong, "fewer_marks": fewer, "hints": hints,
+            "unproven_meets": "Meets" in got and "Meets" in want["accepted"] and (want.get("proof_read") or {}).get("right") is False, "why": list(dict.fromkeys(why))}
 
 
 def _count(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -237,6 +238,11 @@ def false_answers(rows: list[dict[str, Any]]) -> list[str]:
             f"expected {' or '.join(r['accepted'])}" for r in bad] or ["None."]
 
 
+def unproven_meets(rows: list[dict[str, Any]]) -> list[str]:
+    """The answer sheet allows Meets, but a person read the cited papers and they do not prove it: right word, wrong proof. Not a false Meets, and named all the same."""
+    return [f"- MEETS ON WRONG PROOF: {_md(r['tender'], 60)} {r['row']} ({', '.join(KINDS[k] for k in r['kinds'])}; {r['source']})" for r in rows if r.get("unproven_meets")] or ["None."]
+
+
 def report(res: dict[str, Any]) -> str:
     out = ["# How right the app's own answers are, per kind of condition", "", res["rule"] + ". Only rows nobody tuned on count for passing; a false Meets or a false Does Not "
            "Meet in the live round blocks a kind also on a tuned row. A row counts in every kind it has.", "",
@@ -256,7 +262,8 @@ def report(res: dict[str, Any]) -> str:
         if side == "technical" and (n := sum(r.get("fewer_marks", False) for r in res["rows"] if r["side"] == side)):
             out += [f"{n} rows prove fewer marks than the key: too careful, listed but not counted as wrong.", ""]
         out += [*answers_table([r for r in res["rows"] if r["side"] == side], list(used)), *(hints_table([r for r in res["rows"] if r["side"] == side]) if side == "eligibility" else []), "### False Meets and false Does Not Meet by name", "",
-                *false_answers([r for r in res["rows"] if r["side"] == side]), ""]
+                *false_answers([r for r in res["rows"] if r["side"] == side]), "",
+                "### Meets is allowed, but a person read the cited papers as no proof", "", *unproven_meets([r for r in res["rows"] if r["side"] == side]), ""]
     out += ["## Every row", "", "| Tender | Row | Kinds | Source | Expected | App said | Verdict | Proof | Remark |", "|" + "---|" * 9]
     for r in res["rows"]:
         bad = " FALSE MEETS" * r["false_meets"] + " FALSE DOES NOT MEET" * r["false_dnm"]

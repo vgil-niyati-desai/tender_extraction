@@ -112,23 +112,23 @@ def test_all_parts_found_and_the_page_never_says_a_verdict():
 
 
 OK = {"part": "Turnover", "check_type": "turnover", "verdict": "Meets", "evidence_ids": ["E1"]}
-HELD = {"part": "Asked, but not shown", "check_type": "other", "verdict": "Unable to Verify", "unchecked_condition": "'in Bihar'", "gaps": ["not shown by the cited papers: in Bihar"]}
+HELD = {"part": "Not confirmed by the second check", "check_type": "other", "verdict": "Unable to Verify", "unchecked_condition": "'in Bihar'", "gaps": ["not confirmed by the second check: in Bihar"]}
 NOT = {"part": "ISO 9001", "check_type": "certification", "verdict": "Unable to Verify"}
 
 
 @pytest.mark.parametrize("change, group, says", [
-    ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_shown": ["in Bihar"], "gaps": HELD["gaps"]}, "unconfirmed", "Papers found; not confirmed by the second check: 'in Bihar'. Please look at these."),
+    ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_confirmed": ["in Bihar"], "gaps": HELD["gaps"]}, "unconfirmed", "Papers found; not confirmed by the second check: 'in Bihar'. Please look at these."),
     ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_checked": ["Meets the rule"]}, "unconfirmed", "not confirmed by the second check: see below. Please look at these."),
     ({"verdict": "Unable to Verify", "parts": [OK, {**NOT, "gaps": ["ISO 9001 certificate not in PMS"]}]}, "not_found", "Not found: ISO 9001 certificate not in PMS."),
     ({"verdict": "Partially Meets", "parts": [OK, {**NOT, "gaps": ["not shown: the proper facilities"]}]}, "not_found", "Not found: the proper facilities."),
-    ({"verdict": "Unable to Verify", "parts": [{**NOT, "gaps": ["x not in PMS"]}, HELD], "not_shown": ["in Bihar"]}, "not_found", "Not found: x not in PMS."),  # known to be missing goes before not confirmed
+    ({"verdict": "Unable to Verify", "parts": [{**NOT, "gaps": ["x not in PMS"]}, HELD], "not_confirmed": ["in Bihar"]}, "not_found", "Not found: x not in PMS."),  # known to be missing goes before not confirmed
     ({"verdict": "Does Not Meet", "parts": [{**OK, "verdict": "Does Not Meet", "explanation": "Does Not Meet: too low"}]}, "not_found", "Not found: Turnover, as the tender asks it."),
     ({"evidence": []}, "not_found", "Not found: a paper that shows it."),
     ({"verdict": "Partially Meets", "parts": [{**NOT, "verdict": "Partially Meets", "explanation": "dated after the bid", "evidence_ids": ["E1"]}], "gaps": []}, "open", "Open point: ISO 9001: dated after the bid. Please check."),  # open, but nothing is known to be missing
     ({"verdict": "Partially Meets", "parts": [{**NOT, "verdict": "Partially Meets", "gaps": ["turnover from software not separated", "a certification not tested"]}]}, "open", "Open point: turnover from software not separated; a certification not tested. Please check."),
     ({"verdict": "Unable to Verify", "parts": [], "gaps": []}, "open", "Open point: see below. Please check."),
     ({"verdict": "Unable to Verify", "parts": [{**NOT, "gaps": ["a certification not tested", "Trade License not in PMS"]}]}, "not_found", "Not found: Trade License not in PMS."),
-    ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_done": ["last"], "not_shown": ["in Bihar"]}, "failed", "run this row again."),
+    ({"verdict": "Unable to Verify", "parts": [OK, HELD], "not_done": ["last"], "not_confirmed": ["in Bihar"]}, "failed", "run this row again."),
     ({"verdict": "Unable to Verify", "parts": [{**NOT, "gaps": ["PMS read failed"]}]}, "failed", "run this row again.")])
 def test_the_hint_says_missing_only_where_it_is_known(change, group, says):
     rubric, run = _closed(**change)
@@ -152,3 +152,13 @@ def test_no_hint_on_a_declaration_an_open_kind_or_a_technical_row():
     assert G.hint(G.gate_pq(_run()[1], {"turnover"})["criteria"][0]) == ("", "") and G.hint(_closed(error="x")[1]["criteria"][0])[0] == "failed"
     item = {"id": "TQ-1", "type": "experience", "covered": True, "title": "Projects", "max_marks": 10.0, "proven_marks": 10.0, "units": [], "evidence": [], "pq": [], "verdict": "Meets", "evidence_verdict": "Meets"}
     assert "All parts found" not in P.page({"tender_meta": {"title": "T"}}, {}, {"items": [item], "totals": {}}, hints=True)
+
+
+def test_what_the_second_check_could_not_confirm_is_never_listed_as_missing():
+    first = "Not confirmed by the second check: 'in Bihar'"
+    rubric, run = _closed(verdict="Unable to Verify", parts=[OK, HELD], not_confirmed=["in Bihar"], gaps=[*HELD["gaps"], "check not done: x", "FY 2021-22 not in PMS"], review_reasons=[first])
+    row, text = run["criteria"][0], P.page(rubric, run, None, hints=False)
+    assert row["gaps"] == ["FY 2021-22 not in PMS"] and row["parts"][1]["gaps"] == [] and first in row["review_reasons"]
+    missing = text.split("What is missing")[1].split("</ul>")[0]
+    assert "FY 2021-22" in missing and "Bihar" not in missing and "Bihar" in text.split("Please check")[1]
+    assert G.app_view(run)["criteria"][0]["gaps"][0] == HELD["gaps"][0]  # the app's own row is kept as it was
