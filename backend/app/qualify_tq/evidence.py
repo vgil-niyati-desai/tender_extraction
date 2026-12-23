@@ -438,7 +438,7 @@ def one_client_each(groups: list[list[dict]], by_id: dict[str, dict]) -> list[li
     def who(a):
         ev = [by_id[i] for i in a["evidence_ids"] if i in by_id]
         names = [client_identity(str(e.get("client") or "")) for e in ev]
-        return next((n for n in names if n), None), a.get("project_id"), {e.get("pms_doc_id") for e in ev if e.get("pms_doc_id")}
+        return next((n for n in names if n), None), a.get("project_id"), {e.get("same_paper") or e.get("pms_doc_id") for e in ev if e.get("pms_doc_id")}
     out = []
     for g in groups:
         homes: list[list[dict]] = []

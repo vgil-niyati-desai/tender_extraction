@@ -914,3 +914,25 @@ def test_the_copyright_register_shows_time_in_the_software_field_only(monkeypatc
 def test_an_order_shows_when_the_activity_began(monkeypatch):
     r = years_run(monkeypatch, "LOI", [("2021-06-01", "done_by")], "3 to 15 years: 5 marks; more than 15 years: 10 marks")
     assert r.units[0]["years"] == 12.0 and r.units[0]["status"] == "proven" and "began" in r.units[0]["why"][0]
+
+
+@pytest.mark.parametrize("print_, units", [("one-paper", 1), (None, 2)])
+def test_one_paper_filed_under_two_clients_is_one_project(monkeypatch, print_, units):
+    e1, e2 = ev("e1", "p1", "Riverside Sugar Mills"), ev("e2", "p2", "Hilltop Medical Trust")
+    if print_:
+        e1["same_paper"] = e2["same_paper"] = print_
+    ask(monkeypatch, pq([assessed("ERP for stores", "p1", ["e1"]), assessed("ERP for stores", "p2", ["e2"])], [e1, e2]))
+    assert len(M.evaluate_item(CTX, SLABS)["units"]) == units
+
+
+@pytest.mark.parametrize("missing", [[], [2]])
+def test_a_project_the_two_readings_dispute_is_possible_and_never_counted(monkeypatch, missing):
+    """PQ hands it over as close work with both reasons; nothing settled here afterwards may turn it into a proven one."""
+    a = {**assessed("Tax portal", "p1", ["e1"], "close" if not missing else "related", missing=missing), "shows": [1], "work_type": "close",
+         "caveats": ["two judge readings disagree on this project"]}
+    v = pq([a], [ev("e1", "p1", "Karad Nagari Sahakari Bank Ltd")], "Partially Meets" if not missing else "Unable to Verify")
+    v["requirement"] = "Tax portal live in Urban Co-op Banks."
+    v["parts"][0]["attributes"] = [{"n": 1, "text": "tax portal", "core": True}, {"n": 2, "text": "Client is an Urban Co-op Bank", "core": True}]
+    ask(monkeypatch, v)
+    row = M.evaluate_item(paper_ctx("The tax portal is live.", {1: "The tax portal is live"}), SLABS)
+    assert [u["status"] for u in row["units"]] == ["possible"] and row["evidence_verdict"] == I.PARTIAL and row["proven_marks"] == 0.0
