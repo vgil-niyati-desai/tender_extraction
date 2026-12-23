@@ -510,6 +510,8 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
     named, others_named = (_certificates(t) for t in (req, other))
     if relation != "different" and is_bid(row) and not proof_only(row) and not (asks_for_papers(row) and not asks_for_papers(into)) and named and others_named and named != others_named and not (named < others_named and not _CHOICE.search(other)) and category(row) in ("certification", "product_certification", "other"):
         return "different", False, difference  # 'ISO 27001 is mandatory' is no version of 'ISO 9001 / ISO 27001 / CMMI or equivalent': each is judged by what it names
+    if relation == "same" and is_bid(row) and not proof_only(row) and hidden_thresholds(req, others if others is not None else full_text(into)):
+        return "different", False, difference
     if relation != "version":
         return relation, False, difference
     if is_bid(row) and not proof_only(row) and not (asks_for_papers(row) and not asks_for_papers(into)) and len(_content(req)) >= 4 and not same_matter(req, other):
