@@ -168,6 +168,8 @@ def ask_papers(llm: Any, asked: str, projects: list[dict[str, Any]], section: st
             elif state in GOOD and paper and (state == "asked" or names_asked(words, asked)
                                               or names_contract(p, words, next(t for name, t in p["papers"] if name == paper))):
                 out[p["key"]] = {"state": state, "words": words, "paper": paper}
+            elif n not in said:  # no answer for this project: nothing is known of what its paper says
+                out[p["key"]] = {"state": "unasked", "words": "", "paper": p["papers"][0][0]}
             else:
                 out[p["key"]] = {"state": "unclear", "words": words if paper else "", "paper": paper or p["papers"][0][0]}
     return out
@@ -305,7 +307,8 @@ def order_windows(pages: dict[int, str], limit: int = 7000) -> str:
 
 REFUSED = {"part": "its client's paper ({paper}) names other work", "pending": "its client's paper ({paper}) says that the work is still to come",
            "began": "its client's paper ({paper}) shows that the work began, not that it is done",
-           "nothing": "its client's paper ({paper}) does not say what was done", "unclear": "its client's paper ({paper}) does not name the asked work"}
+           "nothing": "its client's paper ({paper}) does not say what was done", "unclear": "its client's paper ({paper}) does not name the asked work",
+           "unasked": "whether its client's paper ({paper}) shows the asked work could not be checked (no answer of the model)"}
 
 
 def reason(got: dict[str, Any]) -> str:

@@ -878,6 +878,9 @@ def check_registration_state(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -
 _BARE_EXPERIENCE = re.compile(r"\byears?['\u2019]?\s+(?:of\s+)?experience\b(?!\s+(?:in|of|with|as|on)\b)", re.I)
 
 
+_OPERATING = re.compile(r"\b(?:in\s+operations?|operating|operational)\b", re.I)
+
+
 def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
     text = crit.get("requirement") or ""
     asked = [a for a in periods.ages(text) if a["about"] != "trade"] or periods.ages(text)
@@ -902,6 +905,8 @@ def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
                     verdict, why = years_in_business(inc, ref, min_years, most)
                     why = why.replace("the bid date", f"the reference date ({ref_how})")
                     why += "; in existence since then" if verdict == MEETS else ""
+                    if verdict == MEETS and (op := _OPERATING.search(text)) and not field_of_years(text):  # how it is read is said, not hidden
+                        why += f"; '{op.group(0)}' is read as the age of the company"
                     if _BARE_EXPERIENCE.search(text) and not field_of_years(text):
                         why += "; the row names no field for the years of experience: read as the company's age"
                     return part("Years in business", "years_in_business", verdict, why, [ev],
@@ -4831,6 +4836,20 @@ def _content(text: str) -> set[str]:
     """Content words and numbers, cut to a stem ('allowed' and 'filler' words left out)."""
     return {(w[:-1] if len(w) > 3 and w.endswith("s") else w)[:6] for w in re.findall(r"[a-z]{3,}|\d+", (text or "").lower())
             if w not in _FILLER_WORDS}
+
+
+_IF_AVAILABLE = re.compile(r"([^.;\n]{3,80}?)[\s,(\[]*\b(?:if|where|wherever)\s+available\b", re.I)
+
+
+def only_if_available(crit: dict[str, Any], parts: list[dict[str, Any]]) -> None:
+    """What the tender asks for 'if available' can be missing or out of date without refusing the bidder: never Does Not Meet."""
+    text = f"{crit.get('requirement') or ''}\n{crit.get('evidence_required') or ''}"
+    whole = str(crit.get("applies_if") or "").lower().startswith("optional")
+    asked = [_content(" ".join(m.group(1).split()[-5:])) - {"certif", "copy"} for m in _IF_AVAILABLE.finditer(text)]
+    for p in parts:
+        if p.get("verdict") == DNM and (whole or any(x & _content(str(p.get("part"))) for x in asked)):
+            p["verdict"], p["noncompliance_evidence_ids"] = UTV, []
+            p["explanation"] = f"asked for only if available, so it cannot refuse the bidder: {p['explanation']}"
 
 
 def carry_variants(crit: dict[str, Any], verdict: dict[str, Any]) -> None:
