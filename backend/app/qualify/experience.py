@@ -743,6 +743,14 @@ def _strip_proof(text: str) -> str:
     return "; ".join(keep).strip()
 
 
+_ROLE = (r"(?:the\s+|its\s+|their\s+)?(?:lead\s+)?(?:bidders?|OEMs?|original\s+equipment\s+manufacturers?|"
+         r"authori[sz]ed\s+(?:partners?|resellers?|distributors?)|partners?|system\s+integrators?|SIs?|service\s+"
+         r"providers?|vendors?|agency|agencies|firms?|tenderers?|consortium(?:\s+members?)?|lead\s+members?|"
+         r"members?)")
+_ROLE_ONLY = re.compile(rf"(?:(?:entity|bidder|who|subject|party|role|bidder\s+type|eligible\s+entity)\s*[:\-]\s*)?"
+                        rf"{_ROLE}(?:\s*(?:,|/|and/or|and|or)\s*{_ROLE})*", re.I)
+
+
 def parse_attributes(raw: Any) -> list[dict[str, Any]]:
     """[{n, text, core, options}] from the judge; drops filler, code-checked attributes and proof-document clauses;
     a per-project scale condition is never core."""
@@ -764,6 +772,8 @@ def parse_attributes(raw: Any) -> list[dict[str, Any]]:
         text = _STATUS_AT.sub("", text).strip(" ;,:-")
         if re.fullmatch(r"(?:live|operational|running|status|go-?live|in\s+operation)?", text.strip(), re.I):
             text = ""
+        if _ROLE_ONLY.fullmatch(text.strip()):
+            text = ""  # who may qualify ('Entity: the OEM or its authorised partner') is never a property of the work
         if text.strip() and not _FILLER.search(text) and not _CODE_CHECKED.search(text):
             if _SCALE.search(text) and not options:
                 core = False
@@ -1191,9 +1201,26 @@ def service_only(requirement: str, quotes: list[str]) -> bool:
     return bool(_SERVICE_ONLY.search(joined)) and not _DEV_DONE.search(joined)
 
 
+def _ref_key(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def own_award(own_ref: str | None, items: list[dict]) -> str | None:
+    """The file whose name or quote carries this tender's own reference number (from the rubric's tender_meta),
+    i.e. the award of the tender being judged; None when the reference is unknown or too short to be distinctive."""
+    key = _ref_key(own_ref)
+    if len(key) < 8 or not re.search(r"\d{3,}", key):
+        return None
+    for e in items:
+        if key in _ref_key(f"{e.get('file_name') or ''} {e.get('quote') or ''}"):
+            return str(e.get("file_name") or e.get("id"))
+    return None
+
+
 def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, bid_date: date | None,
            years_n: int | None, proof: str | None, alts: dict | None,
-           pms_dates: dict[str, str | None] | None = None, exclusion: str | None = None) -> dict[str, Any]:
+           pms_dates: dict[str, str | None] | None = None, exclusion: str | None = None,
+           own_ref: str | None = None) -> dict[str, Any]:
     """Compute the experience verdict in code from the judge's structured reading and quote-backed dates, then write
     the explanation, gaps and fixes from that verdict. Pure function (no PMS, no LLM).
 
@@ -1220,6 +1247,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     if cinfo["n"] or cinfo["options"]:  # the number of projects is counted in code, not read per project
         attrs = [a for a in attrs if a["options"] or not _is_count_attr(a["text"])]
     options = [] if cinfo["options"] else ((alts or {}).get("options") or [])  # count/value options are counted
+    if options and all(_ROLE_ONLY.fullmatch(str(o).strip()) for o in options):
+        options = []  # 'the OEM and/or its authorised partner': who may qualify, not alternatives of the work
     alt_attr = None
     if options:  # the attribute that carries the alternatives: the judge's, else a new one added by code
         alt_attr = next((a for a in attrs if a["options"]), None)
@@ -1236,7 +1265,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         alt_attr["core"] = True
     client_attr = bool(options) and sum(bool(_CLIENT_OPTION.search(o)) for o in options) * 2 >= len(options)
     set_text = set_condition(text)
-    set_attrs = {a["n"] for a in attrs if set_text and not a["options"] and _overlap(a["text"], set_text) >= 0.6}
+    # an attribute with a single 'option' (the attribute itself) has no alternatives: it can be the set condition
+    set_attrs = {a["n"] for a in attrs if set_text and len(a["options"] or []) <= 1 and
+                 _overlap(a["text"], set_text) >= 0.6}
     for a in attrs:
         if a["n"] in set_attrs:
             a["core"] = False
@@ -1377,13 +1408,18 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 status, rule_applied = "related", True
                 why.append(f"latest quote-backed date {dates[-1][0].isoformat()} is before the look-back start "
                            f"{window.isoformat()}")
-            else:
-                if status == "match":
-                    status, rule_applied = "close", True
-                why.append("no quote-backed date to place it in the look-back period")
+            else:  # a look-back window and no quote-backed date: the project cannot count
+                if status in ("match", "close"):
+                    status, rule_applied = "related", True
+                why.append("date not shown in the documents (no quote-backed date to place it in the look-back period)")
                 if pms_dates.get(pid) and pms_dates[pid] >= window.isoformat():
                     review.append(f"{jp.get('project')}: PMS record date {pms_dates[pid]} (unverified) would place it "
                                   "in the look-back period; it is not used")
+        own = own_award(own_ref, [by_id[i] for i in ids])
+        if own:  # the award of the very tender being judged is never past experience for it
+            if status in ("match", "close"):
+                status, rule_applied = "related", True
+            why.append(f"it is the award of this tender itself (reference {own_ref} on {own}); never past experience")
         if status == "match" and NEGATIVE.search(str(jp.get("reason") or "")):
             review.append(f"{jp.get('project')}: the judge's own reason says '{NEGATIVE.search(str(jp.get('reason'))).group(0)}' "
                           "for a project it rated as fully matching")
@@ -1682,7 +1718,7 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
 
     def one(r: dict) -> dict:
         return assess(text, r, bag, window=window, bid_date=ref_date, years_n=years_n, proof=proof, alts=alts,
-                      pms_dates=pms_dates, exclusion=exclusion)
+                      pms_dates=pms_dates, exclusion=exclusion, own_ref=(ctx.tender or {}).get("reference_no"))
 
     def cautious() -> dict:
         if JUDGE_MERGE == "project" and len(readings) == 2:

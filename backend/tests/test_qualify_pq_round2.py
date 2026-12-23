@@ -768,3 +768,62 @@ def test_registered_office_place_against_the_quoted_address(req, verdict):
     assert p and p["verdict"] == verdict
     if verdict != MEETS:
         assert p["noncompliance_evidence_ids"] and p["needs_review"]
+
+
+# ---------------------------------------------------------------- routing: entity registration, company age
+
+@pytest.mark.parametrize("cat, req, want", [
+    ("registration_class", "The interested Agency should be registered as a Firm/Company under the Govt. Registration "
+     "Act or Gumasta.", ["legal_entity"]),
+    ("tax_registration", "Bidder should be a firm registered under the Shops and Establishments Act or a company "
+     "incorporated under the Companies Act.", ["legal_entity"]),
+    ("legal_entity", "The bidder should have minimum of 2 years of establishment.", ["legal_entity", "years_in_business"]),
+    ("legal_entity", "The bidder must be a company registered under the Indian Companies Act, 1956. Having 15 years "
+     "experience.", ["legal_entity", "years_in_business"]),
+    ("legal_entity", "Registered company in existence for 5 years.", ["legal_entity", "years_in_business"]),
+])
+def test_entity_registration_and_company_age_routing(cat, req, want):
+    crit = {"requirement": req, "category": cat, "title": ""}
+    assert C.routed_types(crit, C.classify(crit)[0]) == want
+
+
+@pytest.mark.parametrize("cat, req, want", [
+    ("tax_registration", "Valid GST registration and PAN.", ["tax_registration"]),
+    ("legal_entity", "Registered company with 10 years experience in software development.",
+     ["legal_entity", "similar_experience"]),
+])
+def test_routing_that_must_not_change(cat, req, want):
+    crit = {"requirement": req, "category": cat, "title": ""}
+    assert C.routed_types(crit, C.classify(crit)[0]) == want
+
+
+@pytest.mark.parametrize("text, part", [
+    ("Self-attested PAN, GST, Bank Account document (cancelled cheque or bank letter), Company Profile", True),
+    ("PAN card, GST certificate and a cancelled cheque", True),
+    ("GST Registration Certificate, PAN, and Bank account details", False),  # details are filled in, not proof
+])
+def test_bank_proof_document_vs_details(text, part):
+    assert bool(C._BANK_PROOF.search(text)) is part
+
+
+@pytest.mark.parametrize("req, routed", [
+    ("We hereby undertake that the proposed DC and DRC comply with the following ISO certifications and documentary "
+     "evidence for said compliance are enclosed herewith. 1. ISO 27001:2022 2. ISO/IEC 20000: 2018", True),
+    ("Undertaking that the bidder holds ISO 9001; copies of the certificates attached.", True),
+    ("Undertaking that the system will be ISO 27001 compliant after go-live.", False),  # no certificate enclosed
+])
+def test_an_undertaking_that_encloses_certificates_gets_them_checked(req, routed):
+    assert ("certification" in C.routed_types({"requirement": req}, ["declaration"])) is routed
+
+
+@pytest.mark.parametrize("req, utv", [
+    ("We hereby undertake that the proposed Data Centre (DC) and Disaster Recovery Centre (DRC) comply with ISO "
+     "27001:2022 and documentary evidence is enclosed.", True),
+    ("The offered data centre shall hold a valid ISO 27001 certificate.", True),
+    ("The proposed SOC must be ISO 27001 certified.", True),
+    ("The bidder should hold a valid ISO 27001:2022 certificate.", False),
+])
+def test_certificate_asked_of_a_proposed_facility_is_not_the_bidders(req, utv):
+    meets = C.part("ISO 27001:2022", "certification", MEETS, "27001:2022 valid", ["E1"])
+    got = C.facility_certificate_parts({"requirement": req}, [meets])
+    assert (got[0]["verdict"] == UTV) is utv
