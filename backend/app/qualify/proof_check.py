@@ -1060,6 +1060,17 @@ def _groups(at: list[int], tokens: list[tuple[str, int, int]], text: str) -> lis
     return [text[tokens[g[0]][1]:tokens[g[-1]][2]] for g in out]
 
 
+_WHO = {"bidder", "bidders", "tenderer", "agency", "firm", "company", "vendor", "applicant", "provider", "he", "own", "its", "itself"}
+
+
+def _beside(word: str, proof: dict[str, Any]) -> bool:
+    """A word stands in the lines round a quoted proof (endings aside: 'implementation', 'implemented')."""
+    a, b = proof["at"]
+    near = proof["paper"].text[max(0, a - 200):b + 200]
+    stem = word if len(word) < 7 else word[:max(6, len(word) - 4)]
+    return re.search(rf"(?<![A-Za-z0-9]){re.escape(stem)}{'' if len(word) >= 7 else '(?:s|es)?(?![A-Za-z0-9])'}", near, re.I) is not None
+
+
 def objection(condition: str, answer: Any, checked: dict[str, Any], proof_asked: str = "") -> tuple[str, str] | None:
     """The second question's reason to reject, unless it only names papers to hand in or figures that code itself found satisfied."""
     if not isinstance(answer, dict) or str(answer.get("reject") or "").strip().lower() not in ("yes", "no"):
@@ -1074,8 +1085,16 @@ def objection(condition: str, answer: Any, checked: dict[str, Any], proof_asked:
     if at:
         rest = [i for i in at if i not in away and (tokens[i][0] in _TIGHT or tokens[i][0] not in _FREE)]
         figures = [i for i in rest if any(a <= tokens[i][1] < b for a, b in checked["spans_ok"])]
-        plain = {"average", "annual", "turnover", "net", "worth", "years", "year", "financial", "last", "period", "during", "experience", "existence", "each", "all", "every", "positive"}
-        if not rest or figures and all(i in figures or tokens[i][0] in plain for i in rest):
+        plain = {"average", "annual", "turnover", "net", "worth", "years", "year", "financial", "last", "period", "during", "experience", "existence", "each", "all", "every", "positive", "making"}
+        counted = lambda i: tokens[i][0] in plain or bool(figures) and re.fullmatch(_THINGS.pattern, tokens[i][0], re.I) is not None  # noqa: E731
+        if not rest and not set(at) & away and any(tokens[i][0] in _WHO for i in at):
+            return words, str(answer.get("reason") or "")[:300]  # 'the bidder': the paper is somebody else's
+        if not rest or figures and all(i in figures or counted(i) for i in rest):
+            return None
+        # a reason has to name something that is really not shown: when every restricting word it names stands beside one quoted proof, it names nothing
+        open_words = {tokens[i][0] for i in rest if i not in figures}
+        if not open_words & _TIGHT and any(e["proofs"] and all(w in plain or any(_beside(w, p) for p in e["proofs"]) for w in open_words)
+                                                  for e in checked["entries"] if e["shown"] == "yes"):
             return None
     return words or "(no words named)", str(answer.get("reason") or "")[:300]
 
