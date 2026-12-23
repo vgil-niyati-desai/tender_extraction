@@ -855,15 +855,9 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
     if not s["readable"] and not by_person:  # without a rule for its marks a row has no answer of its own; what was found is shown
         printed = bool(re.search(r"\d\s*(?:marks?|points?)\b|\bslabs?\b", f"{item.get('description') or ''} {s.get('wording') or ''}", re.I))
         row["person_reason"] = ("the marks table could not be read; a person scores it" if printed else "the tender prints no rule for these marks; a person scores it") + f" ({row['person_reason']})"
-    # DECISIONS 15, for every kind of row whose marks are calculated, with steps or without: ONE answer, by the marks that are PROVEN. Partially Meets only where some are; what is only possible stands in the first line
+    # DECISIONS 15, for every kind of row, with steps or without: ONE answer, by the marks that are PROVEN. Partially Meets only where some are; what is only possible stands in the first line
     fails = (r.below_lowest or r.evidence_verdict == I.DNM) and not proven and not possible and not failed and (s["readable"] or by_person)
-    seen = I.DNM if fails else I.UTV if not proven or not r.stood else I.MEETS if proven >= maxm - 1e-9 else I.PARTIAL
-    if not calculated:  # a person gives the marks: the row says what its papers show
-        seen = r.evidence_verdict or I.UTV
-        if (not s["readable"] and not by_person) or (failed and seen in (I.MEETS, I.DNM)) or (seen == I.MEETS and not r.stood):
-            seen = I.UTV
-        elif seen == I.MEETS and r.person_reason:
-            seen = I.PARTIAL  # what the marks count is not checked, so the row is not simply met
+    seen = I.DNM if fails else I.UTV if not calculated or not proven or not r.stood else I.MEETS if proven >= maxm - 1e-9 else I.PARTIAL
     step = _step(s, proven, maxm) if calculated and s["kind"] in STEPS else None
     if step:
         row["notes"].append(step["text"])
