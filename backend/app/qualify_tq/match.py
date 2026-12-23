@@ -775,7 +775,7 @@ def first_line(row: dict[str, Any]) -> str:
     said = str(row.get("person_reason") or "")
     unread = f" {said.split(' (')[0][:1].upper()}{said.split(' (')[0][1:]}." if "a person scores it" in said else \
         f" A person scores it: {said.split(' (')[0]}." if said and row.get("marks_calculated") is False and "technical error" not in said else ""
-    if units and any(str(x).startswith("technical error") for x in row.get("needs_review") or []):  # the reason above may only be the missing answer
+    if units and "run this row again" not in why and any(str(x).startswith("technical error") for x in row.get("needs_review") or []):  # the reason above may only be the missing answer
         unread += " But a question to the model was not answered, so this may change: run this row again."
     if proven:
         short = " That alone is below the lowest step." if row.get("step") and not row.get("proven_marks") and row.get("marks_calculated") else ""

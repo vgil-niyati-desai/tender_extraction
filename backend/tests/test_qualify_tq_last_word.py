@@ -80,7 +80,7 @@ def test_an_error_stays_an_error_and_is_never_not_shown(run, mode, answer):
     row, cases, _, _ = run(GST, mode, answer)
     assert (row["verdict"], row["proven_marks"], row["possible_marks"], len(cases)) == ("Unable to Verify", 0.0, 10.0, 1)
     assert row["last_word"]["error"] and row["last_word"]["not_shown"] == [] and "a technical error, no missing paper" in row["person_reason"]
-    assert "run this row again" in row["summary"] and "do not show" not in row["summary"] and "Nothing found" not in row["summary"]
+    assert row["summary"].count("run this row again") == 1 and "do not show" not in row["summary"] and "Nothing found" not in row["summary"]
 
 
 @pytest.mark.parametrize("mode", ["replace", "behind"])
