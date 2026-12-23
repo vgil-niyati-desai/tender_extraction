@@ -3413,12 +3413,37 @@ _THIRD_PARTY_SUBJECT = re.compile(rf"^\s*(?:the\s+)?(?:proposed\s+|offered\s+|se
 _BIDDER_NOUN = re.compile(r"\b(?:bidders?|tenderers?|SI|system\s+integrators?|service\s+providers?|vendors?|agency|"
                           r"agencies|firms?|applicants?|MSP)\b", re.I)
 _BIDDER_TYPE = re.compile(r"\b(?:all|bidders?|msp|system\s+integrator|si|lead|prime|sole)\b", re.I)
+# the bidder named as one of the allowed holders: 'The bidder / consortium partner', 'Bidder/CSP', 'bidder or its
+# OEM', 'CSP or the bidder'. Then the bidder may itself meet the condition, so its own documents count. 'Bidder and
+# CSP' (both of them) is not such a choice.
+_ALLOWED_OTHER = rf"(?:(?:consortium|JV)\s+(?:partners?|members?)|{_THIRD_PARTY})"
+_JOINT_HOLDER = re.compile(rf"\b(?:bidders?|tenderers?|applicants?)\s*(?:/|\bor\b|\band\s*/\s*or\b)\s*"
+                           rf"(?:the\s+|its\s+|their\s+|an?\s+)?{_ALLOWED_OTHER}\b|"
+                           rf"\b{_ALLOWED_OTHER}\s*(?:/|\bor\b|\band\s*/\s*or\b)\s*(?:the\s+|an?\s+)?"
+                           r"(?:bidders?|tenderers?|applicants?)\b", re.I)
+
+
+def bidder_is_allowed_holder(crit: dict[str, Any]) -> bool:
+    """The bidder is one of the holders the condition allows: the requirement names it beside the other party
+    ('The bidder / consortium partner should ...'), or the requirement has no subject of its own and its section
+    does ('Certification; a valid copy of ISO 27001' in a CSP section whose rows read 'The bidder / consortium
+    partner ...'). A requirement whose own subject is solely the other party ('The OEM should have ...') never is."""
+    req = crit.get("requirement") or ""
+    if _JOINT_HOLDER.search(req):
+        return True
+    if _THIRD_PARTY_SUBJECT.match(req):
+        return False
+    return bool(_JOINT_HOLDER.search(str(crit.get("clause_text") or "")))
 
 
 def condition_holder(crit: dict[str, Any]) -> str | None:
     """The third party a condition is about (e.g. 'CSP', 'OEM'), or None when it is the bidder's own condition.
     Read from extraction's applies_to_bidder_type (explicit third-party values only), the row title ('CSP: ...',
-    'OEM Turnover') and the requirement's own subject ('The OEM should have ...')."""
+    'OEM Turnover') and the requirement's own subject ('The OEM should have ...'). None as well when the bidder is
+    one of the allowed holders (bidder_is_allowed_holder): only a condition placed solely on another company is a
+    third party's."""
+    if bidder_is_allowed_holder(crit):
+        return None
     kinds = [str(k) for k in crit.get("applies_to_bidder_type") or [] if k]
     if kinds and not any(_BIDDER_TYPE.search(k) for k in kinds):
         third = [k for k in kinds if _THIRD_PARTY_TYPE.match(k.replace("_", " "))]
