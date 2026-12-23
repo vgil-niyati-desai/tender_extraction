@@ -103,7 +103,7 @@ def place_facts(add: str, row: dict, rows: list[dict], excerpt: str) -> tuple[st
     sl = re.sub(r"[^0-9.]", "", str(row.get("rfp_sl_no") or "")).strip(".")
     end = _end_of(req, page)
     carried = False  # the piece before was a definition: 'For example ...', 'Similarly ...' go with it
-    for piece in (x.strip() for x in re.split(r"(?<=[.;])\s+(?=[A-Z(\u20b9\d])", add)):
+    for piece in (x.strip() for x in re.split(r"(?<=[.;])(?<!\bRs\.)(?<!\bNo\.)(?<!\bCr\.)(?<!\bGovt\.)(?<!\bM/s\.)\s+(?=[A-Z(\u20b9\d])", add)):
         f = _flat(piece)
         if len(f) < 4 or f in _flat(f"{req} {row.get('evidence_required') or ''}") or f not in _flat(page):
             continue

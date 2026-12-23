@@ -571,3 +571,15 @@ def test_the_products_and_the_bidders_record_are_two_conditions():
     assert a["requirement"] == "The offered billing software should be running in 12 utilities." and "6 years" in b["requirement"] and "id" not in b
     one = row("PQ-H2", "The firm shall have installed billing software in 12 utilities. The firm shall have 6 years of experience.")
     assert split_records([one]) == [one]
+
+
+def test_a_passage_never_ends_inside_a_bracket():
+    text = "Tender Cost: Rs. 9 Crore\nAverage Yearly Turnover (Last 3 Years): Rs. 4.50 Crore\nThe firm (or its parent) shall own a depot. More."
+    assert cut_text(text, "Average Yearly Turnover", "Turnover (Last 3") == "Average Yearly Turnover (Last 3 Years): Rs. 4.50 Crore"
+    assert cut_text(text, "The firm (or its", "shall own a depot") == "The firm (or its parent) shall own a depot."
+
+
+def test_the_audit_keeps_the_currency_with_the_amount():
+    r = row("PQ-1", "The firm shall have a yearly turnover of")
+    page = "The firm shall have a yearly turnover of Rs. 4.50 Crore in the last year."
+    assert place_facts("Rs. 4.50 Crore", r, [r], page)[0] == "Rs. 4.50 Crore"

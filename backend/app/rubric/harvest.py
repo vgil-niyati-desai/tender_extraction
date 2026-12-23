@@ -766,6 +766,20 @@ _DANGLING = re.compile(r"(?i)\b(?:not|no|is|are|be|been|was|were|shall|must|shou
 _OF_WHAT = re.compile(r"\)?[ \t]*\n?[ \t]*(?:of|in|for|from|per|during|within)\s[^.;:\n]{2,80}(?:\n[^.;:\n]{2,60})?(?=[.;])")
 
 
+def _bracket_end(text: str, start: int, end: int) -> int:
+    """'Average turnover (Last 3' - a passage never ends inside a bracket it opened: it runs to its end, and when a value follows
+    ('...): Rs. 4 crore') to the end of that line."""
+    said = text[start:end]
+    if said.count("(") <= said.count(")"):
+        return end
+    m = re.match(r"[^()]{0,160}\)", text[end:])
+    if not m:
+        return end
+    end += m.end()
+    value = re.match(r"[ \t]*[:|][ \t]*[^\n]{1,60}(?=\n|$)", text[end:])
+    return end + value.end() if value and re.search(r"\d", value.group(0)) else end
+
+
 def sentence_end(text: str, end: int) -> int:
     """A passage given to end on a word no sentence ends with ('sub-contracting of the work is not' + 'permitted.' on the next
     line) runs to the end of that sentence: the word left out can turn the rule round."""
@@ -1110,7 +1124,7 @@ def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = N
         hi = min(hi, item.start() if item else hi)
         return within_its_row(text, re.sub(r"\s*(?:\d{1,2}[.)]?)?\s*$", "", text[lo:hi]) if hi - lo <= 1500 else text[lo:lo + 1500].rsplit(" ", 1)[0])
     b, a = min(spans, key=lambda x: x[0][1] - x[1][0])
-    stop = sentence_end(text, words[b[1]][2])
+    stop = _bracket_end(text, words[a[0]][1], sentence_end(text, words[b[1]][2]))
     tail = text[stop:stop + 2]
     return within_its_row(text, text[sentence_start(text, words[a[0]][1]):stop] + (re.match(r"[.;)%]*", tail).group(0)))
 
