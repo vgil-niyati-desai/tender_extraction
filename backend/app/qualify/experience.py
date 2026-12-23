@@ -22,6 +22,7 @@ from datetime import date
 from difflib import SequenceMatcher
 from typing import Any
 
+from . import done as DN
 from . import facts as F
 from . import pages as PG
 from .alternatives import item_match, match_option, requirement_lists, split_alternatives
@@ -383,6 +384,56 @@ def rank_rest(text: str, projects: list[dict], reasons: dict[str, list[str]], te
     return [p["id"] for p in sorted(projects, key=key)]
 
 
+MAX_PICKED = 30  # a safety net only: what stays unread is named in the row
+PICK_AT_ONCE = 20
+PICK_SYSTEM = (
+    "A tender asks a bidder for past work. You get one line per past project of the bidder: its number, title, client, dates, the kinds of "
+    "papers held, and the text of its completion paper or client letter where there is one. Grade every project by what its papers could show: "
+    "2 = the work asked for, or one of the items asked for, is named in its title or in a line; 1 = the title and lines do not name it, but a "
+    "project of this kind usually contains it; 0 = its work is of another kind, or its client is clearly of a kind the condition does not "
+    "accept. The title often names only the main work: a contract about something else can hold the asked item as a module or a duty. Give "
+    "every number a grade. Reply with JSON {\"2\": [numbers], \"1\": [numbers], \"0\": [numbers]}.")
+
+
+def project_card(ctx: Ctx, n: int, p: dict, reasons: list[str]) -> str:
+    """One project in a few lines: its record and the text of its own completion papers, or, without one, what the searches matched."""
+    docs = p.get("documents") or []
+    line = (f"{n}. {p.get('title')} | {str(p.get('client') or '')[:70]} | {str(p.get('start_date') or '?')[:10]} to {str(p.get('end_date') or '?')[:10]} | "
+            f"{', '.join(sorted({d.get('document_type') or '' for d in docs}))}")
+    papers = sorted((d for d in docs if d.get("document_type") in DN.CLIENT_PAPERS), key=lambda d: DN.CLIENT_PAPERS.index(d["document_type"]))
+    shown = 0
+    for d in papers:
+        try:
+            _, pages = ctx.doc(d["id"], max_chars=60000)
+        except PMSError:
+            continue
+        if text := DN.paper_text(pages):
+            line += f"\n   {d['document_type']}: \"{text[:(700, 350)[shown]]}\""
+            shown += 1
+            if shown == 2:
+                break
+    if not shown:
+        found = [r.split("' matched ", 1)[1] for r in reasons if "' matched " in r]
+        line += " | only orders or contracts" + (": " + "; ".join(dict.fromkeys(found))[:160] if found else "")
+    return line
+
+
+def pick_projects(ctx: Ctx, crit: dict[str, Any], text: str, projects: list[dict], reasons: dict[str, list[str]]) -> list[tuple[str, str]]:
+    """Of the projects the fixed list leaves out, those whose own papers name the work asked for (project id, reason): the fast model
+    grades a short card of every one. It only ADDS to the list; a project it gives no grade is added too."""
+    out = []
+    for i in range(0, len(projects), PICK_AT_ONCE):
+        group = projects[i:i + PICK_AT_ONCE]
+        cards = "\n".join(project_card(ctx, n, p, reasons.get(p["id"]) or []) for n, p in enumerate(group, 1))
+        got = ctx.llm.json_call("pick", PICK_SYSTEM, f"{_tender_context(ctx, text)}Condition: {text[:1500]}\n\nProjects:\n{cards}",
+                                max_tokens=700, section=crit.get("id"))
+        if not isinstance(got, dict):
+            continue  # no answer: the fixed list stands, the rest stays named as unread
+        graded = {int(x): int(g) for g in ("0", "1", "2") for x in got.get(g) or [] if str(x).isdigit()}
+        out += [(p["id"], "its own papers name the work asked for") for n, p in enumerate(group, 1) if graded.get(n, 2) == 2]
+    return out
+
+
 def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = None) -> dict[str, Any]:
     """Candidate projects for an experience criterion. A deterministic, bounded set from the PMS project records
     and the requirement's own conditions comes first and is always read; keyword search hits, the record-value
@@ -447,6 +498,12 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
     weight = title_weight(text, projects) if unread else {}
     extra = sorted((pid for pid in unread if weight[pid] >= 2), key=lambda pid: -weight[pid])[:MAX_BY_TITLE]
     chosen, unread = chosen + extra, [pid for pid in unread if pid not in extra]
+    if unread and ctx.llm.enabled:  # the order alone cuts projects whose own completion paper names the work
+        picked = pick_projects(ctx, crit, text, [by_id[pid] for pid in unread], reasons)
+        for pid, why in picked[:MAX_PICKED]:
+            note(pid, why)
+        picked_ids = [pid for pid, _ in picked[:MAX_PICKED]]
+        chosen, unread = chosen + picked_ids, [pid for pid in unread if pid not in picked_ids]
     return {"terms": terms, "queries": queries, "projects": [by_id[pid] for pid in chosen],
             "reasons": {pid: reasons[pid] for pid in chosen}, "structured": det, "matched": matched,
             "unread": [by_id[pid] for pid in unread],
@@ -775,6 +832,21 @@ def _ask_facts(ctx: Ctx, crit: dict, text: str, doc: dict, project: dict | None)
     return meta, pages, got
 
 
+_CV_STRONG = re.compile(r"curriculum\s+vitae|\bbio-?\s?data\b|c[ae]r+ier\s+objective|(?:(?:father|husband)'?s?\s+name|marital\s+status|date\s+of\s+birth)\s*[:|\-]|"
+                        r"proposed\s+(?:position|role)\s*(?:/|:|for)|name\s+of\s+(?:the\s+)?(?:expert|staff\s+member)|technical\s+skills\s*:", re.I)
+_CV_SIGNS = [re.compile(x, re.I) for x in (
+    r"curriculum\s+vitae|\bbio-?\s?data\b|\br[eé]sum[eé]\b", r"c[ae]r+ier\s+(?:objective|summary|profile)", r"(?:(?:father|husband)'?s?\s+name|marital\s+status|date\s+of\s+birth)\s*[:|\-]",
+    r"(?:technical|key)\s+skills|skill\s+set|professional\s+summary", r"(?:work|professional|employment)\s+(?:experience|record|history)",
+    r"proposed\s+(?:position|role)|name\s+of\s+(?:the\s+)?(?:expert|staff)", r"\bb\.?\s?e\.?\s*\(|\bm\.?c\.?a\b|\bh\.?s\.?c\b|\bs\.?s\.?c\b|cgpa",
+    r"\brole\s*(?:(?:&|and)\s*responsibilit\w+)?\s*:", r"currently\s+working|previously\s+work", r"mobile\s+no\.?[^\n]{0,40}\n?[^\n]{0,30}e-?mail")]
+
+
+def cv_page(text: str) -> bool:
+    """A page of a staff member's CV annexed to a contract: what stands there is the firm's own account of its people's work,
+    never the client's word about a project."""
+    return bool(_CV_STRONG.search(text or "")) and sum(bool(rx.search(text)) for rx in _CV_SIGNS) >= 3
+
+
 def _keep_facts(asked: tuple[dict, dict[int, str], Any], project: dict | None, bag: EvidenceBag) -> list[str]:
     meta, pages, got = asked
     ids = []
@@ -784,6 +856,13 @@ def _keep_facts(asked: tuple[dict, dict[int, str], Any], project: dict | None, b
         page = f.get("page") if isinstance(f.get("page"), int) else None
         eid = bag.add_quote(meta, pages, str(f["quote"]), page=page, extracted_by="llm", fact=str(f.get("fact") or ""),
                             supports=str(f.get("aspect") or ""), values={"project_id": (project or {}).get("id")})
+        if eid and cv_page(pages.get(next(e["page"] for e in bag.items if e["id"] == eid)) or ""):
+            item = next(e for e in bag.items if e["id"] == eid)
+            bag.items.remove(item)
+            bag.rejected.append({**{k: item.get(k) for k in ("pms_doc_id", "file_name", "document_type", "project_title", "client")}, "claimed_page": item["page"],
+                                 "quote": item["quote"][:300], "fact": item["fact"], "extracted_by": "llm", "project_id": (project or {}).get("id"),
+                                 "reason": f"a staff CV annexed to the paper ({item['file_name']} p.{item['page']}): the firm's own account, not the client's"})
+            eid = None
         if eid:
             ids.append(eid)
     return ids
@@ -1302,6 +1381,15 @@ def ask_work_state(ctx: Ctx, crit: dict, text: str) -> str | None:
     if state == "finished" and not _DONE_FORM.search(words):
         return "not_said"  # 'experience of supplying ...' says nothing about finished work
     return state
+
+
+def work_kind(text: str, proof: str | None, kind: str | None = None) -> str:
+    """What the condition asks of the work (done.KINDS). A completion paper the tender itself demands beside the order asks for finished
+    work; that it merely lists an order among the papers it accepts changes nothing."""
+    kind = kind or DN.condition_kind(text)
+    if kind in ("service", "build") and (proof or "").strip() and _PROOF_COMPLETION.search(proof or "") and needs_completion_proof(proof):
+        return "completed"
+    return kind
 
 
 def completion_needed(text: str, proof: str | None, state: str | None = None) -> bool:
@@ -2330,7 +2418,8 @@ def tie_lists(attrs: list[dict], lists: list[dict], taken: set[int] | None = Non
 def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, bid_date: date | None,
            years_n: int | None, proof: str | None, alts: dict | None,
            pms_dates: dict[str, str | None] | None = None, exclusion: str | None = None,
-           own_ref: str | None = None, state: str | None = None) -> dict[str, Any]:
+           own_ref: str | None = None, state: str | None = None, kind: str | None = None,
+           done: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """Compute the experience verdict in code from the judge's structured reading and quote-backed dates, then write
     the explanation, gaps and fixes from that verdict. Pure function (no PMS, no LLM).
 
@@ -2351,7 +2440,10 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     """
     pms_dates = pms_dates or {}
     by_id = {e["id"]: e for e in bag.items}
-    needs_completion = completion_needed(text, proof, state)
+    # what the condition asks decides what an order proves, never the list of papers the tender accepts (DECISIONS 10)
+    kind = kind or work_kind(text, proof)
+    needs_completion = kind != "orders"
+    done = done or {}
     attrs = parse_attributes(verdict.get("attributes"))
     cinfo = project_count(text)
     if cinfo["n"] or cinfo["options"]:  # the number of projects is counted in code, not read per project
@@ -2428,6 +2520,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         ids = [i for i in jp.get("evidence_ids") or [] if i in by_id and by_id[i].get("extracted_by") == "llm"]
         pids = [(by_id[i].get("values") or {}).get("project_id") for i in ids]
         pid = max(dict.fromkeys(x for x in pids if x), key=pids.count) if any(pids) else None  # a tie: the first cited
+        shown_by = done.get(pid) if pid else None  # what the client's papers say about the asked work (done.py)
+        ids += [i for i in (shown_by or {}).get("evidence_ids") or [] if i in by_id and i not in ids]
         quotes = [by_id[i]["quote"] for i in ids]
         # the second look may take the industry from the project's title or its client ('soya unit'): possible at most
         named_by = list(dict.fromkeys(str(by_id[i].get(k) or "") for i in ids for k in ("project_title", "client"))) if doubt else []
@@ -2578,7 +2672,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         bidder_shown = shows & bidder_ns
         shows = shows - set_attrs - bidder_ns
         unsaid: set[int] = set()
-        bank_miss = other_kind_of_bank(text, [str(by_id[i].get("client") or "") for i in ids]) if doubt else None
+        bank_miss = other_kind_of_bank(text, [str(by_id[i].get("client") or "") for i in ids])  # a fact, for counted projects too
         if doubt:  # a side condition about the client that no paper states does not end the doubt (DECISIONS 5)
             unsaid = {n for n in valid - shows if _SIDE_CONDITION.search(names.get(n, ""))}
             why += [f"not stated: {names[n]}" for n in sorted(unsaid)]
@@ -2616,7 +2710,15 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         pending_docs = {by_id[i].get("pms_doc_id") for i in pending}
         real_done, template_done = completion_proof(ids, by_id)
         done_ids = [i for i in real_done if by_id[i].get("pms_doc_id") not in pending_docs]
-        if status in ("match", "close") and pending and not done_ids:
+        if shown_by is not None and needs_completion and status in ("match", "close") and not (template_done and not real_done):
+            if shown_by["ok"]:
+                done_ids = done_ids or ids
+            else:
+                if status == "match":
+                    status, rule_applied = "close", True
+                why.append(shown_by["why"])
+                done_ids = ids  # said: no second reason about the same paper
+        elif status in ("match", "close") and pending and not done_ids:
             if status == "match":
                 status, rule_applied = "close", True
             why.append("its completion-type document says the work is still pending ('"
@@ -2747,7 +2849,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         if status == "match" and NEGATIVE.search(str(jp.get("reason") or "")):
             review.append(f"{jp.get('project')}: the judge's own reason says '{NEGATIVE.search(str(jp.get('reason'))).group(0)}' "
                           "for a project it rated as fully matching")
-        if status == "related" and not doubt and jp.get("wide") and not papers_only and not kind_miss and not under_value and not own:
+        if status == "related" and not doubt and jp.get("wide") and not papers_only and not kind_miss and not under_value and not own and not bank_miss:
             # dropped by one reading or by a word pattern, not by two agreeing readings or a hard fact: looked at once more
             del review[said_before:]
             todo.insert(0, {**jp["wide"], "strict": {"why": why, "work_type": work_type, "missing": missing}})
@@ -2930,6 +3032,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         for a in group:
             its = (a["lists_shown"].get(t["id"]) or [] if t["kind"] == "options"
                    else [i for i, n in t["attr_items"].items() if n in a["bidder_shown"]])
+            named = (done.get(a["project_id"]) or {}).get("items")
+            if group is matches and named is not None:  # proven only where the client's paper names this very item
+                its = [i for i in its if i in named]
             for i in its:
                 got.setdefault(i, []).append(a["project"])
         return got
@@ -3079,6 +3184,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 not_used[i] = "does not count: " + _why_not(a, attr_list)
     return {"verdict": verdict_value, "explanation": " ".join(lines), "gaps": gaps, "fixable": fixable,
             "evidence_ids": used_ids, "assessments": assessed, "attributes": attrs, "duration": duration,
+            "ties": [{"scope": t["list"]["scope"], "mode": t["list"]["mode"], "items": list(t["items"])} for t in ties if t["kind"] != "untied"],
             "alternatives": alts, "needs_review": review, "decided_by": "rule+llm" if rule_applied else "llm",
             "requirement_lists": [{**tie["list"], "tie": tie["kind"], "attribute": tie.get("n"),
                                    "attributes": tie.get("attr_items")} for tie in ties] + (
@@ -3114,6 +3220,81 @@ def _read_continuing(ctx: Ctx, found: list[dict], window: date, cutoff: date | N
                 _dates(ctx, d, record, bag, continues=p["id"])
                 out.append({"project_id": p["id"], "continuing_record": q["id"], "pms_doc_id": d["id"],
                             "file_name": d.get("file_name"), "why": why})
+    return out
+
+
+ONLY_AWARD = "only award documents"
+
+
+def _shown_done(ctx: Ctx, crit: dict, res: dict, kind: str, targets: list, details: dict, bag: EvidenceBag, bid: date | None) -> dict[str, dict[str, Any]]:
+    """{project id: {ok, why, items, evidence_ids}} for the projects that would count, or only miss a completion paper: what the
+    client's own papers say about the asked work, and for a running service what the order says about its start (done.py)."""
+    want = [a for a in res["assessments"] if a["project_id"] and (a["status"] == "match" or a["status"] == "close" and any(
+        ONLY_AWARD in c for c in a["caveats"]))]
+    lists = [t for t in res.get("ties") or [] if t["scope"] == "bidder" and t["mode"] == "all"]
+    asked = [a["text"] for a in res["attributes"] if a["core"] and not VALUE_ATTR.search(a["text"]) and not _PAPERS_ASKED.search(a["text"])
+             and not _SIDE_CONDITION.search(a["text"]) and not re.match(r"\W*(?:type\s+of\s+)?client", a["text"], re.I)] or [experience_text(crit)]
+    projects, docs_of = [], {}
+    for pid in dict.fromkeys(a["project_id"] for a in want):
+        listed = {d["id"]: d for d in (details.get(pid) or {}).get("documents") or []}
+        listed.update({d["id"]: d for d, p in targets if (p or {}).get("id") == pid})
+        papers, award = [], None
+        for d in listed.values():
+            kind_of = d.get("document_type")
+            if kind_of not in DN.CLIENT_PAPERS and kind_of not in AWARD_DOCS:
+                continue
+            try:
+                if kind_of in DN.CLIENT_PAPERS:
+                    if (ctx.template_scan(d["id"]).get("level") == "template"):
+                        continue
+                    meta, pages = ctx.doc(d["id"], max_chars=60000)
+                    if (text := DN.paper_text(pages)) and len(text) >= 60:
+                        papers.append((str(meta.get("file_name")), text))
+                        docs_of[pid, str(meta.get("file_name"))] = (meta, pages)
+                elif award is None or str(d.get("document_date") or "9") < str(award.get("document_date") or "9"):
+                    award = d
+            except PMSError:
+                continue
+        a = next(x for x in want if x["project_id"] == pid)
+        by_id = {e["id"]: e for e in bag.items}
+        scope = " | ".join(dict.fromkeys(" ".join(str(by_id[i]["quote"]).split())[:240] for i in a["evidence_ids"] if i in by_id
+                                         and by_id[i].get("document_type") in AWARD_DOCS))
+        projects.append({"key": pid, "title": (details.get(pid) or {}).get("title") or a["project"], "number": (award or {}).get("reference_number"),
+                         "date": (award or {}).get("document_date"), "scope": scope, "papers": papers, "award": award})
+    out: dict[str, dict[str, Any]] = {}
+    with_paper = [p for p in projects if p["papers"]]
+
+    def keep(p: dict, got: dict) -> list[str]:
+        if not got.get("words") or (p["key"], got.get("paper")) not in docs_of:
+            return []
+        meta, pages = docs_of[p["key"], got["paper"]]
+        eid = bag.add_quote(meta, pages, got["words"], fact=f"the client's paper: {got['words'][:200]}", supports="completion", extracted_by="llm",
+                            values={"project_id": p["key"]})
+        return [eid] if eid else []
+
+    if lists:  # 'experience in A and B': each item on its own
+        items = {i: DN.ask_papers(ctx.llm, i, with_paper, crit.get("id"), kind) for t in lists for i in t["items"]}
+        for p in with_paper:
+            good = {i for i, got in items.items() if DN.proven(kind, got[p["key"]]["state"])}
+            out[p["key"]] = {"ok": True, "why": "", "items": sorted(good), "evidence_ids": [e for i in good for e in keep(p, items[i][p["key"]])]}
+        return out
+    said = DN.ask_papers(ctx.llm, "; ".join(asked), with_paper, crit.get("id"), kind) if with_paper else {}
+    for p in projects:
+        got = said.get(p["key"]) or {}
+        ok = bool(got) and DN.proven(kind, got["state"])
+        why = "" if ok else DN.reason(got) if got else ""
+        ids = keep(p, got) if ok else []
+        if not ok and kind == "service" and p["award"]:
+            try:
+                meta, pages = ctx.doc(p["award"]["id"], max_chars=60000)
+            except PMSError:
+                meta, pages = {}, {}
+            award_day = _when(p["award"].get("document_date"))
+            start = DN.service_start(ctx.llm, DN.order_windows(pages), award_day, bid, crit.get("id")) if pages else None
+            if start:
+                ok, why = start["began"], start["why"] if not got or got["state"] in ("nothing", "unclear") else f"{why}; {start['why']}"
+        if got or kind == "service":
+            out[p["key"]] = {"ok": ok, "why": why, "items": None, "evidence_ids": ids}
     return out
 
 
@@ -3196,12 +3377,13 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     with ctx.stage("template_check"):
         ctx.annotate_templates(bag.items)
     ref_date, _ = P.reference_date(text, ctx.bid_date)
-    state = ask_work_state(ctx, crit if proof == crit.get("evidence_required") else {**crit, "evidence_required": proof}, text)
-    info["work_state"] = state or f"{work_state(text)} (by the usual wordings)"
+    kind = work_kind(text, proof, DN.ask_kind(ctx.llm, text, crit.get("id")))
+    info["work_kind"] = kind
+    done: dict[str, dict[str, Any]] = {}
 
     def one(r: dict) -> dict:
         return assess(text, r, bag, window=window, bid_date=ref_date, years_n=years_n, proof=proof, alts=alts,
-                      pms_dates=pms_dates, exclusion=exclusion, own_ref=(ctx.tender or {}).get("reference_no"), state=state)
+                      pms_dates=pms_dates, exclusion=exclusion, own_ref=(ctx.tender or {}).get("reference_no"), kind=kind, done=done)
 
     duties: dict[str, set[int]] = {}
 
@@ -3226,6 +3408,14 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
             duties = _duties(ctx, crit, text, bag, merge_readings(readings[0], readings[1], bag))
         if duties:
             info["duties_of_larger_contracts"] = {i: sorted(n) for i, n in duties.items()}
+            res = cautious()
+    if kind != "orders":  # a completion paper counts only for the work it names; an order only as DECISIONS 10 says
+        with ctx.stage("client_papers"):
+            done.update(_shown_done(ctx, crit, res, kind, targets, details, bag, ref_date))
+        if done:
+            info["client_papers"] = {pid: {k: v for k, v in d.items() if k != "evidence_ids"} for pid, d in done.items()}
+            with ctx.stage("template_check"):
+                ctx.annotate_templates(bag.items)
             res = cautious()
     # Dates that would decide the verdict but are only in a PMS record: fetch more of the project's own documents
     # (those named in the record's notes first, then the earliest) and quote their dates.

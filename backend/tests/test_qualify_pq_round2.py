@@ -94,7 +94,7 @@ def test_work_dated_after_the_reference_date_does_not_count():
     assert r["verdict"] == UTV and "after 2025-12-31" in str(r["assessments"][0]["caveats"])
     reading["projects"][0].update(project="Early Urban Bank", evidence_ids=[ids["early"]])
     assert assess(text, reading, bag, window=None, bid_date=BID, years_n=None, proof="Purchase Orders",
-                  alts=None)["verdict"] == MEETS
+                  alts=None)["verdict"] == PARTIAL  # in time, but an order does not show that the system is live
 
 
 # ---------------------------------------------------------------- G2: 'including one ...' is a condition on the set

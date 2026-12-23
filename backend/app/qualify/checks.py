@@ -2119,17 +2119,30 @@ def _cert_evidence(h: dict[str, Any], bag: EvidenceBag, label: str) -> list[str]
 
 # ---------------------------------------------------------------- tax registration, local presence, IDs
 
+PRINTED_LATER = "_printed_later"  # the day a certificate copy was printed, when that is after the bid date
+
+
 def _gst_cert(ctx: Ctx) -> tuple[dict, dict[int, str], int, dict] | None:
-    best = None
+    """The GST certificate: the latest copy issued on or before the bid date (a later one cannot have been in the bid), else the
+    earliest later one, marked under PRINTED_LATER in its metadata."""
+    copies = []
     for d in ctx.company_docs_of("GST Registration"):
         meta, pages = ctx.doc(d["id"])
         for n, text in pages.items():
             g = P.gst_certificate(text)
             if g:
-                issued = P.parse_date(str(d.get("issue_date") or "")) or date.min
-                if best is None or issued > best[4]:
-                    best = (meta, pages, n, g, issued)
-    return best[:4] if best else None
+                day = re.match(r"\d{4}-\d\d-\d\d", str(d.get("issue_date") or ""))
+                issued = date.fromisoformat(day.group(0)) if day else P.parse_date(str(d.get("issue_date") or ""))
+                copies.append((meta, pages, n, g, issued))
+                break
+    if not copies:
+        return None
+    bid = ctx.bid_date
+    in_time = [c for c in copies if c[4] is None or bid is None or c[4] <= bid]
+    if in_time:
+        return max(in_time, key=lambda c: c[4] or date.min)[:4]
+    meta, pages, n, g, issued = min(copies, key=lambda c: c[4])
+    return {**meta, PRINTED_LATER: issued.isoformat()}, pages, n, g
 
 
 REGISTRATIONS = [  # (label, requirement pattern, company document types)
@@ -2174,7 +2187,9 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
                 parts.append(part("GST registration", "tax_registration", MEETS,
                                   f"registered under GST, GSTIN {g['gstin']}, valid from {g.get('validity', {}).get('from')} "
                                   f"to {to or 'not stated'}", ids,
-                                  notes=["active status on the GST portal on the bid date is not checked"]))
+                                  notes=["active status on the GST portal on the bid date is not checked"]
+                                  + ([f"the copy in PMS was printed on {meta[PRINTED_LATER]}, after the bid date: attach the copy that "
+                                      "was held on the bid date"] if meta.get(PRINTED_LATER) else [])))
     if re.search(r"\bPAN\b", text):
         parts.append(_pan_part(ctx, bag))
     if re.search(r"income\s*-?\s*tax\s+returns?|\bITRs?\b", text, re.I):

@@ -1122,7 +1122,10 @@ def test_award_documents_prove_award_not_completed_work():
     accepted = assess("web portal development", _reading(("LoI project", ids["loi"], "same", [1], None)), bag,
                       window=None, bid_date=BID, years_n=None, proof="Copies of work orders/ LOIs/ completion certificates",
                       alts=None)
-    assert accepted["verdict"] == MEETS
+    assert accepted["verdict"] == PARTIAL  # that the tender lists a work order says which paper, not that the work was done
+    received = assess("orders received for web portal development", _reading(("LoI project", ids["loi"], "same", [1], None)), bag,
+                      window=None, bid_date=BID, years_n=None, proof="Copies of work orders", alts=None)
+    assert received["verdict"] == MEETS
 
 
 def test_letter_email_tender_and_reference_dates_never_anchor_experience():

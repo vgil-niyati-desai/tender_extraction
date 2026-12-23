@@ -363,9 +363,13 @@ def test_a_project_missing_only_the_scale_is_close_and_the_count_is_enforced_in_
                bid_date=EXP_BID, years_n=None, proof="Work Orders / Client Certificates", alts=None)
     assert r["verdict"] == PARTIAL and "20 or more branches" in r["explanation"]
     # every condition shown but only 2 of the 3 banks: still Partially Meets, by the count in code
+    for e in bag.items:
+        e["document_type"] = "Completion Certificate"
     r2 = assess(text, _read([("Alpha Urban Bank", ids["a"], [1, 2, 3]), ("Bravo Merchants Bank", ids["b"], [1, 2, 3])], attrs), bag,
                 window=None, bid_date=EXP_BID, years_n=None, proof="Work Orders / Client Certificates", alts=None)
     assert r2["verdict"] == PARTIAL and r2["project_count"]["shortfall"] == "2 of 3 shown"
+    for e in bag.items:
+        e["document_type"] = "Work Order"
     # a project that shows no core work does not become close
     r3 = assess(text, _read([("A bank", ids["a"], [2])], attrs), bag, window=None, bid_date=EXP_BID, years_n=None,
                 proof="Work Orders / Client Certificates", alts=None)

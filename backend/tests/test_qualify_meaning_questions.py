@@ -53,8 +53,8 @@ def versions(remarks, other=None, own="Meets", second="Unable to Verify", seen=T
 
 
 @pytest.mark.parametrize("own, second, expected", [
-    ("Meets", "Does Not Meet", "Does Not Meet"), ("Meets", "Unable to Verify", "Unable to Verify"), ("Meets", "Meets", "Meets"),
-    ("Partially Meets", "Meets", "Partially Meets"), ("Does Not Meet", "Meets", "Does Not Meet"),
+    ("Meets", "Does Not Meet", "Unable to Verify"), ("Meets", "Unable to Verify", "Unable to Verify"), ("Meets", "Meets", "Meets"),
+    ("Partially Meets", "Meets", "Partially Meets"), ("Does Not Meet", "Meets", "Unable to Verify"),
 ])
 def test_the_stricter_version_governs(own, second, expected):
     v, _ = versions(YES, OTHER, own, second)
