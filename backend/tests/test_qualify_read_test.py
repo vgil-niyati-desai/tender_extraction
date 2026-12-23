@@ -14,6 +14,14 @@ from backend.tests.test_qualify_order_date import _FlowCtx, _PaperLLM
 from backend.tests.test_qualify_pq_fixes import IDENTITY_DOCS, IDENTITY_PAGES, _ctx, _fixture
 
 
+@pytest.fixture(autouse=True)
+def _the_splitting_has_the_last_word(monkeypatch):
+    """This file tests the splitting; which check the app asks last is a setting (stand.py, test_qualify_stand.py)."""
+    from backend.app.qualify import stand
+
+    monkeypatch.setattr(stand, "STAND", "split")
+
+
 class _Answers:
     enabled = True
     fast_model = judge_model = "m"
