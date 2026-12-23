@@ -1662,10 +1662,17 @@ _FUNDING = re.compile(r"\b(?:USD|US\s?\$|EUR)\s*[\d.,]+\s*(?:million|billion|mn|
                       r"\bfunded\s+by\b|financial\s+support\s+from", re.I)
 
 
+# money the client says it has paid ('Payment already made ... Rs. 2,28,09,556'): what was paid, never the order's value
+_PAID = re.compile(r"\bpayments?\s+(?:\w+\s+){0,4}?(?:made|released|received|paid)\b|\b(?:amount|sum)\s+(?:\w+\s+){0,2}?(?:paid|released|received)\b|"
+                   r"\b(?:has|have|had|been|was|were|already)\s+(?:\w+\s+)?paid\b", re.I)
+_TO_BE_PAID = re.compile(r"\b(?:will|shall|to|must|may|can)\s+(?:be\s+|have\s+)?(?:\w+\s+)?(?:made|released|received|paid)\b", re.I)
+
+
 def award_amounts(quote: str) -> list[tuple[float, str | None]]:
     """(amount, kind) for each rupee amount in a quote: 'value' when the words before it state the award's value
     (contract / order value, total fee, 'for a sum of'), 'excluded' when they name an EMD, guarantee / security,
-    penalty, turnover, estimate, tax alone or a consortium total, None when nothing says what it is."""
+    penalty, turnover, estimate, tax alone or a consortium total, 'paid' when they say the money was paid (not the
+    value of the order), None when nothing says what it is."""
     spans = []
     for m in _INDIAN_GROUPED.finditer(quote):
         spans.append((m.start(), m.end(), float(m.group(1).replace(",", ""))))
@@ -1684,6 +1691,8 @@ def award_amounts(quote: str) -> list[tuple[float, str | None]]:
         window = _INCL_TAX.sub(" ", window)
         if _NOT_AWARD_VALUE.search(window) or _FUNDING.search(quote[max(0, a - 100):a]):
             kind = "excluded"
+        elif _PAID.search(window) and not _TO_BE_PAID.search(window):
+            kind = "paid"
         elif _AWARD_VALUE.search(window):
             kind = "value"
         elif prev_end is not None and not re.search(r"[A-Za-z]{3,}", window):
@@ -1819,6 +1828,12 @@ def same_award_value(award_values: list[tuple[float, str]], dates: list[tuple[da
         elif inside and small_inside is None:
             small_inside = (v, eid, inside[-1][0])
     return {"pair": None, "state": "undated" if undated else "out", "big": big, "small_inside": small_inside}
+
+
+def paid_amount(bag_items: list[dict], ids: list[str]) -> tuple[float, str | None]:
+    """The largest amount a cited quote says was paid for the work, and its evidence id."""
+    got = [(v, e["id"]) for e in bag_items if e["id"] in ids for v, kind in award_amounts(e.get("quote") or "") if kind == "paid"]
+    return max(got) if got else (0.0, None)
 
 
 def project_value(bag_items: list[dict], ids: list[str], pid: str | None) -> tuple[float, str | None]:
@@ -2341,6 +2356,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         value_conflict = None
         value_ids: list[str] = []
         under_value = False
+        only_paid = False
         award_undated = False
         paired_date: str | None = None
         dates = own_dates = _activity_dates(bag, pid)
@@ -2395,6 +2411,13 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                     why.append(value_conflict)
                     review.append(f"{jp.get('project')}: {value_conflict}")
                     rule_applied = True
+            elif not best and (paid := paid_amount(bag.items, ids))[0] >= threshold:
+                # only the money paid is stated and it reaches the minimum: the order's value is likely enough, not shown
+                shows |= value_attrs
+                only_paid, rule_applied = True, True
+                why.append(f"₹{paid[0] / 1e5:,.2f} lakh is the amount paid ({paid[1]}), not the value of the order; the order "
+                           "value is not shown")
+                review.append(f"{jp.get('project')}: get the order or contract that states its value")
             else:  # whatever the judge read: no quoted amount reaches the minimum -> the project cannot count
                 shows -= value_attrs
                 under_value = True
@@ -2421,7 +2444,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             status = "related"
         if value_conflict and status == "match":
             status = "close"
-        if award_undated and status == "match":
+        if (award_undated or only_paid) and status == "match":
             status = "close"
         if status == "match" and work_type == "close":
             status, rule_applied = "close", True
