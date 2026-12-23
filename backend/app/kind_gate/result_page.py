@@ -81,7 +81,7 @@ def eligibility(rubric: dict[str, Any], run: dict[str, Any]) -> tuple[str, dict[
         counts[name] = counts.get(name, 0) + 1
         c = c or {}
         where = " · ".join(x for x in (_t(q["id"]), f"tender {_t(q.get('rfp_page'))}" if q.get("rfp_page") else "") if x)
-        checks = [_t(r, 400) for r in c.get("review_reasons") or [] if not str(r).startswith("A person decides")]
+        checks = [_t(r, 400) for r in c.get("review_reasons") or [] if not str(r).startswith(("A person decides", "not checked: '"))]  # said above, and under 'What is missing'
         out.append(f'<div class="row"><div class="head"><span><b>{_t(q.get("title"), 160)}</b> <span class="grey">{where}</span></span><span class="tag {tone}">{name}</span></div>'
                    f"<blockquote>{_t(q.get('requirement'))}</blockquote>{_list('What was found', _reason(c))}{_papers(c)}"
                    f"{_list('What is missing', [_t(told(g), 300) for g in c.get('gaps') or []])}"
