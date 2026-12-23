@@ -321,6 +321,14 @@ _DISQUALIFIES = re.compile(
     rf"|\b(?:bidders?|tenderers?|applicants?|participants?)\b[^.;]{{0,300}}?\b(?:shall|must|should|will)\s+(?:not|refrain\s+from|abstain\s+from|never)\b[^.;]{{0,120}}?\b(?:engag|indulg|resort|involv|commit|practi[sc]|adopt)\w*\b[^.;]{{0,160}}?\b{_CONDUCT}")
 
 
+_CONDUCT_RX = re.compile(rf"(?i)\b{_CONDUCT}")
+
+
+def conduct_rule(text: str) -> bool:
+    """Bids are rejected for corrupt or prohibited practices: a condition of bidding wherever it is printed."""
+    return bool(_DISQUALIFIES.search(text) and _CONDUCT_RX.search(text))
+
+
 def bid_by_wording(text: str) -> bool:
     return bool(_DECLARED_FACT.search(text) or _DISQUALIFIES.search(text) or _PARTY_REJECTED.search(text))
 

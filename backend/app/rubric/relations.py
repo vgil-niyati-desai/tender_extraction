@@ -744,11 +744,14 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
                     pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
     (nothing in them is judged); a harvested bid condition is checked (stage), then placed by ``relate_rows``."""
-    from .harvest import MERGE_NOTES, combine_topics, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
+    from .harvest import MERGE_NOTES, combine_topics, conduct_rule, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
     from .separate import separate_rows  # noqa: PLC0415
 
     table, cut_t = separate_rows(table)  # a paragraph that states several conditions: a row for each
     harvested, cut_h = separate_rows(harvested)
+    # called a formality by the reader, a conduct rule would be merged into the conflict-of-interest row and never be judged
+    harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and conduct_rule(str(r.get("requirement") or ""))
+                 else r for r in harvested]
     bid = [dict(r, id=f"PQ-H{len(table) + k + 1}") for k, r in enumerate(harvested) if is_bid(r)]
     bid_keys = {id(r) for r in harvested if is_bid(r)}
     other = [r for r in harvested if id(r) not in bid_keys]

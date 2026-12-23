@@ -154,3 +154,15 @@ def test_the_matcher_reads_active_rows_only():
     r = rubric({"clause_ref": "3.2", "before": "", "after": "Deleted"})
     apply_changes(r, pages("Clause 3.2 Deleted"))
     assert [x["id"] for x in load_criteria(r)] == ["PQ-1", "PQ-3"]
+
+
+@pytest.mark.parametrize("text,own_row", [
+    ("Any proposal shall be rejected if the bidder has engaged in corrupt, fraudulent or coercive practices.", True),
+    ("The bidder shall sign the declaration on conflict of interest on its letterhead.", False),
+])
+def test_a_conduct_rule_labelled_submission_is_not_merged_into_conflict_of_interest(text, own_row):
+    from backend.app.rubric.relations import place_harvested
+    coi = row("PQ-1", "A bidder shall not have a conflict of interest with the authority.", sl="4.5", cat="conflict_of_interest")
+    new = dict(row(None, text, "p.9", "4.6", "conflict_of_interest"), harvested=True, stage="submission")
+    rows, _ = place_harvested([coi], [new], Relate(), None)
+    assert any(text[:30] in r["requirement"] and is_bid(r) for r in rows) is own_row
