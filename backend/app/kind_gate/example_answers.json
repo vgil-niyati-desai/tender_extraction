@@ -1,0 +1,14 @@
+{
+ "format": "kind_answers/1",
+ "set": "made-up example, no real tender",
+ "source": "unseen",
+ "tuned_on": false,
+ "rows": [
+  {"tender": "example-water-board", "row": "PQ-1", "title": "Average turnover of Rs 10 crore", "accepted": ["Meets"], "proof": [["CA turnover certificate.pdf"], ["Audited accounts 2023.pdf", "Audited accounts 2024.pdf"]]},
+  {"tender": "example-water-board", "row": "PQ-2", "title": "Two billing systems for water boards", "accepted": ["Partially Meets"], "proof": [["Completion certificate Alpha Town.pdf"]], "not_proof": ["Work order Beta Town.pdf"]},
+  {"tender": "example-water-board", "row": "PQ-3", "title": "Solvency certificate of Rs 2 crore", "kind": "solvency_credit", "accepted": ["Unable to Verify"], "proof": []},
+  {"tender": "example-water-board", "row": "PQ-4", "title": "50 staff on the payroll", "accepted": ["Meets", "Partially Meets"], "proof_read": {"right": true, "by": "reviewer 1"}},
+  {"tender": "example-water-board", "row": "TQ-1", "side": "technical", "title": "Similar projects, 5 marks each", "accepted": ["Partially Meets"], "proven_marks": 5, "proof": [["Completion certificate Alpha Town.pdf"]]},
+  {"tender": "example-old-tender", "row": "PQ-7", "source": "live", "tuned_on": true, "accepted": ["Does Not Meet"], "proof": [["CA net worth certificate.pdf"]]}
+ ]
+}

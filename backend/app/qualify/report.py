@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ..kind_gate.gate import app_view
+
 
 def _cell(s: Any, n: int = 160) -> str:
     s = " ".join(str(s or "").split()).replace("|", "/")
@@ -129,8 +131,8 @@ def _cited(c: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def compare(run_a: Path, run_b: Path) -> tuple[str, dict[str, Any]]:
-    va = json.loads((run_a / "verdicts.json").read_text(encoding="utf-8"))
-    vb = json.loads((run_b / "verdicts.json").read_text(encoding="utf-8"))
+    va = app_view(json.loads((run_a / "verdicts.json").read_text(encoding="utf-8")))
+    vb = app_view(json.loads((run_b / "verdicts.json").read_text(encoding="utf-8")))
     ma = json.loads((run_a / "metrics.json").read_text(encoding="utf-8"))
     mb = json.loads((run_b / "metrics.json").read_text(encoding="utf-8"))
     by_b = {c["id"]: c for c in vb["criteria"]}

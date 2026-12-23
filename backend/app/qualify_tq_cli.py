@@ -11,7 +11,8 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from backend.app.qualify_tq import match, verify
+from backend.app.kind_gate.run import run_tq
+from backend.app.qualify_tq import verify
 
 
 def main() -> None:
@@ -31,8 +32,8 @@ def main() -> None:
         rubric = Path(a.rubric)
         out = Path(a.out) if a.out else Path.home() / "apps/tender-extraction-bakeoff/qualify_tq" / rubric.parent.name / \
             datetime.now().strftime("%Y%m%d-%H%M%S")
-        res = match.run(rubric, out, use_llm=not a.no_llm, only=a.items.split(",") if a.items else None,
-                        replay_dirs=[Path(p) for p in a.replay_pms], offline=a.offline)
+        res = run_tq(rubric, out, use_llm=not a.no_llm, only=a.items.split(",") if a.items else None,
+                     replay_dirs=[Path(p) for p in a.replay_pms], offline=a.offline)
         print(f"mode={res['mode']} bid_date={res['tender']['bid_date']} out={out}")
         for row in res["items"]:
             print(f"  {row['id']:7} {str(row.get('type')):15} {str(row.get('evidence_verdict') or '-'):17} "

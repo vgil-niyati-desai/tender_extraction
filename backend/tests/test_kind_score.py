@@ -1,0 +1,135 @@
+"""The scorer per kind (DECISIONS 13), on made-up runs only."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from backend.app.kind_gate import gate as G
+from backend.app.kind_gate import score as S
+
+EXAMPLE = Path(S.__file__).with_name("example_answers.json")
+
+
+def pq(i, verdict, *files, check="turnover"):
+    return {"id": i, "verdict": verdict, "basis": "evidence", "evidence": [{"id": f"{i}/E{n}", "file_name": f} for n, f in enumerate(files)],
+            "parts": [{"part": "p", "check_type": check, "verdict": verdict, "evidence_ids": [f"{i}/E{n}" for n in range(len(files))]}]}
+
+
+def run(tmp_path, name, rows, items=(), gated=False):
+    d = tmp_path / name
+    d.mkdir()
+    v = {"criteria": list(rows)}
+    (d / "verdicts.json").write_text(json.dumps(G.gate_pq(v, set()) if gated else v))
+    if items:
+        (d / "tq_verdicts.json").write_text(json.dumps({"items": list(items), "totals": {}}))
+    return d
+
+
+def answers(tmp_path, rows, name="a.json", **top):
+    f = tmp_path / name
+    f.write_text(json.dumps({"format": S.FORMAT, "source": "unseen", **top, "rows": rows}))
+    return f
+
+
+def ten(tmp_path, n=10, bad=(), **top):
+    """n turnover rows of tender T, expected Meets on ca.pdf; ``bad``: {row number: (verdict, file)}."""
+    got = [pq(f"PQ-{k}", *dict(bad).get(k, ("Meets", "CA.pdf"))) for k in range(1, n + 1)]
+    want = [{"tender": "T", "row": f"PQ-{k}", "accepted": ["Meets"], "proof": [["ca.pdf"]]} for k in range(1, n + 1)]
+    return S.score(S.load_answers([answers(tmp_path, want, **top)]), {"T": [run(tmp_path, "r", got)]})["kinds"]["eligibility"]["turnover"]
+
+
+def test_ten_right_rows_pass_and_nine_do_not(tmp_path):
+    (tmp_path / "x").mkdir()
+    assert ten(tmp_path)["passed"]
+    k = ten(tmp_path / "x", 9)
+    assert not k["passed"] and k["why_not"] == ["only 9 of 10 rows nobody tuned on"]
+
+
+@pytest.mark.parametrize("bad, passes, counts", [
+    ({1: ("Unable to Verify", "CA.pdf")}, True, (9, 9, 0, 0)),                                          # 90 % exactly
+    ({1: ("Unable to Verify", "CA.pdf"), 2: ("Meets", "other.pdf")}, False, (9, 8, 0, 0)),              # right verdict, wrong paper
+    ({1: ("Does Not Meet", "CA.pdf")}, False, (9, 9, 0, 1))])                                           # one false Does Not Meet blocks
+def test_the_marks(tmp_path, bad, passes, counts):
+    k = ten(tmp_path, bad=bad)
+    c = k["counting"]
+    assert k["passed"] is passes and (c["verdict_right"], c["both_right"], c["false_meets"], c["false_dnm"]) == counts
+
+
+def test_eighty_nine_point_something_is_not_ninety(tmp_path):
+    assert not ten(tmp_path, 19, {1: ("Unable to Verify", "x"), 2: ("Unable to Verify", "x")})["passed"]  # 17 of 19
+
+
+def test_tuned_rows_never_help_but_a_false_meets_in_the_live_round_blocks(tmp_path):
+    k = ten(tmp_path, 12, tuned_on=True, source="live")
+    assert not k["passed"] and k["counting"]["rows"] == 0 and k["tuned"]["rows"] == 12
+    fresh = [{"tender": "T", "row": f"PQ-{n}", "accepted": ["Meets"], "proof": [["CA.pdf"]]} for n in range(1, 11)]
+    for source, passes in (("tuned", True), ("live", False)):
+        d = tmp_path / source
+        d.mkdir()
+        old = {"tender": "OLD", "row": "PQ-1", "source": source, "tuned_on": True, "accepted": ["Partially Meets"], "proof": []}
+        res = S.score(S.load_answers([answers(d, [*fresh, old])]), {"T": [run(d, "r", [pq(f"PQ-{n}", "Meets", "CA.pdf") for n in range(1, 11)])], "OLD": [run(d, "o", [pq("PQ-1", "Meets", "x")])]})
+        assert res["kinds"]["eligibility"]["turnover"]["passed"] is passes, source
+
+
+def test_every_run_of_a_row_must_be_right_and_a_missing_row_is_wrong(tmp_path):
+    want = S.load_answers([answers(tmp_path, [{"tender": "T", "row": "PQ-1", "accepted": ["Partially Meets"], "proof": []},
+                                              {"tender": "T", "row": "PQ-9", "kind": "staff", "accepted": ["Meets"], "proof": []}])])
+    res = S.score(want, {"T": [run(tmp_path, "r1", [pq("PQ-1", "Partially Meets")]), run(tmp_path, "r2", [pq("PQ-1", "Meets")])]})
+    one, nine = res["rows"]
+    assert one["got"] == ["Partially Meets", "Meets"] and one["false_meets"] and not one["verdict_right"]
+    assert nine["got"] == ["not judged"] * 2 and nine["kinds"] == ["staff"] and not nine["verdict_right"]
+
+
+def test_the_apps_own_answer_is_scored_also_behind_the_gate(tmp_path):
+    want = S.load_answers([answers(tmp_path, [{"tender": "T", "row": "PQ-1", "accepted": ["Meets"], "proof": [["ca.pdf"]]}])])
+    res = S.score(want, {"T": [run(tmp_path, "r", [pq("PQ-1", "Meets", "CA.pdf")], gated=True)]})
+    assert res["rows"][0]["got"] == ["Meets"] and res["rows"][0]["proof_right"]
+
+
+@pytest.mark.parametrize("extra, right", [
+    ({"proof": [["b.pdf"], ["CA.pdf", "accounts.pdf"]]}, True), ({"proof": [["CA.pdf", "c.pdf"]]}, False), ({"proof": []}, True), ({}, False),
+    ({"proof": [["CA.pdf"]], "not_proof": ["Accounts.PDF"]}, False), ({"proof_read": {"right": True}}, True), ({"proof": [["CA.pdf"]], "proof_read": {"right": False}}, False)])
+def test_proof(extra, right):
+    want = {"tender": "T", "row": "PQ-1", "source": "unseen", "tuned_on": False, "accepted": ["Meets"], **extra}
+    assert S.score_row("eligibility", want, [pq("PQ-1", "Meets", "ca.pdf", "accounts.pdf")])["proof_right"] is right
+
+
+def test_the_reviewers_kind_counts_beside_the_apps(tmp_path):
+    want = {"tender": "T", "row": "PQ-1", "source": "unseen", "tuned_on": False, "kind": "solvency_credit", "accepted": ["Meets"], "proof": []}
+    assert S.score_row("eligibility", want, [pq("PQ-1", "Meets", check="declaration")])["kinds"] == ["solvency_credit", "declarations"]
+
+
+def test_technical_rows_are_scored_apart_and_too_many_proven_marks_are_a_false_meets(tmp_path):
+    item = {"id": "TQ-1", "type": "experience", "covered": True, "evidence_verdict": "Partially Meets", "verdict": "Partially Meets", "proven_marks": 8.0, "max_marks": 10,
+            "units": [{"evidence_ids": ["E1"]}], "evidence": [{"id": "E1", "file_name": "a.pdf"}], "pq": []}
+    for most, false in ((10, False), (5, True)):
+        want = {"tender": "T", "row": "TQ-1", "source": "unseen", "tuned_on": False, "accepted": ["Partially Meets"], "proof": [["a.pdf"]], "proven_marks": most}
+        got = S.score_row("technical", want, [item])
+        assert got["false_meets"] is false and got["verdict_right"] is not false and got["kinds"] == ["past_work"]
+
+
+@pytest.mark.parametrize("row", [{"accepted": ["Yes"]}, {"accepted": []}, {"accepted": ["Meets"], "source": "guess"}, {"accepted": ["Meets"], "proof": ["a.pdf"]},
+                                 {"accepted": ["Meets"], "kind": "new"}, {"accepted": ["Meets"], "side": "x"}])
+def test_unclear_answers_are_refused(tmp_path, row):
+    with pytest.raises(S.AnswerError):
+        S.load_answers([answers(tmp_path, [{"tender": "T", "row": "PQ-1", **row}])])
+
+
+def test_two_files_a_row_called_tuned_once_is_tuned_and_a_contradiction_is_refused(tmp_path):
+    r = {"tender": "T", "row": "PQ-1", "accepted": ["Meets"]}
+    got = S.load_answers([answers(tmp_path, [r]), answers(tmp_path, [{**r, "source": "tuned"}], "b.json")])
+    assert got["eligibility", "T", "PQ-1"]["tuned_on"]
+    with pytest.raises(S.AnswerError):
+        S.load_answers([answers(tmp_path, [r]), answers(tmp_path, [{**r, "accepted": ["Unable to Verify"]}], "c.json")])
+
+
+def test_the_command_writes_a_report_and_only_a_proposal(tmp_path, capsys):
+    rows = [pq("PQ-1", "Meets", "CA turnover certificate.pdf"), pq("PQ-2", "Meets", "Work order Beta Town.pdf", check="similar_experience")]
+    before = S.Path(S.__file__).with_name("settings.json").read_text()
+    code = S.main(["--answers", str(EXAMPLE), "--run", f"example-water-board={run(tmp_path, 'r', rows)}", "--out", str(tmp_path / "out")])
+    text = (tmp_path / "out" / "KINDS.md").read_text()
+    assert code == 0 and "FALSE MEETS" in text and "Fewer than 10 rows that count" in text
+    assert "not passed" in json.dumps(json.loads((tmp_path / "out" / "settings.proposed.json").read_text())) and S.Path(S.__file__).with_name("settings.json").read_text() == before
+    assert S.main(["--answers", str(tmp_path / "none.json"), "--out", str(tmp_path / "o2")]) == 2

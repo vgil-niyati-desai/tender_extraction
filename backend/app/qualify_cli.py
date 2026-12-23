@@ -22,7 +22,7 @@ DEFAULT_ROOT = Path.home() / "apps" / "tender-extraction-bakeoff" / "qualify"
 
 
 def _run(args: argparse.Namespace) -> int:
-    from .qualify.pipeline import run
+    from .kind_gate.run import run_pq as run
 
     rubric = Path(args.rubric).expanduser()
     tender = rubric.parent.name or "tender"

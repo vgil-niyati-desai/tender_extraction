@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ..kind_gate.gate import app_view
 from .facts import check_fact
 from .pms_client import ReadOnlyPMS, pages_of
 from .policy import MEETS, NEGATIVE
@@ -27,7 +28,7 @@ from .template import scan
 
 def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
     run_dir = Path(run_dir)
-    v = json.loads((run_dir / "verdicts.json").read_text(encoding="utf-8"))
+    v = app_view(json.loads((run_dir / "verdicts.json").read_text(encoding="utf-8")))  # the app's own answer is verified
     pms = pms or ReadOnlyPMS(run_dir / "verify_cache")
     counts = {"evidence_used": 0, "quotes_checked": 0, "quote_on_page": 0, "file_type_match": 0,
               "structured_records": 0, "llm_facts": 0, "llm_facts_within_quote": 0, "pattern_facts": 0,

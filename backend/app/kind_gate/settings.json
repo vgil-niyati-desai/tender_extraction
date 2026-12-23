@@ -1,0 +1,65 @@
+{
+ "_note": "DECISIONS 13. Only 'passed' lets the app decide a kind; every other word means a person decides. Changed only after the measurement, on Vansh's word.",
+ "kinds": {
+  "turnover": {
+   "name": "Turnover",
+   "eligibility": "not passed",
+   "technical": "not passed"
+  },
+  "net_worth_profit": {
+   "name": "Net worth, profit and audited accounts",
+   "eligibility": "not passed",
+   "technical": "not passed"
+  },
+  "solvency_credit": {
+   "name": "Solvency, liquid assets and credit",
+   "eligibility": "not passed",
+   "technical": "not passed"
+  },
+  "certificates": {
+   "name": "Certificates (ISO, CMMI, STQC ...)",
+   "eligibility": "not passed",
+   "technical": "not passed"
+  },
+  "registration": {
+   "name": "Registration, legal form and tax (GST, PAN, incorporation)",
+   "eligibility": "not passed",
+   "technical": "not passed"
+  },
+  "company_age": {
+   "name": "Age of the company",
+   "eligibility": "not passed",
+   "technical": "not passed"
+  },
+  "years_in_field": {
+   "name": "Years in a line of work",
+   "eligibility": "not passed",
+   "technical": "not passed"
+  },
+  "past_work": {
+   "name": "Past work and similar projects",
+   "eligibility": "not passed",
+   "technical": "not passed"
+  },
+  "staff": {
+   "name": "Staff",
+   "eligibility": "not passed",
+   "technical": "not passed"
+  },
+  "office": {
+   "name": "Office and place",
+   "eligibility": "not passed",
+   "technical": "not passed"
+  },
+  "oem": {
+   "name": "Own product, OEM and maker's authorisation",
+   "eligibility": "not passed",
+   "technical": "not passed"
+  },
+  "declarations": {
+   "name": "Declarations, undertakings and signing authority",
+   "eligibility": "not passed",
+   "technical": "not passed"
+  }
+ }
+}
