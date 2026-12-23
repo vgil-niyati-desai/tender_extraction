@@ -43,7 +43,7 @@ def _words(text: str) -> set[str]:
     for w in _WORD.findall(_LABEL.sub("", text)):
         w = w.lower().strip(".,")
         if w not in _FILLER or w.isdigit():
-            out.add(re.sub(r"(?<=[a-z]{4})(?:ies|es|s|y)$", "", w))
+            out.add(re.sub(r"(?<=[a-z]{4})(?:ies|es|e|s|y)$", "", w))
     return out
 
 
