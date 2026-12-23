@@ -132,7 +132,7 @@ def score_row(side: str, want: dict[str, Any], runs: list[dict[str, Any] | None]
             may = answer_of_marks(row)
             if may and verdict not in may:  # the row shows one thing and its marks another: no reader can rely on it
                 good = False
-                why.append(f"says {verdict}, but its proven marks ({float(row['proven_marks']):g} of {float(row['max_marks']):g}) mean {' or '.join(may)}")
+                why.append(f"says {verdict}, but its proven marks ({float(row.get('proven_marks') or 0):g} of {float(row.get('max_marks') or 0):g}) mean {' or '.join(may)}")
             most, has = want.get("proven_marks"), float(row.get("proven_marks") or 0)
             if most is not None and has > float(most) + 1e-6:
                 good = False

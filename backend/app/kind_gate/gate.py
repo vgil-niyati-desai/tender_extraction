@@ -152,7 +152,7 @@ def gate_tq_row(row: dict[str, Any], ok: set[str]) -> dict[str, Any]:
 
 
 def tq_answer(row: dict[str, Any]) -> str | None:
-    """The one answer of a technical row (DECISIONS 15): what its marks say; for a row whose marks people give, what its papers show. None: the row failed."""
+    """The one answer of a technical row (DECISIONS 15): what its proven marks say, also where people give the marks. None: the row failed."""
     if row.get("error"):
         return None
     return row.get("verdict") or row.get("evidence_verdict") or UTV
@@ -160,11 +160,15 @@ def tq_answer(row: dict[str, Any]) -> str | None:
 
 def answer_of_marks(row: dict[str, Any]) -> tuple[str, ...] | None:
     """What rule 15 allows for the row's proven marks: all of them Meets, a lower step Partially Meets, none Unable to Verify or, on a fact, Does Not Meet.
-    None when the row has no marks of its own."""
-    if not row.get("marks_calculated") or row.get("proven_marks") is None or not float(row.get("max_marks") or 0):
+    It holds with and without steps, also where people give the marks. None: the row failed, or shows proven marks without a maximum to hold them against."""
+    if row.get("error"):
         return None
-    proven = float(row["proven_marks"])
-    return ("Meets",) if proven >= float(row["max_marks"]) - 1e-6 else ("Partially Meets",) if proven > 0 else (UTV, "Does Not Meet")
+    proven, most = float(row.get("proven_marks") or 0), float(row.get("max_marks") or 0)
+    if proven <= 0:
+        return (UTV, "Does Not Meet")
+    if not row.get("marks_calculated") or not most:
+        return None
+    return ("Meets",) if proven >= most - 1e-6 else ("Partially Meets",)
 
 
 def _passed(side: str, ok: set[str] | None) -> set[str]:

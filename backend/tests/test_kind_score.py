@@ -154,8 +154,9 @@ def tq(verdict, proven, possible=0.0, evidence=None, **kw):
     ("Meets without the marks for it", tq("Meets", 5.0), "Meets", 10, False, False, "mean Partially Meets"),
     ("right word, too many marks", tq("Partially Meets", 8.0), "Partially Meets", 5, False, True, "8 marks proven, at most 5 are"),
     ("right word, fewer marks", tq("Partially Meets", 2.0), "Partially Meets", 5, True, False, "only 2 of 5 marks proven"),
-    ("marks given by people: what the papers show", tq("Partially Meets", 0.0, marks_calculated=False), "Partially Meets", None, True, False, ""),
-    ("no marks for this tender", tq("Meets", None, None, marks_calculated=False), "Meets", None, True, False, "")])
+    ("marks given by people, nothing proven", tq("Unable to Verify", 0.0, marks_calculated=False), "Unable to Verify", 0, True, False, ""),
+    ("marks given by people, nothing proven, yet Partially Meets", tq("Partially Meets", 0.0, marks_calculated=False), "Partially Meets", None, False, False, "mean Unable to Verify or Does Not Meet"),
+    ("no marks for this tender, yet Meets", tq("Meets", None, None, marks_calculated=False, max_marks=None), "Meets", None, False, False, "mean Unable to Verify or Does Not Meet")])
 def test_the_answer_of_a_technical_row_follows_its_proven_marks(name, row, accepted, marks, right, false_meets, says):
     want = {"tender": "T", "row": "TQ-1", "source": "unseen", "tuned_on": False, "accepted": [accepted], "proof": [["a.pdf"]], "proven_marks": marks}
     got = S.score_row("technical", want, [row])

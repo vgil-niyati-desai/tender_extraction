@@ -9,7 +9,7 @@ One JSON file: `format`, optional defaults `source` and `tuned_on` for all rows,
 | `side` | | `eligibility` (default) or `technical` |
 | `source` | yes | `unseen`, `live` (the live round) or `tuned` |
 | `tuned_on` | | `true` when anybody changed the code after seeing this row: it is listed but never helps a kind to pass |
-| `accepted` | yes | the right verdicts; one or several of Meets, Partially Meets, Does Not Meet, Unable to Verify. Technical rows: the one answer of DECISIONS 15, which follows the proven marks (all = Meets, a lower step = Partially Meets, none = Unable to Verify or, on a fact, Does Not Meet); for rows whose marks people give, what the papers show |
+| `accepted` | yes | the right verdicts; one or several of Meets, Partially Meets, Does Not Meet, Unable to Verify. Technical rows: the one answer of DECISIONS 15, which follows the proven marks (all = Meets, a lower step = Partially Meets, none = Unable to Verify or, on a fact, Does Not Meet), also for rows whose marks people give |
 | `proof` | see below | accepted papers: a list of alternatives, each a list of file names (or PMS ids) that belong together. `[["A.pdf"], ["B.pdf", "C.pdf"]]` = A, or B with C |
 | `not_proof` | | papers the answer must not rest on |
 | `proof_read` | | `{"right": true, "by": "name", "why": "..."}`: a person read the proof of this run; wins over `proof` |
