@@ -36,7 +36,7 @@ def test_a_faulty_file_is_named_by_row_and_field_and_never_quoted(tmp_path):
 
 
 def _run():
-    part = {"part": "Turnover", "check_type": "turnover", "verdict": "Meets", "explanation": "average Rs 63 crore <b>", "evidence_ids": ["E1"]}
+    part = {"part": "Turnover", "check_type": "turnover", "verdict": "Meets", "explanation": "average Rs 63 crore <b> (PMS look-up for reusable text failed: SECRET {'q': 1} (x))", "evidence_ids": ["E1"]}
     ev = {"id": "E1", "file_name": "CA & Co.pdf", "page": 2, "quote": "63 crore", "fact": "average 63 crore"}
     c = {"id": "PQ-1", "verdict": "Meets", "basis": "evidence", "parts": [part], "evidence": [ev], "gaps": ["FY 2021-22 not shown"], "fixable": ["CA certificate"], "review_reasons": []}
     rubric = {"tender_meta": {"title": "ERP", "authority": "Board"}, "pq_criteria": [
@@ -50,7 +50,7 @@ def test_the_page_names_every_condition_the_paper_with_its_page_and_what_is_miss
     text = P.page(rubric, G.gate_pq(run, set()), None, ["used while building"])
     for word in ("A person decides", "CA &amp; Co.pdf</b>, page 2", "FY 2021-22 not shown", "tender p.4", "Lost row", "Not checked", "Form 7", "p.9", "used while building", "&lt;b&gt;"):
         assert word in text, word
-    assert ">Met<" not in text and "Meets" not in text
+    assert ">Met<" not in text and "Meets" not in text and "SECRET" not in text
 
 
 def test_a_passed_kind_shows_its_answer_and_an_ungated_run_never_does(monkeypatch, tmp_path):

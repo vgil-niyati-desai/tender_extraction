@@ -30,8 +30,11 @@ blockquote{margin:6px 0;padding-left:12px;border-left:3px solid var(--line);colo
 @media print{body{padding:0}.row{border-radius:0}}"""
 
 
+_RAW = re.compile(r"\s*\(PMS look-up for reusable text failed:.*\)|PMS data not available:[^;\n]*", re.S)  # an engine error is nothing for the reader
+
+
 def _t(value: Any, n: int = 1200) -> str:
-    s = " ".join(str(value or "").split())
+    s = " ".join(_RAW.sub(lambda m: "" if m.group(0).lstrip().startswith("(") else "company documents could not be read", str(value or "")).split())
     return html.escape(s if len(s) <= n else s[:n].rsplit(" ", 1)[0] + " …")
 
 
