@@ -298,9 +298,10 @@ def test_c3_new_harvested_bid_rows_are_rechecked_and_restatements_merge_by_categ
     assert [r["rfp_sl_no"] for r in rows] == ["3.1", "3.2", "6.3", "3.3", "21.1", "4"]
 
     def script(body, i):
-        assert body["messages"][1]["content"].count("[clause ") == 4
-        return completion(json.dumps({"rows": [{"n": 1, "stage": "bid"}, {"n": 2, "stage": "bid"},
-                                               {"n": 3, "stage": "post_award"}, {"n": 4, "stage": "none"}]}))
+        text = body["messages"][1]["content"]
+        assert text.count("[clause ") == 1  # one question per row: its stage does not depend on its neighbours
+        stage = "post_award" if "[clause 21.1" in text else "none" if "[clause 4]" in text else "bid"
+        return completion(json.dumps({"rows": [{"n": 1, "stage": stage}]}))
 
     rec = Recorder(script)
     cfg = make_settings()

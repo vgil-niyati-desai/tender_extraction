@@ -243,3 +243,31 @@ def settle_marks(rubric: dict, pages: list[dict]) -> dict[str, Any] | None:
     check.update(verdict="unresolved", unclaimed=[f"p.{r['page']} {r['name'][:80]}: {r['marks']:g}" for r in free][:12])
     em["marks_check"] = check
     return check
+
+
+_EACH = re.compile(r"(?i)(?:minimum|at\s*least|not\s+less\s+than)\s+(?:of\s+)?(\d{1,2}(?:\.\d+)?)\s*(?:%|per\s?cent)[^.%]{0,80}?\b(?:in|under|for|from)\s+each\s+(?:and\s+every\s+)?(?:one\s+)?(?:of\s+the\s+)?(?:(?!project|work|year|bidder)[\w-]+\s+){0,4}?"
+                   r"(?:parameters?|criteri(?:a|on)|heads?|sections?|categor(?:y|ies)|components?)\b")
+
+
+def minimum_in_each(rubric: dict, pages: list[dict]) -> list[dict]:
+    """'... minimum 70% qualifying marks in each of the broad evaluation parameters': the pass mark holds for every head of the
+    marks table (A, B, C ...), so each head gets its ``category_minimums`` entry. An answer of the model is left as it is."""
+    em = rubric.get("evaluation_method")
+    tq = [t for t in rubric.get("tq_criteria") or [] if isinstance(t, dict) and t.get("id")]
+    if not isinstance(em, dict) or em.get("category_minimums") or not tq:
+        return []
+    hit = next(((m, p) for p in pages for m in [_EACH.search(re.sub(r"\s+", " ", str(p.get("text") or "")))] if m), None)
+    if hit is None:
+        return []
+    heads: dict[str, list[dict]] = {}
+    for t in tq:
+        m = re.match(r"\W*([A-Za-z]|\d{1,2})(?![A-Za-z0-9])", str(t.get("rfp_sl_no") or ""))
+        if not m:
+            return []  # a row whose head is not known: the rule stays in the text only
+        heads.setdefault(m.group(1).upper(), []).append(t)
+    if len(heads) < 2:
+        return []
+    m, p = hit
+    em["category_minimums"] = [{"name": f"{h}: {rows[0].get('title') or ''}" if len(rows) == 1 else h, "criterion_ids": [t["id"] for t in rows], "min_percent": float(m.group(1)),
+                                "page": f"p.{p.get('page')}", "quote": m.group(0)} for h, rows in heads.items()]
+    return em["category_minimums"]
