@@ -53,6 +53,27 @@ def contradicts(claim: str, quote: str) -> bool:
     return False
 
 
+def cut_negation(piece: str, page: str, quote: str) -> bool:
+    """The page has a negation right beside the taken text (up to two words before it, one after, in the same sentence)
+    and the quote does not show one: 'operate the call centre' cut out of 'shall not operate the call centre'."""
+    at = page.find(piece)
+    if at < 0 or negations(quote):
+        return False
+    before = re.split(r"[.;:!?•*]\s|\n\s*\n", page[max(0, at - 40):at])[-1]
+    after = re.split(r"[.;:!?•*]\s|\n\s*\n", page[at + len(piece):at + len(piece) + 30])[0]
+    beside = " ".join(before.split()[-2:]) + " | " + " ".join(after.split()[:1])
+    return bool(set(negations(beside)) - {"excluding", "without", "except"}) or \
+        bool(re.search(r"\b(?:without|except|excluding)\s*\|", beside, re.I))
+
+
+def in_order(quote: str, found: str, least: float = 0.8) -> bool:
+    """The page text follows the quote from start to end: parts of two sentences taken in another order make a statement the
+    page does not have."""
+    q, f = _flat(quote), _flat(found)
+    blocks = SequenceMatcher(None, f, q, autojunk=False).get_matching_blocks()
+    return sum(b.size for b in blocks if b.size > 1) >= least * len(q)
+
+
 def kept_exactly(quote: str, found: str) -> bool:
     """Every figure, date, reference number, name, acronym and negation of the quote stands letter for letter in the page
     text found for it, and that text holds no negation (or misread one) that the quote leaves out."""

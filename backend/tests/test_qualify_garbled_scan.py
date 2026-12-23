@@ -112,3 +112,16 @@ def test_evidence_is_flagged_and_unreadable_pages_are_named():
 ])
 def test_a_summary_may_not_say_the_opposite_of_its_quote(fact, quote, status):
     assert check_fact(fact, quote)["status"] == status
+
+
+@pytest.mark.parametrize("quote, taken", [
+    ("operate the help desk of the harbour office during public holidays", False),            # 'shall not' cut off before it
+    ("The agency for agreed repairs will be charged a penalty for the hours lost.", False),   # two passages glued at the 'not'
+    ("shall not operate the help desk of the harbour office during public holidays", True),
+    ("maintain the ferry ticketing portal of the harbour office", True),                      # the 'not' is another sentence's
+])
+def test_a_quote_cut_at_a_negation_is_refused(quote, taken):
+    page = ("In other cases the vendor will be charged a penalty for the hours lost. The agency for agreed repairs will not be charged a "
+            "penalty for the hours lost: see annexure. The agency shall not operate the help desk of the harbour office during public "
+            "holidays. Overtime is not paid. Maintain the ferry ticketing portal of the harbour office.")
+    assert verify_quote(quote, {1: page}, "f.pdf", 1, allow_garbled=True)["verified"] is taken
