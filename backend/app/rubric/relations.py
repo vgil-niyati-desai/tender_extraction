@@ -721,6 +721,16 @@ def signatory_authority(row: dict) -> bool:
     return bool(_SIGNATORY.search(text) and _AUTHORITY.search(text)) and len(req) <= 700 and not re.search(r"(?i)\bseal\b[^.;]{0,30}\bdate\b|\bdear\s+sir|\bletter\s*head\b", text)
 
 
+def only_who_signs(row: dict) -> bool:
+    """The authority of the person who signs, or a bid refused for want of it: a paper to arrange. How a consortium names its lead
+    member is another matter."""
+    from .harvest import _BINDS  # noqa: PLC0415
+
+    req = str(row.get("requirement") or "")
+    refused = re.search(r"(?i)\b(?:bids?|tenders?|offers?|proposals?)\s+(?:\w+\s+){0,2}?(?:without|lacking|not\s+accompanied|missing)\b", req)
+    return category(row) != "jv_consortium" and len(req) <= 700 and bool(signatory_authority(row) or refused and (_BINDS.search(req) or _SIGNATORY.search(req) and _AUTHORITY.search(req)))
+
+
 def _list_place(row: dict) -> tuple[str, str, int] | None:
     m = re.match(r"\W*(?:pq|sl|sr|no|clause)?\W*((?:\d+\.)*)(\d{1,2})\W*(?:\(?[a-z]{1,3}\)?)?\W*$", str(row.get("rfp_sl_no") or "").strip().lower())
     return (_file_page(row)[0], m.group(1), int(m.group(2))) if m else None
@@ -1120,12 +1130,12 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
                     pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
     (nothing in them is judged); a harvested bid condition is checked (stage), then placed by ``relate_rows``."""
-    from .harvest import MERGE_NOTES, clean_record, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
+    from .harvest import MERGE_NOTES, clean_record, finish_first_pass, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
     from .separate import separate_rows  # noqa: PLC0415
 
     from .pointers import follow_pointers  # noqa: PLC0415
 
-    table, _ = follow_pointers(table, pages)
+    table, _ = follow_pointers(finish_first_pass(table, pages or []), pages)
     harvested, _ = follow_pointers(harvested, pages)
     table, cut_t = separate_rows(table)  # a paragraph that states several conditions: a row for each
     harvested, cut_h = separate_rows(lift_conditions(conduct_out_of_price(harvested)))
@@ -1136,6 +1146,8 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     lists = table + harvested
     harvested = [dict(r, stage="bid", list_item=True) if r.get("stage") in ("bid", "submission") and signatory_authority(r) and in_eligibility_list(r, lists) else r for r in harvested]
     table = [dict(r, stage="bid") if r.get("stage") == "submission" and signatory_authority(r) and in_eligibility_list(r, table) else r for r in table]
+    lists = table + harvested
+    table, harvested = ([dict(r, stage="submission") if is_bid(r) and only_who_signs(r) and not in_eligibility_list(r, lists) else r for r in part] for part in (table, harvested))
     heads = [r for r in harvested if table_heading(r)]
     harvested = [r for r in harvested if not table_heading(r)]
     table = [dict(r, stage="submission") if is_bid(r) and table_heading(r) else r for r in table]

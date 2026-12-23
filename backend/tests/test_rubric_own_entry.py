@@ -10,7 +10,7 @@ from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_
 from backend.app.rubric.marks import minimum_in_each
 from backend.app.rubric.pointers import fields, follow_pointers
 from backend.app.settings import settings
-from backend.app.rubric.relations import bare_paper, completes, contract_representation, in_eligibility_list, lift_conditions, relate_rows, other_subject, same_matter, settle, signatory_authority, subject, withdrawing_this_bid, years_beside_works
+from backend.app.rubric.relations import bare_paper, completes, contract_representation, in_eligibility_list, lift_conditions, only_who_signs, relate_rows, other_subject, same_matter, settle, signatory_authority, subject, withdrawing_this_bid, years_beside_works
 
 
 def row(rid, text, **k):
@@ -469,3 +469,45 @@ def test_who_signs_is_a_condition_in_the_eligibility_list_only():
     assert signatory_authority(items[2]) and in_eligibility_list(items[2], items)
     far = dict(items[2], rfp_page="p.50")
     assert not in_eligibility_list(far, [dict(r, rfp_page="p.8") for r in items if r is not items[2]] + [far])
+
+
+# the first reading follows the same rules -----------------------------------------------------------------------------------
+
+
+PAGE = [{"file": "t.pdf", "page": 3, "text": """Section 6.2 Grounds for Refusal
+Whatever else is said, the offer of any firm shall be rejected in the following eventualities:
+(c) Tried to influence the committee by canvassing or gifts.
+(d) Submitted forged completion certificates.
+8 Letters
+* We confirm that our firm has not been blacklisted by any bank.
+* We declare that we have never withdrawn a bid after being declared L1."""}]
+
+
+def test_a_ground_read_in_the_first_pass_gets_its_sentence():
+    rows = [row("PQ-1", "Tried to influence the committee by canvassing or gifts."), row("PQ-2", "Submitted forged completion certificates."), row("PQ-3", "The firm shall own 4 trucks.")]
+    out = H.finish_first_pass(rows, PAGE)
+    assert [r["id"] for r in out] == ["PQ-1", "PQ-2", "PQ-3"] and out[2] == rows[2]
+    assert all("shall be rejected in the following eventualities:" in r["requirement"] for r in out[:2]) and all("clause_text" not in r for r in out)
+
+
+def test_two_facts_of_a_letter_read_in_the_first_pass_are_two_rows():
+    both = row("PQ-1", "We confirm that our firm has not been blacklisted by any bank. * We declare that we have never withdrawn a bid after being declared L1.")
+    out = H.finish_first_pass([both], PAGE)
+    assert len(out) == 2 and out[0]["id"] == "PQ-1" and "id" not in out[1] and "L1" in out[1]["requirement"] and "L1" not in out[0]["requirement"]
+
+
+def test_a_bid_without_authority_is_a_formality_unless_the_eligibility_list_asks_for_it():
+    assert only_who_signs(row("PQ-1", "Offers lacking a board resolution or letter of authority for the authorised signatory."))
+    assert not only_who_signs(row("PQ-1", "The members shall name the lead member by a power of attorney of their signatories.", category="jv_consortium"))
+
+
+def test_a_lead_that_begins_on_the_numbered_line_is_read_whole():
+    clause = "4.7 The Board may refuse a firm at any time in case\nof:\n(i) Prior default in a contract of the State;"
+    assert with_its_lead(row("PQ-H1", "Prior default in a contract of the State;", clause_text=clause))["requirement"].startswith("The Board may refuse a firm at any time in case of: Prior")
+    headed = "4 REFUSAL\nThe Board may refuse a firm on these grounds:\n(i) Prior default in a contract of the State;"
+    assert "REFUSAL" not in with_its_lead(row("PQ-H1", "Prior default in a contract of the State;", clause_text=headed))["requirement"]
+
+
+def test_the_present_quote_not_withdrawn_is_no_condition_of_its_own():
+    r = row("PQ-1", "We declare that we are not blacklisted by any State. We have not withdrawn our quote after its submission.")
+    assert H.split_backed_out([r]) == [r]

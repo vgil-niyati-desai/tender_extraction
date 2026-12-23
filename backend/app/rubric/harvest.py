@@ -307,7 +307,7 @@ _KEY_SENTENCE = re.compile(
     r"|\b(?:consorti\w+|joint\s+ventures?|jv)\b[^.;]{0,120}?\b(?:not\s+(?:be\s+)?)?(?:allowed|permitted|permissible|accepted|entertained|eligible)\b"
     r"|\b(?:credentials?|experience|turnover|projects?|works?|manpower|net\s*-?\s*worth)\b[^.;]{0,160}?\b(?:shall|will|would)\s+not\s+be\s+"
     r"(?:considered|counted|accepted|eligible|taken\s+into)")
-_SENTENCE = re.compile(r"(?<=[.;:])(?<!\bGovt\.)(?<!\bDept\.)(?<!\bPvt\.)(?<!\bRs\.)(?<!\bNo\.)(?<!\bM/s\.)\s+(?=[A-Z(•▪-])|\n\s*\n")
+_SENTENCE = re.compile(r"(?<=[.;:])(?<!\bGovt\.)(?<!\bDept\.)(?<!\bPvt\.)(?<!\bRs\.)(?<!\bNo\.)(?<!\bM/s\.)\s+(?=[A-Z(•▪*-])|\n\s*\n")
 
 
 # wording that usually decides who may bid; a clause with it that was not called bid is looked at a second time
@@ -380,7 +380,7 @@ _POOR = (r"(?:(?:poor|unsatisfactory|bad)\s+(?:past\s+)?(?:performance|(?:track\
          r"(?:contracts?|works?|orders?|agreements?|services)\s+(?:\w+\s+){0,3}?terminated|terminated\s+(?:for|by|due))")
 _SAME_SENTENCE = r"(?:(?!\.\s+[A-Z]).)"
 _REFUSED = (r"(?:disqualif\w*|ineligible|(?:not|nor)\s+(?:be\s+)?(?:eligible|considered|entertained|qualif\w+|allowed|permitted)|(?:bids?|tenders?|proposals?|offers?|applications?)\b[^.;]{0,60}\breject\w*|"
-            r"reject\w*\s+(?:the\s+|any\s+|such\s+)?(?:bids?|tenders?|proposals?|offers?|applications?))")
+            r"(?:reject|refus|exclud)\w*\s+(?:the\s+|any\s+|such\s+|an?\s+)?(?:bids?|tenders?|proposals?|offers?|applications?|bidders?|tenderers?|applicants?|firms?|agenc(?:y|ies)|vendors?|compan(?:y|ies)))")
 _OF_THE_PAST = r"\b(?:have|has|had|having|been|was|were|whose|record|past|earlier|previous|last|history)\b"
 _REFUSED_FOR_RECORD = re.compile(rf"(?is)(?:{_REFUSED}{_SAME_SENTENCE}{{0,700}}?\b{_POOR}|\b{_POOR}{_SAME_SENTENCE}{{0,400}}?\b{_REFUSED})")
 _NONE_ABANDONED = re.compile(r"(?i)\b(?:no|none\s+of\s+(?:the|its|our))\s+(?:\w+\s+){0,2}?(?:works?|contracts?|projects?|orders?)\b[^.;]{0,80}?\b(?:abandon\w*|terminated|rescinded|incomplete)\b[^.;]{0,120}?\b(?:last|past|previous|preceding|so\s+far|till\s+date|ever)\b")
@@ -761,7 +761,10 @@ def _lead_line(lines: list[str], n: int) -> str:
     """The sentence that ends on line ``n``, without the numbered heading above it."""
     lead = lines[n] if lines else ""
     for up in reversed(lines[:n]):
-        if not up or re.search(r"[.:;]$", up) or _LABEL.match(up) or len(lead) > 300:
+        numbered = _LABEL.match(up)
+        if numbered and lead[:1].islower():  # '4.9 The Board may refuse a firm in case' + 'of:': the sentence begins on the numbered line
+            lead = f"{numbered.group(2).strip()} {lead}"
+        if not up or re.search(r"[.:;]$", up) or numbered or len(lead) > 300:
             break
         lead = f"{up} {lead}"
     return lead.rsplit(" | ", 1)[-1].strip()  # the cells before it in a table row are its number and its name
@@ -785,6 +788,8 @@ def with_its_lead(row: dict) -> dict:
     lead = _one_line(row.pop("_lead", "") or "").strip()
     req = _one_line(str(row.get("requirement") or ""))
     announced = str(row.pop("_announced", "") or "")
+    if re.search(rf"(?i){_REFUSED}|\bdisqualif", req) and not _BULLET.search(req):
+        return row  # says itself that a bid is refused for it
     if not refused_under(lead, req):
         lead = own_lead(row, req) or lead
     if announced and not refused_under(lead, req) and announced.lower() not in req.lower() and refused_under(announced, req):
@@ -849,6 +854,34 @@ def split_grounds(rows: list[dict]) -> list[dict]:
     return out
 
 
+def finish_first_pass(rows: list[dict], pages: list[dict]) -> list[dict]:
+    """The rows of the first reading under the same rules as the others: a ground for refusal gets the sentence that announces it
+    (looked up in its clause on the page), grounds of different kinds and the fact about earlier tenders become rows of their own."""
+    clauses = segment(pages) if pages and any(_ground_kind(str(r.get("requirement") or "")) or _BACKED_OUT.search(str(r.get("requirement") or "")) for r in rows) else []
+    texts = [(c, re.sub(r"[^a-z0-9]+", "", c.text.lower())) for c in clauses]
+    done: list[dict] = []
+    for r in rows:
+        req = str(r.get("requirement") or "")
+        if str(r.get("stage") or "bid") not in ("bid", "submission") or str(r.get("status") or "active") != "active" or not (_ground_kind(req) or _BACKED_OUT.search(req)):
+            done.append(r)
+            continue
+        said = [re.sub(r"[^a-z0-9]+", "", str(r.get(k) or "").lower())[:60] for k in ("requirement", "source_quote")]
+        c = next((c for q in said if len(q) >= 20 for c, t in texts if q in t), None)
+        new = dict(r)
+        if c is not None:
+            new.update(_lead=c.heading, _announced=c.announced, clause_text=c.text)
+        done.append(dict(with_its_lead(new), **({"clause_text": r["clause_text"]} if "clause_text" in r else {})))
+        if "clause_text" not in r:
+            done[-1].pop("clause_text", None)
+    out = split_backed_out(split_sentence_of_grounds(split_grounds(done)))
+    seen: set[str] = set()
+    for r in out:  # the first part keeps the id
+        if str(r.get("id") or "") in seen:
+            r.pop("id")
+        seen.add(str(r.get("id") or "-"))
+    return out
+
+
 _IF_BIDDER = re.compile(r"(?i)^(.{10,260}?\b(?:if|where|in\s+case)\s+(?:the\s+|any\s+|a\s+)?(?:bidder|tenderer|applicant|firm|agency|company|vendor|it|they)s?)\s+((?:has|have|had|is|was|were|are)\b.+)$")
 
 
@@ -882,11 +915,14 @@ def split_sentence_of_grounds(rows: list[dict]) -> list[dict]:
 _BACKED_OUT = re.compile(rf"(?i){_PERFECT}[^.;]{{0,120}}?\b(?:{_WITHDREW}|forfeit\w*\b[^.;]{{0,60}}\b(?:deposit|emd|security)\b[^.;]{{0,60}}\bwithdr\w+)")
 
 
+_THIS_BID = re.compile(r"(?i)\b(?:our|this|the\s+present)\s+(?:\w+\s*/\s*)?(?:bid|proposal|offer|tender|quot\w*)\b")  # 'we have not withdrawn our quote after submitting it'
+
+
 def split_backed_out(rows: list[dict]) -> list[dict]:
     out: list[dict] = []
     for r in rows:
         sents = [x.strip() for x in _SENTENCE.split(str(r.get("requirement") or "")) if x and x.strip()]
-        own = [x for x in sents if _BACKED_OUT.search(x) and clean_record(x)]
+        own = [x for x in sents if _BACKED_OUT.search(x) and clean_record(x) and not (_THIS_BID.search(x) and not re.search(r"(?i)\bl\s?-?\s?1\b|\blowest\b|\baward", x))]
         rest = [x for x in sents if x not in own]
         if not own or not any(_PAST.search(x) or _DECLARED_FACT.search(x) for x in rest):
             out.append(r)
