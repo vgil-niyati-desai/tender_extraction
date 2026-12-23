@@ -998,13 +998,35 @@ def two_readings(shows, text="interbank networks", quoted="NFS network", work=("
     ({"shows": ([1, 2], [1])}, True), ({"shows": ([1], [1, 2])}, True),                      # one of two readings sees the second part
     ({"shows": ([1], [1])}, False),                                                          # neither does
     ({"shows": ([1, 2], [1]), "quoted": "SWIFT"}, False),                                    # it quotes words that are not in the papers
-    ({"shows": ([1, 2], [1]), "text": "Client is a Government department"}, False)])          # who the client is, is shown or not
+    ({"shows": ([1, 2], [1]), "quoted": "ATM switch ... NFS network"}, True),                # two quotes joined with dots
+    ({"shows": ([1, 2], [1]), "quoted": "ATM switch ... SWIFT"}, False),                     # one of the two is not there
+    ({"shows": ([1, 2], [1]), "work": ("same", "close")}, True),                             # one calls it the same work, the other close
+    ({"shows": ([1, 2], [1]), "work": ("same", "different")}, False),                        # PQ's own rule answers 'different' from one reading
+    ({"shows": ([1, 2], [1]), "text": "Client is a Government department"}, True)])           # the readings differ on the client: a doubt, shown
 def test_a_part_only_one_reading_sees_is_disputed_possible_and_shown(monkeypatch, kw, possible):
     ask(monkeypatch, two_readings(**kw))
     row = M.evaluate_item(paper_ctx("The ATM switch is live.", {1: "The ATM switch is live"}), SLABS)
     assert [u["status"] for u in row["units"]] == (["possible"] if possible else []) and row["proven_marks"] == 0.0
     if possible:
-        assert "one of two readings sees interbank networks" in " ".join(row["units"][0]["why"]) and "ATM switch" in row["units"][0]["named_when_done"]
+        assert "one of two readings sees" in " ".join(row["units"][0]["why"]) and "ATM switch" in row["units"][0]["named_when_done"]
+
+
+def test_a_label_both_readings_see_but_no_quote_names_is_possible_with_its_reason(monkeypatch):
+    ask(monkeypatch, two_readings(([1, 2], [1, 2]), quoted="Interbank"))
+    row = M.evaluate_item(paper_ctx("The ATM switch is live.", {1: "The ATM switch is live"}), SLABS)
+    assert [u["status"] for u in row["units"]] == ["possible"] and row["proven_marks"] == 0.0
+    why = " ".join(row["units"][0]["why"])
+    assert "both readings see interbank networks, but its own word stands in no quote" in why and "not shown:" not in why
+
+
+@pytest.mark.parametrize("extra, statuses", [(None, ["possible"]), ("dated 2027-01-01, which is after the bid", []), ("the client is not of the kind asked", [])])
+def test_only_maintenance_against_two_readings_is_possible_and_a_hard_fact_still_drops(monkeypatch, extra, statuses):
+    v = two_readings(([1, 2], [1, 2]))
+    v["parts"][0]["assessments"][0].update(work_type="different", shows=[], missing=[1, 2],
+                                           caveats=["its quotes show only supply, hosting or maintenance"] + ([extra] if extra else []))
+    ask(monkeypatch, v)
+    row = M.evaluate_item(paper_ctx("The ATM switch is live.", {1: "The ATM switch is live"}), SLABS)
+    assert [u["status"] for u in row["units"]] == statuses and row["proven_marks"] == 0.0
 
 
 @pytest.mark.parametrize("words, named", [("development of web based ERP software", False), ("the Financial Inclusion Portal has been developed", True), ("Mobile App and Web Management Portals", True),

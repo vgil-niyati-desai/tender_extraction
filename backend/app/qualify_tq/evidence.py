@@ -161,6 +161,9 @@ def to_get(a: dict[str, Any], client: str) -> str:
 # reasons that settle that a project does not count: it is not a question of a missing paper
 _SETTLED = re.compile(r"before the look-back start|no quoted amount|is after|award of this tender|excluded by|not development|"
                       r"different kind of work|value and date must come", re.I)
+# hard facts: they drop a project whatever the readings say
+_HARD = re.compile(r"before the look-back start|is after|award of this tender|excluded by|not of the kind asked|no quoted amount reaches|value and date must come|"
+                   r"different kind of work|only a panel letter", re.I)
 MAX_OPEN = 2  # a project that leaves more of the row's conditions unsaid is not one step short
 
 _SIDE = {"scale", "client_size", "previous_vendor", "date", "proof_paper"}  # DECISIONS 5: all that a paper may leave unsaid
@@ -277,33 +280,57 @@ def only_the_rows_words(part: dict[str, Any], requirement: str) -> list[str]:
     return found
 
 
-def seen_by_one(part: dict[str, Any], verdict: dict[str, Any], by_id: dict[str, dict]) -> None:
-    """Both readings call the project the same work, but one of them sees an asked part that the other misses. PQ keeps what both see, so the project lacks
-    that part and falls out. Disputed is possible and shown, never proven: the part is noted as disputed. Who the client is and where is not disputed this
-    way: a paper that does not show them is no evidence (DECISIONS 5)."""
+_MAINTAINED = "its quotes show only supply"
+
+
+def _in_the_papers(words: str, quotes: str) -> bool:
+    """Words a reading says it saw stand in the quotes; joined with '...', each piece must."""
+    pieces = [" ".join(x.split()).strip(" .,;:'\"") for x in re.split(r"\.{2,}|\u2026", words.lower())]
+    pieces = [x for x in pieces if x]
+    return bool(pieces) and all(x in quotes for x in pieces)
+
+
+def doubts(part: dict[str, Any], verdict: dict[str, Any], by_id: dict[str, dict]) -> None:
+    """Only two agreeing readings or a hard fact (a wrong kind of client, too late, too early, too small) drop a project. Every other doubt keeps it:
+    possible, shown with the reason, never counted. A doubt is a difference: between the two readings (one sees an asked part, or calls it the same work,
+    the other not), or between both readings and a rule of code (a label whose word stands in no quote, 'only maintenance'). Where BOTH readings miss an asked
+    part there is no doubt: it is not shown (DECISIONS 5). Writes `disputed_parts` {condition: why} and `doubt` for one_step_short."""
     names = {a["n"]: a["text"] for a in part.get("attributes") or []}
     raw = next((t for t in (verdict.get("trace") or {}).get("parts") or [] if t.get("judge_raw") and t.get("judge_raw_second")), None)
     if not raw:
         return
     readings = [[p for p in r.get("projects") or [] if isinstance(p, dict)] for r in (raw["judge_raw"], raw["judge_raw_second"])]
     for a in part.get("assessments") or []:
-        if a["status"] != "related" or a.get("work_type") != "same" or not a.get("shows") or not a.get("missing") or \
-                _SETTLED.search(" ".join(a.get("caveats") or [])):
+        caveats = " ".join(a.get("caveats") or [])
+        if a["status"] != "related" or _HARD.search(caveats):
             continue
         ids = set(a.get("evidence_ids") or [])
-        quotes = [str(by_id[i]["quote"]) for i in ids if i in by_id]
+        quotes = " ".join(" ".join(str(by_id[i]["quote"]).lower().split()) for i in ids if i in by_id)
         twins = [max((p for p in r if ids & set(p.get("evidence_ids") or [])), key=lambda p: len(ids & set(p["evidence_ids"])), default=None) for r in readings]
-        if None in twins or any(p.get("work_type") != "same" for p in twins):
+        if None in twins:
             continue
-        for n in a["missing"]:
-            seen = [n in {int(x) for x in p.get("shows") or [] if str(x).isdigit()} for p in twins]
-            if seen.count(True) != 1 or not about_the_work(names.get(n, "")):
+        kinds = [str(p.get("work_type") or "different") for p in twins]
+        shows = [{int(x) for x in p.get("shows") or [] if str(x).isdigit()} for p in twins]
+        if "different" in kinds or not (shows[0] | shows[1]):
+            continue  # both 'different': dropped; one 'different': PQ's own rule has made it possible or found a hard fact
+        disputed = {}
+        for n in a.get("missing") or []:
+            seen = [n in x for x in shows]
+            if not any(seen):
                 continue
-            named = (twins[seen.index(True)].get("options_shown") or {}).get(str(n)) or []
-            words = [str(o.get("quoted_as") or "") for o in named if isinstance(o, dict)]
-            if named and not any(w and " ".join(w.lower().split()) in " ".join(" ".join(quotes).lower().split()) for w in words):
-                continue  # the reading that sees it quotes words that are not in the papers
-            a.setdefault("disputed_parts", []).append(n)
+            said = [str(o.get("quoted_as") or "") for p in twins for o in (p.get("options_shown") or {}).get(str(n)) or [] if isinstance(o, dict)]
+            if all(seen):  # code took it away although both readings see it
+                disputed[n] = f"both readings see {names.get(n, n)}, but its own word stands in no quote"
+            elif said and not any(_in_the_papers(w, quotes) for w in said):
+                continue  # the one reading that sees it quotes words that are not in the papers
+            else:
+                disputed[n] = f"one of two readings sees {names.get(n, n)}, the other does not"
+        if disputed:
+            a["disputed_parts"] = disputed
+        if a.get("work_type") == "different" and _MAINTAINED in caveats:  # both readings call it the work asked, a rule of words does not
+            a["work_type"], a["doubt"] = "close", "both readings call it the work asked; its quotes speak only of supply, hosting or maintenance"
+            a["shows"] = sorted(shows[0] & shows[1]) or sorted(shows[0] | shows[1])
+            a["missing"] = [n for n in names if n not in a["shows"]]
 
 
 def settle_counts(ctx: Ctx, part: dict[str, Any], requirement: str) -> None:
@@ -324,7 +351,7 @@ def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_i
     for a in part.get("assessments") or []:
         caveats = " ".join(a.get("caveats") or [])
         if a["status"] != "related" or a.get("work_type") not in ("same", "close") or not a.get("evidence_ids") or \
-                _SETTLED.search(caveats) or not a.get("shows") or len([m for m in a.get("missing") or [] if m not in (a.get("disputed_parts") or [])]) > MAX_OPEN:
+                (_HARD if a.get("doubt") else _SETTLED).search(caveats) or not a.get("shows") or len([m for m in a.get("missing") or [] if m not in (a.get("disputed_parts") or [])]) > MAX_OPEN:
             continue
         late = out_of_time(ctx, a, requirement)
         if late:
@@ -332,13 +359,17 @@ def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_i
             continue
         if not a.get("dates") and lookback(requirement, ctx.bid_date) and "date not shown" not in caveats:
             a["caveats"] = list(a.get("caveats") or []) + ["date not shown in the documents, so it cannot be placed in the look-back period"]
+        if not a.get("missing") and a.get("doubt"):
+            a.update(status="close", open_conditions=[a["doubt"]])
+            a["caveats"] = [c for c in a.get("caveats") or [] if _MAINTAINED not in c] + [a["doubt"]]
+            continue
         if not a.get("missing"):  # every condition shown; only its date could not be read
             if "date not shown" in caveats:
                 a.update(status="close", open_conditions=["its date"])
             continue
-        if set(a["missing"]) <= set(a.get("disputed_parts") or []):  # nothing else is missing: possible, both views said
+        if set(a["missing"]) <= set(a.get("disputed_parts") or {}):  # nothing else is missing: possible, both views said
             a.update(status="close", open_conditions=[names.get(m, str(m)) for m in a["missing"]])
-            a["caveats"] = list(a.get("caveats") or []) + ["one of two readings sees " + ", ".join(names.get(m, str(m)) for m in a["missing"]) + ", the other does not"]
+            a["caveats"] = list(a.get("caveats") or []) + list((a.get("disputed_parts") or {}).values())
             continue
         asked.append(a)
     if not asked or not ctx.llm.enabled:
@@ -364,6 +395,7 @@ def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_i
         if all(x in ("not_stated", "part") for x in answers):
             # one of several things asked is not shown (DECISIONS 1): the project counts for the others, if its completion paper names one
             a.update(status="close", open_conditions=[names.get(m, str(m)) for m in a["missing"]], part_only="part" in answers)
+            a["caveats"] = list(a.get("caveats") or []) + list((a.get("disputed_parts") or {}).values())
 
 
 _DONE_SYSTEM = (
@@ -709,7 +741,7 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
     widened = only_the_rows_words(p, str(verdict.get("requirement") or ""))
     names = {a["n"]: a["text"] for a in p.get("attributes") or []}
     settle_counts(ctx, p, str(verdict.get("requirement") or ""))
-    seen_by_one(p, verdict, by_id)
+    doubts(p, verdict, by_id)
     settle_client_kind(ctx, p, by_id, str(verdict.get("requirement") or ""))
     one_step_short(ctx, p, by_id, str(verdict.get("id")), str(verdict.get("requirement") or ""))
     needs_done = needs_completion_proof(verdict.get("evidence_required"))
@@ -726,8 +758,9 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
         ev = [by_id[i] for i in ids if i in by_id]
         client = next((str(e.get("client")) for e in ev if e.get("client")), "")
         why = [c for c in a.get("caveats") or []]
-        if a.get("missing"):
-            why.append("not shown: " + "; ".join(names.get(n, str(n)) for n in a["missing"]))
+        unsaid = [names.get(n, str(n)) for n in a.get("missing") or [] if n not in (a.get("disputed_parts") or {})]
+        if unsaid:
+            why.append("not shown: " + "; ".join(unsaid))
         status = PROVEN if a["status"] == "match" else POSSIBLE
         if status == PROVEN and a["project"] in doubted:
             status = POSSIBLE
