@@ -222,6 +222,15 @@ Telemetry records each call's `purpose` and `section` (`all`, `details`, `pq`, `
    - `counting_rules` of an experience row also holds the tender's rule on which projects or papers count (repeated in `evidence_required`).
    - The EMD / bid security is a row of its own at stage `submission`: a formality, never a judged bid condition.
    - `pq_criteria[].parts` holds only restatements for display: nothing in it needs a verdict of its own.
+   - The fact audit (`fact_enrich.py`) only completes a row from its own clause; papers it names go to `evidence_required`. What it named but
+     did not add (another clause, letterhead ...) is listed in `extraction.fact_enrich.left_off`.
+   - `extraction.harvest.restored`: texts that were folded into other rows step by step and whose threshold or rule was then judged nowhere;
+     they are rows again (`nothing_lost`). `consolidated` and `other_gate` list what the clean-up steps merged and relabelled.
+   - When the value a condition points at is not found with certainty, its `requirement` ends with "[value not found in the tender documents: ...]"
+     and the row has `needs_review` with a reason.
+   - A condition that points at a field of the bid details ("as indicated above") carries that field's label and value at the end of its
+     `requirement`; the part "Value printed in the bid details" names the page (`pointers.py`).
+   - `evaluation_method.category_minimums` entries filled by code ("minimum 70% in each of the parameters") also have `page` and `quote`.
    - `evaluation_method.marks_check` (`marks.py`, only when the technical rows and the total differ): `verdict` = `total_corrected` (the total was
      technical + financial; the model's value is in `total_technical_marks_by_model`), `rows_recovered` (rows with `recovered_from_table: true`, to be
      reviewed), `tender_inconsistent` (every printed row is there: listed under `ambiguities`, the rubric is complete) or `unresolved` (incomplete).

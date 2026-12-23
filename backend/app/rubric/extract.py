@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..settings import RUBRIC_MODEL, RUBRIC_STRONG_MODEL, Settings
-from .gateway import Gateway, parse_json_lenient
+from .gateway import Gateway, GatewayError, parse_json_lenient
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
 from .page_filter import non_rule_page_keys
 from .page_reader import bad_reading
@@ -504,8 +504,11 @@ class Session:
         """The first call (thinking per RUBRIC_FIRST_THINK); if its answer is cut off / empty / not JSON / a
         thinking loop, one controlled retry with thinking off."""
         sec_max = (20000 if section == "pq" else (9000 if section == "tq" else self.cfg.rubric_max_tokens)) if not self.cfg.rubric_first_think else self.cfg.rubric_max_tokens
-        parsed = self.call("rubric_extract", section, self.cfg.rubric_first_think, sec_max, user,
-                           images)
+        try:
+            parsed = self.call("rubric_extract", section, self.cfg.rubric_first_think, sec_max, user,
+                               images)
+        except GatewayError:  # the server failed for longer than the retries last: the second call, on the other model, decides
+            parsed = None
         empty_pq = (section == "pq" and isinstance(parsed, dict) and not (parsed.get("pq_criteria") or []))
         if parsed is None or empty_pq:
             fb_model = RUBRIC_MODEL if section in ("pq", "tq", "amendments") and RUBRIC_STRONG_MODEL != RUBRIC_MODEL else None
