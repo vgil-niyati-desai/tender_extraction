@@ -317,7 +317,8 @@ def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     r.measured += [str(t.get("segment") or ""), " ".join(t["fys"]), str(t["period_how"]), *[m.group(0) for m in P.PERIOD_RX.finditer(text)]]
     if re.search(r"\bnet[\s-]*worth\b", text, re.I) and t["measure"] is not None:  # 'turnover with positive net worth': asked too, by PQ's own check
         when = P.PERIOD_RX.search(text)
-        v = r.take(r.ask(ctx, item, f"The bidder should have a positive net worth{f' in the {when.group(0)}' if when else ''}.", "net_worth", part=".n"))
+        least = re.search(r"\bnet[\s-]*worth\b[^.;\d]{0,40}(" + _AMOUNT_PRINTED.pattern + ")", S.normalise(text), re.I)
+        v = r.take(r.ask(ctx, item, f"The bidder should have a {f'net worth of not less than {least.group(1).strip()}' if least else 'positive net worth'}{f' in the {when.group(0)}' if when else ''}.", "net_worth", part=".n"))
         if v["verdict"] != I.MEETS:
             t["open"].append(f"positive net worth: {v['explanation'][:200]}")
             r.open.append(t["open"][-1])
@@ -611,7 +612,7 @@ def registration(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
 
 
 _MEASURED = {  # what a check looks at without a question to PQ, in words
-    I.CERT: "certification certificates certified certificate valid validity in force current quality product company maturity level leve lev iso iec cmmi cmm appraisal standard security audit report",
+    I.CERT: "certification certificates certified certificate process possess valid validity in force current quality product company maturity level leve lev iso iec cmmi cmm appraisal standard security audit report",
     I.TURNOVER: "annual average cumulative aggregate total consecutive turnover over each any one financial fiscal years last previous preceding three audited statement balance sheet profit loss account chartered accountant statutory auditor ca certificate till",
     I.YEARS: "years since inception incorporation in business operation operations existence established incorporated registered presence company firm experience domain field industry",
     I.OTHER_FIN: "financial fiscal years last three net worth positive profit after tax pat solvency bank banker certificate audited balance sheet",
@@ -634,7 +635,7 @@ def _nothing_unasked(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any
     if not any(u["status"] == E.PROVEN for u in r.units) and not r.proven_marks:
         return
     tested = [f"{n:g}" for n in _scheme_figures(s) for n in ({n, n / CR, n / 1e5} if n >= 1e5 else {n})]  # tested against by the marking scheme
-    asked = [_MEASURED.get(kind, "")] + [str(u["unit"]) for u in r.units] + r.measured
+    asked = [_MEASURED.get(kind, "")] + [" ".join(m.group(0) for m in E._CERT_TOKEN.finditer(str(u["unit"]))) if kind == I.CERT else str(u["unit"]) for u in r.units] + r.measured  # of a certificate row only the certificate is asked
     left = whole_row.unasked(item, asked, tested)
     if left and ctx.llm.enabled:  # the list of things asked says which of them ask something; without a whole list all of them do
         got = checklist(ctx.llm, str(item.get("title") or ""), str(item.get("description") or item.get("source_quote") or ""), str(item.get("_parent_text") or ""), section=item["id"])

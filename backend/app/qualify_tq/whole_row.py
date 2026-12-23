@@ -153,14 +153,17 @@ def unasked(item: dict[str, Any], asked: list[str], tested: list[str] = ()) -> l
     from . import items as I
     body = _NOTE.sub(" ", S.normalise(str(item.get("description") or item.get("source_quote") or "")))
     whole = " . ".join([str(item.get("title") or ""), *[_bare(x) for x in _lines(item)], str(item.get("_parent_text") or "")])
-    plain = f"{item.get('title') or ''}. {I.strip_marking(body)}"
+    slabs = [x for line in _lines(item) for x, m in S.pairs(line) if m > 0]  # one label is no scale: its figures are conditions ('net worth of Rs 5 crore: 5 marks')
+    plain = f"{item.get('title') or ''}. " + (I.strip_marking(body) if len(slabs) > 1 else " . ".join(_bare(x) for x in _lines(item)))
     have, figures = limits(" ".join(asked)), {w.strip(".,").replace(",", "") for w in re.findall(r"\d[\d,.]*", " ".join(asked))}
     out = []
     for w in re.findall(r"\bsystem\s+integrators?\b|\bco-?\s?op\b|[A-Za-z][A-Za-z'\u2019\-]*[A-Za-z]", whole, re.I):
         c = limits(w)
         if c and not c <= have:
             out.append(w)
-    sizes = [m.group(1) for m in _SIZE.finditer(whole)]
+    counted = [m.group(2).lower() for x in slabs for m in _SIZE.finditer(x) if not re.search(r"lakh|crore", m.group(0), re.I)] if len(slabs) > 1 else []
+    # '2 buildings: 4 marks; 5 buildings: 12 marks' counts buildings, the scheme tests it; '300 beds' stands in one slab only
+    sizes = [m.group(1) for m in _SIZE.finditer(whole) if counted.count(m.group(2).lower()) < 2]
     for w, known in [(w, figures | set(tested)) for w in re.findall(r"(?<![\d.,])\d[\d,.]*", plain)] + [(w, figures) for w in sizes]:
         n = w.strip(".,").replace(",", "")
         if re.fullmatch(r"\d+(?:\.\d+)?", n) and n not in known and f"{float(n):g}" not in known:

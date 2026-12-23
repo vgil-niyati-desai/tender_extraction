@@ -70,3 +70,18 @@ def test_a_kind_of_staff_is_not_proven_by_a_number_of_employees(monkeypatch, tex
     monkeypatch.setattr(E, "ask_pq", ask)
     row = M.evaluate_item(CTX, item("Staff on payroll", text))
     assert "50 employees" in asked[0] and [u["status"] for u in row["units"]] == [status]
+
+
+@pytest.mark.parametrize("title, text, asked, left", [
+    ("School buildings", "1-2 buildings: 4 marks; 3-4 buildings: 8 marks", ["School buildings"], []),                                     # what the slabs count
+    ("Hospital software", "1 hospital of 300 beds: 4 marks; 2 hospitals: 8 marks", ["Hospital software"], ["beds", "300"]),               # a size in one slab
+    ("Turnover", "Turnover with a net worth of Rs. 90 crore: 5 marks.", ["turnover with a positive net worth"], ["90"]),                 # one label is no scale
+    ("Core banking", "Core banking | 2 projects - 4 marks | 3 projects - 7 marks (only projects in scheduled banks count)", ["Core banking"], ["scheduled", "banks"])])
+def test_what_a_flattened_table_prints_is_not_lost(title, text, asked, left):
+    assert W.unasked(item(title, text), asked, ["2", "3", "1"]) == left
+
+
+def test_a_second_thing_beside_a_certificate_is_not_proven_by_it(monkeypatch):
+    monkeypatch.setattr(E, "cert_unit", lambda ctx, it, label, n, marks=None: {"unit": label, "marks": marks, "status": "proven", "evidence_ids": [], "_evidence": [], "why": [], "to_get": None})
+    row = M.evaluate_item(CTX, item("Quality certification", "Valid ISO 9001 certificate issued by a body accredited in Norway: 10 marks."))
+    assert row["evidence_verdict"] == "Partially Meets" and row["proven_marks"] == 0.0 and "Norway" in " ".join(row["to_confirm"])
