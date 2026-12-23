@@ -1,21 +1,27 @@
 """May this row's Meets stand? The ONE place where that is asked for technical rows.
 
 ``why_not`` gets the whole condition, the questions that were really asked and what they rest on, and returns the reasons why nothing in the row may be called proven; [] lets it stand. It FAILS
-CLOSED: an error, no model or no complete list is a reason, never a pass. Whatever wins the comparison of approaches (issue_board/FALSE_MEETS_BAKEOFF.md) replaces ``GUARD`` below or is
-put behind it; nothing else in this package has to change. ``match`` lowers the row, names the reasons and flags it for a person.
+CLOSED: an error, no model, no winner where one is set, or no complete list is a reason, never a pass. ``match`` lowers the row, names the reasons and flags it for a person.
+
+ONE SETTING, ``MODE``, decides who is asked (coordinator, 23 Dec 2026; the winner comes from the comparison in issue_board/FALSE_MEETS_BAKEOFF.md):
+  "own"      our own guard by words alone: until there is a winner
+  "replace"  the winner alone: when it leaves no false Meets on the 60 technical cases of the arena
+  "behind"   our guard first, then the winner on what our guard lets stand: when it leaves even one. It can then only take a Meets away
+To put the winner in: set ``WINNER`` to a function (ctx, case) -> reasons, [] when the Meets may stand; ``case`` has the arena's format (as_case). Then set ``MODE``.
 """
 from __future__ import annotations
 
 from typing import Any, Callable
 
 from backend.app.qualify import experience as X
+from backend.app.qualify.context import Ctx
 
 from . import items as I
 from . import whole_row
 from .asked import checklist
 
 
-def by_words(ctx: Any, row: dict[str, Any]) -> list[str]:
+def by_words(ctx: Ctx, row: dict[str, Any]) -> list[str]:
     """The words and figures of the row that restrict something and stood in no question. The checklist says which of them ask something; without a whole list all of them do."""
     item, kind = row["item"], row["kind"]
     figures = {**item, **{k: X.plain_numbers(str(item[k])) for k in ("title", "description", "source_quote", "_parent_text") if item.get(k)}}  # 'five hundred employees' is 500
@@ -43,12 +49,62 @@ def choices_asked(entries: list[dict[str, Any]], have: set[str]) -> set[str]:
 
 
 GUARD: Callable[[Any, dict[str, Any]], list[str]] = by_words
+WINNER: Callable[[Any, dict[str, Any]], list[str]] | None = None
+MODE = "own"  # "own" | "replace" | "behind"
 
 
-def why_not(ctx: Any, row: dict[str, Any]) -> list[str]:
-    """``row``: item (title, description, _parent_text ...), kind (items.EXPERIENCE ...), asked (every question put and what a check used without one), tested (figures the marking scheme
-    tests), units (what is called proven, with evidence and quotes), pq (PQ's verdicts and parts)."""
+# the arena's (PQ's) names for our kinds of row
+_CHECK = {I.EXPERIENCE: "similar_experience", I.YEARS: "years_in_business", I.TURNOVER: "turnover", I.OTHER_FIN: "net_worth", I.CERT: "certification", I.OWNERSHIP: "product_ownership", I.PRESENCE: "local_presence",
+          I.HEADCOUNT: "personnel", I.REGISTRATION: "tax_registration"}
+
+
+def as_case(ctx: Ctx, row: dict[str, Any]) -> dict[str, Any]:
+    """The row in the arena's format: the whole condition, the row's Meets with its parts, the quotes it rests on and the pages they stand on. The winner sees what it was scored on."""
+    item, units = row["item"], [u for u in row["units"] if u["status"] == "proven"]
+    quotes, pages = {}, {}
+    for e in (e for u in units for e in u.get("_evidence") or []):
+        name = str(e.get("file_name") or e.get("pms_doc_id") or "?")
+        quotes.setdefault(str(e["id"]), {"id": str(e["id"]), "paper": name, "type": e.get("document_type"), "date": e.get("document_date"), "client": e.get("client"), "project": e.get("project_title"),
+                                         "page": e.get("page"), "quote": e.get("quote"), "read_by": e.get("extracted_by"), "fact": e.get("fact")})
+        if e.get("pms_doc_id") and e.get("page") is not None and str(e["page"]) not in pages.get(name, {}):
+            pages.setdefault(name, {})[str(e["page"])] = str(ctx.doc(e["pms_doc_id"], max_chars=60000)[1].get(e["page"]) or "")
+    tender, who = ctx.tender or {}, ctx.identity or {}
+    parent = str(item.get("_parent_text") or "").strip()
+    text = f"{item.get('title') or ''}. {item.get('description') or item.get('source_quote') or ''}"
+    return {"id": str(item.get("id")), "condition": f"{parent}. {text}" if parent else text, "proof_asked": str(item.get("evidence_required") or ""),
+            "bid_date": ctx.bid_date.isoformat() if ctx.bid_date else None, "tender": {"title": tender.get("title")},
+            "bidder": {"name": who.get("legal_name"), "pan": who.get("pan"), "cin": who.get("cin")},
+            "row": {"verdict": "Meets", "checks": [_CHECK.get(row["kind"], row["kind"])], "explanation": "; ".join(str(u["unit"]) for u in units), "review": [],
+                    "parts": [{"part": str(u["unit"]), "check_type": _CHECK.get(row["kind"], row["kind"]), "verdict": "Meets", "explanation": "; ".join(map(str, u.get("why") or [])),
+                               "evidence": [str(e["id"]) for e in u.get("_evidence") or []], "formality": False} for u in units]},
+            "evidence": list(quotes.values()), "pages": pages}
+
+
+def _asked(guard: Callable[[], list[str]]) -> list[str]:
     try:
-        return list(GUARD(ctx, row))
+        return [str(x) for x in guard()]
     except Exception as error:  # noqa: BLE001 - it fails closed
         return [f"whether everything the row asks was checked could not be established ({type(error).__name__})"]
+
+
+def _winner(ctx: Ctx, row: dict[str, Any]) -> list[str]:
+    if WINNER is None:
+        raise RuntimeError("no winner is put in")
+    if not getattr(ctx.llm, "enabled", False) and not getattr(WINNER, "needs_no_model", False):
+        raise RuntimeError("no model")
+    got = WINNER(ctx, as_case(ctx, row))
+    if not isinstance(got, list):  # None or a bare yes is no answer
+        raise TypeError("no list of reasons")
+    return got
+
+
+def why_not(ctx: Ctx, row: dict[str, Any]) -> list[str]:
+    """``row``: item (title, description, _parent_text ...), kind (items.EXPERIENCE ...), asked (every question put and what a check used without one), tested (figures the marking scheme
+    tests), units (what is called proven, with evidence and quotes), pq (PQ's verdicts and parts)."""
+    if MODE == "own":
+        return _asked(lambda: GUARD(ctx, row))
+    if MODE == "replace":
+        return _asked(lambda: _winner(ctx, row))
+    if MODE == "behind":
+        return _asked(lambda: GUARD(ctx, row)) or _asked(lambda: _winner(ctx, row))
+    return [f"whether everything the row asks was checked could not be established (unknown setting '{MODE}')"]

@@ -347,3 +347,51 @@ def shown(name, status, why=()):
 def test_the_first_line_says_what_was_found_and_why_it_is_only_possible(row, begins, holds, never):
     line = M.first_line(row)
     assert line.startswith(begins) and holds in line and never not in line
+
+
+OK, NO = (lambda ctx, x: []), (lambda ctx, x: ["the place is not shown"])
+
+
+def _boom(ctx, x):
+    raise ValueError("x")
+
+
+@pytest.mark.parametrize("mode, own, winner, stands", [
+    ("own", OK, None, True), ("own", NO, OK, False),
+    ("replace", NO, OK, True), ("replace", OK, NO, False), ("replace", OK, None, False), ("replace", OK, _boom, False), ("replace", OK, lambda ctx, x: None, False),
+    ("behind", OK, OK, True), ("behind", NO, OK, False), ("behind", OK, NO, False), ("behind", OK, None, False), ("behind", OK, _boom, False), ("something", OK, OK, False)])
+def test_one_setting_decides_who_is_asked_and_every_way_fails_closed(monkeypatch, mode, own, winner, stands):
+    monkeypatch.setattr(stand, "GUARD", own), monkeypatch.setattr(stand, "WINNER", winner), monkeypatch.setattr(stand, "MODE", mode)
+    ctx = SimpleNamespace(**{**CTX.__dict__, "llm": SimpleNamespace(enabled=True)})
+    monkeypatch.setattr(stand, "as_case", lambda ctx, row: {})
+    assert (stand.why_not(ctx, {}) == []) is stands
+
+
+@pytest.mark.parametrize("needs_no_model, stands", [(False, False), (True, True)])
+def test_without_a_model_only_a_winner_that_needs_none_lets_a_meets_stand(monkeypatch, needs_no_model, stands):
+    def winner(ctx, case):
+        return []
+    winner.needs_no_model = needs_no_model
+    monkeypatch.setattr(stand, "WINNER", winner), monkeypatch.setattr(stand, "MODE", "replace"), monkeypatch.setattr(stand, "as_case", lambda ctx, row: {})
+    assert (stand.why_not(CTX, {}) == []) is stands
+
+
+def test_our_guard_is_not_followed_by_a_costly_question_when_it_already_says_no(monkeypatch):
+    calls = []
+    monkeypatch.setattr(stand, "GUARD", NO), monkeypatch.setattr(stand, "WINNER", lambda ctx, case: calls.append(1) or []), monkeypatch.setattr(stand, "MODE", "behind")
+    assert stand.why_not(CTX, {}) == ["the place is not shown"] and not calls
+
+
+def test_the_winner_sees_a_technical_row_in_the_arenas_format(monkeypatch):
+    seen = []
+    e = {"id": "e1", "pms_doc_id": "d1", "file_name": "iso.pdf", "document_type": "Certificate", "document_date": "2025-01-01", "page": 2, "quote": "ISO 9001", "extracted_by": "rule", "fact": "valid"}
+    monkeypatch.setattr(E, "cert_unit", lambda ctx, it, label, n, marks=None: {"unit": label, "marks": marks, "status": "proven", "evidence_ids": ["e1"], "_evidence": [e], "why": [], "to_get": None})
+    winner = lambda ctx, case: seen.append(case) or ["not issued in Norway"]  # noqa: E731
+    monkeypatch.setattr(stand, "WINNER", winner), monkeypatch.setattr(stand, "MODE", "replace")
+    winner.needs_no_model = True
+    ctx = SimpleNamespace(**{**CTX.__dict__, "identity": {"legal_name": "Alpha Ltd"}, "doc": lambda *a, **k: ({}, {2: "Certificate ISO 9001 for Alpha Ltd"})})
+    row = M.evaluate_item(ctx, item("Quality certification", "Valid ISO 9001 certificate issued in Norway: 10 marks."))
+    case = seen[0]
+    assert set(case) == {"id", "condition", "proof_asked", "bid_date", "tender", "bidder", "row", "evidence", "pages"} and "issued in Norway" in case["condition"]
+    assert case["evidence"][0]["paper"] == "iso.pdf" and case["pages"] == {"iso.pdf": {"2": "Certificate ISO 9001 for Alpha Ltd"}} and case["row"]["parts"][0]["evidence"] == ["e1"] and case["row"]["checks"] == ["certification"]
+    assert row["evidence_verdict"] == "Unable to Verify" and "not issued in Norway" in row["to_confirm"]
