@@ -18,6 +18,22 @@ EXPERIENCE, YEARS, TURNOVER, OTHER_FIN = "experience", "years", "turnover", "oth
 CERT, OWNERSHIP, PRESENCE, HEADCOUNT, PERSON = "certification", "ownership", "presence", "headcount", "person"
 REGISTRATION = "registration"
 EVIDENCE_TYPES = (EXPERIENCE, YEARS, TURNOVER, OTHER_FIN, CERT, OWNERSHIP, PRESENCE, HEADCOUNT, REGISTRATION)
+# the kinds of condition of DECISIONS 13, in its words: the gate that lets a kind decide, and the scorer per kind, read them from every row (``condition_kinds``)
+CONDITION_KINDS = ("turnover", "net worth", "profit", "solvency", "certificates", "registration and tax", "company age", "years in a field", "past work", "staff", "office and place", "OEM", "person", "other")
+_KIND_OF = {EXPERIENCE: "past work", TURNOVER: "turnover", CERT: "certificates", REGISTRATION: "registration and tax", PRESENCE: "office and place", HEADCOUNT: "staff", OWNERSHIP: "OEM", PERSON: "person"}
+_KIND_OF_QUESTION = {"net_worth": "net worth", "profit": "profit", "solvency": "solvency", "years_in_business": "company age", "personnel": "staff", "local_presence": "office and place",
+                     "tax_registration": "registration and tax", "certification": "certificates", "experience_similar_works": "past work"}
+
+
+def condition_kinds(row_type_: str, questions: list[str], field: bool = False) -> list[str]:
+    """Every kind of condition a row holds: its own and those of the further questions asked for it ('turnover with positive net worth'). A row follows its weakest kind."""
+    own = [_KIND_OF[row_type_]] if row_type_ in _KIND_OF else []
+    if row_type_ == YEARS:  # the firm's age, or its years in a line of work, which past work shows
+        return ["years in a field" if field else "company age"]
+    more = [_KIND_OF_QUESTION[q] for q in questions if q in _KIND_OF_QUESTION]
+    return list(dict.fromkeys(own + more)) or ["other"]
+
+
 MEETS, PARTIAL, UTV, DNM = "Meets", "Partially Meets", "Unable to Verify", "Does Not Meet"
 
 # ---- why a person must score a row (the thing scored, not a passing mention)

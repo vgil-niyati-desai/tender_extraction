@@ -85,3 +85,17 @@ def test_a_second_thing_beside_a_certificate_is_not_proven_by_it(monkeypatch):
     monkeypatch.setattr(E, "cert_unit", lambda ctx, it, label, n, marks=None: {"unit": label, "marks": marks, "status": "proven", "evidence_ids": [], "_evidence": [], "why": [], "to_get": None})
     row = M.evaluate_item(CTX, item("Quality certification", "Valid ISO 9001 certificate issued by a body accredited in Norway: 10 marks."))
     assert row["evidence_verdict"] == "Partially Meets" and row["proven_marks"] == 0.0 and "Norway" in " ".join(row["to_confirm"])
+
+
+@pytest.mark.parametrize("row_type, questions, field, kinds", [
+    ("experience", ["experience_similar_works"], False, ["past work"]), ("turnover", ["net_worth"], False, ["turnover", "net worth"]), ("other_financial", ["solvency"], False, ["solvency"]),
+    ("years", ["years_in_business"], False, ["company age"]), ("years", ["years_in_business", "experience_similar_works"], True, ["years in a field"]),
+    ("ownership", ["", "experience_similar_works"], False, ["OEM", "past work"]), ("person", [], False, ["person"]), ("other_financial", [""], False, ["other"])])
+def test_every_row_carries_the_kinds_of_its_conditions(row_type, questions, field, kinds):
+    from backend.app.qualify_tq import items as I
+    assert I.condition_kinds(row_type, questions, field) == kinds and set(kinds) <= set(I.CONDITION_KINDS)
+
+
+def test_a_failed_row_and_a_row_for_a_person_carry_a_kind_too():
+    assert M._failed(item("x", "y"), ValueError("z"))["condition_kinds"] == ["other"]
+    assert M.evaluate_item(CTX, item("Technical presentation", "Presentation before the committee: 10 marks"))["condition_kinds"] == ["person"]

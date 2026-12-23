@@ -58,6 +58,8 @@ class Result:
         self.pq: list[dict[str, Any]] = []
         self.rejected: list[str] = []
         self.basis: str | None = None
+        self.questions: list[str] = []  # the PQ category of each question asked: the kinds of condition in this row
+        self.field = False  # a years row that names a line of work
         self.measured: list[str] = []  # words and figures of the row a check used without asking PQ
         self.below_lowest = False
         self.person_reason: str | None = None
@@ -65,6 +67,7 @@ class Result:
     def ask(self, ctx: Ctx, item: dict[str, Any], requirement: str, category: str, **kw: Any) -> dict[str, Any]:
         """Put a question to PQ and remember its words: what no question holds was not checked (_nothing_unasked)."""
         self.measured.append(requirement)
+        self.questions.append(category)
         return E.ask_pq(ctx, item, requirement, category, **kw)
 
     def take(self, v: dict[str, Any]) -> dict[str, Any]:
@@ -365,6 +368,7 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     text = E.conditions(item)
     top = S.top_need(s) or 1
     field = E.field_of_work(text)
+    r.field = bool(field)
     age_v = r.take(r.ask(ctx, item, f"The company should be in business for at least {int(top)} years.", "years_in_business",
                             part=".a", proof=""))
     inc = ctx.identity.get("incorporated")
@@ -696,7 +700,7 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         "covered": covered, "verdict": None, "evidence_verdict": None, "marks_calculated": False, "proven_marks": None,
         "possible_marks": None, "needs_person_marks": 0.0, "not_available_marks": 0.0, "person_reason": None, "basis": None,
         "to_get": [], "to_confirm": [], "needs_review": [], "notes": [], "units": [], "evidence": [], "not_counted": [], "pq": [],
-        "scheme": {k: v for k, v in s.items()}, "parent": item.get("_parent_id")}
+        "scheme": {k: v for k, v in s.items()}, "parent": item.get("_parent_id"), "condition_kinds": I.condition_kinds(kind["type"], [])}
     if not maxm:
         row["person_reason"] = "carries no marks of its own; its conditions are applied to the rows under it"
         row["seconds"] = round(time.monotonic() - t0, 2)
@@ -706,6 +710,7 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         return row
     r = CHECKS[kind["type"]](ctx, item, s)
     _nothing_unasked(ctx, item, kind["type"], s, r)
+    row["condition_kinds"] = I.condition_kinds(kind["type"], r.questions, r.field)
     row["needs_review"] += [f"marking scheme: {f}" for f in s["flags"]]
     by_person = bool(kind.get("marks_by_person"))
     calculated = r.proven_marks is not None and s["readable"] and not by_person
@@ -747,7 +752,7 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
 
 def _failed(item: dict[str, Any], error: Exception) -> dict[str, Any]:
     maxm = float(item.get("max_marks") or 0)
-    return {"id": item["id"], "title": item.get("title"), "max_marks": maxm, "type": "error", "covered": False, "verdict": None,
+    return {"id": item["id"], "title": item.get("title"), "max_marks": maxm, "type": "error", "condition_kinds": ["other"], "covered": False, "verdict": None,
             "proven_marks": None, "possible_marks": None, "needs_person_marks": maxm, "not_available_marks": 0.0,
             "person_reason": "the check failed; a person must look", "error": f"{type(error).__name__}: {error}"}
 
