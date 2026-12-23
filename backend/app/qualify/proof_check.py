@@ -178,7 +178,7 @@ def hand_in(condition: str, proof_asked: str) -> set[int]:
             out |= set(_find(piece, tokens) or [])
     for lo, hi in sorted({_sentence(condition, t[1]) for t in tokens}):  # 'Rs. 50' does not end a sentence
         sentence = condition[lo:hi]
-        if _HAND_IN.search(sentence) and not re.search(r"\b(?:bidder|agency|firm|company|vendor|provider)\b.{0,40}\b(?:have|has|possess|hold|be)\b", sentence, re.I) \
+        if _HAND_IN.search(sentence) and not re.search(r"\b(?:bidder|agency|firm|company|vendor|provider)\b.{0,40}\b(?:have|has|possess|hold|be)\b(?!\s+to\s+(?:furnish|submit|provide|enclose|upload|attach))", sentence, re.I) \
                 and not re.match(r"\W*(?:the\s+|a\s+)?(?:main\s+|lead\s+)?(?:bidder|agency|firm|company|vendor|tenderer)", sentence, re.I):
             out |= {i for i, t in enumerate(tokens) if lo <= t[1] < hi}
     left = [t for i, t in enumerate(tokens) if i not in out and t[0] not in _FREE]
@@ -792,8 +792,12 @@ def check_figures(fig: Figures, entries: list[dict[str, Any]], skip: list[tuple[
         if not any(by.values()):
             by = _proof_dates(proofs)
         days = [d for ds in by.values() for d in ds if d <= (bid or ref)]
-        age = _AGE.search(near) and not (window and re.search(r"\b(?:completed|executed|implemented|received|undertaken|delivered|projects?|orders?|clients?)\b", c[lo:hi], re.I)
-                                         and not re.search(r"\bexperience\b|existence|\bbusiness\b|\boperat", near, re.I))
+        age = _AGE.search(near)
+        if age and window and re.search(r"\b(?:in|during|within|over|preceding|under)\s+(?:the\s+)?(?:immediately\s+)?$", c[max(lo, a - 28):a], re.I):
+            # 'completed similar works during the last 7 years' is a time to fall in; 'in business for / during the last 3 years' one to fill
+            age = re.search(r"existence|\bbusiness\b|\boperat|continuous|\bheld\b|holding|engaged", near, re.I)
+        elif age and window and re.search(r"\b(?:completed|executed|implemented|received|undertaken|delivered)\b", near, re.I) and not re.search(r"\bfor\s+(?:the\s+)?$|\bsince\s+$", c[max(lo, a - 12):a], re.I):
+            age = re.search(r"\bexperience\b|existence|\bbusiness\b|\boperat", near, re.I)
         if age:
             most = _AT_MOST.search(c[max(lo, a - 30):a])
             if not days:
@@ -1019,7 +1023,10 @@ def verify(condition: str, answer: Any, papers: list[Paper], bid: date | None, p
             return re.match(r"\s*[.:]|\s*\d", tail) is not None
         return re.fullmatch(r"\d{1,2}|[ivx]+|[a-h]", tokens[i][0]) is not None and re.match(r"\s*[.)](?!\d)", tail) is not None and re.search(r"(?:^|[\s(:;,.•])$", head) is not None
 
-    gone = [i for i, t in enumerate(tokens) if not mark(i) and not any(a <= t[1] < b for a, b in fig.done) and i not in covered and i not in away and (t[0] in _TIGHT or t[0] not in _FREE)]
+    def noun(i: int) -> bool:  # 'ISO 9001 and ISO 27001 certifications': the word for what the names before it are
+        return tokens[i][0] in ("certification", "certifications", "certificate", "certificates") and bool({i - 1, i - 2} & covered)
+
+    gone = [i for i, t in enumerate(tokens) if not mark(i) and not noun(i) and not any(a <= t[1] < b for a, b in fig.done) and i not in covered and i not in away and (t[0] in _TIGHT or t[0] not in _FREE)]
     for group in _groups(gone, tokens, condition):
         out["unshown"].append((group, "nobody accounted for these words"))
     # an entry that is nothing but a figure or a period, with quoted words that count: the calculation decides, not the judge's opinion of it
