@@ -14,7 +14,7 @@ NUMBER = rf"(?:\d[\d,]*(?:\.\d+)?|half\s+a\s+dozen|(?:{_NW})(?:[\s-]+(?:{_NW}))*
 UNITS = {"crore": 1e7, "crores": 1e7, "cr": 1e7, "crs": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "million": 1e6, "millions": 1e6,
          "mn": 1e6, "billion": 1e9, "bn": 1e9, "thousand": 1e3}
 _UNIT = r"(?:crores?|crs?|lakhs?|lacs?|millions?|mn|billion|bn|thousand)\b"
-_CUR = r"(?:Rs\b\.?|INR\b|₹|Rupees\b|USD\b|US\s?\$|\$|€|EUR\b|NRs\b\.?|NPR\b|£|GBP\b)"
+_CUR = r"(?<![A-Za-z])(?:Rs\b\.?|INR\b|₹|Rupees\b|USD\b|US\s?\$|\$|€|EUR\b|NRs\b\.?|NPR\b|£|GBP\b)"
 MONEY = re.compile(rf"(?P<cur>{_CUR})\s*(?P<n>{NUMBER})\s*(?:\(\s*\w+\s*\)\s*)?(?:/-)?\s*(?P<unit>{_UNIT})?|(?<![\w.,-])(?P<n2>{NUMBER})\s*(?:\(\s*\w+\s*\)\s*)?(?P<unit2>{_UNIT})"
                    , re.I)
 MONTHS = {m: i for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}

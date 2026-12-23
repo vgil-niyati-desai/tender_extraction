@@ -25,18 +25,23 @@ LIST_SYSTEM = (
     "'including', 'of which'. 'words' are copied from the condition exactly, without any change. One demand per entry, never "
     "two. Only a choice ('A, B or C', 'A / B', 'any two of A, B and C') is ONE entry, with all its options copied in full; it is "
     "'yes' when enough of its options are shown. A paper the condition wants handed in is an entry too.\n"
+    "Together the entries hold every word of the condition. The bidder bids alone: where the condition also names a consortium partner, "
+    "lead member or associate, only the bidder has to show it. A clause that asks nothing of this bidder, because it only explains how "
+    "something is counted or applies to another kind of bidder ('in case of MSME', 'for the purpose of ...'), is an entry with "
+    "'shown': 'rule'; never use 'rule' for anything this bidder has to be, to have or to have done.\n"
     "2. 'who': who or what must show it, in one to three words (bidder, client, office, each employee ...).\n"
     "3. 'proof': the words of the papers that show it, copied exactly and kept short. The words must say it themselves. Not a "
     "proof: something similar, a broader or narrower thing, a paper of another company or person, a cancelled or expired "
     "paper, what is usual or likely. For a figure copy the value with its year; one proof for each year, project or person "
-    "that is needed. For a period, an age or a validity copy the date. Do no sums: code does them. One good proof is enough "
+    "that is needed. For a period, an age or a validity copy the date; years in a line of work need the date "
+    "of a paper about such work, not the date the company was founded. Do no sums: code does them. One good proof is enough "
     "where nothing has to be counted. Each proof is [number of the paper, \"exact words\", \"which one: the year, or the project's "
     "client as written in the paper; else empty\"].\n"
     "4. 'shown': 'yes' only when the proofs cover the complete entry, every word of it; 'no' when the papers do not say it; "
     "'cannot tell' when they are unclear. For a figure 'yes' means that all values needed are copied. When in doubt never "
     "'yes'. 'missing': what is not shown, in a few words; leave it out when 'yes'.\n"
     "Reply with JSON on ONE line without spaces or line breaks between the fields: {\"asked\":[{\"words\":\"...\",\"who\":\"...\","
-    "\"proof\":[[1,\"...\",\"...\"]],\"missing\":\"...\",\"shown\":\"yes|no|cannot tell\"}]}")
+    "\"proof\":[[1,\"...\",\"...\"]],\"missing\":\"...\",\"shown\":\"yes|no|cannot tell|rule\"}]}")
 
 REJECT_SYSTEM = (
     "You sit on the committee of a public tender and look for the strongest honest reason to reject one bidder on ONE "
@@ -120,7 +125,7 @@ also it its their they this that these those which who whose such there here int
 tenderer tenderers agency agencies vendor vendors applicant applicants firm company companies organisation organization participant party parties
 interested participating prospective eligible possess possesses possessing hold holds holding submit submits submitted furnish provide provided
 provides least minimum min not less more or above s nos no number i ii iii iv v vi vii viii ix x b c d e g following below respective said
-bid bids tender proposal rfp he she own itself main lead member consortium partner partners jv joint venture service provider however note further mandatory compulsory during made undertaken received filed earned maintained obtained documentary example case namely both rs inr rupees only of""".split())
+bid bids tender proposal rfp he she own itself main lead member consortium partner partners firms held jv joint venture service provider however note further mandatory compulsory during made undertaken received filed earned maintained obtained documentary example case namely both rs inr rupees only of""".split())
 # words that restrict wherever they stand; they are never free when nobody accounts for them
 _TIGHT = {"not", "only", "each", "every", "all", "no", "own", "itself", "both"}
 _HAND_IN = re.compile(r"\b(?:cop(?:y|ies)\s+of|self[\s-]*attested|certificates?\s+(?:from|by|duly|of|shall|should|to)|supporting\s+documents?|documentary\s+(?:proof|evidence)|"
@@ -224,8 +229,32 @@ class Paper:
                 return list(range(j, j + len(value)))
         return None
 
+    def stitched(self, words: str) -> list[int] | None:
+        """Pieces of one place joined without dots: in order, at most four, close together, and no 'not' or 'cancelled' left out between them.
+        What is calculated is the page's own text from the first piece to the last."""
+        want, names = [t[0] for t in _toks(words)], [t[0] for t in self.tokens]
+        if len(want) < 4:
+            return None
+        for start in (i for i, n in enumerate(names) if n == want[0]):
+            got, k, pieces = [start], 1, 1
+            while k < len(want):
+                at = got[-1] + 1
+                if at < len(names) and names[at] == want[k]:
+                    got.append(at)
+                else:
+                    pair = want[k:k + 2]
+                    jump = next((j for j in range(at, min(at + 40, len(names))) if names[j:j + len(pair)] == pair), None)
+                    if jump is None or pieces == 4 or {"not", "no", "cancelled", "suspended", "withdrawn", "except", "without"} & set(names[at:jump]):
+                        break
+                    got.append(jump)
+                    pieces += 1
+                k += 1
+            if len(got) == len(want):
+                return got
+        return None
+
     def quote(self, words: str) -> tuple[int, int] | None:
-        at = _find(words, self.tokens) or self.cell(words) or self.year_row(words)
+        at = _find(words, self.tokens) or self.cell(words) or self.year_row(words) or self.stitched(words)
         if not at and len(_toks(words)) >= 2 and _find(words, _toks(self.type)):
             return 0, 0  # what kind of paper it is: the judge was told so in its heading; it proves no figure and no name
         if not at:  # a scan that misread letters: the app's own matcher, which refuses a changed figure, name or 'not'
@@ -261,8 +290,13 @@ class Paper:
 
     def dead(self, bid: date | None) -> str | None:
         """Why a certificate does not count on the bid date (DECISIONS.md, 14: a certificate that is renewed or assessed must be issued by then)."""
-        if bid and self.date and self.date > bid and re.search(r"\bCA\b|solvency|ISO|CMMI", self.type, re.I):
-            return f"it is dated {self.date:%d.%m.%Y}, after the last day for bids"
+        said = F.dates(self.text)
+        if bid and re.search(r"\bCA\b|chartered|auditor|solvency|ISO|CMMI", self.type, re.I):
+            issued = [d for a, _, d in said if re.search(r"(?:date\s+of\s+issue|issue\s+date|issued\s+on|\bdated?)\s*[:\-]?\s*$", self.text[max(0, a - 24):a], re.I)]
+            late = min(issued, default=None) if issued else self.date if self.date and (not said or min(d for _, _, d in said) > bid or
+                                                                                        not re.search("ISO|CMMI", self.type, re.I) and self.date in [d for _, _, d in said]) else None
+            if late and late > bid:  # the record's own date may be the day a certificate ends: it counts only when the paper does not say otherwise
+                return f"it is dated {late:%d.%m.%Y}, after the last day for bids"
         last = [d for a, _, d in F.dates(self.text) if _ENDS.search(self.text[max(0, a - 60):a])]
         if bid and last and max(last) < bid and re.search(r"attorney|authori[sz]|resolution", self.type, re.I):
             return f"it ended on {max(last):%d.%m.%Y}, before the bid date"
@@ -434,9 +468,12 @@ class Figures:
             amounts += [(x, y, v, None) for x, y, v in F.plain_amounts(quote) if not any(x < y2 and x2 < y for x2, y2, _, _ in amounts)]
             amounts.sort()
             amounts = [x for x in amounts if not any(x[0] < y[1] and y[0] < x[1] for y in F.years(quote))]
+            page = paper.text
+            if not amounts and len(F.years(quote)) == 1:  # only the year of a table row is quoted: its amount is read from the page
+                near = [x for x in F.plain_amounts(page) if b <= x[0] < b + 80][:1]
+                amounts = [(x - a, y - a, v, None) for x, y, v in near if F.table_year(page, x) == F.years(quote)[0][2]]
             if not amounts:
                 continue
-            page = paper.text
             under = [_label_of(page, a + x[0], metric) for x in amounts]
             amounts = [x for x, u in zip(amounts, under) if u is None]
             if not amounts:
@@ -586,6 +623,8 @@ _MORE_STANDARD = re.compile(r"(?<![\d.,/-])(?P<n>\d{5}(?:-\d)?|9001|9000|14001)(
 _LEVEL = re.compile(r"\b(?:Level|ML|SEI[\s-]*CMM)\s*[-–:]?\s*(?P<n>\d|V|IV|III|II|I)\b", re.I)
 _ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5}
 _AGE = re.compile(r"existence|in\s+(?:the\s+)?(?:\w+\s+){0,3}business|operat\w+|incorporat\w+|establish\w*|registered|experience|\bfield\b|since|track\s+record|standing|presence|continuous\w*|\bheld\b|holding|working\s+in|engaged|years?\s+old", re.I)
+_TRADE = re.compile(r"\b(?:sector|field|industry|domain)\b|\bline\s+of\b|\bexperience\s+(?:in|of|with)\b|\bbusiness\s+of\b|\bengaged\s+in\b", re.I)
+_FOUNDING = re.compile(r"incorporation|\bGST|\bPAN\b|memorandum|articles\s+of|udyam|registration|establishment", re.I)
 _RETURNS = re.compile(r"\breturns?\b|\bITRs?\b|balance\s+sheets?|audited\s+(?:accounts|financial)|P\s*&\s*L|profit\s*(?:&|and)\s*loss", re.I)
 _ORDINARY = set("""bidder bidders tenderer agency company companies firm firms the a an and or of in on at by for from to with as is should shall must have has
 government govt govt. central state public private sector psu psus psa pse limited ltd ltd. pvt pvt. llp act acts indian india partnership proprietorship
@@ -804,9 +843,11 @@ def check_figures(fig: Figures, entries: list[dict[str, Any]], skip: list[tuple[
             else:
                 fig.bad(a, b, "no quoted paper for each of these years")
             continue
-        by = _proof_dates(e["proofs"])
+        trade = _TRADE.search(near)  # the age of the company never shows years in a line of work
+        usable = lambda ps: [p for p in ps if not (trade and _FOUNDING.search(p["paper"].type))]  # noqa: E731
+        by = _proof_dates(usable(e["proofs"]))
         if not any(by.values()):
-            by = _proof_dates(proofs)
+            by = _proof_dates(usable(proofs))
         days = [d for ds in by.values() for d in ds if d <= (bid or ref)]
         age = _AGE.search(near)
         if age and window and re.search(r"\b(?:in|during|within|over|preceding|under)\s+(?:the\s+)?(?:immediately\s+)?$", c[max(lo, a - 28):a], re.I):
@@ -914,6 +955,17 @@ _UNIT_WORDS = r"crores?|crs?\b|lakhs?|lacs?|million|mn|billion|years?|yrs?|month
 
 # ---------------------------------------------------------------- the decision
 
+_ASIDE = re.compile(r"\bin\s+case\s+(?:of|the)\b|\bif\s+any\b|\b(?:if|where(?:ver)?|as)\s+applicable\b|for\s+the\s+purposes?\s+of|\b(?:be|is|are)\s+(?:also\s+)?(?:considered|treated|calculated|counted|reckoned)\b|"
+                    r"\bexplanation\b|^\W*note\b|\bi\.\s?e\.|sole[\s-]*bidder\s+basis", re.I)
+_DEMAND = re.compile(r"\b(?:bidder|agency|firm|company|tenderer|vendor|he|it)\s+(?:should|must|shall|has\s+to|needs?\s+to|is\s+required\s+to)\s+(?:also\s+)?(?:be|have|possess|hold|own|meet|demonstrate)\b", re.I)
+
+
+def _is_aside(e: dict[str, Any], condition: str) -> bool:
+    """The judge calls a clause a mere rule of counting: believed only when its words say so and ask nothing of the bidder."""
+    text = condition[e["span"][0]:e["span"][1]]
+    return e["shown"] == "rule" and _ASIDE.search(text) is not None and not _DEMAND.search(text)
+
+
 def _join_choice(entries: list[dict[str, Any]], tokens: list[tuple[str, int, int]], condition: str) -> None:
     """Options the judge listed one by one ('LLP', 'PSU') are one choice when only 'or', '/' and commas stand between them."""
     order = sorted((e for e in entries if e["at"]), key=lambda e: min(e["at"]))
@@ -990,6 +1042,12 @@ def verify(condition: str, answer: Any, papers: list[Paper], bid: date | None, p
                 out["hand_in"].append(e["words"])
     for i in away:
         skip.append((tokens[i][1], tokens[i][2]))
+    for e in entries:
+        if not e["hand_in"] and _is_aside(e, condition):
+            e["hand_in"] = True
+            away = away | e["at"]
+            skip += e["spans"]
+    out["away"] = away
     skip = _merge(skip, condition)
     shown = lambda e: e["shown"] == "yes" and bool(e["proofs"])  # noqa: E731
     for e in entries:
@@ -1045,7 +1103,17 @@ def verify(condition: str, answer: Any, papers: list[Paper], bid: date | None, p
         return tokens[i][0] in ("certification", "certifications", "certificate", "certificates") and bool({i - 1, i - 2} & covered)
 
     gone = [i for i, t in enumerate(tokens) if not mark(i) and not noun(i) and not any(a <= t[1] < b for a, b in fig.done) and i not in covered and i not in away and (t[0] in _TIGHT or t[0] not in _FREE)]
-    for group in _groups(gone, tokens, condition):
+    solid = set().union(*[e["at"] for e in entries if shown(e)] or [set()])
+    calculated = {tokens[i][0] for a, b in fig.done for i in range(len(tokens)) if a <= tokens[i][1] < b}
+    for group, at in _groups(gone, tokens, condition):
+        words = [tokens[i][0] for i in at]
+        again = _find(group, [t if i in solid else ("", *t[1:]) for i, t in enumerate(tokens)])  # said twice, and shown where it is accounted for
+        if again or (not {"and", "with", "not"} & {tokens[i][0] for i in range(at[0], at[-1] + 1)} and _is_option(at, solid, tokens, condition)):
+            continue
+        if set(words) <= {"every", "each", "all", "financial", "year", "years", "fy", "respective"} and calculated and not re.search(r"\baverage\b|\bany\b", condition, re.I):
+            continue  # 'every year': the calculation took every year asked
+        if set(words) <= {"financial", "year", "years", "fy", "respective"} and calculated:
+            continue
         out["unshown"].append((group, "nobody accounted for these words"))
     # an entry that is nothing but a figure or a period, with quoted words that count: the calculation decides, not the judge's opinion of it
     for e in entries:
@@ -1068,14 +1136,22 @@ def _merge(spans: list[tuple[int, int]], text: str) -> list[tuple[int, int]]:
     return [(a, b) for a, b in out]
 
 
-def _groups(at: list[int], tokens: list[tuple[str, int, int]], text: str) -> list[str]:
+def _is_option(at: list[int], solid: set[int], tokens: list[tuple[str, int, int]], text: str) -> bool:
+    """Words nobody accounts for are an option not needed when 'or' or '/' joins them to one that is shown: 'partnership / LLP / company'."""
+    joint = r"[\s,;()]*(?:/|\bor\b)[\s,;()/]*(?:(?:an?|the|any)\s+)?"
+    first, last = at[0], at[-1]
+    return (first - 1 in solid and re.fullmatch(joint, text[tokens[first - 1][2]:tokens[first][1]], re.I) is not None or
+            last + 1 in solid and re.fullmatch(joint, text[tokens[last][2]:tokens[last + 1][1]], re.I) is not None)
+
+
+def _groups(at: list[int], tokens: list[tuple[str, int, int]], text: str) -> list[tuple[str, list[int]]]:
     out: list[list[int]] = []
     for i in at:
         if out and i - out[-1][-1] <= 2:
             out[-1].append(i)
         else:
             out.append([i])
-    return [text[tokens[g[0]][1]:tokens[g[-1]][2]] for g in out]
+    return [(text[tokens[g[0]][1]:tokens[g[-1]][2]], g) for g in out]
 
 
 _WHO = {"bidder", "bidders", "tenderer", "agency", "firm", "company", "vendor", "applicant", "provider", "he", "own", "its", "itself"}
@@ -1096,14 +1172,16 @@ def objection(condition: str, answer: Any, checked: dict[str, Any], proof_asked:
     words = str(answer.get("words") or "").strip()
     if str(answer["reject"]).strip().lower() == "no" and not words:
         return None
-    tokens, away = _toks(condition), hand_in(condition, proof_asked)
+    tokens, away = _toks(condition), checked.get("away") or hand_in(condition, proof_asked)
     at = _find(words, tokens) if words else None
     if at is None and words and proof_asked and _find(words, _toks(proof_asked)):
         return None
     if at:
         rest = [i for i in at if i not in away and (tokens[i][0] in _TIGHT or tokens[i][0] not in _FREE)]
         figures = [i for i in rest if any(a <= tokens[i][1] < b for a, b in checked["spans_ok"])]
-        plain = {"average", "annual", "turnover", "net", "worth", "years", "year", "financial", "last", "period", "during", "experience", "existence", "each", "all", "every", "positive", "making"}
+        plain = {"average", "annual", "turnover", "net", "worth", "years", "year", "financial", "last", "period", "during", "experience", "existence", "each", "all", "every", "positive", "making", "since", "date", "submission", "respective"}
+        if any(F.CIN.search(p["paper"].text) or re.search("incorporation", p["paper"].type, re.I) for e in checked["entries"] for p in e["proofs"]):
+            plain |= {"registered", "incorporated", "companies", "act", "1956", "2013", "1913"}  # a company of the older Act is one of the newer Act
         counted = lambda i: tokens[i][0] in plain or bool(figures) and re.fullmatch(_THINGS.pattern, tokens[i][0], re.I) is not None  # noqa: E731
         if not rest and not set(at) & away and any(tokens[i][0] in _WHO for i in at):
             return words, str(answer.get("reason") or "")[:300]  # 'the bidder': the paper is somebody else's

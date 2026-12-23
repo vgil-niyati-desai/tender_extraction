@@ -150,3 +150,34 @@ def test_an_empty_field_of_the_evidence(field):
     c["evidence"][0][field] = None
     m = Model({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS)]})
     assert pc.judge(c, m)["stands"] is True
+
+
+def paper(text, kind="CA Certificate"):
+    return pc.Paper({"n": 1, "type": kind, "text": text, "date": None}, {}, {"name": NAME})
+
+
+def test_pieces_of_a_page_are_a_quote_unless_a_not_is_left_out():
+    assert paper("Registration Certificate\nForm GST REG-06\nRegistration Number : 27AAA\nLegal Name SAMPLE").quote("Registration Certificate Registration Number : 27AAA Legal Name")
+    assert paper("The firm has completed the work order and has not been paid for the ERP project in Pune").quote("The firm has completed the ERP project in Pune") is None
+
+
+def test_only_the_year_of_a_row_is_quoted():
+    m = Model({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", [[1, y, ""] for y in ("2023-24", "2024-25", "2025-26")])]})
+    assert pc.judge(case(T.format(60)), m)["stands"] is True
+    m.answers["proof_list"] = {"asked": [entry("average annual turnover of Rs. 65 crore in the last three financial years", [[1, y, ""] for y in ("2023-24", "2024-25", "2025-26")])]}
+    assert pc.judge(case(T.format(65)), m)["stands"] is False
+
+
+def test_the_age_of_the_company_is_not_years_in_a_line_of_work():
+    text = f"Certificate of Incorporation\n{NAME}\nDate of Incorporation: 14/02/2008"
+    words = "10 years of experience in software development"
+    m = Model({"asked": [entry(words, [[1, "Date of Incorporation: 14/02/2008", ""]])]})
+    assert pc.judge(case(f"The bidder should have {words}", text, "Incorporation Certificate", "14/02/2008", None), m)["stands"] is False
+    m = Model({"asked": [entry("in existence for 10 years", [[1, "Date of Incorporation: 14/02/2008", ""]])]})
+    assert pc.judge(case("The bidder should be in existence for 10 years", text, "Incorporation Certificate", "14/02/2008", None), m)["stands"] is True
+
+
+@pytest.mark.parametrize("words,stands", [("In case of MSME the turnover is not considered", True), ("The bidder should have an office in Patna", False)])
+def test_a_rule_of_counting_is_believed_only_when_it_is_one(words, stands):
+    m = Model({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS), entry(words, [], shown="rule")]})
+    assert pc.judge(case(T.format(60) + ". " + words), m)["stands"] is stands
