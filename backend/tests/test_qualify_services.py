@@ -121,3 +121,37 @@ def test_must_not_apply_to_an_offered_site_or_centres_of_its_own(req):
 ])
 def test_the_place_is_no_part_of_the_certificates_name(req, names):
     assert C._named_certificates({"requirement": req}) == names
+
+
+# ---- a client's paper names another company behind a product the row wants to be the bidder's own
+OWN = "The bidder must offer an in-house developed billing system and in-house Gateway. Third-party products will not be accepted."
+LETTER = ("Completion Certificate", "2025-05-26", "Gateway implementation by Lakeside Systems Ltd. (Gateway Solution Provider - Northwind Pvt Ltd). Completed.")
+
+
+def warned(req, *papers):
+    from backend.app.qualify.context import Ctx
+    from backend.app.qualify.llm import QualifyLLM
+    ctx = Ctx(PMS(*papers), QualifyLLM(enabled=False), date(2026, 3, 11), {})
+    ctx.identity["legal_name"] = "LAKESIDE SYSTEMS LIMITED"
+    return SV.other_provider_parts(ctx, {"id": "A", "requirement": req}, EvidenceBag("A"))
+
+
+@pytest.mark.parametrize("req", [
+    OWN, "The bidder must be the OEM for: 1.1 Billing 1.2 Gateway solution (card, web) 1.3 Reports",
+    "Billing and gateway (both must be from one single company; no partner solutions allowed)"])
+def test_another_provider_is_shown_as_a_warning_and_decides_nothing(req):
+    parts = warned(req, LETTER, LETTER)
+    assert [p["verdict"] for p in parts] == [UTV] and parts[0]["evidence_ids"]
+    assert "WARNING: 2 client papers name Northwind Pvt Ltd as the provider of the gateway" in parts[0]["needs_review"][0]
+
+
+@pytest.mark.parametrize("req, paper", [
+    ("The bidder must be the OEM of a billing system. It should integrate with the payment gateway of the board.", LETTER),
+    ("The bidder should have implemented a gateway for three boards.", LETTER),                       # own product not asked
+    (OWN, ("Completion Certificate", "2025-05-26", "Gateway Solution Provider - Lakeside Systems Pvt Ltd")),   # the bidder itself
+    (OWN, ("Work Order", "2025-05-26", "Printer Solution Provider - Northwind Pvt Ltd")),               # another product
+    (OWN, ("Work Order", "2025-05-26", "services to our Gateway through Northwind Pvt Ltd")),           # no clear statement
+    (OWN, ("Technical Proposal", "2025-05-26", LETTER[2])),
+])
+def test_must_not_warn(req, paper):
+    assert warned(req, paper) == []

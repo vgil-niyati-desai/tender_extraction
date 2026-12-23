@@ -175,6 +175,10 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
             parts += services.graded_hosting_parts(ctx, crit, bag)
         except PMSError as error:
             notes.append(f"past hosting could not be searched: {error}")
+    try:  # only the bidder's own product is accepted, but a client's paper names another company behind it
+        parts += services.other_provider_parts(ctx, crit, bag)
+    except PMSError as error:
+        notes.append(f"client papers could not be searched for another provider: {error}")
     holder = checks.condition_holder(crit)
     if holder:  # whose condition: a third party's is never decided from the bidder's own documents
         parts = checks.third_party_parts(crit, parts, holder)

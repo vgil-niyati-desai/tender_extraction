@@ -210,3 +210,59 @@ def graded_hosting_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> li
     p["unchecked_condition"] = "tier certificate of the hosting site"  # never Meets
     p["needs_review"] = ["confirm that this bid will use a site of the tier the client paper states, and that it is in India"]
     return [p]
+
+
+# ------------------------------------------------------------------------- another company's product behind the bidder's
+
+# the row accepts only the bidder's own product
+_OWN_ONLY = re.compile(r"\bin-?\s?house\b|\bno\s+partner\b|\b(?:third[\s-]*party|outsourced|partner)\b[^.;]{0,80}?\b(?:not|no)\b[^.;]{0,30}?"
+                       r"\b(?:accept|allow|permit)\w*|\bfrom\s+(?:one|a)\s+single\s+company\b|\bbidder\b[^.;]{0,40}?\b(?:must|shall|should)\s+be\s+"
+                       r"(?:an?\s+|the\s+)?(?:OEM|original\s+(?:equipment\s+manufacturer|software\s+developer))\b", re.I)
+_COMPANY = r"(?:M/[sS]\.?\s*)?([A-Z][\w&]*(?:\s+[A-Z][\w&]*){0,4}?\s+(?:Pvt|Private|Ltd|Limited|LLP|Inc)\b\.?(?:\s*(?:Ltd|Limited)\b\.?)?)"
+# 'Switch Solution Provider - North Systems Pvt Ltd'
+_PROVIDER = re.compile(r"\b([A-Z][A-Za-z]+)(?:\s+(?:Solution|Service|Software|Platform|Application|System))?\s+(?:Provider|Vendor|Partner|OEM)"
+                       r"\s*[—–:\-]+\s*" + _COMPANY)
+_NO_PRODUCT = set("solution service software platform application system project technology implementation managed cloud internet".split())
+
+
+def other_provider_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
+    """A row that accepts only the bidder's own product, and a client's paper that names ANOTHER company as the provider of
+    that product: quoted as a warning, Unable to Verify. It never decides the row: whether that company counts as the
+    bidder is for a person to say. [] when the row has no such condition or no paper names another provider."""
+    # only the clauses that ask for the bidder's own product: 'must integrate with an ATM switch' is another matter
+    req = " ; ".join(x for x in re.split(r"(?<=[a-z)])[.;]\s+", (crit.get("requirement") or "").replace(":.", ":"))
+                     if _OWN_ONLY.search(x))
+    legal = re.sub(r"\W+", " ", str((ctx.identity or {}).get("legal_name") or "")).lower().split()[:2]
+    if not req or not legal:
+        return []
+    found: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for r in _papers(ctx, ["solution provider"], limit=100)[0]:
+        hit: list[tuple[str, str]] = []
+
+        def find(text: str) -> str | None:
+            for m in _PROVIDER.finditer(re.sub(r"\s", " ", text)):
+                product, name = m.group(1), " ".join(m.group(2).split())
+                stem = product.lower()
+                if stem in _NO_PRODUCT or len(stem) < 4 or not re.search(rf"\b{re.escape(stem)}", req, re.I) or \
+                        re.sub(r"\W+", " ", name).lower().split()[:len(legal)] == legal:
+                    continue
+                hit[:] = [(product, re.sub(r"[.\s]+", " ", name).strip())]
+                return _window(text, m, 40, 40)
+            return None
+        got = _quoted(ctx, r, find, bag, "another company named as provider", "Own product")
+        if got:
+            product, name = hit[0]
+            key = next((k for k in found if k[0].lower() == product.lower() and k[1].split()[0].lower() == name.split()[0].lower()),
+                       (product, name))
+            found.setdefault(key, []).append(got)
+    parts = []
+    for (product, name), got in found.items():
+        warn = f"WARNING: {len(got)} client paper{'s' if len(got) > 1 else ''} name {name} as the provider of the {product.lower()}, and " \
+               "this row accepts only the bidder's own product"
+        p = part(f"Own product, not another company's: {product.lower()}", "product_ownership", UTV,
+                 f"{warn} ({'; '.join(w for _, w in got[:3])}). If {name} does not count as the bidder, the condition is not met",
+                 [i for i, _ in got[:3]], decided_by="rule", gaps=[f"the {product.lower()} is provided by {name} on past projects"],
+                 fixable=[f"proof that the bidder itself owns the {product.lower()} offered, or the buyer's written consent"])
+        p["needs_review"] = [f"{warn}: decide before bidding"]
+        parts.append(p)
+    return parts
