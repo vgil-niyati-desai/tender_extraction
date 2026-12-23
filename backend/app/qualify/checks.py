@@ -10,7 +10,7 @@ from . import patterns as P
 from .context import Ctx, EvidenceBag, part
 from .policy import DNM, MEETS, PARTIAL, UTV
 from . import scope as S
-from .rules import certificate_verdict, gstin_pan_consistent, id_variants, turnover_verdict, years_in_business
+from .rules import certificate_gap, certificate_verdict, gstin_pan_consistent, id_variants, turnover_verdict, years_in_business
 
 CHECK_TYPES = ("legal_entity", "years_in_business", "turnover", "net_worth", "profit", "solvency", "financial_documents",
                "certification", "liquid_assets", "product_ownership", "oem_authorisation", "authorisation_document",
@@ -1396,6 +1396,32 @@ def check_cmmi(ctx: Ctx, required_level: int, bag: EvidenceBag) -> dict[str, Any
         return start is None or start <= bid
     valid = [h for h in held if h[0].get("valid_until") and h[0]["valid_until"] >= bid and in_force(h[0])]
     later = [h for h in held if h[0].get("valid_until") and h[0]["valid_until"] >= bid and not in_force(h[0])]
+    gap = certificate_gap([h[0] for h in held], bid) if not valid else None
+    if gap and gap[0].get("valid_until_quote") and \
+            (gap[1].get("initial_quote") if gap[1].get("initial") else gap[1].get("issued_quote")):
+        # PMS holds the whole sequence (one lapsed before the bid date, the next began after it, nothing in between):
+        # verified non-compliance on the bid date, quoted from both certificates
+        (fo, mo, po, no), (fn, mn, pn, nn) = [next(h for h in held if h[0] is g) for g in gap]
+        start_key = "initial" if fn.get("initial") else "issued"
+        ids = [bag.add_quote(mo, po, fo["quote"], page=no, extracted_by="pattern", fact=f"CMMI level {fo['level']}",
+                             supports=label),
+               bag.add_quote(mo, po, fo["valid_until_quote"], page=no, extracted_by="pattern",
+                             fact=f"'{fo['valid_until_label']}' = {fo['valid_until'].isoformat()}", supports=label),
+               bag.add_quote(mn, pn, fn["quote"], page=nn, extracted_by="pattern", fact=f"CMMI level {fn['level']}",
+                             supports=label),
+               bag.add_quote(mn, pn, fn[start_key + "_quote"], page=nn, extracted_by="pattern",
+                             fact=f"certificate date = {fn[start_key].isoformat()}", supports=label)]
+        ids = [i for i in ids if i]
+        p = part(label, "certification", DNM, f"the CMMI certificate in PMS expired on {fo['valid_until'].isoformat()} "
+                 f"('{fo['valid_until_quote']}'), before the bid date {bid.isoformat()}, and the next one is dated "
+                 f"{fn[start_key].isoformat()} ('{fn[start_key + '_quote']}'), after it; PMS holds both and nothing in "
+                 "between, so no CMMI certificate was in force on the bid date", ids, noncompliance=ids,
+                 fixable=["extension / validity letter from the appraiser or certification body covering the bid "
+                          "date, if one exists"])
+        p["needs_review"] = ["CMMI certificate lapsed across the bid date: ask for an extension / validity letter "
+                             "covering the bid date"]
+        p["_src"] = [(mn, pn, nn), (mo, po, no)]
+        return p
     if not valid and later:
         f, meta, pages, n = max(later, key=lambda h: h[0]["level"])
         ids = [i for i in [bag.add_quote(meta, pages, f["quote"], page=n, extracted_by="pattern",
@@ -1404,11 +1430,13 @@ def check_cmmi(ctx: Ctx, required_level: int, bag: EvidenceBag) -> dict[str, Any
                                          page=n, extracted_by="pattern", fact="certificate date", supports=label)] if i]
         # first issued after the bid date with no appraisal/registration on or before it: no proof of a certificate
         # in force on the bid date (missing proof, not a partial match and not non-compliance)
-        return part(label, "certification", UTV, f"CMMI level {f['level']} certificate in PMS is dated "
-                    f"{(f.get('initial') or f.get('issued')).isoformat()}, after the bid date {bid.isoformat()}; no "
-                    "certificate in force on the bid date is in PMS", ids,
-                    gaps=["CMMI certificate in force on the bid date not in PMS"],
-                    fixable=["upload the CMMI certificate that was in force on the bid date, if held"])
+        p = part(label, "certification", UTV, f"CMMI level {f['level']} certificate in PMS is dated "
+                 f"{(f.get('initial') or f.get('issued')).isoformat()}, after the bid date {bid.isoformat()}; no "
+                 "certificate in force on the bid date is in PMS", ids,
+                 gaps=["CMMI certificate in force on the bid date not in PMS"],
+                 fixable=["upload the CMMI certificate that was in force on the bid date, if held"])
+        p["_src"] = [(meta, pages, n)]
+        return p
     best = max(valid or held, key=lambda h: (h[0]["level"], h[0].get("valid_until") or date.min))
     f, meta, pages, n = best
     full_meta, full_pages = ctx.doc(meta.get("_id") or meta.get("id"), max_chars=60000)
@@ -1423,18 +1451,21 @@ def check_cmmi(ctx: Ctx, required_level: int, bag: EvidenceBag) -> dict[str, Any
     ids = [i for i in ids if i]
     if not valid:
         if all(h[0].get("valid_until") for h in held):
-            return part(label, "certification", DNM, f"every CMMI certificate found expired before the bid date "
-                        f"(latest valid until {max(h[0]['valid_until'] for h in held).isoformat()})", ids, noncompliance=ids,
-                        fixable=["renewed CMMI appraisal valid on the bid date"])
-        return part(label, "certification", PARTIAL, f"CMMI level {f['level']} held; validity on the bid date not shown",
-                    ids)
-    if f["level"] >= required_level:
+            p = part(label, "certification", DNM, f"every CMMI certificate found expired before the bid date "
+                     f"(latest valid until {max(h[0]['valid_until'] for h in held).isoformat()})", ids, noncompliance=ids,
+                     fixable=["renewed CMMI appraisal valid on the bid date"])
+        else:
+            p = part(label, "certification", PARTIAL, f"CMMI level {f['level']} held; validity on the bid date not "
+                     "shown", ids)
+    elif f["level"] >= required_level:
         p = part(label, "certification", MEETS, f"CMMI level {f['level']} (>= {required_level}), valid until "
                  f"{f['valid_until'].isoformat()} (bid date {bid.isoformat()})", ids)
         p["_cert"] = (full_meta, full_pages)
-        return p
-    return part(label, "certification", DNM, f"highest valid CMMI level held is {f['level']} (< {required_level})", ids,
-                noncompliance=ids)
+    else:
+        p = part(label, "certification", DNM, f"highest valid CMMI level held is {f['level']} (< {required_level})",
+                 ids, noncompliance=ids)
+    p["_src"] = [(meta, pages, n)]
+    return p
 
 
 def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
@@ -1453,6 +1484,7 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
     parts = []
     scope_reqs = S.required_scopes(crit.get("requirement") or "", crit.get("evidence_required") or "")
     scope_info = S.scope_notes(crit.get("requirement") or "")
+    issuer = P.required_issuer(crit.get("requirement") or "")
     for fam, ver, label in required:
         res = certificate_verdict(fam, ver, held, ctx.bid_date or date.today())
         req_scope = next((r for r in scope_reqs if re.search(rf"\b{re.escape(fam.split('-')[0])}\b", r["certificate"])), None)
@@ -1461,10 +1493,18 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
             res, scope_res = _best_scope(ctx, fam, ver, held, res, req_scope, crit)
         ids, nc = [], []
         chosen = res["chosen"]
+        lapse = _lapse_quotes(res, bag, label, ctx.bid_date or date.today()) if res.get("lapse") else None
+        if res.get("lapse") and not lapse:  # a date of the sequence is not quoted: missing proof, not non-compliance
+            res = {**res, "verdict": UTV, "noncompliance": [], "later_edition": True,
+                   "explanation": res["explanation"].split("; PMS holds both")[0] + "; the dates could not both be "
+                   "quoted on the certificates, so no certificate in force on the bid date is shown"}
         if chosen:
             ids = _cert_evidence(chosen, bag, label)
-            for h in res["noncompliance"]:
-                nc += _cert_evidence(h, bag, label)
+            if lapse:
+                nc = lapse[0]
+            else:
+                for h in res["noncompliance"]:
+                    nc += _cert_evidence(h, bag, label)
         gaps, fixable = [], []
         if res["verdict"] == UTV and res.get("later_edition"):
             gaps.append(f"{label} certificate in force on the bid date not in PMS")
@@ -1472,15 +1512,26 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         elif res["verdict"] == UTV:
             gaps.append(f"{label} certificate not found in PMS")
             fixable.append(f"upload the current {label} certificate to PMS")
-        if res["verdict"] == DNM:
+        if res["verdict"] == DNM and lapse:
+            fixable.append("extension / validity letter from the certification body covering the bid date, if one "
+                           "exists")
+        elif res["verdict"] == DNM:
             fixable.append(f"renewed {label} certificate valid on the bid date")
-        p = part(label, "certification", res["verdict"], res["explanation"], ids, gaps=gaps, fixable=fixable,
-                 noncompliance=nc, notes=res["notes"])
+        p = part(label, "certification", res["verdict"], lapse[1] if lapse else res["explanation"], ids, gaps=gaps,
+                 fixable=fixable, noncompliance=nc, notes=res["notes"])
+        if lapse:
+            p["needs_review"] = [f"{label} certificate lapsed across the bid date: ask for an extension / validity "
+                                 "letter covering the bid date"]
         if scope_res:
             _apply_scope(p, scope_res, chosen, bag, label)
+        if issuer and issuer["kind"] == "accreditation" and chosen:
+            _apply_issuer(p, issuer, [(chosen["meta"], chosen["pages"], chosen["page"])], bag, label)
         parts.append(p)
     if cmmi:
         cp = check_cmmi(ctx, cmmi, bag)
+        src = cp.pop("_src", None)
+        if issuer and issuer["kind"] == "cmmi_institute" and src:
+            _apply_issuer(cp, issuer, src, bag, cp["part"])
         req_scope = next((r for r in scope_reqs if "CMMI" in r["certificate"].upper()), None)
         if req_scope and cp.get("_cert"):
             meta, pages = cp["_cert"]
@@ -1510,6 +1561,64 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
                                     p.get("part"), "required": {"source": "requirement", "quote": hint, "scope": None},
                                     "actual": None, "elements": []}
     return parts
+
+
+def _lapse_quotes(res: dict, bag: EvidenceBag, label: str, bid: date) -> tuple[list[str], str] | None:
+    """Quotes of a lapse across the bid date (rules.certificate_gap): the old certificate's expiry and the next one's
+    issue/initial date. Returns (non-compliance evidence ids, explanation), or None when a date is not quoted."""
+    old, nxt = res["lapse"]
+
+    def dated(h: dict, keys: tuple[str, ...], when: date) -> dict | None:
+        return next((d for k in keys if (d := h["facts"]["dates"].get(k)) and d.get("date") == when), None)
+    start_key = "initial" if nxt.get("initial") else "issued"
+    end = dated(old, ("recertification_due", "expiry", "surveillance_or_expiry"), old["valid_until"])
+    start = dated(nxt, (start_key,), nxt[start_key])
+    if not end or not start:
+        return None
+    ids = []
+    for h, d in ((old, end), (nxt, start)):
+        ids.append(bag.add_quote(h["meta"], h["pages"], h["std_quote"], page=h["page"], extracted_by="pattern",
+                                 fact=f"certificate to {h['std_quote']}", supports=label))
+        ids.append(bag.add_quote(h["meta"], h["pages"], d["date_quote"], page=h["page"], extracted_by="pattern",
+                                 fact=f"'{' '.join(d['label_quote'].split())}' = {d['date'].isoformat()}",
+                                 supports=label))
+    ids = [i for i in ids if i]
+    expl = (f"{label} certificate {old.get('certificate_number') or ''} expired on {end['date'].isoformat()} "
+            f"('{end['date_quote']}'), before the bid date {bid.isoformat()}, and the next one "
+            f"{nxt.get('certificate_number') or ''} is dated {start['date'].isoformat()} ('{start['date_quote']}'), "
+            "after it; PMS holds both and nothing in between, so none was in force on the bid date")
+    return ids, " ".join(expl.split())
+
+
+def _apply_issuer(p: dict[str, Any], req: dict, src: list[tuple], bag: EvidenceBag, label: str) -> None:
+    """Tests the issuer the tender names ('from CMMI Institute', 'by a NABCB accredited body') on the certificate page
+    cited. Another issuer printed there, or none readable, leaves that part unproven (Unable to Verify; a Does Not
+    Meet keeps its verdict); a different issuer quoted is flagged for review."""
+    order = {"named": 0, "other": 1, "unreadable": 2}
+    meta, pages, n, got = min(((m, pg, k, P.certificate_issuer(pg.get(k) or "", req)) for m, pg, k in src),
+                              key=lambda t: (order[t[3]["status"]], t[3].get("rank", 0)))
+    asked = f"the tender asks for a certificate '{req['quote']}'"
+    if got["quote"]:
+        ev = bag.add_quote(meta, pages, got["quote"], page=n, extracted_by="pattern", fact="certificate issuer",
+                           supports=label)
+        if ev:
+            p["evidence_ids"].append(ev)
+    if got["status"] == "named":
+        p["notes"].append(f"issuer named on the certificate: '{got['quote']}' ({asked})")
+        return
+    if got["status"] == "other":
+        reason = f"{asked}, but the certificate names '{got['quote']}'"
+        p["needs_review"] = (p.get("needs_review") or []) + [f"{label}: {reason}"]
+    else:
+        reason = f"{asked}; no issuer could be read on the certificate"
+    if p["verdict"] == DNM:
+        p["notes"].append(reason)
+        return
+    p["verdict"] = UTV
+    p["noncompliance_evidence_ids"] = []
+    p["explanation"] = f"{p['explanation']}; but {reason}"
+    p["gaps"].append(f"{label}: certificate from the issuer the tender names ({', '.join(req['bodies'])}) not shown")
+    p["fixable"].append(f"{label} certificate issued as the tender asks ('{req['quote']}'), if held")
 
 
 def _best_scope(ctx: Ctx, fam: str, ver: str | None, held: list[dict], res: dict, req_scope: dict, crit: dict):
@@ -1595,6 +1704,7 @@ def check_any_iso_cmmi(ctx: Ctx, kinds: list[str], bag: EvidenceBag) -> dict[str
     if "CMMI" in kinds:
         cp = check_cmmi(ctx, 1, bag)
         cp.pop("_cert", None)
+        cp.pop("_src", None)
         if cp["verdict"] in (MEETS, PARTIAL, DNM, UTV) and cp.get("evidence_ids"):
             results.append(({"verdict": cp["verdict"], "explanation": cp["explanation"], "_part": cp}, "CMMI"))
     if not results:
@@ -1607,6 +1717,16 @@ def check_any_iso_cmmi(ctx: Ctx, kinds: list[str], bag: EvidenceBag) -> dict[str
         return part(label, "certification", cp["verdict"], cp["explanation"], cp["evidence_ids"],
                     noncompliance=cp.get("noncompliance_evidence_ids") or None)
     ids = _cert_evidence(res["chosen"], bag, label)
+    if res.get("lapse"):  # lapsed across the bid date: quoted from both certificates, else missing proof
+        lq = _lapse_quotes(res, bag, fam, bid)
+        expl = lq[1] if lq else res["explanation"].split("; PMS holds both")[0] + "; the dates could not both be quoted"
+        p = part(label, "certification", DNM if lq else UTV, f"{fam}: {expl}", ids,
+                 noncompliance=lq[0] if lq else None,
+                 notes=res["notes"] + ["the requirement names no ISO standard: confirm the buyer accepts this one"])
+        if lq:
+            p["needs_review"] = [f"{fam} certificate lapsed across the bid date: ask for an extension / validity "
+                                 "letter covering the bid date"]
+        return p
     return part(label, "certification", res["verdict"], f"{fam}: {res['explanation']}", ids,
                 noncompliance=ids if res["verdict"] == DNM else None,
                 notes=res["notes"] + ["the requirement names no ISO standard: confirm the buyer accepts this one"])

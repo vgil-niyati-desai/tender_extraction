@@ -13,7 +13,7 @@ from backend.app.qualify import checks as C
 from backend.app.qualify.alternatives import split_alternatives
 from backend.app.qualify.context import EvidenceBag
 from backend.app.qualify.experience import (assess, merge_readings, parse_attributes, set_condition, status_date)
-from backend.app.qualify.policy import MEETS, PARTIAL, UTV
+from backend.app.qualify.policy import DNM, MEETS, PARTIAL, UTV
 
 BID = date(2026, 3, 11)
 
@@ -599,7 +599,8 @@ def _iso(issued, initial=None, until=date(2028, 1, 1), fam="9001", ver="2015"):
     [_iso(date(2026, 9, 1))],                                   # first issued after the bid date, no initial date
     [_iso(date(2026, 9, 1), initial=date(2026, 8, 20))],        # its cycle began after the bid date
     [_iso(date(2026, 9, 1), fam="27001", ver="2022")],          # another standard, same rule
-    [_iso(date(2026, 9, 1)), _iso(date(2023, 1, 1), until=date(2026, 1, 1))],  # the earlier one lapsed before the bid
+    # (changed: the earlier one lapsed before the bid date + the later one = the complete sequence -> Does Not Meet,
+    # see test_qualify_cert_gap.py)
 ])
 def test_a_certificate_first_issued_after_the_bid_date_is_unable_to_verify(held):
     from backend.app.qualify.rules import certificate_verdict
@@ -617,10 +618,16 @@ def test_a_certificate_in_force_on_the_bid_date_still_meets(held):
     assert certificate_verdict("9001", "2015", held, date(2026, 8, 3))["verdict"] == MEETS
 
 
-def test_a_lapsed_cmmi_and_a_later_one_leave_the_bid_date_unproven(tmp_path):
+def test_a_lapsed_cmmi_and_a_later_one_show_the_lapse_on_the_bid_date(tmp_path):
+    # changed from Unable to Verify: PMS holds the complete sequence (old expiry and new date both quoted, nothing in
+    # between), which is verified non-compliance on the bid date
     ctx = _cmmi_ctx(tmp_path, {"later": CMMI_LATER, "early": CMMI_EARLY}, date(2026, 8, 3))
     p = C.check_cmmi(ctx, 3, EvidenceBag("A"))
-    assert p["verdict"] == UTV and not p["noncompliance_evidence_ids"]  # a gap in cover, not quoted non-compliance
+    assert p["verdict"] == DNM and p["noncompliance_evidence_ids"] and p["needs_review"]
+    # only the later one: missing proof, as before
+    ctx = _cmmi_ctx(tmp_path / "b", {"later": CMMI_LATER}, date(2026, 8, 3))
+    p = C.check_cmmi(ctx, 3, EvidenceBag("A"))
+    assert p["verdict"] == UTV and not p["noncompliance_evidence_ids"]
 
 
 # ---------------------------------------------------------------- B: applicability is not certificate scope

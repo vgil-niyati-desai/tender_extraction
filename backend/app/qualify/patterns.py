@@ -580,6 +580,60 @@ def cmmi_facts(text: str) -> dict[str, Any] | None:
     return out
 
 
+# ---------------------------------------------------------------- certificate issuer named by the tender
+
+_CMMI_INST = r"(?:CMMI\s*Institute|ISACA)"
+_ISSUER_REQ_CMMI = re.compile(r"\b(?:from|by|of|through)\s+(?:an?\s+|the\s+)?" + _CMMI_INST +
+                              r"(?:[\s-]+(?:certified|authori[sz]ed|accredited)\s+(?:lead\s+)?appraisers?)?", re.I)
+_ACC_BODY = r"(?:BIS|NABCB|NABL)"
+_ACC_LIST = _ACC_BODY + r"(?:\s*(?:/|,|or|and)\s*" + _ACC_BODY + r")*"
+_ISSUER_REQ_ACC = re.compile(r"\b(" + _ACC_LIST + r")\s*[-]?\s*accredited\b|\baccredited\s+by\s+(?:the\s+)?(" +
+                             _ACC_LIST + r")\b")
+_ACC_NAMES = {"NABCB": r"\bNABCB\b|National\s+Accreditation\s+Board\s+for\s+Certification\s+Bodies",
+              "BIS": r"\bBIS\b|Bureau\s+of\s+Indian\s+Standards", "NABL": r"\bNABL\b|National\s+Accreditation\s+Board"
+              r"\s+for\s+Testing"}
+_OTHER_ACC = re.compile(r"\b(UKAS|IAS|ANAB|JAS-ANZ|EGAC|DAkkS|COFRAC|ACCREDIA|ENAC|HKAS|EIAC|ASCB|IOAS|UAF|GAC)\b")
+
+
+def required_issuer(text: str) -> dict[str, Any] | None:
+    """The issuer a certificate requirement names: 'from CMMI Institute', 'issued by a CMMI Institute certified lead
+    appraiser' (kind 'cmmi_institute'); 'by a BIS / NABCB accredited body' (kind 'accreditation', bodies named).
+    Wording that also accepts others ('or any IAF member', 'or equivalent') is not a named issuer."""
+    m = _ISSUER_REQ_CMMI.search(text or "")
+    if m:
+        return {"kind": "cmmi_institute", "quote": m.group(0).strip(), "bodies": ["CMMI Institute"]}
+    m = _ISSUER_REQ_ACC.search(text or "")
+    if m and not re.search(r"\bIAF\b|equivalent|any\s+(?:other\s+)?accredit", text[m.start():m.end() + 120], re.I):
+        bodies = re.findall(_ACC_BODY, m.group(1) or m.group(2))
+        return {"kind": "accreditation", "quote": m.group(0).strip(), "bodies": bodies}
+    return None
+
+
+def certificate_issuer(text: str, req: dict[str, Any]) -> dict[str, Any]:
+    """Tests the issuer the tender names on a certificate page: {status: named|other|unreadable, quote}. 'other' is a
+    different issuer (or accreditation body) printed on the certificate."""
+    text = text or ""
+    if req["kind"] == "cmmi_institute":
+        m = re.search(_CMMI_INST + r"|cmmiinstitute\.com|Lead\s+Appraiser\b", text, re.I)
+        if m:
+            return {"status": "named", "quote": m.group(0)}
+        for rank, rx in enumerate((r"property\s+of\s+([A-Z][^\n]{3,80}?(?:Limited|Ltd\.?|Inc\.?|LLC|GmbH|Private\s+Limited))",
+                   r"(?:issued|certified|awarded)\s+by\s*:?\s*([A-Z][^\n]{3,80})",
+                   r"\bwww\.[a-z0-9-]+(?:\.[a-z0-9-]+)+")):
+            m = re.search(rx, text)
+            if m:
+                return {"status": "other", "quote": m.group(0).strip(), "rank": rank}
+        return {"status": "unreadable", "quote": None}
+    for body in req["bodies"]:
+        m = re.search(_ACC_NAMES[body], text)
+        if m:
+            return {"status": "named", "quote": m.group(0)}
+    m = _OTHER_ACC.search(text) or re.search(r"accredited\s+by\s*:?\s*(?:the\s+)?[A-Z][^\n]{2,60}", text)
+    if m:
+        return {"status": "other", "quote": m.group(0).strip()}
+    return {"status": "unreadable", "quote": None}
+
+
 def reference_date(text: str, bid_date: date | None) -> tuple[date | None, str]:
     """A criterion's own reference date ('as on 31.03.2026', 'as at 31st March 2026', 'as on March 31, 2026'), else
     the bid date (None when that could not be read)."""

@@ -36,6 +36,26 @@ def years_in_business(incorporated: date, bid_date: date, min_years: float) -> t
     return DNM, f"incorporated {incorporated.isoformat()}: only {years:.1f} years on the bid date (< {min_years:g})"
 
 
+def certificate_gap(held: list[dict[str, Any]], bid_date: date) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """A lapse across the bid date: (the latest certificate that expired before the bid date, the earliest one whose
+    cycle began after it), only when every certificate held is one or the other with its dates known (the complete
+    sequence, nothing in between). A re-print whose initial registration/appraisal is on or before the bid date was
+    in force, so it is never part of a gap. Items: {valid_until, issued, initial} dates."""
+    expired, nxt = [], []
+    for h in held:
+        end, start = h.get("valid_until"), h.get("initial") or h.get("issued")
+        if end is not None and end < bid_date:
+            expired.append(h)
+        elif start is not None and start > bid_date and (end is None or end >= bid_date):
+            nxt.append(h)
+        else:
+            return None
+    if not expired or not nxt:
+        return None
+    return (max(expired, key=lambda h: h["valid_until"]),
+            min(nxt, key=lambda h: h.get("initial") or h["issued"]))
+
+
 def certificate_verdict(required_family: str, required_version: str | None, held: list[dict[str, Any]],
                         bid_date: date) -> dict[str, Any]:
     """``held``: [{family, version, valid_until (date|None), issued (date|None), surveillance (date|None), ...}].
@@ -72,6 +92,17 @@ def certificate_verdict(required_family: str, required_version: str | None, held
     ranked = sorted(same, key=lambda h: (valid(h) is not True, later_edition(h), not acceptable(h)[0],
                                          -(h.get("issued") or date.min).toordinal()))
     best = ranked[0]
+    gap = certificate_gap(same, bid_date)
+    if gap:
+        # PMS holds the whole sequence: one lapsed before the bid date, the next began after it, nothing in between
+        # and every date known. That is non-compliance on the bid date, not missing proof.
+        old, nxt = gap
+        start = nxt.get("initial") or nxt.get("issued")
+        return {"verdict": DNM, "explanation": f"{required_family} certificate {old.get('certificate_number') or ''} "
+                f"expired on {old['valid_until'].isoformat()}, before the bid date {bid_date.isoformat()}, and the next "
+                f"one {nxt.get('certificate_number') or ''} is dated {start.isoformat()}, after it; PMS holds both and "
+                f"nothing in between, so no {required_family} certificate was in force on the bid date",
+                "chosen": nxt, "notes": [], "noncompliance": [old, nxt], "lapse": gap}
     if valid(best) and later_edition(best):
         # first issued after the bid date and no initial registration on/before it: nothing shows a certificate in
         # force on the bid date. That is missing proof, not non-compliance and not a partial match.
