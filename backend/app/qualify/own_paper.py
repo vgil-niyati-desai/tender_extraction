@@ -13,7 +13,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from .dates import DATE_ANY, parse_date
-from .policy import DNM, MEETS, PARTIAL, UTV
+from .policy import MEETS, PARTIAL, UTV
 
 _LEGAL = re.compile(r"\b(?:private|pvt|public|limited|ltd|llp|inc|co|company|corporation|corp|the|m\s*/\s*s|messrs)\b\.?", re.I)
 PAN = re.compile(r"(?<![A-Z0-9])[A-Z]{3}[ABCFGHLJPT][A-Z]\d{4}[A-Z](?![A-Z0-9])")
@@ -169,6 +169,20 @@ _VALID_TO = re.compile(r"\b(?:valid(?:ity)?|in\s+force|effective)\s*(?:period\s*
 _FOR_ONE = re.compile(r"\bfor\s+(?:the\s+)?(?P<w>[^.;\n]{4,90}?)\s+(?:tender|bid|work|project)\s+only\b|\bonly\s+for\s+(?:the\s+)?(?P<v>[^.;\n]{4,90}?)\s+(?:tender|bid|work|project)\b", re.I)
 
 
+def ran_out(what: str, day: date, bid: date) -> str:
+    return f"the {what} on file expired on {day.isoformat()}, before the bid date {bid.isoformat()}; a renewal may be missing from PMS"
+
+
+_REGISTER_DATE = re.compile(r"\b(?:date\s+of\s+(?:registration|coverage|allotment|incorporation|commencement|enrol?ment)|registered\s+(?:on|since)|valid(?:ity)?\s+from|w\.?\s?e\.?\s?f\.?|with\s+effect\s+from|effective\s+(?:from|date))"
+                            r"\s*(?:\w+\s+){0,3}?[:\-]?\s*", re.I)
+
+
+def register_date(text: str) -> tuple[date, str] | None:
+    """The date an official register gives its own entry (registration, coverage, allotment), the earliest named."""
+    found = [(day, " ".join(text[m.start():d.end()].split())) for m in _REGISTER_DATE.finditer(text or "") if (d := DATE_ANY.match(text, m.end())) and (day := parse_date(d.group(0)))]
+    return min(found) if found else None
+
+
 def valid_to(text: str) -> tuple[date, str] | None:
     """The day a paper says it runs out ('valid till 31/12/2019'), the latest when it names several."""
     found = []
@@ -215,8 +229,8 @@ def _concerns(p: dict[str, Any], d: dict[str, Any]) -> bool:
 
 def close_row(ctx: Any, parts: list[dict[str, Any]], bag: Any) -> None:
     """What the gate found is said on the parts it concerns: a doubt about the name on a cited paper, papers set aside, and papers dated
-    after the bid, on which no Meets may rest. A paper that is itself marked cancelled or suspended by the bid date, with no other to take
-    its place, shows that the condition is not met."""
+    after the bid, on which no Meets may rest. A paper that is itself marked cancelled or suspended, with no other to take its place, leaves
+    the condition unproven: a renewal may be missing from PMS."""
     cited = {e["id"]: e for e in bag.items}
     company = {d["id"]: d for d in ctx.company_docs()} if any(p.get("check_type") in _DATED and p.get("evidence_ids") for p in parts) else {}
     for p in parts:
@@ -230,18 +244,20 @@ def close_row(ctx: Any, parts: list[dict[str, Any]], bag: Any) -> None:
             p["verdict"] = PARTIAL
             p["explanation"] += f"; but it rests on a paper dated after the bid date {ctx.bid_date.isoformat()}: {names}"
             p["fixable"] = [*(p.get("fixable") or []), "the same paper dated on or before the bid date"]
+        if p["verdict"] == MEETS and p.get("check_type") in ("legal_entity", "tax_registration", "years_in_business"):
+            for i, e in docs.items():  # a register entry is proved by a later print too, with a remark (rule 14)
+                d = ctx.gate_log.get(i, (None, None, None))[2]
+                day = dated_after(d, ctx.bid_date) if d and re.search(r"pan card|incorporation|udyam", str(d.get("document_type")), re.I) else None
+                if day:
+                    p["notes"] = [*(p.get("notes") or []), f"the copy of {d.get('file_name')} is dated {day.isoformat()}, after the bid date: the register entry it repeats counts, attach the copy held on the bid date"]
         if p["verdict"] != MEETS:
             for i, (state, why, d) in ctx.gate_log.items():
                 if state not in ("other", "dead") or not _concerns(p, d):
                     continue
                 p["explanation"] += f"; not counted: {why}"
                 notes.append(f"not counted: {why}")
-                if state == "dead" and p["verdict"] == UTV and not p.get("evidence_ids"):
-                    meta, pages = ctx.doc(i)
-                    said = ended("\n".join(pages.values()), ctx.bid_date) or ""
-                    ev = bag.add_quote(meta, pages, said, fact="the paper says it is no longer in force", supports=p["part"], extracted_by="pattern") if DATE_ANY.search(said) else None
-                    if ev:
-                        p.update(verdict=DNM, evidence_ids=[ev], noncompliance_evidence_ids=[ev])
+                if state == "dead" and p["verdict"] == UTV:  # missing proof, never a refusal (rule 14)
+                    p["explanation"] += "; a renewal may be missing from PMS"
         if notes:
             p["needs_review"] = list(dict.fromkeys([*(p.get("needs_review") or []), *notes]))
 

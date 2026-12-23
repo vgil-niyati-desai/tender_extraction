@@ -108,17 +108,19 @@ def certificate_verdict(required_family: str, required_version: str | None, held
     ranked = sorted(same, key=lambda h: (valid(h) is not True, printed_later(h), later_edition(h), not acceptable(h)[0],
                                          -(h.get("issued") or date.min).toordinal()))
     best = ranked[0]
+    if valid(best) and printed_later(best):  # every valid copy was issued after the bid: the first of them is named
+        best = min((h for h in same if valid(h) and not later_edition(h) and acceptable(h)[0]), key=lambda h: h["issued"], default=best)
     gap = certificate_gap(same, bid_date)
     if gap:
         # PMS holds the whole sequence: one lapsed before the bid date, the next began after it, nothing in between
-        # and every date known. That is non-compliance on the bid date, not missing proof.
+        # and every date known. Still no refusal (rule 14): an extension or a renewal may be missing from PMS; both dates are named.
         old, nxt = gap
         start = nxt.get("initial") or nxt.get("issued")
-        return {"verdict": DNM, "explanation": f"{required_family} certificate {old.get('certificate_number') or ''} "
+        return {"verdict": UTV, "explanation": f"{required_family} certificate {old.get('certificate_number') or ''} "
                 f"expired on {(old.get('cycle_end') or old['valid_until']).isoformat()}, before the bid date {bid_date.isoformat()}, and the next "
                 f"one {nxt.get('certificate_number') or ''} is dated {start.isoformat()}, after it; PMS holds both and "
-                f"nothing in between, so no {required_family} certificate was in force on the bid date",
-                "chosen": nxt, "notes": [], "noncompliance": [old, nxt], "lapse": gap}
+                f"nothing in between, so no {required_family} certificate in force on the bid date is shown; an extension or a renewal may be missing from PMS",
+                "chosen": nxt, "notes": [], "noncompliance": [], "lapse": gap}
     if valid(best) and later_edition(best):
         # first issued after the bid date and no initial registration on/before it: nothing shows a certificate in
         # force on the bid date. That is missing proof, not non-compliance and not a partial match.
@@ -153,13 +155,16 @@ def certificate_verdict(required_family: str, required_version: str | None, held
                     f"{bid_date.isoformat()}, and PMS holds no later edition of it", "chosen": h, "notes": notes,
                     "noncompliance": [], "later_edition": True}
         if all(valid(h) is False for h in same):
-            return {"verdict": DNM, "explanation": f"every {required_family} certificate found expired before the bid "
-                    f"date (latest valid until {max(h['valid_until'] for h in same).isoformat()})", "chosen": best,
-                    "notes": notes, "noncompliance": same}
+            ran = max(h["valid_until"] for h in same)  # a renewal may be missing from PMS: missing proof, no proof of failing (rule 14)
+            return {"verdict": UTV, "explanation": f"the {required_family} certificate on file expired on {ran.isoformat()}, before the bid date {bid_date.isoformat()}; a renewal may be missing from PMS",
+                    "chosen": best, "notes": notes, "noncompliance": [], "expired": True}
     if is_valid is None:
         return {"verdict": PARTIAL, "explanation": f"{required_family}:{best.get('version')} certificate held but its "
                 "validity on the bid date is not shown on the certificate", "chosen": best, "notes": notes,
                 "noncompliance": []}
+    if ok_version and printed_later(best):  # renewed or assessed papers must themselves be dated by the bid (rule 14)
+        return {"verdict": PARTIAL, "explanation": f"{required_family}:{best.get('version')} valid until {best['valid_until'].isoformat()}, but the certificate in PMS is dated "
+                f"{best['issued'].isoformat()}, after the bid date {bid_date.isoformat()}", "chosen": best, "notes": notes, "noncompliance": []}
     if ok_version:
         return {"verdict": MEETS, "explanation": f"{required_family}:{best.get('version')} valid until "
                 f"{best['valid_until'].isoformat()} (bid date {bid_date.isoformat()})", "chosen": best,

@@ -105,8 +105,11 @@ def one_test(window: list[str], need: Amount, mode: Mode, certs: list[dict[str, 
         # the text does not say 'each', 'average' or 'total': refused only when the figures fail in every reading
         avg = total / len(window)
         if base["verdict"] == DNM and not missing and (total if mode.way == "plain" else avg) >= need.inr:
-            ways, sums = ("in each year, as an average or in total", f", the total {_lakh(total)}") if mode.way == "plain" else ("in each year or as an average", "")
-            out.update(verdict=UTV, explanation=f"the condition does not say whether {_lakh(need.inr)} is asked {ways}: not every year reaches it, the average is {_lakh(avg)}{sums} ({shown})")
+            low = min(values, key=values.get)
+            ways = [f"in each year: lowest {_lakh(values[low])} (FY {low}), {'reached' if values[low] >= need.inr else 'not reached'}", f"as an average: {_lakh(avg)}, {'reached' if avg >= need.inr else 'not reached'}"]
+            if mode.way == "plain":
+                ways.append(f"in total: {_lakh(total)}, reached")
+            out.update(verdict=UTV, explanation=f"the condition does not say how {_lakh(need.inr)} is counted; {'; '.join(ways)} ({shown})")
             out["ask"] = "ask the authority how the turnover is counted"
             return out
         return base

@@ -467,7 +467,7 @@ def test_a_reprint_of_a_running_certification_cycle_was_in_force_on_the_bid_date
     bid = date(2025, 10, 9)
     reprint = {"family": "27001", "version": "2022", "valid_until": date(2027, 10, 25), "issued": date(2026, 8, 18),
                "initial": date(2024, 10, 26), "certificate_number": "X"}
-    assert certificate_verdict("27001", "2022", [reprint], bid)["verdict"] == MEETS
+    assert certificate_verdict("27001", "2022", [reprint], bid)["verdict"] == PARTIAL  # in force, but this copy is dated after the bid (rule 14)
     new_cycle = {**reprint, "initial": date(2026, 1, 5)}
     # a cycle that began after the bid date: no certificate in force on the bid date is shown -> Unable to Verify
     assert certificate_verdict("27001", "2022", [new_cycle], bid)["verdict"] == UTV

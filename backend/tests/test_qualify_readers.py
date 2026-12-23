@@ -9,9 +9,11 @@ import pytest
 import readers_company as K
 
 from backend.app.qualify import amounts as A
+from backend.app.qualify import choices as CH
 from backend.app.qualify import experience as X
 from backend.app.qualify import own_paper as O
 from backend.app.qualify import periods as R
+from backend.app.qualify import places as PL
 from backend.app.qualify import tables as T
 from backend.app.qualify.dates import parse_date, parse_end
 
@@ -165,7 +167,7 @@ def test_a_provisional_year_is_no_audited_figure():
 def test_suspended_certificate_and_other_holder():
     asked = "The bidder must have a valid ISO 27001:2022 certificate."
     gone = verdict(asked, "certification", swap(K.iso("27001", "2022", scope="Design of software. This certificate is SUSPENDED with effect from 01/06/2026")))
-    assert gone["verdict"] == "Does Not Meet" and "SUSPENDED" in gone["explanation"]
+    assert gone["verdict"] == "Unable to Verify" and "SUSPENDED" in gone["explanation"] and "may be missing from PMS" in gone["explanation"]
     other = verdict(asked, "certification", swap(K.iso("27001", "2022", holder="KALPATRI DATA CENTRES PRIVATE LIMITED")))
     assert other["verdict"] == "Unable to Verify" and "KALPATRI" in other["explanation"]
 
@@ -246,3 +248,62 @@ def test_a_second_amount_is_not_shown_by_the_contract_value():
 def test_a_duty_after_the_award_is_no_condition_at_the_bid():
     assert R.limits("should establish an office in Maharashtra within 3 months from the date of empanelment") == []
     assert R.limits("the certificate must have been obtained within 6 months of the bid submission date") == ["6 months"]
+
+
+# ---------------------------------------------------------------- places and choices of certificates
+
+BRANCH = K.D("gstka", "GST Registration Certificate", "GST Karnataka.pdf", f"Form GST REG-06\nRegistration Certificate\nRegistration Number : 29AABCZ1234F1Z1\nLegal Name {K.NAME}\n"
+             "Constitution of Business Public Limited Company\nAddress of Principal Place of Business Building No.: 12\nRoad/Street: MG Road\nCity/Town/Village: Bengaluru\nDistrict: Bengaluru Urban\n"
+             "State: Karnataka\nPIN Code: 560001\nDate of Validity From 01/07/2019 To Not Applicable\nType of Registration Regular\n", issue_date="2024-03-01")
+
+
+@pytest.mark.parametrize("text, names, every, registered", [
+    ("an office in the State of Maharashtra", ["Maharashtra"], False, False), ("an office in Mumbai, Maharashtra", ["Mumbai"], False, False), ("an office in Mumbai or Poona", ["Mumbai", "Pune"], False, False),
+    ("offices in Pune and Bangalore", ["Pune", "Bengaluru"], True, False), ("an office in Nagpur district of Maharashtra", ["Nagpur"], False, False),
+    ("the registered office of the bidder should be in Bengaluru", ["Bengaluru"], False, True), ("a registered office or branch office in Mumbai", ["Mumbai"], False, False),
+    ("Office in Andhra Pradesh, or undertaking to establish a project office in Vijayawada within 30 days", ["Andhra Pradesh"], False, False), ("an office anywhere in India", [], False, False)])
+def test_places_asked(text, names, every, registered):
+    a = PL.asked(text)
+    assert ([p.name for p in a.places], a.every, a.registered) == (names, every, registered)
+
+
+def test_a_road_or_a_society_is_no_place_and_a_town_lies_in_its_district_and_state():
+    assert [p.name for p in PL.named("12, Mumbai Road, near The Nagpur Divisional Society, Pune 411045")] == ["Pune"]
+    a = PL._address("principal", "City/Town/Village: Butibori\nDistrict: Nagpur\nState: Maharashtra", {}, {}, 1)
+    assert (a.towns, a.districts, a.states) == ({"Butibori"}, {"Nagpur"}, {"Maharashtra"})
+
+
+@pytest.mark.parametrize("text, ok", [
+    ("The bidder should have an office in Bengaluru.", True), ("The registered office of the bidder should be in Bengaluru.", False), ("The bidder should have its registered office in Karnataka.", False),
+    ("The bidder should have its registered office in the State of Maharashtra.", True), ("The bidder should have offices in Pune and Bengaluru.", True), ("The bidder should have offices in Pune and Mumbai.", False)])
+def test_a_branch_is_an_office_there_but_never_the_registered_office(text, ok):
+    v = verdict(text, "local_presence", K.PMS(K.COMPANY + [BRANCH]))
+    assert (v["verdict"] == "Meets") is ok, v["explanation"]
+
+
+@pytest.mark.parametrize("text, need", [
+    ("any two of the following certifications: ISO 9001:2015, ISO 14001:2015, ISO 27001:2022.", 2), ("Minimum 3 (three) out of the following 5: ISO 9001, ISO 27001, ISO 20000, ISO 22301, CMMI Level 3 or above", 3),
+    ("ISO 14001:2015 or CMMI Level 3", 1), ("ISO 9001 and either ISO 14001 or ISO 27001", 1), ("CMMI Level 3 or above and ISO 9001", None), ("ISO 9001, ISO 27001 and ISO 14001", None)])
+def test_how_many_certificates_are_needed(text, need):
+    got = CH.choice(text)
+    assert (got and got[0]) == need
+
+
+# ---------------------------------------------------------------- rule 14 (DECISIONS.md)
+
+ISO = "The bidder must have a valid ISO 27001:2022 certificate."
+
+
+@pytest.mark.parametrize("paper, want, said", [
+    (K.iso("27001", "2022", issued="12/01/2022", exp="11/01/2025"), "Unable to Verify", "expired on 2025-01-11, before the bid date 2026-11-20; a renewal may be missing from PMS"),
+    (K.iso("27001", "2022", scope="Design of software. This certificate is SUSPENDED with effect from 01/06/2026"), "Unable to Verify", "a renewal may be missing from PMS"),
+    (K.iso("27001", "2022", issued="12/01/2027", exp="11/01/2030"), "Unable to Verify", "2027-01-12")])
+def test_expired_suspended_or_later_certificates_are_missing_proof(paper, want, said):
+    v = verdict(ISO, "certification", swap(paper))
+    assert v["verdict"] == want and said in v["explanation"] and v["needs_review"] | ("2027" in said)
+
+
+def test_a_register_entry_printed_after_the_bid_still_proves_the_registration():
+    late = K.D("epfr", "PF Registration", "PF code.pdf", f"{K.NAME}\nDate of coverage: 01/04/2010\nProvident Fund code MHBAN0012345000", certificate_number="MHBAN0012345000", issue_date="2026-12-05")
+    v = verdict("The bidder must have EPF registration.", "tax_registration", swap(late))
+    assert v["verdict"] == "Meets" and "registered since 2010-04-01" in v["explanation"] and "after the bid date" in json.dumps(v["parts"])

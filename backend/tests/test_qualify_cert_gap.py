@@ -55,19 +55,19 @@ def _ctx(tmp_path, pages, bid=BID, kind="CMMI Certificate"):
 
 # ---------------------------------------------------------------- (b) complete sequence -> Does Not Meet
 
-def test_cmmi_lapsed_before_the_bid_and_renewed_after_it_does_not_meet_with_both_dates_quoted(tmp_path):
+def test_cmmi_lapsed_before_the_bid_and_renewed_after_it_is_unproven_with_both_dates_quoted(tmp_path):
     ctx = _ctx(tmp_path, {"old": CMMI_OLD, "new": CMMI_NEW})
     bag = EvidenceBag("R")
     p = C.check_cmmi(ctx, 3, bag)
-    assert p["verdict"] == DNM
+    assert p["verdict"] == UTV and "may be missing from PMS" in p["explanation"]  # rule 14: never a refusal
     assert "2025-02-01" in p["explanation"] and "2025-05-20" in p["explanation"]
     assert "01st February 2025" in p["explanation"] and "20th May 2025" in p["explanation"]
-    quotes = {e["quote"] for e in bag.items if e["id"] in p["noncompliance_evidence_ids"]}
+    quotes = {e["quote"] for e in bag.items if e["id"] in p["evidence_ids"]}
     assert {"01st February 2025", "20th May 2025"} <= quotes
     assert any("extension" in r for r in p["needs_review"])
 
 
-def test_iso_lapsed_before_the_bid_and_renewed_after_it_does_not_meet(tmp_path):
+def test_iso_lapsed_before_the_bid_and_renewed_after_it_is_unproven(tmp_path):
     table = "Date of initial registration\n{a}\nDate of this Certificate\n{b}\nRecertification Due\n{c}\n"
     old = ("CERTIFICATE\nACME SOFTWORKS PVT LTD\nconforms to ISO 9001:2015\nCertificate No : Q-7781\n" +
            table.format(a="05 April 2021", b="05 April 2021", c="04 April 2024"))
@@ -78,9 +78,9 @@ def test_iso_lapsed_before_the_bid_and_renewed_after_it_does_not_meet(tmp_path):
             "certifications": [{"type": "ISO", "standard": "ISO 9001:2015"}]}
     bag = EvidenceBag("R")
     p = C.check_certification(ctx, crit, bag)[0]
-    assert p["verdict"] == DNM and p["needs_review"]
+    assert p["verdict"] == UTV and p["needs_review"]
     assert "2024-04-04" in p["explanation"] and "2024-08-12" in p["explanation"]
-    quotes = {e["quote"] for e in bag.items if e["id"] in p["noncompliance_evidence_ids"]}
+    quotes = {e["quote"] for e in bag.items if e["id"] in p["evidence_ids"]}
     assert {"04 April 2024", "12 August 2024"} <= quotes
 
 
@@ -92,7 +92,7 @@ def test_certificate_gap_rule():
     lapsed, nxt = h(date(2026, 6, 1), date(2023, 6, 2)), h(date(2029, 9, 1), date(2026, 9, 2))
     assert certificate_gap([lapsed, nxt], bid) == (lapsed, nxt)
     res = certificate_verdict("27001", "2022", [lapsed, nxt], bid)
-    assert res["verdict"] == DNM and res["noncompliance"] == [lapsed, nxt]
+    assert res["verdict"] == UTV and res["lapse"] == (lapsed, nxt) and not res["noncompliance"]
     # something in between (a certificate in force, or one with unknown dates): not a verified gap
     assert certificate_gap([lapsed, nxt, h(date(2027, 1, 1), date(2025, 1, 1))], bid) is None
     assert certificate_gap([lapsed, nxt, h(None, None)], bid) is None
@@ -110,9 +110,9 @@ def test_cmmi_only_the_later_certificate_is_unable_to_verify(tmp_path, pages):
     assert p["verdict"] == UTV and not p["noncompliance_evidence_ids"] and "after the bid date" in p["explanation"]
 
 
-def test_cmmi_only_the_lapsed_certificate_stays_does_not_meet(tmp_path):
+def test_cmmi_only_the_lapsed_certificate_is_missing_proof(tmp_path):
     p = C.check_cmmi(_ctx(tmp_path, {"old": CMMI_OLD}), 3, EvidenceBag("R"))
-    assert p["verdict"] == DNM and "expired before the bid date" in p["explanation"]
+    assert p["verdict"] == UTV and "expired on" in p["explanation"] and "may be missing from PMS" in p["explanation"]
 
 
 # ---------------------------------------------------------------- negatives: in force on the bid date still Meets
@@ -122,9 +122,9 @@ def test_cmmi_in_force_on_the_bid_date_meets_even_with_a_lapsed_older_one(tmp_pa
     assert p["verdict"] == MEETS
 
 
-def test_cmmi_reprint_whose_initial_appraisal_is_before_the_bid_date_meets(tmp_path):
+def test_cmmi_reprint_whose_initial_appraisal_is_before_the_bid_date_is_partly_shown(tmp_path):
     p = C.check_cmmi(_ctx(tmp_path, {"old": CMMI_OLD, "rep": CMMI_REPRINT}), 3, EvidenceBag("R"))
-    assert p["verdict"] == MEETS
+    assert p["verdict"] == PARTIAL and "after the bid date" in p["explanation"]  # rule 14: the copy itself is dated after the bid
 
 
 # ---------------------------------------------------------------- (d) the issuer the tender names
@@ -169,9 +169,9 @@ def test_cmmi_issuer_unreadable_is_unable_to_verify_with_a_note(tmp_path):
     assert p["verdict"] == UTV and "no issuer could be read" in p["explanation"] and not p.get("needs_review")
 
 
-def test_lapse_keeps_does_not_meet_and_notes_the_issuer(tmp_path):
+def test_a_lapse_stays_unproven_and_notes_the_issuer(tmp_path):
     p = C.check_certification(_ctx(tmp_path, {"old": CMMI_OLD, "new": CMMI_NEW}), _cmmi_crit(), EvidenceBag("R"))[0]
-    assert p["verdict"] == DNM and any("CMMI Institute" in n for n in p["notes"])
+    assert p["verdict"] == UTV and "CMMI Institute" in p["explanation"] + " ".join(p["notes"])
 
 
 def test_cmmi_without_a_named_issuer_is_unchanged(tmp_path):

@@ -7,7 +7,7 @@ import re
 from datetime import date, timedelta
 from typing import Any
 
-from . import amounts, own_paper, periods, yearly
+from . import amounts, choices, own_paper, periods, places, yearly
 from . import patterns as P
 from .balance import balance_sheet, sheet_gap
 from .dates import months_before
@@ -828,12 +828,7 @@ def check_legal_entity(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict
 
 
 # RoC state codes in a CIN (the state of the registered office)
-CIN_STATES = {"MH": "Maharashtra", "KA": "Karnataka", "KL": "Kerala", "TN": "Tamil Nadu", "DL": "Delhi",
-              "GJ": "Gujarat", "AP": "Andhra Pradesh", "TG": "Telangana", "TS": "Telangana", "UP": "Uttar Pradesh",
-              "WB": "West Bengal", "RJ": "Rajasthan", "MP": "Madhya Pradesh", "HR": "Haryana", "PB": "Punjab",
-              "OR": "Odisha", "OD": "Odisha", "BR": "Bihar", "JH": "Jharkhand", "CT": "Chhattisgarh",
-              "CG": "Chhattisgarh", "UR": "Uttarakhand", "UK": "Uttarakhand", "GA": "Goa", "HP": "Himachal Pradesh",
-              "JK": "Jammu and Kashmir", "AS": "Assam", "CH": "Chandigarh", "PY": "Puducherry"}
+CIN_STATES = places._ROC
 
 
 def registration_state(requirement: str) -> str | None:
@@ -1709,8 +1704,8 @@ def check_cmmi(ctx: Ctx, required_level: int, bag: EvidenceBag) -> dict[str, Any
     gap = certificate_gap([h[0] for h in held], bid) if not valid else None
     if gap and gap[0].get("valid_until_quote") and \
             (gap[1].get("initial_quote") if gap[1].get("initial") else gap[1].get("issued_quote")):
-        # PMS holds the whole sequence (one lapsed before the bid date, the next began after it, nothing in between):
-        # verified non-compliance on the bid date, quoted from both certificates
+        # PMS holds the whole sequence (one lapsed before the bid date, the next began after it, nothing in between): both
+        # are quoted; no refusal, an extension or a renewal may be missing from PMS (rule 14)
         (fo, mo, po, no), (fn, mn, pn, nn) = [next(h for h in held if h[0] is g) for g in gap]
         start_key = "initial" if fn.get("initial") else "issued"
         ids = [bag.add_quote(mo, po, fo["quote"], page=no, extracted_by="pattern", fact=f"CMMI level {fo['level']}",
@@ -1722,10 +1717,11 @@ def check_cmmi(ctx: Ctx, required_level: int, bag: EvidenceBag) -> dict[str, Any
                bag.add_quote(mn, pn, fn[start_key + "_quote"], page=nn, extracted_by="pattern",
                              fact=f"certificate date = {fn[start_key].isoformat()}", supports=label)]
         ids = [i for i in ids if i]
-        p = part(label, "certification", DNM, f"the CMMI certificate in PMS expired on {fo['valid_until'].isoformat()} "
+        p = part(label, "certification", UTV, f"the CMMI certificate in PMS expired on {fo['valid_until'].isoformat()} "
                  f"('{fo['valid_until_quote']}'), before the bid date {bid.isoformat()}, and the next one is dated "
                  f"{fn[start_key].isoformat()} ('{fn[start_key + '_quote']}'), after it; PMS holds both and nothing in "
-                 "between, so no CMMI certificate was in force on the bid date", ids, noncompliance=ids,
+                 "between, so no CMMI certificate in force on the bid date is shown; an extension or a renewal may be missing from PMS", ids,
+                 gaps=["CMMI certificate in force on the bid date not in PMS"],
                  fixable=["extension / validity letter from the appraiser or certification body covering the bid "
                           "date, if one exists"])
         p["needs_review"] = ["CMMI certificate lapsed across the bid date: ask for an extension / validity letter "
@@ -1761,12 +1757,17 @@ def check_cmmi(ctx: Ctx, required_level: int, bag: EvidenceBag) -> dict[str, Any
     ids = [i for i in ids if i]
     if not valid:
         if all(h[0].get("valid_until") for h in held):
-            p = part(label, "certification", DNM, f"every CMMI certificate found expired before the bid date "
-                     f"(latest valid until {max(h[0]['valid_until'] for h in held).isoformat()})", ids, noncompliance=ids,
+            ran = max(h[0]["valid_until"] for h in held)
+            p = part(label, "certification", UTV, own_paper.ran_out("CMMI certificate", ran, bid), ids, gaps=[f"CMMI certificate in force on the bid date not in PMS (the one on file expired on {ran.isoformat()})"],
                      fixable=["renewed CMMI appraisal valid on the bid date"])
+            p["needs_review"] = [own_paper.ran_out("CMMI certificate", ran, bid)]
         else:
             p = part(label, "certification", PARTIAL, f"CMMI level {f['level']} held; validity on the bid date not "
                      "shown", ids)
+    elif f["level"] >= required_level and f.get("issued") and f["issued"] > bid:  # assessed anew: a copy issued after the bid proves no Meets (rule 14)
+        p = part(label, "certification", PARTIAL, f"CMMI level {f['level']} (>= {required_level}), but the certificate in PMS ({meta.get('file_name')}) is dated {f['issued'].isoformat()}, after the "
+                 f"bid date {bid.isoformat()}", ids, fixable=["the CMMI certificate that was in force on the bid date"])
+        p["_cert"] = (full_meta, full_pages)
     elif f["level"] >= required_level:
         p = part(label, "certification", MEETS, f"CMMI level {f['level']} (>= {required_level}), valid until "
                  f"{f['valid_until'].isoformat()} (bid date {bid.isoformat()})", ids)
@@ -1811,24 +1812,29 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         if chosen:
             ids = _cert_evidence(chosen, bag, label)
             if lapse:
-                nc = lapse[0]
+                ids = list(dict.fromkeys(ids + lapse[0]))
             else:
                 for h in res["noncompliance"]:
                     nc += _cert_evidence(h, bag, label)
         gaps, fixable = [], []
-        if res["verdict"] == UTV and res.get("later_edition"):
+        if res["verdict"] == UTV and res.get("expired"):
+            gaps.append(f"{label} certificate in force on the bid date not in PMS")
+            fixable.append(f"renewed {label} certificate valid on the bid date")
+        elif res["verdict"] == UTV and res.get("later_edition"):
             gaps.append(f"{label} certificate in force on the bid date not in PMS")
             fixable.append(f"upload the {label} certificate that was in force on the bid date, if held")
         elif res["verdict"] == UTV:
             gaps.append(f"{label} certificate not found in PMS")
             fixable.append(f"upload the current {label} certificate to PMS")
-        if res["verdict"] == DNM and lapse:
+        if lapse:
             fixable.append("extension / validity letter from the certification body covering the bid date, if one "
                            "exists")
         elif res["verdict"] == DNM:
             fixable.append(f"renewed {label} certificate valid on the bid date")
         p = part(label, "certification", res["verdict"], lapse[1] if lapse else res["explanation"], ids, gaps=gaps,
                  fixable=fixable, noncompliance=nc, notes=res["notes"])
+        if res.get("expired"):
+            p["needs_review"] = [f"{label}: {res['explanation']}"]
         if lapse:
             p["needs_review"] = [f"{label} certificate lapsed across the bid date: ask for an extension / validity "
                                  "letter covering the bid date"]
@@ -1837,7 +1843,8 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         if issuer and issuer["kind"] == "accreditation" and chosen:
             _apply_issuer(p, issuer, [(chosen["meta"], chosen["pages"], chosen["page"])], bag, label)
         parts.append(p)
-    choice = iso_alternatives(crit.get("requirement") or "")
+    picked = choices.choice(crit.get("requirement"))
+    choice = iso_alternatives(crit.get("requirement") or "") if not picked else set()
     among = [p for p, (fam, _, _) in zip(parts, required) if fam.split("-")[0] in choice]
     if len(among) > 1:
         order = {MEETS: 0, PARTIAL: 1, UTV: 2, DNM: 3}
@@ -1858,8 +1865,18 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
             _apply_scope(cp, out, {"meta": meta, "pages": pages}, bag, cp["part"])
         cp.pop("_cert", None)
         parts.append(cp)
-    for name in _named_certificates(crit):
+    named = _named_certificates(crit)
+    for name in named:
         parts.append(check_named_certificate(ctx, crit, name, scope_reqs, bag))
+    if picked:  # 'any two of the following', 'ISO 14001 or CMMI Level 3': the best N of the listed ones decide
+        need, listing = picked
+        keys = [fam.split("-")[0] for fam, _, _ in required] + (["CMMI"] if cmmi else []) + named
+        among = [p for p, k in zip(parts, keys) if re.search(rf"(?<![A-Za-z0-9]){re.escape(k)}", listing, re.I)]
+        if len(among) > need:
+            order = {MEETS: 0, PARTIAL: 1, UTV: 2, DNM: 3}
+            ranked = sorted(among, key=lambda p: order[p["verdict"]])
+            ranked[0]["notes"].append(f"the row accepts any {need} of these certificates; the others: " + "; ".join(f"{p['part']} ({p['verdict']})" for p in ranked[need:]))
+            parts = [p for p in parts if p not in among or any(p is x for x in ranked[:need])]
     if scope_info and parts:
         parts[0]["notes"].extend(scope_info)
     applies = S.applicability_clauses(crit.get("requirement") or "")
@@ -1954,7 +1971,7 @@ def _lapse_quotes(res: dict, bag: EvidenceBag, label: str, bid: date) -> tuple[l
     expl = (f"{label} certificate {old.get('certificate_number') or ''} expired on {end['date'].isoformat()} "
             f"('{end['date_quote']}'), before the bid date {bid.isoformat()}, and the next one "
             f"{nxt.get('certificate_number') or ''} is dated {start['date'].isoformat()} ('{start['date_quote']}'), "
-            "after it; PMS holds both and nothing in between, so none was in force on the bid date")
+            "after it; PMS holds both and nothing in between, so none in force on the bid date is shown; an extension or a renewal may be missing from PMS")
     return ids, " ".join(expl.split())
 
 
@@ -2088,8 +2105,7 @@ def check_any_iso_cmmi(ctx: Ctx, kinds: list[str], bag: EvidenceBag) -> dict[str
     if res.get("lapse"):  # lapsed across the bid date: quoted from both certificates, else missing proof
         lq = _lapse_quotes(res, bag, fam, bid)
         expl = lq[1] if lq else res["explanation"].split("; PMS holds both")[0] + "; the dates could not both be quoted"
-        p = part(label, "certification", DNM if lq else UTV, f"{fam}: {expl}", ids,
-                 noncompliance=lq[0] if lq else None,
+        p = part(label, "certification", UTV, f"{fam}: {expl}", list(dict.fromkeys(ids + (lq[0] if lq else []))),
                  notes=res["notes"] + ["the requirement names no ISO standard: confirm the buyer accepts this one"])
         if lq:
             p["needs_review"] = [f"{fam} certificate lapsed across the bid date: ask for an extension / validity "
@@ -2213,8 +2229,8 @@ def check_named_certificate(ctx: Ctx, crit: dict, name: str, scope_reqs: list[di
             break
     ids = [i for i in ids if i]
     if valid is False:
-        p = part(label, "certification", DNM, f"{name} certificate expired on {end.isoformat()} (bid date "
-                 f"{bid.isoformat()})", ids, noncompliance=ids, fixable=[f"renewed {label}"])
+        p = part(label, "certification", UTV, own_paper.ran_out(f"{name} certificate", end, bid), ids, gaps=[f"{label} in force on the bid date not in PMS"], fixable=[f"renewed {label}"])
+        p["needs_review"] = [own_paper.ran_out(f"{name} certificate", end, bid)]
     elif valid is None and ids and _NO_EXPIRY.search(f"{name} {d.get('document_type')}"):
         p = part(label, "certification", MEETS, f"{name} held ({d.get('file_name')}); a {name.lower()} registration "
                  "does not expire", ids)
@@ -2338,8 +2354,8 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
             to = (g.get("validity") or {}).get("to", "")
             end = P.parse_date(to)
             if end and ctx.bid_date and end < ctx.bid_date:
-                parts.append(part("GST registration", "tax_registration", DNM, f"GST registration valid only to {to}",
-                                  ids, noncompliance=ids))
+                parts.append(part("GST registration", "tax_registration", UTV, own_paper.ran_out("GST registration", end, ctx.bid_date), ids, gaps=["GST registration in force on the bid date not in PMS"]))
+                parts[-1]["needs_review"] = [own_paper.ran_out("GST registration", end, ctx.bid_date)]
             else:
                 parts.append(part("GST registration", "tax_registration", MEETS,
                                   f"registered under GST, GSTIN {g['gstin']}, valid from {g.get('validity', {}).get('from')} "
@@ -2477,6 +2493,9 @@ def _document_part(ctx: Ctx, bag: EvidenceBag, label: str, types: tuple[str, ...
                     if end and ctx.bid_date and end[0] < ctx.bid_date:
                         return part(label, "tax_registration", UTV, f"{d.get('document_type')} {number} ({d.get('file_name')}) ran out before the bid date {ctx.bid_date.isoformat()}: '{end[1]}'; "
                                     "no renewal is in PMS", [ev], gaps=[f"{label} in force on the bid date not in PMS"], fixable=[fix])
+                    if late and (entry := own_paper.register_date("\n".join(pages.values()))) and entry[0] <= ctx.bid_date:
+                        return part(label, "tax_registration", MEETS, f"{d.get('document_type')} {number} ({d.get('file_name')}), registered since {entry[0].isoformat()}", [ev],
+                                    notes=[f"the copy in PMS is dated {late.isoformat()}, after the bid date; the register entry it repeats is of {entry[0].isoformat()}"])
                     if late:
                         return part(label, "tax_registration", PARTIAL, f"{d.get('document_type')} {number} ({d.get('file_name')}) is dated {late.isoformat()}, after the bid date "
                                     f"{ctx.bid_date.isoformat()}", [ev], fixable=[f"{label}: the paper held on the bid date"])
@@ -2639,23 +2658,14 @@ _PRESENCE_PROOF = re.compile(r"trade\s+licen[cs]e|rent(?:al)?\s+agreement|lease\
                              r"municipal\s+licen[cs]e", re.I)
 
 
-# 'must have an office in Mumbai / Mumbai Suburban district', 'local office at Pune': the place the office is asked at
-_OFFICE_AT = re.compile(r"\b(?i:offices?)\b[^.;]{0,40}?\b(?:in|at|within)\s+(?:the\s+)?(?:city\s+of\s+)?([A-Z][^.;()]{2,80})")
-# where the list of places ends: 'Mumbai, or an undertaking to ...', 'Pune within one month'
-_PLACES_END = re.compile(r",?\s*\b(?:or|else|otherwise|and|within|from|for|to)\b\s+(?:an?\s+|the\s+)?(?:undertak|commit|"
-                         r"bidders?|shall|will|establish|\d|one|two|three|days?|months?|date|award|commensurate)", re.I)
 _NOT_PROOF = re.compile(r"\bnot\s+(?:a\s+|an\s+|to\s+be\s+(?:treated|construed|considered)\s+as\s+(?:a\s+)?)?(?:valid\s+)?"
                         r"proof\s+of\s+(?:the\s+)?(?:place|address|premises|business|office|location)", re.I)
 
 
 def office_places(crit: dict[str, Any]) -> list[str]:
     """The named places an office is asked at (India itself is no place: any Indian address is in it)."""
-    req = _PREFERENCE.sub(" ", crit.get("requirement") or "")
-    m = _OFFICE_AT.search(req)
-    if not m:
-        return []
-    listing = _PLACES_END.split(m.group(1), maxsplit=1)[0]
-    return [p for p in _asked_places(listing) if p.lower() != "india"]
+    ask = places.asked(_PREFERENCE.sub(" ", crit.get("requirement") or ""))
+    return list(dict.fromkeys(p.name for p in ask.places))
 
 
 def _doc_address_text(ctx: Ctx, d: dict[str, Any]) -> str:
@@ -2677,7 +2687,7 @@ def presence_proof_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> li
     with an address AT that place: one from another city, or one that says it is no proof of a place of business,
     proves nothing (Unable to Verify)."""
     text = f"{crit.get('requirement') or ''} {crit.get('evidence_required') or ''}"
-    places = office_places(crit)
+    asked_at = office_places(crit)
     out = []
     for m in {x.group(0).lower(): x for x in _PRESENCE_PROOF.finditer(text)}.values():
         name = " ".join(m.group(0).split())
@@ -2692,17 +2702,18 @@ def presence_proof_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> li
         d = docs[0]
         ev = bag.add_record("company", f"{d.get('file_name')}", fact=f"{d.get('document_type')} listed in PMS",
                             supports=label, meta={**d, "_id": d["id"]})
-        if places:
+        if asked_at:
             where = _doc_address_text(ctx, d)
-            hit = [pl for pl in places if re.search(rf"\b{re.escape(pl)}\b", where, re.I)]
+            there = {p.name for p in places.named(where)} | {p.state for p in places.named(where)}
+            hit = [pl for pl in asked_at if pl in there or re.search(rf"\b{re.escape(pl)}\b", where, re.I)]
             issuer = f", issued by {d.get('issuing_organisation')}" if d.get("issuing_organisation") else ""
             if _NOT_PROOF.search(where) or not hit:
                 why = ("the document itself says it is not proof of a place of business" if _NOT_PROOF.search(where)
-                       else f"no address in {' / '.join(places)} is shown on it")
+                       else f"no address in {' / '.join(asked_at)} is shown on it")
                 p = part(label, "local_presence", UTV, f"{d.get('document_type')} in PMS ({d.get('file_name')}"
-                         f"{issuer}), but {why}: it does not prove an office in {' / '.join(places)}",
-                         gaps=[f"proof of an office in {' / '.join(places)} not in PMS"],
-                         fixable=[f"{name} of the office in {' / '.join(places)}"])
+                         f"{issuer}), but {why}: it does not prove an office in {' / '.join(asked_at)}",
+                         gaps=[f"proof of an office in {' / '.join(asked_at)} not in PMS"],
+                         fixable=[f"{name} of the office in {' / '.join(asked_at)}"])
                 if ev:
                     bag.not_used[ev] = why
                 out.append(p)
@@ -2741,18 +2752,6 @@ _REG_ADDRESS = re.compile(r"registered\s+(?:office|address)\s*(?:of\s+the\s+comp
                           r"{12,220}?(?:\b\d{6}\b|\b\d{3}\s\d{3}\b)[^.]{0,60})", re.I | re.S)  # past the PIN code to the state
 
 
-def _asked_places(text: str) -> list[str]:
-    places = []
-    for raw in re.split(r"\s*(?:/|,|;|\bor\b|\band\b|&)\s*", text):
-        w = re.sub(r"\b(?:the|city|district|region|area|of|limits?|municipal|corporation|only)\b", " ", raw, flags=re.I)
-        w = " ".join(w.split())
-        if len(w) >= 3 and not re.search(r"\d", w) and len(w.split()) <= 4 and \
-                not re.search(r"\b(?:should|must|shall|have|has|having|be|is|are|with|own|its|their|setup|managing|"
-                              r"implemented|providing|provide)\b", w, re.I):
-            places.append(w)
-    return places
-
-
 def registered_address(ctx: Ctx) -> tuple[dict, dict, int, str] | None:
     """The bidder's own registered address, quoted from its company documents (incorporation, CA / Udyam
     certificates, MoA), never from a client's papers."""
@@ -2770,11 +2769,9 @@ def check_registered_office_place(ctx: Ctx, crit: dict[str, Any], bag: EvidenceB
     of them (Does Not Meet, verified on the bidder's own document, with a review note). None when the row does not
     demand the registered office itself there, or no registered address is quoted."""
     req = _PREFERENCE.sub(" ", crit.get("requirement") or "")
-    m = _REG_OFFICE_PLACES.search(req)
-    if not m or _REG_OFFICE_OR.search(req):
-        return None
-    places = _asked_places(m.group(1))
-    if not places:
+    m, ask = _REG_OFFICE_PLACES.search(req), places.asked(req)
+    india = not ask and bool(m and re.search(r"\bIndia\b", m.group(1)))
+    if _REG_OFFICE_OR.search(req) or not (india or ask and ask.registered):
         return None
     got = registered_address(ctx)
     if not got:
@@ -2783,13 +2780,10 @@ def check_registered_office_place(ctx: Ctx, crit: dict[str, Any], bag: EvidenceB
     addr = " ".join(quote.split())
     if not any(re.search(rf"\b{re.escape(st)}\b", addr, re.I) for st in P.STATES) and not re.search(r"\b\d{6}\b", addr):
         return None  # the quote must itself show where the office is
-    addr_states = {st for st in P.STATES if re.search(rf"\b{re.escape(st)}\b", addr, re.I)}
-    indian = bool(addr_states) or bool(re.search(r"\b\d{6}\b|\bIndia\b", addr))
-    hit = [p for p in places if re.search(rf"\b{re.escape(p)}\b", addr, re.I)
-           or (p.lower() == "india" and indian)]
-    asked_states = [p for p in places if p.title() in P.STATES or p in P.STATES]
-    if not hit and asked_states and not addr_states:
-        return None  # a state is asked but the quoted address names none: no conclusion
+    at = places._address("registered", quote, meta, pages, n)
+    hit = ["India"] if india else [p.name for p in ask.places if at and at.shows(p)]
+    if not hit and (not at or any(p.level == "unknown" or p.level == "state" and not at.states for p in ask.places)):
+        return None  # a place the list does not hold, or an address that names no place: no conclusion
     eid = bag.add_quote(meta, pages, quote, page=n, extracted_by="pattern", fact=f"registered office: {addr[:120]}",
                         supports="registered office location")
     if not eid:
@@ -2798,8 +2792,8 @@ def check_registered_office_place(ctx: Ctx, crit: dict[str, Any], bag: EvidenceB
         return part("Registered office in the required place", "local_presence", MEETS,
                     f"registered office in {', '.join(hit)} ({addr[:120]})", [eid])
     p = part("Registered office in the required place", "local_presence", DNM,
-             f"the registered office is at '{addr[:150]}', not in {' / '.join(places)}", [eid], noncompliance=[eid])
-    p["needs_review"] = [f"registered office quoted outside {' / '.join(places)}: confirm no change of registered "
+             f"the registered office is at '{addr[:150]}', not in {ask.label}", [eid], noncompliance=[eid])
+    p["needs_review"] = [f"registered office quoted outside {ask.label}: confirm no change of registered "
                          "office has been filed"]
     return p
 
@@ -2812,21 +2806,13 @@ _PLACES_COUNT = re.compile(r"\boffices?\b[^.;]{0,30}?\b(\d{1,3}|two|three|four|f
                            r"locations|places|regions)\b|\b(\d{1,3}|two|three|four|five|six|seven|eight|ten)\s+(?:\(\s*\w+\s*\)\s*)?(?:[a-z]+\s+){0,2}offices\b", re.I)
 
 
-def office_not_shown(ctx: Ctx, crit: dict[str, Any], requirement: str, states: list[str], found: set[str]) -> str | None:
-    """What the condition asks beyond one office in the State or country: a facility, several offices, every one of several States,
-    or a named town the address does not name. A registered address shows none of these."""
+def office_not_shown(requirement: str) -> str | None:
+    """What the condition asks beyond an office at the places it names: a facility, or a number of offices. An address shows none of these."""
     facility = _ASKED_FACILITY.search(requirement)
     if facility and not _OFFICE_WORD.search(requirement):
         return f"the {' '.join(facility.group(0).split())} asked for"
     if m := _PLACES_COUNT.search(requirement):
         return f"'{' '.join(m.group(0).split())}'"
-    if len(states) > 1 and not re.search(r"\bor\b|/|\bany\b", requirement, re.I) and any(s not in found for s in states):
-        return "an office in " + ", ".join(s for s in states if s not in found)
-    towns = [p for p in office_places(crit) if p.title() not in P.STATES and p not in P.STATES]
-    if towns:
-        texts = [_doc_address_text(ctx, d) for d in ctx.company_docs_of("GST Registration", "Incorporation", "ISO Certificate")]
-        if not any(re.search(rf"\b{re.escape(t)}\b", x, re.I) for t in towns for x in texts):
-            return f"an office in {' / '.join(towns)}"
     return None
 
 
@@ -2837,7 +2823,11 @@ def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> di
     full = crit.get("requirement") or ""
     pref = _PREFERENCE.search(full)
     requirement = _PREFERENCE.sub(" ", full)  # 'preferably in X' is a preference, not a condition
-    states = [s for s in P.STATES if re.search(rf"\b{re.escape(s)}\b", requirement, re.I)]
+    ask = places.asked(requirement)
+    states = list(dict.fromkeys(p.name for p in ask.places))
+    if not ask:  # 'local presence in Kerala': the state is named, the office in other words
+        states = [s for s in P.STATES if re.search(rf"\b{re.escape(s)}\b", requirement, re.I)]
+        ask = places.Asked(tuple(places.Place(s, "state") for s in states), len(states) > 1 and not re.search(r"\bor\b|/|\bany\b", requirement, re.I), " / ".join(states))
     in_india = not states and bool(re.search(r"\b(?:in|within)\s+India\b", requirement, re.I))
     statement = bool(_STATEMENT.search(requirement)) and not _HAS_OFFICE.search(requirement)
     if statement or (not states and not in_india and not _PLACE_ASKED.search(requirement)):
@@ -2869,12 +2859,22 @@ def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> di
                                          fact=f"registered address on the ISO certificate is in {sm['state']}",
                                          supports="office location"))
                 found_states.add(sm["state"])
+    own = places.of_bidder(ctx)
+    if ask.registered:  # a branch or a place of business elsewhere never shows the registered office
+        own, found_states = [a for a in own if a.kind == "registered"], set()
+    shown = {p: next((a for a in own if a.shows(p)), None) or (p.level == "state" and p.name in found_states) for p in ask.places}
+    for a in dict.fromkeys(id(a) for a in shown.values() if a and a is not True):
+        a = next(x for x in own if id(x) == a)
+        ids.append(bag.add_quote(a.meta, a.pages, a.quote, page=a.page, extracted_by="pattern", supports="office location",
+                                 fact=f"{a.kind if a.kind != 'other' else 'an'} address in {', '.join(sorted(a.towns or a.districts or a.states))}"))
     ids = [i for i in ids if i]
-    hit = [s for s in states if s in found_states]
+    hit = list(dict.fromkeys(p.name for p, a in shown.items() if a))
+    absent = list(dict.fromkeys(p.name for p, a in shown.items() if not a)) if ask.every else []
+    found_states |= {st for a in own for st in a.states}
     pref_note = [f"preference, not a condition: '{' '.join(pref.group(0).split())[:120]}'"] if pref else []
     if hit or (in_india and found_states & set(P.STATE_CODES.values())):
         where_ok = ", ".join(hit) if hit else f"{', '.join(sorted(found_states))} (India)"
-        lacking = office_not_shown(ctx, crit, requirement, states, found_states)
+        lacking = f"an office in {', '.join(absent)}" if absent else office_not_shown(requirement)
         if lacking:
             p = part("Office within the required area", "local_presence", PARTIAL, f"registered office / principal place of business in {where_ok}; "
                      f"not shown: {lacking}", ids, notes=pref_note, gaps=[f"not shown: {lacking}"], fixable=[f"a paper that shows {lacking}"])
@@ -2889,8 +2889,10 @@ def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> di
                             r"[^.;]{0,160}|\b(?:or|else|otherwise)\b[^.;]{0,40}?\b(?:commit\w*\s+to\s+|shall\s+|will\s+)"
                             r"(?:establish\w*|open\w*|set\s*(?:ting)?\s*up)[^.;]{0,160}", requirement, re.I)
     where = ", ".join(sorted(found_states)) or "no state found"
-    if not states and office_places(crit):
-        states = [" / ".join(office_places(crit))]  # a named city: a state-level address does not place the office
+    towns = sorted({t for a in own for t in a.towns or a.districts})
+    if any(p.level != "state" for p in ask.places) and towns:
+        where = f"{', '.join(towns)} ({where})"
+    states = [ask.label] if ask else states
     if undertaking:
         p = part("Office within the required area", "local_presence", UTV,
                  f"office found in {where}, not in {', '.join(states) or 'the required area'}; the requirement accepts "

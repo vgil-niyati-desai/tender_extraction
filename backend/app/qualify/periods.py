@@ -109,6 +109,9 @@ _DAY = (rf"(?:{DATE_ANY.pattern}|{_SHORT_YEAR.pattern}|{_TWO_DIGIT_YEAR.pattern}
 _AS_ON = re.compile(rf"\b(?:as\s+(?:on|at|of)|ending(?:\s+(?:on|with|in|at))?|ended(?:\s+(?:on|in|at))?)\s+(?:the\s+)?(?:date\s+|month\s+of\s+)?(?P<day>{_DAY})", re.I)
 
 
+_YEAR_ENDING = re.compile(rf"\b(?:FY|(?:(?:financial|fiscal|accounting)\s+)?year)\s*(?:20\d\d\s*)?[(,\s]*(?:ending|ended)(?:\s+(?:on|in|as\s+on))?\s+(?:the\s+)?(?P<day>{_DAY})", re.I)
+
+
 def as_on_date(text: str | None) -> tuple[date | None, str | None]:
     """The criterion's own reference date ('as on 31.03.2026', 'as at 31st March 2026', 'ending March 2025', "ended 31st March'25")."""
     for m in _AS_ON.finditer(text or ""):
@@ -207,6 +210,10 @@ def read(text: str | None, bid_date: date | None, *, financial: bool = False, au
         ref, ref_quote, used = _end_of_fy(text)
         named = [x for x in named if used is None or (x[1], x[2]) != used]
     out["ref"] = ref
+    if not m and financial and (ends := [d for x in _YEAR_ENDING.finditer(text) if (d := parse_end(x.group("day"))) and d.month == 3]):
+        years = sorted({d.year - 1 for d in ends} | {x[0] for x in named})  # 'the financial year ending 31st March 2025', 'FY 2025 (ending 31.03.2025)'
+        out.update(kind="explicit", n=len(years), financial=True, fys=[fy_label(y) for y in years], start=date(years[0], 4, 1), end=date(years[-1] + 1, 3, 31), how="explicit in the requirement")
+        return out
     # a year named only as the limit of the period ('prior to 2025-26', 'after FY 2024-25', 'excluding 2020-21')
     listed, since = [], None
     for s, a, b, ay in named:

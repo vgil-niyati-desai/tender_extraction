@@ -193,7 +193,7 @@ def test_certificate_equivalence_newer_version_meets_with_a_note_after_the_trans
 
 def test_certificate_validity_on_the_bid_date():
     expired = certificate_verdict("9001", "2015", [_held("9001", "2015", date(2026, 6, 8))], BID)
-    assert expired["verdict"] == DNM and expired["noncompliance"]
+    assert expired["verdict"] == UTV and "expired on 2026-06-08" in expired["explanation"] and "may be missing from PMS" in expired["explanation"]  # rule 14
     renewed = certificate_verdict("9001", "2015", [_held("9001", "2015", date(2026, 6, 8)),
                                                    _held("9001", "2015", date(2027, 10, 25), date(2026, 10, 31))], BID)
     assert renewed["verdict"] == MEETS and renewed["chosen"]["valid_until"] == date(2027, 10, 25)
@@ -214,9 +214,9 @@ def test_certificate_validity_on_the_bid_date():
     used = certificate_verdict("9001", "2015", [first, nxt], date(2026, 5, 1))
     assert used["verdict"] == MEETS and used["chosen"]["issued"] == date(2025, 11, 1) and not used["notes"]
     only_later = certificate_verdict("9001", "2015", [nxt], date(2026, 5, 1))
-    assert only_later["verdict"] == MEETS and "printed on 2026-10-31" in only_later["notes"][0]
+    assert only_later["verdict"] == PARTIAL and "dated 2026-10-31, after the bid date" in only_later["explanation"]  # rule 14
     over = {**first, "cycle_end": date(2026, 11, 1)}
-    assert certificate_verdict("9001", "2015", [over], BID)["verdict"] == DNM
+    assert certificate_verdict("9001", "2015", [over], BID)["verdict"] == UTV
 
 
 def test_years_in_business_from_the_incorporation_date():
@@ -1411,12 +1411,12 @@ def test_scope_in_certificate_checks_best_valid_fit_expiry_and_no_scope(tmp_path
     # no scope asked: unchanged (the newest valid certificate, Meets)
     plain = check_certification(ctx, {**crit, "requirement": "valid ISO 9001:2015 certificate"}, EvidenceBag("R"))[0]
     assert plain["verdict"] == MEETS and "scope_check" not in plain
-    # expired certificate with a matching scope stays Does Not Meet (expiry handling unchanged)
+    # an expired certificate with a matching scope is missing proof, never a refusal (rule 14)
     expired = _cert_page("ASHA FACILITY SERVICES PVT LTD", "12, MG Road, Pune 411001, India", "ISO 9001:2015",
                          "Housekeeping and sanitation services",
                          table.format(a="01 March 2020", b="01 March 2021", c="28 February 2023").replace("\\n", "\n"))
     ctx2 = _cert_ctx(tmp_path / "x", [_iso_doc("exp", "IN3")], {"exp": expired})
-    assert check_certification(ctx2, crit, EvidenceBag("S"))[0]["verdict"] == DNM
+    assert check_certification(ctx2, crit, EvidenceBag("S"))[0]["verdict"] == UTV
 
 
 def test_named_certificates_go_through_the_same_generic_path(tmp_path):
