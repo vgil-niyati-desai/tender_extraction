@@ -2099,6 +2099,8 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
     for label, rx, types in REGISTRATIONS:
         if re.search(rx, text, re.I):
             parts.append(_document_part(ctx, bag, label, types, None, fix=f"{label} certificate"))
+    if _ENTERPRISE_CLASS.search(crit.get("requirement") or "") or not parts and _ENTERPRISE_CLASS.search(text):
+        parts.append(_enterprise_class_part(ctx, crit, bag))
     if parts:  # other papers the same list asks for are facts of their own, never covered by the registrations
         if _BANK_PROOF.search(text):  # a submission formality: listed to arrange, never lowers the registrations
             bp = _document_part(ctx, bag, "Bank account proof (cancelled cheque / bank letter)",
@@ -2115,6 +2117,72 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
             p["actions"] = ["attach the company / organisational profile"]
             parts.append(p)
     return parts or [part("Tax registration", "tax_registration", UTV, "tax registration type not recognised")]
+
+
+# the bidder's enterprise class (Micro / Small / Medium), proved by the Udyam registration certificate
+_ENTERPRISE_CLASS = re.compile(r"\bMSEs?\b|\bMSMEs?\b|\bUdyam\b|\b(?:micro|small|medium)\b[^.;]{0,40}?\benterprises?\b", re.I)
+_CLASS_ROW = re.compile(r"(20\d{2}\s*-\s*\d{2})\s+(Micro|Small|Medium)\s+(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})", re.I)
+
+
+def classes_asked(text: str) -> set[str]:
+    """The enterprise classes a row accepts: 'MSE' / 'Micro and Small' leave Medium out; 'MSME', a class named on its
+    own, or the Udyam registration alone (any class) are read as written."""
+    t = text or ""
+    named = {c for c in ("micro", "small", "medium") if re.search(rf"\b{c}\b", t, re.I)}
+    if re.search(r"\bMSMEs?\b", t, re.I) or {"micro", "small", "medium"} <= named:
+        return {"micro", "small", "medium"}
+    if re.search(r"\bMSEs?\b", t, re.I):
+        return {"micro", "small"} | named
+    return named or {"micro", "small", "medium"}
+
+
+def udyam_classes(text: str) -> list[dict[str, Any]]:
+    """[{year, cls, date, quote}] from the certificate's 'TYPE OF ENTERPRISE' table, one row per classification year."""
+    return [{"year": re.sub(r"\s", "", m.group(1)), "cls": m.group(2).lower(), "date": P.parse_tender_date(m.group(3)),
+             "quote": m.group(0)} for m in _CLASS_ROW.finditer(text or "")]
+
+
+def _enterprise_class_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
+    """The class in force on the bid date (the latest classification dated on or before it) against the class asked."""
+    req = f"{crit.get('title') or ''}. {crit.get('requirement') or ''}"
+    asked = classes_asked(req)
+    label = "Enterprise class: " + " or ".join(c.title() for c in ("micro", "small", "medium") if c in asked)
+    bid = ctx.bid_date or date.today()
+    docs = ctx.company_docs_of("Udyam", "MSME", "NSIC")
+    for d in docs:
+        meta, pages = ctx.doc(d["id"])
+        for n, t in sorted(pages.items()):
+            rows = [r for r in udyam_classes(t) if r["date"] and r["date"] <= bid]
+            if not rows:
+                continue
+            r = max(rows, key=lambda x: x["date"])
+            number = re.search(r"UDYAM-[A-Z]{2}-\d{2}-\d{5,}", t)
+            ids = [bag.add_quote(meta, pages, r["quote"], page=n, extracted_by="pattern", supports=label,
+                                 fact=f"Udyam classification {r['year']}: {r['cls'].title()} (from {r['date'].isoformat()})",
+                                 values={"class": r["cls"], "year": r["year"]}),
+                   bag.add_quote(meta, pages, number.group(0), page=n, extracted_by="pattern", supports=label,
+                                 fact=f"Udyam registration {number.group(0)}") if number else None]
+            ids = [i for i in ids if i]
+            shown = f"the Udyam certificate classifies the bidder as {r['cls'].title()} for {r['year']} (from " \
+                    f"{r['date'].isoformat()}), its latest entry on or before the bid date"
+            if r["cls"] in asked:
+                p = part(label, "tax_registration", MEETS, shown, ids)
+            else:
+                p = part(label, "tax_registration", DNM, f"{shown}; the row asks for "
+                         f"{' or '.join(sorted(c.title() for c in asked))}", ids, noncompliance=ids,
+                         fixable=["a Udyam certificate showing a class the row accepts, if the bidder was reclassified"])
+                p["needs_review"] = ["enterprise class decides this row: print the current Udyam certificate and confirm "
+                                     "whether the tender makes the class a condition or only a preference"]
+            return ctx.bid_date_review(p, "the class was read for the run date")
+    if docs:
+        ev = bag.add_record("company", f"{docs[0].get('file_name')}", fact="Udyam certificate listed in PMS",
+                            supports=label, meta={**docs[0], "_id": docs[0]["id"]})
+        p = part(label, "tax_registration", UTV, f"a Udyam certificate is in PMS ({docs[0].get('file_name')}); its class "
+                 "on the bid date could not be read", [ev], gaps=["enterprise class on the bid date not read"])
+        p["needs_review"] = ["read the enterprise class on the Udyam certificate"]
+        return p
+    return part(label, "tax_registration", UTV, "no Udyam registration certificate in PMS", gaps=["Udyam certificate not "
+                "in PMS"], fixable=["Udyam registration certificate"])
 
 
 # a proof document of the bank account (not 'bank account details', which the bidder only fills in)
