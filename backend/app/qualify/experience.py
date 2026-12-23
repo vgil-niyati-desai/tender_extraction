@@ -797,7 +797,10 @@ def _judge(ctx: Ctx, crit: dict, text: str, bag: EvidenceBag, ids: list[str], al
     alt_line = VALUE_JUDGE_NOTE if (value_threshold(text) or count_options(text)) else ""
     for lst in requirement_lists(text, alts):  # the 'or' list first, then the 'and' / slash lists
         if lst["mode"] == "all":
-            alt_line += "EACH ASKED (every one of these is asked; judge each one): " + " | ".join(lst["options"]) + "\n"
+            alt_line += ("EACH ASKED (every one of these is asked; judge each one): " + " | ".join(lst["options"])
+                         + ("\n  These may come from DIFFERENT projects: rate each project's 'work_type' against "
+                            "the one(s) it shows, so a project that does one of them is not 'different' because it "
+                            "does not do the others." if lst.get("scope") == "bidder" else "") + "\n")
         else:
             alt_line += "ALTERNATIVES (any one satisfies): " + " | ".join(lst["options"]) + "\n"
     if fixed_attrs:  # the second reading answers the same questions as the first
@@ -1776,11 +1779,15 @@ def tie_lists(attrs: list[dict], lists: list[dict], taken: set[int] | None = Non
     A list no attribute carries is left untied: nothing the judge did not read is asked of a project."""
     taken = set(taken or ())
     ties: list[dict[str, Any]] = []
+
+    def self_only(a: dict) -> bool:  # the judge listed the attribute itself as its only 'option': no real options
+        opts = a.get("options") or []
+        return len(opts) == 1 and item_match(opts[0], _ATTR_LABEL.sub("", a["text"])) >= 0.9
     for k, lst in enumerate(lists):
         items = lst["options"]
         best = (0, None)
         for a in attrs:
-            if not a["options"] or a["n"] in taken:
+            if not a["options"] or self_only(a) or a["n"] in taken:
                 continue
             score = sum(1 for labs in _covers(items, a["options"]).values() if labs)
             if score > best[0]:
@@ -1793,7 +1800,7 @@ def tie_lists(attrs: list[dict], lists: list[dict], taken: set[int] | None = Non
                          "labels": _covers(items, a["options"])})
             continue
         if lst["mode"] == "all" and lst["scope"] == "bidder":
-            free = [a for a in attrs if not a["options"] and a["n"] not in taken]
+            free = [a for a in attrs if (not a["options"] or self_only(a)) and a["n"] not in taken]
             placed: dict[str, int] = {}
             for i in items:
                 scored = sorted(((item_match(i, _ATTR_LABEL.sub("", a["text"])), a["n"]) for a in free), reverse=True)
