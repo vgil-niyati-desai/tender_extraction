@@ -355,7 +355,7 @@ class _Guarded:
     ("The bidder should have an average turnover of Rs. 60 crore in the last three financial years and a net worth of Rs. 35 crore as on 31.03.2026.", ["turnover"],
      [("average turnover of Rs. 60 crore", "amount", None), ("in the last three financial years", "period", 1), ("net worth of Rs. 35 crore", "amount", None), ("as on 31.03.2026", "period", 3)], "Does Not Meet"),
     ("The bidder should have an office in Pune and a valid ISO 9001 certificate.", ["local_presence"], [("office in Pune", "bidder", None), ("valid ISO 9001 certificate", "standard", None)], "Meets"),
-    ("The bidder should have an office in Mumbai and a valid ISO 9001 certificate.", ["certification"], [("office in Mumbai", "bidder", None), ("valid ISO 9001 certificate", "standard", None)], "Unable to Verify")])
+    ("The bidder should have an office in Mumbai and a valid ISO 9001 certificate.", ["certification"], [("office in Mumbai", "bidder", None), ("valid ISO 9001 certificate", "standard", None)], "Partially Meets")])
 def test_two_conditions_of_one_sentence_are_each_read(text, types, phrases, want):
     ctx = K.Ctx(K.PMS(), _Guarded(), K.BID, {"title": "ERP"})
     K.pipeline.checks.id_crosscheck(ctx)

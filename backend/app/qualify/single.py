@@ -84,11 +84,12 @@ def take_apart(ctx: Ctx, row: str, section: Any = None) -> dict[str, Any]:
                 "asked": [{"n": n, "words": w, "kind": "unclear", "scope": "bidder", "of": None, "either": None} for n, w in enumerate(_clauses(row), 1)]}
     declared = [s for s in checks.condition_sentences(row) if _only_declared(s)]
     asked: list[dict[str, Any]] = []
+    unanswered: list[str] = []
     unlisted, letters = [], iter("abcdefghijklmnopqrstuvwxyz")
     for piece in _pieces(" ".join(s for s in checks.condition_sentences(row) if s not in declared)):
         got = checklist(ctx.llm, "", piece, section=section)
         if not got.get("ok"):
-            unlisted.append(piece)
+            (unanswered if got.get("problems") == ["no answer"] else unlisted).append(piece)
             continue
         base, own = max([a["n"] for a in asked], default=0), {}
         for a in got["asked"]:
@@ -96,7 +97,8 @@ def take_apart(ctx: Ctx, row: str, section: Any = None) -> dict[str, Any]:
             if mark and mark[0] not in own:
                 own[mark[0]] = next(letters, None)
             asked.append({**a, "n": a["n"] + base, "of": a["of"] + base if a.get("of") else None, "either": own[mark[0]] + mark[1:] if mark and own[mark[0]] else None})
-    return {"ok": bool(asked), "problems": [] if asked else ["no piece of the row could be listed"], "path": "pieces", "asked": asked, "unlisted": unlisted, "declared": declared}
+    problems = [] if asked else ["no piece of the row could be listed"] if unlisted else ["no answer"]
+    return {"ok": bool(asked), "problems": problems, "path": "pieces", "asked": asked, "unlisted": unlisted, "unanswered": unanswered, "declared": declared}
 
 
 def _spans(text: str, words: str) -> list[tuple[int, int]]:
@@ -275,25 +277,34 @@ def safeguard(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any], judge: Ca
     if verdict.get("verdict") != MEETS:
         return verdict
     if not getattr(ctx.llm, "enabled", False):
-        return _hold(verdict, ["whether every condition of the row is covered (no model available)"], [], None)
+        return _hold(verdict, [], [], None, undone=["whether every condition of the row is covered (no model available)"])
     try:
         started = time.monotonic()
         listed = take_apart(ctx, str(crit.get("requirement") or "").replace("\u2019", "'"), crit.get("id"))
         got = hold(ctx, {**crit, "_types": verdict.get("check_types") or []}, verdict, listed, judge)
         return {**got, "read_test": {**(got.get("read_test") or {}), "path": listed.get("path"), "seconds": round(time.monotonic() - started, 1)}}
     except Exception as error:  # noqa: BLE001 - whatever stops the safeguard, the Meets was not checked
-        return _hold(verdict, [f"whether every condition of the row is covered (the check stopped: {type(error).__name__})"], [], {"asked": [], "problems": [str(error)[:200]]})
+        return _hold(verdict, [], [], {"asked": [], "problems": [str(error)[:200]]}, undone=[f"whether every condition of the row is covered (the check stopped: {type(error).__name__})"])
 
 
-def _hold(verdict: dict[str, Any], left: list[str], more: list[dict[str, Any]], listed: Any, stands_in: dict[str, str] | None = None) -> dict[str, Any]:
-    """The row with the conditions that are not met or were not checked: its own parts stay, the first line names the words."""
+def _hold(verdict: dict[str, Any], left: list[str], more: list[dict[str, Any]], listed: Any, stands_in: dict[str, str] | None = None,
+          undone: list[str] | None = None) -> dict[str, Any]:
+    """The row with the conditions that are not met or were not checked: its own parts stay, the first line names the words. ``left``: words
+    nobody checked, for a person to read. ``undone``: the check could not be done, a technical fault; the row should be run again."""
     parts, first, gaps = list(verdict.get("parts") or []), [], []
     for p in more:
         parts.append(p)
         gaps += p.get("gaps") or []
+    known = [OF_CHECK[t] for t in verdict.get("check_types") or [] if t in OF_CHECK]
+    if undone:
+        said = "; ".join(f"'{w}'" for w in undone)
+        p = part("Check not done", "other", UTV, f"technical: the question about this got no answer, run the row again: {said}", decided_by="none", gaps=[f"check not done: {w}" for w in undone])
+        p.update(needs_review=[f"check not done, run again: {said}"], unchecked_condition=said, kind=of_words(undone[0]) or (stands_in or {}).get(undone[0]) or (known[0] if known else "other"))
+        parts.append(p)
+        gaps += p["gaps"]
+        first.append(f"The check could not be done (no answer), run this row again: {said}")
     if left:
         by_kind: dict[str, list[str]] = {}
-        known = [OF_CHECK[t] for t in verdict.get("check_types") or [] if t in OF_CHECK]
         for w in left:  # of the kind its own words ask for, else of the condition it stands in
             by_kind.setdefault(of_words(w) or (stands_in or {}).get(w) or (known[0] if known else "other"), []).append(w)
         for kind, words in by_kind.items():
@@ -312,7 +323,7 @@ def _hold(verdict: dict[str, Any], left: list[str], more: list[dict[str, Any]], 
     # a part's name may repeat the words nobody read: then its reason says what is proven
     shown = list(dict.fromkeys(str(p.get("explanation") if RT._content(p.get("part")) & unread else p.get("part")) for p in looked if p["verdict"] == MEETS))
     line = ". ".join(first + (["Proven: " + "; ".join(x[:80] for x in shown[:4])] if shown else []))
-    return {**verdict, "verdict": whole, "parts": parts, "gaps": [*(verdict.get("gaps") or []), *gaps], "not_checked": left, "needs_review": True, "confidence": "low" if whole == UTV else "medium",
+    return {**verdict, "verdict": whole, "parts": parts, "gaps": [*(verdict.get("gaps") or []), *gaps], "not_checked": left, "not_done": list(undone or []), "needs_review": True, "confidence": "low" if whole == UTV else "medium",
             "review_reasons": [*first, *(verdict.get("review_reasons") or [])], "explanation": f"{line}.\n{verdict.get('explanation') or ''}", "read_test": listed}
 
 
@@ -321,14 +332,14 @@ def could_not_run(ctx: Ctx, verdict: dict[str, Any]) -> dict[str, Any]:
     looked at for unfilled fields."""
     if verdict.get("verdict") != MEETS:
         return verdict
-    open_ = []
+    open_, undone = [], []
     if ctx.bid_date is None and any("bid date not read" in x for x in verdict.get("review_reasons") or []):
         open_.append("whether it holds on the bid date, which is not known")
     cited = {i for p in verdict.get("parts") or [] for i in p.get("evidence_ids") or []}
     unseen = sorted({str(e.get("file_name")) for e in verdict.get("evidence") or [] if e["id"] in cited and (e.get("template") or {}).get("level") == "unknown"})
     if unseen:
-        open_.append(f"whether {', '.join(unseen[:3])} is a filled-in paper (the check could not run)")
-    return _hold(verdict, open_, [], None) if open_ else verdict
+        undone.append(f"whether {', '.join(unseen[:3])} is a filled-in paper")
+    return _hold(verdict, open_, [], None, undone=undone) if open_ or undone else verdict
 
 
 def hold(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any], listed: dict[str, Any], judge: Callable[[Ctx, dict[str, Any]], dict[str, Any]]) -> dict[str, Any]:
@@ -338,8 +349,9 @@ def hold(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any], listed: dict[s
     row = str(crit.get("requirement") or "").replace("\u2019", "'")
     crit = {**crit, "requirement": row}
     if not listed.get("ok"):
-        why = "the condition could not be taken apart: " + "; ".join(listed.get("problems") or ["no answer"])[:160]
-        return _hold(verdict, [why], [], {"asked": [], "problems": listed.get("problems")})
+        problems = listed.get("problems") or ["no answer"]
+        why, silent = "the condition could not be taken apart: " + "; ".join(problems)[:160], problems == ["no answer"]
+        return _hold(verdict, [] if silent else [why], [], {"asked": [], "problems": listed.get("problems")}, undone=["whether every condition of the row is covered"] if silent else None)
     parts, more, open_ = conditions(row, listed["asked"]), [], []
     own_types = [t for t in verdict.get("check_types") or []]
     said = RT.findings(verdict)
@@ -349,6 +361,7 @@ def hold(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any], listed: dict[s
     if len(forms) > 1:  # the bidder has one legal form: the forms a row lists are a choice, never several conditions
         parts = [c for c in parts if c not in forms] + _merged(forms)
     first_of: dict[str, Condition] = {}
+    searched: list[tuple[Condition, dict[str, Any]]] = []
     for c in parts:
         key = c.types[0] if c.types else ""
         c_types = [key] if key else []
@@ -379,22 +392,40 @@ def hold(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any], listed: dict[s
             open_ += _unread(ctx, {**sub, "_types": c_types}, c, judge)
         elif got["verdict"] == UTV:  # nothing found for it: the other findings may settle it, else it was not checked
             open_ += [e for e in c.entries if not e.get("how")]
+            if gap := _looked_for(got):
+                searched.append((c, gap))
         else:
             worst = next((p for v in (DNM, UTV, PARTIAL) for p in got["parts"] if p["verdict"] == v and not p.get("formality")), got["parts"][0])
             worst = worst if worst["verdict"] != MEETS else {**worst, "verdict": got["verdict"]}
             p = {**worst, "asked_words": c.words[:160], "part": f"{worst['part']}"}
             verdict = {**verdict, "evidence": [*(verdict.get("evidence") or []), *(got.get("evidence") or [])]}
             more.append(p)
-    left = _settle(ctx, crit, parts, open_, said) + [f"{' '.join(p.split())[:160]} (this part of the row could not be taken apart)" for p in listed.get("unlisted") or []]
+    left, undone = _settle(ctx, crit, parts, open_, said)
+    undone += [f"{' '.join(p.split())[:160]} (this part of the row)" for p in listed.get("unanswered") or []]
+    left += [f"{' '.join(p.split())[:160]} (this part of the row could not be taken apart)" for p in listed.get("unlisted") or []]
+    for c, gap in searched:  # a check looked for it and found none, and nothing else settles it: not shown, which is more than not checked
+        words = [e["words"] for e in c.entries if e["words"] in left]
+        if words:
+            left = [w for w in left if w not in words]
+            more.append({**gap, "asked_words": "; ".join(words)[:160]})
     if listed.get("path") == "code":
         verdict = {**verdict, "review_reasons": [*(verdict.get("review_reasons") or []), "the row was taken apart by code alone: its list of conditions was refused"]}
     if listed.get("declared"):
         verdict = {**verdict, "review_reasons": [*(verdict.get("review_reasons") or []), *(f"the bidder declares this itself: '{' '.join(s.split())[:200]}'" for s in listed["declared"])]}
     record = {"asked": [{k: v for k, v in e.items() if k != "at"} for c in parts for e in c.entries], "problems": []}
-    if not left and not more:
+    if not left and not more and not undone:
         return {**verdict, "read_test": record}
-    stands_in = {w: OF_CHECK[c.types[0]] for w in left for c in parts if c.types and any(e["words"] == w or w.startswith(f"{e.get('words')} (of ") or f"(of '{e['words'][:80]}')" in w for e in c.entries)}
-    return _hold(verdict, left, more, record, stands_in)
+    stands_in = {w: OF_CHECK[c.types[0]] for w in left + undone for c in parts if c.types and any(e["words"] == w or w.startswith(f"{e.get('words')} (of ") or f"(of '{e['words'][:80]}')" in w for e in c.entries)}
+    return _hold(verdict, left, more, record, stands_in, undone)
+
+
+def _looked_for(got: dict[str, Any]) -> dict[str, Any] | None:
+    """The part of a check that searched the papers and found nothing: it names what is missing (its gaps). A check that could not read the
+    condition, or did not get its papers, names none: then None, and the condition stays not checked."""
+    parts = [p for p in got.get("parts") or [] if not p.get("formality") or p.get("unchecked_condition")]
+    open_ = [p for p in parts if p["verdict"] != MEETS]
+    sure = [p for p in open_ if p.get("gaps") and p.get("decided_by") != "none" and not p.get("unchecked_condition") and "PMS read failed" not in p["gaps"]]
+    return open_[0] if open_ and len(sure) == len(open_) else None
 
 
 def _merged(group: list[Condition]) -> list[Condition]:
@@ -465,7 +496,8 @@ def _unread(ctx: Ctx, crit: dict[str, Any], c: Condition, judge: Any) -> list[di
     return left
 
 
-def _settle(ctx: Ctx, crit: dict[str, Any], parts: list[Condition], open_: list[dict[str, Any]], said: list[str]) -> list[str]:
+def _settle(ctx: Ctx, crit: dict[str, Any], parts: list[Condition], open_: list[dict[str, Any]], said: list[str]) -> tuple[list[str], list[str]]:
+    """(words nobody read or settled, words whose question got no answer): the second is a technical fault, to be run again."""
     arranged = [RT._content(x) for x in said if x.startswith("the bidder declares or arranges: ")]
     for e in open_:  # the row lists it already as something to arrange or declare ('bank account details')
         words = RT._content(e["words"])
@@ -491,4 +523,5 @@ def _settle(ctx: Ctx, crit: dict[str, Any], parts: list[Condition], open_: list[
                 branches.setdefault(e["either"], []).append(e)
         if any(all(e.get("how") for e in b) for b in branches.values()):
             left = [e for e in left if not (e.get("either") and e["either"][0] == letter)]
-    return list(dict.fromkeys(e["words"] for e in left))
+    undone = list(dict.fromkeys(e["words"] for e in left if e.get("no_answer")))
+    return [w for w in dict.fromkeys(e["words"] for e in left) if w not in undone], undone
