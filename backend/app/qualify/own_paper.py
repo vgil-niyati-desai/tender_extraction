@@ -193,9 +193,21 @@ def valid_to(text: str) -> tuple[date, str] | None:
     return max(found) if found else None
 
 
-def dated_after(d: dict[str, Any], bid: date | None) -> date | None:
-    """The paper's own date in PMS when it lies after the bid: the paper could not have been in the bid."""
+_SIGNED = re.compile(r"\bdated?\b\s*(?:the\s+)?[:\-]?\s*(?:the\s+)?", re.I)
+
+
+def paper_day(d: dict[str, Any], pages: dict[int, str] | None = None) -> date | None:
+    """The date of a paper: PMS's own field, else the day it is signed on ('Dated : 20/09/2023', 'the dated 9th of April 2024')."""
     day = parse_date(str(d.get("issue_date") or d.get("document_date") or ""))
+    if day or not pages:
+        return day
+    found = [x for t in pages.values() for m in _SIGNED.finditer(t) if (hit := DATE_ANY.match(t, m.end())) and (x := parse_date(hit.group(0)))]
+    return max(found) if found else None
+
+
+def dated_after(d: dict[str, Any], bid: date | None, pages: dict[int, str] | None = None) -> date | None:
+    """The paper's own date when it lies after the bid: the paper could not have been in the bid."""
+    day = paper_day(d, pages)
     return day if day and bid and day > bid else None
 
 
@@ -238,7 +250,7 @@ def close_row(ctx: Any, parts: list[dict[str, Any]], bag: Any) -> None:
             continue
         docs = {cited[i].get("pms_doc_id"): cited[i] for i in p.get("evidence_ids") or [] if i in cited}
         notes = [log[1] for i, log in ctx.gate_log.items() if log[0] == "doubt" and i in docs]
-        late = {i: day for i in docs if i in company and (day := dated_after(company[i], ctx.bid_date))}
+        late = {i: day for i in docs if i in company and (day := dated_after(company[i], ctx.bid_date, ctx.doc(i)[1]))}
         if late and p["verdict"] == MEETS and p.get("check_type") in _DATED:
             names = "; ".join(f"{company[i].get('file_name')} (dated {day.isoformat()})" for i, day in late.items())
             p["verdict"] = PARTIAL

@@ -1002,7 +1002,7 @@ def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
                 if eid and r["fy"] not in values:
                     values[r["fy"]], ev[r["fy"]] = r["amount"], eid
             if values:
-                certs.append({"name": meta.get("file_name"), "issued": P.parse_date(str(d.get("issue_date") or "")),
+                certs.append({"name": meta.get("file_name"), "issued": own_paper.paper_day(d, pages),
                               "values": values, "ev": ev, "doc_type": d.get("document_type")})
             break
         if not rows_found and "CA Certificate" in str(d.get("document_type")):
@@ -1186,7 +1186,7 @@ def _fy_docs(ctx: Ctx, types: tuple[str, ...]) -> list[tuple[dict, dict, dict[in
     for d in ctx.company_docs_of(*types):
         meta, pages = ctx.doc(d["id"], max_chars=60000)
         out.append((d, meta, pages))
-    return sorted(out, key=lambda x: bool(own_paper.dated_after(x[0], ctx.bid_date)))  # papers that existed on the bid date first
+    return sorted(out, key=lambda x: bool(own_paper.dated_after(x[0], ctx.bid_date, x[2])))  # papers that existed on the bid date first
 
 
 def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
@@ -1209,21 +1209,27 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
     ask = amounts.asked(req, "net_worth", crit.get("numeric_rule"))
     minimum = ask.highest or 0.0
     found: dict[str, tuple[float, str]] = {}
-    for d, meta, pages in _fy_docs(ctx, ("CA Certificate", "Financial Statement")):
-        for n, t in sorted(pages.items()):
-            for f in P.net_worth_facts(t):
-                if f["fy"] in window and f["fy"] not in found:
-                    ev = bag.add_quote(meta, pages, f.get("raw_quote") or f["quote"], page=n, extracted_by="pattern",
-                                       fact=f"net worth FY {f['fy']}: ₹{f['amount']:,.0f}", supports="net worth",
-                                       values={"fy": f["fy"], "amount_inr": f["amount"]})
-                    if ev:
-                        found[f["fy"]] = (f["amount"], ev)
+    summed: dict[str, list[str]] = {}  # a year whose net worth is added up from the balance sheet: the quotes of its other figures
+    have = [((bool(own_paper.dated_after(d, ctx.bid_date, pages)), bool(f.get("computed"))), f, meta, pages, n)
+            for d, meta, pages in _fy_docs(ctx, ("CA Certificate", "Financial Statement")) for n, t in sorted(pages.items()) for f in P.net_worth_facts(t) if f["fy"] in window]
+    for _, f, meta, pages, n in sorted(have, key=lambda x: x[0]):  # a paper of the bid date before a later one, a printed net worth before a sum
+        if f["fy"] in found:
+            continue
+        say = f"net worth FY {f['fy']}: ₹{f['amount']:,.0f}" + (f" ({f['computed']})" if f.get("computed") else "")
+        ids = [bag.add_quote(meta, pages, q, page=n, extracted_by="pattern", fact=say, supports="net worth", values={"fy": f["fy"], "amount_inr": f["amount"]})
+               for q in [f.get("raw_quote") or f["quote"], *(f.get("more_quotes") or [])]]
+        if all(ids):
+            found[f["fy"]] = (f["amount"], ids[0])
+            if f.get("computed"):
+                summed[f["fy"]] = ids[1:]
     label = f"Net worth {f'({ask.open[0]})' if ask.open and not minimum else 'positive' if not minimum else f'>= ₹{minimum / 1e5:,.0f} lakh'} for FY {', '.join(window)} ({how})"
     parts = []
     missing = [fy for fy in window if fy not in found]
     low = [fy for fy, (v, _) in found.items() if (v < minimum if minimum else v <= 0)]
-    ids = [e for _, e in found.values()]
+    ids = [e for _, e in found.values()] + [i for x in summed.values() for i in x]
     shown = ", ".join(f"{fy}: ₹{v / 1e7:,.2f} Cr" for fy, (v, _) in sorted(found.items()))
+    if summed:
+        shown += f"; FY {', '.join(sorted(summed))} added up as share capital plus reserves and surplus of the audited balance sheet"
     mode = yearly.mode_of(amounts.clause(req, "net_worth"))
     if low and mode.way == "some" and len(window) - len(low) - len(missing) >= mode.n:  # 'positive in two years out of the last three'
         parts.append(part(label.replace(" for FY", f" {mode.said}, FY", 1), "net_worth", MEETS, f"net worth {shown}: {len(window) - len(low) - len(missing)} of {len(window)} years, {mode.n} needed", ids))
@@ -1237,6 +1243,8 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
         parts.append(part(label, "net_worth", UTV, f"net worth {shown}; not checked against the amount asked: {'; '.join(ask.open)}", ids, gaps=[f"not checked: {x}" for x in ask.open]))
     elif lots:
         parts.append(part(label, "net_worth", UTV, f"the condition names several amounts ({', '.join(a.text for a in ask.values)}) and which one applies is open; net worth {shown}", ids))
+    elif low and minimum and set(low) <= set(summed):  # a sum of two lines is near the net worth, not the certified figure: no refusal on it
+        parts.append(part(label, "net_worth", UTV, f"net worth {shown}: below the minimum in FY {', '.join(low)} by that sum; no certified figure is in PMS", ids, gaps=["certified net worth not in PMS"]))
     elif low:
         parts.append(part(label, "net_worth", DNM, f"net worth not above the minimum in FY {', '.join(low)} ({shown})",
                           ids, noncompliance=[found[fy][1] for fy in low]))
@@ -1381,10 +1389,10 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
     pat: dict[str, list[tuple[int, float, str, dict]]] = {}
     pbt: dict[str, list[tuple[float, str, dict]]] = {}
     docs = sorted(_fy_docs(ctx, ("Financial Statement", "CA Certificate")),
-                  key=lambda x: (bool(own_paper.dated_after(x[0], ctx.bid_date)), _SOURCE_RANK.get(next(
+                  key=lambda x: (bool(own_paper.dated_after(x[0], ctx.bid_date, x[2])), _SOURCE_RANK.get(next(
                       (k for k in _SOURCE_RANK if k in str(x[0].get("document_type"))), ""), 2)))
     for d, meta, pages in docs:
-        rank = (2 if own_paper.dated_after(d, ctx.bid_date) else 0) + (0 if "Financial Statement" in str(d.get("document_type")) else 1)
+        rank = (2 if own_paper.dated_after(d, ctx.bid_date, pages) else 0) + (0 if "Financial Statement" in str(d.get("document_type")) else 1)
         for n, t in sorted(pages.items()):
             facts = [f for f in P.profit_facts(t) if f["fy"] in window]
             if not facts:

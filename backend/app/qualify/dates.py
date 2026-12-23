@@ -14,7 +14,7 @@ MONTHS["sept"] = 9
 MONTH = (r"(?:January|February|March|April|May|June|July|August|September|October|November|December|"
          r"Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)")
 _SEP = r"[\s.,/'’\-–]*"
-DAY_MONTH_YEAR = rf"\d{{1,2}}\s*(?:st|nd|rd|th)?(?:\s+day\s+of)?{_SEP}{MONTH}(?![a-z]){_SEP}(?:19|20)\d{{2}}"
+DAY_MONTH_YEAR = rf"\d{{1,2}}\s*(?:st|nd|rd|th)?(?:\s+(?:day\s+)?of)?{_SEP}{MONTH}(?![a-z]){_SEP}(?:19|20)\d{{2}}"
 MONTH_DAY_YEAR = rf"{MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?[\s,'’]+(?:19|20)\d{{2}}"
 NUMERIC = r"\d{1,2}[/.\-]\d{1,2}[/.\-](?:19|20)\d{2}"
 ISO_DAY = r"(?:19|20)\d{2}-\d{2}-\d{2}"
@@ -32,7 +32,7 @@ def mk(y: int, m: int, d: int) -> date | None:
 def parse_date(s: str) -> date | None:
     """The first full date of a text (day-first where it is numeric, as Indian papers are)."""
     s = (s or "").strip()
-    m = re.search(rf"(\d{{1,2}})\s*(?:st|nd|rd|th)?(?:\s+day\s+of)?{_SEP}([A-Za-z]{{3,9}})(?![a-z]){_SEP}(\d{{4}})(?!\d)", s, re.I)
+    m = re.search(rf"(\d{{1,2}})\s*(?:st|nd|rd|th)?(?:\s+(?:day\s+)?of)?{_SEP}([A-Za-z]{{3,9}})(?![a-z]){_SEP}(\d{{4}})(?!\d)", s, re.I)
     if m and m.group(2).lower() in MONTHS:
         return mk(int(m.group(3)), MONTHS[m.group(2).lower()], int(m.group(1)))
     m = re.search(r"([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?[\s,'’]+(\d{4})", s)

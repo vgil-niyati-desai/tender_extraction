@@ -307,3 +307,26 @@ def test_a_register_entry_printed_after_the_bid_still_proves_the_registration():
     late = K.D("epfr", "PF Registration", "PF code.pdf", f"{K.NAME}\nDate of coverage: 01/04/2010\nProvident Fund code MHBAN0012345000", certificate_number="MHBAN0012345000", issue_date="2026-12-05")
     v = verdict("The bidder must have EPF registration.", "tax_registration", swap(late))
     assert v["verdict"] == "Meets" and "registered since 2010-04-01" in v["explanation"] and "after the bid date" in json.dumps(v["parts"])
+
+
+# ---------------------------------------------------------------- the paper that existed on the bid date comes first
+
+SHEET = (f"{K.NAME}\nBALANCE SHEET AS ON 31ST MARCH 2026\n(Amt in '000)\nPARTICULARS            Note No.        31-03-2026      31-03-2025\nEQUITY AND LIABILITIES :\n1 SHAREHOLDERS' FUNDS\n"
+         "Share Capital      2.1      50,000      50,000\nReserves and surplus     2.2     2,40,000     2,00,000\nDated : 20/08/2026\n")
+PNL = (f"{K.NAME}\nSTATEMENT OF PROFIT AND LOSS\n| PARTICULARS | Note No. | (Fig in ₹) 31st March 2026 | (Fig in ₹) 31st March 2025 |\n| I. Revenue from operations | 2.20 | 70,00,00,000 | 61,00,00,000 |\n"
+       "Nagpur, the dated 9th of April 2026\n")
+
+
+def test_statements_with_wide_columns_are_read():
+    assert [(r["fy"], r["amount"] / CR) for r in T.yearly(SHEET, "net_worth")] == [("2025-26", 29.0), ("2024-25", 25.0)]
+    assert [(r["fy"], r["amount"] / CR) for r in T.yearly(PNL, "turnover")] == [("2025-26", 70.0), ("2024-25", 61.0)]
+    assert O.paper_day({}, {1: PNL}) == date(2026, 4, 9) and O.paper_day({}, {1: SHEET}) == date(2026, 8, 20)
+
+
+def test_an_audited_statement_of_the_bid_date_beats_a_certificate_dated_after_it():
+    late = K.D("canw", "CA Certificate", "CA Net Worth late.pdf", K.CA_NW["_pages"][1], issue_date="2027-02-01")
+    sheet = K.D("fs2026", "Financial Statement", "Financial Statement 2025-2026.pdf", {1: SHEET, 2: PNL})
+    v = verdict("The bidder should have a net worth of at least Rs. 24 crore in each of the last two financial years.", "net_worth", swap(late, sheet))
+    assert v["verdict"] == "Meets" and "added up as share capital" in v["explanation"] and "Financial Statement 2025-2026.pdf" in {e["file_name"] for e in v["evidence"]}
+    low = verdict("The bidder should have a net worth of at least Rs. 27 crore in each of the last two financial years.", "net_worth", swap(late, sheet))
+    assert low["verdict"] == "Unable to Verify"  # never refused on a sum of two lines

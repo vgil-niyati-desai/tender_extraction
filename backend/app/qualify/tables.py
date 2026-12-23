@@ -76,11 +76,26 @@ def _money(v: float, m: re.Match, unit: tuple[float, str] | None) -> float | Non
 
 def yearly(text: str, thing: str) -> list[dict[str, Any]]:
     """[{fy, amount (rupees, signed), quote, header_quote, unit, layout, doubt, group}] for ``thing`` ('turnover', 'net_worth', 'profit')."""
-    flat = re.sub(r"[ \t]*\n[ \t]*", "\n", text or "")
+    flat = re.sub(r"[ \t]*\n[ \t]*", "\n", re.sub(r"[ \t]+", " ", text or ""))
     years = _years(flat)
     if not years:
         return []
-    return _columns(flat, years, thing) or _rows(flat, years, thing)
+    return _columns(flat, years, thing) or _rows(flat, years, thing) or (_own_funds(flat, years) if thing == "net_worth" else [])
+
+
+_FUNDS = [("capital", re.compile(r"\b(?:equity\s+)?share\s+capital\b", re.I)), ("reserves", re.compile(r"\breserves?\s*(?:and|&)\s*surplus\b|\bother\s+equity\b", re.I))]
+
+
+def _own_funds(flat: str, years: list) -> list[dict[str, Any]]:
+    """Net worth from an audited balance sheet that does not print the word: share capital plus reserves and surplus of the same year.
+    Each figure keeps its own row as quote; revaluation reserves are not taken out, so ``computed`` says that it is a sum."""
+    if not re.search(r"balance\s+sheet", flat, re.I) or not re.search(r"shareholders?\W{0,3}\s*funds|equity\s+and\s+liabilit", flat, re.I):
+        return []
+    rows = [{r["fy"]: r for r in _columns(flat, years, "net_worth", rx)} for _, rx in _FUNDS]
+    if not all(rows):
+        return []
+    return [{**c, "amount": c["amount"] + rows[1][fy]["amount"], "quote": c["quote"], "more_quotes": [rows[1][fy]["quote"]], "layout": "balance_sheet", "computed": "share capital plus reserves and surplus of the audited balance sheet"}
+            for fy, c in rows[0].items() if fy in rows[1]]
 
 
 def _flags(flat: str, fy: int, line: str, near: str) -> dict[str, Any]:
@@ -103,11 +118,11 @@ def _head(flat: str, start: int) -> str:
     return flat[max(0, start - 600):start]
 
 
-def _columns(flat: str, years: list, thing: str) -> list[dict[str, Any]]:
+def _columns(flat: str, years: list, thing: str, label: re.Pattern | None = None) -> list[dict[str, Any]]:
     """Years as column headers, then a labelled row with one figure per year."""
     header: list = []
     for y in years:  # the first run of two or more years with nothing but punctuation between them
-        if header and re.fullmatch(r"[\s|:,]*(?:(?:Year|FY|and|&)[\s|:]*)?", flat[header[-1][2]:y[1]], re.I):
+        if header and re.fullmatch(r"[\s|:,]*(?:(?:Year|FY|and|&|\([^()\n]{0,25}\))[\s|:]*)?", flat[header[-1][2]:y[1]], re.I):
             header.append(y)
         elif len(header) < 2:
             header = [y]
@@ -115,8 +130,8 @@ def _columns(flat: str, years: list, thing: str) -> list[dict[str, Any]]:
     if len(header) < 2 or len(set(starts)) != len(starts):
         return []
     top, tail = flat[max(0, header[0][1] - 300):header[0][1]], flat[header[-1][2]:]
-    for lm in _LABEL.finditer(tail):
-        if lm.lastgroup != thing:
+    for lm in (label or _LABEL).finditer(tail):
+        if not label and lm.lastgroup != thing:
             continue
         line_start = tail.rfind("\n", 0, lm.start()) + 1
         if re.search(r"\d{3}|average", tail[line_start:lm.start()], re.I) or re.match(r"\s*(?:\(?average|as\s+(?:on|at))", tail[lm.end():], re.I):
