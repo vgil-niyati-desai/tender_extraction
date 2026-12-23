@@ -147,12 +147,16 @@ def _belongs(text: str, a: Amount, others: list[Amount]) -> str | None:
     lo = max([m.end() for m in re.finditer(r";|\n\s*\n|(?<!Rs)(?<!No)(?<!INR)(?<!Cr)\.\s+(?=[A-Z(])", text[:a.start])] or [0])
     m = re.search(r";|\n\s*\n|\.\s+(?=[A-Z(])|\.$", text[a.end:])
     hi = a.end + (m.start() if m else len(text) - a.end)
+    if text[a.end - 1:a.end] == "." and re.match(r"\s+[A-Z(]", text[a.end:]):  # '... Rs. 50 crore. The estimated cost ...': the stop belongs to both
+        hi = a.end
     best: tuple[float, str] | None = None
     for rank, (kind, rx) in enumerate(_ABOUT_RX):
         for w in rx.finditer(text, lo, hi):
             if w.start() < a.end and a.start < w.end():
                 continue
             before = w.end() <= a.start
+            if kind == "value" and re.search(r"\b(?:for|in\s+case\s+of|per)\s+(?:the\s+)?(?:[\w-]+\s+){0,3}$", text[max(lo, w.start() - 45):w.start()], re.I):
+                continue  # 'Rs 50 crore for Group A works': says when the amount applies, not what it is
             gap = text[w.end():a.start] if before else text[a.end:w.start()]
             crossed = sum(1 for o in others if o is not a and (w.end() <= o.start < a.start if before else a.end <= o.start < w.start()))
             cost = len(gap) + 150 * crossed + 70 * len(re.findall(r"\b(?:and|with|having|&)\b", gap, re.I)) + 12 * gap.count(",") + (0 if before else 25)

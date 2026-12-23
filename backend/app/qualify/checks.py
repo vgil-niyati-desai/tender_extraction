@@ -912,7 +912,7 @@ _FIELD_YEARS = re.compile(
     r"(?P<a>[A-Za-z][\w /&,\-]{2,90}?)(?=\s*(?:,\s*)?(?:\b(?:for|since|during|over|as\s+on|of\s+at\s+least|with|offering)\b|[.;(]|$))|"
     r"\bin\s+the\s+(?P<b>[A-Za-z][\w /&\-]{2,60}?)\s+(?:sector|field|domain|industry|business)\b|"
     # 'in operation for at least three (3) years in Information Technology and Software Services'
-    r"\byears?['’]?\s+(?:in|of)\s+(?!(?:operation|existence|business|establishment|experience|incorporation|standing|service|registration|age|which|respect|the\s+(?:last|past))\b)"
+    r"\byears?['’]?\s+(?:in|of)\s+(?!(?:operations?|existence|business|establishment|experience|incorporation|standing|service|registration|age|which|respect|the\s+(?:last|past))\b)"
     r"(?P<c>[A-Za-z][\w /&\-]{2,90}?)(?=\s*(?:\b(?:as\s+on|as\s+of|with|including|before|prior|preceding|from)\b|[.;,(]|$))", re.I)
 _FIELD_NONE = re.compile(r"^\W*(?:same|similar|its|their|this|any|last|relevant|professional|(?:\d+|\w+)\s+years?)\b|\bIndia\b\W*$", re.I)
 _SOFTWARE_WORK = re.compile(r"\bsoftware\b|\bERP\b|core\s+banking|\bCBS\b|application\s+development|web\s*-?\s*portal|website|mobile\s+app|"

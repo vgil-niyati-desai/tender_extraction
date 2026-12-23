@@ -10,7 +10,7 @@ from typing import Any
 
 from . import own_paper, same_paper, second_text
 from .llm import QualifyLLM
-from .pms_client import ReadOnlyPMS, pages_of
+from .pms_client import PMSError, ReadOnlyPMS, pages_of
 from .quotes import verify_quote
 
 PROOF_RANK = {  # VGIL's own proof of work, strongest first
@@ -83,7 +83,11 @@ class Ctx:
                 kind = str(d.get("document_type") or "").lower()
                 if not any(k in kind for k in ("gst registration", "incorporation", "pan card", "udyam")):
                     continue
-                for t in self.doc(d["id"])[1].values():
+                try:
+                    pages = self.doc(d["id"])[1]
+                except PMSError:  # one identity paper that cannot be read: the others name the bidder too
+                    continue
+                for t in pages.values():
                     if "gst" in kind and (m := re.search(r"Legal Name\s*:?\s*([A-Z][A-Za-z .&()-]+?)\s*(?:\n|$)", t)):
                         legal.append(m.group(1).strip())
                     if "incorporation" in kind and not cin and (m := own_paper.CIN.search(t)):
@@ -101,7 +105,11 @@ class Ctx:
         kept = []
         for d in docs:
             if d["id"] not in self._gate:
-                bidder, pages = self.bidder(), self.doc(d["id"])[1]
+                try:
+                    bidder, pages = self.bidder(), self.doc(d["id"])[1]
+                except PMSError:  # the check that reads the paper meets the same error and says so
+                    kept.append(d)
+                    continue
                 self._gate[d["id"]] = own_paper.look("\n".join(pages.values()), bidder, self.bid_date) if any(pages.values()) else ("own", "")
             state, why = self._gate[d["id"]]
             self.gate_log[d["id"]] = (state, f"{d.get('file_name')}: {why}" if why else "", d)
@@ -138,7 +146,10 @@ class Ctx:
                       "own": (str(record.get("reference_number") or ""), str(record.get("document_date") or "")),
                       "pms_note": read_note(record.get("notes"))}
             if record.get("document_type") in PROOF_RANK and record.get("document_type") != "CA Certificate":
-                cached["contractor"] = own_paper.other_contractor("\n".join(pages.values()), self.bidder())
+                try:
+                    cached["contractor"] = own_paper.other_contractor("\n".join(pages.values()), self.bidder())
+                except PMSError:  # no company papers at hand: whose name to look for is not known
+                    pass
             with self._lock:
                 self._templates[doc_id] = cached
         return cached

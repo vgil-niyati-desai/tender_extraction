@@ -22,7 +22,8 @@ def unread_parts(crit: dict[str, Any], types: list[str], parts: list[dict[str, A
     aged = {a["text"] for a in periods.ages(text) if a["about"] != "trade"} if any(p.get("check_type") == "years_in_business" for p in parts) else set()
     kind = next((t for t in types if t != "declaration"), "other")
     out: list[str] = []
-    if types and not set(types) & _READS_TIME:
+    returns = "tax_registration" in types and re.search(r"income\s*-?\s*tax\s+returns?|\bITRs?\b|GST\s+returns?", text, re.I)  # read with their years
+    if types and not set(types) & _READS_TIME and not returns:
         out += [w for w in periods.limits(text) if w not in aged and not _said(w, shown)]
     past = {"similar_experience", "compliance_experience"} & set(types)
     if past:  # a company figure asked in a row about past work ('... and an average annual turnover of Rs 100 crore'), when the judge does not list it

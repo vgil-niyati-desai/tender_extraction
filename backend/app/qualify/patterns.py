@@ -34,7 +34,6 @@ CIN_LOOSE = re.compile(r"\b(?:CIN|Corporate Identity Number|LICENSE NO\.?)\s*[:\
 CIN_TYPES = {"PLC": "Public Limited Company", "PTC": "Private Limited Company", "OPC": "One Person Company",
              "NPL": "Section 8 (not for profit) Company", "GOI": "Government Company", "SGC": "State Government Company",
              "ULL": "Unlimited Company", "FTC": "Subsidiary of a Foreign Company", "GAT": "Guarantee and Association Company"}
-INR_AMOUNT = r"\d{1,3}(?:,\d{2})*,\d{3}(?:\.\d+)?"
 
 
 # ---------------------------------------------------------------- basic values
@@ -230,11 +229,6 @@ def required_amount_inr(requirement: str, numeric_rule: dict | None, thing: str 
 NUM_WORDS = {w: n for w, n in amounts._ONES.items() if n} | amounts._TENS
 _DATE_TEXT = (r"\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})(?![\d])|" + DAY_MONTH_YEAR + "|" + MONTH_DAY_YEAR)
 period = periods.read
-
-
-def period_match(text: str) -> re.Match | None:
-    """The first look-back period a text names, in either word order; positions are those of ``periods.plain(text)``."""
-    return periods.relative_match(periods.plain(text))
 
 
 def required_fy_window(requirement: str, bid_date: date | None) -> tuple[list[str], str]:

@@ -1860,7 +1860,7 @@ def value_threshold(text: str) -> float | None:
 
 
 # 'projects with a total value of Rs 3 crore', 'aggregate value of all works': added up over the projects that count
-_ALL_TOGETHER = re.compile(r"\b(?:aggregate|cumulative|combined|total)\s+(?:\w+\s+){0,2}?(?:value|cost|worth|amount)\b|\b(?:value|cost|worth|amount)s?\b[^.;]{0,40}?\b(?:put\s+together|taken\s+together|in\s+aggregate|collectively|cumulatively)\b", re.I)
+_ALL_TOGETHER = re.compile(r"\b(?:aggregate|cumulative|combined|total)\s+(?:\w+\s+){0,2}?(?:value|cost|worth|amount)\b|\b(?:aggregating|totall?ing|adding\s+up)\s+to\b|\b(?:value|cost|worth|amount)s?\b[^.;]{0,40}?\b(?:put\s+together|taken\s+together|in\s+aggregate|collectively|cumulatively)\b", re.I)
 _SEVERAL = re.compile(r"\b(?:projects|works|orders|contracts|assignments|implementations|engagements)\b", re.I)
 
 
