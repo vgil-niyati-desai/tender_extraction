@@ -2596,7 +2596,8 @@ _PRODUCT_STOP = {"the", "a", "an", "of", "for", "and", "or", "be", "must", "shou
                  "software", "system", "web", "based", "proposed", "oem", "original", "equipment", "manufacturer",
                  "in", "house", "developed", "own", "product", "ready", "made", "proven", "specifically", "designed",
                  "sector", "with", "its", "is", "to", "by", "copy", "certificate", "ipr", "copyright", "all", "both",
-                 "from", "one", "single", "company", "no", "partner", "solutions", "allowed", "third", "party"}
+                 "from", "one", "single", "company", "no", "partner", "solutions", "allowed", "third", "party",
+                 "tier", "eligible", "participate", "individual", "entities", "entity", "authorized", "authorised"}
 # words every copyright / IPR registration prints whatever the work is ('Copyright Office', 'Registrar of
 # Copyrights', 'Government of India'): never evidence that the registered work is the product asked for
 _REGISTRATION_BOILERPLATE = {"office", "registrar", "copyrights", "registration", "registered", "register", "government",
@@ -2612,6 +2613,9 @@ def _product_items(req: str) -> list[str]:
     body = re.sub(r"\([^()]*\)", " ", m.group(1) if m else req)  # '(ATM, POS, UPI)' details one item
     body = re.split(r"(?<=[.])\s+(?=[A-Z])", body)[0] if not re.search(r"\d+\.\d+\.\d+", body) else body
     items = [i.strip(" .;,()") for i in re.split(r"\s*(?:\d+(?:\.\d+){1,3}|;|,|\band\b|\(|\))\s*", body)]
+    # 'Tier-1 CBS solutions are eligible to participate': the product is the noun phrase, not the clause after it
+    items = [re.split(r"\s+(?:are|is|should|must|shall|will|having|has|have|can|may)\b", i, maxsplit=1, flags=re.I)[0]
+             for i in items]
     items = [i for i in items if len([w for w in re.findall(r"[A-Za-z]+", i) if w.lower() not in _PRODUCT_STOP]) >= 1
              and not re.search(r"copyright|intellectual\s+property|\bIPR\b|\bon\s+its\s+name\b", i, re.I)]
     return items[:8] or [req]

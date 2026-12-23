@@ -107,6 +107,10 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
             got, basis_t, notes_t, retrieval_t = [part(crit.get("title") or "Requirement", t, UTV,
                                                        f"PMS data not available: {error}", decided_by="none",
                                                        gaps=["PMS read failed"])], None, [], {}
+            if t == "declaration":  # a declaration needs no PMS read: it stays a declaration
+                got[0].update(explanation="a self-declaration item: PMS cannot prove it; the bidder provides it "
+                              f"(PMS look-up for reusable text failed: {error})", decided_by="rule", gaps=[])
+                basis_t = "declaration"
         if t == "declaration" and len(types) > 1:  # an undertaking that also encloses proof: the undertaking is an
             for p in got:                            # action for the bidder, the proof parts decide
                 p["formality"] = True
