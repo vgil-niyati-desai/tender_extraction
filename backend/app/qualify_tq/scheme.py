@@ -553,6 +553,8 @@ def marks_for(s: dict[str, Any], value: float | None) -> float:
     full = min(float(s.get("full", maxm)), maxm)
     if value is None or not s.get("readable"):
         return 0.0
+    if s.get("also"):  # a second reading that differs only at a printed limit: the lower marks
+        return min(marks_for({**s, "also": None}, value), marks_for(s["also"], value))
     k = s["kind"]
     if k == "bands":
         hits = [b["marks"] for b in s["bands"] if inside(value, b)]

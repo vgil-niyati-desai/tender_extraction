@@ -14,6 +14,7 @@ import pytest
 from backend.app.qualify_tq import evidence as E
 from backend.app.qualify_tq import items as I
 from backend.app.qualify_tq import match as M
+from backend.app.qualify_tq import reading as R
 from backend.app.qualify_tq import scheme as S
 from backend.app.qualify_tq import verify as V
 
@@ -98,12 +99,6 @@ def test_marking_words_leave_the_conditions_and_conditions_stay():
     assert "last five financial years; value >= 250 Lakhs each" in t and "Basis" not in t and "10" not in t
     assert I.strip_marking("Full marks if all modules are implemented and live; otherwise nil.").startswith("all modules are implemented")
     assert I.strip_marking("ERP for factories covering finance and stores. 5 marks per project.") == "ERP for factories covering finance and stores"
-
-
-def test_unsure_type_asks_the_llm_and_a_wrong_answer_is_ignored():
-    llm = SimpleNamespace(json_call=lambda *a, **k: {"type": "PERSON"})
-    assert I.ask_type(llm, item("x", "y")) == I.PERSON
-    assert I.ask_type(SimpleNamespace(json_call=lambda *a, **k: {"type": "banana"}), item("x", "y")) is None
 
 
 # ---------------------------------------------------------------- units from a PQ verdict
@@ -216,8 +211,12 @@ def test_all_of_a_list_needs_every_thing(monkeypatch):
 
 
 def gap_ctx(answer):
-    return SimpleNamespace(**{**CTX.__dict__, "llm": SimpleNamespace(enabled=True, judge_model="j", json_call=lambda *a, **k: {
-        "answers": [{"project": 1, "condition": 2, "answer": answer}]} if answer else None)})
+    """Both models read SLABS as printed; the gap question gets `answer`."""
+    bands = {"earns": "experience", "kind": "bands", "counts": "projects", "bands": [{"from": 1, "to": 1, "marks": 8}, {"from": 2, "to": None, "marks": 10}]}
+
+    def reply(purpose, *a, **k):
+        return bands if purpose == "tq_read" else {"answers": [{"project": 1, "condition": 2, "answer": answer}]} if answer else None
+    return SimpleNamespace(**{**CTX.__dict__, "llm": SimpleNamespace(enabled=True, fast_model="f", judge_model="j", json_call=reply)})
 
 
 def short(**kw):
@@ -410,3 +409,66 @@ def test_nothing_in_the_package_names_a_client_or_a_tender():
     import re
     src = " ".join(p.read_text(encoding="utf-8") for p in Path(M.__file__).parent.glob("*.py"))
     assert not re.search(r"keltron|nilambur|bcpl|dhamul|affiliation|e-?banker|birdev|vgil|\bTQ-\d", src, re.I)
+
+# ---------------------------------------------------------------- three readings of a row
+
+
+def llm_says(fast, judge):
+    return SimpleNamespace(enabled=True, fast_model="f", judge_model="j", json_call=lambda *a, model=None, **k: {"f": fast, "j": judge}[model])
+
+
+ODD = item("Works", "For every eligible engagement successfully completed the bidder shall be credited with 3 marks, not exceeding 15.", 15)
+PER = {"earns": "experience", "kind": "per_unit", "counts": "projects", "marks_per_step": 3, "units_per_step": 1, "max_units": 5}
+
+
+def test_two_models_that_agree_outvote_the_rules():
+    s, kind, how = R.read(ODD, llm_says(PER, PER))
+    assert S.marks_for(s, 4) == 12 and kind["type"] == I.EXPERIENCE and how["agreed"]
+
+
+def test_readings_that_give_different_marks_go_to_a_person():
+    other = {**PER, "kind": "bands", "bands": [{"from": 1, "to": None, "marks": 15}]}
+    s, _, how = R.read(ODD, llm_says(PER, other))
+    assert how["agreed"] is None and not s["readable"] and S.marks_for(s, 9) == 0
+
+
+def test_a_number_the_row_does_not_print_is_refused():
+    assert R.to_scheme({**PER, "marks_per_step": 7}, ODD) is None
+    assert R.to_scheme({"kind": "bands", "counts": "projects", "bands": [{"from": 40, "to": None, "marks": 15}]}, ODD) is None
+
+
+@pytest.mark.parametrize("raw, value", [("40 crore", 4e8), ("Rs. 80 lakh", 8e6), ("1,00,000", 1e5), ("three", 3), (7, 7), ("2.5 Cr.", 2.5e7), (None, None)])
+def test_figures_are_converted_by_code(raw, value):
+    assert R._figure(raw) == value
+
+
+def test_same_marks_in_another_form_agree():
+    a = S.read(item("Projects", "1 project: 5 marks; 2 or more projects: 10 marks"))
+    b = R.to_scheme({"kind": "per_unit", "counts": "projects", "marks_per_step": 5, "units_per_step": 1}, item("Projects", "5 marks 10", 10))
+    assert R.same(a, b)
+    assert not R.same(a, S.read(item("Projects", "2 or more projects: 10 marks")))
+
+
+def test_without_the_llm_the_rules_stand_alone():
+    s, _, how = R.read(SLABS, SimpleNamespace(enabled=False))
+    assert s["kind"] == "bands" and how["agreed"] is None
+
+
+def test_no_answer_from_the_models_is_not_agreement():
+    s, _, _ = R.read(SLABS, llm_says(None, None))
+    assert not s["readable"]
+
+
+def test_a_unit_printed_once_in_the_title_reaches_every_figure():
+    row = item("Avg. turnover (INR in Crores)", "5 - 10 : 4 marks\n>10 - 20 : 6 marks\n>20 : 8 marks", 8)
+    raw = {"earns": "turnover", "kind": "bands", "counts": "rupees", "bands": [{"from": "5", "to": "10", "marks": 4},
+           {"from": "10", "from_included": False, "to": "20", "marks": 6}, {"from": "20", "from_included": False, "to": None, "marks": 8}]}
+    assert S.marks_for(R.to_scheme(raw, row), 1.2e8) == 6 and R.same(R.to_scheme(raw, row), S.read(row))
+
+
+def test_readings_that_differ_only_at_a_limit_give_the_lower_marks():
+    row = item("Engineers", "> 25 persons : 6 marks\n> 15 to 25 persons : 4 marks\n> 5 to 15 persons : 2 marks", 6)
+    raw = {"earns": "headcount", "kind": "bands", "counts": "employees", "bands": [{"from": "25", "from_included": False, "to": None, "marks": 6},
+           {"from": "15", "to": "25", "marks": 4}, {"from": "5", "to": "15", "marks": 2}]}
+    s, _, _ = R.read(row, llm_says(raw, raw))
+    assert [S.marks_for(s, n) for n in (5, 6, 15, 16, 26)] == [0, 2, 2, 4, 6]

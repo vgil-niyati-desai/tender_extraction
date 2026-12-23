@@ -27,6 +27,7 @@ from backend.app.qualify.pms_client import ReadOnlyPMS
 
 from . import evidence as E
 from . import items as I
+from . import reading
 from . import scheme as S
 
 SCHEMA = "qualify_tq/2"
@@ -464,18 +465,12 @@ def _slim(e: dict[str, Any]) -> dict[str, Any]:
 
 def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
     t0 = time.monotonic()
-    s = S.read(item)
-    kind = I.row_type(item, s)
-    asked = None
-    if not kind["sure"] and ctx.llm.enabled:
-        asked = I.ask_type(ctx.llm, item)
-        if asked and asked != kind["type"]:
-            kind = {"type": asked, "sure": True, "why": f"read by LLMThing from the whole row (the rules said {kind['type']}, unsure)"}
+    s, kind, how_read = reading.read(item, ctx.llm)
     maxm = float(item.get("max_marks") or 0)
     covered = kind["type"] in I.EVIDENCE_TYPES and maxm > 0
     row: dict[str, Any] = {
         "id": item["id"], "title": item.get("title"), "requirement": item.get("description"), "source_quote": item.get("source_quote"),
-        "rfp_page": item.get("rfp_page"), "max_marks": maxm, "type": kind["type"], "type_reason": kind["why"], "type_llm": asked,
+        "rfp_page": item.get("rfp_page"), "max_marks": maxm, "type": kind["type"], "type_reason": kind["why"], "reading": how_read,
         "covered": covered, "verdict": None, "evidence_verdict": None, "marks_calculated": False, "proven_marks": None,
         "possible_marks": None, "needs_person_marks": 0.0, "not_available_marks": 0.0, "person_reason": None, "basis": None,
         "to_get": [], "to_confirm": [], "needs_review": [], "notes": [], "units": [], "evidence": [], "not_counted": [], "pq": [],
@@ -573,7 +568,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     meta = rubric.get("tender_meta") or {}
     bid_text = meta.get("final_submission_date") or meta.get("original_submission_date") or ""
     bid_date = P.amended_bid_date(P.parse_bid_date(bid_text), rubric.get("corrigenda_changes"))
-    pms = ReadOnlyPMS(out_dir / "pms_cache", offline=offline, replay_dirs=replay_dirs)
+    pms = ReadOnlyPMS(out_dir / "pms_cache", offline=offline, replay_dirs=replay_dirs, min_interval=1.2)  # shared token
     llm = QualifyLLM(enabled=use_llm)
     ctx = Ctx(pms, llm, bid_date, meta)
     try:

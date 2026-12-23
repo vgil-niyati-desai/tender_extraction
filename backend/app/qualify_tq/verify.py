@@ -20,6 +20,8 @@ def _in(b: dict, v: float) -> bool:
 
 
 def _for_number(s: dict[str, Any], v: float) -> float:
+    if s.get("also"):
+        return min(_for_number({**s, "also": None}, v), _for_number(s["also"], v))
     k = s["kind"]
     if k == "bands":
         got = [b["marks"] for b in s["bands"] if _in(b, v)]

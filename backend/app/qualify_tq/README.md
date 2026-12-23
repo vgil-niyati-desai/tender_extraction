@@ -23,11 +23,13 @@ Its maximum is split into four figures that always add up to it:
 `evidence_verdict` is given for every covered row, also when `marks_calculated` is false.
 
 ## Steps
-1. **Marking scheme** (`scheme.py`), from the row's printed words; the extracted slabs are used only when the words give no
-   complete scheme, and only if their marks are printed in the row. Kinds: bands, base plus increments, per unit, compound
-   (count-and-value options), named things, all or nothing, proportional, person.
-2. **Row type** (`items.py`), from what the scheme counts, then the accepted proof, then the condition's words. When only
-   weak words speak (`sure: false`) LLMThing is asked with the whole row.
+1. **Three readings of the row** (`reading.py`): the rules (`scheme.py` for the marking scheme, `items.py` for what earns the
+   marks) and two LLMThing models read the same row. Models copy figures as printed; code converts them and refuses a reading that
+   uses a number the row does not print or leaves out a printed mark. Two readings must give the same MARKS over a set of test
+   values; otherwise the marks go to a person. A difference exactly at a printed limit takes the lower marks. The row type is
+   decided the same way (when all differ, the larger model's). `reading` in the output shows every reading.
+2. **Kinds of scheme**: bands, base plus increments, per unit, compound (count-and-value options), named things, all or nothing,
+   proportional, person (no printed rule that gives a number).
 3. **Evidence** (`evidence.py`): the row, without its marking words, becomes an eligibility criterion and goes through
    `qualify.pipeline.evaluate`. A project PQ calls `match` is proven; `close` (award only, a date missing, related work) is
    possible and names the paper to get. While any other condition of the row is open or unchecked, nothing is proven.
@@ -46,7 +48,12 @@ Its maximum is split into four figures that always add up to it:
   evidence check, and the marks go to a person.
 * A heading row without marks passes its conditions to the rows numbered under it.
 
+## Measured on wordings nobody had tuned for
+70 fictional rows, 208 arithmetic checks: rules alone 126 right and 13 too high; two of three agreeing gives far fewer wrong marks
+and sends the rest to a person. `backend/tests/data/tq_wordings*.json` are now development sets.
+
 ## Known limits
+* `--no-llm` leaves the rules alone, which are unreliable on unknown wordings: for diagnosis only.
 * The rows' marks are taken as extracted: a shared maximum split over sub-rows, or a section scaled to another total, is not
   corrected. When the rows and the total differ, the extraction's `evaluation_method.marks_check` says why (wrong total, rows
   recovered, contradiction in the tender, unclear); rubrics without it only get the difference stated.

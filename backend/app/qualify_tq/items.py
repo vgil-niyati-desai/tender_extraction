@@ -207,23 +207,6 @@ _TYPE_HELP = {
 }
 
 
-def ask_type(llm, item: dict[str, Any]) -> str | None:
-    """LLMThing names what earns the marks (one call); None when it is off or answers something else."""
-    got = llm.json_call(
-        "tq_type",
-        "You read one row of a tender's technical marking table and say WHAT EARNS THE MARKS: the thing the evaluator "
-        "must look at to give them. Read the title, the text, the accepted proof and the marking scheme together; a "
-        "word like 'experience', 'project' or 'certified' alone does not decide. Reply with JSON "
-        '{"type": "<one of the allowed types>", "reason": "<short>"}.',
-        "Allowed types:\n" + "\n".join(f"- {k}: {v}" for k, v in _TYPE_HELP.items()) +
-        f"\n\nTitle: {item.get('title')}\nText: {str(item.get('description') or item.get('source_quote') or '')[:1500]}\n"
-        f"Accepted proof: {printed_proof(item) or 'not stated'}\nMarking slabs: "
-        + ("; ".join(f"{s.get('label')} = {s.get('marks')}" for s in item.get("slabs") or [] if isinstance(s, dict)) or "none"),
-        max_tokens=200, section=str(item.get("id")))
-    t = str((got or {}).get("type") or "").strip().lower()
-    return t if t in _TYPE_HELP else None
-
-
 def verdict(max_marks: float, proven: float, possible: float, below_lowest: bool = False) -> str:
     """Meets = proof reaches full marks; Partially Meets = some marks proven or possible; Does Not Meet only when a
     quoted figure falls below the lowest slab; otherwise Unable to Verify."""
