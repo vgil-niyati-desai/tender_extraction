@@ -43,6 +43,8 @@ _DIGITS = re.compile(rf"(?:(?P<cur>{_INR}|{FOREIGN})\s*(?:(?P<pre>\(?\s*in\s+{_U
                      rf"\s*(?:/\s*[-~=]|/(?=\s))?\s*(?:\(\s*[A-Za-z -]+\)\s*)?(?P<unit>{_UNIT}|(?-i:[KM])\b)?\s*(?P<post>{FOREIGN}|(?:Indian\s+)?Rupees\b|INR\b)?", re.I)
 _WORDS = re.compile(rf"(?P<cur>{_INR}|{FOREIGN})?\s*(?<![A-Za-z-])(?P<num>{NUMBER_WORDS}|half(?:\s+a)?|one\s+and\s+(?:a\s+)?half)\s*(?:\(\s*[\d.,]+\s*\)\s*|\s)(?P<unit>{_UNIT})\s*"
                     rf"(?P<post>{FOREIGN}|(?:Indian\s+)?Rupees\b)?", re.I)
+# 'Rs. 2 to 5 Crore', '5to15 Crores', '10 - 20 lakhs', 'two to five crore': the unit of the second number is that of the first
+_RANGE = re.compile(rf"(?P<cur>{_INR}|{FOREIGN})?\s*(?<![\w,/-])(?<!\d\.)(?P<a>{_NUM}|{NUMBER_WORDS})\s*(?:to|[-–—]|(?P<and>and))\s*(?:(?:{_INR}|{FOREIGN})\s*)?(?P<b>{_NUM}|{NUMBER_WORDS})\s*(?P<unit>{_UNIT})", re.I)
 _INDIAN = re.compile(r"\d{1,3}(?:,\d{2})+,\d{3}(?:\.\d+)?")
 # '5 lakh consumers', '2 million transactions': a count of things, not money
 _THINGS = re.compile(r"\s*(?:nos?\.?\s*(?:of\s+)?)?(?:\w+\s+){0,2}?(?:users?|citizens?|consumers?|customers?|records?|transactions?|students?|beneficiar\w+|households?|"
@@ -118,11 +120,31 @@ def _amount(m: re.Match, value: float | None, pre: str | None, text: str) -> Amo
     return Amount(start, end, _clean(text[start:end]), inr, foreign if foreign is not None else ("INR" if rupees else "?" if cur == "?" else ""), word)
 
 
+def _ranges(text: str) -> list[Amount]:
+    """Both ends of every range whose unit stands only behind the second number."""
+    out = []
+    for m in _RANGE.finditer(text):
+        a, b = (float(x.replace(",", "")) if x[0].isdigit() else number(x) for x in (m.group("a"), m.group("b")))
+        if a is None or b is None or a >= b or _THINGS.match(text, m.end()) or re.fullmatch(r"(?:19|20)\d\d", m.group("a")) or \
+                m.group("and") and not re.search(r"\bbetween\s*$", text[max(0, m.start() - 12):m.start()], re.I):
+            continue  # '2024-25 lakh', 'two projects and five crore' are no ranges
+        word = re.sub(r"[^a-z]", "", m.group("unit").lower())
+        cur = _clean(m.group("cur"))
+        foreign = cur if cur and re.fullmatch(FOREIGN, cur, re.I) else None
+        if word not in UNITS or not cur and UNITS[word] not in (1e5, 1e7):
+            continue
+        start = m.start("cur") if cur else m.start("a")
+        for lo, hi, v in ((start, m.end("a"), a), (m.start("b"), m.end("unit"), b)):
+            out.append(Amount(lo, hi, _clean(text[lo:hi]) + (f" {m.group('unit')}" if v is a else ""), None if foreign else round(v * UNITS[word], 2), foreign or ("INR" if cur else ""), word))
+    return out
+
+
 def _raw(text: str) -> list[Amount]:
-    found: list[Amount] = []
+    found: list[Amount] = _ranges(text)
+    taken = [(x.start, y.end) for x, y in zip(found[::2], found[1::2])]
     for m in _DIGITS.finditer(text):
         a = _amount(m, float(m.group("num").replace(",", "")), m.group("pre"), text)
-        if a:
+        if a and not any(lo < a.end and a.start < hi for lo, hi in taken):
             found.append(a)
     for m in _WORDS.finditer(text):
         w = _clean(m.group("num")).lower()

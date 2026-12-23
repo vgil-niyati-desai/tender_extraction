@@ -6,6 +6,7 @@ from datetime import date
 import pytest
 
 from backend.app.qualify import checks as C
+from backend.app.qualify.pipeline import evaluate
 from backend.app.qualify.context import Ctx, EvidenceBag
 from backend.app.qualify.llm import QualifyLLM
 from backend.app.qualify.policy import MEETS, UTV
@@ -63,3 +64,15 @@ def test_must_not_accept_another_part_of_the_standard(tmp_path):
 def test_must_not_read_a_slash_list_without_or_as_alternatives():
     assert not C.iso_alternatives("ISO 9001 / ISO 27001 certificates to be enclosed")
     assert not C.iso_alternatives("ISO 9001:2015 or latest and ISO 27001")
+
+
+@pytest.mark.parametrize("text, said", [
+    ("The bidder must hold ISO 9001 / ISO 22301 certification.", True), ("The bidder must hold ISO 9001, ISO 22301 or equivalent certification.", True),
+    ("The bidder must hold ISO 9001 and ISO 22301 certification.", False), ("The bidder must hold ISO 9001 or ISO 22301 certification.", False)])
+def test_an_unclear_list_goes_to_a_person_with_the_question(tmp_path, text, said):
+    """All named certificates stay asked; the row says that one may be enough and which one is held."""
+    docs = [{"id": "c", "document_type": "ISO Certificate", "category": "Certifications", "file_name": "ISO 9001.pdf"}]
+    ctx = Ctx(_pms(tmp_path, docs, {"c": {1: _page("ISO 9001:2015")}}), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
+    row = evaluate(ctx, {"id": "A", "title": "", "requirement": text, "category": "certification"})
+    assert (row["verdict"] == MEETS) is (" or ISO" in text)
+    assert any("may mean any one of these certificates; ISO 9001 is held, please confirm" in x for x in row["review_reasons"]) is said

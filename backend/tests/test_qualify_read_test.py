@@ -155,13 +155,13 @@ def test_a_preference_and_the_bid_day_are_not_asked_and_an_incomplete_list_holds
     assert not _said(_row(tmp_path, text, ["local_presence"], asked)[1])
     ctx = _ctx(tmp_path / "b", IDENTITY_DOCS, IDENTITY_PAGES)
     crit = {"id": "A", "title": "", "requirement": text, "_types": ["local_presence"]}
-    got = S.hold(ctx, crit, PL._judge_row(ctx, crit), {"ok": False, "asked": [], "problems": ["no answer"]}, PL._judge_row)
+    got = S.hold(ctx, crit, PL._judge_row(ctx, crit), {"ok": False, "asked": [], "problems": ["words of the row in no phrase: Satara"]}, PL._judge_row)
     assert got["verdict"] == "Unable to Verify" and "could not be taken apart" in _said(got)
 
 
 @pytest.mark.parametrize("extra, phrase, remark", [
     ("", "ERP", ""),  # in a condition both readings saw
-    (" The rollout must have covered the island of Moro.", "the island of Moro", "Not checked: 'the island of Moro'.")])
+    (" The rollout must have covered the island of Moro.", "the island of Moro", "The check could not be done (no answer), run this row again: 'the island of Moro'.")])
 def test_past_work_is_not_judged_again_by_the_model(extra, phrase, remark):
     from backend.tests.test_qualify_order_date import TEXT
 
@@ -217,8 +217,8 @@ def _evaluated(tmp_path, llm):
 @pytest.mark.parametrize("llm", [_Lists(), _Lists(fail=TimeoutError("late")), QualifyLLM(enabled=False)], ids=["no list", "an error", "no model"])
 def test_must_not_read_meets_when_the_safeguard_cannot_run(tmp_path, llm):
     got = _evaluated(tmp_path, llm)
-    assert got["verdict"] == "Unable to Verify" and got["needs_review"] and got["not_checked"]
-    assert _said(got).startswith("Not checked: ") and "Proven: " in _said(got)
+    assert got["verdict"] == "Unable to Verify" and got["needs_review"] and got["not_done"] and not got["not_checked"]
+    assert _said(got).startswith("The check could not be done") and "Proven: " in _said(got)
 
 
 def test_a_meets_stands_when_every_word_was_read(tmp_path):
@@ -287,6 +287,17 @@ def test_a_new_subject_inside_a_sentence_is_seen():
     assert [S.other_party(c.sentence) for c in S.conditions(row, asked)] == [None, "OEM", None]
 
 
+def test_certificate_and_certification_are_one_word():
+    assert R._content("certifications") == R._content("certificates")
+
+
+@pytest.mark.parametrize("words", ["in operation", "operating", "operational"])
+def test_in_operation_is_read_as_the_age_and_says_so(tmp_path, words):
+    text = f"The bidder should be {words} for at least 3 years."
+    _, after, _ = _row(tmp_path, text, ["years_in_business"], [words, ("for at least 3 years", "period", 1)])
+    assert not _said(after) and f"'{words}' is read as the age of the company" in after["explanation"]
+
+
 def test_the_name_of_a_part_is_no_sign_that_its_words_were_read():
     """'At least 50 employees of whom 20 are certified ethical hackers': the check names its part so and counts the 50 only."""
     row = "The bidder should have at least 50 employees of whom 20 are certified ethical hackers."
@@ -328,6 +339,109 @@ def test_a_rule_reads_only_where_it_reaches_the_meets_itself():
     crit = {"id": "A", "requirement": "5 harbour pilots on the rolls", "_types": ["personnel"]}
     ctx = Ctx(None, QualifyLLM(enabled=False), date(2026, 6, 1), {})
     assert R.read_by_rules(ctx, crit, judge, ["harbour pilots"]) == {} and R.read_by_rules(ctx, crit, met, ["harbour pilots"])
+
+
+FILL = " The harbour master keeps a register of every ferry that calls at the port during the monsoon and the dry season." * 15
+
+
+class _PerPiece(_Answers):
+    """Lists every piece as one phrase per sentence, and refuses the pieces that hold ``bad``."""
+
+    def __init__(self, bad="nothing"):
+        super().__init__(*[None] * 50)
+        self.bad, self.lists = bad, []
+
+    def json_call(self, purpose, system, user, **k):
+        if purpose != "asked_list":
+            return super().json_call(purpose, system, user, **k)
+        text = user.split("Text: ", 1)[1].split("\n\nYour last answer")[0]
+        self.lists.append(text)
+        return {"asked": [{"words": "not printed there" if self.bad in text else text, "kind": "bidder"}], "not_asked": []}
+
+
+def test_a_long_row_is_split_by_code_before_it_is_listed():
+    ctx = Ctx(None, _PerPiece(), date(2026, 6, 1), {})
+    row = "The bidder should have valid GST registration." + FILL
+    got = S.take_apart(ctx, row)
+    assert got["path"] == "pieces" and got["ok"] and len(got["asked"]) > 1 and all(len(x) <= S.PIECE for x in ctx.llm.lists)
+    assert [a["n"] for a in got["asked"]] == list(range(1, len(got["asked"]) + 1))
+
+
+def test_must_not_pass_over_a_piece_without_a_list(tmp_path):
+    text = "The bidder should have valid GST registration." + FILL + " The bidder must hold a harbour pilot licence."
+    ctx = _ctx(tmp_path, IDENTITY_DOCS, IDENTITY_PAGES)
+    ctx.llm = _PerPiece("pilot licence")
+    listed = S.take_apart(ctx, text)
+    assert len(listed["unlisted"]) == 1
+    crit = {"id": "A", "title": "", "requirement": text, "_types": ["tax_registration"]}
+    got = S.hold(ctx, crit, {"verdict": "Meets", "check_types": ["tax_registration"], "parts": [{"part": "GST", "verdict": "Meets", "explanation": "x"}]}, listed, PL._judge_row)
+    assert got["verdict"] == "Unable to Verify" and any("could not be taken apart" in x for x in got["not_checked"])
+
+
+def test_a_refused_list_falls_back_to_the_clauses_of_the_code():
+    ctx = Ctx(None, _PerPiece("GST"), date(2026, 6, 1), {})
+    got = S.take_apart(ctx, "The bidder should have valid GST registration, an office in Pune and a turnover of Rs. 1,00,00,000.")
+    assert got["path"] == "code" and [a["words"] for a in got["asked"]] == ["The bidder should have valid GST registration", "an office in Pune", "a turnover of Rs. 1,00,00,000"]
+    assert not S.take_apart(Ctx(None, _Lists(), date(2026, 6, 1), {}), "The bidder should have valid GST registration.")["ok"]  # no answer: closed
+
+
+@pytest.mark.parametrize("sentence, only", [
+    ("The bidder shall submit an undertaking that it has not been blacklisted by any authority.", True), ("The bidder shall submit an undertaking that its turnover is Rs. 50 crore.", False),
+    ("The bidder should have an office in Pune.", False)])
+def test_only_a_plain_declaration_needs_no_list(sentence, only):
+    assert S._only_declared(sentence) is only
+
+
+def test_what_was_looked_for_and_not_found_is_not_shown(tmp_path):
+    """The office search finds another town: the row is partly met. A licence no check reads stays not checked."""
+    text = "The bidder should have valid GST registration and {}."
+    looked = _row(tmp_path, text.format("an office in Mumbai"), ["tax_registration"], ["GST registration", "an office in Mumbai"])[1]
+    assert looked["verdict"] == "Partially Meets" and _said(looked).startswith("Not shown: 'an office in Mumbai'") and not looked["not_checked"]
+    unread = _row(tmp_path / "b", text.format("a harbour pilot licence"), ["tax_registration"], ["GST registration", "a harbour pilot licence"])[1]
+    assert unread["verdict"] == "Unable to Verify" and unread["not_checked"] == ["a harbour pilot licence"]
+
+
+@pytest.mark.parametrize("part, looked", [
+    ({"gaps": ["ISO 22301 certificate not found in PMS"], "decided_by": "rule"}, True), ({"gaps": [], "decided_by": "rule"}, False),
+    ({"gaps": ["PMS read failed"], "decided_by": "none"}, False), ({"gaps": ["not checked: x"], "decided_by": "none", "unchecked_condition": "x", "formality": True}, False)])
+def test_must_not_call_a_check_that_could_not_run_a_search(part, looked):
+    assert bool(S._looked_for({"parts": [{"part": "x", "verdict": "Unable to Verify", **part}]})) is looked
+
+
+class _Silent(_Answers):
+    def json_call(self, purpose, system, user, **k):
+        return None
+
+
+def test_a_question_without_an_answer_is_a_technical_fault_not_an_unread_word(tmp_path):
+    text = "The bidder should have valid GST registration in the State of Sikkim."
+    phrases = ["GST registration", ("in the State of Sikkim", "place", 1)]
+    silent = _row(tmp_path, text, ["tax_registration"], phrases, _Silent())[1]
+    assert silent["not_done"] == ["in the State of Sikkim"] and not silent["not_checked"] and silent["verdict"] == "Unable to Verify"
+    assert _said(silent).startswith("The check could not be done (no answer), run this row again: 'in the State of Sikkim'") and "Not checked" not in _said(silent)
+    answered = _row(tmp_path / "b", text, ["tax_registration"], phrases)[1]
+    assert answered["not_checked"] == ["in the State of Sikkim"] and not answered["not_done"]
+
+
+def test_a_phrase_the_model_left_out_got_no_answer(tmp_path):
+    text = "The bidder should have valid GST registration in the State of Sikkim for the harbour of Rangpo."
+    got = _row(tmp_path, text, ["tax_registration"], ["GST registration", "in the State of Sikkim", "for the harbour of Rangpo"], _Answers(None))[1]
+    assert len(got["not_checked"]) == 1 and len(got["not_done"]) == 1  # one answer for two questions
+
+
+def test_a_paper_the_bidder_writes_is_listed_and_does_not_hold_the_row(tmp_path):
+    text = "The bidder should have valid GST registration. Submit company profile and covering letter on its letterhead."
+    got = _row(tmp_path, text, ["tax_registration"], ["GST registration", "company profile", "covering letter on its letterhead"])[1]
+    assert got["verdict"] == "Meets", _said(got)  # the profile is listed by the check already: once is enough
+    assert sorted(a for a in got["actions"] if a.startswith("to enclose")) == ["to enclose with the bid: company / organisational profile", "to enclose with the bid: covering letter on its letterhead"]
+
+
+@pytest.mark.parametrize("words, own", [
+    ("organizational profile", True), ("bank account details", True), ("duly filled in tender form", True), ("undertaking on letter head", True), ("self-declaration as per Annexure B", True),
+    ("banker's certificate", False), ("cancelled cheque", False), ("bank solvency certificate", False), ("undertaking that its turnover is Rs. 50 crore", False), ("CA certificate on letterhead", False),
+    ("client's letter", False), ("company profile certified by a chartered accountant", False)])
+def test_must_not_take_a_paper_somebody_else_issues_for_the_bidders_own(words, own):
+    assert bool(S._SELF_WRITTEN.fullmatch(words)) is own
 
 
 def test_the_first_line_reaches_the_screen(tmp_path):

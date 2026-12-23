@@ -60,6 +60,18 @@ describe('evidence suggestions', () => {
     expect(renderToStaticMarkup(<EvidenceDetail ev={plain} row={{ id: 'PQ-1', stage: 'bid' }} />)).not.toContain('ot checked:')
   })
 
+  it('a check without an answer is shown as a technical fault to run again, never as unchecked words', () => {
+    const part = { part: 'Average turnover', verdict: 'Meets', explanation: 'average 80 crore', gaps: [], fixable: [], needs_review: [], evidence_ids: [], actions: [] }
+    const e = ev(payload({ 'PQ-1': crit({ verdict: 'Unable to Verify', needs_review: true, not_checked: [], not_done: ['last'], parts: [part, part],
+      review_reasons: ["The check could not be done (no answer), run this row again: 'last'", "check not done, run again: 'last'"],
+      explanation: "The check could not be done (no answer), run this row again: 'last'. Proven: Average turnover.\nThe turnover is shown." }) }))
+    const html = renderToStaticMarkup(<EvidenceDetail ev={e} row={{ id: 'PQ-1', stage: 'bid' }} />)
+    expect(html).toContain('Run it again')
+    expect(html).not.toContain('Not checked:')
+    expect(html.match(/“last”/g)).toHaveLength(1)
+    expect(renderToStaticMarkup(<EvidenceTag ev={e} row={{ id: 'PQ-1', stage: 'bid' }} />)).toContain('run again')
+  })
+
   it('summary covers never checked, running, outdated and failed states', () => {
     expect(renderToStaticMarkup(<EvidenceSummary ev={ev({ state: 'never' })} />)).toContain('Not checked yet')
     expect(renderToStaticMarkup(<EvidenceSummary ev={ev({ state: 'running', running: { elapsed_s: 90 } })} />)).toContain('Checking…')
