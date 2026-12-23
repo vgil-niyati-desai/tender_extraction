@@ -763,6 +763,7 @@ def sentence_start(text: str, at: int) -> int:
 _DANGLING = re.compile(r"(?i)\b(?:not|no|is|are|be|been|was|were|shall|must|should|will|may|can|cannot|has|have|had|the|a|an|of|and|or|to|by|with|at|than|from|under|which|who|its|their)$")
 
 
+_TELLS_ON = re.compile(r"[ \t]*\n?[ \t]*(?:shall|will|must|may|should|would|can|cannot|is|are|was|were|has|have|had)\s(?:[^.;\n]|\n(?!\s*\n)){2,260}(?=[.;])")
 _OF_WHAT = re.compile(r"\)?[ \t]*\n?[ \t]*(?:of|in|for|from|per|during|within)\s[^.;:\n]{2,80}(?:\n[^.;:\n]{2,60})?(?=[.;])")
 
 
@@ -784,6 +785,9 @@ def sentence_end(text: str, end: int) -> int:
     """A passage given to end on a word no sentence ends with ('sub-contracting of the work is not' + 'permitted.' on the next
     line) runs to the end of that sentence: the word left out can turn the rule round."""
     if not _DANGLING.search(text[max(0, end - 20):end]) or re.match(r"\s*[.;:]", text[end:]):
+        told = _TELLS_ON.match(text, end)
+        if told:  # 'Any attempt to influence the evaluation' + 'shall result in rejection of the bid.'
+            return told.end()
         rest = _OF_WHAT.match(text, end)  # '... equal to 80% (eighty percent)' + 'of the estimated cost.': of what, is part of the value
         return rest.end() if rest and re.search(r"(?i)(?:[%)\d]|per\s?cent)$", text[max(0, end - 12):end]) else end
     m = re.search(r"(?i)(?<!\brs)(?<!\bno)(?<!\bcr)(?<!\bgovt)[.;](?=\s|$)|\n\s*\n", text[end:end + 400])
@@ -1541,7 +1545,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 continue
             by_lead = not clean_record(c.text) and refused_under(c.announced or c.heading, c.text)
             announced = [re.sub(r"^\W*(?:and\s*/?\s*or|and|or)?[\s;,]*", "", c.text)] if by_lead or refused_for_record(c.text) else []
-            for fact in announced or [x for x in _SENTENCE.split(c.text) if (_DECLARED_FACT.search(x) or clean_record(x)) and len(_one_line(x)) >= 25]:
+            for fact in announced or [x for x in _SENTENCE.split(c.text) if len(_one_line(x)) >= 25 and (_DECLARED_FACT.search(x) or clean_record(x) or conduct_rule(x) or _DISQUALIFIES.search(x) or eligibility_rule(x, f"{c.heading} {c.announced}"))]:
                 if re.sub(r"\W+", " ", fact).lower().strip() in taken:
                     continue
                 label = f"p.{c.pages[0]}" if len(c.pages) == 1 else f"p.{c.pages[0]}-{c.pages[-1]}"
@@ -1967,6 +1971,21 @@ _PRODUCT_FACT = re.compile(r"(?i)\b(?:confirm|certif(?:y|ies)|declare|affirm|sta
 _BID_APART = re.compile(r"(?i)\b(?:tenders?|bids?|quotations?|offers?|proposals?)\b[^.;]{0,60}\bunder\s+different\s+names\b|\btendered\s+separately\b")
 
 
+# whose record counts, and how it is added up: 'credentials of parent companies shall not be considered'
+_NOT_COUNTED = re.compile(r"(?i)\b(?:credentials?|experience|turnover|manpower|net\s*-?\s*worth|personnel|projects?)\b[^.;]{0,160}?\b(?:shall|will|would|must)\s+(?:not\s+be\s+(?:considered|counted|accepted|eligible|taken\s+into|added)|"
+                          r"be\s+(?:aggregated|added\s+(?:up|together)|considered\s+(?:jointly|together|only)))")
+_ONE_LEAD = re.compile(r"(?i)\b(?:members?|partners?|consorti\w+)\b[^.;]{0,120}?\bonly\s+one\s+(?:\w+\s+)?(?:bidder|member|consorti\w+|partner|bid)\b")
+
+
+def eligibility_rule(sentence: str, heading: str) -> bool:
+    """A sentence of an eligibility clause the reader left out twice that can change who qualifies: a threshold, what does not count,
+    what is not allowed. It becomes a row by code, the stage check decides on it."""
+    if not re.search(r"(?i)\beligib|\bqualif", heading):
+        return False
+    s = _one_line(sentence)
+    return len(s) <= 700 and bool(_NOT_COUNTED.search(s) or _NOT_ALLOWED.search(s) or _ONE_LEAD.search(s) or re.search(r"(?i)\b(?:not\s+less\s+than|at\s*least|minimum(?:\s+of)?|not\s+more\s+than)\s+(?:\w+\s+){0,2}?(?:rs\.?\s*|inr\s*|\u20b9\s*)?\(?\d", s) and _STRONG.search(s))
+
+
 def states_a_rule(row: dict) -> bool:
     """'No consortium shall be allowed', 'the bidder has to give an undertaking that OEM tools are used': conditions, whatever
     paper carries them. Acceptance of terms, truth of the information or authority to sign stay formalities."""
@@ -1975,7 +1994,7 @@ def states_a_rule(row: dict) -> bool:
         return True
     m = _COMMITS.search(text)
     fact = _PRODUCT_FACT.search(text)
-    return bool(m and not _FORMAL.search(m.group(1)[:220]) or fact and not _FORMAL.search(fact.group(0)) or _BID_APART.search(text))
+    return bool(m and not _FORMAL.search(m.group(1)[:220]) or fact and not _FORMAL.search(fact.group(0)) or _BID_APART.search(text) or _NOT_COUNTED.search(text) or _ONE_LEAD.search(text))
 
 
 def keep_with_list(rows: list[dict]) -> int:

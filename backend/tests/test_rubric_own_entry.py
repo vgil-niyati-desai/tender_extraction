@@ -647,3 +647,27 @@ def test_a_mandatory_certificate_is_never_hidden_behind_a_choice(relation):
     assert settle(must, choice, relation, False, "")[0] == "different"
     again = row("PQ-H3", "The firm must hold ISO 9001 / ISO 27001 / CMMI level 3 or an equivalent certificate valid on the day of the bid.", category="certification")
     assert settle(again, choice, relation, True, "")[0] == relation
+
+
+# what the reader leaves out of a clause it was given ----------------------------------------------------------------------
+
+
+def test_a_passage_never_ends_before_the_verb():
+    text = "The firm shall not call the committee. Any try to sway the committee shall lead to\nrejection of the offer. The firm shall own a depot."
+    assert cut_text(text, "The firm shall not call", "try to sway the committee").endswith("shall lead to\nrejection of the offer.")
+    assert cut_text(text, "The firm shall not call", "call the committee") == "The firm shall not call the committee."
+
+
+@pytest.mark.parametrize("said,kept", [
+    ("Turnover of parent companies shall not be considered.", True),
+    ("The experience of the members shall be aggregated.", True),
+    ("The lead member shall do not less than 55% of the work.", True),
+    ("The papers shall be signed.", False)])
+def test_a_rule_of_an_eligibility_clause_is_not_lost_when_it_is_skipped_twice(said, kept):
+    assert H.eligibility_rule(said, "5 Eligibility of the firm") is kept
+    assert not H.eligibility_rule(said, "9 Payment")
+
+
+@pytest.mark.parametrize("text", ["Credentials of a parent or sister company shall not be considered.", "A member of a consortium may join only one lead bidder."])
+def test_whose_record_counts_is_a_rule(text):
+    assert H.states_a_rule(row("PQ-H1", text))
