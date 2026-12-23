@@ -3227,11 +3227,15 @@ def _read_continuing(ctx: Ctx, found: list[dict], window: date, cutoff: date | N
 ONLY_AWARD = "only award documents"
 
 
+def _would_count(a: dict) -> bool:
+    """The project counts, or only a completion paper is missing."""
+    return a["status"] == "match" or a["status"] == "close" and any(ONLY_AWARD in c for c in a["caveats"])
+
+
 def _shown_done(ctx: Ctx, crit: dict, res: dict, kind: str, targets: list, details: dict, bag: EvidenceBag, bid: date | None) -> dict[str, dict[str, Any]]:
     """{project id: {ok, why, items, evidence_ids}} for the projects that would count, or only miss a completion paper: what the
     client's own papers say about the asked work, and for a running service what the order says about its start (done.py)."""
-    want = [a for a in res["assessments"] if a["project_id"] and (a["status"] == "match" or a["status"] == "close" and any(
-        ONLY_AWARD in c for c in a["caveats"]))]
+    want = [a for a in res["assessments"] if a["project_id"] and _would_count(a)]
     lists = [t for t in res.get("ties") or [] if t["scope"] == "bidder" and t["mode"] == "all"]
     asked = [a["text"] for a in res["attributes"] if a["core"] and not VALUE_ATTR.search(a["text"]) and not _PAPERS_ASKED.search(a["text"])
              and not _SIDE_CONDITION.search(a["text"]) and not re.match(r"\W*(?:type\s+of\s+)?client", a["text"], re.I)] or [experience_text(crit)]
@@ -3431,14 +3435,26 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         if duties:
             info["duties_of_larger_contracts"] = {i: sorted(n) for i, n in duties.items()}
             res = cautious()
-    if kind != "orders":  # a completion paper counts only for the work it names; an order only as DECISIONS 10 says
-        with ctx.stage("client_papers"):
-            done.update(_shown_done(ctx, crit, res, kind, targets, details, bag, ref_date))
-        if done:
-            info["client_papers"] = {pid: {k: v for k, v in d.items() if k != "evidence_ids"} for pid, d in done.items()}
-            with ctx.stage("template_check"):
-                ctx.annotate_templates(bag.items)
-            res = cautious()
+    asked_of: set[str] = set()
+
+    def papers_asked(res: dict) -> dict:
+        """The verdict once the papers of every project that would count have been asked about: a completion paper counts only for the
+        work it names, an order only as DECISIONS 10 says. Also of a project that counts only later, when its date was found."""
+        for _ in range(4):
+            new = [a for a in res["assessments"] if a["project_id"] and a["project_id"] not in asked_of and _would_count(a)]
+            if kind == "orders" or not new:
+                return res
+            asked_of.update(a["project_id"] for a in new)
+            with ctx.stage("client_papers"):
+                got = _shown_done(ctx, crit, {**res, "assessments": new}, kind, targets, details, bag, ref_date)
+            if got:
+                done.update(got)
+                with ctx.stage("template_check"):
+                    ctx.annotate_templates(bag.items)
+                res = cautious()
+        return res
+
+    res = papers_asked(res)
     # Dates that would decide the verdict but are only in a PMS record: fetch more of the project's own documents
     # (those named in the record's notes first, then the earliest) and quote their dates.
     def needs_dates(a: dict) -> bool:  # no quote-backed date, or the PMS record claims an earlier start
@@ -3468,7 +3484,9 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
     if fetched:
         with ctx.stage("template_check"):
             ctx.annotate_templates(bag.items)
-        res = cautious()
+        res = papers_asked(cautious())
+    if done:
+        info["client_papers"] = {pid: {k: v for k, v in d.items() if k != "evidence_ids"} for pid, d in done.items()}
     info["date_documents_fetched"] = fetched
     explanation = res["explanation"]
     if window_problem:  # a look-back window is never skipped silently

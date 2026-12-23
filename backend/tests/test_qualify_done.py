@@ -148,6 +148,7 @@ def test_how_long_something_lasts_after_go_live_is_no_plan_for_go_live():
     d = date(2025, 11, 13)
     assert not D.planned_go_live({1: "Stabilisation support after Go-Live for 3 months."}, d)
     assert not D.planned_go_live({1: "Go-live support for a period of 3 months."}, d)
+    assert not D.planned_go_live({1: "Post Go Live Support 24 Months, 6.25% per quarter"}, d)
     row = "Acceptance testing | T + 5 Months | 5% | Bug fixes and Go live, sign off | T + 6 Months | 5% | Manuals | T + 8 Months"  # its own time follows the task
     assert [x[0].isoformat() for x in D.planned_go_live({1: row}, d)] == ["2026-05-13"]
     assert [x[0].isoformat() for x in D.planned_go_live({1: "T + 5 months: Go-live of the portal"}, d)] == ["2026-04-13"]

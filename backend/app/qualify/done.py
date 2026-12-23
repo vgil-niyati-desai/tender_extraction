@@ -232,7 +232,9 @@ def planned_go_live(pages: dict[int, str], order_date: date | None) -> list[tupl
     for n in sorted(pages) if order_date else []:
         for m in _PLAN.finditer(" ".join(str(pages[n]).split())):
             if re.search(r"\b(?:for|of|period)\s+(?:a\s+period\s+of\s+)?$", m.group(0)[:m.start(next(i for i, g in enumerate(m.groups(), 1) if g)) - m.start()], re.I):
-                continue  # 'after go-live for 3 months' is how long something lasts, not when go-live is due
+                continue
+            if re.search(r"live\W+(?:\w+\W+){0,2}?(?:support|warranty|maintenance|O\s*&\s*M|AMC)\b", m.group(0), re.I):
+                continue  # 'after go-live for 3 months', 'go-live support 24 months' is how long something lasts, not when go-live is due
             months = int(next(g for g in m.groups() if g))
             if 1 <= months <= 24:
                 out.setdefault(_after(order_date, months), (n, m.group(0)[:120]))
