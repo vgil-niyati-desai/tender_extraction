@@ -31,8 +31,8 @@ from . import items as I
 from . import lists as L
 from . import reading
 from . import scheme as S
+from . import stand
 from . import whole_row
-from .asked import checklist
 
 SCHEMA = "qualify_tq/2"
 CR = 1e7
@@ -66,7 +66,7 @@ class Result:
         self.person_reason: str | None = None
 
     def ask(self, ctx: Ctx, item: dict[str, Any], requirement: str, category: str, **kw: Any) -> dict[str, Any]:
-        """Put a question to PQ and remember its words: what no question holds was not checked (_nothing_unasked)."""
+        """Put a question to PQ and remember its words: what no question holds was not checked (stand.why_not)."""
         self.measured.append(requirement)
         self.questions.append(category)
         return E.ask_pq(ctx, item, requirement, category, **kw)
@@ -657,44 +657,26 @@ def _scheme_figures(s: Any, key: str = "") -> list[float]:
     return [float(s)] if isinstance(s, (int, float)) and not isinstance(s, bool) and abs(s) < 1e15 else []
 
 
-def _choices_asked(entries: list[dict[str, Any]], have: set[str]) -> set[str]:
-    """The choices ('a' of 'a1', 'a2') of which one whole branch stands in the questions."""
-    branches: dict[str, set[str]] = {}
-    for a in entries:
-        if a.get("either"):
-            branches.setdefault(a["either"], set()).update(whole_row.limits(X.plain_numbers(a["words"])))
-    return {mark[0] for mark, words in branches.items() if words and words <= have}
-
-
-def _nothing_unasked(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any], r: Result) -> None:
-    """A word or figure of the row that restricts something and stood in no question was not checked: then nothing in the row is proven, and the words are named."""
-    if not any(u["status"] == E.PROVEN for u in r.units) and not r.proven_marks:
+def _may_stand(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any], r: Result) -> None:
+    """Nothing in a row is proven while something it asks was not checked (stand.why_not): the row is then not verified, its marks are possible, and a person is told what is open."""
+    if not any(u["status"] == E.PROVEN for u in r.units) and not r.proven_marks and r.evidence_verdict != I.MEETS:
         return
     tested = [f"{n:g}" for n in _scheme_figures(s) for n in ({n, n / CR, n / 1e5} if n >= 1e5 else {n})]  # tested against by the marking scheme
-    asked = [_MEASURED.get(kind, "")] + [" ".join(m.group(0) for m in E._CERT_TOKEN.finditer(str(u["unit"]))) if kind == I.CERT else str(u["unit"]) for u in r.units] + r.measured  # of a certificate row only the certificate is asked
-    figures = {**item, **{k: X.plain_numbers(str(item[k])) for k in ("title", "description", "source_quote", "_parent_text") if item.get(k)}}  # 'five hundred employees' is 500
-    left = whole_row.unasked(figures, [X.plain_numbers(q) for q in asked], tested)
-    if left and ctx.llm.enabled:  # the list of things asked says which of them ask something; without a whole list all of them do
-        got = checklist(ctx.llm, str(item.get("title") or ""), str(item.get("description") or item.get("source_quote") or ""), str(item.get("_parent_text") or ""), section=item["id"])
-        if got["ok"]:  # (the list prints the row's own words: numbers in words too)
-            # a heading names the subject; only where it goes into the question anyway (past work) can it restrict something
-            title = whole_row.limits(str(item.get("title") or ""))
-            have = whole_row.limits(X.plain_numbers(" ".join(asked)))
-            settled = _choices_asked(got["asked"], have)  # 'NABL accreditation or recognition by BIS': one whole branch was looked at, that is enough
-            said = whole_row.limits(X.plain_numbers(" ".join(a["words"] for a in got["asked"] if (a["either"] or " ")[0] not in settled and not (a["kind"] == "unclear" and kind != I.EXPERIENCE and whole_row.limits(a["words"]) <= title))))
-            left = [w for w in left if whole_row.limits(w) & said]
-    if not left:
+    # of a certificate row only the certificate is asked
+    asked = [_MEASURED.get(kind, "")] + [" ".join(m.group(0) for m in E._CERT_TOKEN.finditer(str(u["unit"]))) if kind == I.CERT else str(u["unit"]) for u in r.units] + r.measured
+    why = stand.why_not(ctx, {"item": item, "kind": kind, "asked": asked, "tested": tested, "units": r.units, "pq": r.pq})
+    if not why:
         return
-    why = f"the row also says '{', '.join(left[:8])}', which no check has looked at"
-    r.open.append(why)
+    r.open += why
+    r.review += [f"a person decides: {w}" for w in why]
     for u in r.units:
         if u["status"] == E.PROVEN:
-            u.update(status=E.POSSIBLE, why=list(u.get("why") or []) + [why], to_get=u.get("to_get") or f"a paper that shows: {', '.join(left[:8])}"[:200])
+            u.update(status=E.POSSIBLE, why=list(u.get("why") or []) + why, to_get=u.get("to_get") or f"a paper that settles: {why[0]}"[:200])
     if r.proven_marks is not None:
         _set(r, 0.0, r.possible_total or 0.0)
     r.below_lowest = False
-    if r.evidence_verdict == I.MEETS:
-        r.evidence_verdict = I.PARTIAL
+    if r.evidence_verdict in (I.MEETS, I.PARTIAL):
+        r.evidence_verdict = I.UTV if r.evidence_verdict == I.MEETS else I.PARTIAL
 
 
 CHECKS = {I.REGISTRATION: registration, I.EXPERIENCE: experience, I.YEARS: years, I.TURNOVER: turnover, I.OTHER_FIN: other_financial, I.CERT: certification,
@@ -744,7 +726,7 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         row.update(needs_person_marks=maxm, person_reason=kind["why"], seconds=round(time.monotonic() - t0, 2))
         return row
     r = CHECKS[kind["type"]](ctx, item, s)
-    _nothing_unasked(ctx, item, kind["type"], s, r)
+    _may_stand(ctx, item, kind["type"], s, r)
     row["condition_kinds"] = I.condition_kinds(kind["type"], r.questions, r.field)
     row["needs_review"] += [f"marking scheme: {f}" for f in s["flags"]]
     by_person = bool(kind.get("marks_by_person"))

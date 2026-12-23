@@ -6,6 +6,7 @@ import pytest
 
 from backend.app.qualify_tq import evidence as E
 from backend.app.qualify_tq import match as M
+from backend.app.qualify_tq import stand
 from backend.app.qualify_tq import whole_row as W
 
 
@@ -85,7 +86,7 @@ def test_what_a_flattened_table_prints_is_not_lost(title, text, asked, left):
 def test_a_second_thing_beside_a_certificate_is_not_proven_by_it(monkeypatch):
     monkeypatch.setattr(E, "cert_unit", lambda ctx, it, label, n, marks=None: {"unit": label, "marks": marks, "status": "proven", "evidence_ids": [], "_evidence": [], "why": [], "to_get": None})
     row = M.evaluate_item(CTX, item("Quality certification", "Valid ISO 9001 certificate issued by a body accredited in Norway: 10 marks."))
-    assert row["evidence_verdict"] == "Partially Meets" and row["proven_marks"] == 0.0 and "Norway" in " ".join(row["to_confirm"])
+    assert row["evidence_verdict"] == "Unable to Verify" and any("a person decides" in x for x in row["needs_review"]) and row["proven_marks"] == 0.0 and "Norway" in " ".join(row["to_confirm"])
 
 
 @pytest.mark.parametrize("row_type, questions, field, kinds", [
@@ -104,7 +105,7 @@ def test_a_failed_row_and_a_row_for_a_person_carry_a_kind_too():
 
 def test_of_a_choice_one_whole_branch_is_enough():
     asked = [{"words": "NABL accreditation", "either": "a1"}, {"words": "recognition by BIS", "either": "a2"}, {"words": "own laboratory", "either": None}]
-    assert M._choices_asked(asked, W.limits("a valid NABL accreditation")) == {"a"} and M._choices_asked(asked, W.limits("a laboratory")) == set()
+    assert stand.choices_asked(asked, W.limits("a valid NABL accreditation")) == {"a"} and stand.choices_asked(asked, W.limits("a laboratory")) == set()
 
 
 def test_numbers_in_words_and_joining_words_raise_no_alarm(monkeypatch):
@@ -182,3 +183,13 @@ def test_the_estimated_cost_comes_from_the_tenders_facts(printed, rupees):
 
 def test_the_rows_maximum_is_no_part_of_the_question():
     assert "15" not in E.conditions(item("ERP projects", "ERP projects for dairies in Goa. Maximum Marks: 15", 15)) and "Goa" in E.conditions(item("ERP projects", "ERP projects for dairies in Goa. Maximum Marks: 15", 15))
+
+
+@pytest.mark.parametrize("guard, stands", [(lambda ctx, row: [], True), (lambda ctx, row: ["the place was not checked"], False), (lambda ctx, row: 1 / 0, False)])
+def test_one_place_decides_whether_a_meets_may_stand_and_it_fails_closed(monkeypatch, guard, stands):
+    seen = []
+    monkeypatch.setattr(stand, "GUARD", lambda ctx, row: seen.append(row) or guard(ctx, row))
+    monkeypatch.setattr(E, "cert_unit", lambda ctx, it, label, n, marks=None: {"unit": label, "marks": marks, "status": "proven", "evidence_ids": [], "_evidence": [], "why": [], "to_get": None})
+    row = M.evaluate_item(CTX, item("Quality certification", "Valid ISO 9001 certificate: 10 marks."))
+    assert (row["evidence_verdict"], row["proven_marks"]) == (("Meets", 10.0) if stands else ("Unable to Verify", 0.0))
+    assert {"item", "kind", "asked", "tested", "units", "pq"} <= set(seen[0])
