@@ -1694,6 +1694,10 @@ _ISO_ALTERNATIVES = re.compile(rf"{_ISO_ANY}(?:\s*(?:/|,)\s*(?:{_ISO_ANY}|CMMI[^
                                rf"(?:{_ISO_ANY}|CMMI\b|(?:an?\s+|any\s+)?(?:other\s+)?(?:equivalent|similar))", re.I)
 
 
+# 'ISO 9001 / ISO 27001', 'ISO 9001, ISO 14001 or equivalent': nothing says whether one of them is enough
+_UNCLEAR_LIST = re.compile(rf"(?:{_ISO_ANY}|\bCMMI\b[^/,.;]{{0,20}})\s*/\s*(?:{_ISO_ANY}|CMMI\b)|\bor\s+(?:an?\s+|any\s+)?(?:other\s+)?(?:equivalent|similar)\b", re.I)
+
+
 def iso_alternatives(text: str) -> set[str]:
     """The standards of the row that are alternatives of one list (two or more of them, joined by 'or'); empty when there are none.
     'ISO 9001 and ISO 22301 or ISO 14001' offers a choice between the last two only."""
@@ -1882,9 +1886,12 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         parts.append(p)
     picked = choices.choice(crit.get("requirement"))
     choice = iso_alternatives(crit.get("requirement") or "") if not picked else set()
-    if not picked and not choice and len(parts) > 1 and re.search(r"\bor\s+(?:an?\s+|any\s+)?(?:other\s+)?(?:equivalent|similar)\b", crit.get("requirement") or "", re.I):
-        parts[0]["notes"].append("the row says 'or equivalent': read as an equivalent for each named certificate, so all of them are asked; if one is meant to be enough, "
-                                 "ask the tender's authority")
+    met = [p for p in parts if p["verdict"] == MEETS]
+    if met and len(met) < len(parts) and not choice and _UNCLEAR_LIST.search(crit.get("requirement") or ""):  # all are asked; which reading holds is for a person
+        held = " and ".join(dict.fromkeys(str(p["part"]) for p in met))
+        say = f"the tender may mean any one of these certificates; {held} {'is' if len(met) == 1 else 'are'} held, please confirm with the tender's authority"
+        met[0]["notes"].append(say)
+        met[0]["needs_review"] = [*(met[0].get("needs_review") or []), say]
     among = [p for p, (fam, _, _) in zip(parts, required) if fam.split("-")[0] in choice]
     if len(among) > 1:
         order = {MEETS: 0, PARTIAL: 1, UTV: 2, DNM: 3}
