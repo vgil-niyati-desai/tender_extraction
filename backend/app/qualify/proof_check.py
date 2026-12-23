@@ -1240,53 +1240,86 @@ def decide(condition: str, listed: Any, rejected: Any, papers: list[Paper], bid:
 
 # ---------------------------------------------------------------- one row
 
+def _readable_list(answer: Any) -> bool:
+    asked = answer.get("asked") if isinstance(answer, dict) else None
+    return isinstance(asked, list) and bool(asked) and all(isinstance(x, dict) and str(x.get("words") or "").strip() for x in asked)
+
+
+def _readable_reason(answer: Any) -> bool:
+    return isinstance(answer, dict) and str(answer.get("reject") or "").strip().lower() in ("yes", "no")
+
+
 def may_stand(llm: Any, condition: str, papers: list[dict[str, Any]], bid: date | None, bidder: dict[str, Any] | None, *, proof_asked: str = "",
               estimate: float | None = None, section: str | None = None) -> dict[str, Any]:
-    """{'stands', 'unshown': [(words, why)], 'hand_in', 'calls'}. Fails closed: no model, no readable answer or an error = the Meets does not stand.
+    """{'stands', 'unshown': [(words, why)], 'error', 'hand_in', 'calls'}. Fails closed: no model, no readable answer or an error = the Meets does not
+    stand, and ``error`` says so: the row has to be run again. 'unshown' then stays empty, so that nobody reads a failure as 'not shown'.
     The second question is asked only when the first leaves nothing open. Nothing is written anywhere: no log, no cache, no prompt."""
+    out: dict[str, Any] = {"stands": False, "without_objection": False, "unshown": [], "error": None, "hand_in": [], "calls": 0, "list_calls": 0}
     if not getattr(llm, "enabled", False):
-        return {"stands": False, "unshown": [(condition, "the second judge could not be asked")], "hand_in": [], "calls": 0}
-    first, start = False, len(getattr(llm, "calls", None) or [])
-    counted = lambda least: max(len(getattr(llm, "calls", None) or []) - start, least)  # noqa: E731 - the gateway's own count: a repeated question counts too
-    calls = list_calls = 0
+        return {**out, "error": "no model available"}
+    mine = lambda: sum(1 for c in getattr(llm, "calls", None) or [] if not isinstance(c, dict) or  # noqa: E731 - rows may share one gateway
+                       c.get("section") == section and str(c.get("purpose") or "").startswith("qualify_proof_"))
+    before = mine()
+
+    def ask(purpose: str, system: str, user: str, limit: int) -> Any:
+        out["calls"] += 1
+        got = llm.json_call(purpose, system, user, model=llm.judge_model, max_tokens=limit, section=section)
+        out["calls"] = max(out["calls"], mine() - before)  # the gateway's own count: a repeated question counts too
+        return got
+
+    def failed(what: str, answer: Any) -> str:
+        last = next((e for e in reversed(getattr(llm, "errors", None) or []) if e.get("section") == section), None) if answer is None else None
+        return f"{what}: {last['code'] if last and last.get('code') else 'no answer' if answer is None else 'unreadable answer'}"
+
     try:
         shown = shown_papers(papers)
         read = [Paper(s, r, bidder, condition) for s, r in zip(shown, papers)]
         user = message(condition, bid, bidder_line(bidder), shown, f"Rs {estimate:,.0f}" if estimate else None)
-        calls = list_calls = 1
-        listed = llm.json_call("proof_list", LIST_SYSTEM, user, model=llm.judge_model, max_tokens=4000, section=section)
-        calls = list_calls = counted(1)
+        listed = ask("proof_list", LIST_SYSTEM, user, 4000)
+        out["list_calls"] = out["calls"]
+        if not _readable_list(listed):
+            return {**out, "error": failed("list of what is asked", listed)}
         checked = verify(condition, listed, read, bid, proof_asked, estimate)
+        out["hand_in"] = checked["hand_in"]
         if checked["unshown"]:
-            return {"stands": False, "without_objection": False, "unshown": checked["unshown"], "hand_in": checked["hand_in"], "calls": calls, "list_calls": list_calls}
-        first = True
-        calls = list_calls + 1
-        rejected = llm.json_call("proof_reject", REJECT_SYSTEM, user, model=llm.judge_model, max_tokens=600, section=section)
-        calls = counted(list_calls + 1)
+            return {**out, "unshown": checked["unshown"]}
+        out["without_objection"] = True
+        rejected = ask("proof_reject", REJECT_SYSTEM, user, 600)
+        if not _readable_reason(rejected):
+            return {**out, "error": failed("question for a reason to reject", rejected)}
         against = objection(condition, rejected, checked, proof_asked)
-        return {"stands": against is None, "without_objection": True, "unshown": [against] if against else [], "hand_in": checked["hand_in"], "calls": calls, "list_calls": list_calls}
+        return {**out, "stands": against is None, "unshown": [against] if against else []}
     except Exception as error:  # noqa: BLE001 - whatever goes wrong, the Meets does not stand
-        return {"stands": False, "without_objection": first, "unshown": [(condition, f"the check failed: {type(error).__name__}")], "hand_in": [], "calls": calls, "list_calls": list_calls}
+        return {**out, "error": f"the check stopped: {type(error).__name__}"}
 
 
 def judge(case: dict[str, Any], llm: Any = None) -> dict[str, Any]:
-    """One case of the arena. The app's own answer (case['row']) and the facts it took from the quotes are never read."""
+    """One row in the arena's format. The app's own answer (case['row']) and the facts it took from the quotes are never read.
+    ``error`` (run the row again) and ``not_shown`` (these words are not proven) never come together; a no without an error always names words."""
     import time
 
     from .llm import QualifyLLM
 
     started, own = time.monotonic(), llm is None
+    condition = str(case.get("condition") or "")
     try:
         llm = llm or QualifyLLM()
         day = str(case.get("bid_date") or "")[:10]
         amounts = F.money(str((case.get("tender") or {}).get("estimated_value") or ""))
-        got = may_stand(llm, str(case.get("condition") or ""), papers_of(case), date.fromisoformat(day) if day else None, case.get("bidder"),
-                        proof_asked=str(case.get("proof_asked") or ""), estimate=amounts[0][2] if amounts and amounts[0][3] == "INR" else None)
+        if not condition.strip():
+            raise ValueError("no condition")
+        got = may_stand(llm, condition, papers_of(case), date.fromisoformat(day) if day else None, case.get("bidder"), proof_asked=str(case.get("proof_asked") or ""),
+                        estimate=amounts[0][2] if amounts and amounts[0][3] == "INR" else None, section=str(case.get("id") or "") or None)
     except Exception as error:  # noqa: BLE001
-        got = {"stands": False, "unshown": [(str(case.get("condition") or ""), f"the check failed: {type(error).__name__}")], "calls": 0}
+        got = {"stands": False, "unshown": [], "error": f"the check stopped: {type(error).__name__}", "calls": 0}
     finally:
         if own and llm is not None:
             llm.close()
-    return {"stands": got["stands"], "not_shown": [w for w, _ in got["unshown"]], "why": [y for _, y in got["unshown"]],
+    return {"stands": got["stands"], "not_shown": [str(w).strip() or condition for w, _ in got["unshown"]], "why": [y for _, y in got["unshown"]], "error": got["error"],
             "seconds": round(time.monotonic() - started, 2), "model_calls": got["calls"],
             "remark": {"stands": bool(got.get("without_objection")), "model_calls": int(got.get("list_calls") or 0)}}  # a remark beside the answer, never the answer
+
+
+def winner(ctx: Any, case: dict[str, Any]) -> dict[str, Any]:
+    """The same for the matcher (stand.WINNER): with the model of the run."""
+    return judge(case, ctx.llm)

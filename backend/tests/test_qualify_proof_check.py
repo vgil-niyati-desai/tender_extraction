@@ -53,7 +53,6 @@ def test_shown_and_calculated_stands_and_the_first_answer_is_never_seen():
     (T.format(50), [entry("average annual turnover of Rs. 50 crore in the last three financial years", [[1, "2025-26 | 99,00,00,000", "2025-26"]])]),  # not in the paper
     (T.format(50), [entry("average yearly turnover of Rs. 50 crore", ROWS)]),                                                             # not the condition's words
     (T.format(50), [entry("average annual turnover of Rs. 50 crore in the last three financial years", ROWS, shown="cannot tell")]),
-    (T.format(50), []),
 ])
 def test_what_is_not_shown_does_not_stand(condition, asked):
     got = pc.judge(case(condition), Model({"asked": asked}))
@@ -62,7 +61,8 @@ def test_what_is_not_shown_does_not_stand(condition, asked):
 
 @pytest.mark.parametrize("answer", [None, {}, {"asked": "x"}, {"asked": [1]}, TimeoutError(), ValueError("x")])
 def test_fails_closed(answer):
-    assert pc.judge(case(T.format(50)), Model(answer))["stands"] is False
+    got = pc.judge(case(T.format(50)), Model(answer))
+    assert got["stands"] is False and got["error"] and got["not_shown"] == []  # 'run it again', never 'not shown'
 
 
 @pytest.mark.parametrize("rejected", [{}, {"reject": "maybe"}, {"reject": "yes", "words": "annual turnover from exports", "reason": "x"}, {"reject": "no", "words": "average annual turnover from exports", "reason": "x"}, TimeoutError()])
@@ -70,7 +70,9 @@ def test_the_second_question_fails_closed(rejected):
     m = Model({"asked": [entry("average annual turnover of Rs. 50 crore in the last three financial years", ROWS)]})
     m.answers["proof_reject"] = rejected
     got = pc.judge(case(T.format(50)), m)
-    assert got["stands"] is False
+    assert got["stands"] is False and bool(got["error"]) != bool(got["not_shown"])
+    assert bool(got["error"]) is (not isinstance(rejected, dict) or rejected.get("reject") not in ("yes", "no"))
+    assert got["remark"]["stands"] is True
 
 
 def test_no_model_no_meets():
@@ -232,3 +234,18 @@ def test_repeated_questions_are_counted():
 def test_what_a_paper_is_by_its_usual_names(names, kind):
     from backend.app.qualify import proof_text as X
     assert {n: X.kind(n, "") for n in names} == {n: kind for n in names}
+
+
+def test_stopped_and_not_shown_never_come_together():
+    good, bad = [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS)], [entry("average annual turnover of Rs. 65 crore in the last three financial years", ROWS)]
+    got = pc.judge(case(T.format(60)), Model({"asked": good}))
+    assert got["stands"] is True and got["not_shown"] == [] and got["error"] is None
+    got = pc.judge(case(T.format(65)), Model({"asked": bad}))
+    assert got["stands"] is False and got["not_shown"] and got["error"] is None
+    assert pc.judge({**case(T.format(60)), "bid_date": "soon"}, Model({"asked": good}))["error"]
+
+
+def test_the_matcher_calls_it_with_its_own_model():
+    class Run:
+        llm = Model({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS)]})
+    assert pc.winner(Run, case(T.format(60)))["stands"] is True and Run.llm.asked
