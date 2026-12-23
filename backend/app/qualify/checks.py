@@ -1711,7 +1711,8 @@ def _required_cmmi(crit: dict[str, Any]) -> int | None:
         t = re.sub(r"\b((?:level|ML)\s*[-:–]?\s*)(V|IV|III|II)\b", lambda m: m.group(1) + {"V": "5", "IV": "4", "III": "3", "II": "2"}[m.group(2).upper()],
                    t, flags=re.I)  # 'CMMI Level V'
         m = re.search(r"CMMI[^.\n]{0,40}?(?:level|ML|\bL)\s*[-:]?\s*(\d)|(?:level|ML)\s*(\d)[^.\n]{0,20}CMMI", t, re.I) or \
-            (re.search(r"Level\s*(\d)", t, re.I) if re.search(r"CMMI", t, re.I) else None)
+            (re.search(r"Level\s*(\d)", t, re.I) if re.search(r"CMMI", t, re.I) else None) or \
+            re.search(r"\bCMMI(?:[\s-]*(?:DEV|SVC))?\s*[-:]?\s*([1-5])(?![\d.])", t, re.I)  # 'CMMI 3', not the model version 'CMMI 2.0'
         if m:
             return int(next(g for g in m.groups() if g))
     return None

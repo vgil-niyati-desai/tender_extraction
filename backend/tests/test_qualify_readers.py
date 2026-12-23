@@ -414,3 +414,18 @@ def test_a_certificate_is_in_force_from_its_issue_to_its_expiry(bid, want):
     ("Rs. 50 Lakhs to 1 Crore", [.5, 1]), (">5Crores, 5to15 Crores", [5, 5, 15]), ("2 to 5 projects of Rs. 3 crore", [3]), ("for FY 2023-24 Rs. 5 crore", [5]), ("two projects and five crore", [5]), ("5 to 10 lakh users", [])])
 def test_the_unit_of_a_range_belongs_to_both_ends(text, values):
     assert [a.inr / CR for a in A.read_amounts(text, twice=True)] == values and not A.asked(text, "value").open
+
+
+THREE = "The bidder should have atleast any three valid quality certification from the following: ISO 9001, ISO 20000, ISO 27001, CMMI 3"
+
+
+@pytest.mark.parametrize("missing, want", [((), "Meets"), (("iso20000-1",), "Meets"), (("cmmi",), "Meets"), (("iso20000-1", "cmmi"), "Partially Meets")])
+def test_a_cmmi_level_without_the_word_counts_in_a_choice(missing, want):
+    v = verdict(THREE, "certification", K.PMS([d for d in K.COMPANY if d["id"] not in missing]))
+    assert v["verdict"] == want, v["explanation"]
+
+
+@pytest.mark.parametrize("text, level", [("CMMI 3", 3), ("CMMI-DEV 5", 5), ("CMMI Level 4", 4), ("CMMI 2.0", None), ("CMMI certified", None)])
+def test_cmmi_level(text, level):
+    from backend.app.qualify.checks import _required_cmmi
+    assert _required_cmmi({"requirement": f"The bidder must hold {text}"}) == level
