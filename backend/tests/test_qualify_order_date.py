@@ -7,6 +7,8 @@ from __future__ import annotations
 import re
 from datetime import date
 
+import pytest
+
 from backend.app.qualify.context import Ctx, EvidenceBag
 from backend.app.qualify.experience import _dates, assess, check_experience, order_date_facts
 from backend.app.qualify.llm import QualifyLLM
@@ -209,6 +211,35 @@ def test_the_date_refetch_reads_an_undated_projects_other_order():
     assert info["date_documents_fetched"] == 1
     assert part["verdict"] == PARTIAL  # an order is no completion
     assert part["assessments"][0]["dates"] == [("2025-01-05", "award")]
+
+
+class _PaperLLM(_LLM):
+    def __init__(self, state, words):
+        self.answer = {"projects": [{"n": 1, "state": state, "words": words}]}
+
+    def json_call(self, name, system, user, **kw):
+        if name == "client_papers":
+            return self.answer
+        if name == "extract" and "cc.pdf" in user:
+            return {"facts": [{"fact": "certificate", "page": 1, "aspect": "completion", "quote": user.split("=== Page 1 ===")[1].strip().splitlines()[0]}]}
+        return super().json_call(name, system, user, **kw)
+
+
+@pytest.mark.parametrize("letter, state, verdict", [
+    ("We certify that the ERP software for the plant is implemented and in use at all sites", "asked", "Meets"),
+    ("We certify that the weighbridge software for the gate is implemented and in use at all sites", "part", PARTIAL)])
+def test_a_project_whose_date_is_found_later_is_asked_about_its_completion_paper_too(letter, state, verdict):
+    project = {"id": "p", "title": "ERP software for the plant", "client": "Alpha Foods Pvt Ltd", "documents": [
+        {"id": "wo1", "document_type": "Work Order", "file_name": "wo1.pdf"}, {"id": "cc", "document_type": "Completion Certificate", "file_name": "cc.pdf"},
+        {"id": "wo2", "document_type": "Work Order", "file_name": "wo2.pdf"}]}
+    pages = {"wo1": {1: "WORK ORDER\nIBS web based ERP software for the plant, 40 users"}, "cc": {1: letter},
+             "wo2": {1: "WORK ORDER (signed copy)\nPO No. 4500012345 Dt. 05.01.2025\nERP software"}}
+    ctx = _FlowCtx(project, pages)
+    ctx.llm = _PaperLLM(state, letter)
+    crit = {"id": "PQ-X", "requirement": TEXT, "evidence_required": None, "check_types": ["similar_experience"], "search_keywords": ["ERP"]}
+    parts, info = check_experience(ctx, crit, EvidenceBag("PQ-X"), "similar_experience")
+    assert info["date_documents_fetched"] == 1, "the date must come from the paper that was read later"
+    assert parts[0]["verdict"] == verdict, parts[0]["explanation"]
 
 
 def test_without_a_readable_date_its_papers_are_read_and_it_is_at_most_possible():

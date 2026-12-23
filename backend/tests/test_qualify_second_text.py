@@ -53,3 +53,29 @@ def test_an_unconfirmed_figure_does_not_prove_meets(side):
 def test_a_doubtful_value_is_matched_as_a_whole_number():
     assert T.doubtful_in("sum 14,609.30", [{"value": "4,609.30"}]) == []
     assert T.doubtful_in("sum 4,609.30, net", [{"value": "4,609.30"}])
+
+
+def _dates_of(better, own, record="2023-09-22", kind="Client Testimonial"):
+    from backend.app.qualify.experience import _dates
+    from backend.app.qualify.second_text import PMS_PAGES
+
+    class _Ctx:
+        def doc(self, *a, **k):
+            return {"_id": "d", "file_name": "a.pdf", "document_type": kind, "document_date": record, PMS_PAGES: {1: own}}, {1: better}
+    bag = EvidenceBag("R")
+    _dates(_Ctx(), {"id": "d"}, {"id": "p"}, bag)
+    return {(e["values"]["date"], e["values"]["role"]) for e in bag.items if e["values"].get("date")}
+
+
+def test_a_date_label_the_better_text_lost_is_read_from_pms_text():
+    own = "No.CTN/Sales/2023-24/\nDate: 22-09-2023\nTo whom it may concern"
+    assert ("2023-09-22", "document") in _dates_of("No.CTN/Sales/2023-24/ Date: 22-09-2023 To whom it may concern", own)
+
+
+@pytest.mark.parametrize("better, own", [
+    ("Reg. No. : P.N.A./B.N.K. /119/98 Date 24-12-2022 To", "Reg. No.\nDate: 24-12-2022\nTo"),  # the client's registration
+    ("Bank Guaranty No. 15, dated 24.12.2022", "Bank\nDated: 24.12.2022"),
+    ("Office of the Board Date: 23/05/2005", "Office\nDate: 23/05/2004"),  # not the same day in both
+    ("Letter No. 16 Date: 23/05/2005", "Letter No. 16\nDate: 23/05/2005")])  # 18 years off the record: a slip of the pen
+def test_other_days_are_not_taken_for_the_papers_own_date(better, own):
+    assert not {d for d in _dates_of(better, own) if d[1] in ("document", "award")}

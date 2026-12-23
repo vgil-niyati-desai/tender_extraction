@@ -93,3 +93,27 @@ def test_an_order_plus_a_certificate_asks_for_both():
 def test_an_installation_certificate_and_a_panel_letter_are_read_but_prove_no_completed_work():
     assert run(("p", "Installation Certificate", "2023-02-02", "document"))["verdict"] == "Partially Meets"
     assert run(("p", "Empanelment Letter", "2023-02-02", "document"))["verdict"] == "Unable to Verify"
+
+
+@pytest.mark.parametrize("proof, needed", [
+    ("Any one of the followings: 1. Work Order + Work Completion Certificates from the client OR 2. Work Order + Certificate of Completion "
+     "(Certified by CA) OR 3. Work Order + Certificates of phase completion", True),
+    ("Any one of: (i) purchase order, (ii) completion certificate", False),
+    ("Either a) work order with completion certificate or b) agreement and go-live certificate", True),
+    ("Either a) work order with completion certificate or b) signed agreement", False),
+    ("Work Order OR Completion Certificate", False), ("Work Order or Completion Certificates from the Govt/PSU Clients", False),
+    ("LOI and completion certificate OR contract and client certificate", True)])
+def test_a_choice_of_proofs_accepts_the_order_only_where_one_choice_is_the_order_alone(proof, needed):
+    from backend.app.qualify.experience import needs_completion_proof
+    assert needs_completion_proof(proof) is needed
+
+
+@pytest.mark.parametrize("text, proof, kind", [
+    ("experience of completed/ongoing software projects", "Any one of: 1. Work Order + Completion Certificate OR 2. Work Order + Certificate from the client", "build"),
+    ("experience of completed/ongoing software projects", "Copies of work orders", "orders"),
+    ("experience of software development", "Work order along with completion certificate", "completed"),
+    ("experience of software development", "Work order or completion certificate", "build"),
+    ("experience of hosting and maintenance", "Work order", "service"), ("should have received two orders for software", "Copies of work orders", "orders")])
+def test_the_kind_of_condition_and_a_certificate_the_tender_demands(text, proof, kind):
+    from backend.app.qualify.experience import work_kind
+    assert work_kind(text, proof) == kind

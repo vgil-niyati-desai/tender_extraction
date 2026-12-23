@@ -74,6 +74,8 @@ def render_report(v: dict[str, Any], m: dict[str, Any]) -> str:
         if c.get("needs_review"):
             out.append("- ⚑ Needs review: " + "; ".join(_cell(x, 300) for x in c.get("review_reasons") or []))
         out.append("")
+        if c.get("not_checked"):
+            out += ["**Meets, but not checked:** " + "; ".join(f"'{_cell(w, 200)}'" for w in c["not_checked"]), ""]
         evidence = {e["id"]: e for e in c.get("evidence") or []}
         for p in c.get("parts") or []:
             out.append(f"**{_cell(p['part'], 300)}** — {p['verdict']} ({p.get('decided_by')})  ")
