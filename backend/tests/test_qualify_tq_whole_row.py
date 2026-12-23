@@ -533,3 +533,8 @@ def test_what_is_not_held_back_is_not_called_so():
     assert E.held_back({"verdict": "Unable to Verify", "parts": [{"verdict": "Unable to Verify", "evidence_ids": [], "unchecked_condition": "x"}]}) is None      # nothing found
     assert E.held_back({"verdict": "Unable to Verify", "parts": [{"verdict": "Meets", "evidence_ids": ["e1"]}]}) is None                                             # no reason given: not a held answer
     assert E.held_back({"verdict": "Does Not Meet", "not_checked": ["x"], "parts": [{"verdict": "Meets", "evidence_ids": ["e1"]}]}) is None
+
+
+def test_the_first_line_says_when_an_answer_was_missing():
+    line = M.first_line({"units": [shown("Alpha Bank", "possible", ["its client's paper does not name the asked work"])], "possible_marks": 10.0, "max_marks": 20, "needs_review": ["technical error: 1 question(s) to the model were not answered (client_papers)"]})
+    assert line.startswith("Found, but not proven: Alpha Bank") and line.endswith("was not answered, so this may change: run this row again.")

@@ -757,6 +757,8 @@ def first_line(row: dict[str, Any]) -> str:
     why = f" Why only possible: {' '.join(str(why).split())[:240].rstrip('.')}." if why else ""
     said = str(row.get("person_reason") or "")
     unread = f" {said.split(' (')[0][:1].upper()}{said.split(' (')[0][1:]}." if "a person scores it" in said else ""
+    if units and any(str(x).startswith("technical error") for x in row.get("needs_review") or []):  # the reason above may only be the missing answer
+        unread += " But a question to the model was not answered, so this may change: run this row again."
     if proven:
         short = " That alone is below the lowest step." if row.get("step") and not row.get("proven_marks") and row.get("marks_calculated") else ""
         return f"Proven: {names(proven)}." + short + (f" Found, not proven: {names(possible)}{marks}.{why}" if possible else "") + unread
