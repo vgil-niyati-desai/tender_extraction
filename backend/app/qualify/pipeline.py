@@ -27,7 +27,8 @@ SCHEMA_VERSION = "qualify/2"  # /2 adds the "extraction" block and criterion_fin
 def load_criteria(rubric: dict[str, Any], only: list[str] | None = None) -> list[dict[str, Any]]:
     """Bid-stage eligibility criteria (``pq_criteria`` with stage 'bid', active)."""
     rows = [c for c in rubric.get("pq_criteria") or []
-            if (c.get("stage") or "bid") == "bid" and (c.get("status") or "active") == "active"]
+            if (c.get("stage") or "bid") == "bid" and ((c.get("status") or "active") == "active"
+                                                      or checks.deleted_by_corrigendum(c, None))]
     if only:
         wanted = [x.strip() for x in only if x.strip()]
         rows = [c for c in rows if c["id"] in wanted]
@@ -217,6 +218,18 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     results = []
     for crit in criteria:
         fingerprint = link.criterion_fingerprint(crit)  # of the row as extracted, before anything reads it
+        deleted = checks.deleted_by_corrigendum(crit, rubric.get("corrigenda_changes"))
+        if deleted:  # shown as deleted by the corrigendum, never judged
+            where = " ".join(str(x) for x in (deleted.get("source_file"), deleted.get("page")) if x)
+            r = finalize({**crit, "check_types": ["deleted"]}, [part(
+                crit.get("title") or "Requirement", "other", UTV,
+                f"deleted by corrigendum{' (' + where + ')' if where else ''}: {deleted['why']}; not judged",
+                decided_by="rule")], [])
+            r["basis"], r["deleted_by_corrigendum"] = "deleted_by_corrigendum", deleted
+            r["actions"] = []
+            r["criterion_fingerprint"] = fingerprint
+            results.append(r)
+            continue
         try:
             results.append(evaluate(ctx, crit))
         except Exception as error:  # noqa: BLE001 - one criterion failing is reported, never turned into a verdict

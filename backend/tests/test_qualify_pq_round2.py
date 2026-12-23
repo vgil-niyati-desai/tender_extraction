@@ -827,3 +827,28 @@ def test_certificate_asked_of_a_proposed_facility_is_not_the_bidders(req, utv):
     meets = C.part("ISO 27001:2022", "certification", MEETS, "27001:2022 valid", ["E1"])
     got = C.facility_certificate_parts({"requirement": req}, [meets])
     assert (got[0]["verdict"] == UTV) is utv
+
+
+# ---------------------------------------------------------------- deleted by a corrigendum
+
+@pytest.mark.parametrize("crit, changes", [
+    ({"requirement": "Experience with Govt of Bihar in last 5 years. Completion certification from the client"},
+     [{"before": "9. Experience with Govt. of Bihar in last 5 years.", "after": "Deleted.", "page": "p.6"}]),
+    ({"requirement": "The bidder should have an office in Patna within 50 km of the project site."},
+     [{"before": "The bidder should have an office in Patna within 50 km of the project site.",
+       "after": "This clause stands deleted.", "page": "p.2"}]),
+    ({"requirement": "Minimum 3 projects in Assam in the last 3 years.", "status": "deleted"}, []),
+])
+def test_a_row_deleted_by_corrigendum_is_recognised(crit, changes):
+    assert C.deleted_by_corrigendum(crit, changes)
+
+
+@pytest.mark.parametrize("crit, changes", [
+    ({"requirement": "Experience with Govt of Bihar in last 5 years."},
+     [{"before": "Integration with SIPB Portal Govt. of Bihar, eproc 2.0, Call Centre CRM",
+       "after": "BIADA will help to access to the required APIs.", "page": "p.10"}]),  # an amendment, not a deletion
+    ({"requirement": "Average annual turnover of Rs 10 crore in the last 3 years."},
+     [{"before": "Experience with Govt. of Bihar in last 5 years.", "after": "Deleted.", "page": "p.6"}]),
+])
+def test_other_rows_and_amendments_are_not_deleted(crit, changes):
+    assert C.deleted_by_corrigendum(crit, changes) is None

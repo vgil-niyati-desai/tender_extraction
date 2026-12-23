@@ -3033,3 +3033,34 @@ def missing_proof_parts(ctx: Ctx, crit: dict[str, Any], types: list[str]) -> lis
                  "document is in PMS", decided_by="rule", gaps=[f"{names} not in PMS"], fixable=[f"{names}"])
         out.append(p)
     return out
+
+
+# ---------------------------------------------------------------- deleted by a corrigendum
+
+_DELETED_AFTER = re.compile(r"^\s*(?:stands?\s+)?deleted\b|\b(?:is|are|stands?|has\s+been|have\s+been|hereby)\s+(?:hereby\s+)?"
+                            r"(?:deleted|withdrawn|removed|omitted)\b", re.I)
+_DELETED_STATUS = re.compile(r"^\s*(?:deleted|withdrawn|removed|omitted|struck|cancell?ed)\b", re.I)
+
+
+def _words(text: str) -> set[str]:
+    return {w.lower() for w in re.findall(r"[A-Za-z]{3,}|\d+", text or "")}
+
+
+def deleted_by_corrigendum(crit: dict[str, Any], changes: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    """The row is deleted when extraction marks it so (status deleted / withdrawn), or when the rubric's own change
+    list deletes its text: a change whose 'after' says the clause is deleted and whose 'before' is the row's own
+    condition (nearly all of its words in the requirement). None otherwise. The deleted row is shown, never judged."""
+    if _DELETED_STATUS.match(str(crit.get("status") or "")):
+        return {"why": f"the row is marked '{crit.get('status')}'", "source_file": None, "page": None}
+    req = _words(f"{crit.get('title') or ''} {crit.get('requirement') or ''}")
+    for ch in changes or []:
+        if not isinstance(ch, dict):
+            continue
+        after, before = str(ch.get("after") or ""), str(ch.get("before") or "")
+        if len(after) > 250 or not _DELETED_AFTER.search(after):
+            continue
+        bw = _words(re.sub(r"^\s*\(?\d+[.)]\s*", "", before))
+        if len(bw) >= 4 and len(bw & req) >= 0.8 * len(bw):
+            return {"why": f"'{' '.join(before.split())[:120]}' -> '{' '.join(after.split())[:120]}'",
+                    "source_file": ch.get("source_file"), "page": ch.get("page"), "clause_ref": ch.get("clause_ref")}
+    return None
