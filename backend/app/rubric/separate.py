@@ -256,6 +256,8 @@ def separate_rows(rows: list[dict]) -> tuple[list[dict], int]:
                 title, cat = _no_partners_title(text), "jv_consortium"
             elif t == "one_bid":
                 title, cat = "One bid per bidder", "other"
+            elif t == "entity" and re.search(rf"(?i)\b{_PARTNERS}\b", text):  # 'as a single entity or as a consortium of up to three members'
+                title, cat = "Single entity or consortium", "jv_consortium"
             if title and t != "item":
                 new["title"], new["category"] = title, cat
             if n:
