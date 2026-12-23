@@ -963,6 +963,20 @@ def cert_requirement(label: str) -> str:
     return f"The bidder should have a valid {lab}" + ("." if re.search(r"certifi|empanel|accredit", lab, re.I) else " certificate.")
 
 
+def held_back(v: dict[str, Any]) -> str | None:
+    """PQ's reason when it holds an answer back: the papers for what was asked are named, but a condition was not checked (or no model could check it), so the row is Unable to Verify.
+    That is not 'not shown': the marks stay possible, never proven and never gone. None when nothing was found, or when the answer is not held back."""
+    if v.get("verdict") != I.UTV:
+        return None
+    parts = v.get("parts") or []
+    found = any(p.get("verdict") in (I.MEETS, I.PARTIAL) and p.get("evidence_ids") for p in parts)
+    held = [p for p in parts if p.get("unchecked_condition") is not None or p.get("asked_of") or p.get("blocks")]
+    if not found or not (held or v.get("not_checked")):
+        return None
+    said = next((str(p["explanation"]) for p in held if p.get("explanation")), "") or "not checked: " + "; ".join(map(str, v.get("not_checked") or []))
+    return f"PQ holds this back: {' '.join(said.split())[:260]}"
+
+
 def cert_unit(ctx: Ctx, item: dict[str, Any], label: str, n: int, marks: float | None = None) -> dict[str, Any]:
     """One certificate through PQ's certificate check; 'A or B' names alternatives, the best of them counts."""
     whole = _CERT_TOKEN.findall(label) and [m.group(0) for m in _CERT_TOKEN.finditer(label)]
@@ -975,9 +989,10 @@ def cert_unit(ctx: Ctx, item: dict[str, Any], label: str, n: int, marks: float |
         by_id = evidence_of(v)
         ev = [by_id[i] for i in ids if i in by_id]
         open_ = open_conditions(v, ("certification",))
-        status = PROVEN if v["verdict"] == I.MEETS and ev and not open_ else POSSIBLE if v["verdict"] in (I.MEETS, I.PARTIAL) and ev \
+        held = held_back(v)
+        status = PROVEN if v["verdict"] == I.MEETS and ev and not open_ else POSSIBLE if (v["verdict"] in (I.MEETS, I.PARTIAL) or held) and ev \
             else "not shown"
-        why, get = [v["explanation"][:300]], None
+        why, get = ([held] if held else []) + [v["explanation"][:300]], None
         if _CMM.search(opt) and status == PROVEN:
             # DECISIONS 3: any certification body's certificate of the level counts and its issuer is named for the reader; when the
             # tender itself asks for the CMMI Institute, PARS or an appraisal report, that certificate is not enough
@@ -1095,6 +1110,8 @@ def turnover(ctx: Ctx, item: dict[str, Any], scheme: dict[str, Any], text: str) 
     v = ask_pq(ctx, item, req, "turnover", part=".t")
     by_id = evidence_of(v)
     main = next((p for p in v["parts"] if p.get("check_type") == "turnover"), None)
+    if held := held_back(v):
+        out["open"].append(held)
     for i in (main or {}).get("evidence_ids") or []:
         val = (by_id.get(i) or {}).get("values") or {}
         if val.get("fy") in fys and val.get("amount_inr") is not None and val["fy"] not in out["values"]:

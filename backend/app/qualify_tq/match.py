@@ -397,11 +397,11 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     proven_y = possible_y = None
     if age and ids:
         r.units.append({"unit": f"incorporated {inc.isoformat()}: {age:g} years", "years": age, "evidence_ids": ids,
-                        "status": E.POSSIBLE if field else E.PROVEN, "_evidence": [by_id[i] for i in ids],
-                        "why": [f"the firm's age, not its years in {field}"] if field else [],
+                        "status": E.POSSIBLE if field or E.held_back(age_v) else E.PROVEN, "_evidence": [by_id[i] for i in ids],
+                        "why": [f"the firm's age, not its years in {field}"] if field else [x for x in [E.held_back(age_v)] if x],
                         "to_get": f"its earliest work order in {field}" if field else None})
         possible_y = age
-        proven_y = None if field else age
+        proven_y = None if field or E.held_back(age_v) else age
     if field:
         v = r.take(r.ask(ctx, item, f"The bidder should have minimum {int(top)} years of experience in {field}.",
                             "experience_similar_works", part=".b"))
@@ -485,12 +485,13 @@ def by_threshold(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], category: st
         by_id = E.evidence_of(v)
         full = v["verdict"] == I.MEETS and not E.open_conditions(v, tuple(v.get("check_types") or []))
         ok = full and not cap
-        some = v["verdict"] in (I.MEETS, I.PARTIAL)
+        held = E.held_back(v)  # PQ names the papers and holds its answer back: possible, not 'not shown'
+        some = v["verdict"] in (I.MEETS, I.PARTIAL) or bool(held)
         marks = (S.marks_for(s, step) if step else s["max_marks"]) if s["kind"] != "person" else 0.0
         if some:
             r.units.append({"unit": ask(step).rstrip("."), "status": E.PROVEN if ok else E.POSSIBLE, "evidence_ids": ids,
                             "_evidence": [by_id[i] for i in ids if i in by_id], "marks": marks,
-                            "why": [v["explanation"][:300]] + ([cap] if cap and full else []),
+                            "why": ([held] if held else []) + [v["explanation"][:300]] + ([cap] if cap and full else []),
                             "to_get": None if ok else (cap or "; ".join(v.get("fixable") or [])[:200] or "see the reason")})
             possible = max(possible, marks)
             if ok:
@@ -587,9 +588,10 @@ def ownership(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         by_id = E.evidence_of(v)
         ids = list(dict.fromkeys(i for p in v["parts"] for i in p.get("evidence_ids") or [] if i in by_id))
         proven = v["verdict"] == I.MEETS and ids and not E.open_conditions(v, tuple(v.get("check_types") or []))
-        if ids and v["verdict"] in (I.MEETS, I.PARTIAL):
+        held = E.held_back(v)
+        if ids and (v["verdict"] in (I.MEETS, I.PARTIAL) or held):
             r.units.append({"unit": str(item.get("title")), "marks": s["max_marks"], "status": E.PROVEN if proven else E.POSSIBLE, "evidence_ids": ids,
-                            "_evidence": [by_id[i] for i in ids], "why": [v["explanation"][:300]],
+                            "_evidence": [by_id[i] for i in ids], "why": ([held] if held else []) + [v["explanation"][:300]],
                             "to_get": None if proven else "; ".join(v.get("fixable") or [])[:200] or "see the reason"})
         else:
             r.notes.append(v["explanation"][:400])
@@ -611,10 +613,10 @@ def ownership(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         by_id = E.evidence_of(v)
         ids = list(dict.fromkeys(i for p in v["parts"] for i in p.get("evidence_ids") or [] if i in by_id))
         open_ = E.open_conditions(v, ("product_ownership", "own_or_oem", "oem_authorisation"))
-        status = E.PROVEN if v["verdict"] == I.MEETS and ids and not open_ else E.POSSIBLE if ids and v["verdict"] in (
-            I.MEETS, I.PARTIAL) else "not shown"
+        held = E.held_back(v)
+        status = E.PROVEN if v["verdict"] == I.MEETS and ids and not open_ else E.POSSIBLE if ids and (v["verdict"] in (I.MEETS, I.PARTIAL) or held) else "not shown"
         r.units.append({"unit": label or str(item.get("title")), "marks": marks, "status": status, "evidence_ids": ids,
-                        "_evidence": [by_id[i] for i in ids], "why": [v["explanation"][:300]] + open_,
+                        "_evidence": [by_id[i] for i in ids], "why": ([held] if held else []) + [v["explanation"][:300]] + open_,
                         "to_get": None if status == E.PROVEN else "; ".join(v.get("fixable") or open_)[:200] or None})
     p = [u["marks"] for u in r.units if u["status"] == E.PROVEN]
     m = [u["marks"] for u in r.units if u["status"] in (E.PROVEN, E.POSSIBLE)]

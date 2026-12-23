@@ -485,3 +485,51 @@ def test_the_net_worth_beside_a_turnover_is_asked_with_its_own_amount_and_date(m
 def test_years_up_to_a_named_one_are_read_by_the_shared_reader():
     got = E.R.read("Turnover since last three Years (till 2025-26)", date(2026, 6, 1), financial=True)
     assert got["fys"] == ["2023-24", "2024-25", "2025-26"] and "last 3 years" in " ".join(E.period_words("Turnover since last three Years (till 2025-26)"))
+
+
+def pq_answer(kind, how):
+    """PQ's answer for one question: 'met', 'held' (its own safeguard takes the Meets away and names what was not checked), or 'nothing' found."""
+    from backend.app.qualify import single
+
+    def ask(ctx, it, requirement, category, **kw):
+        found = how != "nothing"
+        e = {"id": "e1", "pms_doc_id": "d", "file_name": "paper.pdf", "document_type": "Certificate", "document_date": "2025-01-01", "page": 1, "quote": "x", "values": {}}
+        v = {"id": "x", "requirement": requirement, "check_types": [kind], "verdict": "Meets" if found else "Unable to Verify", "explanation": "", "evidence": [e] if found else [], "gaps": [], "fixable": [], "review_reasons": [],
+             "parts": [{"part": "asked", "check_type": kind, "verdict": "Meets" if found else "Unable to Verify", "explanation": "", "evidence_ids": ["e1"] if found else [], "gaps": []}]}
+        return single._hold(v, ["issued by an accredited body"], [], None) if how == "held" else v
+    return ask
+
+
+HELD_ROWS = [("certification", "Quality certification", "Valid ISO 27001 certificate: 10 marks."), ("tax_registration", "GST registration", "GST registration certificate: 10 marks."),
+             ("product_ownership", "Ownership of the software", "The bidder should be the owner of the core banking software: 10 marks."), ("personnel", "Employees on payroll", "At least 50 employees on its payroll: 10 marks."),
+             ("local_presence", "Office", "The bidder should have its office in Nagpur: 10 marks."), ("net_worth", "Net worth", "Positive net worth in the last financial year: 10 marks.")]
+
+
+@pytest.mark.parametrize("how, status, proven, possible", [("met", "proven", 10.0, 0.0), ("held", "possible", 0.0, 10.0), ("nothing", None, 0.0, 0.0)])
+@pytest.mark.parametrize("kind, title, text", HELD_ROWS)
+def test_an_answer_pq_holds_back_is_possible_and_nothing_found_is_not(monkeypatch, kind, title, text, how, status, proven, possible):
+    monkeypatch.setattr(E, "ask_pq", pq_answer(kind, how))
+    monkeypatch.setattr(stand, "GUARD", OK)
+    monkeypatch.setattr(E.C, "fy_period", lambda ctx, t, d=None: E.R.read(t, ctx.bid_date, financial=True))
+    row = M.evaluate_item(BID, item(title, text, evidence_required="copyright registration" if kind == "product_ownership" else None))
+    assert (row["proven_marks"], row["possible_marks"]) == (proven, possible)
+    assert [u["status"] for u in row["units"] if u["status"] in ("proven", "possible")] == ([status] if status else [])
+    if how == "held":
+        assert row["evidence_verdict"] != "Meets" and "Found, but not proven" in row["summary"] and "issued by an accredited body" in row["summary"] and row["not_available_marks"] == 0.0
+    if how == "nothing":
+        assert row["summary"].startswith("Nothing found") and row["not_available_marks"] == 10.0
+
+
+@pytest.mark.parametrize("how, proven", [("met", 10.0), ("held", 0.0)])
+def test_a_held_back_age_or_turnover_is_never_proven(monkeypatch, how, proven):
+    monkeypatch.setattr(E, "ask_pq", pq_answer("years_in_business", how))
+    row = M.evaluate_item(age_ctx(2000), item("Age of the company", "The company should be in existence for at least 5 years: 10 marks."))
+    assert row["proven_marks"] == proven and row["proven_marks"] + row["possible_marks"] == 10.0
+    v = pq_answer("turnover", how)(None, None, "x", "turnover")
+    assert bool(E.held_back(v)) is (how == "held")
+
+
+def test_what_is_not_held_back_is_not_called_so():
+    assert E.held_back({"verdict": "Unable to Verify", "parts": [{"verdict": "Unable to Verify", "evidence_ids": [], "unchecked_condition": "x"}]}) is None      # nothing found
+    assert E.held_back({"verdict": "Unable to Verify", "parts": [{"verdict": "Meets", "evidence_ids": ["e1"]}]}) is None                                             # no reason given: not a held answer
+    assert E.held_back({"verdict": "Does Not Meet", "not_checked": ["x"], "parts": [{"verdict": "Meets", "evidence_ids": ["e1"]}]}) is None
