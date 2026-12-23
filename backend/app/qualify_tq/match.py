@@ -111,6 +111,8 @@ def experience(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         r.evidence_verdict = I.MEETS if proven_n >= (need or 1) and v["verdict"] in (I.MEETS, I.UTV) else I.PARTIAL
         if need and proven_n < need:
             r.notes.append(f"{proven_n} of the {need:g} {s['measure']} the row gives full marks for are proven")
+    if not r.units and any(p.get("check_type") in E._EXP and p.get("assessments") for p in v["parts"]):
+        r.evidence_verdict = I.UTV  # PQ accepted a project that did not stand here (unpaid, another kind of client ...): nothing is left
     if not r.units:
         r.notes.append(next((p["explanation"][:400] for p in v["parts"] if p.get("check_type") in E._EXP), v["explanation"][:400]))
     minimum = E.S.bounds(m.group(1)) if (m := re.search(

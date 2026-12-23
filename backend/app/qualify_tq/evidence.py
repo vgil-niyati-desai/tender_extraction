@@ -527,7 +527,29 @@ def about_the_work(attribute: str) -> bool:
     return any(w.lower() not in _NO_WORK and w.lower() not in _NO_THING and w.lower() not in states for w in re.findall(r"[A-Za-z][A-Za-z'\-]+", attribute))
 
 
-def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, printed_list: bool) -> None:
+_UNPAID = re.compile(r"\bCSR\b|corporate\s+social\s+responsib\w+|\bpro[\s-]?bono\b|\bfree\s+of\s+(?:cost|charges?)\b|\bwithout\s+(?:any\s+)?(?:cost|charges?|"
+                     r"remuneration|payment)\b|\bon\s+an?\s+honorary\s+basis\b", re.I)
+_PAID_ASKED = re.compile(r"\bwork\s+orders?\b|\bpurchase\s+orders?\b|\bcontract\s+value\b|\b(?:value|worth|cost(?:ing)?)\s+(?:of|not|>=|≥|above|more|at\s+least|minimum|Rs|INR|₹)|"
+                         r"\bpaid\b|\bcommercial(?:ly)?\b|\bclients?\b|\bcustomers?\b", re.I)
+
+
+def is_email(pages: dict[int, str]) -> bool:
+    """A printed e-mail: its first lines are From / To / Date (or Sent) with an address. Nobody signed it."""
+    head = "\n".join(str(t) for _, t in sorted(pages.items()))[:900]
+    marks = [re.search(rf"^\W*{w}\b", head, re.I | re.M) for w in ("From", "To", "(?:Date|Sent)")]
+    return all(marks) and bool(re.search(r"[\w.]+@[\w.]+", head))
+
+
+def unpaid(pages: dict[int, str]) -> str | None:
+    """The paper's own words that the work was not paid for (the bidder's CSR activity, free of cost)."""
+    for _, text in sorted(pages.items()):
+        m = _UNPAID.search(text)
+        if m and not re.search(r"(?:warranty|support|maintenance|training|upgrad\w+|spare)[^.\n]{0,60}$", text[max(0, m.start() - 70):m.start()], re.I):
+            return " ".join(text[max(0, m.start() - 60):m.end() + 40].split())
+    return None
+
+
+def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, printed_list: bool, requirement: str = "") -> None:
     """A proven unit stays proven only for what its real completion paper names (DECISIONS 2). ``proven_items``: the listed things
     that paper names; a listed thing that only the order names is possible. Without a list, every asked work must be named."""
     asked = []
@@ -537,6 +559,21 @@ def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, prin
         info = u["status"] != PROVEN and not u["_part_only"]  # already only possible: its paper is read to SHOW the part it proves
         by_id = {e["id"]: e for e in u["_evidence"]}
         done = [by_id[i] for i in completion_proof(list(by_id), by_id)[0]]
+        texts = {d: ctx.doc(d, pages="1-4", max_chars=7000)[1] for d in {e["pms_doc_id"] for e in done}} if ctx.llm.enabled else {}
+        mails = {d for d, t in texts.items() if is_email(t)}
+        if mails:
+            done = [e for e in done if e["pms_doc_id"] not in mails]
+            if not done and u["status"] == PROVEN:
+                u.update(status=POSSIBLE, to_get=f"a signed completion paper of {u['unit']}",
+                         why=u["why"] + ["its only completion paper is a printed e-mail, which nobody signed"])
+                continue
+        free = next((q for t in texts.values() if (q := unpaid(t))), None)
+        if free:  # DECISIONS 6: the tender's wording governs; where it is silent, unpaid work is possible and never carries a Meets
+            u["why"].append(f"the work was not paid for: '{free}'")
+            if _PAID_ASKED.search(requirement):
+                u["status"] = "dropped"
+                continue
+            u.update(status=POSSIBLE, to_get=f"the buyer's word that unpaid work counts ({u['unit']})")
         things = list(u["shown_items"]) or [t for t in u["_core"] if about_the_work(t)]
         if info:
             if done and things:
@@ -644,7 +681,7 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
     if printed_list:
         _drop_mentions(ctx, units, str(verdict.get("requirement") or ""), str(verdict.get("id")))
     if needs_done or not _ORDERS_ASKED.search(str(verdict.get("requirement") or "")):
-        _hold_to_completion(ctx, units, str(verdict.get("id")), printed_list)
+        _hold_to_completion(ctx, units, str(verdict.get("id")), printed_list, str(verdict.get("requirement") or ""))
     dropped = [f"{u['unit']}: {'; '.join(u['why'])}" for u in units if u["status"] == "dropped"]
     for u in units:
         if u.pop("_part_only") and not any(not _is_state(t) for t in u.get("named_when_done") or {}):  # a part of what is asked counts only when it is itself proven

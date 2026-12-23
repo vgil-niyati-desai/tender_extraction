@@ -217,7 +217,8 @@ def gap_ctx(answer, kind="client_size"):
 
     def reply(purpose, *a, **k):
         return bands if purpose == "tq_read" else {"answers": [{"project": 1, "condition": 2, "kind": kind, "answer": answer}]} if answer else None
-    return SimpleNamespace(**{**CTX.__dict__, "llm": SimpleNamespace(enabled=True, fast_model="f", judge_model="j", json_call=reply)})
+    return SimpleNamespace(**{**CTX.__dict__, "doc": lambda *a, **k: ({"file_name": "letter.pdf"}, {1: "The board portal."}),
+                              "llm": SimpleNamespace(enabled=True, fast_model="f", judge_model="j", json_call=reply)})
 
 
 def short(**kw):
@@ -847,3 +848,27 @@ def test_too_few_years_do_not_unprove_the_project_they_run_from(monkeypatch):
     r = years_run(monkeypatch, "Completion Certificate", [("2021-06-01", "done_by")], "3 to 15 years: 5 marks; more than 15 years: 10 marks",
                   ["15 years of experience not proven by a quote-backed start date"])
     assert r.units[0]["status"] == "proven" and r.units[0]["years"] == 12.0 and r.proven_marks == 5.0 and r.evidence_verdict == I.PARTIAL
+
+
+MAIL = "From  R. Naik  gm@bank.example\nTo  sales@firm.example\nDate  5 Sep 2024 at 11:52 AM\nThe tax portal is live."
+
+
+@pytest.mark.parametrize("text, asked, status", [
+    ("The tax portal is live.", "Experience in tax portals.", "proven"),
+    ("The tax portal is live. We thank the company for this CSR activity.", "Experience in tax portals.", "possible"),
+    ("The tax portal is live, developed free of cost for the Corporation.", "Experience in tax portals.", "possible"),
+    ("The tax portal is live. We thank the company for this CSR activity.", "Tax portals for clients, each with a work order.", None),
+    ("The tax portal is live. Warranty support was free of cost for one year.", "Experience in tax portals.", "proven"),
+    (MAIL, "Experience in tax portals.", "possible")])
+def test_unpaid_work_and_printed_mails_prove_nothing_alone(monkeypatch, text, asked, status):
+    v = pq([assessed("Tax portal", "p1", ["e1"])], [ev("e1", "p1")])
+    v["requirement"] = asked
+    v["parts"][0]["attributes"] = [{"n": 1, "text": "tax portal", "core": True}]
+    ask(monkeypatch, v)
+    row = M.evaluate_item(paper_ctx(text, {1: "The tax portal is live"}), SLABS)
+    assert [u["status"] for u in row["units"]] == ([status] if status else [])
+    assert (row["evidence_verdict"] == I.UTV) is (status is None) and (status == "proven" or row["proven_marks"] == 0.0)
+
+
+def test_a_letter_that_mentions_mail_is_no_mail():
+    assert E.is_email({1: MAIL}) and not E.is_email({1: "Date: 12 October 2020\nTo, The Managing Director\nRef: your e-mail dated 12 October 2020\nEmail ID: office@corp.example"})
