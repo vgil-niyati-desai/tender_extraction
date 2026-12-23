@@ -289,9 +289,12 @@ def safeguard(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any], judge: Ca
 
 
 def _hold(verdict: dict[str, Any], left: list[str], more: list[dict[str, Any]], listed: Any, stands_in: dict[str, str] | None = None,
-          undone: list[str] | None = None) -> dict[str, Any]:
+          undone: list[str] | None = None, shown: bool | None = None) -> dict[str, Any]:
     """The row with the conditions that are not met or were not checked: its own parts stay, the first line names the words. ``left``: words
-    nobody checked, for a person to read. ``undone``: the check could not be done, a technical fault; the row should be run again."""
+    nobody checked, for a person to read. ``undone``: the check could not be done, a technical fault; the row should be run again.
+    ``shown`` False: ``left`` was looked for in the cited papers by the last check (stand.py) and is not shown there."""
+    said_as, name, told = ("Not shown by the cited papers", "Asked, but not shown", "the last check of the cited papers does not find this") if shown is False else \
+        ("Not checked", "Asked, but not checked", "no check reads this and the papers do not settle it")
     parts, first, gaps = list(verdict.get("parts") or []), [], []
     for p in more:
         parts.append(p)
@@ -310,11 +313,11 @@ def _hold(verdict: dict[str, Any], left: list[str], more: list[dict[str, Any]], 
             by_kind.setdefault(of_words(w) or (stands_in or {}).get(w) or (known[0] if known else "other"), []).append(w)
         for kind, words in by_kind.items():
             said = "; ".join(f"'{w}'" for w in words)
-            p = part("Asked, but not checked", "other", UTV, f"no check reads this and the papers do not settle it: {said}", decided_by="rule", gaps=[f"not checked: {w}" for w in words])
-            p.update(needs_review=[f"not checked: {said}"], unchecked_condition=said, kind=kind)
+            p = part(name, "other", UTV, f"{told}: {said}", decided_by="rule", gaps=[f"{said_as.lower()}: {w}" for w in words])
+            p.update(needs_review=[f"{said_as.lower()}: {said}"], unchecked_condition=said, kind=kind)
             parts.append(p)
             gaps += p["gaps"]
-        first.append("Not checked: " + "; ".join(f"'{w}'" for w in left))
+        first.append(f"{said_as}: " + "; ".join(f"'{w}'" for w in left))
     first += [f"Not checked: '{p['asked_words']}' is asked of the {p['asked_of']}, whose own papers are needed" if p.get("asked_of") else f"Not shown: '{p['asked_words']}' ({p['verdict']})"
               for p in more if p["verdict"] != MEETS and p.get("asked_words")]
     looked = [p for p in parts if not p.get("formality") and not p.get("report") and p.get("unchecked_condition") is None and not p.get("asked_of")]
@@ -322,9 +325,9 @@ def _hold(verdict: dict[str, Any], left: list[str], more: list[dict[str, Any]], 
     whole = whole if whole != MEETS else UTV
     unread = RT._content(" ".join([*left, *[str(p.get("asked_words")) for p in more if p.get("asked_of")]]))
     # a part's name may repeat the words nobody read: then its reason says what is proven
-    shown = list(dict.fromkeys(str(p.get("explanation") if RT._content(p.get("part")) & unread else p.get("part")) for p in looked if p["verdict"] == MEETS))
-    line = ". ".join(first + (["Proven: " + "; ".join(x[:80] for x in shown[:4])] if shown else []))
-    return {**verdict, "verdict": whole, "parts": parts, "gaps": [*(verdict.get("gaps") or []), *gaps], "not_checked": left, "not_done": list(undone or []), "needs_review": True, "confidence": "low" if whole == UTV else "medium",
+    proven = list(dict.fromkeys(str(p.get("explanation") if RT._content(p.get("part")) & unread else p.get("part")) for p in looked if p["verdict"] == MEETS))
+    line = ". ".join(first + (["Proven: " + "; ".join(x[:80] for x in proven[:4])] if proven else []))
+    return {**verdict, "verdict": whole, "parts": parts, "gaps": [*(verdict.get("gaps") or []), *gaps], "not_checked": [] if shown is False else left, "not_shown": left if shown is False else [], "not_done": list(undone or []), "needs_review": True, "confidence": "low" if whole == UTV else "medium",
             "review_reasons": [*first, *(verdict.get("review_reasons") or [])], "explanation": f"{line}.\n{verdict.get('explanation') or ''}", "read_test": listed}
 
 

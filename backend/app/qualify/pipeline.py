@@ -11,7 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks, kinds, link, own_paper, papers, periods, services, single, unread, versions
+from . import checks, kinds, link, own_paper, papers, periods, services, single, stand, unread, versions
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience, experience_text, min_value
 from .llm import QualifyLLM
@@ -147,16 +147,11 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
 def _evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     """The verdict of a row; of a condition the tender states in two versions, that of the stricter one (versions.py)."""
     verdict = versions.judge_versions(ctx, crit, lambda c: _judge_row(ctx, c))
-    verdict = single.could_not_run(ctx, verdict)
-    if verdict.get("verdict") == "Meets":
-        if why := getattr(ctx.llm, "unguarded", ""):
-            return {**verdict, "unguarded": why}
-        verdict = single.safeguard(ctx, crit, verdict, _judge_row)  # taken apart into its single conditions, each of them met; fails closed
-    return verdict
+    return stand.last_word(ctx, crit, single.could_not_run(ctx, verdict), _judge_row)  # the one place where a Meets is let through
 
 
 def meets_stands(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], evidence: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """May this row's Meets stand? {"stands": bool, "unread": [words no check read], "not_shown": [words looked for and not shown], "row": the
+    """Approach A alone, whatever the setting of stand.py: may this row's Meets stand? {"stands": bool, "unread": [words no check read], "not_shown": [words looked for and not shown], "row": the
     verdict that follows}. ``verdict`` as evaluate() writes it; ``evidence`` replaces its papers. The tender's papers are read through ``ctx``."""
     given = {**verdict, "evidence": evidence} if evidence is not None else verdict
     after = single.safeguard(ctx, row, given, _judge_row)
