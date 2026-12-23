@@ -90,7 +90,8 @@ def test_the_apps_own_answer_is_scored_also_behind_the_gate(tmp_path):
 
 @pytest.mark.parametrize("extra, right", [
     ({"proof": [["b.pdf"], ["CA.pdf", "accounts.pdf"]]}, True), ({"proof": [["CA.pdf", "c.pdf"]]}, False), ({"proof": []}, True), ({}, False),
-    ({"proof": [["CA.pdf"]], "not_proof": ["Accounts.PDF"]}, False), ({"proof_read": {"right": True}}, True), ({"proof": [["CA.pdf"]], "proof_read": {"right": False}}, False)])
+    ({"proof": [["CA.pdf"]], "not_proof": ["Accounts.PDF"]}, False), ({"proof_read": {"right": True}}, True), ({"proof": [["CA.pdf"]], "proof_read": {"right": False}}, False),
+    ({"proof": [["Turnover copy.jpg"]], "same_papers": [["turnover copy", "CA.pdf"]]}, True), ({"proof": [], "not_proof": ["Turnover copy.jpg"], "same_papers": [["turnover copy", "CA.pdf"]]}, False)])
 def test_proof(extra, right):
     want = {"tender": "T", "row": "PQ-1", "source": "unseen", "tuned_on": False, "accepted": ["Meets"], **extra}
     assert S.score_row("eligibility", want, [pq("PQ-1", "Meets", "ca.pdf", "accounts.pdf")])["proof_right"] is right

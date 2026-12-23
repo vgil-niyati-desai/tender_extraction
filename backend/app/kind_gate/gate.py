@@ -98,7 +98,7 @@ def gate_pq_row(row: dict[str, Any], ok: set[str]) -> dict[str, Any]:
             _change(p, verdict=UTV, explanation=told(p.get("explanation")), needs_review=_told_all(p.get("needs_review")),
                     gaps=_told_all(p.get("gaps")), notes=_told_all(p.get("notes")), policy_notes=[])
     why = f"{MARK}: the app may not yet decide this kind of condition ({names(closed)})."
-    found = " ".join(f"{p.get('part')}: {t}" for p in parts if (t := told(p.get("explanation"))))
+    found = "; ".join(f"{p.get('part')}: {t.rstrip(' .;')}" for p in parts if (t := told(p.get("explanation"))))
     _change(row, verdict=UTV, explanation=f"{why}\nWhat was found: {found or 'nothing that shows it.'}", needs_review=True,
             review_reasons=[why, *_told_all(row.get("review_reasons"))], flags=_told_all(row.get("flags")),
             gaps=_told_all(row.get("gaps")) + [f"not checked: '{w}'" for w in row.get("not_checked") or []], not_checked=[],

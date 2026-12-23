@@ -57,6 +57,7 @@ def load_answers(paths: list[Path]) -> dict[tuple[str, str, str], dict[str, Any]
                 raise AnswerError(f"{at}: proof is a list of alternatives, each a list of file names that belong together")
             if r.get("kind") is not None and r["kind"] not in KINDS:
                 raise AnswerError(f"{at}: kind must be one of {', '.join(KINDS)}")
+            r["same_papers"] = data.get("same_papers") or []
             r["tuned_on"] = bool(r.get("tuned_on")) or r["source"] == "tuned"
             key = (side, str(r["tender"]), str(r["row"]))
             if (old := out.get(key)) is not None:
@@ -97,7 +98,11 @@ def proof_right(want: dict[str, Any], row: dict[str, Any]) -> tuple[bool, str]:
     if isinstance(read, dict) and isinstance(read.get("right"), bool):
         return read["right"], "" if read["right"] else f"read by hand: {read.get('why') or 'wrong proof'}"
     has = cited(row)
-    known = lambda f: _name(f) in has or str(f).lower() in has  # noqa: E731
+
+    def known(f: str) -> bool:  # PMS holds many papers under several names: the answer file says which are one paper
+        copies = {f, *(x for group in want.get("same_papers") or [] if _name(f) in map(_name, group) for x in group)}
+        return any(_name(x) in has or str(x).lower() in has for x in copies)
+
     if wrong := [f for f in want.get("not_proof") or [] if known(f)]:
         return False, f"rests on {', '.join(wrong)}"
     if want.get("proof") is None:

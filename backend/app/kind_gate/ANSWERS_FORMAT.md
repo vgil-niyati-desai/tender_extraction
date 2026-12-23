@@ -1,6 +1,6 @@
 # Expected answers for the scorer: format `kind_answers/1`
 
-One JSON file: `format`, optional defaults `source` and `tuned_on` for all rows, and `rows`. Example with made-up tenders: `example_answers.json`.
+One JSON file: `format`, optional defaults `source` and `tuned_on` for all rows, `same_papers`, and `rows`. Example with made-up tenders: `example_answers.json`.
 
 | Field | Needed | Meaning |
 |---|---|---|
@@ -18,6 +18,8 @@ One JSON file: `format`, optional defaults `source` and `tuned_on` for all rows,
 | `title` | | for the reader |
 
 - `"proof": []` means that no paper is needed (usual for Unable to Verify). **No `proof` at all counts as "proof not right"**, so nothing passes by silence.
+- `same_papers` (for the whole file): groups of names under which PMS holds ONE paper, `[["ISO 9001.jpg", "6. ISO 90012015.pdf"]]`. Without it a right answer that cites
+  the other copy counts as wrong proof (one cause of 30 "wrong" proofs among the 317 known rows).
 - File names are compared without capitals, punctuation and ending.
 - A row the run does not have counts as wrong. Several runs of a tender: every run must be right.
 - The scorer refuses unclear files (unknown verdict, source or kind, two files that contradict each other) and says which row.
