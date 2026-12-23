@@ -439,12 +439,44 @@ def same_matter(a: str, b: str) -> bool:
     return any(rx.search(a[:head]) and rx.search(b[:head]) for rx in _ONE_MATTER.values())
 
 
+_NUMBER = r"(?:\d[\d,]*(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)"
+_THRESHOLD = re.compile(rf"(?i)\b(?:at\s*least|minimum(?:\s+of)?|min\.?|not\s+less\s+than|not\s+fewer\s+than|more\s+than|over|above)\s+(?:of\s+)?(?:rs\.?\s*|inr\s*|\u20b9\s*)?({_NUMBER})\+?\s*(?:\(\s*\w+\s*\)\s*)?((?:[\w%/-]+\s+){{0,3}}[\w%/-]+)?")
+
+
+def _measured(words: str) -> set[str]:
+    """What a number counts: money, a share, years - or the things named after it."""
+    w = words.lower()
+    if re.match(r"(?:crores?|cr\b|lakhs?|lacs?|millions?)", w):
+        return {"money"}
+    if re.match(r"(?:%|per\s?cent)", w):
+        return {"share"}
+    if re.search(r"^(?:[\w%/-]+\s+){0,3}(?:years?|yrs?|months?|days?)\b", w):
+        return {"time"}
+    return {re.sub(r"(?:ies|es|s|ing|ed)$", "", x)[:6] for x in re.findall(r"[a-z]{3,}", w)} - {"differ", "simila", "such", "the", "and", "with", "any", "each", "bidder", "urban", "suc", "valid", "their", "its", "for", "from"}
+
+
+def hidden_thresholds(loser: str, governing: str) -> list[str]:
+    """The thresholds of a text that would be hidden behind another one without a value for the same thing: 'at least 3 data centres in
+    at least 2 zones' behind 'the sites are in different zones'. Another value for the same thing (5 crore, 10 crore) is a version."""
+    counted = [_measured(m.group(1)) for m in re.finditer(rf"(?i)(?<![\w.]){_NUMBER}\+?\s*(?:\(\s*\w+\s*\)\s*)?((?:[\w%/-]+\s+){{0,4}}[\w%/-]+)", governing)]
+    if re.search(r"(?i)(?:rs\.?|inr|\u20b9)\s*\d", governing):
+        counted.append({"money"})
+    out = []
+    for m in _THRESHOLD.finditer(loser):
+        of_years = re.match(r"(?i)\s*(?:out\s+)?of\s+(?:the\s+|these\s+|last\s+|past\s+)*(?:\w+\s+){0,3}?years?\b", loser[m.end(1):])  # 'in at least two of the last three years'
+        what = {"money"} if re.search(r"(?i)(?:rs\.?|inr|\u20b9)\s*\d", m.group(0)) else {"time"} if of_years else _measured(m.group(2) or "")
+        if what and not any(what & c for c in counted):
+            out.append(re.sub(r"\s+", " ", m.group(0)).strip())
+    return out
+
+
 def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference: str, others: str | None = None) -> tuple[str, bool, str]:
     """The model's answer about ``row`` against ``into``, corrected by what code can tell:
     - 'same', but limited to one State the other text does not name -> a version;
     - 'version', but a mere list of papers or two words ('Not permitted.') -> the same;
     - 'same', but an amount or share of its own on another matter with hardly a word in common -> different;
     - 'same', but it says how the members of a consortium share a condition the other states for the bidder -> different;
+    - 'version', but a threshold of the text that would not govern has no counterpart in the governing one -> different rows;
     - 'version', but hardly a word in common on a matter that can have several conditions -> different rows;
     - 'version', but each text names a certificate the other does not -> different rows;
     - which version is harder: code's answer (``harder``) before the model's;
@@ -481,7 +513,7 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
     h = harder(req, other)
     row_stricter = h == "a" if h else row_stricter
     governing, loser = (req, other) if row_stricter else (other, req)
-    if quantities(loser) - quantities(governing):
+    if quantities(loser) - quantities(governing) or hidden_thresholds(loser, governing):
         return "different", False, difference
     return "version", row_stricter, difference
 

@@ -10,7 +10,7 @@ from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_
 from backend.app.rubric.marks import minimum_in_each
 from backend.app.rubric.pointers import fields, follow_pointers
 from backend.app.settings import settings
-from backend.app.rubric.relations import bare_paper, completes, contract_representation, earns_marks, in_eligibility_list, lift_conditions, only_who_signs, relate_rows, other_subject, same_matter, settle, signatory_authority, split_records, subject, withdrawing_this_bid, years_beside_works
+from backend.app.rubric.relations import bare_paper, completes, contract_representation, earns_marks, hidden_thresholds, in_eligibility_list, lift_conditions, only_who_signs, relate_rows, other_subject, same_matter, settle, signatory_authority, split_records, subject, withdrawing_this_bid, years_beside_works
 
 
 def row(rid, text, **k):
@@ -590,3 +590,20 @@ def test_steps_with_points_are_scored_and_no_condition():
     assert earns_marks(row("PQ-H2", "Work for State bodies as per Form 7.", rfp_sl_no="TQ 2"))
     for asked in ("The firm shall have more than 40 engineers and 3 depots.", "Turnover above Rs. 5 crore in 3 years and net worth above 2 crore.", "3 works above 40%, or 2 works above 50%, of the cost."):
         assert not earns_marks(row("PQ-H3", asked))
+
+
+@pytest.mark.parametrize("loser,governing,lost", [
+    ("The host must run at least 4 different data halls in at least 2 flood zones.", "The host shall keep the data halls in different flood zones of the State.", 2),
+    ("Turnover of at least Rs. 5 crore in the last 3 years.", "Turnover of not less than Rs. 9 crore in the last 3 years.", 0),
+    ("A firm with profit in at least two of the last three years.", "A firm with profit in all three audited years.", 0),
+    ("The firm shall have minimum 60 engineers on its rolls.", "The firm shall have 90 engineers, 10 of them certified.", 0),
+    ("The firm shall have done at least 3 ports.", "The firm shall have done ports for the State.", 1)])
+def test_a_text_never_hides_a_threshold_it_has_no_value_for(loser, governing, lost):
+    assert len(hidden_thresholds(loser, governing)) == lost
+    a, b = row("PQ-H1", governing, category="technical_capacity"), row("PQ-2", loser, category="technical_capacity")
+    if lost:
+        assert settle(a, b, "version", True, "")[0] == "different"
+
+
+def test_related_firms_bidding_apart_is_a_rule():
+    assert H.states_a_rule(row("PQ-H1", "Several bidders have sent offers under different names of firms with one address."))

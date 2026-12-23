@@ -1935,6 +1935,10 @@ _PRODUCT_FACT = re.compile(r"(?i)\b(?:confirm|certif(?:y|ies)|declare|affirm|sta
                            r"[^.;]{0,60}?\b(?:has|have|had|is|are|supports?|includes?|contains?|compl(?:y|ies)|meets?|provides?)\b[^.;]{8,160}")
 
 
+# related firms that bid beside each other: 'multiple bidders ... under different names but with a common address'
+_BID_APART = re.compile(r"(?i)\b(?:tenders?|bids?|quotations?|offers?|proposals?)\b[^.;]{0,60}\bunder\s+different\s+names\b|\btendered\s+separately\b")
+
+
 def states_a_rule(row: dict) -> bool:
     """'No consortium shall be allowed', 'the bidder has to give an undertaking that OEM tools are used': conditions, whatever
     paper carries them. Acceptance of terms, truth of the information or authority to sign stay formalities."""
@@ -1943,7 +1947,7 @@ def states_a_rule(row: dict) -> bool:
         return True
     m = _COMMITS.search(text)
     fact = _PRODUCT_FACT.search(text)
-    return bool(m and not _FORMAL.search(m.group(1)[:220]) or fact and not _FORMAL.search(fact.group(0)))
+    return bool(m and not _FORMAL.search(m.group(1)[:220]) or fact and not _FORMAL.search(fact.group(0)) or _BID_APART.search(text))
 
 
 def keep_with_list(rows: list[dict]) -> int:
