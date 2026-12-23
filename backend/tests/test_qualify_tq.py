@@ -239,7 +239,7 @@ def test_a_condition_the_papers_do_not_state_is_possible_a_contradicted_one_is_n
         assert "client turnover of Rs 20 Cr" in row["to_get"][0]
 
 
-@pytest.mark.parametrize("kind, possible", [("scale", 8.0), ("client_size", 8.0), ("previous_vendor", 8.0), ("date", 8.0),
+@pytest.mark.parametrize("kind, possible", [("scale", 8.0), ("client_size", 8.0), ("previous_vendor", 8.0), ("date", 8.0), ("proof_paper", 8.0),
                                             ("work", 0.0), ("client", 0.0), ("place", 0.0), (None, 0.0), ("something else", 0.0)])
 def test_only_a_side_condition_may_be_left_unsaid(monkeypatch, kind, possible):
     """The work asked, the kind of client and its place are shown or they are not: a paper that is silent on them is no evidence."""

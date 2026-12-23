@@ -162,7 +162,7 @@ _SETTLED = re.compile(r"before the look-back start|no quoted amount|is after|awa
                       r"different kind of work|value and date must come", re.I)
 MAX_OPEN = 2  # a project that leaves more of the row's conditions unsaid is not one step short
 
-_SIDE = {"scale", "client_size", "previous_vendor", "date"}  # DECISIONS 5: all that a paper may leave unsaid
+_SIDE = {"scale", "client_size", "previous_vendor", "date", "proof_paper"}  # DECISIONS 5: all that a paper may leave unsaid
 _GAP_SYSTEM = (
     "You check why a past project was not counted for a tender requirement. For each project you get its client, the verified "
     "quotes from its papers and the conditions its quotes do not show. For each condition give two answers.\n"
@@ -177,13 +177,14 @@ _GAP_SYSTEM = (
     "- 'client_size': the client's own turnover, staff or size\n"
     "- 'previous_vendor': whose system was replaced, or where the data came from\n"
     "- 'date': when it was done\n"
+    "- 'proof_paper': a paper the bidder must hand in ('WDC copy from client', 'copy of work order', 'client certificate enclosed'), not the work\n"
     "A condition that holds more than one of these takes the first that fits in this order: separate_thing, work, client, place, then the rest; but "
     "the part its quotes do show does not count ('data migration from another vendor's software' with the migration quoted is "
     "'previous_vendor').\n"
     "'answer': 'contradicted' when the client, its place, its kind or the quoted work shows that the condition is NOT true of this "
     "project, or 'not_stated' when the papers simply do not say it and it could well be true. When unsure answer 'contradicted'. "
     "Never say that a condition is met. Reply with JSON {\"answers\": [{\"project\": <number>, \"condition\": <number>, "
-    "\"kind\": \"separate_thing|work|client|place|scale|client_size|previous_vendor|date\", \"answer\": \"contradicted|not_stated\"}]}.")
+    "\"kind\": \"separate_thing|work|client|place|scale|client_size|previous_vendor|date|proof_paper\", \"answer\": \"contradicted|not_stated\"}]}.")
 
 
 def out_of_time(ctx: Ctx, a: dict[str, Any], requirement: str) -> str | None:
