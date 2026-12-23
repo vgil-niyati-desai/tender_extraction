@@ -512,6 +512,20 @@ def _drop_mentions(ctx: Ctx, units: list[dict[str, Any]], requirement: str, row_
             u["status"] = "dropped"
 
 
+_NO_WORK = set("performed executed carried out done undertaken location located place within across geography country domestic "
+                           "status type kind nature category name value cost amount rs inr crore crores lakh lakhs size scale duration period "
+                           "date dated financial fy between since until till before after similar relevant past current".split())
+
+
+def about_the_work(attribute: str) -> bool:
+    """Does the condition name work or a thing, which a completion paper must name too? 'Work performed in India', 'Client is a Government
+    department' or 'value of Rs 2 crore' do not: PQ judged them on all the project's papers."""
+    if _is_state(attribute):
+        return True
+    states = {w.lower() for x in P.STATES for w in x.split()}
+    return any(w.lower() not in _NO_WORK and w.lower() not in _NO_THING and w.lower() not in states for w in re.findall(r"[A-Za-z][A-Za-z'\-]+", attribute))
+
+
 def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, printed_list: bool) -> None:
     """A proven unit stays proven only for what its real completion paper names (DECISIONS 2). ``proven_items``: the listed things
     that paper names; a listed thing that only the order names is possible. Without a list, every asked work must be named."""
@@ -521,7 +535,7 @@ def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, prin
             continue
         by_id = {e["id"]: e for e in u["_evidence"]}
         done = [by_id[i] for i in completion_proof(list(by_id), by_id)[0]]
-        things = list(u["shown_items"]) or u["_core"]
+        things = list(u["shown_items"]) or [t for t in u["_core"] if about_the_work(t)]
         if not done:  # also when the tender's proof list accepts work orders: they show the award (DECISIONS 2)
             u.update(status=POSSIBLE, to_get=f"completion / go-live certificate of {u['unit']}",
                      why=list(dict.fromkeys(u["why"] + ["only award documents: the award is shown, completed work is not"])))

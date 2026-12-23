@@ -330,16 +330,31 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         d = (p or {}).get("duration") or {}
         if d.get("years_since_first"):
             ok = d.get("anchored_on") == "match" and not E.open_conditions(v, E._EXP)
+            # the years run from work that was done: the first project needs its completion paper, else the first one that has it
+            units, r.rejected = E.project_units(ctx, v, count_clients=False)
+            done = sorted((min(str(x[0]) for x in u["dates"]), u) for u in units if u["status"] == E.PROVEN and u.get("dates")) if ok and ref else []
+            if ok and d.get("first_project") not in [u["unit"] for u in units if u["status"] == E.PROVEN]:
+                ok = False
+                if done:
+                    start, u = min(done, key=lambda x: x[0])
+                    y = round((ref - datetime.fromisoformat(start).date()).days / 365.25, 1)
+                    r.units.insert(0, {**u, "unit": f"{u['unit']} (from {start}): {y:g} years", "years": y, "to_get": None})
+                    proven_y = y
             got = list(d.get("evidence_ids") or []) + [i for a in p["assessments"] if a["project"] == d.get("first_project")
                                                        for i in a["evidence_ids"]]
-            r.units.insert(0, {"unit": f"{d['first_project']} (from {d['first_date']}): {d['years_since_first']:g} years",
+            r.units.insert(0 if ok else len(r.units), {"unit": f"{d['first_project']} (from {d['first_date']}): {d['years_since_first']:g} years",
                                "years": d["years_since_first"], "status": E.PROVEN if ok else E.POSSIBLE,
                                "evidence_ids": [i for i in got if i in ev], "_evidence": [ev[i] for i in got if i in ev],
-                               "why": [] if ok else ["the earliest dated work is only related or not fully shown"],
+                               "why": [] if ok else ["the earliest dated work is not shown as finished, or not fully shown"],
                                "to_get": None if ok else f"a completion certificate of {d['first_project']}"})
-            proven_y = d["years_since_first"] if ok else None
+            proven_y = d["years_since_first"] if ok else proven_y
             possible_y = max(possible_y or 0, d["years_since_first"])
-    r.evidence_verdict = I.MEETS if proven_y else I.PARTIAL if possible_y else I.UTV
+    if s["kind"] != "person" and s.get("measure") in (None, "years"):
+        full = bool(proven_y) and S.marks_for(s, proven_y) >= s["max_marks"] - 1e-9
+    else:  # the scheme could not be read: the longest time the row prints
+        printed = [int(x) for x in re.findall(r"\b(\d{1,2})\s*\+?\s*(?:years?|yrs?)\b", f"{item.get('title')} {item.get('description')}", re.I) if int(x) <= 40]
+        full = bool(proven_y) and proven_y >= max(printed, default=0)
+    r.evidence_verdict = I.MEETS if full else I.PARTIAL if possible_y else I.UTV
     if s["kind"] != "person":
         if s.get("measure") not in (None, "years"):
             r.person_reason = f"the marks count {_noun(s)}"

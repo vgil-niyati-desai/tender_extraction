@@ -258,7 +258,9 @@ def read(item: dict[str, Any], llm=None) -> tuple[dict[str, Any], dict[str, Any]
         others.append(got)
     a, b = others
     # type: two of three
-    votes = [kind["type"]] + [x["type"] for x in others if x and x["type"]]
+    def vote(x):  # what the marks COUNT decides: 'experience in years of similar works' in slabs of years is a row about years
+        return I.YEARS if x["type"] == I.EXPERIENCE and str((x.get("raw") or {}).get("counts") or "").lower() == "years" else x["type"]
+    votes = [kind["type"]] + [vote(x) for x in others if x and x["type"]]
     best = max(dict.fromkeys(votes), key=votes.count)
     trace["type_votes"] = votes
     if votes.count(best) >= 2:

@@ -780,3 +780,42 @@ def test_a_quote_names_a_thing_word_by_word(thing, quote, paper, named):
 def test_a_pair_is_a_list_only_when_the_row_says_both(text, is_list):
     llm = SimpleNamespace(enabled=True, fast_model="f", json_call=lambda *a, **k: {"things": ["ATM switch", "interbank networks"], "asked": "live integration with {LIST}"})
     assert bool((L.ask(llm, "Switch integration", text) or {}).get("things")) is is_list
+
+
+@pytest.mark.parametrize("text, work", [("Work performed in India", False), ("Client is a Government department", False), ("Value of Rs 2 crore", False),
+                                        ("Work executed in Maharashtra within last 5 years", False), ("Development of a web portal", True), ("ERP implementation", True),
+                                        ("Live/Operational status", True)])
+def test_a_completion_paper_is_asked_only_for_the_work(text, work):
+    assert E.about_the_work(text) is work
+
+
+def years_run(monkeypatch, dtype, dates, slabs):
+    """A project judged as matching from 2014, a second one with a completion letter from ``dates``."""
+    first = {**assessed("Old ERP", "p1", ["e1"]), "dates": [("2014-06-01", "award")]}
+    second = {**assessed("Tax portal", "p2", ["e2"]), "dates": dates}
+    v = pq([first, second], [ev("e1", "p1", dtype=dtype), ev("e2", "p2", "Beta Bank")])
+    v["parts"][0]["duration"] = {"years_since_first": 12.0, "anchored_on": "match", "first_project": "Old ERP", "first_date": "2014-06-01", "evidence_ids": ["e1"]}
+    age = {"id": "a", "verdict": "Unable to Verify", "explanation": "", "parts": [], "evidence": [], "considered_not_used": [], "trace": {}}
+    ask(monkeypatch, age, v)
+    row = item("Experience in software development", slabs, 10, proof="Work orders and completion certificates")
+    return M.years(CTX if dtype != "LOI" else paper_ctx("The tax portal is live.", {1: "The tax portal is live"}), row, S.read(row))
+
+
+def test_years_run_from_finished_work_not_from_an_order(monkeypatch):
+    r = years_run(monkeypatch, "LOI", [("2021-06-01", "done_by")], "3 years: 5 marks; more than 10 years: 10 marks")
+    assert r.units[0]["status"] == "proven" and r.units[0]["years"] == 5.0 and "Tax portal" in r.units[0]["unit"]
+    assert r.evidence_verdict == I.PARTIAL and r.units[-1]["status"] == "possible" and "Old ERP" in r.units[-1]["unit"]
+
+
+def test_fewer_years_than_the_top_step_are_not_simply_met(monkeypatch):
+    r = years_run(monkeypatch, "Completion Certificate", [("2021-06-01", "done_by")], "1 mark per year, maximum 15 marks")
+    assert r.units[0]["years"] == 12.0 and r.units[0]["status"] == "proven"
+    r = years_run(monkeypatch, "Completion Certificate", [("2021-06-01", "done_by")], "3 years: 5 marks; more than 15 years: 10 marks")
+    assert r.evidence_verdict == I.PARTIAL
+
+
+def test_slabs_of_years_make_a_row_about_years():
+    bands = {"earns": "experience", "kind": "bands", "counts": "years", "bands": [{"from": "2", "to": "5", "marks": 5}, {"from": "5", "from_included": False, "to": None, "marks": 10}]}
+    _, kind, _ = __import__("backend.app.qualify_tq.reading", fromlist=["read"]).read(
+        item("Experience in years of similar works", "2 to 5 years - 5 marks, more than 5 years - 10 marks", 10, proof="work orders"), voting_ctx(bands).llm)
+    assert kind["type"] == I.YEARS
