@@ -90,7 +90,7 @@ TOTAL ASSETS
 
 def _run(tmp_path, text):
     docs = [{"id": "fs", "document_type": "Financial Statement", "file_name": "Audited statements.pdf"}]
-    ctx = Ctx(_pms(tmp_path, docs, {"fs": {1: text}}), QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(_pms(tmp_path, docs, {"fs": {1: text}}), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     return C.check_liquid_assets(ctx, CRIT, EvidenceBag("A"))[0]
 
 
@@ -125,7 +125,7 @@ def test_must_not_pass_an_older_year_as_the_year_asked(tmp_path):
 
 def test_must_not_refute_the_condition_from_a_damaged_sheet(tmp_path):
     docs = [{"id": "fs", "document_type": "Financial Statement", "file_name": "Audited statements.pdf"}]
-    ctx = Ctx(_pms(tmp_path, docs, {"fs": {1: sheet(ca="400.00")}}), QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(_pms(tmp_path, docs, {"fs": {1: sheet(ca="400.00")}}), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     crit = {**CRIT, "requirement": CRIT["requirement"].replace("2.00 Crore", "9.00 Crore")}
     assert C.check_liquid_assets(ctx, crit, EvidenceBag("A"))[0]["verdict"] == UTV
 
@@ -137,6 +137,6 @@ def test_a_figure_misread_in_line_and_total_alike_is_flagged(tmp_path):
 
 def test_must_not_meet_an_amount_inside_the_difference(tmp_path):
     docs = [{"id": "fs", "document_type": "Financial Statement", "file_name": "Audited statements.pdf"}]
-    ctx = Ctx(_pms(tmp_path, docs, {"fs": {1: sheet(ca="1,000.00", stock="200.00")}}), QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(_pms(tmp_path, docs, {"fs": {1: sheet(ca="1,000.00", stock="200.00")}}), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     crit = {**CRIT, "requirement": CRIT["requirement"].replace("2.00 Crore", "6.50 Crore")}
     assert C.check_liquid_assets(ctx, crit, EvidenceBag("A"))[0]["verdict"] == UTV

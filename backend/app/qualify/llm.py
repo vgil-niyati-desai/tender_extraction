@@ -23,8 +23,11 @@ class LLMDisabled(RuntimeError):
 
 class QualifyLLM:
     def __init__(self, enabled: bool = True, gateway: Gateway | None = None, judge_model: str = JUDGE_MODEL,
-                 fast_model: str = FAST_MODEL):
+                 fast_model: str = FAST_MODEL, unguarded: str = ""):
         self.enabled = enabled
+        # why this run shows on purpose what the rules alone say (tests, rule measurements): only then may a Meets pass without
+        # the safeguard of single.py. Never set by the app or the command line: without a model no row reads Meets
+        self.unguarded = unguarded
         self._gateway = gateway
         self.judge_model = judge_model
         self.fast_model = fast_model

@@ -21,7 +21,7 @@ class PMS:
 
 def picked(order, agreement, text=TEXT, dated="2021-02-18", kind="Agreement"):
     ctx = Ctx(PMS({"o": order, "a": agreement, "x": "Supply of pipes", "y": "Supply of pumps", "z": "Billing software"}),
-              QualifyLLM(enabled=False), date(2024, 9, 12), {})
+              QualifyLLM(enabled=False, unguarded="test of the rules alone"), date(2024, 9, 12), {})
     p, q = {"id": "p"}, {"id": "q"}
     found = {"projects": [p, q], "matched": {"p": {"a": {"id": "a", "document_type": kind, "document_date": dated}}}}
     targets = [({"id": "o"}, p)] + [({"id": i}, q) for i in "xyz"]

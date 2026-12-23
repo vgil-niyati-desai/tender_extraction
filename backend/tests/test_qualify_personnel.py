@@ -43,7 +43,7 @@ def _ctx(tmp_path, docs, staff=(), register=484, bid=BID):
         return httpx.Response(200, json={"company_documents": docs})
 
     pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
-    return Ctx(pms, QualifyLLM(enabled=False), bid, {})
+    return Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), bid, {})
 
 
 # ---------------------------------------------------------------- staff evidence dates

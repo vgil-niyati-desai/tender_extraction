@@ -198,3 +198,45 @@ def test_a_clients_dated_paper_shows_the_years_and_a_doubtful_scan_is_passed_ove
     monkeypatch.setattr(bag, "add_quote", add)
     p = C.field_years_part(_C(), {"id": "A", "requirement": "in the business of software development for the last five years"}, bag)
     assert p["verdict"] == MEETS and "b.pdf" in p["explanation"]
+
+
+def _attrs(*texts):
+    return [{"n": n, "text": t, "core": True} for n, t in enumerate(texts, 1)]
+
+
+@pytest.mark.parametrize("line, kept", [
+    ("Work orders from Harbour Trust boards", True), ("With a warranty period of three years", True), ("Work order management module", True),
+    ("Finished within the original time frame without penalty", True), ("Minimum 5 years of experience in ferry ticketing", False), ("Copy of work order", False),
+    ("Implementation completed within the last 2 years", False)])
+def test_code_takes_over_only_a_condition_it_checks_wholly(line, kept):
+    got = X.parse_attributes(_attrs("Ferry ticketing software", line))
+    assert [a["n"] for a in got] == ([1, 2] if kept else [1])
+
+
+@pytest.mark.parametrize("line, shows, verdict", [
+    ("At least two projects for Harbour Trust boards", (1,), PARTIAL), ("At least two projects for Harbour Trust boards", (1, 2), MEETS), ("Minimum of two projects", (1,), MEETS)])
+def test_the_count_is_codes_and_for_whom_is_the_judges(line, shows, verdict):
+    p = [(f"P{n}", f"Client {n}", "ferry ticketing software implemented and completed", [("2023-02-01", "document")]) for n in (1, 2)]
+    text = "should have completed at least two ferry ticketing projects for Harbour Trust boards"
+    assert _judged(text, *p, attrs=("Ferry ticketing software", line), shows=shows)["verdict"] == verdict
+
+
+@pytest.mark.parametrize("line, shows, verdict", [
+    ("Online fee collection module", (1,), UTV), ("Another project of Rs. 5 crore", (1,), UTV), ("Project value of at least Rs. 1 crore", (1,), MEETS)])
+def test_a_large_contract_shows_no_other_condition(line, shows, verdict):
+    p = ("P1", "Harbour Trust", "ferry ticketing software implemented and completed, order value Rs. 2,10,00,000", [("2023-02-01", "document")])
+    text = "one ferry ticketing project of value not less than Rs. 1 crore"
+    assert _judged(text, p, attrs=("Ferry ticketing software", line), shows=shows)["verdict"] == verdict
+
+
+@pytest.mark.parametrize("role, title, holds", [
+    ("Information Security Expert", "SECURITY GUARD", False), ("Information Security Expert", "INFORMATION SECURITY ANALYST", True), ("Java Developer", "PHP DEVELOPER TRAINEE", False),
+    ("Java Developer", "SR. JAVA DEVELOPER", True), ("Software Developer", "DEVELOPER", True), ("IT professionals / software developers", "SOFTWARE DEVELOPER", True),
+    ("Development Lead - Finance module", "DEVELOPER", True), ("Database Administrator", "DBA", True), ("QA Engineer", "SOFTWARE TESTER", True)])
+def test_a_designation_must_say_the_whole_role(role, title, holds):
+    assert C._holds_role(role, title) is holds
+
+
+def test_a_product_name_stands_together():
+    assert not C._named_together({"contract", "management"}, "Title of the work: CONTRACT LABOUR MANAGEMENT SOFTWARE")
+    assert C._named_together({"core", "banking"}, "Title of the work: E-BANKER CORE BANKING SOLUTION")

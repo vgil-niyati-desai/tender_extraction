@@ -41,7 +41,7 @@ FOREIGN = (rf"(?:(?<![A-Za-z])(?:{_CODES}|NRs?|NC|Tk|Euros?|U\.?\s?S\.?\s*Dollar
 _NUM = r"\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?"
 _DIGITS = re.compile(rf"(?:(?P<cur>{_INR}|{FOREIGN})\s*(?:(?P<pre>\(?\s*in\s+{_UNIT}|{_UNIT})\s*\)?\s*[:\-]?\s*)?|(?<![\w.,/-]))(?P<num>{_NUM})(?![\d]|,\d|\.\d)"
                      rf"\s*(?:/\s*[-~=]|/(?=\s))?\s*(?:\(\s*[A-Za-z -]+\)\s*)?(?P<unit>{_UNIT}|(?-i:[KM])\b)?\s*(?P<post>{FOREIGN}|(?:Indian\s+)?Rupees\b|INR\b)?", re.I)
-_WORDS = re.compile(rf"(?P<cur>{_INR}|{FOREIGN})?\s*(?<![A-Za-z-])(?P<num>{NUMBER_WORDS}|half(?:\s+a)?|one\s+and\s+(?:a\s+)?half)\s+(?P<unit>{_UNIT})\s*"
+_WORDS = re.compile(rf"(?P<cur>{_INR}|{FOREIGN})?\s*(?<![A-Za-z-])(?P<num>{NUMBER_WORDS}|half(?:\s+a)?|one\s+and\s+(?:a\s+)?half)\s*(?:\(\s*[\d.,]+\s*\)\s*|\s)(?P<unit>{_UNIT})\s*"
                     rf"(?P<post>{FOREIGN}|(?:Indian\s+)?Rupees\b)?", re.I)
 _INDIAN = re.compile(r"\d{1,3}(?:,\d{2})+,\d{3}(?:\.\d+)?")
 # '5 lakh consumers', '2 million transactions': a count of things, not money

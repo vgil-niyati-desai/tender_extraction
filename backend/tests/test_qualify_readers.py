@@ -14,6 +14,7 @@ from backend.app.qualify import experience as X
 from backend.app.qualify import own_paper as O
 from backend.app.qualify import periods as R
 from backend.app.qualify import places as PL
+from backend.app.qualify import single as SG
 from backend.app.qualify import tables as T
 from backend.app.qualify.dates import parse_date, parse_end
 
@@ -37,7 +38,7 @@ def test_tender_phrase(c):
 # ---------------------------------------------------------------- amounts
 
 @pytest.mark.parametrize("text, value", [
-    ("INR 50 million", 5 * CR), ("Rs. 0.5 billion", 50 * CR), ("Rs.4,00,000/-", 4e5), ("(Rs. in lakhs) 500", 5 * CR), ("Rupees Two Crore Fifty Lakh only", 2.5 * CR), ("₹55 Cr.", 55 * CR),
+    ("INR 50 million", 5 * CR), ("Rs. 0.5 billion", 50 * CR), ("Rs.4,00,000/-", 4e5), ("(Rs. in lakhs) 500", 5 * CR), ("Rupees Two Crore Fifty Lakh only", 2.5 * CR), ("Rs. Five (5) Crores", 5 * CR), ("Rs. Twenty Five (25.00) Lakhs", 25e5), ("₹55 Cr.", 55 * CR),
     ("Rupees Thirty-Six Crore Forty-One Lakh Four Thousand", 364104000.0), ("50,00,000/-", 5e6), ("NRs. 2,10,00,000", None), ("USD 5 million", None), ("turnover of 50 million", None)])
 def test_one_amount(text, value):
     assert [a.inr for a in A.read_amounts(text)] == [value]
@@ -219,7 +220,7 @@ def test_an_order_is_placed_by_its_own_date():
     ("The bidder should have an average annual turnover of Rs. 50 crore in the last three financial years with year on year growth of at least 20%.", "turnover", "20%")])
 def test_unread_time_and_money_is_named(text, category, named):
     v = verdict(text, category)
-    assert v["verdict"] == "Partially Meets" and any(named in str(p.get("unchecked_condition")) for p in v["parts"])
+    assert v["verdict"] == "Unable to Verify" and any(named in str(p.get("unchecked_condition")) for p in v["parts"])
 
 
 def test_the_company_must_not_be_older():
@@ -330,3 +331,37 @@ def test_an_audited_statement_of_the_bid_date_beats_a_certificate_dated_after_it
     assert v["verdict"] == "Meets" and "added up as share capital" in v["explanation"] and "Financial Statement 2025-2026.pdf" in {e["file_name"] for e in v["evidence"]}
     low = verdict("The bidder should have a net worth of at least Rs. 27 crore in each of the last two financial years.", "net_worth", swap(late, sheet))
     assert low["verdict"] == "Unable to Verify"  # never refused on a sum of two lines
+
+
+def test_the_turnover_of_the_oem_is_no_net_worth():
+    v = verdict("The bidder should have a positive net worth and the OEM should have a turnover of Rs. 100 crore in the last three financial years.", "net_worth")
+    assert v["verdict"] != "Does Not Meet"
+
+
+# ---------------------------------------------------------------- together with the safeguard (single.py)
+
+class _Guarded:
+    """The model of a real run: it settles nothing by itself, so only what the checks read can hold a Meets."""
+    enabled, judge_model, fast_model = True, "made-up", "made-up"
+
+    def json_call(self, purpose, system, user, **k):
+        return {"phrases": [{"n": n, "fails": True, "settled_by": None} for n in range(1, 30)]}
+
+
+@pytest.mark.parametrize("text, types, phrases, want", [
+    ("The bidder should have an average turnover of Rs. 60 crore in the last three financial years and a net worth of Rs. 25 crore as on 31.03.2026.", ["turnover"],
+     [("average turnover of Rs. 60 crore", "amount", None), ("in the last three financial years", "period", 1), ("net worth of Rs. 25 crore", "amount", None), ("as on 31.03.2026", "period", 3)], "Meets"),
+    ("The bidder should have an average turnover of Rs. 60 crore in the last three financial years and a net worth of Rs. 35 crore as on 31.03.2026.", ["turnover"],
+     [("average turnover of Rs. 60 crore", "amount", None), ("in the last three financial years", "period", 1), ("net worth of Rs. 35 crore", "amount", None), ("as on 31.03.2026", "period", 3)], "Does Not Meet"),
+    ("The bidder should have an office in Pune and a valid ISO 9001 certificate.", ["local_presence"], [("office in Pune", "bidder", None), ("valid ISO 9001 certificate", "standard", None)], "Meets"),
+    ("The bidder should have an office in Mumbai and a valid ISO 9001 certificate.", ["certification"], [("office in Mumbai", "bidder", None), ("valid ISO 9001 certificate", "standard", None)], "Unable to Verify")])
+def test_two_conditions_of_one_sentence_are_each_read(text, types, phrases, want):
+    ctx = K.Ctx(K.PMS(), _Guarded(), K.BID, {"title": "ERP"})
+    K.pipeline.checks.id_crosscheck(ctx)
+    crit = {"id": "A", "title": "", "requirement": text, "_types": types, "stage": "bid"}
+    ctx.rows = [crit]
+    listed = {"ok": True, "problems": [], "asked": [{"n": n, "words": w, "kind": kind, "scope": "bidder", "of": of, "either": None} for n, (w, kind, of) in enumerate(phrases, 1)]}
+    before = K.pipeline._judge_row(ctx, crit)
+    assert before["verdict"] == "Meets", before["explanation"]  # the row's own check says so; the second condition is not lost and does not block it
+    after = SG.hold(ctx, crit, before, listed, K.pipeline._judge_row)
+    assert after["verdict"] == want, after["explanation"]

@@ -33,7 +33,7 @@ def run(req, *papers, bid=date(2026, 3, 17)):
     from backend.app.qualify.llm import QualifyLLM
     crit = {"id": "A", "title": "Support", "requirement": req, "category": "technical_capacity", "check_types": ["other"]}
     bag = EvidenceBag("A")
-    return C.no_check_parts(Ctx(PMS(*papers), QualifyLLM(enabled=False), bid, {}), crit, bag)[0], bag
+    return C.no_check_parts(Ctx(PMS(*papers), QualifyLLM(enabled=False, unguarded="test of the rules alone"), bid, {}), crit, bag)[0], bag
 
 
 BOTH = "The bidder should have the capability to provide onsite and ongoing support."
@@ -111,7 +111,7 @@ def test_must_not_apply_to_an_offered_site_or_centres_of_its_own(req):
     from backend.app.qualify.context import Ctx
     from backend.app.qualify.llm import QualifyLLM
     pms = PMS(("Agreement", "2025-10-10", "DC on Tier IV Data Center at North Park"))
-    ctx = Ctx(pms, QualifyLLM(enabled=False), date(2026, 3, 11), {})
+    ctx = Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), date(2026, 3, 11), {})
     assert SV.graded_hosting_parts(ctx, {"id": "A", "requirement": req}, EvidenceBag("A")) == []
 
 
@@ -131,7 +131,7 @@ LETTER = ("Completion Certificate", "2025-05-26", "Gateway implementation by Lak
 def warned(req, *papers):
     from backend.app.qualify.context import Ctx
     from backend.app.qualify.llm import QualifyLLM
-    ctx = Ctx(PMS(*papers), QualifyLLM(enabled=False), date(2026, 3, 11), {})
+    ctx = Ctx(PMS(*papers), QualifyLLM(enabled=False, unguarded="test of the rules alone"), date(2026, 3, 11), {})
     ctx.identity["legal_name"] = "LAKESIDE SYSTEMS LIMITED"
     return SV.other_provider_parts(ctx, {"id": "A", "requirement": req}, EvidenceBag("A"))
 

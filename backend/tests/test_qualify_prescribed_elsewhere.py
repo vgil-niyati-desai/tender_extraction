@@ -21,7 +21,7 @@ ROWS = [{"id": "Q1", "category": "certification", "requirement": "Valid ISO 9001
 def _ctx(tmp_path, held=("ISO 9001:2015", "ISO/IEC 27001:2022")):
     docs = [{"id": f"c{i}", "document_type": "ISO Certificate", "category": "Certifications", "file_name": f"{h.replace('/', '')}.pdf"}
             for i, h in enumerate(held)]
-    ctx = Ctx(_pms(tmp_path, docs, {f"c{i}": {1: _page(h)} for i, h in enumerate(held)}), QualifyLLM(enabled=False),
+    ctx = Ctx(_pms(tmp_path, docs, {f"c{i}": {1: _page(h)} for i, h in enumerate(held)}), QualifyLLM(enabled=False, unguarded="test of the rules alone"),
               date(2026, 6, 1), {})
     ctx.rows = ROWS
     return ctx

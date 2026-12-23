@@ -49,7 +49,7 @@ def _hit(doc_id, doc_type, snippet, page=2):
 
 
 def _ctx(pms):
-    return Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    return Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
 
 
 def _crit(req, title="Support", cat="technical_capacity"):

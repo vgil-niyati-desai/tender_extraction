@@ -24,7 +24,7 @@ def _itr_ctx(tmp_path, acks):
     docs = [{"id": f"itr{i}", "document_type": "Income Tax Return", "file_name": f"ITR {ay}.pdf"}
             for i, (ay, _) in enumerate(acks)]
     pages = {f"itr{i}": {1: _ack(ay, filed)} for i, (ay, filed) in enumerate(acks)}
-    return Ctx(_pms(tmp_path, docs, pages), QualifyLLM(enabled=False), BID, {})
+    return Ctx(_pms(tmp_path, docs, pages), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
 
 
 CRIT = {"id": "A", "requirement": "Income Tax Return Certificate for F.Y. 2022-23, 2023-24, 2024-25."}
@@ -59,7 +59,7 @@ def test_must_not_change_an_acknowledgement_with_no_filing_date(tmp_path):
     docs = [{"id": f"i{ay}", "document_type": "Income Tax Return", "file_name": "ITR.pdf"}
             for ay in ("2023-24", "2024-25", "2025-26")]
     pages = {f"i{ay}": {1: f"Assessment Year {ay}"} for ay in ("2023-24", "2024-25", "2025-26")}
-    ctx = Ctx(_pms(tmp_path, docs, pages), QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(_pms(tmp_path, docs, pages), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     assert C._itr_part(ctx, CRIT, EvidenceBag("A"))["verdict"] == MEETS
 
 
@@ -78,10 +78,10 @@ def test_ca_certificate_dated_before_the_bid_is_preferred(tmp_path, monkeypatch)
              "late": [{"fy": fy, "amount": 3e8, "quote": f"late {fy}"} for fy in ("2022-23", "2023-24", "2024-25")]}
     monkeypatch.setattr(C.P, "turnover_table", lambda text: table.get(text.split("\n")[0], []))
     crit = {"id": "A", "requirement": "Average annual turnover of INR 25 Crore for F.Y. 2022-23, 2023-24, 2024-25."}
-    ctx = Ctx(_pms(tmp_path, [early, late], pages), QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(_pms(tmp_path, [early, late], pages), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     p = C.check_turnover(ctx, crit, EvidenceBag("A"))[0]
     assert p["verdict"] == MEETS and "CA early.pdf" in p["explanation"]
     # with only the later certificate the figures are shown, but a paper dated after the bid proves no Meets: it is named with its date
-    ctx2 = Ctx(_pms(tmp_path / "b", [late], {"late": page("late")}), QualifyLLM(enabled=False), BID, {})
+    ctx2 = Ctx(_pms(tmp_path / "b", [late], {"late": page("late")}), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     p2 = C.check_turnover(ctx2, crit, EvidenceBag("B"))[0]
     assert p2["verdict"] == PARTIAL and "CA late.pdf (dated 2026-05-13)" in p2["explanation"]

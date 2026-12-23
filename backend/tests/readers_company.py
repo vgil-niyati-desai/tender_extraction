@@ -75,7 +75,7 @@ class PMS:
 
 
 class Off:
-    enabled, judge_model = False, "none"
+    enabled, judge_model, unguarded = False, "none", "test of the rules alone"
     def json_call(self, *a, **k): return None
 
 
@@ -100,7 +100,7 @@ def project(pid, title, client, wo, cc, wo_date="10/04/2023", cc_date="20/06/202
 
 
 class Judge:
-    enabled, judge_model = True, "made-up"
+    enabled, judge_model, unguarded = True, "made-up", "test of the rules alone"
     def __init__(self, pms, attributes, per_project, kind="completed", window=None, options=None, paper_state="asked", classify="similar_experience"):
         self.__dict__.update(locals()); self.calls = []
     def json_call(self, purpose, system, user, **k):

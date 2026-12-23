@@ -20,7 +20,7 @@ PAGE = ("UDYAM REGISTRATION CERTIFICATE\nUDYAM REGISTRATION NUMBER\nUDYAM-GJ-01-
 
 def _run(tmp_path, requirement, bid=date(2026, 2, 1), pages=PAGE, held=True):
     docs = [{"id": "u", "document_type": "Udyam Registration Certificate", "file_name": "Udyam.pdf"}] if held else []
-    ctx = Ctx(_pms(tmp_path, docs, {"u": {1: pages}} if held else {}), QualifyLLM(enabled=False), bid, {})
+    ctx = Ctx(_pms(tmp_path, docs, {"u": {1: pages}} if held else {}), QualifyLLM(enabled=False, unguarded="test of the rules alone"), bid, {})
     crit = {"id": "A", "requirement": requirement, "evidence_required": "Udyam Registration Certificate",
             "category": "registration_class"}
     return C.check_tax_registration(ctx, crit, EvidenceBag("A"))[0]
@@ -36,7 +36,7 @@ def test_medium_class_does_not_meet_a_micro_small_row(tmp_path, text):
 
 def test_the_class_decides_the_whole_row(tmp_path):
     docs = [{"id": "u", "document_type": "Udyam Registration Certificate", "file_name": "Udyam.pdf"}]
-    ctx = Ctx(_pms(tmp_path, docs, {"u": {1: PAGE}}), QualifyLLM(enabled=False), date(2026, 2, 1), {})
+    ctx = Ctx(_pms(tmp_path, docs, {"u": {1: PAGE}}), QualifyLLM(enabled=False, unguarded="test of the rules alone"), date(2026, 2, 1), {})
     r = evaluate(ctx, {"id": "A", "title": "MSE status", "requirement": "Micro and Small Enterprises (MSE)",
                        "evidence_required": "Udyam certificate", "category": "registration_class"})
     assert r["verdict"] == DNM
@@ -57,6 +57,6 @@ def test_must_not_decide_without_the_certificate_or_its_class(tmp_path):
 
 
 def test_must_not_add_a_class_part_to_other_registrations(tmp_path):
-    ctx = Ctx(_pms(tmp_path, [], {}), QualifyLLM(enabled=False), date(2026, 2, 1), {})
+    ctx = Ctx(_pms(tmp_path, [], {}), QualifyLLM(enabled=False, unguarded="test of the rules alone"), date(2026, 2, 1), {})
     crit = {"id": "A", "requirement": "Copy of PAN card", "evidence_required": "PAN; MSME certificate, if any"}
     assert not any("Enterprise class" in p["part"] for p in C.check_tax_registration(ctx, crit, EvidenceBag("A")))
