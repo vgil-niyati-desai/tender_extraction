@@ -7,7 +7,7 @@ from datetime import date
 from typing import Any
 
 from . import patterns as P
-from .context import Ctx, EvidenceBag, part
+from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, part
 from .pms_client import PMSError
 from .policy import DNM, MEETS, PARTIAL, UTV
 from . import scope as S
@@ -3130,6 +3130,247 @@ def check_declaration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> tuple
     elif kind.startswith("a submission"):
         p["actions"] = ["complete the submission formality: " + (crit.get("title") or "")]
     return [p], findings
+
+
+# ---------------------------------------------------------------- a condition no check reads: search PMS text for it
+#
+# A row no check type covers ('24x7 technical support', 'onsite support capability', 'partner of <vendor>') is not
+# judged, but PMS is searched for its subject (one search for the subject phrase, a second one for a vendor / product
+# name or a spelling variant): a client order or agreement of the bidder that shows the subject gives at most
+# Partially Meets with a review flag, never Meets; nothing found is Unable to Verify naming the searches made.
+
+_TWENTY_FOUR_SEVEN = re.compile(r"\b24\s*[x×*/]\s*7\b|\bround[\s-]the[\s-]clock\b", re.I)
+_MODAL = re.compile(r"\b(?:must|should|shall|will|needs?\s+to|is\s+required\s+to|are\s+required\s+to)\b", re.I)
+_SUBJECT_LEAD = re.compile(r"^(?:\W*\b(?:be|been|have|has|having|possess\w*|demonstrat\w*|show\w*|provid\w*|offer\w*|"
+                           r"give|run|operat(?:e|ing)|perform|render|extend|furnish|establish|arrange|undertake|"
+                           r"maintain\w*|ensure|either|experience\s+(?:in|of|with|on)|the|an?|its|their|own|"
+                           r"capabilit\w*|capable|capacity|ability|able|of|for|to|necessary|requisite|adequate|"
+                           r"sufficient|proven|well|requir\w*)\b)+",
+                           re.I)
+_SUBJECT_END = re.compile(r"\s+(?:during|within|in\s+(?:this|the|case|accordance)|as\s+(?:per|required|and\s+when)|"
+                          r"at\s+(?:all|the|any)|through|save|except|including|which|that|who|where|when|so|if|"
+                          r"for\s+(?:a|the|all|each|any|critical)|along\s+with|with|without|under|on\s+(?:its|the|their)|"
+                          r"from|by|of\s+the|or|to\s+(?:the|all|its|their|our|any|each|users?|clients?|customers?))\b|"
+                          r"[,.;:()\[\]]|(?<=[A-Za-z])/(?=[A-Za-z])|\s+-\s+", re.I)
+_SUBJECT_STOP = {
+    "a", "an", "the", "of", "for", "to", "in", "on", "at", "by", "with", "and", "or", "its", "their", "own", "any", "all",
+    "each", "such", "this", "that", "these", "be", "is", "are", "has", "have", "must", "should", "shall", "will", "may",
+    "can", "bidder", "bidders", "tenderer", "applicant", "agency", "firm", "company", "vendor", "consortium",
+    "capability", "capable", "capacity", "ability", "demonstrate", "provide", "provision", "ensure", "maintain",
+    "possess", "necessary", "adequate", "sufficient", "proven", "required", "requirement", "details", "letterhead",
+    "document", "documents", "proof", "evidence", "rfp", "tender", "scope", "entire", "complete", "minimum", "least",
+    "relevant", "appropriate", "functional", "dedicated", "well", "set", "good", "either", "experience", "different",
+    "following", "not", "no", "submit", "related", "meet", "summarily", "rejected", "stating", "respect",
+}
+_NAME_AFTER = re.compile(r"\b(?i:of|from)\s+((?:[A-Z][\w&.-]*)(?:\s*/\s*[A-Z][\w&.-]*(?:\s+[a-z]+)?)*)")
+_NAME_STOP = {"india", "government", "the", "rfp", "tender", "bank", "state", "central", "this", "clause", "section",
+              "annexure", "form", "schedule", "bidder", "oem", "si", "authority"}
+_NEGATED = re.compile(r"\b(?:not|no|excluding|excludes?|excluded|without|except)\b[^.;]{0,60}$", re.I)
+_SPEC_ROW = re.compile(r"compliance\s*\(\s*yes\s*/\s*no\s*\)|\bspecifications?\b|^\W*(?:the|such)\s+(?:proposed|offered|"
+                       r"quoted)\b", re.I)
+# a statement of compliance the bidder gives ('confirm compliance against each parameter', a Yes/No compliance column)
+_COMPLIANCE_STATEMENT = re.compile(r"\bconfirm\w*\s+(?:its\s+|their\s+|full\s+)?compliance\b|compliance\s*\(\s*yes\s*/\s*"
+                                   r"no\s*\)", re.I)
+NO_CHECK_ORDER_TYPES = {t for t in PROOF_RANK if t != "CA Certificate"}  # a client's order / agreement / certificate
+NO_CHECK_MAX_DOCS = 3
+
+
+def _distinctive(word: str) -> bool:
+    """A word with a digit or an acronym in capitals ('24x7', 'SOC', 'EFT'): specific enough to search alone."""
+    return bool(re.search(r"\d", word)) or (word.isupper() and len(word) > 1)
+
+
+def _formality_condition(crit: dict[str, Any]) -> bool:
+    """A sentence of the row states a formality (sub-contracting, consortium / JV, undertaking, litigation) in what
+    it asks, the holder before the modal set aside ('The bidder / consortium partner should have ...' is no
+    consortium condition); OEM / authorisation wording is not one."""
+    for sent in condition_sentences(crit.get("requirement") or ""):
+        m = _MODAL.search(sent[:120])
+        pred = sent[m.end():] if m else sent
+        if _FORMALITY_WORDS.search(pred) and not re.search(r"\bOEM\b|authori[sz]|manufacturer|power\s+of\s+attorney|"
+                                                           r"board\s+resolution|solvency|liquid", pred, re.I):
+            return True
+    return False
+
+
+def _norm_247(text: str) -> str:
+    return _TWENTY_FOUR_SEVEN.sub("24x7", text or "")
+
+
+def _token_rx(tok: str) -> str:
+    if tok.lower() == "24x7":
+        return _TWENTY_FOUR_SEVEN.pattern
+    stem = re.sub(r"(?:es|s)$", "", tok.lower()) if len(tok) > 4 else tok.lower()
+    stem = re.sub(r"i[sz]", "i[sz]", re.escape(stem))  # authorised / authorized
+    return rf"\b{stem}\w{{0,4}}\b"
+
+
+def no_check_subject(crit: dict[str, Any]) -> dict[str, Any]:
+    """{phrase: subject words in order, names: vendor / product names the row names after 'of / from / by',
+    queries: at most two PMS searches}. The subject is the object of the row's first condition, with the holder
+    ('The bidder / consortium partner should be') and the verbs of capability set aside."""
+    req = _norm_247(condition_text(crit) or crit.get("requirement") or "")
+    own = [s for s in condition_sentences(req) if not _NOT_OWN_CONDITION.search(s) and not _RULE_ONLY.search(s)]
+    sents = [s for s in own if _CONDITION_SENTENCE.search(s)] or own
+    first = sents[0] if sents else ""
+    m = _MODAL.search(first[:120])  # the holder ('The bidder / consortium partner should be') is set aside
+    tail = first[m.end():] if m else first
+    tail = _SUBJECT_LEAD.sub("", tail)
+    phrase_text = _SUBJECT_END.split(tail, maxsplit=1)[0]
+    phrase = [w for w in re.findall(r"[A-Za-z0-9][\w+-]*", phrase_text) if w.lower() not in _SUBJECT_STOP][:4]
+    if not phrase and not (crit.get("requirement") or "").strip():  # no requirement text: the title names it
+        phrase = [w for w in re.findall(r"[A-Za-z0-9][\w+-]*", _norm_247(crit.get("title") or ""))
+                  if w.lower() not in _SUBJECT_STOP][:4]
+    names: list[str] = []
+    for nm in _NAME_AFTER.finditer(first):  # 'partner of <vendor> / <product>' in the same condition
+        for alt in re.split(r"\s*/\s*", nm.group(1)):
+            alt = alt.strip(" .")
+            if alt and alt.split()[0].lower() not in _NAME_STOP and alt.lower() not in {w.lower() for w in phrase}:
+                names.append(alt)
+    names = list(dict.fromkeys(names))[:3]
+    if len(phrase) < 2 and not any(_distinctive(w) for w in phrase):
+        return {"phrase": phrase, "names": names, "queries": []}  # one plain word ('time', 'professional'): no search
+    queries = [" ".join(phrase)]
+    if names:
+        queries.append(" ".join(names[:2]))
+    elif any(w.lower() == "24x7" for w in phrase):  # PMS text writes it '24 x 7', '24*7', '24/7' as often as '24x7'
+        queries.append(" ".join("24 x 7" if w.lower() == "24x7" else w for w in phrase if w.lower() != "technical"))
+    return {"phrase": phrase, "names": names, "queries": [q for q in queries if q.strip()][:2]}
+
+
+def subject_window(text: str, phrase: list[str], names: list[str] | None = None) -> str | None:
+    """The page's own text (about 300 characters) that shows the subject: the last subject word (its head), every
+    word with a digit or in capitals near it, and half of the other words (rounded down) just before it; a vendor
+    name the row names must be on the same page; a mention under 'not / excluding / without' is not one."""
+    if not phrase or not text:
+        return None
+    if names and not any(re.search(_token_rx(w), text, re.I) for n in names for w in n.split()[:1]):
+        return None
+    head = phrase[-1]
+    must = [w for w in phrase[:-1] if _distinctive(w)]
+    rest = [w for w in phrase[:-1] if w not in must]
+    for m in re.finditer(_token_rx(head), text, re.I):
+        lo, hi = max(0, m.start() - 150), min(len(text), m.end() + 150)
+        win = text[lo:hi]
+        if not all(re.search(_token_rx(w), win, re.I) for w in must):
+            continue
+        before = text[max(0, m.start() - 60):m.start()]  # plain modifiers stand just before their head word
+        if sum(1 for w in rest if re.search(_token_rx(w), before, re.I)) < len(rest) // 2:
+            continue
+        anchors = [m.start()] + [lo + x.start() for w in must for x in [re.search(_token_rx(w), win, re.I)] if x]
+        if any(_NEGATED.search(text[max(0, a - 80):a]) for a in anchors):
+            continue
+        while lo > 0 and not text[lo - 1].isspace():
+            lo -= 1
+        while hi < len(text) and not text[hi].isspace():
+            hi += 1
+        return text[lo:hi].strip()
+    return None
+
+
+def no_check_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> tuple[list[dict[str, Any]], str | None,
+                                                                               dict[str, Any]]:
+    """(parts, basis, trace) for a row no check type covers. A row that reads as a formality (sub-contracting,
+    consortium, undertaking) is a declaration; otherwise PMS is searched for the row's subject."""
+    title = crit.get("title") or "Requirement"
+    text = f"{crit.get('title') or ''}. {crit.get('requirement') or ''}"
+    if _formality_condition(crit) or _DECLARATION.search(text) or _COMPLIANCE_STATEMENT.search(text):
+        got, _ = check_declaration(ctx, crit, bag)
+        return got, "declaration", {"no_check": "formality: declaration"}
+    subject = no_check_subject(crit)
+    phrase, names, queries = subject["phrase"], subject["names"], subject["queries"]
+    trace: dict[str, Any] = {"no_check_search": {**subject, "hits": [], "unavailable": []}}
+    if not queries:
+        p = part(title, "other", UTV, "not checked automatically; no subject words could be read from the row to "
+                 "search PMS for it", decided_by="none", gaps=["not checked automatically"])
+        p["needs_review"] = ["condition not checked automatically"]
+        return [p], None, trace
+    spec = str(crit.get("category") or "").lower() == "spec_compliance" or bool(_SPEC_ROW.search(
+        predicate_text(crit.get("requirement") or "")))
+    found: list[tuple[dict, int, str]] = []  # (search result, page, the search's page text that shows the subject)
+    elsewhere: list[str] = []
+    seen: set[str] = set()
+    for q in queries:
+        try:
+            res = ctx.pms.get("search", q=q, limit=10)
+        except PMSError as error:
+            trace["no_check_search"]["unavailable"].append(f"'{q}': {error}")
+            continue
+        for r in res.get("results") or []:
+            if r["id"] in seen or r.get("document_type") in EXCLUDED_TYPES or r.get("category") == "Tender" or \
+                    r.get("tender_id"):
+                continue
+            hit = next(((mt.get("page"), w) for mt in r.get("matches") or []
+                        for w in [subject_window(mt.get("text") or "", phrase)] if w), None)
+            if not hit:
+                continue
+            seen.add(r["id"])
+            if r.get("document_type") not in NO_CHECK_ORDER_TYPES:
+                elsewhere.append(f"{r.get('document_type')} {r.get('file_name')}")
+                continue
+            if len(found) < NO_CHECK_MAX_DOCS:
+                found.append((r, hit[0], hit[1]))
+    searched = ", ".join(f"'{q}'" for q in queries)
+    missing = trace["no_check_search"]["unavailable"]
+    notes = [f"PMS search not available for {x}" for x in missing]
+    if elsewhere:
+        notes.append("the subject is also named in documents that are not a client's order or agreement (not used): "
+                     + "; ".join(elsewhere[:4]))
+    evidence: list[str] = []
+    where: list[str] = []
+    used: list[str] = []  # file names of the documents quoted
+    for r, page, snippet in found:
+        meta = {**r, "_id": r["id"], "client_name": r.get("client")}
+        ev, quote, read = None, None, False
+        for pages_arg in ([str(page)] if page else []) + [None]:
+            try:
+                meta_doc, pages = ctx.doc(r["id"], pages=pages_arg)
+            except PMSError:
+                continue
+            read = read or bool(pages)
+            for n in sorted(pages, key=lambda n: (n != page, n)):
+                quote = subject_window(pages[n], phrase, names)
+                if quote:
+                    ev = bag.add_quote({**meta, **meta_doc, "_id": r["id"]}, pages, quote, page=n,
+                                       fact=f"the row's subject ({' '.join(phrase)}) in a {r.get('document_type')}",
+                                       supports=title, extracted_by="pattern")
+                    break
+            if ev or quote:
+                break
+        if not read and not names:  # page text not readable: the search's own page text is quoted
+            ev = bag.add_record("search", snippet, fact=f"PMS search snippet: the row's subject in a "
+                                f"{r.get('document_type')}", supports=title, meta=meta)
+            quote = snippet
+        if ev:
+            trace["no_check_search"]["hits"].append({"pms_doc_id": r["id"], "file_name": r.get("file_name"),
+                                                     "document_type": r.get("document_type"), "quote": quote[:300]})
+            evidence.append(ev)
+            used.append(str(r.get("file_name")))
+            where.append(f"{r.get('document_type')} {r.get('file_name')}: '{' '.join(quote.split())[:200]}'")
+    if evidence and spec:
+        p = part(title, "other", UTV, f"not checked automatically: a specification of the offered product or service; "
+                 f"PMS search for {searched} found the words in a past order ({where[0]}), which does not show that "
+                 "the offer meets it", decided_by="none", gaps=["not checked automatically"], notes=notes)
+        p["needs_review"] = [f"condition has no automatic check; found in {used[0]} (a past order; the "
+                             "specification is of the offer)"]
+        return [p], None, trace
+    if evidence:
+        p = part(title, "other", PARTIAL, f"no automatic check exists for this condition; PMS search for {searched} "
+                 f"found its subject in the bidder's client documents: {' | '.join(where)}. A document that names the "
+                 "subject is not a check of every word of the condition", evidence, decided_by="rule",
+                 gaps=["condition not checked automatically: the subject is named in a client document, the full "
+                       "condition is not judged"], notes=notes)
+        p["needs_review"] = [f"condition has no automatic check; found in {', '.join(used)}"]
+        p["unchecked_condition"] = " ".join(phrase)  # never Meets (policy.finalize)
+        return [p], None, trace
+    if missing and len(missing) == len(queries):
+        why = f"not checked automatically; PMS search for {searched} could not be made ({missing[0]})"
+    else:
+        why = f"not checked automatically; PMS searched for {searched} with no result in a client order or agreement" \
+              + (f" (search not available for {', '.join(missing)})" if missing else "")
+    p = part(title, "other", UTV, why, decided_by="none", gaps=["not checked automatically"], notes=notes)
+    p["needs_review"] = ["condition not checked automatically"]
+    return [p], None, trace
 
 
 # ---------------------------------------------------------------- liquid assets, product ownership, OEM letters,
