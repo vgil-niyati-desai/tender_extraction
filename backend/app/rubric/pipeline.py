@@ -19,12 +19,12 @@ from .extract import (Context, RubricError, amendment_contexts, build_context, b
                       extract_rubric)
 from .metrics import Metrics
 from .harvest import file_roles, harvest
-from .relations import fix_polarity_titles, mark_not_applicable, mark_who_applies, place_harvested
+from .relations import fix_polarity_titles, mark_not_applicable, mark_who_applies, nothing_lost, only_who_signs, place_harvested
 from .confidence import apply_opinions
 from .bds_join import enrich_rubric_rows
 from .consolidate import consolidate_bid_rows, filter_other_noise
 from .documents import use_listed_documents
-from .marks import settle_marks
+from .marks import marks_from_steps, minimum_in_each, say_if_reliable, settle_marks
 from .fact_enrich import enrich_missing_facts
 from .derive import derive_thresholds
 from .amend import apply_changes
@@ -126,8 +126,8 @@ def _fix_core_bid_stages(rubric: dict) -> int:
         if cat_s not in _CORE_BID_CATS:
             continue
         blob = f"{row.get('title') or ''} {str(row.get('requirement') or '')[:220]}"
-        if _PURE_SUBMISSION_RE.search(blob):
-            continue
+        if _PURE_SUBMISSION_RE.search(blob) or only_who_signs(row):
+            continue  # who signs: decided by its place in ``place_harvested``
         row["stage"] = "bid"
         fixed += 1
     for row in rubric.get("pq_criteria") or []:
@@ -150,9 +150,12 @@ def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple
     _fix_core_bid_stages(rubric)
     n_bds = enrich_rubric_rows(rubric, base_pages + [pg for _, pgs in amendments for pg in pgs])
     n_derived = derive_thresholds(rubric)  # R-C2a: '20% of the estimated cost' -> the rupee figure, computed in code
+    marks_from_steps(rubric, Sources(base_pages, amendments))
     n_scaled = scale_groups(rubric, Sources(base_pages, amendments))
     (rubric.get("evaluation_method") or {}).pop("marks_check", None)
+    minimum_in_each(rubric, base_pages)
     settle_marks(rubric, base_pages)  # a wrong total, a missed row or the tender's own contradiction
+    say_if_reliable(rubric, base_pages)
     fix_polarity_titles(rubric)
     mark_who_applies(rubric)
     mark_not_applicable(rubric)
@@ -307,6 +310,8 @@ def run_pipeline(
             merged_rows, other_stats = filter_other_noise(merged_rows, gateway(), cfg)
         with m.stage("consolidate_bid_rows"):
             merged_rows, consol_stats = consolidate_bid_rows(merged_rows, gateway(), cfg)
+        placing["other_gate"], placing["consolidated"] = other_stats, consol_stats
+        merged_rows, placing["restored"] = nothing_lost(merged_rows)  # folded away step by step, and judged nowhere any more
         merged_rows, placing["documents"] = use_listed_documents(merged_rows, base_pages + notice_pages)
         ex.rubric["pq_criteria"] = merged_rows
         if ex.raw_first is not None:  # the raw answer carries the same rows (and stages) as the merged rubric
@@ -337,6 +342,7 @@ def run_pipeline(
             enriched_pq, enrich_stats = enrich_missing_facts(
                 rubric.get("pq_criteria") or [], base_pages + notice_pages, gateway(), cfg
             )
+        m.sections["fact_enrich"] = enrich_stats
         if enrich_stats.get("enriched"):
             # Sync enriched fields back into raw_used and ex.rubric, then re-run fast validation + derive_thresholds
             enr_by_id = {str(r.get("id")): r for r in enriched_pq if isinstance(r, dict) and r.get("id")}
@@ -345,6 +351,8 @@ def run_pipeline(
                     if isinstance(rr, dict) and str(rr.get("id") or "") in enr_by_id:
                         src_e = enr_by_id[str(rr["id"])]
                         rr["requirement"] = src_e.get("requirement")
+                        if src_e.get("evidence_required"):
+                            rr["evidence_required"] = src_e["evidence_required"]
                         if src_e.get("parts"):
                             rr["parts"] = copy.deepcopy(src_e["parts"])
                         if src_e.get("personnel"):
@@ -397,7 +405,7 @@ def run_pipeline(
                          "rfp_pages_sent": c.rfp_pages_sent} for s, c in ctxs.items()},
         "calls": ex.session.calls if ex.session else ex.calls,
         "gaps_found": rubric["validation"].get("gaps", {}), "repairs": repairs,
-        "file_roles": roles, "harvest": m.sections.get("harvest"), "qa_tables": m.sections.get("qa_tables"),
+        "file_roles": roles, "harvest": m.sections.get("harvest"), "fact_enrich": m.sections.get("fact_enrich"), "qa_tables": m.sections.get("qa_tables"),
         "changes_applied_to_rows": m.sections.get("changes_applied_to_rows"),
         "second_opinion": m.sections.get("second_opinion"),
         "files": [{"name": f.name, "role": f.role, "classified_by": f.classified_by} for f in files],

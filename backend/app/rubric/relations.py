@@ -71,10 +71,17 @@ _SUBJECTS = {
 _MODAL = re.compile(r"(?i)\b(?:must|shall|should|has|have|is|are|was|were)\b")
 
 
+# 'Experience in the implementation of ERP in 20 banks', 'Minimum 5 years of experience in ...': what the one who bids has done
+_OWN_EXPERIENCE = re.compile(r"(?i)\W*(?:\d[\d.)]*\s+)?(?:(?:must|shall|should)\s+have\s+|having\s+|(?:a\s+)?minimum\s+|at\s*least\s+|prior\s+|past\s+|proven\s+|previous\s+|relevant\s+|\w+\s+(?:\(\w+\)\s+)?years?['\u2019]?\s+(?:of\s+)?)*"
+                             r"experience\s+(?:in|of|with|for)\b")
+
+
 def subject(text: Any) -> str | None:
     """Whose experience or property a sentence states: the last party or thing named before its first verb ('The proposed
     solution should ...' product, 'The bidder should ...' bidder); None when it starts without one."""
     t = re.sub(r"\s+", " ", str(text or "")).strip()
+    if _OWN_EXPERIENCE.match(t):
+        return "bidder"
     m = _MODAL.search(t)
     if not m or m.start() > 160:
         return None
@@ -82,9 +89,46 @@ def subject(text: Any) -> str | None:
     return min(named)[1] if named else None
 
 
+_YEARS_OF_EXPERIENCE = re.compile(r"(?i)\b(?:number\s+of\s+years|years?(?:\s*\(s\))?(?:['\u2019])?\s+(?:of\s+)?(?:\w+\s+){0,2}experience)\b|\bexperience\s+(?:of|for)\s+(?:at\s*least\s+|a\s+minimum\s+(?:of\s+)?|minimum\s+)?(?:\w+\s*)?(?:\(?\d{1,2}\)?\s*)years\b")
+_WORKS_DONE = re.compile(r"(?i)\b(?:one|two|three|four|five|\d{1,2})\b\s*(?:\(\w+\)\s*)?(?:\w+\s+){0,3}(?:works?|services?|projects?|orders?|contracts?|implementations?)\b[^.]{0,120}?\b(?:cost\w*|value|worth|not\s+less\s+than)\b")
+
+
+def years_beside_works(a: str, b: str) -> bool:
+    """'Experience for 7 years' and 'three works of a value in the last seven years': how long the bidder has done it, and what it
+    has done. A bidder can meet one and miss the other."""
+    ya, yb, wa, wb = (bool(rx.search(t)) for rx in (_YEARS_OF_EXPERIENCE, _WORKS_DONE) for t in (a, b))
+    return ya and not wa and wb and not yb or yb and not wb and wa and not ya
+
+
 def other_subject(a: Any, b: Any) -> bool:
     x, y = subject(a), subject(b)
     return x is not None and y is not None and x != y
+
+
+def split_records(rows: list[dict]) -> list[dict]:
+    """'The offered platform should run in 12 hospitals. Minimum 6 years of experience in deploying it in 12 hospitals.' - what the
+    product has done and what the bidder has done, each with its number: two conditions, whichever reading joined them."""
+    from .harvest import _SENTENCE, first_sentences  # noqa: PLC0415
+
+    out: list[dict] = []
+    for r in rows:
+        sents = [x.strip() for x in _SENTENCE.split(str(r.get("requirement") or "")) if x and x.strip()]
+        who = [subject(x) if re.search(r"\d", x) and re.search(r"(?i)\b(?:experience|implement\w*|install\w*|deploy\w*|running|live|operational|operation|suppl\w+|in\s+use)\b", x) else None for x in sents]
+        if not is_bid(r) or r.get("variants") or not {"product", "bidder"} <= set(who) or len(sents) > 6:
+            out.append(r)
+            continue
+        first = who.index(next(w for w in who if w))
+        at = next(n for n, w in enumerate(who) if w and w != who[first])  # the other party's record begins here
+        out.append(dict(r, requirement=" ".join(sents[:at]), source_quote=first_sentences(sents[0]), split_by_code=True))
+        out.append(dict({k: v for k, v in r.items() if k not in ("id", "evidence_required")}, title=("Bidder's own experience" if who[at] == "bidder" else "The product's record"), requirement=" ".join(sents[at:]),
+                        source_quote=first_sentences(sents[at]), split_by_code=True))
+    return out
+
+
+def completes(text: str, cut: str) -> bool:
+    """The text is the other one with the rest of its sentence: '... two portals' and '... two portals, and one of them shall be in use'."""
+    a, b = re.sub(r"\s+", " ", text).strip(), re.sub(r"\s+", " ", cut).strip().rstrip(" .;,")
+    return len(b) >= 30 and a.lower().startswith(b.lower()) and 10 <= len(a) - len(b) <= 500 and bool(re.match(r"\s*,?\s*[a-z]", a[len(b):]))
 
 
 def restates(text: str, row: dict) -> bool:
@@ -96,7 +140,7 @@ def restates(text: str, row: dict) -> bool:
         return True
     if numbers(text) - numbers(own) or standards(text) - standards(own):
         return False
-    if category(row) in _EXPERIENCE and other_subject(text, row.get("requirement")):
+    if category(row) in _EXPERIENCE and (other_subject(text, row.get("requirement")) or years_beside_works(text, str(row.get("requirement") or ""))):
         return False  # the bidder's own experience and the product's record are two things to prove
     if bool(_NEG.search(text)) != bool(_NEG.search(own)):
         return False
@@ -370,12 +414,93 @@ def _matter(text: Any) -> set[str]:
     return {w for w in _content(text) if not re.search(r"\d", w)} - {"not", "less", "least", "more", "than", "minimum", "maximum", "bidder", "bidders", "shall", "must", "should"}
 
 
+# matters a tender states once and repeats in other words: two texts on one of them are versions of each other however they are worded
+_ONE_MATTER = {
+    "debarment": re.compile(r"(?i)\b(?:black-?\s?list|back\s+listed|debar|banned|ineligib)"),
+    "partners": re.compile(r"(?i)\b(?:consorti|joint\s+venture|jv\b)"),
+    "turnover": re.compile(r"(?i)\b(?:turnover|(?:overall|total|annual)\s+revenue)\b"),
+    "net worth": re.compile(r"(?i)\bnet\s*-?\s*worth\b"),
+    "legal form": re.compile(r"(?i)\b(?:companies\s+act|partnerships?|llps?|limited\s+compan(?:y|ies)|legal\s+entity|proprietor\w*)\b"),
+    "office": re.compile(r"(?i)\b(?:local|branch|project|own|liaison|registered|regional)\s+(?:\w+\s+)?offices?\b|\boffices?\b[^.;]{0,40}\b(?:in|at|within)\b"),
+}
+
+
+def _stems(text: str) -> set[str]:
+    return {re.sub(r"(?:ing|ed|es|s|ation|ions?)$", "", w)[:7] for w in _content(text) if not re.fullmatch(r"[\d.%]+", w)}
+
+
+def same_matter(a: str, b: str) -> bool:
+    """Whether two texts can be versions of one condition: they share a good part of their words, or are about a matter a tender
+    has only one condition on. 'Certified by the payments body, with a direct line' is no version of 'integrated in five banks'."""
+    x, y = _stems(a), _stems(b)
+    if len(x & y) >= 0.35 * max(1, min(len(x), len(y))):
+        return True
+    head = 220  # what the text is about stands at its beginning: 'keep the papers secret ... or be blacklisted' is not about debarment
+    return any(rx.search(a[:head]) and rx.search(b[:head]) for rx in _ONE_MATTER.values())
+
+
+_NUMBER = r"(?:\d[\d,]*(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)"
+_THRESHOLD = re.compile(rf"(?i)\b(?:at\s*least|minimum(?:\s+of)?|min\.?|not\s+less\s+than|not\s+fewer\s+than|more\s+than|over|above)\s+(?:of\s+)?(?:rs\.?\s*|inr\s*|\u20b9\s*)?({_NUMBER})\+?\s*(?:\(\s*\w+\s*\)\s*)?((?:[\w%/-]+\s+){{0,3}}[\w%/-]+)?")
+
+
+def _measured(words: str) -> set[str]:
+    """What a number counts: money, a share, years - or the things named after it."""
+    w = words.lower()
+    if re.match(r"(?:crores?|cr\b|lakhs?|lacs?|millions?)", w):
+        return {"money"}
+    if re.match(r"(?:%|per\s?cent)", w):
+        return {"share"}
+    if re.search(r"^(?:[\w%/-]+\s+){0,3}(?:years?|yrs?|months?|days?)\b", w):
+        return {"time"}
+    return {re.sub(r"(?:ies|es|s|ing|ed)$", "", x)[:6] for x in re.findall(r"[a-z]{3,}", w)} - {"differ", "simila", "such", "the", "and", "with", "any", "each", "bidder", "urban", "suc", "valid", "their", "its", "for", "from"}
+
+
+def hidden_thresholds(loser: str, governing: str) -> list[str]:
+    """The thresholds of a text that would be hidden behind another one without a value for the same thing: 'at least 3 data centres in
+    at least 2 zones' behind 'the sites are in different zones'. Another value for the same thing (5 crore, 10 crore) is a version."""
+    counted = [_measured(m.group(1)) for m in re.finditer(rf"(?i)(?<![\w.]){_NUMBER}\+?\s*(?:\(\s*\w+\s*\)\s*)?((?:[\w%/-]+\s+){{0,4}}[\w%/-]+)", governing)]
+    if re.search(r"(?i)(?:rs\.?|inr|\u20b9)\s*\d", governing):
+        counted.append({"money"})
+    out = []
+    for m in _THRESHOLD.finditer(loser):
+        of_years = re.match(r"(?i)\s*(?:out\s+)?of\s+(?:the\s+|these\s+|last\s+|past\s+)*(?:\w+\s+){0,3}?years?\b", loser[m.end(1):])  # 'in at least two of the last three years'
+        what = {"money"} if re.search(r"(?i)(?:rs\.?|inr|\u20b9)\s*\d", m.group(0)) else {"time"} if of_years else _measured(m.group(2) or "")
+        if what and not any(what & c for c in counted):
+            out.append(re.sub(r"\s+", " ", m.group(0)).strip())
+    return out
+
+
+_CHOICE = re.compile(r"(?i)\bor\b|\bany\s+(?:one|of)\b|\bequivalent\b|\w\s*/\s*(?:iso|cmmi?|soc|pci)")
+
+
+def _certificates(text: str) -> set[str]:
+    """The certificates a text names, without tiers and tax numbers (two tiers for one data centre are versions)."""
+    return {x for x in standards(text) if not re.match(r"tier|gst|pan|epf|esi", x)}
+
+
+def vanishing_thresholds(text: str, into: str, others: str) -> list[str]:
+    """The thresholds that would be gone if the text were folded: not in the row it goes into, and in no other row with the same number
+    for the same thing. '51% of the team' is not kept by '51% of the work' elsewhere."""
+    out = []
+    for phrase in hidden_thresholds(text, into):
+        number = re.search(rf"(?i){_NUMBER}", re.sub(r"(?i)^\D*?(?=\d)", "", phrase)) or re.search(rf"(?i)\b{_NUMBER}\b", phrase)
+        at = re.sub(r"\s+", " ", text).find(phrase)
+        what = _stems(re.sub(r"\s+", " ", text)[at + (number.end() if number else 0):at + len(phrase) + 50]) if at >= 0 else set()
+        kept = number and any(what & _stems(m.group(1)) for m in re.finditer(rf"(?i)(?<![\d.]){re.escape(number.group(0))}(?![\d])(.{{0,90}})", re.sub(r"\s+", " ", others)))
+        if not kept:
+            out.append(phrase)
+    return out
+
+
 def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference: str, others: str | None = None) -> tuple[str, bool, str]:
     """The model's answer about ``row`` against ``into``, corrected by what code can tell:
     - 'same', but limited to one State the other text does not name -> a version;
     - 'version', but a mere list of papers or two words ('Not permitted.') -> the same;
     - 'same', but an amount or share of its own on another matter with hardly a word in common -> different;
     - 'same', but it says how the members of a consortium share a condition the other states for the bidder -> different;
+    - 'version', but a threshold of the text that would not govern has no counterpart in the governing one -> different rows;
+    - 'version', but hardly a word in common on a matter that can have several conditions -> different rows;
+    - 'version', but the two name different certificates -> different rows;
     - which version is harder: code's answer (``harder``) before the model's;
     - 'version', but the text that would govern lacks a kind of threshold only the other states -> different rows."""
     req, other = str(row.get("requirement") or ""), str(into.get("requirement") or "")
@@ -394,10 +519,17 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
         return "different", False, difference  # its own threshold on another matter: '51 % of the team' is not '51 % of the work'
     if relation == "same" and is_bid(row) and adds_something(req, others if others is not None else full_text(into), full_text(into)):
         relation = "different"
-    if relation != "different" and category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and other_subject(req, other):
+    if relation != "different" and category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and (other_subject(req, other) or years_beside_works(req, other)):
+        return "different", False, difference
+    named, others_named = (_certificates(t) for t in (req, other))
+    if relation != "different" and is_bid(row) and not proof_only(row) and not (asks_for_papers(row) and not asks_for_papers(into)) and named and others_named and named != others_named and not (named < others_named and not _CHOICE.search(other)) and category(row) in ("certification", "product_certification", "other"):
+        return "different", False, difference  # 'ISO 27001 is mandatory' is no version of 'ISO 9001 / ISO 27001 / CMMI or equivalent': each is judged by what it names
+    if relation == "same" and is_bid(row) and not proof_only(row) and vanishing_thresholds(req, full_text(into), others or ""):
         return "different", False, difference
     if relation != "version":
         return relation, False, difference
+    if is_bid(row) and not proof_only(row) and not (asks_for_papers(row) and not asks_for_papers(into)) and len(_content(req)) >= 4 and not same_matter(req, other):
+        return "different", False, difference
     if category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and other_project(req, other):
         return "different", False, difference
     if proof_only(row) or asks_for_papers(row) and not asks_for_papers(into) or len(_content(req)) < 4 and not numbers(req):
@@ -405,9 +537,48 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
     h = harder(req, other)
     row_stricter = h == "a" if h else row_stricter
     governing, loser = (req, other) if row_stricter else (other, req)
-    if quantities(loser) - quantities(governing):
+    if quantities(loser) - quantities(governing) or hidden_thresholds(loser, governing):
         return "different", False, difference
     return "version", row_stricter, difference
+
+
+def _rule_kind(text: str) -> str:
+    """The rule a text states about who may bid or whose record counts, by name; '' when it states none."""
+    from .harvest import _BID_APART, _NOT_ALLOWED, _NOT_COUNTED, _ONE_LEAD, conduct_rule, clean_record  # noqa: PLC0415
+
+    return next((n for n, ok in (("not counted", _NOT_COUNTED.search(text)), ("one lead", _ONE_LEAD.search(text)), ("not allowed", _NOT_ALLOWED.search(text)), ("bid apart", _BID_APART.search(text)),
+                                 ("conduct", conduct_rule(text)), ("record", clean_record(text))) if ok), "")
+
+
+def nothing_lost(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The last look at what was folded away. Every step asks whether a text is kept somewhere - and the row that kept it can itself be
+    folded by the next step. So at the end: a folded text whose threshold or rule stands in no judged text any more is a row again."""
+    judged = [r for r in rows if is_bid(r)]
+    texts = [re.sub(r"\s+", " ", str(r.get("requirement") or "")) for r in judged]
+    everything = " ".join(texts)
+    back: list[dict] = []
+    for r in judged:
+        for p in list(r.get("parts") or []):
+            q = re.sub(r"\s+", " ", str(p.get("requirement") or "")).strip() if isinstance(p, dict) else ""
+            if len(q) < 25 or len(q) > 900 or p.get("title") in ("Fact-audit detail", "Value printed in the bid details") or proof_only(dict(r, requirement=q)) or earns_marks({"requirement": q}) or is_form_field({"requirement": q}) or withdrawing_this_bid({"requirement": q}):
+                continue
+            kind = _rule_kind(q)
+            gone = vanishing_thresholds(q, str(r.get("requirement") or ""), everything) or (kind and not any(_rule_kind(t) == kind and (kind in ("not allowed", "bid apart", "one lead") or len(_stems(q) & _stems(t)) >= 0.5 * len(_stems(q))) for t in texts))
+            if not gone or any(restates(q, {"requirement": t}) for t in texts):
+                continue
+            back.append({"title": p.get("title") or q[:70], "requirement": q, "rfp_sl_no": p.get("rfp_sl_no") or r.get("rfp_sl_no"), "rfp_page": p.get("rfp_page") or r.get("rfp_page"), "source_quote": p.get("source_quote") or q[:240],
+                         "stage": "bid", "category": r.get("category") or "other", "harvested": True, **({"source_file": r["source_file"]} if r.get("source_file") else {})})
+            r["parts"] = [x for x in r["parts"] if x is not p]
+            texts.append(q)
+            everything += " " + q
+    used = {str(r.get("id") or "") for r in rows}
+    n = len(rows)
+    for b in back:
+        while f"PQ-H{n}" in used:
+            n += 1
+        b["id"] = f"PQ-H{n}"
+        used.add(b["id"])
+    return rows + back, [{"id": b["id"], "rfp_page": b["rfp_page"], "text": b["requirement"][:160]} for b in back]
 
 
 def relate_rows(fixed: list[dict], new: list[dict], gw: Gateway, cfg: Settings, model: str = RUBRIC_STRONG_MODEL
@@ -417,6 +588,11 @@ def relate_rows(fixed: list[dict], new: list[dict], gw: Gateway, cfg: Settings, 
     stats: dict[str, Any] = {"asked": 0, "restated_by_code": 0, "same": 0, "version": 0, "different": 0, "unanswered": 0, "log": []}
     pending: list[dict] = []
     for r in new:
+        cut = next((o for o in out + pending if is_bid(o) and is_bid(r) and completes(str(r.get("requirement") or ""), str(o.get("requirement") or ""))), None)
+        if cut is not None:  # the same sentence, read to its end this time
+            cut["requirement"] = r["requirement"]
+            stats["completed"] = stats.get("completed", 0) + 1
+            continue
         hit = next((o for o in out + pending if is_bid(o) and restates(str(r.get("requirement") or ""), o)), None)
         if hit is not None:
             fold_same(hit, r)
@@ -477,7 +653,8 @@ def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[s
     """A harvested row read from a scoring table (or the form that repeats it): it earns marks, it does not decide who may
     bid. Needs both: the row's words are a technical row's words, and its page is a scoring page."""
     text = f"{row.get('title') or ''} {row.get('requirement') or ''}"
-    words = _content(str(row.get("requirement") or ""))
+    asked = re.split(r"(?i)\b(?:documents?|papers?|proofs?|evidence)\s+(?:required|needed|to\s+be\s+\w+)\b", str(row.get("requirement") or ""))[0]  # the item, not the papers that show it
+    words = _content(asked if len(_content(asked)) >= 3 else str(row.get("requirement") or ""))
     if len(words) < 3 or not tq_rows:
         return False
     file, page = _file_page(row)
@@ -489,7 +666,8 @@ def scored_not_required(row: dict, tq_rows: list[dict], page_texts: dict[tuple[s
             continue
         share_ = len(words & _content(f"{q.get('title') or ''} {q.get('description') or ''} {q.get('source_quote') or ''}")) / len(words)
         gap = min(abs(a - b) for a in q_nums for b in nums)
-        if gap == 0 and share_ >= 0.8 or gap == 1 and share_ >= 0.9:  # the model's page of a scoring row can be one off
+        same_number = str(row.get("rfp_sl_no") or "").strip(" .") and str(row.get("rfp_sl_no")).strip(" .") == str(q.get("rfp_sl_no") or "").strip(" .")
+        if gap == 0 and (share_ >= 0.8 or same_number and share_ >= 0.7) or gap == 1 and share_ >= 0.9:  # the model's page of a scoring row can be one off
             return True
     on_page = [t for (f, p), t in page_texts.items() if p in nums and (not file or f == file)]
     if any(re.search(r"(?i)\b\d{1,3}\s*(?:points|marks)\b", t) for t in on_page):  # the table goes on from the page before
@@ -649,8 +827,8 @@ def component_spec(row: dict) -> bool:
     return bool(_COMPONENT.search(req)) and not _SPEAKS_OF_BIDDER.search(req) and not re.search(r"(?i)\boem\b|\bcertificate\b[^.;]{0,60}\b(?:submit|enclos|attach)|\breject|\beligib|\bdisqualif", req)
 
 
-_SIGNATORY = re.compile(r"(?i)\b(?:signator(?:y|ies)|(?:person|persons|official|officer|individual|representative)s?\s+(?:who\s+(?:is|are|will\s+be)\s+)?(?:signing|authori[sz]ed)|sign(?:ing|ed)?\s+(?:of\s+)?(?:the\s+)?(?:bid|tender|proposal))\b")
-_AUTHORITY = re.compile(r"(?i)\bpowers?\s+of\s+attorney\b|\bboard(?:\s+of\s+directors)?(?:['\u2019]s?)?\s+(?:of\s+)?resolution\b|\bresolution\s+of\s+the\s+board\b|\b(?:duly|legally|properly)\s+authori[sz]ed\s+(?:by|through)\b|\bletters?\s+of\s+authori[sz]ation\b")
+_SIGNATORY = re.compile(r"(?i)\b(?:signator(?:y|ies)|(?:person|persons|official|officer|individual|representative)s?\s+(?:who\s+(?:is|are|will\s+be|has|have)?\s*)?(?:signing|signed|signs|authori[sz]ed)|sign(?:ing|ed)?\s+(?:of\s+)?(?:the\s+)?(?:bid|tender|proposal))\b")
+_AUTHORITY = re.compile(r"(?i)\bpowers?\s+of\s+attorney\b|\bboard(?:\s+of\s+directors)?(?:['\u2019]s?)?\s+(?:of\s+)?resolution\b|\bresolution\s+of\s+the\s+board\b|\b(?:duly|legally|properly)\s+authori[sz]ed\s+(?:by|through)\b|\bletters?\s+of\s+authori[sz]ation\b|\bauthori[sz]ation\s+letters?\b|\bis\s+(?:an?\s+|the\s+|duly\s+)*authori[sz]ed\s+(?:person|signatory|representative|to\s+sign)\b")
 
 
 def signatory_authority(row: dict) -> bool:
@@ -658,6 +836,16 @@ def signatory_authority(row: dict) -> bool:
     req = str(row.get("requirement") or "")
     text = f"{row.get('title') or ''}. {req}"
     return bool(_SIGNATORY.search(text) and _AUTHORITY.search(text)) and len(req) <= 700 and not re.search(r"(?i)\bseal\b[^.;]{0,30}\bdate\b|\bdear\s+sir|\bletter\s*head\b", text)
+
+
+def only_who_signs(row: dict) -> bool:
+    """The authority of the person who signs, or a bid refused for want of it: a paper to arrange. How a consortium names its lead
+    member is another matter."""
+    from .harvest import _BINDS  # noqa: PLC0415
+
+    req = str(row.get("requirement") or "")
+    refused = re.search(r"(?i)\b(?:bids?|tenders?|offers?|proposals?)\s+(?:\w+\s+){0,2}?(?:without|lacking|not\s+accompanied|missing)\b", req)
+    return category(row) != "jv_consortium" and len(req) <= 700 and bool(signatory_authority(row) or refused and (_BINDS.search(req) or _SIGNATORY.search(req) and _AUTHORITY.search(req)))
 
 
 def _list_place(row: dict) -> tuple[str, str, int] | None:
@@ -672,16 +860,27 @@ def in_eligibility_list(row: dict, rows: list[dict]) -> bool:
     mine = _list_place(row)
     if mine is None:
         return False
-    near = {p[2] for o in rows if o is not row and is_bid(o) and not signatory_authority(o) for p in [_list_place(o)] if p and p[1] == mine[1] and (p[0] == mine[0] or not p[0] or not mine[0]) and 0 < abs(p[2] - mine[2]) <= 2}
+    pages = [int(x) for x in re.findall(r"\d+", _file_page(row)[1])]
+
+    def close(o: dict) -> bool:  # item 10 of the instructions is no neighbour of items 9 and 11 of a table 40 pages earlier
+        theirs = [int(x) for x in re.findall(r"\d+", _file_page(o)[1])]
+        return not pages or not theirs or min(abs(a - b) for a in pages for b in theirs) <= 2
+
+    near = {p[2] for o in rows if o is not row and is_bid(o) and close(o) and not signatory_authority(o) for p in [_list_place(o)] if p and p[1] == mine[1] and (p[0] == mine[0] or not p[0] or not mine[0]) and 0 < abs(p[2] - mine[2]) <= 2}
     return len(near) >= 2
 
 
 _OWN_MARKS = re.compile(r"(?i)\b\d{1,3}(?:\.\d+)?\s*marks?\b|\b(?:max(?:imum)?\.?|full)\s+marks?\b|\bmarks?\s*[:=-]\s*\d|\b\d{1,3}\s*points?\s+(?:each|per|for|will|shall)\b|\b(?:max(?:imum)?\.?|score\s+of)\s+\d{1,3}\s+points?\b")
 
 
+_SLAB = re.compile(r"(?i)(?:>=?|<=?|\u2265|\u2264|\babove|\bmore\s+than|\bupto|\bup\s+to|\bbetween)\s*\d[\d.,]*\s*(?:(?:to|and|-)\s*(?:<=?|\u2264)?\s*\d[\d.,]*\s*)?(?:\w+\s+){0,3}?\d{1,2}(?=\s*(?:marks?|points?|[;,.]|$|>=?|<=?|\u2265|\babove|\bmore))")
+
+
 def earns_marks(row: dict) -> bool:
     """The row's own text says what it scores ('... 5 marks'): a scoring parameter, whatever table it was read from."""
     req = str(row.get("requirement") or "")
+    if re.match(r"(?i)\W*tq\W*\d", str(row.get("rfp_sl_no") or "")) or len(_SLAB.findall(req)) >= 2:
+        return True  # numbered in the technical table, or steps with their points: '>=2 to <5 projects 03; >=5 to <10 projects 06'
     return len(req) <= 600 and bool(_OWN_MARKS.search(req))  # a longer text only mentions marks somewhere
 
 
@@ -895,6 +1094,47 @@ def pact_text(row: dict, page_texts: dict[tuple[str, int], str]) -> bool:
     return bool(_PACT_PAGE.search(near))
 
 
+_WARRANTS = re.compile(r"(?i)\b(?:warrants?\s*(?:and|&|sand)\s*represents?|represents?\s*(?:and|&|sand)\s*warrants?|representations?\s+(?:and\s+warranties\s+)?(?:of|by)\s+the\s+(?!bidder|tenderer))")
+
+
+_BARE_PAPER = re.compile(r"(?i)^\W*(?:the\s+)?(?:bidders?|tenderers?|agency|firm)\s+(?:should|shall|must|has\s+to|have\s+to)\s+(?:submit|furnish|provide|give|attach|upload)\s+(?:an?\s+|the\s+)?(?:self-?\s?)?(?:declaration|affidavit|undertaking)\b[^.;]*\b(?:format|annexure|stamp)\b[^.;]*\.?\s*$")
+
+
+_PRESENT_BID = re.compile(r"(?i)\b(?:withdraw\w*|modif\w+|substitut\w+|revok\w+)\b[^.;]{0,80}\b(?:its|their|his|the|any|such|a)?\s*(?:bids?|tenders?|offers?|proposals?)\b")
+_WHILE_VALID = re.compile(r"(?i)\bvalidity\b|\b(?:after|before|prior\s+to|subsequent\s+to)\b[^.;]{0,40}\b(?:deadline|closing|due\s+date|last\s+date|submission|expiry|opening)\b")
+
+
+def withdrawing_this_bid(row: dict) -> bool:
+    """'No bidder may withdraw its bid before the validity ends, else the EMD is forfeited': how the present bid is handled. What the
+    bidder did in earlier tenders ('has never withdrawn after being L1') is a condition."""
+    from .harvest import _BACKED_OUT, clean_record  # noqa: PLC0415
+
+    req = str(row.get("requirement") or "")
+    return bool(_PRESENT_BID.search(req) and _WHILE_VALID.search(req)) and not _BACKED_OUT.search(req) and not clean_record(req) and len(req) <= 900
+
+
+def bare_paper(row: dict) -> bool:
+    """'The bidder should submit a declaration on stamp paper as per the given format': a paper without a word on what it declares."""
+    req = str(row.get("requirement") or "")
+    return bool(_BARE_PAPER.match(req)) and not re.search(r"(?i)\b(?:that|regarding|for|about|towards|not|non)\b|black-?\s?list|debar|litigation|conflict|consorti", req)
+
+
+def contract_representation(row: dict, page_texts: dict[tuple[str, int], str]) -> bool:
+    """'The system integrator represents and warrants to the authority that: iii. it has the financial standing ... under this
+    Agreement': the text of the draft contract, said on signing it. Nobody is asked for it with the bid."""
+    req = str(row.get("requirement") or "")
+    if re.search(r"(?i)\b(?:bidders?|tenderers?|applicants?)\b", req):
+        return False
+    file, page = _file_page(row)
+    nums = [int(x) for x in re.findall(r"\d+", page)]
+    if not nums:
+        return False
+    near = " ".join(re.sub(r"\s+", " ", t) for (f, p), t in sorted(page_texts.items()) if (not file or f == file) and nums[0] - 1 <= p <= nums[-1])
+    lead = _WARRANTS.search(near)
+    at = near.find(re.sub(r"\s+", " ", req)[:40])
+    return bool(lead) and at > lead.start() and len(re.findall(r"(?i)\bthis\s+(?:agreement|contract)\b", near)) >= 3
+
+
 _VALIDITY = re.compile(r"(?i)\b(?:bids?|offers?|tenders?|proposals?|quotations?)\b[^.;]{0,60}?\bvalid(?:ity)?\b|\bvalidity\s+(?:period\s+)?of\s+(?:the\s+)?"
                        r"(?:bids?|offers?|tenders?|proposals?)\b|\bvalid\s+for\b[^.;]{0,60}\b(?:opening|submission)\s+of\b")
 
@@ -910,13 +1150,13 @@ def join_declarations(rows: list[dict]) -> tuple[list[dict], int]:
     """What the bidder declares about itself in ONE signed letter or form (no conviction, no pending investigation, no
     withheld deposit ...) is proved by that one paper: one row whose requirement lists every declared fact. Rows with a
     threshold, a version or a standard of their own stay apart, and so does a declaration that is alone in its form."""
-    from .harvest import _DECLARED_FACT  # noqa: PLC0415
+    from .harvest import _BACKED_OUT, _DECLARED_FACT  # noqa: PLC0415
 
     groups: list[list[dict]] = []
     for r in rows:
         req = str(r.get("requirement") or "")
         if not (r.get("harvested") and is_bid(r)) or r.get("variants") or standards(req) or quantities(req) & {"money", "percent", "count"} \
-                or not re.search(r"\b(?:I\s*/\s*[Ww]e|We|I|[Oo]ur)\b", req) or not (_DECLARED_FACT.search(req) or re.match(r"\W*(?:I\s*/\s*)?(?:We|we|I)\s+(?:have|are|hereby|further|certify|declare)\b", req)):
+                or _BACKED_OUT.search(req) or not re.search(r"\b(?:I\s*/\s*[Ww]e|We|I|[Oo]ur)\b", req) or not (_DECLARED_FACT.search(req) or re.match(r"\W*(?:I\s*/\s*)?(?:We|we|I)\s+(?:have|are|hereby|further|certify|declare)\b", req)):
             continue
         file, page = _file_page(r)
         nums = [int(x) for x in re.findall(r"\d+", page)]
@@ -959,6 +1199,33 @@ def conduct_out_of_price(rows: list[dict]) -> list[dict]:
     return out
 
 
+_FORMAL_PROMISE = re.compile(r"(?i)\bconfidential|\b(?:abide|agree)\b[^.;]{0,60}\b(?:terms|conditions)\b|\bterms\s+(?:and|&)\s+conditions\b[^.;]{0,60}\baccept|\bnot\s+bound\s+to\s+(?:accept|shortlist)")
+
+
+def lift_conditions(rows: list[dict]) -> list[dict]:
+    """'Disputes go to the courts of the State. Corrupt practices lead to disqualification.' read as one formality: the sentence that
+    says for what conduct or record a bidder is refused is a condition of its own, whatever stands around it."""
+    from .harvest import _CERTIFIES, _DECLARED_FACT, _SENTENCE, clean_record, conduct_rule, first_sentences, linked_to_consultant  # noqa: PLC0415
+
+    out: list[dict] = []
+    for r in rows:
+        req = str(r.get("requirement") or "")
+        sents = [x.strip() for x in _SENTENCE.split(req) if x and x.strip()]
+        own = [x for x in sents if (conduct_rule(x) or clean_record(x) or linked_to_consultant(x)) and not re.search(r"(?i)\bthis\s+agreement\b", x)]
+        rest = " ".join(x for x in sents if x not in own)
+        facts = [x for x in sents if x in own or _DECLARED_FACT.search(x)]
+        if is_bid(r) and facts and len(facts) < len(sents) and all(x in facts or _FORMAL_PROMISE.search(x) for x in sents):
+            out.append(dict(r, requirement=" ".join(facts), source_quote=first_sentences(facts[0]), split_by_code=True))
+            continue  # 'We keep all information secret. We have not been blacklisted.': only the second is a condition
+        if str(r.get("stage") or "bid") not in ("submission", "none") or not own or len(rest) < 25 or _CERTIFIES.search(req) or r.get("signed_form"):
+            out.append(r)
+            continue
+        out.append(dict(r, requirement=rest, source_quote=first_sentences(rest)))
+        out += [dict({k: v for k, v in r.items() if k != "id"}, title="No corrupt or fraudulent practice" if conduct_rule(x) else first_sentences(x, 70), requirement=x,
+                     source_quote=first_sentences(x), category="other", stage="bid", split_by_code=True) for x in own]
+    return out
+
+
 def place_counting_rules(rows: list[dict]) -> tuple[list[dict], int]:
     """A rule on what counts as proof (which projects or papers, whose record, a paper accepted in place of another) goes to the
     rows whose proof it is about: their ``evidence_required``, for experience also ``counting_rules``."""
@@ -985,18 +1252,24 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
                     pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
     (nothing in them is judged); a harvested bid condition is checked (stage), then placed by ``relate_rows``."""
-    from .harvest import MERGE_NOTES, clean_record, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
+    from .harvest import MERGE_NOTES, clean_record, finish_first_pass, signed_commitment, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
     from .separate import separate_rows  # noqa: PLC0415
 
-    table, cut_t = separate_rows(table)  # a paragraph that states several conditions: a row for each
-    harvested, cut_h = separate_rows(conduct_out_of_price(harvested))
+    from .pointers import follow_pointers  # noqa: PLC0415
+
+    table, _ = follow_pointers(finish_first_pass(table, pages or []), pages)
+    harvested, _ = follow_pointers(harvested, pages)
+    table, cut_t = separate_rows(split_records(table))  # a paragraph that states several conditions: a row for each
+    harvested, cut_h = separate_rows(split_records(lift_conditions(conduct_out_of_price(harvested))))
     # called a formality by the reader, a conduct rule would be merged into the conflict-of-interest row and never be judged
-    harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and (conduct_rule(str(r.get("requirement") or "")) or clean_record(str(r.get("requirement") or "")) or linked_to_consultant(str(r.get("requirement") or "")))
+    harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and (conduct_rule(str(r.get("requirement") or "")) or clean_record(str(r.get("requirement") or "")) or linked_to_consultant(str(r.get("requirement") or "")) or str(r.get("stage") or "") == "submission" and signed_commitment(r))
                  else r for r in harvested]
     # the authority of the person who signs, asked as an item of the eligibility list, is one of its conditions whatever the paper
     lists = table + harvested
     harvested = [dict(r, stage="bid", list_item=True) if r.get("stage") in ("bid", "submission") and signatory_authority(r) and in_eligibility_list(r, lists) else r for r in harvested]
     table = [dict(r, stage="bid") if r.get("stage") == "submission" and signatory_authority(r) and in_eligibility_list(r, table) else r for r in table]
+    lists = table + harvested
+    table, harvested = ([dict(r, stage="submission") if is_bid(r) and only_who_signs(r) and not in_eligibility_list(r, lists) else r for r in part] for part in (table, harvested))
     heads = [r for r in harvested if table_heading(r)]
     harvested = [r for r in harvested if not table_heading(r)]
     table = [dict(r, stage="submission") if is_bid(r) and table_heading(r) else r for r in table]
@@ -1008,8 +1281,10 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     for r in bid:
         if r.get("list_item"):
             continue
-        if names_a_document(r) or component_spec(r) or device_sheet(r) and not in_eligibility_list(r, lists) or optional_claim(r) or garbled(r) or hosting_spec(r, lists) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts):
+        if names_a_document(r) or component_spec(r) or device_sheet(r) and not in_eligibility_list(r, lists) or optional_claim(r) or garbled(r) or hosting_spec(r, lists) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts) or bare_paper(r) or withdrawing_this_bid(r):
             r["stage"] = "submission"
+        elif contract_representation(r, page_texts):
+            r["stage"] = "post_award"
         elif price_evaluation(r) or earns_marks(r) or scored_not_required(r, tq_rows or [], page_texts):
             r["stage"] = "later_stage"
             scored += 1

@@ -25,7 +25,7 @@ import httpx
 from ..credentials import CredentialError, resolve_llmthing_auth
 from ..settings import USER_AGENT, Settings, settings
 
-RETRYABLE = {429, 502, 503, 504}
+RETRYABLE = {429, 502, 503, 504, 520, 521, 522, 523, 524}  # 52x: the proxy in front could not reach the server for a moment
 # The gateway refusing a request because the app is at its concurrency limit, whatever the status code. Nothing ran:
 # it is waited out (with jitter, honouring Retry-After) within the total wait window, outside the retry count.
 _CONCURRENCY = re.compile(r"concurren|limited to \d+ (?:concurrent|simultaneous|parallel)", re.I)

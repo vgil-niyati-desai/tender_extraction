@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.app.rubric.fact_enrich import own_facts
+from backend.app.rubric.fact_enrich import place_facts
 from backend.app.rubric.harvest import (Clause, _combine_parts, _passage, one_row_per_list, bid_by_wording, candidates, verify_new_rows, cut_text, first_sentences, harvest, join_units, keep_with_list, left_out,
                                         needs_second_look, printed_on, states_a_rule,                                        segment, stage_answers, strip_signature, units, with_its_list)
 from backend.app.rubric.relations import (asks_nothing, fee_handling, fix_polarity_titles, fold_version, harder, join_declarations, mark_who_applies, buyer_or_letter_talk, name_the_conduct, places, subject, names_a_document, general_acceptance, is_form_field, only_a_preference, only_bid_validity, pact_text, place_harvested, says_nothing_itself, spec_line, relate_rows, restates,
@@ -873,10 +873,10 @@ def test_an_item_of_an_eligibility_list_stays_with_its_list():
 def test_fact_audit_adds_only_printed_facts_of_the_row_itself():
     a, b = row("PQ-4", "Minimum 250 employees"), row("PQ-12", NOTE)
     page = f"Minimum 250 employees. Certificate from the Head of HR. {NOTE} EPFO challan for March."
-    assert own_facts(f"Certificate from the Head of HR. {NOTE}", a, [a, b], page) == "Certificate from the Head of HR."
-    assert own_facts("Minimum 250 employees.", a, [a, b], page) == ""  # already there
-    assert own_facts("Must hold ISO 9001.", a, [a, b], page) == ""  # not printed
-    assert own_facts("EPFO challan for March.", a, [a, b], page) == "EPFO challan for March."
+    assert place_facts(f"Certificate from the Head of HR. {NOTE}", a, [a, b], page) == ("", "Certificate from the Head of HR", [NOTE])
+    assert place_facts("Minimum 250 employees.", a, [a, b], page) == ("", "", [])  # already there
+    assert place_facts("Must hold ISO 9001.", a, [a, b], page) == ("", "", [])  # not printed
+    assert place_facts("EPFO challan for March.", a, [a, b], page) == ("", "EPFO challan for March", [])
 
 
 # M11 - gap check -------------------------------------------------------------------------------------------------------
