@@ -8,6 +8,7 @@ from typing import Any
 
 from . import patterns as P
 from .context import Ctx, EvidenceBag, part
+from .pms_client import PMSError
 from .policy import DNM, MEETS, PARTIAL, UTV
 from . import scope as S
 from .rules import certificate_gap, certificate_verdict, gstin_pan_consistent, id_variants, turnover_verdict, years_in_business
@@ -392,6 +393,48 @@ _EXPERIENCE_OF_WORK = re.compile(r"experience\s+(?:of\s+\d+\s*years?\s+)?(?:in|o
                                  r"(?:company|firm|bidder))\w+", re.I)
 
 
+# a duty to supply information about the bidder's clients ('provide client contact details', 'furnish names,
+# addresses and phone numbers of clients', 'give three client references'): the bidder's own list, not a fact of past
+# work that PMS documents can prove
+_INFO_VERB = r"\b(?:provide|give|furnish|submit|share|enclose|attach|mention|indicate|list)(?:s|d|ed|ing)?\b"
+_CLIENTS = r"(?:clients?|customers?|buyers?|purchasers?|references?|referees?)"
+_INFO_OBJECT = (rf"(?:clients?|customers?|buyers?|purchasers?)['’]?s?['’]?\s*(?:contacts?\s*(?:details|information|"
+                rf"info|numbers?|persons?|nos?\.?)?|references?|referees?|details|names?|addresses?|list)\b|"
+                rf"contact\s*(?:details|information|info|numbers?|persons?|nos?\.?)\s+(?:of|for)\s+(?:the\s+|its\s+|"
+                rf"their\s+|all\s+|such\s+)?(?:\w+\s+){{0,2}}?{_CLIENTS}|"
+                rf"references?\s+(?:of|from)\s+(?:the\s+|its\s+|their\s+)?(?:\w+\s+){{0,2}}?(?:clients?|customers?)|"
+                rf"names?\s*,?\s*(?:and\s+)?(?:full\s+|complete\s+|postal\s+)?addresses?[^.;]{{0,50}}?(?:phone|"
+                rf"telephone|mobile|contact|e-?mail)[^.;]{{0,50}}?{_CLIENTS}|"
+                rf"(?:list|details|particulars)\s+of\s+(?:the\s+|its\s+|their\s+)?(?:\w+\s+){{0,2}}?(?:clients?|"
+                rf"customers?)\s+(?:with|along\s+with|including)\s+(?:their\s+)?(?:contact|names?|addresses?|phone)")
+_INFO_DUTY = re.compile(rf"{_INFO_VERB}[^.;]{{0,40}}?(?:{_INFO_OBJECT})", re.I)
+# the reason the information is asked ('for verification of successful implementations') and which clients are meant
+# ('clients for whom similar work was done') name no condition of their own
+_INFO_PURPOSE = re.compile(r"\b(?:for|to\s+enable|to\s+allow|to\s+facilitate)\s+(?:the\s+)?(?:purpose\s+of\s+)?"
+                           r"(?:(?:independent|cross)[\s-]*)?(?:verification|verifying|verify|reference|cross[\s-]?check)"
+                           r"\w*\b.*$|\bso\s+that\b.*$|\b(?:for|to|with|of|by)\s+whom\b.*$", re.I | re.S)
+# a past-work condition of the bidder's own ('must have implemented', 'experience in', 'similar works')
+_PAST_WORK = re.compile(r"\b(?:ha(?:ve|s|ving)|had)\s+(?:been\s+)?(?:\w+\s+){0,3}?(?:implemented|executed|completed|"
+                        r"undertaken|delivered|supplied|installed|commissioned|deployed|worked|engaged|experience|"
+                        r"carried\s+out|successfully)\b|\bexperience\s+(?:of|in|with|on|for)\b|"
+                        r"\b(?:similar|completed|executed)\s+(?:works?|projects?|assignments?|orders?)\b", re.I)
+
+
+def information_duty(crit: dict[str, Any]) -> bool:
+    """The row's condition is only a duty to supply client information (contact details, references, names,
+    addresses and phone numbers of clients); no sentence of the requirement states a past-work condition of its own.
+    A real experience row that asks for a client certificate or contacts as proof is not one."""
+    sents = condition_sentences(crit.get("requirement") or "")
+    duty = [s for s in sents if _INFO_DUTY.search(s)]
+    if not duty:
+        return False
+    for s in sents:
+        own = _INFO_PURPOSE.sub("", s) if s in duty else s
+        if _PAST_WORK.search(own):
+            return False
+    return True
+
+
 def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[str], str]:
     """(check types, how): deterministic mapping first; the LLM only when the category says nothing.
 
@@ -407,6 +450,8 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
     if len(_PARTICULARS.findall(req)) >= 3 and (not threshold or len(_PARTICULARS.findall(req)) >= 5):
         return ["declaration"], "rule"  # a form of particulars (name, address, phone ...) the bidder fills
     if declaration_proof(criterion):  # the row's own accepted proof is a self-declaration / undertaking
+        return ["declaration"], "rule"
+    if information_duty(criterion):  # 'provide client contact details': a list the bidder attaches, not experience
         return ["declaration"], "rule"
     base = _category_types(criterion, cat, req, text, threshold)
     keyword = _keyword_types(criterion, req, text, threshold)
@@ -3060,17 +3105,27 @@ def check_declaration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> tuple
         kinds = sorted({str(h.get("document_type")) for h in hits})
         findings.append("PMS search ('blacklisted', 'debarred') found no blacklisting or debarment order against "
                         "the company" + (f"; non-tender documents mentioning the words: {', '.join(kinds)}" if hits else ""))
-    lib = ctx.pms.get("library", q=crit.get("title") or "declaration")
+    lib_failed = ""
+    try:
+        lib = ctx.pms.get("library", q=crit.get("title") or "declaration")
+    except PMSError as error:  # the reusable-text look-up is a hint only: its failure keeps the declaration's action
+        lib, lib_failed = {}, f" (PMS look-up for reusable text failed: {error})"
     items = lib.get("results") or lib.get("items") or lib.get("library") or []
     if items:
         first = items[0]
         findings.append(f"proposal library has a reusable text for this: {first.get('title') or first.get('heading') or first.get('id')}")
-    kind = "a form or format the bidder fills" if _FORM.search(crit.get("requirement") or "") else \
+    info = information_duty(crit)
+    kind = "information the bidder supplies (its clients' contact details / references), not an experience " \
+        "condition" if info else \
+        "a form or format the bidder fills" if _FORM.search(crit.get("requirement") or "") else \
         "a submission formality (fee, security, consortium or similar)" if str(crit.get("category") or "").lower() in \
         {"bid_security", "emd", "tender_fee", "jv_consortium", "consortium", "submission"} else "a self-declaration item"
     p = part(crit.get("title") or "Declaration", "declaration", UTV,
-             f"{kind}: PMS cannot prove it; the bidder provides it", decided_by="rule", notes=findings)
-    if kind.startswith("a form"):
+             f"{kind}: PMS cannot prove it; the bidder provides it{lib_failed}", decided_by="rule", notes=findings)
+    if info:
+        p["actions"] = ["attach the client list with contacts (client names, addresses, phone numbers)"]
+        p["own_action_only"] = True  # the list is what is submitted, not a self-declaration / affidavit
+    elif kind.startswith("a form"):
         p["actions"] = ["fill the prescribed form/format (" + (crit.get("title") or "form") + ")"]
     elif kind.startswith("a submission"):
         p["actions"] = ["complete the submission formality: " + (crit.get("title") or "")]
