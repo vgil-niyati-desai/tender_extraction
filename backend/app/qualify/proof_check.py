@@ -1040,6 +1040,8 @@ def verify(condition: str, answer: Any, papers: list[Paper], bid: date | None, p
         return re.fullmatch(r"\d{1,2}|[ivx]+|[a-h]", tokens[i][0]) is not None and re.match(r"\s*[.)](?!\d)", tail) is not None and re.search(r"(?:^|[\s(:;,.•])$", head) is not None
 
     def noun(i: int) -> bool:  # 'ISO 9001 and ISO 27001 certifications': the word for what the names before it are
+        if tokens[i][0] == "same":  # 'and the same shall be certified': points back, unlike 'the same client'
+            return i + 1 < len(tokens) and tokens[i + 1][0] in ("shall", "should", "must", "will", "has", "is", "may")
         return tokens[i][0] in ("certification", "certifications", "certificate", "certificates") and bool({i - 1, i - 2} & covered)
 
     gone = [i for i, t in enumerate(tokens) if not mark(i) and not noun(i) and not any(a <= t[1] < b for a, b in fig.done) and i not in covered and i not in away and (t[0] in _TIGHT or t[0] not in _FREE)]
