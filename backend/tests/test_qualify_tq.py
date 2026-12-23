@@ -345,11 +345,28 @@ def test_a_row_that_names_no_product_means_the_tenders_software():
 
 
 def test_heading_row_without_marks_gives_its_conditions_to_its_children():
-    rows = M.with_parents([{"id": "A", "rfp_sl_no": "1.2", "title": "ERP", "description": "At least 2 ERP projects for dairies.", "max_marks": 0},
+    rows = M.with_parents([{"id": "A", "rfp_sl_no": "1.2", "title": "ERP", "description": "The bidder should have done at least 2 ERP projects for dairies.", "max_marks": 0},
                            {"id": "B", "rfp_sl_no": "1.2(a)", "title": "Modules", "description": "8 modules: 5 marks", "max_marks": 5},
                            {"id": "C", "rfp_sl_no": "1.20", "title": "Other", "description": "x", "max_marks": 5}])
     assert "dairies" in rows[1]["_parent_text"] and "_parent_text" not in rows[2]
     assert "dairies" in E.conditions(rows[1])
+
+
+def test_a_bare_heading_is_no_condition():
+    rows = M.with_parents([{"id": "A", "rfp_sl_no": "2", "title": "Strength of the firm", "description": "Strength of the firm", "max_marks": 0},
+                           {"id": "B", "rfp_sl_no": "2.1", "title": "Projects", "description": "x", "max_marks": 5}])
+    assert "_parent_text" not in rows[1]
+
+
+@pytest.mark.parametrize("check, printed, words", [
+    ({"verdict": "total_corrected", "stated_total": 80.0, "note": "the technical part carries 80 marks"}, 80, "corrected to 80"),
+    ({"verdict": "rows_recovered", "rows": ["Local office: 5"]}, 80, "Local office: 5"),
+    ({"verdict": "tender_inconsistent", "note": "every printed row is there; a contradiction in the tender"}, 100, "contradiction in the tender"),
+    ({"verdict": "unresolved", "unclaimed": ["p.4 Training: 20"]}, 100, "p.4 Training: 20"),
+    (None, 100, "the reason is not known"), (None, 80, None), (None, None, None)])
+def test_the_total_uses_the_extractions_own_marks_check(check, printed, words):
+    t = M.totals([{"max_marks": 80, "needs_person_marks": 80}], printed, check)
+    assert (words in t["warnings"][0]) if words else not t["warnings"]
 
 
 def test_person_rows_keep_their_marks_in_the_total(monkeypatch):

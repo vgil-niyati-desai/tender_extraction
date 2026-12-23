@@ -38,6 +38,9 @@ Its maximum is split into four figures that always add up to it:
   words; one missing thing means no marks, and it is named.
 * A minimum or slab reached only with tax included is possible, not proven.
 * A CMMI level shown only by a certification body's certificate is possible: it is not a CMMI Institute appraisal.
+* Work of the right kind whose papers leave at most two conditions unsaid is possible and names them; a condition the papers
+  contradict means it does not count (LLMThing decides which; no answer means contradicted).
+* A completion letter that is still an unfilled template proves nothing, also next to a real order.
 * The firm's age never proves years in a kind of work.
 * A row that counts something PMS checks do not count (users, modules without a list, audit reports, offices) runs its
   evidence check, and the marks go to a person.
@@ -45,6 +48,7 @@ Its maximum is split into four figures that always add up to it:
 
 ## Known limits
 * The rows' marks are taken as extracted: a shared maximum split over sub-rows, or a section scaled to another total, is not
-  corrected; the total warns when the rows do not add up to the tender's total.
+  corrected. When the rows and the total differ, the extraction's `evaluation_method.marks_check` says why (wrong total, rows
+  recovered, contradiction in the tender, unclear); rubrics without it only get the difference stated.
 * An unnamed certificate counts when the row's list is open ("e.g.", "etc.").
 * Order values come from amounts quoted in award documents.

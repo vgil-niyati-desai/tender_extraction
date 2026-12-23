@@ -445,13 +445,14 @@ CHECKS = {I.EXPERIENCE: experience, I.YEARS: years, I.TURNOVER: turnover, I.OTHE
 def with_parents(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A heading row that carries conditions but no marks ('1.2 ... at least 2 ERP projects ...: 0') passes them to the
     rows numbered under it ('1.2(a) modules covered: 5')."""
-    heads = [(str(x.get("rfp_sl_no") or "").strip(), x) for x in rows if not float(x.get("max_marks") or 0)]
+    heads = [(str(x.get("rfp_sl_no") or "").strip(), x) for x in rows if not float(x.get("max_marks") or 0) and
+             len(I.strip_marking(str(x.get("description") or "")).split()) >= 8]  # a bare heading ('Firm strength') is no condition
     out = []
     for x in rows:
         no = str(x.get("rfp_sl_no") or "").strip()
         head = next((h for n, h in heads if n and no != n and re.match(re.escape(n) + r"(?:\W|[a-z])", no, re.I)), None)
         if head is not None and float(x.get("max_marks") or 0):
-            x = {**x, "_parent_id": head["id"], "_parent_text": I.strip_marking(str(head.get("description") or head.get("title") or ""))}
+            x = {**x, "_parent_id": head["id"], "_parent_text": I.strip_marking(str(head.get("description") or ""))}
         out.append(x)
     return out
 
@@ -531,16 +532,36 @@ def _failed(item: dict[str, Any], error: Exception) -> dict[str, Any]:
             "person_reason": "the check failed; a person must look", "error": f"{type(error).__name__}: {error}"}
 
 
-def totals(rows: list[dict[str, Any]], printed: float | None) -> dict[str, Any]:
+def marks_note(have: float, printed: float | None, check: dict[str, Any] | None) -> str | None:
+    """Why the rows and the tender's total differ: the extraction's own finding (evaluation_method.marks_check) when the rubric
+    has one, else only that they differ (older rubrics)."""
+    kind = (check or {}).get("verdict")
+    if kind == "total_corrected":
+        return f"the total was corrected to {check.get('stated_total'):g}: {check.get('note') or 'the printed total was not the technical one'}"
+    if kind == "rows_recovered":
+        return ("the extraction had missed rows and read them from the printed marks table (check them): "
+                + "; ".join(str(x) for x in check.get("rows") or []))
+    if kind == "tender_inconsistent":
+        return str(check.get("note") or f"the tender's own figures disagree: its rows add to {have:g}, its text says {printed:g}")
+    if not printed or abs(have - printed) <= 0.5:
+        return None
+    if kind == "unresolved":
+        open_ = "; ".join(str(x) for x in check.get("unclaimed") or [])
+        return (f"the rows add to {have:g} marks but the tender's total is {printed:g}, and the extraction could not settle why"
+                + (f" (printed rows no criterion covers: {open_})" if open_ else "") + ": a person must check the marks table")
+    return f"the rows add to {have:g} marks but the tender's total is {printed:g}; the reason is not known, check the marks table"
+
+
+def totals(rows: list[dict[str, Any]], printed: float | None, check: dict[str, Any] | None = None) -> dict[str, Any]:
     def total(key: str) -> float:
         return round(sum(float(x.get(key) or 0) for x in rows), 2)
     out = {"max_marks": total("max_marks"), "proven_marks": total("proven_marks"), "possible_marks": total("possible_marks"),
            "needs_person_marks": total("needs_person_marks"), "not_available_marks": total("not_available_marks"),
            "covered_items": sum(1 for x in rows if x.get("covered")), "uncovered_items": sum(1 for x in rows if not x.get("covered")),
            "tender_total": printed, "warnings": []}
-    if printed and abs(out["max_marks"] - printed) > 0.01:
-        out["warnings"].append(f"the rows add to {out['max_marks']:g} marks but the tender's total is {printed:g}: a section may be "
-                               "scaled, or a row missing or read twice; the figures above are per row as printed")
+    note = marks_note(out["max_marks"], printed, check)
+    out["marks_check"] = (check or {}).get("verdict")
+    out["warnings"] += [note] if note else []
     return out
 
 
@@ -567,13 +588,14 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
             rows.append(evaluate_item(ctx, item))
         except Exception as error:  # noqa: BLE001 - one row failing is reported, never turned into marks
             rows.append(_failed(item, error))
-    printed = (rubric.get("evaluation_method") or {}).get("total_technical_marks")
+    method = rubric.get("evaluation_method") or {}
+    printed = method.get("total_technical_marks")
     out = {"schema_version": SCHEMA, "mode": "hybrid" if llm.enabled else "rules_only",
            "generated_at": datetime.now().isoformat(timespec="seconds"),
            "tender": {"title": meta.get("title"), "rubric": str(rubric_path), "bid_date": bid_date.isoformat() if bid_date else None,
                       "bid_date_source": bid_text},
            "extraction": link.extraction_block(raw, rubric, Path(rubric_path), tender_id=None, tender_id_source=None, only=only),
-           "totals": totals(rows, float(printed) if printed and not only else None), "items": rows,
+           "totals": totals(rows, float(printed) if printed and not only else None, None if only else method.get("marks_check")), "items": rows,
            "metrics": {"seconds": round(time.monotonic() - t0, 1), "stages_seconds": {k: round(v, 1) for k, v in ctx.stage_seconds.items()},
                        "llm": llm.metrics(), "pms": dict(pms.stats)}}
     pms.close()
