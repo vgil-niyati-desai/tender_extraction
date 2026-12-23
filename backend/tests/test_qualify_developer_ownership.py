@@ -19,7 +19,7 @@ PAGES = {"cr": {1: "Extracts from the Register of Copyrights\nTitle of the work:
 
 
 def _ctx(tmp_path, tender):
-    return Ctx(_pms(tmp_path, COPYRIGHT, PAGES), QualifyLLM(enabled=False), BID, tender)
+    return Ctx(_pms(tmp_path, COPYRIGHT, PAGES), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, tender)
 
 
 def test_developer_wording_is_routed_to_product_ownership():

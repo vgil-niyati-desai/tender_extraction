@@ -11,7 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks, link, papers, read_test, services, versions
+from . import checks, link, papers, services, single, versions
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience, experience_text, min_value
 from .llm import QualifyLLM
@@ -21,7 +21,6 @@ from .pms_client import PMSError, ReadOnlyPMS
 from .policy import UTV, finalize
 from .report import write_outputs
 from .template import flagged
-from ..qualify_tq.asked import checklist
 
 SCHEMA_VERSION = "qualify/2"  # /2 adds the "extraction" block and criterion_fingerprint (link.py)
 
@@ -141,18 +140,30 @@ def scan_notes(parts: list[dict[str, Any]], bag: EvidenceBag, asks_value: bool =
 def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     """The verdict of a row; of a condition the tender states in two versions, that of the stricter one (versions.py)."""
     verdict = versions.judge_versions(ctx, crit, lambda c: _judge_row(ctx, c))
-    if verdict.get("verdict") == "Meets" and ctx.llm.enabled:  # a remark on words of the condition nobody read (read_test.py)
-        listed = checklist(ctx.llm, crit.get("title") or "", str(crit.get("requirement") or ""), section=crit.get("id"))
-        types = verdict.get("check_types") or []
-        verdict = read_test.remark(ctx, {**crit, "_types": types}, verdict, listed, _judge_row)
+    verdict = single.could_not_run(ctx, verdict)
+    if verdict.get("verdict") == "Meets":
+        if why := getattr(ctx.llm, "unguarded", ""):
+            return {**verdict, "unguarded": why}
+        verdict = single.safeguard(ctx, crit, verdict, _judge_row)  # taken apart into its single conditions, each of them met; fails closed
     return verdict
+
+
+def meets_stands(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], evidence: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """May this row's Meets stand? {"stands": bool, "unread": [words no check read], "not_shown": [words looked for and not shown], "row": the
+    verdict that follows}. ``verdict`` as evaluate() writes it; ``evidence`` replaces its papers. The tender's papers are read through ``ctx``."""
+    given = {**verdict, "evidence": evidence} if evidence is not None else verdict
+    after = single.safeguard(ctx, row, given, _judge_row)
+    return {"stands": after.get("verdict") == "Meets", "unread": list(after.get("not_checked") or []),
+            "not_shown": [p["asked_words"] for p in after.get("parts") or [] if p.get("asked_words") and p.get("verdict") != "Meets"], "row": after}
 
 
 def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     started = time.monotonic()
     bag = EvidenceBag(crit["id"])
     with ctx.stage("classify"):
-        if crit.get("_types"):  # decided again on a shorter text (read_test): the same checks look at it
+        if crit.get("_only"):  # one condition of a row, taken out of its sentence (single.py)
+            types, how = list(crit["_only"]), "rule"
+        elif crit.get("_types"):  # decided again on a shorter text (read_test): the same checks look at it
             types, how = [t for t in crit["_types"] if t not in ("similar_experience", "compliance_experience")], "rule"
         else:
             types, how = checks.classify(crit, ctx)

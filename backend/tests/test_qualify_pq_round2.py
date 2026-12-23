@@ -354,7 +354,7 @@ def _cmmi_ctx(tmp_path, pages, bid):
         return httpx.Response(200, json={"document": {"file_name": q.get("id"), "_id": q.get("id")},
                                          "pages": {"1": pages.get(q.get("id"), "")}})
     pms = ReadOnlyPMS(tmp_path / "c", config_path=cfg, transport=httpx.MockTransport(handler), min_interval=0)
-    return Ctx(pms, QualifyLLM(enabled=False), bid, {})
+    return Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), bid, {})
 
 
 def test_a_cmmi_certificate_dated_after_the_bid_is_not_in_force(tmp_path):
@@ -711,7 +711,13 @@ def test_a_registry_listing_is_a_visible_unchecked_part(crit):
 ])
 def test_a_plain_certificate_row_has_no_registry_part(crit):
     assert C.unchecked_parts(crit, ["certification"]) == []
-    assert C.unchecked_parts({**crit, "requirement": crit["requirement"] + " Listed on PARS."}, ["turnover"]) == []
+    other = C.unchecked_parts({**crit, "requirement": crit["requirement"] + " Listed on PARS."}, ["turnover"])
+    assert not [p for p in other if not p["part"].startswith("Condition not checked: ")]  # a certificate the row's check does not read is said, no registry part
+
+
+def test_must_not_hide_the_only_sentence_when_no_check_reads_it():
+    got = C.uncovered_condition_parts({"requirement": "The bidder must have a valid CMMI Level 3 certificate."}, ["turnover"])
+    assert len(got) == 1 and got[0]["unchecked_condition"]
 
 
 # ---------------------------------------------------------------- registered office demanded in a named place

@@ -24,7 +24,7 @@ class Failing(PMS):
 
 
 def ctx(pms):
-    c = Ctx(pms, QualifyLLM(enabled=False), date(2026, 3, 11), {})
+    c = Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), date(2026, 3, 11), {})
     c.identity["legal_name"] = "LAKESIDE SYSTEMS LIMITED"
     return c
 

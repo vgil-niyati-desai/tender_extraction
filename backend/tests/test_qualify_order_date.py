@@ -48,7 +48,7 @@ def test_offer_quotation_and_reference_dates_are_not_the_orders_date():
 
 class _Docs(Ctx):
     def __init__(self, docs):
-        super().__init__(None, QualifyLLM(enabled=False), BID, {})
+        super().__init__(None, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
         self._fake = docs
 
     def doc(self, doc_id, pages=None, max_chars=12000):

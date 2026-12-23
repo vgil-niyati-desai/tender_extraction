@@ -42,7 +42,7 @@ def _ctx(tmp_path, staff, cap=60, seen=None):
         return httpx.Response(200, json={"company_documents": []})
 
     pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
-    return Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    return Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
 
 
 FIVE = "The bidder must have a dedicated technical support team with at least 5 certified professionals."

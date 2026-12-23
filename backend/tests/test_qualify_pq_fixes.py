@@ -51,7 +51,7 @@ def _pms(tmp_path: Path, docs: list[dict], pages: dict[str, dict[int, str]], sta
 
 
 def _ctx(tmp_path, docs, pages, bid=BID, **kw):
-    return Ctx(_pms(tmp_path, docs, pages, **kw), QualifyLLM(enabled=False), bid, {})
+    return Ctx(_pms(tmp_path, docs, pages, **kw), QualifyLLM(enabled=False, unguarded="test of the rules alone"), bid, {})
 
 
 IDENTITY_DOCS = [{"id": "gst", "document_type": "GST Registration Certificate", "file_name": "GST.pdf"},
@@ -437,7 +437,7 @@ def test_unlinked_completion_certificate_is_attached_by_the_clients_name(tmp_pat
         return httpx.Response(200, json={"results": [r for r in results if q.split()[0] in r["client"].lower()]})
 
     pms = ReadOnlyPMS(tmp_path / "c", config_path=cfg, transport=httpx.MockTransport(handler), min_interval=0)
-    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     projects = [{"id": "p1", "client": "The Bhandara District Central Co-operative Bank Ltd"},
                 {"id": "p2", "client": "Jalna Merchants Bank"}]
     targets = [({"id": "po1", "document_type": "Purchase Order"}, projects[0])]

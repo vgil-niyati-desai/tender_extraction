@@ -50,7 +50,7 @@ def _ctx(tmp_path, pages, bid=BID, kind="CMMI Certificate"):
         return httpx.Response(200, json={"document": {"file_name": f"{q.get('id')}.pdf", "_id": q.get("id")},
                                          "pages_available": [1], "pages": {"1": pages.get(q.get("id"), "")}})
     pms = ReadOnlyPMS(tmp_path / "c", config_path=cfg, transport=httpx.MockTransport(handler), min_interval=0)
-    return Ctx(pms, QualifyLLM(enabled=False), bid, {})
+    return Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), bid, {})
 
 
 # ---------------------------------------------------------------- (b) complete sequence -> Does Not Meet

@@ -24,7 +24,7 @@ def _run(tmp_path, text, accounts=True):
     if accounts:
         docs += [{"id": f"f{y}", "document_type": "Financial Statement", "file_name": f"FS {y}.pdf"} for y in (2024, 2025)]
         pages |= {f"f{y}": {1: f"Balance Sheet for the year ended 31st March {y}"} for y in (2024, 2025)}
-    ctx = Ctx(_pms(tmp_path, docs, pages), QualifyLLM(enabled=False), date(2026, 6, 1), {})
+    ctx = Ctx(_pms(tmp_path, docs, pages), QualifyLLM(enabled=False, unguarded="test of the rules alone"), date(2026, 6, 1), {})
     return evaluate(ctx, {"id": "A", "title": "Returns", "category": "tax_registration", "requirement": text})
 
 

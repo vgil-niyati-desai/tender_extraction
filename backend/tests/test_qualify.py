@@ -334,7 +334,7 @@ def test_experience_without_llm_is_unable_to_verify_and_makes_no_llm_call(tmp_pa
         return httpx.Response(200, json={"results": []})
 
     pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
-    llm = QualifyLLM(enabled=False)
+    llm = QualifyLLM(enabled=False, unguarded="test of the rules alone")
     ctx = Ctx(pms, llm, BID, {})
     crit = {"id": "PQ-4", "requirement": "Experience in developing websites for educational institutes during last "
                                          "five years", "search_keywords": ["website"]}
@@ -359,7 +359,7 @@ def test_a_pms_failure_in_one_check_type_leaves_the_other_parts_standing(tmp_pat
 
     monkeypatch.setattr(pipeline.checks, "check_legal_entity", entity)
     monkeypatch.setattr(pipeline, "check_experience", experience)
-    ctx = Ctx(None, QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(None, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     out = pipeline.evaluate(ctx, {"id": "PQ-2", "category": "legal_entity", "requirement": "Private Limited ... "
                                   "With minimum 5 years of experience in Website Design"})
     assert [p["verdict"] for p in out["parts"]] == [MEETS, UTV] and out["verdict"] == PARTIAL
@@ -716,7 +716,7 @@ def test_personnel_explanation_carries_the_epf_caveat(tmp_path):
              "issue_date": "2026-05-06"}]})
 
     pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
-    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     parts = check_personnel(ctx, {"id": "PQ-7", "personnel": [{"role": "software developers"}]}, EvidenceBag("PQ-7"))
     assert parts[0]["verdict"] == MEETS
     assert "EPF ECR return (wage month not stated) lists 103 members vs 484 VGIL staff" in parts[0]["explanation"]
@@ -947,7 +947,7 @@ def test_headcount_uses_register_and_payroll_proof(tmp_path):
              "issue_date": "2026-03-20"}]})  # filed before the row's 31.03.2026
 
     pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
-    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     req = ("Minimum of 250 employees on the rolls in India and a minimum of 500 employees overall, as on 31.03.2026. "
            "Certificate from the Head of HR, supported by EPFO ECR/challan.")
     parts = check_personnel(ctx, {"id": "PQ-4", "requirement": req}, EvidenceBag("PQ-4"))
@@ -979,7 +979,7 @@ def test_registrations_are_each_a_part(tmp_path):
                                          "pages_available": list(pages), "pages": {str(a): b for a, b in pages.items()}})
 
     pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
-    ctx = Ctx(pms, QualifyLLM(enabled=False), date(2025, 1, 10), {})
+    ctx = Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), date(2025, 1, 10), {})
     req = ("registrations towards incorporation of the firm, EPF, ESI registration, GST registration etc. The bidder "
            "shall also possess PAN; Income Tax Returns filed for FY 2023-24")
     parts = {p["part"]: p["verdict"] for p in check_tax_registration(ctx, {"id": "PQ-9", "requirement": req},
@@ -1010,7 +1010,7 @@ def test_pure_experience_criteria_send_the_whole_requirement_and_the_tender_scop
     mixed = experience_text({"requirement": "The bidder shall be a Private Limited Company. With minimum 5 years of "
                                             "experience in Website Design", "check_types": ["legal_entity", "similar_experience"]})
     assert mixed.startswith("With minimum 5 years")
-    ctx = Ctx(None, QualifyLLM(enabled=False), BID, {"title": "Housekeeping manpower for the Shrine Board"})
+    ctx = Ctx(None, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {"title": "Housekeeping manpower for the Shrine Board"})
     assert "Housekeeping manpower" in _tender_context(ctx) and "THIS tender" in _tender_context(ctx)
 
 
@@ -1072,7 +1072,7 @@ def test_fix_round_regressions_amounts_alternatives_and_scope_context():
         ("MLWB", ids["mlwb"], "same", [2], {"1": [{"option": pq8["options"][0], "quoted_as": "web portal for client mlwb"}]}),
         attrs=attrs), bag, window=None, bid_date=BID, years_n=None, proof=None, alts=pq8)
     assert res["verdict"] == MEETS and len(res["attributes"]) == 2
-    ctx = Ctx(None, QualifyLLM(enabled=False), BID, {"title": "AP public libraries AI platform"})
+    ctx = Ctx(None, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {"title": "AP public libraries AI platform"})
     assert _tender_context(ctx, "Minimum eight (8) years of experience in software development") == ""
     assert "AP public libraries" in _tender_context(ctx, "similar services completed in the last three years")
 
@@ -1187,7 +1187,7 @@ ECR_DOCS = [{"id": "mar", "document_type": "PF Return (ECR)", "issue_date": "202
 def test_headcount_uses_the_payroll_proof_for_the_period_asked_and_reports_the_shortfall(tmp_path):
     from backend.app.qualify.checks import check_personnel
 
-    ctx = Ctx(_staff_pms(tmp_path, ECR_DOCS), QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(_staff_pms(tmp_path, ECR_DOCS), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     req = ("Minimum of 250 employees on the rolls in India, as on 31.03.2026. Certificate from HR, supported by EPFO "
            "ECR/challan for March 2026 for employees in India.")
     p = check_personnel(ctx, {"id": "PQ-4", "requirement": req}, EvidenceBag("PQ-4"))[0]
@@ -1205,7 +1205,7 @@ def test_headcount_uses_the_payroll_proof_for_the_period_asked_and_reports_the_s
 def test_generic_headcount_roles_and_role_without_designation_show_the_payroll_count(tmp_path):
     from backend.app.qualify.checks import check_personnel
 
-    ctx = Ctx(_staff_pms(tmp_path, ECR_DOCS), QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(_staff_pms(tmp_path, ECR_DOCS), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     # 'Employees' is a headcount, not a job title
     p = check_personnel(ctx, {"id": "PQ-2", "requirement": "with not less than 300 employees on its payroll",
                               "personnel": [{"role": "Employees", "count": 300}]}, EvidenceBag("PQ-2"))[0]
@@ -1220,7 +1220,7 @@ def test_generic_headcount_roles_and_role_without_designation_show_the_payroll_c
 def test_qualification_and_institute_conditions_are_recognised(tmp_path):
     from backend.app.qualify.checks import check_personnel
 
-    ctx = Ctx(_staff_pms(tmp_path, ECR_DOCS), QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(_staff_pms(tmp_path, ECR_DOCS), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     req = ("The bidder must have on its roll at least 15 technically qualified professionals from Premier Institutes. "
            "'Premier Institutes' shall mean institutions ranked among the Top 100 in the NIRF Engineering Ranking.")
     p = check_personnel(ctx, {"id": "PQ-3", "requirement": req,
@@ -1248,7 +1248,7 @@ def test_certificate_held_but_scope_not_covering_the_work_is_unable_to_verify_na
                                          "pages_available": [1], "pages": {"1": iso[1]}})
 
     pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
-    ctx = Ctx(pms, QualifyLLM(enabled=False), date(2026, 5, 1), {})  # before this edition's audit date
+    ctx = Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), date(2026, 5, 1), {})  # before this edition's audit date
     scoped = {"id": "PQ-3", "requirement": "The bidder should possess ISO 9001:2015, or latest updated version of the "
               "Certification in providing quality Housekeeping Facility Services.",
               "certifications": [{"type": "ISO", "standard": "ISO 9001:2015"}]}
@@ -1382,7 +1382,7 @@ def _cert_ctx(tmp_path, docs, pages):
                                                       "_id": k}, "pages_available": [1], "pages": {"1": pages[k][1]}})
     tmp_path.mkdir(parents=True, exist_ok=True)
     pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
-    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     ctx.identity["legal_name"] = "ASHA FACILITY SERVICES PVT LTD"
     return ctx
 
@@ -1437,7 +1437,7 @@ def test_named_certificates_go_through_the_same_generic_path(tmp_path):
                                          "pages_available": [1], "pages": {"1": page[1]}})
 
     pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
-    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     ctx.identity["legal_name"] = "ASHA FACILITY SERVICES PVT LTD"
     crit = {"id": "C", "requirement": "Empanelment with CERT-In for web application security audit, mobile application "
                                       "security audit."}
@@ -1695,7 +1695,7 @@ def test_one_period_resolver_for_named_indian_financial_years():
 
 class _DocCtx(Ctx):
     def __init__(self, docs, bid=date(2026, 11, 12)):
-        super().__init__(None, QualifyLLM(enabled=False), bid, {"final_submission_date": "12.11.26"})
+        super().__init__(None, QualifyLLM(enabled=False, unguarded="test of the rules alone"), bid, {"final_submission_date": "12.11.26"})
         self._fake = docs
 
     def company_docs(self):
@@ -1892,7 +1892,8 @@ def test_skipped_conditions_are_routed_or_shown_and_boilerplate_is_not_flagged()
     combined = finalize({"id": "PQ-C"}, [
         {"part": "CMMI", "check_type": "certification", "verdict": MEETS, "explanation": "level 5", "evidence_ids": [eid],
          "decided_by": "rule"}, got[0]], bag.items)
-    assert combined["verdict"] == PARTIAL and combined["needs_review"]
+    assert combined["verdict"] == UTV and combined["needs_review"] and combined["explanation"].startswith("Not checked: ")
+    assert "Proven: CMMI" in combined["explanation"].split("\n")[0]
 
 
 def test_net_worth_erosion_is_computed_from_the_same_figures():

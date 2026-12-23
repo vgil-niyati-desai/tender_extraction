@@ -21,14 +21,15 @@ from __future__ import annotations
 import copy
 import json
 import re
+from datetime import date
 from typing import Any, Callable
 
+from . import patterns as P
 from .context import Ctx
 from .policy import MEETS
 
-NOT_CHECKED = "Meets, but not checked: "  # the first line of such a row
 _LIGHT = set("a an the of or and in on for to with by from at as is are be been being was were has have had having it its their this that these those which who such any per etc then also if when should "
-             "shall must may will would can could bidder bidders tenderer firm company agency vendor least minimum maximum not less more than valid copy possess possessing hold holding maintain submit provide".split()) - {"not"}
+             "shall must may will would can could bidder bidders tenderer firm company agency vendor least minimum maximum not less more than valid copy reported possess possessing hold holding maintain submit provide".split()) - {"not"}
 _WORDS = re.compile(r"[a-z]+|\d[\d,.]*", re.I)
 FINDING_SYSTEM = (
     "A condition of an Indian tender was checked for one company. You get the CONDITION, the FINDINGS (what the check has established as true for this company) and some PHRASES of the condition that no rule "
@@ -45,11 +46,54 @@ FINDING_SYSTEM = (
 
 def _content(text: str) -> set[str]:
     out = set()
-    for w in _WORDS.findall(str(text or "").lower()):
+    for w in _WORDS.findall(str(text or "").lower().replace("organiz", "organis").replace("authoriz", "authoris")):
         w = w.strip(".,").replace(",", "")
         if w and (w not in _LIGHT) and (len(w) > 1 or w.isdigit()):
             out.add(w if w[0].isdigit() else re.sub(r"(?<=[a-z]{3})(?:ments?|ations?|ions?|ing|ed|ies|es|s|y|e)$", "", w))
     return out
+
+
+_UPPER = re.compile(r"\b(?:not\s+(?:be\s+)?(?:more|older|later|exceed\w*|greater)|at\s*most|maximum|max\.?|below|less\s+than|up\s*to|within|before)\b", re.I)
+
+
+def _figures_settled(phrase: str, words: str) -> bool:
+    """Figures of the phrase are settled only by a figure of the same sort that reaches them (or stays under an upper limit); a law or
+    standard by its own number."""
+    from .experience import _AMOUNT, plain_numbers, quoted_amounts
+
+    days = lambda t: {d for m in P.DATE_TOKEN.finditer(t) if (d := P._token_date(m))} | {date.fromisoformat(x) for x in re.findall(r"\b20\d\d-[01]\d-[0-3]\d\b", t)}  # noqa: E731
+    asked_day, seen = days(phrase), days(words)
+    if re.fullmatch(r"\W*as\s+(?:on|of|at)\s+(?:the\s+)?(?:\d{1,2}(?:st|nd|rd|th)?\s*[-/. ]\s*)?(?:\d{1,2}|[A-Za-z]{3,9})\.?\s*[-/., ]\s*(?:19|20)\d\d\W*", phrase, re.I):
+        return True  # only the day a fact is looked at: whether it held then is what the model was asked
+    if asked_day:  # 'as on 31.03.2026' is settled by that day, 'on or before' and the like by an earlier one
+        return bool(asked_day & seen) or bool(seen) and bool(re.search(r"\b(?:before|not\s+later|by|till|until|up\s*to)\b", phrase, re.I)) and min(seen) <= max(asked_day)
+    phrase, words = plain_numbers(phrase), plain_numbers(words)
+    asked, have = quoted_amounts([phrase]), quoted_amounts([words])
+    upper = bool(_UPPER.search(phrase)) and not re.search(r"\bnot\s+(?:be\s+)?less\s+than\b", phrase, re.I)
+    if asked:
+        return bool(have) and (min(have) <= max(asked) if upper else max(have) >= max(asked))
+    share = r"(\d+(?:\.\d+)?)\s*(?:\(\w+\)\s*)?(times|%|per\s*cent)"
+    if of := re.findall(share, phrase, re.I):  # 'twice the value of the bid', '30 % of it': a share of something else is settled only by that share
+        return {(float(n), w[:3].lower()) for n, w in of} <= {(float(n), w[:3].lower()) for n, w in re.findall(share, words, re.I)}
+    rest, got = re.findall(r"\d+(?:\.\d+)?", _AMOUNT.sub(" ", phrase)), [float(x) for x in re.findall(r"\d+(?:\.\d+)?", words.replace(",", ""))]
+    if not rest:
+        return True
+    if any(len(x) >= 4 for x in rest):  # a year, an Act, a standard: the number itself
+        return all(float(x) in got for x in rest if len(x) >= 4) or bool(re.search(r"\bAct\b", phrase)) and "act" in words.lower()
+    return bool(got) and (min(got) <= max(map(float, rest)) if upper else max(got) >= max(map(float, rest)))
+
+
+_COMMON_SHORT = set("GST GSTIN PAN TAN ISO IEC CMMI RFP NIT EOI LOI LOA INR EMD MSME LLP OEM OSD PSU PSE CBS ERP SLA FAT PAT CIN UDIN ROC MCA THE AND FOR WITH INDIA IT ITES ICT CSP MSP ASP SI JV PF EPF EPFO ESI ESIC ITR UTR".split())
+
+
+def _names(phrase: str) -> set[str]:
+    """Places, bodies and standards a phrase names: an abbreviation ('NASSCOM', 'NABCB') or a single capitalised word after 'in', 'with',
+    'by' ('in Bihar', 'recognised by Meity'); words that only begin a title ('Main Bidder') are none."""
+    text = phrase or ""
+    out = [w for w in re.findall(r"\b[A-Z]{3,}\b", text) if w not in _COMMON_SHORT]
+    out += re.findall(r"\b(?:in|at|near|with|by|from|within)\s+(?:the\s+)?(?:(?:State|city|town|district|UT)\s+of\s+)?([A-Z][a-z]+[A-Z]?[a-z]*)\b(?!\s+[A-Z])", text)
+    return {w for w in _content(" ".join(out)) if w not in _content("Goods Services India Indian Government State Central Country Bidder Tender Company Form Annexure Clause Section Year January February March April May June July August "
+                                                                     "September October November December")}
 
 
 def _cut(value: Any, words: str) -> Any:
@@ -75,9 +119,11 @@ def without(crit: dict[str, Any], words: str) -> dict[str, Any]:
     return {k: v if k in _KEEP else _cut(v, words) for k, v in crit.items()}
 
 
-def _signature(verdict: dict[str, Any]) -> str:
-    """Everything the decision says: verdict, parts with their names, reasons, gaps and notes, the papers and facts it used."""
-    parts = [{k: v for k, v in p.items() if k in ("part", "verdict", "explanation", "gaps", "fixable", "notes", "needs_review", "formality", "shortfall", "actions")} for p in verdict.get("parts") or []]
+def _signature(verdict: dict[str, Any], row: str) -> str:
+    """Everything the decision says: verdict, parts with their names, reasons, gaps and notes, the papers and facts it used. Of a part's
+    name only what the check wrote itself: words it merely copied from ``row``, the whole condition, say nothing about reading them."""
+    copied = _content(row)  # the same words for both wordings that are compared; by stem, figures too: '20 certified hackers' becomes '... 20 certified hacker'
+    parts = [{k: " ".join(w for w in str(v).split() if _content(w) and not _content(w) <= copied) if k == "part" else v for k, v in p.items() if k in ("part", "verdict", "explanation", "gaps", "fixable", "notes", "needs_review", "formality", "shortfall", "actions")} for p in verdict.get("parts") or []]
     used = sorted(f"{e.get('file_name')} {e.get('page')} {e.get('fact')} {e.get('supports_part')}" for e in verdict.get("evidence") or [])
     return json.dumps([verdict.get("verdict"), verdict.get("basis"), parts, used, verdict.get("actions"), verdict.get("pms_findings")], ensure_ascii=False, default=str)
 
@@ -108,13 +154,16 @@ def read_by_rules(ctx: Ctx, crit: dict[str, Any], judge: Callable[[Ctx, dict[str
     decision still says it after it was taken out of the condition ('registered under the Companies Act', 'net worth positive')."""
     if not [t for t in crit.get("_types") or [] if t not in ("similar_experience", "compliance_experience")]:
         return {}  # past work only: read_test.unread asks its own replay
-    twin, base = _rules_only(ctx), None
+    twin, base, row = _rules_only(ctx), None, str(crit.get("requirement") or "")
     out: dict[str, str] = {}
     for words in phrases:
         if base is None:
-            base = _signature(judge(twin, crit))
+            whole = judge(twin, crit)
+            if not all(p.get("verdict") == MEETS for p in whole.get("parts") or [] if not p.get("formality")):
+                return {}  # the rules do not reach the Meets by themselves here: that they say something else without a phrase means nothing
+            base = _signature(whole, row)
         shorter = judge(twin, without(crit, words))
-        if not _same(base, _signature(shorter), words):
+        if not _same(base, _signature(shorter, row), words):
             out[words] = "read by a rule"
         elif _content(words) <= _content(" ".join(findings(shorter, names=True))):
             out[words] = "stated by the check itself"
@@ -143,47 +192,12 @@ def findings(verdict: dict[str, Any], names: bool = False) -> list[str]:
     return list(dict.fromkeys(" ".join(x.split()) for x in out if x))
 
 
-def unread(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any], asked: list[dict[str, Any]],
-           judge: Callable[[Ctx, dict[str, Any]], dict[str, Any]]) -> list[dict[str, Any]]:
-    """The entries of the list that the decision did not check, with ``how`` of the others noted on them."""
-    text, said = str(crit.get("requirement") or ""), findings(verdict)
-    replays = [r for (cid, _), r in ctx.replays.items() if cid == crit["id"]]
-    open_: list[dict[str, Any]] = []
-    phrases = [a for a in asked if _content(a["words"])]
-    for a in phrases:
-        if _preferred(text, a["words"]):
-            a["how"] = "a preference, not a condition"
-    rules = read_by_rules(ctx, crit, judge, [a["words"] for a in phrases if not a.get("how")])
-    for a in phrases:
-        if a.get("how"):
-            continue
-        words = _content(a["words"])
-        if a["words"] in rules:
-            a["how"] = rules[a["words"]]
-        elif any(words <= r["seen"] for r in replays):
-            a["how"] = "seen by both readings on the counted projects"
-        elif any(r["again"](a["words"]) for r in replays):
-            a["how"] = "read by the past-work rules"
-        else:
-            open_.append(a)
-    _ask_findings(ctx, crit, open_, said + [x for r in replays for x in r["conditions"]])
-    left = [a for a in phrases if not a.get("how")]
-    for letter in {a["either"][0] for a in phrases if a.get("either")}:  # one whole branch of a choice is enough
-        branches: dict[str, list[dict]] = {}
-        for a in phrases:
-            if a.get("either") and a["either"][0] == letter:
-                branches.setdefault(a["either"], []).append(a)
-        if any(all(a.get("how") for a in b) for b in branches.values()):
-            left = [a for a in left if not (a.get("either") and a["either"][0] == letter)]
-    return left
-
-
 def _ask_findings(ctx: Ctx, crit: dict[str, Any], open_: list[dict[str, Any]], said: list[str]) -> None:
     if not open_ or not said or not ctx.llm.enabled:
         return
     told = "\n".join(f"- {x[:700]}" for x in said)[:9000]
     got = ctx.llm.json_call("read_test", FINDING_SYSTEM, f"CONDITION: {str(crit.get('requirement') or '')[:3000]}\n\nFINDINGS:\n{told}\n\nPHRASES:\n"
-                            + "\n".join(f"{n}. {a['words']}" for n, a in enumerate(open_, 1)), max_tokens=110 * len(open_) + 300, section=crit.get("id"),
+                            + "\n".join(f"{n}. {a['words']}" + (f"   (the word in '{a['in']}')" if a.get("in") else "") for n, a in enumerate(open_, 1)), max_tokens=110 * len(open_) + 300, section=crit.get("id"),
                             model=ctx.llm.judge_model) or {}  # the fast model leaves twice as many needless phrases (measured)
     plain = re.sub(r"\W+", " ", told).lower()
     for x in got.get("phrases") or []:
@@ -195,25 +209,11 @@ def _ask_findings(ctx: Ctx, crit: dict[str, Any], open_: list[dict[str, Any]], s
             continue
         pieces = [re.sub(r"\W+", " ", w).strip().lower() for w in re.split(r";|\.{2,}|…|\n|\band\b", str(x.get("settled_by") or ""))]
         words = [w for w in pieces if len(w) >= 4]  # often put together from two findings: each piece must stand there
+        if words and _names(a["words"]) - _content(told):
+            continue  # a place, body or standard the findings never name is not settled, whatever the model says
+        if words and not _figures_settled(a["words"], str(x.get("settled_by") or "")):
+            continue
         if words and all(w in plain for w in words):
             a["how"] = f"settled by the finding: '{str(x['settled_by'])[:160]}'"
         elif not words and not re.search(r"\d", re.sub(r"^\W*\(?\w{1,3}[).]\W*$", "", a["words"])):  # a figure asks something, a list mark does not
             a["how"] = "asks nothing by itself"
-
-
-def remark(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any], listed: dict[str, Any], judge: Callable[[Ctx, dict[str, Any]], dict[str, Any]]) -> dict[str, Any]:
-    """A row that reads Meets says which words of the condition nobody looked at, for the reviewer. The verdict never changes: of the rows
-    where such words are left, about two in three are met all the same (measured 23 Dec, referee_pack_phrases)."""
-    if verdict.get("verdict") != MEETS or verdict.get("basis") == "declaration":
-        return verdict
-    if not listed.get("ok"):  # no list, no remark; kept for the record only
-        return {**verdict, "read_test": {"asked": [], "problems": listed.get("problems") or ["no answer"]}}
-    asked = [dict(a) for a in listed["asked"]]
-    left = list(dict.fromkeys(a["words"] for a in unread(ctx, crit, verdict, asked, judge)))
-    out = {**verdict, "read_test": {"asked": asked, "problems": []}}
-    if left:
-        said = "; ".join(f"'{w}'" for w in left)
-        out["not_checked"], out["needs_review"] = left, True  # its own field: the screen shows it first, also where a row shows only its parts
-        out["explanation"] = f"{NOT_CHECKED}{said}.\n{verdict.get('explanation') or ''}"
-        out["review_reasons"] = [f"not checked: {said}", *(verdict.get("review_reasons") or [])]
-    return out

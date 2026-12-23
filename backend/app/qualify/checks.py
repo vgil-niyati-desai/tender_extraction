@@ -258,9 +258,11 @@ def unchecked_parts(crit: dict[str, Any], types: list[str]) -> list[dict[str, An
 
 # words that show a sentence's condition is one the row's checks read (per check type)
 _COVER_WORDS = {
-    "oem": r"in-?house|\bOEMs?\b|authori[sz]|partner|manufacturer|providers?|\bown(?:s|er|ed)?\b|\bIPR\b|copyright|MAF",
+    "oem": r"in-?house|\bOEMs?\b|authori[sz]|partner|manufacturer|providers?|\bown(?:s|er|ed)?\b|\bIPR\b|copyright|MAF|"
+           r"original\s+(?:software\s+)?developer|\bOSD\b",
+    "tax_registration": TYPE_WORDS["tax_registration"] + r"|\breturns?\b",
     "declaration": _FORMALITY_WORDS.pattern,
-    "similar_experience": r"experience|implement|projects?|works?\b|orders?|clients?|customers?|executed|completed|"
+    "similar_experience": r"experience|implement|projects?|works?\b|orders?|clients?|customers?|executed|completed|in\s+the\s+[\w/ &-]{2,60}\s+(?:field|domain|sector)\b|"
                           r"engaged|providing|supplied|deliver",
     "certification": TYPE_WORDS["certification"] + r"|certified|\btier\b|PCI|CMMI",
     "authorisation_document": r"attorney|resolution|authori[sz]",
@@ -274,7 +276,7 @@ _NOT_OWN_CONDITION = re.compile(r"^\W*(?:note|n\.b|for\s+example|e\.g|i\.e|if|in
                                 r"(?:evidence|proof)|\b(?:produced|uploaded|enclosed|attached|furnished|submitted)\b|"
                                 r"\bconsidered\b|non-?responsive|photo-?cop|\bmeans\b|\bshall\s+mean\b|refers?\s+to|"
                                 r"\bshall\s+be\s+(?:the|deemed|treated|taken)\b|purview", re.I)
-_ABBREV_END = re.compile(r"\b(?:Rs|i\.e|e\.g|No|Nos|viz|approx|Ltd|Pvt|Sr|Cl|\d+(?:\.\d+)*)\.$", re.I)
+_ABBREV_END = re.compile(r"\b(?:Rs|i\.e|e\.g|No|Nos|viz|approx|Ltd|Pvt|Sr|Cl|\d+(?:\.\d+)*)\.$|(?:^|[\s(:;])(?:[ivx]{1,4}|[a-z])\.$", re.I)  # also the marker of a list item: 'a valid: I. GST ...'
 
 
 def condition_sentences(text: str) -> list[str]:
@@ -309,12 +311,12 @@ _MEASURABLE = re.compile(r"\d|certif|licen[cs]|ISO|CMMI|subscription|support|end
 def uncovered_condition_parts(crit: dict[str, Any], types: list[str]) -> list[dict[str, Any]]:
     """A paragraph with several conditions: a condition sentence that none of the row's checks reads is shown as not
     checked (Unable to Verify, needs_review), never silently dropped. The subject (who may meet it) is set aside."""
-    if not types or set(types) <= {"declaration"} or "other" in types:
-        return []
+    if not types or set(types) <= {"declaration"} or "other" in types or crit.get("_only"):
+        return []  # _only: one condition taken out of its row; every other sentence has its own turn (single.py)
     sents = [x for x in condition_sentences(condition_text(crit)) if _CONDITION_SENTENCE.search(x)
              and len(x.split()) > 4 and not _NOT_OWN_CONDITION.search(x) and not _RULE_ONLY.search(x)
              and not _FOREIGN_SUBJECT.match(x)]  # a foreign bidder's duty is not this bidder's condition
-    if len(sents) < 2:
+    if not sents:
         return []
     rx = []
     for t in types:
@@ -875,6 +877,9 @@ def check_registration_state(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -
                 gaps=[f"registration in {want} not shown"])
 
 
+_BARE_EXPERIENCE = re.compile(r"\byears?['\u2019]?\s+(?:of\s+)?experience\b(?!\s+(?:in|of|with|as|on)\b)", re.I)
+
+
 def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
     text = crit.get("requirement") or ""
     m = re.search(r"\b(\d{1,2}|" + "|".join(P.NUM_WORDS) + r")\s*(?:\(\s*\w+\s*\)\s*)?(?:completed\s+|full\s+)?"
@@ -896,6 +901,9 @@ def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
                                        fact=f"incorporated {inc.isoformat()}", supports="years in business")
                     verdict, why = years_in_business(inc, ref, min_years)
                     why = why.replace("the bid date", f"the reference date ({ref_how})")
+                    why += "; in existence since then" if verdict == MEETS else ""
+                    if _BARE_EXPERIENCE.search(text) and not field_of_years(text):
+                        why += "; the row names no field for the years of experience: read as the company's age"
                     return part("Years in business", "years_in_business", verdict, why, [ev],
                                 noncompliance=[ev] if verdict == DNM else None)
     return part("Years in business", "years_in_business", UTV, "incorporation date not found on a page")
@@ -911,7 +919,20 @@ _FIELD_YEARS = re.compile(
     r"(?P<c>[A-Za-z][\w /&\-]{2,90}?)(?=\s*(?:\b(?:as\s+on|as\s+of|with|including|before|prior|preceding|from)\b|[.;,(]|$))", re.I)
 _FIELD_NONE = re.compile(r"^\W*(?:same|similar|its|their|this|any|last|relevant|professional|(?:\d+|\w+)\s+years?)\b|\bIndia\b\W*$", re.I)
 _SOFTWARE_WORK = re.compile(r"\bsoftware\b|\bERP\b|core\s+banking|\bCBS\b|application\s+development|web\s*-?\s*portal|website|mobile\s+app|"
-                            r"information\s+technology|\bIT\b|\bITES\b|\bICT\b|e-?governance", re.I)
+                            r"information\s+technology|(?-i:\bIT\b)(?!\s+(?:may|is|was|has|had|shall|will|would|should|must|can|park|city|tower|building)\b)|\bITES\b|\bICT\b|e-?governance", re.I)
+# a letterhead or address line names the client's or the bidder's own site, not a work: 'TO WHOMSOEVER IT MAY CONCERN', 'Website: www...', 'IT Park'
+_LETTERHEAD = re.compile(r"\bwebsite\s*[:\-]|\bwww\.|https?:|@|to\s+whom(?:so)?ever|^\W*to\b[\s,.:]*$", re.I)
+_DEVELOPING = re.compile(r"\bdevelop|\bdesign|\bcustomi[sz]|\bimplement", re.I)
+
+
+def line_of_work(page: str, field: str) -> str | None:
+    """The line of a client's paper that names work of the asked kind; for a field of development one that names making it, not only software."""
+    for line in (x.strip() for x in page.splitlines()):
+        if len(line) >= 12 and _SOFTWARE_WORK.search(line) and not _LETTERHEAD.search(line) and (not _DEVELOPING.search(field) or _DEVELOPING.search(line)):
+            return line
+    return None
+
+
 MAX_FIELD_DOCS = 12
 
 
@@ -955,7 +976,7 @@ def field_years_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[s
             continue
         for page, t in sorted(pages.items()):
             days = [f for f in P.date_facts(t) + X.order_date_facts(t) if f["date"] <= start and f["role"] in ("award", "start", "document")]
-            work = next((line.strip() for line in t.splitlines() if _SOFTWARE_WORK.search(line) and len(line.strip()) >= 12), None)
+            work = line_of_work(t, field)
             if not days or not work or (ctx.template_scan(d["id"]) or {}).get("level") == "template":
                 continue
             meta.setdefault("client_name", p.get("client"))
@@ -963,7 +984,7 @@ def field_years_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[s
                    bag.add_quote(meta, pages, days[0]["quote"], page=page, extracted_by="pattern", fact=f"dated {days[0]['date'].isoformat()}", supports=label)]
             if all(ids) and not any(e.get("doubtful") for e in bag.items if e["id"] in ids):  # a figure with two readings proves nothing: the next paper
                 return part(label, "years_in_business", MEETS, f"a client's paper of {days[0]['date'].isoformat()} shows this work, {n} years or more before "
-                            f"{ref.isoformat()}: {meta.get('file_name')}", ids)
+                            f"{ref.isoformat()}: {meta.get('file_name')}: '{' '.join(work.split())[:140]}'", ids)
     return gap
 
 
@@ -1626,6 +1647,8 @@ def iso_alternatives(text: str) -> set[str]:
     """The standards of the row that are alternatives of one list (two or more of them, joined by 'or'); empty when there are none.
     'ISO 9001 and ISO 22301 or ISO 14001' offers a choice between the last two only."""
     m = _ISO_ALTERNATIVES.search(text or "")
+    if m and re.search(r"\bor\b\s*(?:an?\s+|any\s+)?(?:other\s+)?(?:equivalent|similar)\W*$", m.group(0), re.I) and len(re.findall(r"\bor\b", m.group(0), re.I)) == 1:
+        return set()  # 'ISO 9001, ISO 14001 or equivalent': an equivalent may replace each of them, one of them does not replace the others
     named = {x.split("-")[0] for x in re.findall(r"\d{4,5}(?=\D|$)", re.sub(r"[:\-]\s*(?:19|20)\d{2}\b", " ", m.group(0)))} if m else set()
     return named if len(named) >= 2 else set()
 
@@ -1795,6 +1818,9 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
             _apply_issuer(p, issuer, [(chosen["meta"], chosen["pages"], chosen["page"])], bag, label)
         parts.append(p)
     choice = iso_alternatives(crit.get("requirement") or "")
+    if not choice and len(parts) > 1 and re.search(r"\bor\s+(?:an?\s+|any\s+)?(?:other\s+)?(?:equivalent|similar)\b", crit.get("requirement") or "", re.I):
+        parts[0]["notes"].append("the row says 'or equivalent': read as an equivalent for each named certificate, so all of them are asked; if one is meant to be enough, "
+                                 "ask the tender's authority")
     among = [p for p, (fam, _, _) in zip(parts, required) if fam.split("-")[0] in choice]
     if len(among) > 1:
         order = {MEETS: 0, PARTIAL: 1, UTV: 2, DNM: 3}
@@ -2299,8 +2325,8 @@ def check_tax_registration(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> 
                                   ids, noncompliance=ids))
             else:
                 parts.append(part("GST registration", "tax_registration", MEETS,
-                                  f"registered under GST, GSTIN {g['gstin']}, valid from {g.get('validity', {}).get('from')} "
-                                  f"to {to or 'not stated'}", ids,
+                                  f"registered under GST by its registration certificate, GSTIN {g['gstin']}"
+                                  + (f", valid from {begin} to {to or 'not stated'}" if (begin := (g.get("validity") or {}).get("from")) else ""), ids,
                                   notes=["active status on the GST portal on the bid date is not checked"]
                                   + ([f"the copy in PMS was printed on {meta[PRINTED_LATER]}, after the bid date: attach the copy that "
                                       "was held on the bid date"] if meta.get(PRINTED_LATER) else [])))
