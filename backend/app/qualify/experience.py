@@ -903,6 +903,7 @@ def _why_not(a: dict, attr_list) -> str:
     elif a.get("work_type") == "close":
         bits.append("a related but different kind of system")
     bits += [c for c in a.get("caveats") or [] if "excluded by" in c or "not development" in c
+             or "another kind of client" in c
              or "look-back start" in c or "no quoted amount" in c]
     missing = [n for n in a["missing"] if n != a.get("excluded_attr")]
     if missing:
@@ -922,6 +923,91 @@ GOVT_TYPES = {"govt", "government", "psu", "govt_company", "government_company",
 _CLIENT_OPTION = re.compile(r"institut|college|universit|school|compan|firm|bank|department|government|ministr|"
                             r"organi[sz]ation|societ|corporation|ngo|psu|undertaking|board|authorit", re.I)
 _CATCH_ALL = re.compile(r"^\s*(?:other|any other|similar|or similar|etc)\b", re.I)
+
+
+# an attribute that states the minimum value (whole words: 'Rs' inside 'Universities' is no rupee sign)
+VALUE_ATTR = re.compile(r"\b(?:value|cost|amount|worth|fees?|price|lakhs?|lacs?|crores?)\b|\bRs\b\.?|\bINR\b|₹", re.I)
+
+# Specific kinds of client a requirement can ask for: (label, the kind as the requirement names it, the kind in a
+# client's name, judge client_type values of that kind). A requirement that names only such kinds is not met by a
+# client of another kind, however close the work.
+CLIENT_KINDS = (
+    ("educational institution",
+     re.compile(r"\buniversit(?:y|ies)\b|\bcolleges?\b|\bschools?\b|\beducational\b|\bacademic\s+institut\w*|"
+                r"\binstitut(?:es?|ions?)\s+of\s+(?:higher\s+)?(?:education|learning)", re.I),
+     re.compile(r"universit|college|school|vidyalaya|vidyapee?th|academy|\binstitute\b|\bIIT|\bIIM|\bNIT\b|educat|"
+                r"shiksha", re.I), {"educational"}),
+    ("bank / financial institution",
+     re.compile(r"\bbanks?\b|financial\s+institutions?|\bNBFCs?\b|\bRRBs?\b|credit\s+societ\w*|insurance\s+compan\w*",
+                re.I),
+     re.compile(_CLIENT_WORDS["bank"], re.I), {"cooperative"}),
+    ("municipal body",
+     re.compile(r"\bmunicipal\w*|urban\s+local\s+bod\w*|\bULBs?\b|nagar\s+(?:nigam|palika|parishad|panchayat)", re.I),
+     re.compile(r"municipal|nagar\s+(?:nigam|palika|parishad|panchayat)|mahanagar|corporation\s+of\s+(?:greater\s+)?"
+                r"[a-z]+|city\s+corporation|\bULB\b|cantonment|smart\s+city", re.I), set()),
+    ("hospital / health institution",
+     re.compile(r"\bhospitals?\b|health\s*care\s+(?:institution|facilit|provider)\w*|medical\s+(?:colleges?|institut\w*)",
+                re.I),
+     re.compile(r"hospital|medical|health|\bAIIMS\b|clinic|arogya|aarogya", re.I), set()),
+)
+# a client attribute in the judge's words: labelled as the client ('Type of client: banks') or nothing but the kind
+# ('Government Universities', 'at least 3 Urban Co-operative Banks')
+_CLIENT_LABEL = re.compile(r"^\s*(?:(?:type\s+of\s+|kind\s+of\s+)?(?:client|customer|organi[sz]ation|institution)s?"
+                           r"(?:\s+type)?\s*[:\-]\s*)", re.I)
+
+
+def _kinds_named(phrase: str) -> list[str]:
+    return [label for label, req, _, _ in CLIENT_KINDS if req.search(phrase or "")]
+
+
+def asked_client_kinds(options: list[str], client_attr: bool, attrs: list[dict], text: str,
+                       alt_n: int | None = None) -> tuple[list[str], int | None]:
+    """The specific client kinds the requirement allows and the attribute that carries them ([], None when it allows
+    any client, or names a broad kind such as 'government departments' among them). From client alternatives
+    ('Central Government educational institutions, Government Universities, or Deemed Universities': each option must
+    name a kind), else from a judge attribute that is only the client kind, which the requirement itself names."""
+    if client_attr and options:
+        per = [_kinds_named(o) for o in options if not _CATCH_ALL.search(o)]
+        if per and all(per) and not any(_CATCH_ALL.search(o) for o in options):
+            return sorted({k for ks in per for k in ks}), alt_n
+        return [], None
+    for a in attrs:
+        if a["options"] or not a["core"]:
+            continue
+        body = _CLIENT_LABEL.sub("", a["text"]).strip()
+        labelled = body != a["text"].strip()
+        kinds = [k for k in _kinds_named(body) if k in _kinds_named(text)]
+        if not kinds:
+            continue
+        rest = body
+        for _, req, _, _ in CLIENT_KINDS:
+            rest = req.sub(" ", rest)
+        # nothing but the kind: at most a count and a few qualifying words ('Central Government', 'Urban Co-operative')
+        bare = len(re.findall(r"[A-Za-z]{3,}", rest)) <= 4 and not re.search(
+            r"\b(?:integrat|interfac|connect|payment|gateway|module|system|software|portal|with|for|of)\w*", rest, re.I)
+        if labelled or bare:
+            return kinds, a["n"]
+    return [], None
+
+
+def client_kind_miss(kinds: list[str], client_names: list[str], client_type: str,
+                     option_quoted: bool = False) -> str | None:
+    """Why the project's client is of another kind than the ones asked (None when it is of an asked kind or cannot be
+    told). Only lowers, never raises: it needs the client's name (from its PMS documents), and neither that name nor
+    the judge's client_type shows an asked kind. A client of unknown type whose asked kind the judge quoted is left to
+    that quote; without a client name nothing is decided here."""
+    names = [n for n in dict.fromkeys(client_names) if n and n.strip()]
+    if not names:
+        return None
+    for label, _, client_rx, types in CLIENT_KINDS:
+        if label in kinds and (client_type in types or any(client_rx.search(n) for n in names)):
+            return None
+    if client_type in ("", "unknown") and option_quoted:
+        return None
+    who = names[0]
+    typ = f" ({client_type.replace('_', ' ')})" if client_type and client_type != "unknown" else ""
+    return (f"client {who}{typ} is not of the kind asked ({' / '.join(kinds)}): a project for another kind of client "
+            "does not count")
 
 
 def govt_exclusion(crit: dict[str, Any]) -> str | None:
@@ -1016,6 +1102,10 @@ def value_threshold(text: str) -> float | None:
     try:
         n = float(m.group(1).replace(",", "").rstrip("."))
     except ValueError:
+        return None
+    if not m.group(2) and not re.search(r"Rs\.?|INR|₹", m.group(0)) and n < 1000:
+        # 'ERP (fees/finance/academic management) in at least 3 universities': a small bare number after a
+        # value word is a count, never a rupee amount
         return None
     return n * _UNIT.get((m.group(2) or "").lower(), 1.0)
 
@@ -1463,6 +1553,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             attrs.append(alt_attr)
         alt_attr["core"] = True
     client_attr = bool(options) and sum(bool(_CLIENT_OPTION.search(o)) for o in options) * 2 >= len(options)
+    # the specific client kinds asked ('universities', 'banks', ...): a client of another kind never counts
+    client_kinds, client_kind_attr = asked_client_kinds(options, client_attr, attrs, text,
+                                                        alt_attr["n"] if alt_attr else None)
     set_text = set_condition(text)
     # an attribute with a single 'option' (the attribute itself) has no alternatives: it can be the set condition
     set_attrs = {a["n"] for a in attrs if set_text and len(a["options"] or []) <= 1 and
@@ -1507,6 +1600,16 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 excluded_attr = alt_attr["n"]
             else:
                 chosen = validate_options(raw, options, quotes, client_attr)
+        kind_miss = None
+        if client_kinds and client_kind_attr is not None and client_kind_attr not in set_attrs and excluded_attr is None:
+            kind_miss = client_kind_miss(client_kinds, [str(by_id[i].get("client") or "") for i in ids], client_type,
+                                         option_quoted=bool(chosen))
+            if kind_miss:  # neither 'close' nor a counted option: the client is of another kind than asked
+                rule_applied = True
+                why.append(kind_miss)
+                chosen = []
+                shows.discard(client_kind_attr)
+        if alt_attr is not None:
             if any(c.get("relabelled_from") for c in chosen):
                 rule_applied = True
             shows.discard(alt_attr["n"])
@@ -1551,8 +1654,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                                f"the look-back start {window.isoformat()}; {no_reach}; value and date must come from "
                                "the same award")
         if threshold:  # a minimum contract value is checked in code against amounts quoted on the project's pages
-            value_attrs = {a["n"] for a in attrs
-                           if re.search(r"value|cost|amount|worth|fees?\b|price|Rs\.?|₹|lakh|crore", a["text"], re.I)}
+            value_attrs = {a["n"] for a in attrs if a["n"] != client_kind_attr and VALUE_ATTR.search(a["text"])}
             best = best_amount
             if under_value:  # the passing value is on an award outside the window (said above)
                 shows -= value_attrs
@@ -1592,6 +1694,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         else:
             status = "related"
         if under_value and status in ("match", "close"):
+            status = "related"
+        if kind_miss and status in ("match", "close"):
             status = "related"
         if value_conflict and status == "match":
             status = "close"
@@ -1816,11 +1920,19 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         lines.append(count_line)
         gaps.append(f"number of projects: {count['shortfall']}")
         fixable.append("work orders and completion certificates of further qualifying projects, if any")
+    kind_n = cinfo["n"] or 1
     if alts and options:
         via = sorted({o for a in used_projects for o in a["alternatives_shown"]})
+        none_txt = (f"0 of {kind_n} {' | '.join(options)} shown." if client_kinds and client_kind_attr == (alt_attr or {}).get("n")
+                    else "none shown.")
         lines.append(f"Alternatives ({alts.get('source')} split): {' | '.join(options)}; "
-                     + (f"shown: {', '.join(via)}." if via else "none shown.")
+                     + (f"shown: {', '.join(via)}." if via else none_txt)
                      + (f" Government clients excluded ('{exclusion}')." if exclusion and client_attr else ""))
+    if client_kinds and client_kind_attr is not None and not (alt_attr and client_kind_attr == alt_attr["n"]) \
+            and not any(client_kind_attr in a["shows"] for a in used_projects):
+        kind_line = f"0 of {kind_n} {names.get(client_kind_attr, ' / '.join(client_kinds))} shown"
+        lines.append(f"Client kind: {kind_line}.")
+        gaps.append(f"client kind: {kind_line}")
     for a in matches:
         lines.append(f"Match: {a['project']} shows {attr_list(a['shows'])}"
                      + (f" (alternative: {alt_txt(a)})" if a["alternatives_quoted"] else "") + ".")
