@@ -191,7 +191,7 @@ def routed_types(crit: dict[str, Any], types: list[str]) -> list[str]:
             _EVIDENCE_ENCLOSED.search(full_req):
         out.append("certification")  # an undertaking that also encloses certificates: the certificates are checked
     if types and types[0] == "legal_entity":
-        if "years_in_business" not in out and _YEARS_OLD.search(req):
+        if "years_in_business" not in out and _YEARS_OLD.search(re.sub(r"\([^()\d]{4,}\)", " ", req)):  # 'in existence (in the printing sector) for 5 years'
             out.append("years_in_business")
         if "tax_registration" not in out and _TAX_WORDS.search(req):
             out.append("tax_registration")
@@ -905,8 +905,11 @@ def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
 _FIELD_YEARS = re.compile(
     r"\b(?:in\s+the\s+(?:business|field|domain|area)\s+of|engaged\s+in(?:\s+the\s+business\s+of)?|experience\s+(?:in|of)|presence\s+in)\s+(?:the\s+)?"
     r"(?P<a>[A-Za-z][\w /&,\-]{2,90}?)(?=\s*(?:,\s*)?(?:\b(?:for|since|during|over|as\s+on|of\s+at\s+least|with|offering)\b|[.;(]|$))|"
-    r"\bin\s+the\s+(?P<b>[A-Za-z][\w /&\-]{2,60}?)\s+(?:sector|field|domain|industry|business)\b", re.I)
-_FIELD_NONE = re.compile(r"^\W*(?:same|similar|its|their|this|any|(?:\d+|\w+)\s+years?)\b|\bIndia\b\W*$", re.I)
+    r"\bin\s+the\s+(?P<b>[A-Za-z][\w /&\-]{2,60}?)\s+(?:sector|field|domain|industry|business)\b|"
+    # 'in operation for at least three (3) years in Information Technology and Software Services'
+    r"\byears?['’]?\s+(?:in|of)\s+(?!(?:operation|existence|business|establishment|experience|incorporation|standing|service|registration|age|which|respect|the\s+(?:last|past))\b)"
+    r"(?P<c>[A-Za-z][\w /&\-]{2,90}?)(?=\s*(?:\b(?:as\s+on|as\s+of|with|including|before|prior|preceding|from)\b|[.;,(]|$))", re.I)
+_FIELD_NONE = re.compile(r"^\W*(?:same|similar|its|their|this|any|last|relevant|professional|(?:\d+|\w+)\s+years?)\b|\bIndia\b\W*$", re.I)
 _SOFTWARE_WORK = re.compile(r"\bsoftware\b|\bERP\b|core\s+banking|\bCBS\b|application\s+development|web\s*-?\s*portal|website|mobile\s+app|"
                             r"information\s+technology|\bIT\b|\bITES\b|\bICT\b|e-?governance", re.I)
 MAX_FIELD_DOCS = 12
@@ -917,7 +920,7 @@ def field_of_years(text: str) -> str | None:
     if not re.search(r"\byears?\b", text or "", re.I):
         return None
     for m in _FIELD_YEARS.finditer(text or ""):
-        field = " ".join((m.group("a") or m.group("b")).split()).strip(" ,-")
+        field = " ".join((m.group("a") or m.group("b") or m.group("c")).split()).strip(" ,-")
         if not _FIELD_NONE.search(field) and re.search(r"\byears?\b", text[max(0, m.start() - 80):m.end() + 120], re.I):
             return field
     return None
@@ -943,7 +946,9 @@ def field_years_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[s
     start = P.years_before(ref, n)
     docs = [(str(d.get("document_date") or ""), d, p) for p in ctx.projects() for d in p.get("documents") or []
             if str(d.get("document_date") or "9")[:10] <= start.isoformat() and PROOF_RANK.get(d.get("document_type"), 9) <= 4]
-    for _, d, p in sorted(docs, key=lambda x: x[0], reverse=True)[:MAX_FIELD_DOCS]:
+    docs.sort(key=lambda x: x[0], reverse=True)
+    docs.sort(key=lambda x: PROOF_RANK.get(x[1].get("document_type"), 9) > 1)  # a client's certificate names the work and its date on one page
+    for _, d, p in docs[:MAX_FIELD_DOCS]:
         try:
             meta, pages = ctx.doc(d["id"], pages="1-4", max_chars=7000)
         except PMSError:
@@ -956,7 +961,7 @@ def field_years_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[s
             meta.setdefault("client_name", p.get("client"))
             ids = [bag.add_quote(meta, pages, work[:300], page=page, extracted_by="pattern", fact=f"work of this kind for {p.get('client')}", supports=label),
                    bag.add_quote(meta, pages, days[0]["quote"], page=page, extracted_by="pattern", fact=f"dated {days[0]['date'].isoformat()}", supports=label)]
-            if all(ids):
+            if all(ids) and not any(e.get("doubtful") for e in bag.items if e["id"] in ids):  # a figure with two readings proves nothing: the next paper
                 return part(label, "years_in_business", MEETS, f"a client's paper of {days[0]['date'].isoformat()} shows this work, {n} years or more before "
                             f"{ref.isoformat()}: {meta.get('file_name')}", ids)
     return gap
