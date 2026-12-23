@@ -339,6 +339,10 @@ def say_if_reliable(rubric: dict, pages: list[dict]) -> bool | None:
     if tables:
         note = (f"The tender prints its scoring scheme {len(tables)} times ({', '.join(tables)}), so there is more than one scoring table, as a rule for different kinds of bidder. "
                 "The rows here do not say which table they belong to: do not score on them.")
+    elif (em.get("marks_check") or {}).get("verdict") == "tender_inconsistent":
+        c = em["marks_check"]
+        note = (f"The tender contradicts itself: every printed row is here and they add up to {float(c.get('rows_sum') or 0):g} marks, but the tender says {float(c.get('stated_total') or 0):g}. "
+                "Ask the authority; do not score on these marks before that.")
     elif problem:
         note = f"The technical marks are not reliable: {problem}. Do not score on them before the marks table has been checked."
     em["marks_reliable"] = False if note else True if tq and em.get("total_technical_marks") else None

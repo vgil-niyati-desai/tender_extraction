@@ -56,8 +56,9 @@ def test_marks_that_do_not_add_up_are_not_reliable_until_they_do():
     assert say_if_reliable(r, []) is True and "marks_note" not in r["evaluation_method"] and not r["tq_criteria"][0]["needs_review"]
     assert say_if_reliable({"evaluation_method": {}, "tq_criteria": []}, []) is None
     r["tq_criteria"].pop()
-    r["evaluation_method"]["marks_check"] = {"verdict": "tender_inconsistent"}  # every printed row is there
-    assert say_if_reliable(r, []) is True
+    r["evaluation_method"]["marks_check"] = {"verdict": "tender_inconsistent", "rows_sum": 80, "stated_total": 100}  # every printed row is there
+    assert say_if_reliable(r, []) is False
+    assert "contradicts itself" in r["evaluation_method"]["marks_note"] and "80" in r["evaluation_method"]["marks_note"]
 
 
 def test_a_scored_item_with_its_paper_is_no_condition():

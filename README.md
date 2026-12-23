@@ -235,7 +235,7 @@ Telemetry records each call's `purpose` and `section` (`all`, `details`, `pq`, `
      technical + financial; the model's value is in `total_technical_marks_by_model`), `rows_recovered` (rows with `recovered_from_table: true`, to be
      reviewed), `tender_inconsistent` (every printed row is there: listed under `ambiguities`, the rubric is complete) or `unresolved` (incomplete).
    - `evaluation_method.marks_reliable`: `false` = nothing may be scored on the technical marks, `marks_note` says why in plain words (the rows
-     do not add up to the total, or the tender prints more than one scoring table); `true` = they fit; `null` = nothing to compare. The rows of an
+     do not add up to the total, the tender contradicts itself, or it prints more than one scoring table); `true` = they fit; `null` = nothing to compare. The rows of an
      unreliable table also have `needs_review`. `tq_criteria[].max_marks_from_steps`: the marks were read as 0 and taken from the row's highest step.
    - `tq_criteria[].raw_max_marks` and `marks_scale` (`{"raw_total", "scaled_to", "factor"}`): a section scored out of A and scaled to
      B; `max_marks` is the scaled value, slabs keep the printed marks.
