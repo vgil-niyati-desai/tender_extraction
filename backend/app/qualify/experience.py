@@ -182,7 +182,13 @@ _CLIENT_WORDS = {
     "statutory": r"board|authority|commission|council|statutory|corporation\b(?!.*bank)",
     "psu": r"\b(?:psu|undertaking|nigam|corporation)\b",
     "university": r"universit|college|institute",
+    "bank": r"\bbank\b|co-?operative|sahakari|saccos|financ|insurance|\bNBFC\b|credit\s+societ",
 }
+# the requirement lists banks / financial institutions among the allowed clients
+_REQ_BANK = re.compile(r"\bBFSI\b|\bbank(?:s|ing)?\b|financial\s+institutions?|co-?operative\s+(?:banks?|credit|"
+                       r"societ)|insurance\s+compan|\bNBFCs?\b|\bRRBs?\b", re.I)
+_REQ_ANY_CLIENT = re.compile(r"other\s+than\s+gov|non[\s-]*gov(?:ernmen)?t|private\s+(?:sector|clients?|organi[sz]ations?)|"
+                             r"any\s+(?:client|organi[sz]ation)", re.I)
 
 
 def value_candidates(text: str, projects: list[dict]) -> list[str]:
@@ -193,6 +199,11 @@ def value_candidates(text: str, projects: list[dict]) -> list[str]:
     if not threshold:
         return []
     kinds = [k for k, rx in _CLIENT_WORDS.items() if re.search(k[:5], text, re.I)]
+    banks_ok = bool(_REQ_BANK.search(text or ""))  # 'Government / PSU / BFSI sector': bank orders are allowed clients
+    if banks_ok:
+        kinds.append("bank")
+    if _REQ_ANY_CLIENT.search(text or ""):  # 'Govt. or other than Govt.': any client
+        kinds, banks_ok = [], True
     def value(p):
         try:
             return float(str(p.get("contract_value") or 0))
@@ -201,7 +212,8 @@ def value_candidates(text: str, projects: list[dict]) -> list[str]:
     wants_govt = bool(_REQ_GOVT.search(text or ""))
     hits = [p for p in projects if value(p) >= threshold and (not kinds or any(
         re.search(_CLIENT_WORDS[k], str(p.get("client") or ""), re.I) for k in kinds))
-        and not (wants_govt and re.search(r"co-?operative|sahakari|saccos|\bbank\b", str(p.get("client") or ""), re.I))]
+        and not (wants_govt and not banks_ok
+                 and re.search(r"co-?operative|sahakari|saccos|\bbank\b", str(p.get("client") or ""), re.I))]
     hits.sort(key=lambda p: -value(p))
     return [p["id"] for p in hits[:VALUE_CANDIDATES]]
 

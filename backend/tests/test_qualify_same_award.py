@@ -121,3 +121,30 @@ def test_issuer_clause_is_not_an_award_window():
     # 'work order issued by <issuer>' says who may issue, not when: the window stays on completed / ongoing work
     assert not award_window("development (completed/ongoing) of software for a State Government having a project "
                             "fee at least INR 2 Crores in the last 5 Years. Work Order issued by Scheduled Banks.")
+
+
+# ---------------------------------------------------------------- banks as allowed clients when the tender lists them
+
+import pytest  # noqa: E402
+from backend.app.qualify.experience import value_candidates  # noqa: E402
+
+_PROJECTS = [{"id": "govt", "client": "Directorate of Marketing, Government of Maharashtra", "contract_value": "40000000"},
+             {"id": "bank", "client": "The Goa State Co-operative Bank Ltd", "contract_value": "50000000"},
+             {"id": "pvt", "client": "Sneha Foods Pvt Ltd", "contract_value": "45000000"}]
+
+
+@pytest.mark.parametrize("text, want", [
+    ("work orders received directly from Central/State Government/Semi Government/PSU/BFSI sector of value at least "
+     "Rs 3.2 crore", {"govt", "bank"}),
+    ("projects for Government departments, PSUs or Banks / Financial Institutions, each of value not less than Rs 3 crore",
+     {"govt", "bank"}),
+    ("software projects for Govt. or other than Govt. clients of value at least Rs 3 crore", {"govt", "bank", "pvt"}),
+])
+def test_bank_orders_are_candidates_when_banks_are_allowed(text, want):
+    assert set(value_candidates(text, _PROJECTS)) == want
+
+
+def test_only_government_listed_keeps_banks_out():
+    got = set(value_candidates("projects for State / Central Government departments of value at least Rs 3 crore",
+                               _PROJECTS))
+    assert "bank" not in got and "govt" in got
