@@ -157,8 +157,10 @@ function normCriterion(raw) {
     needs_review: Boolean(c.needs_review),
     // shown once, as the first line (notChecked), so neither the reasons nor the explanation repeat it
     notChecked: asArray(c.not_checked).map(str).filter(Boolean),
-    review_reasons: asArray(c.review_reasons).filter((r) => !/^not checked: /.test(str(r)) || !asArray(c.not_checked).length).map(readable).filter(Boolean),
-    explanation: readable(cleanExplanation(str(c.explanation).replace(/^Meets, but not checked: [^\n]*\n/, ''))),
+    notDone: asArray(c.not_done).map(str).filter(Boolean), // no answer to a question: technical, run again
+    review_reasons: asArray(c.review_reasons).filter((r) => !/^not checked: /i.test(str(r)) || !asArray(c.not_checked).length)
+      .filter((r) => !/^(check not done|the check could not be done)/i.test(str(r)) || !asArray(c.not_done).length).map(readable).filter(Boolean),
+    explanation: readable(cleanExplanation(str(c.explanation).replace(/^(?:Not (?:checked|shown): |The check could not be done)[^\n]*\n/, ''))),
     parts: asArray(c.parts).filter((p) => p && typeof p === 'object').map((p) => ({
       part: readable(p.part), verdict: str(p.verdict), explanation: readable(cleanExplanation(p.explanation)),
       gaps: asArray(p.gaps).map(readable).filter(Boolean), fixable: asArray(p.fixable).map(readable).filter(Boolean),

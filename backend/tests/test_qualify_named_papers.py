@@ -21,7 +21,7 @@ ALL = {"i": ("Incorporation Certificate", INC), "m": ("Memorandum of Association
 
 def _run(tmp_path, requirement, proof, held="imas", category="legal_entity"):
     docs = [{"id": k, "document_type": ALL[k][0], "file_name": f"{ALL[k][0]}.pdf"} for k in held]
-    ctx = Ctx(_pms(tmp_path, docs, {k: {1: ALL[k][1]} for k in held}), QualifyLLM(enabled=False), date(2026, 4, 1), {})
+    ctx = Ctx(_pms(tmp_path, docs, {k: {1: ALL[k][1]} for k in held}), QualifyLLM(enabled=False, unguarded="test of the rules alone"), date(2026, 4, 1), {})
     return evaluate(ctx, {"id": "A", "title": "Entity", "category": category, "requirement": requirement,
                           "evidence_required": proof})
 
@@ -62,7 +62,7 @@ def test_must_not_report_an_unused_alternative_as_a_gap():
 
 def test_must_not_call_a_certificate_of_another_subject_on_file(tmp_path):
     docs = [{"id": "c", "document_type": "CA Certificate", "file_name": "Turnover certificate.pdf"}]
-    ctx = Ctx(_pms(tmp_path, docs, {"c": {1: "CA certificate of turnover"}}), QualifyLLM(enabled=False), date(2026, 4, 1), {})
+    ctx = Ctx(_pms(tmp_path, docs, {"c": {1: "CA certificate of turnover"}}), QualifyLLM(enabled=False, unguarded="test of the rules alone"), date(2026, 4, 1), {})
     r = evaluate(ctx, {"id": "A", "title": "Liquid assets", "category": "bid_capacity", "requirement": "The bidder should have liquid "
                        "assets of not less than Rs 50 lakh.", "evidence_required": "CA certificate of liquid assets"})
     assert not r["evidence"] and r["basis"] == "no_evidence"

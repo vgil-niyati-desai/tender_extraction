@@ -221,3 +221,24 @@ def test_the_kinds_the_technical_matcher_writes_are_all_known_and_can_only_add()
     assert K.tq_kinds(tq(condition_kinds=["past work", "solvency"])) == ["solvency_credit", "past_work"]
     assert K.tq_kinds(tq(condition_kinds=["a new word"])) == ["past_work", "unknown"]
     assert K.tq_kinds(tq(type="years", pq=[], condition_kinds=["years in a field"])) == ["years_in_field"]
+
+
+def test_the_kinds_the_eligibility_matcher_writes_are_known_and_agree_with_the_gate():
+    from backend.app.qualify import kinds as Q
+    assert set(Q.KINDS) == set(K.PQ_WORDS) and set(K.PQ_WORDS.values()) <= set(K.KINDS)
+    for check, word in Q.OF_CHECK.items():
+        if check != "financial_documents":  # the gate counts the accounts with the figure they stand beside
+            assert K.PQ_CHECKS[check] == K.PQ_WORDS[word], check
+
+
+def test_words_nobody_read_have_their_own_kind_and_other_never_passes():
+    unread = lambda kind: part("other", "Unable to Verify", "Asked, but not checked", "no check reads this", (), kind=kind, unchecked_condition="x")  # noqa: E731
+    assert K.pq_kinds({"parts": [part("turnover", kind="turnover"), unread("solvency")]}) == ["turnover", "solvency_credit"]
+    assert K.pq_kinds({"parts": [part("turnover", kind="turnover"), unread("other")]}) == ["turnover", "no_check"]
+    assert K.pq_kinds({"parts": [part("turnover", kind="a new word")]}) == ["turnover", "unknown"]
+
+
+def test_the_matchers_own_fields_come_back_unchanged():
+    r = {**row(part("turnover", kind="turnover")), "kinds": ["turnover"], "not_checked": ["annual"], "not_done": ["last"]}
+    g = G.gate_pq_row(r, set())
+    assert g["kinds"] == ["turnover"] and g["gate_kinds"] == ["turnover"] and g["not_done"] == ["last"] and G._restore(json.loads(json.dumps(g))) == json.loads(json.dumps(r))

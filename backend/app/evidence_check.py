@@ -315,6 +315,7 @@ def _shape_criterion(c: dict[str, Any]) -> dict[str, Any]:
             "actions": _strs(c.get("actions")), "error": False, "not_checked": [_scrub(w) for w in _strs(c.get("not_checked"))],
             **({"person_decides": True, "also_read": [{k: d.get(k) for k in ("file_name", "page", "shows")} for d in c.get("documents_found") or []
                                                          if d.get("use") == "also read"]} if c.get("person_decides") else {}),
+            "not_done": [_scrub(w) for w in _strs(c.get("not_done"))],  # a technical fault: the row is to be run again
             "similar_work": bool((set(_strs(c.get("check_types"))) | {str(p.get("check_type")) for p in c.get("parts") or []
                                                                    if isinstance(p, dict)}) & SIMILAR_WORK_TYPES)}
 

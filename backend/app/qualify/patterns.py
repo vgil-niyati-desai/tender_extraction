@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from collections.abc import Iterable
 from typing import Any
 
-MONTHS = {m: i for i, m in enumerate(
-    ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
-     "december"], 1)}
-MONTHS.update({k[:3]: v for k, v in list(MONTHS.items())})
-MONTHS["sept"] = 9
+from . import amounts, periods, tables
+from .amounts import with_estimate  # noqa: F401 - one reader for amounts, dates and periods; the names stay here for the checks
+from .dates import DATE_ANY as _DATE_ANY
+from .dates import DAY_MONTH_YEAR, MONTH_DAY_YEAR, MONTHS, parse_date, parse_tender_date  # noqa: F401
+from .dates import mk as _mk
+from .periods import FY, LAST_AUDITED_RX, as_on_date, audit_assumed, auditable_by, fy_label, fy_start, says_audited  # noqa: F401
 
 STATE_CODES = {
     "01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand",
@@ -34,8 +34,6 @@ CIN_LOOSE = re.compile(r"\b(?:CIN|Corporate Identity Number|LICENSE NO\.?)\s*[:\
 CIN_TYPES = {"PLC": "Public Limited Company", "PTC": "Private Limited Company", "OPC": "One Person Company",
              "NPL": "Section 8 (not for profit) Company", "GOI": "Government Company", "SGC": "State Government Company",
              "ULL": "Unlimited Company", "FTC": "Subsidiary of a Foreign Company", "GAT": "Guarantee and Association Company"}
-FY = re.compile(r"(?<!\d)(?:FY\s*)?(20\d{2})\s*[-–—/]\s*(?:20)?(\d{2})(?!\d)", re.I)
-INR_AMOUNT = r"\d{1,3}(?:,\d{2})*,\d{3}(?:\.\d+)?"
 
 
 # ---------------------------------------------------------------- basic values
@@ -51,171 +49,110 @@ def parse_inr(s: str) -> float | None:
         return None
 
 
-def fy_label(start: int) -> str:
-    return f"{start}-{(start + 1) % 100:02d}"
-
-
-def fy_start(a: str, b: str) -> int | None:
-    y, end = int(a), int(b)
-    return y if end == (y + 1) % 100 else None
-
-
-def _mk(y: int, m: int, d: int) -> date | None:
-    try:
-        return date(y, m, d)
-    except ValueError:
-        return None
-
-
-def parse_date(s: str) -> date | None:
-    s = (s or "").strip()
-    m = re.search(r"(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})", s)
-    if m and m.group(2).lower() in MONTHS:
-        return _mk(int(m.group(3)), MONTHS[m.group(2).lower()], int(m.group(1)))
-    m = re.search(r"([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})", s)
-    if m and m.group(1).lower() in MONTHS:
-        return _mk(int(m.group(3)), MONTHS[m.group(1).lower()], int(m.group(2)))
-    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", s)
-    if m:
-        return _mk(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-    m = re.search(r"(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})", s)  # Indian documents: DD/MM/YYYY
-    if m:
-        return _mk(int(m.group(3)), int(m.group(2)), int(m.group(1)))
-    return None
-
-
-_TWO_DIGIT_YEAR = re.compile(r"(?<![\d.,/\-])(\d{1,2})[./\-](\d{1,2})[./\-](\d{2})(?![\d.,/\-]*\d)")
-
-
-def parse_tender_date(s: str) -> date | None:
-    """A tender date: the usual forms, and day-first dates with a two-digit year ('12.11.26 15:00Hrs',
-    '12/11/26', '12-11-26'), which in a tender are always 20xx."""
-    m = re.search(r"(\d{1,2})-([A-Za-z]{3})-(\d{4})", s or "")
-    if m and m.group(2).lower() in MONTHS:
-        return _mk(int(m.group(3)), MONTHS[m.group(2).lower()], int(m.group(1)))
-    d = parse_date(s or "")
-    if d:
-        return d
-    m = _TWO_DIGIT_YEAR.search(s or "")
-    if m:
-        return _mk(2000 + int(m.group(3)), int(m.group(2)), int(m.group(1)))
-    return None
-
-
 def parse_bid_date(s: str) -> date | None:
     return parse_tender_date(s)
-
-
-_DATE_ANY = re.compile(
-    r"\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|"
-    r"December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\.?,?\s+\d{4}|\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}",
-    re.I)
 
 
 # ---------------------------------------------------------------- turnover tables
 
 
 def turnover_table(text: str) -> list[dict[str, Any]]:
-    """[{fy: '2022-23', amount: float, quote}] from a CA certificate page; [] when no table is recognised."""
-    flat = re.sub(r"[ \t]*\n[ \t]*", "\n", text)
-    fys = [(m, s) for m in FY.finditer(flat) if (s := fy_start(m.group(1), m.group(2)))]
-    if not fys:
-        return []
-    return _turnover_columns(flat, fys) or _turnover_rows(flat, fys)
-
-
-def _turnover_columns(text: str, fys: list) -> list[dict[str, Any]]:
-    """Years as column headers, then a '... Turnover' row with one amount per year."""
-    header: list = []
-    for m, s in fys:  # the first run of >= 2 FYs separated only by 'Year' / punctuation
-        if header and re.fullmatch(r"[\s|:]*(?:Year)?[\s|:]*", text[header[-1][0].end():m.start()], re.I):
-            header.append((m, s))
-        elif len(header) < 2:
-            header = [(m, s)]
-    if len(header) < 2:
-        return []
-    starts = [s for _, s in header]
-    if len(set(starts)) != len(starts):
-        return []
-    tail = text[header[-1][0].end():]
-    row = re.search(r"(?:Annual\s+)?(?:Total\s+)?(?:Turnover|Revenue from Operations)[^\n\d]{0,40}\n?((?:[\s|]*"
-                    + INR_AMOUNT + r"(?:/-)?){%d})" % len(starts), tail, re.I)
-    if not row:
-        return []
-    amounts = [parse_inr(a) for a in re.findall(INR_AMOUNT, row.group(1))]
-    if len(amounts) != len(starts) or None in amounts:
-        return []
-    head_quote = text[header[0][0].start():header[-1][0].end()]
-    return [{"fy": fy_label(s), "amount": a, "quote": row.group(0).strip(), "header_quote": head_quote,
-             "layout": "columns"} for s, a in zip(starts, amounts)]
-
-
-_ROW_GAP = re.compile(r"[\s|:\-–/]*(?:INR|Rs\.?|₹)?[\s|:\-–/]*", re.I)
-
-
-def _turnover_rows(text: str, fys: list) -> list[dict[str, Any]]:
-    """'2022-2023 | INR | - | 58,48,39,949/-' rows: the first Indian-format amount right after the year."""
-    out, seen = [], set()
-    for m, s in fys:
-        rest = text[m.end():m.end() + 80]
-        am = re.search(INR_AMOUNT, rest)
-        if not am or not _ROW_GAP.fullmatch(rest[:am.start()]):
-            continue
-        value = parse_inr(am.group(0))
-        if value is None or value < 1000 or s in seen:
-            continue
-        seen.add(s)
-        out.append({"fy": fy_label(s), "amount": value, "quote": text[m.start():m.end() + am.end()].strip(),
-                    "layout": "rows"})
-    return out
+    """[{fy: '2022-23', amount: float, quote, ...}] from a CA certificate page; [] when no table labelled turnover is recognised."""
+    return tables.yearly(text, "turnover")
 
 
 # ---------------------------------------------------------------- certificates
 
 ISO_STD = re.compile(r"\bISO\s*(?:/\s*IEC\s*)?(\d{4,5}(?:-\d)?)\s*[:\-]\s*((?:19|20)\d{2})\b", re.I)
 CERT_NO = re.compile(r"Certificate\s*(?:No\.?|Number)\s*[:\s]*:*\s*([A-Z0-9][A-Z0-9/\-]{4,})", re.I)
-DATE_LABELS = [
-    ("initial", r"Date of initial registration"),
-    ("issued", r"Date of this Certificate|Date of Issue|Issue Date|Issued on"),
-    ("surveillance_or_expiry", r"Surv\.?\s*audit on or before\s*/\s*Certificate expiry"),
-    ("recertification_due", r"Recertification Due"),
-    ("expiry", r"(?:Certificate\s+)?Expiry\s+Date|Valid\s+(?:until|upto|up to|till)|Date of Expiry"),
+DATE_LABELS = [  # what a certificate calls its dates; a surveillance date is neither the issue nor the expiry
+    ("surveillance_or_expiry", r"Surv(?:eillance|\.)?\s*audit on or before\s*/\s*Certificate expiry"),
+    ("initial", r"(?:Date\s+of\s+)?(?:initial|first|original)\s+(?:registration|certification|issue|approval)(?:\s+date\b(?!\s+of))?|Date\s+of\s+registration|Registration\s+Date|Originally\s+(?:registered|certified|issued)(?:\s+on)?|"
+                r"(?:Registered|Certified)\s+since"),
+    ("surveillance", r"(?:(?:1st|2nd|3rd|first|second|third|next)\s+)?Surv(?:eillance|\.)\s*(?:audit\s*)?(?:(?:due|[o0]ue|date(?!\s+of)|by|on\s+or\s+before)\b\s*)+"),
+    ("recertification_due", r"Re-?\s?certification\s*(?:audit\s*)?(?:due|date)\b(?:\s+(?:date\b(?!\s+of)|by\b|on\b))?|Renewal\s+(?:due|date)\b(?:\s+(?:date\b(?!\s+of)|on\b))?"),
+    ("issued", r"Date\s+of\s+(?:this\s+Certificate|(?:re-?\s?)?issue\b|Certification)|(?:Re-?\s?)?Issued?\s+(?:Date|on)\b|Certification\s+Date|Valid\s+from"),
+    ("expiry", r"(?:Certificate\s+)?Expiry(?:\s+Date\b(?!\s+of))?|Date\s+of\s+Expiry|Expir(?:es|ing)(?:\s+on)?|Valid\s+(?:until|upto|up\s+to|till|through|thru)"),
 ]
+_DATE_LABEL = re.compile("|".join(f"(?P<{k}>{rx})" for k, rx in DATE_LABELS), re.I)
+_LABEL_REACH = 200  # how far from its label a date may stand ('Certificate Expiry (subject to the company maintaining its ... ')
+
+
+def _together(text: str, days: list[tuple[int, int, str | None]]) -> list[tuple[int, int, str | None]]:
+    """The dates that follow the first one of ``days`` with nothing but spaces and marks between them."""
+    out = days[:1]
+    for d in days[1:]:
+        a, b = sorted((out[-1], d))
+        if re.search(r"[A-Za-z0-9]", text[a[1]:b[0]]):
+            break
+        out.append(d)
+    return out
+
+
+def labelled_dates(text: str) -> dict[str, dict[str, Any]]:
+    """The dates of a certificate, each by its own label: {initial, issued, surveillance, surveillance_or_expiry, recertification_due, expiry}.
+    'Label: date' pairs and rows of labels with a row of as many dates (after or before them) are read. A label whose own date cannot be
+    read stays without one: it never takes the date of the next label. Dates that cannot be right (a certificate that ends before it is
+    issued: a misread scan) are left out. Of several surveillance dates the first after the issue is given."""
+    text = text or ""
+    marks = [(m.start(), m.end(), m.lastgroup) for m in _DATE_LABEL.finditer(text)] + [(m.start(), m.end(), None) for m in _DATE_ANY.finditer(text)]
+    runs: list[list[tuple[int, int, str | None]]] = []
+    for x in sorted(marks):  # labels and dates in runs: L D L D ..., L L L D D D or D D D L L L
+        spoiled = runs and x[2] and runs[-1][-1][2] and re.search(r"\d", text[runs[-1][-1][1]:x[0]])  # a date the scan spoiled stands between two labels
+        if runs and (runs[-1][-1][2] is None) == (x[2] is None) and not spoiled:
+            runs[-1].append(x)
+        else:
+            runs.append([x])
+    got: list[tuple[str, date, dict[str, Any]]] = []
+    used: set[int] = set()
+
+    def take(label: tuple, day: tuple, beside: bool) -> None:
+        d = parse_date(text[day[0]:day[1]])
+        if d:
+            said = text[day[0]:day[1]]
+            got.append((label[2], d, {"date": d, "text": said, "label_quote": text[label[0]:day[1]] if beside else text[label[0]:label[1]], "date_quote": said}))
+            used.add(day[0])
+    for k, run in enumerate(runs):
+        if run[0][2] is None:
+            continue
+        after, before = runs[k + 1] if k + 1 < len(runs) and runs[k + 1][0][2] is None else [], [x for x in runs[k - 1] if x[2] is None and x[0] not in used] if k else []
+        after = after if after and after[0][0] - run[-1][1] <= _LABEL_REACH else []
+        before = before if before and run[0][0] - before[-1][1] <= _LABEL_REACH else []
+        if len(run) == 1:
+            if after:
+                take(run[0], after[0], after[0][0] - run[0][1] <= 40)
+                if len(after) > 1 and re.match(r"valid\s+from", text[run[0][0]:run[0][1]], re.I) and re.fullmatch(r"\s*(?:to|till|until|up\s*to|[-–])\s*", text[after[0][1]:after[1][0]], re.I):
+                    take((run[0][0], run[0][1], "expiry"), after[1], False)
+        else:  # as many dates as labels, standing together; with one more or less (a misread one) nobody can say which is whose
+            row = next((c for c in (_together(text, after), _together(text, before[::-1])[::-1]) if len(c) == len(run)), [])
+            for label, day in zip(run, row):
+                take(label, day, False)
+    out: dict[str, dict[str, Any]] = {}
+    for key, _, v in got:
+        if key != "surveillance":
+            out.setdefault(key, v)
+    ends = [v["date"] for k, v in out.items() if k in ("expiry", "surveillance_or_expiry", "recertification_due")]
+    fits = next((v for key, d, v in got if key == "issued" and ends and d <= min(ends)), None)
+    if fits:  # the label stands twice on the page: the date that fits the certificate's own end is its issue
+        out["issued"] = fits
+    begun = (out.get("issued") or out.get("initial") or {}).get("date")
+    if begun:
+        out = {k: v for k, v in out.items() if k in ("initial", "issued") or v["date"] >= begun}
+        if out.get("initial") and out["initial"]["date"] > begun:
+            del out["initial"]
+    audits = sorted((d, i) for i, (key, d, _) in enumerate(got) if key == "surveillance" and (not begun or d >= begun))
+    if audits:
+        out["surveillance"] = got[audits[0][1]][2]
+        if not {"expiry", "surveillance_or_expiry"} & set(out):  # no end is readable: it runs at least to its first audit
+            out["surveillance_or_expiry"] = out["surveillance"]
+    return out
 
 
 def certificate_facts(text: str) -> dict[str, Any]:
     """Standards (family, version), certificate number and labelled dates from one certificate page."""
     standards = [{"family": m.group(1), "version": m.group(2), "quote": m.group(0).strip()} for m in ISO_STD.finditer(text)]
     cert = CERT_NO.search(text)
-    labels: list[tuple[str, int, int]] = []
-    for key, pattern in DATE_LABELS:
-        for m in re.finditer(pattern, text, re.I):
-            if not any(a <= m.start() < b for _, a, b in labels):
-                labels.append((key, m.start(), m.end()))
-                break
-    labels.sort(key=lambda x: x[1])
-    dates = [(m.group(0), m.start(), m.end()) for m in _DATE_ANY.finditer(text)]
-    found: dict[str, dict[str, Any]] = {}
-    # Table layout: n labels in a row and n dates in a row (either order) -> zip them in order.
-    if len(labels) >= 2 and len(dates) >= len(labels):
-        best = None
-        for i in range(len(dates) - len(labels) + 1):
-            window = dates[i:i + len(labels)]
-            if window[-1][1] - window[0][1] > 300:
-                continue
-            distance = min(abs(window[0][1] - labels[-1][2]), abs(labels[0][1] - window[-1][2]))
-            if best is None or distance < best[0]:
-                best = (distance, window)
-        if best and best[0] < 400:
-            for (key, la, lb), (dtext, da, db) in zip(labels, best[1]):
-                found[key] = {"date": parse_date(dtext), "text": dtext, "label_quote": text[la:lb], "date_quote": dtext}
-    for key, la, lb in labels:  # inline layout: 'Valid until: 12 March 2027'
-        if key in found:
-            continue
-        near = [d for d in dates if lb <= d[1] <= lb + 40]
-        if near:
-            found[key] = {"date": parse_date(near[0][0]), "text": near[0][0], "label_quote": text[la:near[0][2]],
-                          "date_quote": near[0][0]}
+    found = labelled_dates(text)
     return {"standards": standards, "certificate_number": cert.group(1) if cert else None,
             "certificate_number_quote": cert.group(0).strip() if cert else None, "dates": found}
 
@@ -325,196 +262,19 @@ def state_mentions(text: str) -> list[dict[str, str]]:
 # ---------------------------------------------------------------- requirement parsing
 
 
-def required_amount_inr(requirement: str, numeric_rule: dict | None) -> float | None:
-    units = {"lac": 1e5, "lacs": 1e5, "lakh": 1e5, "lakhs": 1e5, "crore": 1e7, "crores": 1e7, "cr": 1e7}
-    if numeric_rule and isinstance(numeric_rule.get("min_value"), (int, float)):
-        unit = str(numeric_rule.get("unit") or "").lower()
-        mult = 1e5 if ("lac" in unit or "lakh" in unit) else 1e7 if ("crore" in unit or unit.endswith("_cr")) else \
-            1.0 if unit in ("inr", "rs", "rupees") else None
-        if mult:
-            return float(numeric_rule["min_value"]) * mult
-    m = re.search(r"(?:₹|Rs\.?|INR)\s*([\d,.]+)\s*(lacs?|lakhs?|crores?|cr)\b", requirement or "", re.I)
-    if m:
-        return float(m.group(1).replace(",", "")) * units[m.group(2).lower()]
-    m = re.search(r"(?:₹|Rs\.?|INR)\s*(\d{1,3}(?:,\d{2,3}){2,}|\d{7,})(?:\.\d+)?(?![\d,])", requirement or "", re.I)  # 'Rs. 100,00,00,000/-'
-    if m:
-        return float(m.group(1).replace(",", ""))
-    m = re.search(r"(?<![\d.,])(\d[\d,]*(?:\.\d+)?)\s*(?:\(\s*[A-Za-z ]+\)\s*)?(lacs?|lakhs?|crores?|cr)\b", requirement or "", re.I)  # 'of 100 Crores'
-    if m:
-        return float(m.group(1).replace(",", "")) * units[m.group(2).lower()]
+def required_amount_inr(requirement: str, numeric_rule: dict | None, thing: str | None = None) -> float | None:
+    """The first rupee amount a condition asks of ``thing`` (any company figure when none is given); None when none can be read
+    (amounts.asked has the whole reading)."""
+    for kind in [thing] if thing else ["turnover", "net_worth", "profit", "solvency", "credit"]:
+        got = amounts.asked(requirement, kind, numeric_rule)
+        if got.values and not got.open:
+            return got.values[0].inr
     return None
 
 
-NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
-             "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20}
-# 'last three years', 'last 5 (five) financial years', 'preceding three fiscal years', 'last 3 FYs', 'past seven
-# calendar years', 'immediately preceding three completed financial years'
-PERIOD_RX = re.compile(
-    r"\b(?:last|past|preceding|previous|immediately\s+preceding)\s+(?:(\d{1,2})|([a-z]+))\s*"
-    r"(?:\(\s*(?:\d+|[a-z]+)\s*\)\s*)?(?:consecutive\s+)?(?:(?:audited|completed)\s+)?"
-    r"(?:(financial|fiscal|calendar)\s+)?(years?|FYs?|F\.\s?Y\.?s?)(?![a-z])", re.I)
-_N_YEARS = (r"(?:(\d{1,2})|(" + "|".join(NUM_WORDS) + r"))\s*(?:\(\s*(?:\d+|[a-z]+)\s*\)\s*)?(?:consecutive\s+)?(?:(?:audited|completed)\s+)?"
-            r"(?:(financial|fiscal|calendar)\s+)?(years?|FYs?|F\.\s?Y\.?s?)(?![a-z])")
-# the same period written the other way round: 'within three years preceding the bid date', 'not older than 5 years as on ...'
-_PERIOD_REVERSED = (
-    re.compile(r"\b" + _N_YEARS + r"['’]?\s+(?:period\s+)?(?:immediately\s+|just\s+)?(?:preceding|prior\s+to|previous\s+to|before|up\s*to)\s+(?:the\s+)?"
-               r"(?:\w+\s+){0,4}?(?:bids?|tenders?|submission|due|closing|opening|dates?|NIT|publication|issue)\b", re.I),
-    re.compile(r"\bnot\s+(?:be\s+)?(?:older|earlier)\s+than\s+" + _N_YEARS, re.I),
-    re.compile(r"\bwithin\s+(?:a\s+period\s+of\s+)?" + _N_YEARS + r"\s+(?:of|from)\s+(?:the\s+)?(?:bid|tender|last\s+date|date\s+of\s+(?:bid|submission))", re.I))
-# '3 years before the bid date' of the company itself is its age, not a window for its projects
-_AGE_BEFORE = re.compile(r"\b(?:at\s+least|minimum(?:\s+of)?|not\s+less\s+than|existence|incorporat\w*|establish\w*|registered|founded|operational|"
-                         r"in\s+(?:the\s+)?business|warranty|defect\w*|since)\b[^.;]{0,60}$", re.I)
-
-
-def period_match(text: str) -> re.Match | None:
-    """The first look-back period a text names, in either word order."""
-    return PERIOD_RX.search(text) or reversed_period(text)
-
-
-def reversed_period(text: str) -> re.Match | None:
-    for rx in _PERIOD_REVERSED:
-        for m in rx.finditer(text):
-            if not _AGE_BEFORE.search(text[max(0, m.start() - 80):m.start()]):
-                return m
-    return None
-
-
-_DATE_TEXT = (r"\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})(?![\d])|\d{1,2}(?:st|nd|rd|th)?\s*[A-Za-z]{3,9}\.?,?\s+\d{4}|"
-              r"[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}")
-AS_ON_RX = re.compile(r"\b(?:as\s+(?:on|at|of)|ending(?:\s+on)?|ended(?:\s+on)?)\s+(?:the\s+)?(?:date\s+)?("
-                      + _DATE_TEXT + r")", re.I)
-
-
-def as_on_date(text: str) -> tuple[date | None, str | None]:
-    """The criterion's own reference date ('as on 31.03.2026', 'as at 31st March 2026', 'ending March 31, 2026')."""
-    for m in AS_ON_RX.finditer(text or ""):
-        d = parse_tender_date(m.group(1))
-        if d:
-            return d, m.group(0).strip()
-    return None, None
-
-
-# 'last three audited financial years', 'audited balance sheets for the last three years': only years whose audit could
-# be done by the bid date count; a financial year is taken as auditable three months after it ends (31 March -> 30 June)
-_AUDITED = re.compile(r"\baudited\b", re.I)
-_SENTENCE_END = re.compile(r"[.;](?=\s+[A-Z(•\-])|\n|•")
-
-
-# 'as per the last audited financial report / balance sheet', 'latest audited accounts': one year, the latest audited
-LAST_AUDITED_RX = re.compile(r"\b(?:last|latest|most\s+recent|preceding|previous)\s+audited\s+(?:financial\s+|annual\s+)?"
-                             r"(?:year|report|statements?|balance[\s-]*sheets?|accounts?|results?)\b", re.I)
-
-
-def says_audited(text: str, at: int | None = None) -> bool:
-    """The sentence of ``text`` holding position ``at`` (else any sentence) says 'audited'."""
-    text = text or ""
-    if at is None:
-        return bool(_AUDITED.search(text))
-    start = max((m.end() for m in _SENTENCE_END.finditer(text, 0, at)), default=0)
-    nxt = _SENTENCE_END.search(text, at)
-    return bool(_AUDITED.search(text[start:nxt.start() if nxt else len(text)]))
-
-
-def auditable_by(fy_end_year: int, bid_date: date) -> bool:
-    """The financial year ending 31 March ``fy_end_year`` could be audited by ``bid_date``: from three months after it
-    ends (audits of Indian companies are commonly signed from June; the statutory limit is the AGM by 30 September,
-    so a bid in July-September is flagged by ``audit_assumed``). A year ended weeks before the bid is never audited."""
-    return date(fy_end_year, 6, 30) <= bid_date
-
-
-def audit_assumed(fy_end_year: int, bid_date: date) -> bool:
-    """The year counts as audited by the bid date only on the common timetable, not on the statutory limit."""
-    return date(fy_end_year, 6, 30) <= bid_date < date(fy_end_year, 9, 30)
-
-
-def period(text: str, bid_date: date | None, *, financial: bool = False, audited: bool | None = None,
-           audited_fys: Iterable[str] = ()) -> dict[str, Any]:
-    """One resolver for every period a criterion names (turnover, net worth, profit, financial documents, the
-    look-back window of experience).
-
-    Returns {kind: 'explicit'|'relative'|None, n, financial, fys: ['2023-24', ...], start: date|None, how: str,
-    assumed: bool, problem: str|None}.
-      * an explicit FY list ('2022-23, 2023-24 and 2024-25', '2022–23 to 2024–25') wins;
-      * 'last N (financial) years as on / as at / ending <date>' -> the N Indian financial years (April-March) ending
-        on or before that date: as on 31.03.2026 -> 2023-24, 2024-25, 2025-26;
-      * no such date: the last N financial years completed before the bid date, stated as an assumption;
-      * no date and no readable bid date: no window, with the problem stated (never a silent 'today').
-    For a non-financial look-back ('in the last 5 years') `start` is the reference date minus N years and `fys` is
-    empty. ``financial=True`` reads 'years' as financial years (turnover, profit, net worth, financial documents).
-
-    Audited years ('last three audited financial years', 'audited balance sheets for the last three years', 'the last
-    audited financial report' = one year; or ``audited=True``) counted back from the bid date are the latest years that could be audited by then: a year that
-    ended less than three months before the bid is left out, unless it is in ``audited_fys`` (an audited statement for
-    it dated on or before the bid date is held); the year left out is returned as ``not_yet_audited`` and the window
-    that would hold it as ``unaudited_fys``. A stated
-    'as on' date or an explicit FY list is used as written.
-    """
-    text = text or ""
-    out: dict[str, Any] = {"kind": None, "n": None, "financial": financial, "fys": [], "start": None,
-                           "how": "not stated", "assumed": False, "problem": None, "not_yet_audited": None}
-    starts = sorted({s for m in FY.finditer(text) if (s := fy_start(m.group(1), m.group(2)))})
-    if starts:
-        fys = [fy_label(y) for y in range(starts[0], starts[-1] + 1)] if len(starts) >= 2 else [fy_label(starts[0])]
-        out.update(kind="explicit", n=len(fys), financial=True, fys=fys, start=date(starts[0], 4, 1),
-                   how="explicit in the requirement")
-        return out
-    m = period_match(text)
-    if m:
-        n = int(m.group(1)) if m.group(1) else NUM_WORDS.get(m.group(2).lower())
-        word = (m.group(3) or "").lower()
-        fin = word in ("financial", "fiscal") or m.group(4).lower().startswith("f") or (financial and word != "calendar")
-    else:
-        m = LAST_AUDITED_RX.search(text) if financial else None
-        if not m:
-            return out
-        n, fin, audited = 1, True, True  # 'as per the last audited financial report': the latest audited year
-    if not n:
-        return out
-    out.update(kind="relative", n=n, financial=fin)
-    ref, ref_quote = as_on_date(text)
-    if fin:
-        if ref:
-            last_end = ref.year if (ref.month, ref.day) >= (3, 31) else ref.year - 1
-            how = f"the last {n} financial years ending 31.03.{last_end} ('{ref_quote}' in the requirement)"
-        elif bid_date:
-            last_end = bid_date.year if (bid_date.month, bid_date.day) > (3, 31) else bid_date.year - 1
-            how = (f"assumed: the last {n} financial years completed before the bid date {bid_date:%d.%m.%Y} "
-                   "(the requirement gives no 'as on' date)")
-            out["assumed"] = True
-            if (says_audited(text, m.start()) if audited is None else audited) and not auditable_by(last_end, bid_date):
-                latest = fy_label(last_end - 1)
-                years = "the latest audited financial year" if n == 1 else f"the last {n} audited financial years"
-                if latest in set(audited_fys):
-                    how = (f"assumed: {years} before the bid date {bid_date:%d.%m.%Y}; FY {latest} ended "
-                           f"31.03.{last_end}, less than three months before the bid, and counts because its audited "
-                           "statement dated on or before the bid date is in PMS")
-                else:
-                    out["not_yet_audited"] = latest
-                    out["unaudited_fys"] = [fy_label(y) for y in range(last_end - n, last_end)]
-                    last_end -= 1
-                    how = (f"assumed: {years} before the bid date {bid_date:%d.%m.%Y}: FY {latest} ended "
-                           f"31.03.{last_end + 1}, less than three months before the bid, so it could not yet be audited "
-                           "(no audited statement for it dated on or before the bid date in PMS)")
-        else:
-            out["problem"] = (f"'{m.group(0)}' cannot be placed: the requirement gives no 'as on' date and the bid "
-                              "date could not be read")
-            out["how"] = "not determined (bid date not read)"
-            return out
-        out.update(fys=[fy_label(y) for y in range(last_end - n, last_end)], start=date(last_end - n, 4, 1), how=how)
-        return out
-    anchor = ref or bid_date
-    if not anchor:
-        out["problem"] = (f"'{m.group(0)}' cannot be placed: the requirement gives no 'as on' date and the bid date "
-                          "could not be read")
-        out["how"] = "not determined (bid date not read)"
-        return out
-    try:
-        start = anchor.replace(year=anchor.year - n)
-    except ValueError:
-        start = anchor.replace(year=anchor.year - n, day=28)
-    out.update(start=start, how=f"{n} years back from {'the ' + repr(ref_quote) if ref else 'the bid date'} "
-                                f"{anchor:%d.%m.%Y}")
-    return out
+NUM_WORDS = {w: n for w, n in amounts._ONES.items() if n} | amounts._TENS
+_DATE_TEXT = (r"\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})(?![\d])|" + DAY_MONTH_YEAR + "|" + MONTH_DAY_YEAR)
+period = periods.read
 
 
 def required_fy_window(requirement: str, bid_date: date | None) -> tuple[list[str], str]:
@@ -528,8 +288,9 @@ def required_fy_window(requirement: str, bid_date: date | None) -> tuple[list[st
 _MONTH_NAMES = (r"January|February|March|April|May|June|July|August|September|October|November|December|"
                 r"Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec")
 DATE_TOKEN = re.compile(
-    r"(?P<d>\d{1,2})\s*(?:st|nd|rd|th|[°º%*])?\s+(?P<mon>" + _MONTH_NAMES + r")\.?,?\s+(?P<y>(?:19|20)\d{2})\b"
-    r"|(?<![\d/.-])(?P<d2>\d{1,2})[./-](?P<m2>\d{1,2})[./-](?P<y2>(?:19|20)\d{2})(?!\d|[/.-]\d)", re.I)
+    r"(?<![\w/.-])(?P<d>\d{1,2})\s*(?:st|nd|rd|th|[°º%*])?[\s.,/'’–-]+(?P<mon>" + _MONTH_NAMES + r")(?![a-z])[\s.,/'’–-]*(?P<y>(?:19|20)\d{2})\b"
+    r"|(?<![\d/.-])(?P<d2>\d{1,2})[./-](?P<m2>\d{1,2})[./-](?P<y2>(?:19|20)\d{2})(?!\d|[/.-]\d)"
+    r"|\b(?P<mon3>" + _MONTH_NAMES + r")\.?\s+(?P<d3>\d{1,2})(?:st|nd|rd|th)?[\s,'’]+(?P<y3>(?:19|20)\d{2})\b", re.I)
 _ROLE_BEFORE = [  # label immediately before the date -> role
     ("start", re.compile(r"(?:Contract|Agreement|Project|Engagement)\s+Period\s*:?\s*From\s*[_\s:]*$", re.I)),
     ("start", re.compile(r"\b(?:commenc\w*|start(?:ed|ing)?|since|w\.e\.f\.?|with\s+effect|effective|(?:com(?:e|es|ing)|came)\s+into\s+(?:effect|force))"
@@ -557,9 +318,9 @@ _NEW_NAME = re.compile(r"formerly|previously|erstwhile|known\s+as|\bname\s+(?:ha
 
 
 def _token_date(m: re.Match) -> date | None:
-    if m.group("mon"):
-        return _mk(int(m.group("y")), MONTHS[m.group("mon").lower()[:4] if m.group("mon").lower()[:4] == "sept"
-                                              else m.group("mon").lower()[:3]], int(m.group("d")))
+    for mon, y, d in (("mon", "y", "d"), ("mon3", "y3", "d3")):
+        if m.group(mon):
+            return _mk(int(m.group(y)), MONTHS[m.group(mon).lower()], int(m.group(d)))
     return _mk(int(m.group("y2")), int(m.group("m2")), int(m.group("d2")))
 
 
@@ -600,31 +361,6 @@ def date_facts(text: str) -> list[dict[str, Any]]:
 
 # ---------------------------------------------------------------- round-4 patterns (net worth, ITR, statements, CMMI)
 
-def value_table(text: str, label: str) -> list[dict[str, Any]]:
-    """Like turnover_table, for any labelled financial row (e.g. 'Net Worth'): years as columns or as rows."""
-    flat = re.sub(r"[ \t]*\n[ \t]*", "\n", text)
-    fys = [(m, s) for m in FY.finditer(flat) if (s := fy_start(m.group(1), m.group(2)))]
-    out: list[dict[str, Any]] = []
-    if len(fys) >= 2:
-        header: list = []
-        for m, s in fys:
-            if header and re.fullmatch(r"[\s|:]*(?:Year)?[\s|:]*", flat[header[-1][0].end():m.start()], re.I):
-                header.append((m, s))
-            elif len(header) < 2:
-                header = [(m, s)]
-        if len(header) >= 2:
-            starts = [s for _, s in header]
-            tail = flat[header[-1][0].end():]
-            row = re.search(label + r"(?:\s*\[[^\]\n]{0,20}\])?[^\n\d]{0,40}\n?((?:[\s|]*-?" + INR_AMOUNT +
-                            r"(?:/-)?){%d})" % len(starts), tail, re.I)
-            if row:
-                amounts = [parse_inr(a) for a in re.findall(INR_AMOUNT, row.group(1))]
-                if len(amounts) == len(starts) and None not in amounts:
-                    return [{"fy": fy_label(s), "amount": a, "quote": row.group(0).strip()} for s, a in
-                            zip(starts, amounts)]
-    return out
-
-
 # the amount must follow the date directly ('Net-worth as on 31st March, 2026 \n 2,18,45,47,266') or as '... is Rs. X'
 # in the same sentence; a heading such as 'Computation of net-worth ... as on 31 March 2026' followed by other rows
 # (Share Capital ...) is not a net-worth figure
@@ -642,9 +378,7 @@ def net_worth_facts(text: str) -> list[dict[str, Any]]:
             "raw_quote": m.group(0)}
            for m in _NET_WORTH_AT.finditer(text)]
     out = [o for o in out if o["amount"] is not None]
-    if not out:
-        out = value_table(text, r"Net[\s-]*Worth")
-    return out
+    return out or tables.yearly(text, "net_worth")
 
 
 def itr_facts(text: str) -> list[dict[str, Any]]:
@@ -668,7 +402,7 @@ def statement_year(text: str) -> dict[str, Any] | None:
 
 
 UDIN = re.compile(r"UDIN\s*[:\-–—]*\s*([0-9]{8}[A-Z]{6}[0-9]{4})")
-CMMI_LEVEL = re.compile(r"CMMI\s*(?:-?\s*(?:DEV|SVC)\s*)?(?:Maturity\s+)?(?:Level|ML)\s*[-:]?\s*(\d)", re.I)
+CMMI_LEVEL = re.compile(r"CMMI[®™\s]*(?:(?:[-(]?\s*(?:DEV|SVC|Development|Services)\b\)?|V\s*\d(?:\.\d)?)[\s,:;–-]*){0,4}(?:Maturity\s+)?(?:Level|ML)\s*[-:]?\s*(\d)", re.I)
 
 
 def cmmi_facts(text: str) -> dict[str, Any] | None:
@@ -676,24 +410,15 @@ def cmmi_facts(text: str) -> dict[str, Any] | None:
     if not m:
         return None
     out: dict[str, Any] = {"level": int(m.group(1)), "quote": m.group(0)}
-    exp = re.search(r"(?:Certificate\s+Expiry|Expiry\s+Date|Valid\s+(?:until|upto|up\s+to|till))", text, re.I)
-    if exp:
-        d = _DATE_ANY.search(text, exp.end(), exp.end() + 200)
-        if d:
-            out["valid_until"] = parse_date(d.group(0))
-            out["valid_until_quote"] = d.group(0)
-            out["valid_until_label"] = exp.group(0)
+    days = labelled_dates(text)
+    if end := days.get("expiry"):
+        out["valid_until"], out["valid_until_quote"], out["valid_until_label"] = end["date"], end["date_quote"], "Certificate Expiry" if "expiry" in end["label_quote"].lower() else " ".join(end["label_quote"].split())[:40]
     cert = re.search(r"Certificate\s*(?:No\.?|Number)\s*[:\-]?\s*([A-Z0-9][A-Z0-9 \-/]{4,})", text)
     if cert:
         out["certificate_number_quote"] = cert.group(0).strip()
-    for key, rx in (("initial", r"Date\s+of\s+initial\s+(?:registration|certification)"),
-                    ("issued", r"Date\s+of\s+(?:this\s+Certificate|Certification|issue)\b")):
-        lab = re.search(rx, text, re.I)
-        if lab:
-            d = _DATE_ANY.search(text, lab.end(), lab.end() + 200)
-            if d and parse_date(d.group(0)):
-                out[key] = parse_date(d.group(0))
-                out[key + "_quote"] = d.group(0)
+    for key in ("initial", "issued"):
+        if key in days:
+            out[key], out[key + "_quote"] = days[key]["date"], days[key]["date_quote"]
     return out
 
 
@@ -945,15 +670,11 @@ def profit_facts(text: str) -> list[dict[str, Any]]:
                         out.append({"fy": fy_label(s), "amount": nums[k][1] * mult, "kind": kind, "quote": quote,
                                     "header_quote": " ".join(head_txt[labels[0].start():labels[-1].end() + 20].split()),
                                     "unit": unit, "layout": "fy_rows", "printed": nums[k][0]})
+    if not out:  # one labelled column or one line of figures: the shared table reader
+        out = [{**r, "kind": "PAT"} for r in tables.yearly(text or "", "profit")]
     return out
 
 
-# 'at least 100% of the estimated cost', '80 % of the tender value', '40% (forty percent) of the estimated cost of the
-# work', 'not less than 50% of the project cost': a share of the tender's own estimate
-_PCT_OF_ESTIMATE = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*%\s*(?:\([^)]{0,30}\)\s*)?of\s+(?:the\s+)?(?:total\s+)?"
-                              r"(?:estimated\s+(?:cost|value|amount)|tender\s+(?:value|cost|amount)|project\s+(?:cost|"
-                              r"value)|contract\s+value|put[\s-]*to[\s-]*tender\s+(?:cost|value)|estimate)"
-                              r"(?:\s+of\s+the\s+(?:tender|work|project|contract))?", re.I)
 _EST_AMOUNT = re.compile(r"(?:₹|Rs\.?|INR)?\s*([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(lakhs?|lacs?|crores?|cr\b)?", re.I)
 
 
@@ -969,18 +690,6 @@ def estimate_inr(text: str | None) -> float | None:
     unit = (m.group(2) or "").lower()
     value *= 1e7 if unit.startswith("cr") else 1e5 if unit.startswith(("lakh", "lac")) else 1.0
     return value if value >= 1e4 else None  # a bare small number is not a rupee estimate
-
-
-def with_estimate(requirement: str, estimate: float | None) -> str:
-    """'100% of the estimated cost' -> '100% of the estimated cost (= Rs 24 lakh)', so the turnover rule and the
-    experience judge compare rupees. Unchanged when the tender's estimate is not known."""
-    if not estimate:
-        return requirement
-
-    def add(m: re.Match) -> str:
-        lakh = float(m.group(1)) * estimate / 100 / 1e5
-        return f"{m.group(0)} (= Rs {lakh:,.2f} lakh)".replace(".00 lakh", " lakh")
-    return _PCT_OF_ESTIMATE.sub(add, requirement or "")
 
 
 # a corrigendum change of the bid submission deadline ('NIB End date of Bid submission', 'Last date of submission',

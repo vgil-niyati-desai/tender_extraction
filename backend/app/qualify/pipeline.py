@@ -11,7 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks, link, papers, read_test, services, versions
+from . import checks, kinds, link, own_paper, papers, periods, services, single, unread, versions
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience, experience_text, min_value
 from .llm import QualifyLLM
@@ -21,7 +21,6 @@ from .pms_client import PMSError, ReadOnlyPMS
 from .policy import UTV, finalize
 from .report import write_outputs
 from .template import flagged
-from ..qualify_tq.asked import checklist
 
 SCHEMA_VERSION = "qualify/2"  # /2 adds the "extraction" block and criterion_fingerprint (link.py)
 
@@ -47,7 +46,9 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             entity = checks.check_legal_entity(ctx, crit, bag)
             if entity.get("no_entity_condition") and len(crit.get("check_types") or []) > 1:
                 entity = None  # the row's own conditions are other checks' parts; no entity part to show
-            return ([entity] if entity else []) + ([place] if place else []), None, [], {}
+            aged = "years_in_business" not in (crit.get("check_types") or []) and any(a["about"] == "age" for a in periods.ages(crit.get("requirement")))
+            age = [checks.check_years_in_business(ctx, crit, bag)] if aged else []  # 'incorporated not more than 10 years before the bid date'
+            return ([entity] if entity else []) + ([place] if place else []) + age, None, [], {}
         if t == "years_in_business":
             field = checks.field_years_part(ctx, crit, bag)  # the company's age never shows years in a line of work
             return [checks.check_years_in_business(ctx, crit, bag)] + ([field] if field else []), None, [], {}
@@ -139,20 +140,37 @@ def scan_notes(parts: list[dict[str, Any]], bag: EvidenceBag, asks_value: bool =
 
 
 def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
+    """The verdict of a row, every part with its kind of condition (kinds.py)."""
+    return kinds.label(_evaluate(ctx, crit))
+
+
+def _evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     """The verdict of a row; of a condition the tender states in two versions, that of the stricter one (versions.py)."""
     verdict = versions.judge_versions(ctx, crit, lambda c: _judge_row(ctx, c))
-    if verdict.get("verdict") == "Meets" and ctx.llm.enabled:  # a remark on words of the condition nobody read (read_test.py)
-        listed = checklist(ctx.llm, crit.get("title") or "", str(crit.get("requirement") or ""), section=crit.get("id"))
-        types = verdict.get("check_types") or []
-        verdict = read_test.remark(ctx, {**crit, "_types": types}, verdict, listed, _judge_row)
+    verdict = single.could_not_run(ctx, verdict)
+    if verdict.get("verdict") == "Meets":
+        if why := getattr(ctx.llm, "unguarded", ""):
+            return {**verdict, "unguarded": why}
+        verdict = single.safeguard(ctx, crit, verdict, _judge_row)  # taken apart into its single conditions, each of them met; fails closed
     return verdict
+
+
+def meets_stands(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], evidence: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """May this row's Meets stand? {"stands": bool, "unread": [words no check read], "not_shown": [words looked for and not shown], "row": the
+    verdict that follows}. ``verdict`` as evaluate() writes it; ``evidence`` replaces its papers. The tender's papers are read through ``ctx``."""
+    given = {**verdict, "evidence": evidence} if evidence is not None else verdict
+    after = single.safeguard(ctx, row, given, _judge_row)
+    return {"stands": after.get("verdict") == "Meets", "unread": list(after.get("not_checked") or []),
+            "not_shown": [p["asked_words"] for p in after.get("parts") or [] if p.get("asked_words") and p.get("verdict") != "Meets"], "row": after}
 
 
 def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     started = time.monotonic()
     bag = EvidenceBag(crit["id"])
     with ctx.stage("classify"):
-        if crit.get("_types"):  # decided again on a shorter text (read_test): the same checks look at it
+        if crit.get("_only"):  # one condition of a row, taken out of its sentence (single.py)
+            types, how = list(crit["_only"]), "rule"
+        elif crit.get("_types"):  # decided again on a shorter text (read_test): the same checks look at it
             types, how = [t for t in crit["_types"] if t not in ("similar_experience", "compliance_experience")], "rule"
         else:
             types, how = checks.classify(crit, ctx)
@@ -165,6 +183,7 @@ def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         crit["estimate_note"] = f"the tender's estimated value Rs {estimate:,.0f} (tender_meta) is used for the percentages"
     parts: list[dict[str, Any]] = []
     basis, actions, notes = None, [], []
+    ctx.gate_log = {}  # which company papers this row looks at, and whose they are (own_paper)
     retrieval: dict[str, Any] = {}
     other_bidder = checks.not_applicable_parts(ctx, crit, bag)  # a foreign bidder's duty: not this bidder's condition
     if other_bidder:
@@ -192,6 +211,11 @@ def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         basis = basis_t or basis
         notes += notes_t
         retrieval = retrieval_t or retrieval
+    own_paper.close_row(ctx, parts, bag)  # another company's paper, a cancelled one, one dated after the bid
+    # time and money of the condition no check read. A guarded row is taken apart first (single.py) and each condition comes here on its own:
+    # done for the whole sentence it would stop a Meets before its second condition was looked at
+    if basis != "declaration" and (crit.get("_only") or not ctx.llm.enabled or getattr(ctx.llm, "unguarded", "")):
+        parts += unread.unread_parts(crit, types, parts)
     parts += checks.unchecked_parts(crit, types)  # conditions with no automatic check are shown, never skipped
     review = checks.classification_notes(crit, types)  # wording and category disagree: say so
     if review and parts:
@@ -247,6 +271,7 @@ def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         cited = {i for p in parts for i in p.get("evidence_ids", [])}
         ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
     scan_notes(parts, bag, asks_value=bool(min_value(experience_text(crit))))
+    checks.only_if_available(crit, parts)
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
     verdict["proof_papers"] = paper_lines
     checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict
@@ -321,7 +346,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
             r["basis"], r["deleted_by_corrigendum"] = "deleted_by_corrigendum", deleted
             r["actions"] = []
             r["criterion_fingerprint"] = fingerprint
-            results.append(r)
+            results.append(kinds.label(r))
             continue
         try:
             results.append(evaluate(ctx, crit))
@@ -330,6 +355,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
                                                 f"evaluation failed: {type(error).__name__}: {error}",
                                                 decided_by="none", gaps=["evaluation error"])], []))
             results[-1]["error"] = f"{type(error).__name__}: {error}"
+            results[-1] = kinds.label(results[-1])
         results[-1]["criterion_fingerprint"] = fingerprint
     with ctx.stage("identity"):  # rerun over every company document read during the run
         flags = checks.id_crosscheck(ctx)

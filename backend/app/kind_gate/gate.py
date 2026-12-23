@@ -48,7 +48,7 @@ def _change(row: dict[str, Any], **new: Any) -> None:
     row.update(new)
 
 
-_OWN = ("app_verdict", "app_evidence_verdict", "kinds", "kinds_not_passed", "person_decides", "documents_found")
+_OWN = ("app_verdict", "app_evidence_verdict", "gate_kinds", "kinds_not_passed", "person_decides", "documents_found")
 
 
 def _restore(row: dict[str, Any]) -> dict[str, Any]:
@@ -85,7 +85,7 @@ def gate_pq_row(row: dict[str, Any], ok: set[str]) -> dict[str, Any]:
     row = _restore(copy.deepcopy(row))
     kinds = pq_kinds(row)
     closed = [k for k in kinds if k not in ok]
-    row.update(app_verdict=row.get("verdict"), kinds=kinds, kinds_not_passed=closed, person_decides=False)
+    row.update(app_verdict=row.get("verdict"), gate_kinds=kinds, kinds_not_passed=closed, person_decides=False)
     if row.get("basis") == "deleted_by_corrigendum":  # a deleted row is no condition any more
         return row
     if not closed:
@@ -126,7 +126,7 @@ def gate_tq_row(row: dict[str, Any], ok: set[str]) -> dict[str, Any]:
     row = _restore(copy.deepcopy(row))
     kinds = tq_kinds(row)
     closed = [k for k in kinds if k not in ok]
-    row.update(app_verdict=row.get("verdict"), app_evidence_verdict=row.get("evidence_verdict"), kinds=kinds, kinds_not_passed=closed, person_decides=bool(closed))
+    row.update(app_verdict=row.get("verdict"), app_evidence_verdict=row.get("evidence_verdict"), gate_kinds=kinds, kinds_not_passed=closed, person_decides=bool(closed))
     if not closed and not row.get("error") and tq_answer(row) == UTV and row.get("units"):
         row.update(person_decides=True, documents_found=documents_found(row))
     if not closed or row.get("error"):

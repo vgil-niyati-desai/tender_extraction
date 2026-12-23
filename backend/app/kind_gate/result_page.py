@@ -88,6 +88,7 @@ def eligibility(rubric: dict[str, Any], run: dict[str, Any]) -> tuple[str, dict[
         checks = [_t(r, 400) for r in c.get("review_reasons") or [] if not str(r).startswith(("A person decides", "not checked: '"))]  # said above, and under 'What is missing'
         out.append(f'<div class="row"><div class="head"><span><b>{_t(q.get("title"), 160)}</b> <span class="grey">{where}</span></span><span class="tag {tone}">{name}</span></div>'
                    f"<blockquote>{_t(q.get('requirement'))}</blockquote>{_list('What was found', _reason(c))}{_papers(c)}"
+                   f"{_list('Could not be checked for a technical reason: run this row again', [_t(w, 200) for w in c.get('not_done') or []])}"
                    f"{_list('What is missing', [_t(told(g), 300) for g in c.get('gaps') or []])}"
                    f"{_list('What to do', [_t(told(g), 300) for g in (c.get('fixable') or []) + (c.get('actions') or [])])}{_list('Please check', checks[:6])}</div>")
     return "".join(out), counts

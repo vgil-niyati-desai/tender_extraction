@@ -26,7 +26,7 @@ def _ctx(tmp_path, order="Supply of ZEN - HRMS software for our offices", doc_ty
     projects = [{"id": "p", "title": "HRMS for a trust", "client": "A Trust",
                  "documents": [{"id": "o", "document_type": doc_type, "file_name": "Order HRMS.pdf"}]}]
     pms.get = lambda cmd, **a: {"projects": projects} if cmd == "projects" else real(cmd, **a)
-    return Ctx(pms, QualifyLLM(enabled=False), date(2026, 5, 1), tender)
+    return Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), date(2026, 5, 1), tender)
 
 
 def _row(text):

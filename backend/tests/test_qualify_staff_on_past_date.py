@@ -20,7 +20,7 @@ def _run(tmp_path, text, bid, members=120, month="Mar 2026", register=300):
     pms = _pms(tmp_path, docs, {})
     real = pms.get
     pms.get = lambda cmd, **a: {"by_company": [["VGIL", register]]} if cmd == "staff_stats" else real(cmd, **a)
-    ctx = Ctx(pms, QualifyLLM(enabled=False), bid, {})
+    ctx = Ctx(pms, QualifyLLM(enabled=False, unguarded="test of the rules alone"), bid, {})
     return C.check_personnel(ctx, {"id": "A", "requirement": text}, EvidenceBag("A"))[0]
 
 

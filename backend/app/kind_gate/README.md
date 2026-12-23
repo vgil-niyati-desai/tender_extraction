@@ -25,19 +25,20 @@ missing. Technical marks of such a kind are possible, never proven. At the start
 | Past work and similar projects | similar_experience, compliance_experience | experience |
 | Staff | personnel | headcount |
 | Office and place | local_presence | presence |
-| Own product, OEM and maker's authorisation | product_ownership, own_or_oem, oem_authorisation | ownership |
-| Declarations, undertakings, signing authority | declaration, letter_if_applicable, authorisation_document | |
+| Own product, OEM and maker's authorisation | product_ownership, own_or_oem, oem_authorisation, letter_if_applicable | ownership |
+| Declarations, undertakings, signing authority | declaration, authorisation_document | |
 | Conditions no check covers | other, deleted: **can never pass** | |
 | Kind not known | everything else: **can never pass** | |
 
 - The weakest part counts: every kind of the row must have passed. Undertakings beside real conditions and the plain list of papers change no verdict and add no kind.
+- A part no check decided (words nobody read) has the kind the matcher wrote on it (`kind`, qualify/kinds.py); `other` can never pass.
 - Audited accounts asked beside a figure belong to that figure.
 - Technical rows that people score (`person`) are not touched. A technical row also has the kinds it asked the eligibility matcher for.
 
 ## What a gated row keeps
 
 `verdict` is what is shown. For measuring only: `app_verdict` (technical: also `app_evidence_verdict`), `app` (every changed field as it was), and for the
-whole run `app_summary` / `app_totals`. New for the reader: `person_decides`, `kinds`, `kinds_not_passed`, `documents_found` (file, page, what it shows).
+whole run `app_summary` / `app_totals`. New for the reader: `person_decides`, `gate_kinds` (the matcher's own `kinds` stay untouched), `kinds_not_passed`, `documents_found` (file, page, what it shows).
 Texts lose every clause that names the app's verdict. `pipeline.run` and `match.run` themselves are unchanged, so scripts that call them still measure the app itself.
 A stored run is never opened later: a kind must have passed when the run was made and still count as passed when it is shown.
 

@@ -34,7 +34,7 @@ PQ_CHECKS = {  # check_type of a part (qualify.checks.CHECK_TYPES and the parts 
     "liquid_assets": "solvency_credit", "certification": "certificates", "tax_registration": "registration", "legal_entity": "registration",
     "years_in_business": "company_age", "similar_experience": "past_work", "compliance_experience": "past_work", "personnel": "staff",
     "local_presence": "office", "product_ownership": "oem", "own_or_oem": "oem", "oem_authorisation": "oem", "declaration": "declarations",
-    "letter_if_applicable": "declarations", "authorisation_document": "declarations", "other": "no_check", "deleted": "no_check",
+    "letter_if_applicable": "oem", "authorisation_document": "declarations", "other": "no_check", "deleted": "no_check",
 }
 # audited statements are asked beside a figure: they belong to the figure; alone they count as accounts
 _ACCOUNTS, _FIGURES = "financial_documents", {"turnover", "net_worth_profit", "solvency_credit"}
@@ -46,6 +46,11 @@ TQ_TYPES = {  # type of a technical row (qualify_tq.items); 'person' rows are sc
 }
 
 
+PQ_WORDS = {  # the kind the eligibility matcher writes on every part (qualify.kinds.KINDS)
+    "turnover": "turnover", "net worth and profit": "net_worth_profit", "solvency": "solvency_credit", "certificates": "certificates",
+    "registration and tax": "registration", "company age": "company_age", "years in a line of work": "years_in_field", "office and place": "office",
+    "declarations and authority": "declarations", "past work": "past_work", "staff": "staff", "own product and OEM": "oem", "other": "no_check",
+}
 TQ_WORDS = {  # the kinds as the technical matcher writes them on its rows (qualify_tq.items.CONDITION_KINDS); 'person' rows have no kind here
     "turnover": "turnover", "net worth": "net_worth_profit", "profit": "net_worth_profit", "solvency": "solvency_credit", "certificates": "certificates",
     "registration and tax": "registration", "company age": "company_age", "years in a field": "years_in_field", "past work": "past_work", "staff": "staff",
@@ -62,7 +67,8 @@ def _of_parts(parts: list[dict[str, Any]]) -> set[str]:
         elif check == "years_in_business" and str(p.get("part") or "").startswith(_FIELD_PART):
             out.add("years_in_field")
         else:
-            out.add(PQ_CHECKS.get(check, UNKNOWN))
+            said = PQ_WORDS.get(str(p["kind"]), UNKNOWN) if p.get("kind") else None  # words no check read have the kind they ask for
+            out |= {said} if said and PQ_CHECKS.get(check) == "no_check" else {k for k in (PQ_CHECKS.get(check, UNKNOWN), said) if k}
             if p.get("duration"):  # past work counted in years
                 out.add("years_in_field")
     return out | ({"net_worth_profit"} if accounts and not out & _FIGURES else set())
@@ -74,7 +80,7 @@ def pq_kinds(row: dict[str, Any]) -> list[str]:
     if row.get("basis") == "declaration":
         return ["declarations"]
     parts = [p for p in row.get("parts") or [] if isinstance(p, dict)]
-    counting = [p for p in parts if not p.get("formality") and not p.get("report")]
+    counting = [p for p in parts if not p.get("report") and (not p.get("formality") or p.get("unchecked_condition"))]
     found = _of_parts(counting) if counting else _of_parts([{"check_type": t} for t in row.get("check_types") or []])
     return _sorted(found or {UNKNOWN})
 

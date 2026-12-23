@@ -88,3 +88,10 @@ def test_technical_rows_come_with_their_whole_tender(tmp_path):
         f.write_text(json.dumps({"format": S.FORMAT, "tenders": {"T": t}, "rows": [{"tender": "T", "row": row, "side": "technical"}]}))
         with pytest.raises(S.AnswerError, match=says):
             R.load(f, side)
+
+
+def test_a_question_without_an_answer_is_said_on_the_page():
+    rubric, run = _run()
+    run["criteria"][0]["not_done"] = ["whether 'last' is covered"]
+    text = P.page(rubric, G.gate_pq(run, set()), None)
+    assert "run this row again" in text and "whether &#x27;last&#x27; is covered" in text
