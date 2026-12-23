@@ -533,11 +533,16 @@ _PAID_ASKED = re.compile(r"\bwork\s+orders?\b|\bpurchase\s+orders?\b|\bcontract\
                          r"\bpaid\b|\bcommercial(?:ly)?\b|\bclients?\b|\bcustomers?\b", re.I)
 
 
+_SIGNED = re.compile(r"authori[sz]ed\s+signator|\bseal\b|\bstamp(?:ed)?\b|\[signature|\bsigned\b|\bsd/-", re.I)
+
+
 def is_email(pages: dict[int, str]) -> bool:
-    """A printed e-mail: its first lines are From / To / Date (or Sent) with an address. Nobody signed it."""
-    head = "\n".join(str(t) for _, t in sorted(pages.items()))[:900]
-    marks = [re.search(rf"^\W*{w}\b", head, re.I | re.M) for w in ("From", "To", "(?:Date|Sent)")]
-    return all(marks) and bool(re.search(r"[\w.]+@[\w.]+", head))
+    """A plain e-mail body: it opens with a From and a To line that each carry an address. A letter that prints 'From 2015 to date', 'To whom it
+    may concern' and its office's address is a letter, and so is a signed or stamped one that was only sent by e-mail."""
+    text = "\n".join(str(t) for _, t in sorted(pages.items()))
+    head = text[:900]
+    lines = [re.search(rf"^\W*{w}\b[^\n]*(?:\n[^\n]*)?", head, re.I | re.M) for w in ("From", "To")]
+    return all(m and re.search(r"[\w.]+@[\w.]+", m.group(0)) for m in lines) and not _SIGNED.search(text)
 
 
 def unpaid(pages: dict[int, str]) -> str | None:

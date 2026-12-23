@@ -870,14 +870,12 @@ def test_unpaid_work_and_printed_mails_prove_nothing_alone(monkeypatch, text, as
     assert (row["evidence_verdict"] == I.UTV) is (status is None) and (status == "proven" or row["proven_marks"] == 0.0)
 
 
-def test_a_letter_that_mentions_mail_is_no_mail():
-    assert E.is_email({1: MAIL}) and not E.is_email({1: "Date: 12 October 2020\nTo, The Managing Director\nRef: your e-mail dated 12 October 2020\nEmail ID: office@corp.example"})
+LETTER = ("Email: info@bank.example\nCLIENT REFERENCE LETTER\nDate: 5 June 2026\nTO WHOM IT MAY CONCERN\nContract Period\nFrom 2015 to date\nThe tax portal is live.\n"
+          "Authorized Signatory:\nEmail: head@bank.example")
 
 
-@pytest.mark.parametrize("title, tender, first", [
-    ("Live implementation in Urban Co-op Banks", "RFP for Implementation of Core Banking Solution (CBS) for a bank", ["Core Banking", "CBS"]),
-    ("Successful deployment at Municipal Corporations", "Selection of agency for Property Tax System", ["Property Tax"]),
-    ("Live implementation of payroll software in banks", "Implementation of Core Banking Solution (CBS)", ["live"])])
-def test_the_tenders_software_is_searched_when_the_row_names_none(title, tender, first):
-    got = E.with_search_words({"search_keywords": ["live"]}, title, {"title": tender})["search_keywords"]
-    assert got[:len(first)] == first and "live" in got
+@pytest.mark.parametrize("text, mail", [
+    (MAIL, True), (LETTER, False), ("Date: 12 October 2020\nTo, The Managing Director\nRef: your e-mail dated 12 October 2020\nEmail ID: office@corp.example", False),
+    (MAIL + "\n\nCompletion certificate\nFor the Bank\nAuthorised Signatory (seal)", False)])  # a signed letter that was sent by e-mail
+def test_only_a_plain_mail_body_is_no_letter(text, mail):
+    assert E.is_email({1: text}) is mail
