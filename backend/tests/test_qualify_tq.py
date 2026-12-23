@@ -844,6 +844,6 @@ def test_a_possible_project_shows_the_part_its_letter_proves_and_stays_possible(
 
 
 def test_too_few_years_do_not_unprove_the_project_they_run_from(monkeypatch):
-    r = years_run(monkeypatch, "Completion Certificate", [("2021-06-01", "done_by")], "3 years: 5 marks; more than 15 years: 10 marks",
+    r = years_run(monkeypatch, "Completion Certificate", [("2021-06-01", "done_by")], "3 to 15 years: 5 marks; more than 15 years: 10 marks",
                   ["15 years of experience not proven by a quote-backed start date"])
     assert r.units[0]["status"] == "proven" and r.units[0]["years"] == 12.0 and r.proven_marks == 5.0 and r.evidence_verdict == I.PARTIAL
