@@ -46,7 +46,7 @@ def test_certificates_joined_by_and_are_each_asked(text, each):
     assert M._all_of(text) == each
 
 
-CTX = SimpleNamespace(llm=SimpleNamespace(enabled=False), tender={}, bid_date=date(2026, 6, 1), identity={}, company_docs_of=lambda *a: [])
+CTX = SimpleNamespace(llm=SimpleNamespace(enabled=False, unguarded="test of the rules alone"), tender={}, bid_date=date(2026, 6, 1), identity={}, company_docs_of=lambda *a: [])
 
 
 def unit(status):
@@ -275,6 +275,8 @@ def test_when_nothing_may_be_scored(method, extra, note):
 @pytest.mark.parametrize("reliable", [True, False])
 def test_a_tender_with_unreliable_marks_shows_evidence_and_no_marks(monkeypatch, tmp_path, reliable):
     import json
+    real = M.QualifyLLM
+    monkeypatch.setattr(M, "QualifyLLM", lambda enabled: real(enabled=enabled, unguarded="test of the rules alone"))
     monkeypatch.setattr(M.C, "id_crosscheck", lambda ctx: None)
     monkeypatch.setattr(E, "cert_unit", lambda ctx, it, label, n, marks=None: {"unit": label, "marks": marks, "status": "proven", "evidence_ids": ["e1"], "_evidence": [
         {"id": "e1", "pms_doc_id": "d", "file_name": "iso.pdf", "page": 1, "quote": "ISO 9001"}], "why": [], "to_get": None})
@@ -367,13 +369,12 @@ def test_one_setting_decides_who_is_asked_and_every_way_fails_closed(monkeypatch
     assert (stand.why_not(ctx, {}) == []) is stands
 
 
-@pytest.mark.parametrize("needs_no_model, stands", [(False, False), (True, True)])
-def test_without_a_model_only_a_winner_that_needs_none_lets_a_meets_stand(monkeypatch, needs_no_model, stands):
-    def winner(ctx, case):
-        return []
-    winner.needs_no_model = needs_no_model
-    monkeypatch.setattr(stand, "WINNER", winner), monkeypatch.setattr(stand, "MODE", "replace"), monkeypatch.setattr(stand, "as_case", lambda ctx, row: {})
-    assert (stand.why_not(CTX, {}) == []) is stands
+@pytest.mark.parametrize("mode", ["own", "replace", "behind"])
+@pytest.mark.parametrize("llm, unanswered, stands", [(SimpleNamespace(enabled=False), None, False), (SimpleNamespace(enabled=True), "client_papers got no answer", False), (SimpleNamespace(enabled=True), None, True)])
+def test_without_a_model_or_an_answer_nothing_stands_whoever_proved_it(monkeypatch, mode, llm, unanswered, stands):
+    monkeypatch.setattr(stand, "GUARD", OK), monkeypatch.setattr(stand, "WINNER", OK), monkeypatch.setattr(stand, "MODE", mode), monkeypatch.setattr(stand, "as_case", lambda ctx, row: {})
+    why = stand.why_not(SimpleNamespace(llm=llm), {"unanswered": unanswered})
+    assert (why == []) is stands and (stands or "could not be checked" in why[0] and "run this row again" in why[0])
 
 
 def test_our_guard_is_not_followed_by_a_costly_question_when_it_already_says_no(monkeypatch):
@@ -538,3 +539,43 @@ def test_what_is_not_held_back_is_not_called_so():
 def test_the_first_line_says_when_an_answer_was_missing():
     line = M.first_line({"units": [shown("Alpha Bank", "possible", ["its client's paper does not name the asked work"])], "possible_marks": 10.0, "max_marks": 20, "needs_review": ["technical error: 1 question(s) to the model were not answered (client_papers)"]})
     assert line.startswith("Found, but not proven: Alpha Bank") and line.endswith("was not answered, so this may change: run this row again.")
+
+
+def every_kind(monkeypatch, llm):
+    """One row of every kind that has its proof, by whatever way this package proves it: PQ's answer, a certificate, the Copyright Register, the company's age, turnover, projects."""
+    monkeypatch.setattr(E.C, "fy_period", lambda ctx, t, d=None: E.R.read(t, ctx.bid_date, financial=True))
+    monkeypatch.setattr(E, "turnover", turnover_of(9))
+    unit_ = {"unit": "A", "client": "A", "status": "proven", "evidence_ids": [], "_evidence": [], "why": [], "to_get": None, "shown_items": ["Payroll", "Stores", "Accounts"], "proven_items": ["Payroll", "Stores", "Accounts"], "dates": [],
+             "states": ["Goa"], "value_without_tax": 9e7, "value_any": 9e7}
+    monkeypatch.setattr(E, "project_units", lambda *a, **k: ([dict(unit_)], []))
+    reg = {"id": "r", "pms_doc_id": "d", "file_name": "copyright.pdf", "page": 1, "quote": "2008 IND"}
+    monkeypatch.setattr(E, "registered_since", lambda ctx, field: {"year": 2008, "clear": True, "evidence": reg})
+    ctx = SimpleNamespace(**{**CTX.__dict__, "identity": {"incorporated": date(2000, 1, 1)}, "llm": llm})
+    rows = [*[(k, t, x) for k, t, x in HELD_ROWS], ("years_in_business", "Age of the company", "The company should be in existence for at least 5 years: 10 marks."),
+            ("similar_experience", "Years in software development", "Experience of the company in software development. 5 to 10 yrs = 5 marks; > 10 yrs = 10 marks"),
+            ("similar_experience", "Dairy projects", "One completed dairy project: 10 marks, else nil."), ("similar_experience", "Modules (Payroll, Stores, Accounts)", "Full marks if all modules are implemented."),
+            ("similar_experience", "Order value of dairy projects", "Order value < 5cr : 5 marks; Order value > 5cr : 10 marks"), ("turnover", "Average annual turnover", STEP_ROW)]
+    out = []
+    for kind, title, text in rows:
+        monkeypatch.setattr(E, "ask_pq", pq_answer(kind, "met"))
+        out.append((title, M.evaluate_item(ctx, item(title, text, evidence_required="copyright registration" if kind == "product_ownership" else None))))
+    return out
+
+
+def test_no_row_of_any_kind_reads_meets_past_the_one_place(monkeypatch):
+    rules = SimpleNamespace(enabled=False, unguarded="test of the rules alone")
+    monkeypatch.setattr(stand, "GUARD", OK)
+    free = every_kind(monkeypatch, rules)
+    assert [t for t, r in free if r["evidence_verdict"] != "Meets"] == []                      # each of these rows does read Meets when the one place lets it stand
+    for how in ("no", "crash", "left out", "no model"):
+        with monkeypatch.context() as m:
+            if how == "no":
+                m.setattr(stand, "why_not", lambda ctx, row: ["not looked at"])
+            if how == "crash":
+                m.setattr(stand, "GUARD", _boom)
+            if how == "left out":                                                               # somebody takes the call away
+                m.setattr(M, "_may_stand", lambda *a, **k: None)
+            rows = every_kind(m, SimpleNamespace(enabled=False) if how == "no model" else rules)
+        assert [t for t, r in rows if "Meets" in (r["evidence_verdict"], r["verdict"]) or r["proven_marks"]] == [], how
+        assert [t for t, r in rows if r["possible_marks"] != 10.0] == [], how                   # and the marks are not gone
+        assert all(any("a person decides" in x for x in r["needs_review"]) for _, r in rows), how

@@ -122,8 +122,6 @@ def _asked(guard: Callable[[], list[str]]) -> list[str]:
 def _winner(ctx: Ctx, row: dict[str, Any]) -> list[str]:
     if WINNER is None:
         raise RuntimeError("no winner is put in")
-    if not getattr(ctx.llm, "enabled", False) and not getattr(WINNER, "needs_no_model", False):
-        raise RuntimeError("no model")
     got = WINNER(ctx, as_case(ctx, row))
     if not isinstance(got, list):  # None or a bare yes is no answer
         raise TypeError("no list of reasons")
@@ -132,7 +130,11 @@ def _winner(ctx: Ctx, row: dict[str, Any]) -> list[str]:
 
 def why_not(ctx: Ctx, row: dict[str, Any]) -> list[str]:
     """``row``: item (title, description, _parent_text ...), kind (items.EXPERIENCE ...), asked (every question put and what a check used without one), tested (figures the marking scheme
-    tests), units (what is called proven, with evidence and quotes), pq (PQ's verdicts and parts)."""
+    tests), units (what is called proven, with evidence and quotes), pq (PQ's verdicts and parts), unanswered (a question of this row that got no answer, in words)."""
+    if not getattr(ctx.llm, "enabled", False) and not getattr(ctx.llm, "unguarded", ""):  # whoever proved it: that the WHOLE condition was read is what nobody could check
+        return ["whether the whole condition was read could not be checked without a model: run this row again"]
+    if row.get("unanswered"):
+        return [f"whether the whole condition was read could not be checked ({row['unanswered']}): run this row again"]
     if MODE == "own":
         return _asked(lambda: GUARD(ctx, row))
     if MODE == "replace":

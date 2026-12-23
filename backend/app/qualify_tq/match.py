@@ -62,6 +62,7 @@ class Result:
         self.pq: list[dict[str, Any]] = []
         self.rejected: list[str] = []
         self.basis: str | None = None
+        self.stood = False  # stand.py looked at the row and lets it stand; without that nothing in it is proven
         self.questions: list[str] = []  # the PQ category of each question asked: the kinds of condition in this row
         self.field = False  # a years row that names a line of work
         self.measured: list[str] = []  # words and figures of the row a check used without asking PQ
@@ -667,7 +668,7 @@ def _scheme_figures(s: Any, key: str = "") -> list[float]:
     return [float(s)] if isinstance(s, (int, float)) and not isinstance(s, bool) and abs(s) < 1e15 else []
 
 
-def _may_stand(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any], r: Result) -> None:
+def _may_stand(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any], r: Result, unanswered: str | None = None) -> None:
     """Nothing in a row is proven while something it asks was not checked (stand.why_not): the row is then not verified, its marks are possible, and a person is told what is open."""
     if not any(u["status"] == E.PROVEN for u in r.units) and not r.proven_marks and r.evidence_verdict != I.MEETS:
         return
@@ -676,9 +677,15 @@ def _may_stand(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any], r: 
     tested = [f"{n:g}" for n in _scheme_figures(s) for n in ({n, n / CR, n / 1e5} if n >= 1e5 else {n})]  # tested against by the marking scheme
     # of a certificate row only the certificate is asked
     asked = [_MEASURED.get(kind, "")] + [" ".join(m.group(0) for m in E._CERT_TOKEN.finditer(str(u["unit"]))) if kind == I.CERT else str(u["unit"]) for u in r.units] + r.measured
-    why = stand.why_not(ctx, {"item": item, "kind": kind, "asked": asked, "tested": tested, "units": r.units, "pq": r.pq, "scheme": s, "proven_marks": r.proven_marks})
-    if not why:
-        return
+    why = stand.why_not(ctx, {"item": item, "kind": kind, "asked": asked, "tested": tested, "units": r.units, "pq": r.pq, "scheme": s, "proven_marks": r.proven_marks,
+                              "unanswered": unanswered})
+    r.stood = not why
+    if why:
+        _lower(r, why)
+
+
+def _lower(r: Result, why: list[str]) -> None:
+    """What was called proven becomes possible, with the reasons, and a person is told."""
     r.open += why
     r.review += [f"a person decides: {w}" for w in why]
     for u in r.units:
@@ -809,7 +816,10 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         row.update(needs_person_marks=maxm, person_reason=kind["why"], seconds=round(time.monotonic() - t0, 2))
         return row
     r = CHECKS[kind["type"]](ctx, item, s)
-    _may_stand(ctx, item, kind["type"], s, r)
+    _may_stand(ctx, item, kind["type"], s, r, _technical_errors(ctx, r, errors_before))
+    fails = r.below_lowest or r.evidence_verdict == I.DNM  # one proven fact is against the bidder: that is no Meets to be looked at
+    if not r.stood and not fails and (r.proven_marks or r.evidence_verdict == I.MEETS or any(u["status"] == E.PROVEN for u in r.units)):  # no other way past stand.py, also not by a later change
+        _lower(r, ["the last check, whether the whole condition was read, did not let this stand"])
     row["condition_kinds"] = I.condition_kinds(kind["type"], r.questions, r.field)
     row["needs_review"] += [f"marking scheme: {f}" for f in s["flags"]]
     by_person = bool(kind.get("marks_by_person"))
@@ -852,9 +862,11 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         row["person_reason"] = row["person_reason"] or f"a technical error, no missing paper: {failed}; run this row again"
         row["needs_review"].append(f"technical error: {failed}")
         seen = I.UTV if seen in (I.MEETS, I.DNM) and not proven else seen
+    if seen == I.MEETS and not r.stood:
+        seen = I.UTV
     step = None
     if calculated and s["kind"] in STEPS:  # DECISIONS 15: one answer, by the marks that are proven, the same for every kind of condition
-        seen = I.MEETS if proven >= maxm - 1e-9 else I.PARTIAL if proven > 0 else I.DNM if r.below_lowest and not possible and not failed else I.UTV
+        seen = I.MEETS if proven >= maxm - 1e-9 and r.stood else I.PARTIAL if proven > 0 else I.DNM if r.below_lowest and not possible and not failed else I.UTV
         step = _step(s, proven, maxm)
         row["notes"].append(step["text"])
     if not s["readable"] and not by_person:  # DECISIONS 15: without a rule for its marks a row has no answer of its own; what was found is shown

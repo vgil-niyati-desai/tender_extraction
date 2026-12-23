@@ -125,7 +125,7 @@ def pq(assessments, evidence, verdict="Meets", parts=(), review=(), gaps=()):
                        "assessments": assessments, "gaps": list(gaps)}, *parts]}
 
 
-CTX = SimpleNamespace(llm=SimpleNamespace(enabled=False), bid_date=date(2026, 6, 1), identity={}, tender={},
+CTX = SimpleNamespace(llm=SimpleNamespace(enabled=False, unguarded="test of the rules alone"), bid_date=date(2026, 6, 1), identity={}, tender={},
                       pms=SimpleNamespace(get=lambda *a, **k: {"documents": []}))
 CTX.company_docs = lambda: []
 
