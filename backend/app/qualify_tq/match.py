@@ -61,6 +61,10 @@ class Result:
         """Keep PQ's own verdict and reasons for the reader."""
         self.pq.append({"id": v["id"], "requirement": v.get("requirement"), "check_types": v.get("check_types"),
                         "verdict": v["verdict"], "parts": [{k: p.get(k) for k in ("part", "check_type", "verdict", "explanation")}
+                                                           | ({"attributes": p["attributes"], "assessments": [
+                                                               {k: a.get(k) for k in ("project", "status", "work_type", "client_type",
+                                                                "shows", "missing", "caveats", "judge_reason", "open_conditions")}
+                                                               for a in p["assessments"]]} if p.get("assessments") else {})
                                                            for p in v["parts"]],
                         "readings": next((t.get("judge_readings") for t in (v.get("trace") or {}).get("parts") or []
                                           if t.get("judge_readings")), None)})
@@ -93,10 +97,11 @@ def experience(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     by_value = s.get("measure") == "rupees" and s["kind"] in ("bands", "all_or_nothing", "proportional")
     lows = [b["lo"] for b in s["bands"]] if by_value and s["kind"] == "bands" else []
     floor = min(options) if options else min(lows) if lows and all(lows) else s.get("target") if by_value else None
-    v = r.take(E.ask_pq(ctx, item, E.experience_requirement(text, s, floor), "experience_similar_works"))
+    v = E.ask_pq(ctx, item, E.experience_requirement(text, s, floor), "experience_similar_works")
     clients = s.get("measure") == "clients"
     r.units, r.rejected = E.project_units(ctx, v, count_clients=clients, want_value=by_value or bool(options))
-    r.evidence_verdict = v["verdict"]
+    r.take(v)
+    r.evidence_verdict = I.PARTIAL if r.units and v["verdict"] in (I.UTV, I.MEETS) and not _count(r.units, E.PROVEN) else v["verdict"]
     if not r.units:
         r.notes.append(next((p["explanation"][:400] for p in v["parts"] if p.get("check_type") in E._EXP), v["explanation"][:400]))
     minimum = E.S.bounds(m.group(1)) if (m := re.search(
@@ -156,11 +161,13 @@ def _noun(s: dict[str, Any]) -> str:
 def _listed(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], text: str, lead: str, things: list[str], r: Result) -> Result:
     """Marks for a list of things: all of them, each on its own, or how many of them one project covers. PQ reads the
     list as alternatives and records, with quoted words, which of them each project shows."""
-    rest = text if item.get("_parent_text") else ""
-    req = E.list_requirement(lead, things, text) + (f". {rest}" if rest else ".")
-    v = r.take(E.ask_pq(ctx, item, req, "experience_similar_works"))
+    short = {t: E.short_name(t) for t in things} if s["kind"] != "named" else {t: t for t in things}
+    if len(set(short.values())) < len(things):
+        short = {t: t for t in things}
+    v = (E.ask_pq(ctx, item, E.list_requirement(lead, list(short.values())), "experience_similar_works"))
     units, r.rejected = E.project_units(ctx, v, count_clients=False)
-    clean = {re.sub(r"\W+", " ", t.lower()).strip(): t for t in things}
+    r.take(v)
+    clean = {re.sub(r"\W+", " ", x.lower()).strip(): t for t, x in short.items()}
 
     def shown(us: list[dict[str, Any]]) -> set[str]:
         return {clean.get(re.sub(r"\W+", " ", x.lower()).strip(), x) for u in us for x in u["shown_items"]} & set(things)

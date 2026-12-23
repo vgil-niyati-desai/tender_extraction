@@ -17,7 +17,8 @@ from backend.app.qualify import checks as C
 from backend.app.qualify import patterns as P
 from backend.app.qualify import pipeline
 from backend.app.qualify.context import PROOF_RANK, Ctx
-from backend.app.qualify.experience import AWARD_DOCS, award_amounts, by_client, distinct_projects, required_counts
+from backend.app.qualify.experience import (AWARD_DOCS, DONE_DOCS, award_amounts, by_client, distinct_projects, flagged,
+                                            needs_completion_proof, required_counts)
 
 from . import items as I
 from . import scheme as S
@@ -130,6 +131,8 @@ def to_get(a: dict[str, Any], client: str) -> str:
     why = " ".join(a.get("caveats") or [])
     if "only award documents" in why:
         return f"completion / go-live certificate of {name}"
+    if a.get("open_conditions"):
+        return f"a client document of {name} that shows: {'; '.join(a['open_conditions'])[:160]}"
     if "still pending" in why:
         return f"completion certificate of {name} once the work is finished"
     if "template" in why:
@@ -139,6 +142,58 @@ def to_get(a: dict[str, Any], client: str) -> str:
     if a.get("work_type") == "close":
         return f"the buyer's acceptance that {name}, a related kind of work, counts"
     return f"a client document of {name} that shows what is missing"
+
+
+# reasons that settle that a project does not count: it is not a question of a missing paper
+_SETTLED = re.compile(r"before the look-back start|no quoted amount|is after|award of this tender|excluded by|not development|"
+                      r"different kind of work|value and date must come", re.I)
+MAX_OPEN = 2  # a project that leaves more of the row's conditions unsaid is not one step short
+
+_GAP_SYSTEM = (
+    "You check why a past project was not counted for a tender requirement. For each project you get its client, the verified "
+    "quotes from its papers and the conditions its quotes do not show. For each condition decide: 'contradicted' when the "
+    "client, its place, its kind or the quoted work shows that the condition is NOT true of this project (a bank in another "
+    "state for 'in <state>', a college for 'a factory', a state-level bank for 'an urban bank', maintenance only for "
+    "'implementation'), or 'not_stated' when the papers simply do not say it and it could well be true. When unsure answer "
+    "'contradicted'. Never say that a condition is met. Reply with JSON {\"answers\": [{\"project\": <number>, "
+    "\"condition\": <number>, \"answer\": \"contradicted|not_stated\", \"why\": \"<under 15 words>\"}]}.")
+
+
+def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_id: str) -> None:
+    """PQ sets a project aside when a core condition is not shown, whether its papers contradict it or only do not say it. For
+    marks the difference matters: work of the right kind whose papers leave at most MAX_OPEN conditions unsaid is POSSIBLE
+    (never proven), and what is unsaid is named. LLMThing says which it is; no answer means contradicted."""
+    names = {a["n"]: a["text"] for a in part.get("attributes") or []}
+    asked = []
+    for a in part.get("assessments") or []:
+        caveats = " ".join(a.get("caveats") or [])
+        if a["status"] != "related" or a.get("work_type") not in ("same", "close") or not a.get("evidence_ids") or \
+                _SETTLED.search(caveats) or not a.get("shows") or len(a.get("missing") or []) > MAX_OPEN:
+            continue
+        if not a.get("missing"):  # every condition shown; only its date could not be read
+            if "date not shown" in caveats:
+                a.update(status="close", open_conditions=["its date"])
+            continue
+        asked.append(a)
+    if not asked or not ctx.llm.enabled:
+        return
+    lines = []
+    for n, a in enumerate(asked, 1):
+        ev = [by_id[i] for i in a["evidence_ids"] if i in by_id]
+        lines.append(f"Project {n}: {a['project']} | client: {next((e.get('client') for e in ev if e.get('client')), '?')}\n  quotes: "
+                     + " / ".join(" ".join(str(e["quote"]).split())[:220] for e in ev[:8])
+                     + "\n  conditions not shown: " + "; ".join(f"[{m}] {names.get(m, m)}" for m in a["missing"]))
+    got = ctx.llm.json_call("tq_gap", _GAP_SYSTEM, "\n".join(lines), model=ctx.llm.judge_model,
+                            max_tokens=min(6000, 600 + 120 * len(asked)), section=row_id)
+    said = {}
+    for x in (got or {}).get("answers") or []:
+        try:
+            said[(int(x["project"]), int(x["condition"]))] = str(x.get("answer") or "")
+        except (KeyError, TypeError, ValueError):
+            continue
+    for n, a in enumerate(asked, 1):
+        if all(said.get((n, m)) == "not_stated" for m in a["missing"]):
+            a.update(status="close", open_conditions=[names.get(m, str(m)) for m in a["missing"]])
 
 
 def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, want_value: bool = False,
@@ -155,6 +210,8 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
                                                          r"total branches", g)]
     doubted = {r.split(": the judge's own reason")[0] for r in verdict.get("review_reasons") or []
                if ": the judge's own reason" in r}
+    one_step_short(ctx, p, by_id, str(verdict.get("id")))
+    needs_done = needs_completion_proof(verdict.get("evidence_required"))
     counted = [a for a in p["assessments"] if a["status"] in ("match", "close") and a.get("evidence_ids")]
     groups = distinct_projects(counted, by_id)
     if count_clients:
@@ -174,6 +231,13 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
         if status == PROVEN and a["project"] in doubted:
             status = POSSIBLE
             why.append("the judge's own reason contradicts its reading")
+        done = [e for e in ev if e.get("document_type") in DONE_DOCS]
+        if status == PROVEN and done and all(flagged(e) for e in done):
+            # a real order next to a completion letter that is still a form proves the order, not the completion
+            status = POSSIBLE
+            why.append(f"its completion paper ({done[0].get('file_name')}) looks like an unfilled template")
+        if a.get("open_conditions") and needs_done and not done:
+            why.append("only award documents: completed work is not shown")
         if status == PROVEN and open_:
             status = POSSIBLE
             why += open_
@@ -187,7 +251,8 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
                       "value_any": anyv, "states": _states(" ".join([client] + [e["quote"] for e in ev])),
                       "dates": a.get("dates"), "judge_reason": a.get("judge_reason"),
                       "shown_items": [x["option"] for x in a.get("alternatives_quoted") or []],
-                      "to_get": to_get(a, client) if status == POSSIBLE else None})
+                      "to_get": (f"the signed completion paper of {a['project']}" if "unfilled template" in " ".join(why) else
+                                 to_get(a, client)) if status == POSSIBLE else None})
     rejected = [f"{a['project']}: {'; '.join(a.get('caveats') or []) or a.get('judge_reason') or 'different work'}"
                 for a in p["assessments"] if a["status"] == "related"]
     return units, rejected
@@ -235,11 +300,24 @@ def listed_things(text: str) -> tuple[str, list[str]]:
     return (" ".join(lead.split()), got) if len(got) >= 3 else ("", [])
 
 
-def list_requirement(lead: str, things: list[str], text: str) -> str:
-    """The list as alternatives (any one shown is recorded per project), so that code can count which are shown."""
-    clean = [re.sub(r"\s+(?:and|&)\s+", " & ", t).replace("(", " ").replace(")", " ") for t in things]
-    kind = lead or "Implementation"
-    return f"{kind.rstrip('. ')}: experience of implementing {', '.join(clean[:-1])} or {clean[-1]}"
+_LIST_FILLER = re.compile(r"\s+(?:modules?|systems?|management|ordering|services?|incoming|inline|outbound)\b", re.I)
+
+
+def short_name(thing: str) -> str:
+    """The words of a listed thing that a client's paper would use: its acronym when printed ('... (MRP)'), else its first
+    part without filler ('Inventory Accounting & Control' -> 'Inventory Accounting', 'Sales and Invoicing' -> 'Sales')."""
+    m = re.search(r"\(\s*([A-Z]{2,6})\s*\)", thing)
+    if m:
+        return m.group(1)
+    head = re.split(r"\s+(?:and|&|for)\s+|\s*[-,/(]\s+", re.sub(r"^(\w+ \w+)-(?=[A-Z])", r"\1, ", thing))[0].strip()
+    short = " ".join(_LIST_FILLER.sub("", head).split())  # a filler word in front belongs to the name
+    return short if re.search(r"[A-Za-z]{2,}", short) else " ".join(thing.split())
+
+
+def list_requirement(lead: str, things: list[str]) -> str:
+    """The list as alternatives (PQ records per project, with quoted words, which are shown), so code can count them."""
+    kind = re.sub(r"\b(?:out\s+of\s+)?(?:the\s+)?(?:below|following)?\s*listed\s*$", "", lead or "Implementation", flags=re.I)
+    return f"{kind.rstrip('. ')}. Experience with {', '.join(things[:-1])} or {things[-1]}."
 
 
 # ---------------------------------------------------------------- certificates

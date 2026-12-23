@@ -215,6 +215,60 @@ def test_all_of_a_list_needs_every_thing(monkeypatch):
     assert M.evaluate_item(CTX, row_)["proven_marks"] == 5.0
 
 
+def gap_ctx(answer):
+    return SimpleNamespace(**{**CTX.__dict__, "llm": SimpleNamespace(enabled=True, judge_model="j", json_call=lambda *a, **k: {
+        "answers": [{"project": 1, "condition": 2, "answer": answer}]} if answer else None)})
+
+
+def short(**kw):
+    a = {**assessed("Board portal", "p1", ["e1"], "related", missing=[2]), "shows": [1], **kw}
+    v = pq([a], [ev("e1", "p1")], "Unable to Verify")
+    v["parts"][0]["attributes"] = [{"n": 1, "text": "licensing portal"}, {"n": 2, "text": "client turnover of Rs 20 Cr"}]
+    return v
+
+
+@pytest.mark.parametrize("answer, kw, possible", [
+    ("not_stated", {}, 8.0), ("contradicted", {}, 0.0), (None, {}, 0.0),
+    ("not_stated", {"caveats": ["latest quote-backed date 2015-01-01 is before the look-back start 2021-01-01"]}, 0.0),
+    ("not_stated", {"work_type": "different"}, 0.0), ("not_stated", {"missing": [2, 3, 4]}, 0.0), ("not_stated", {"shows": []}, 0.0)])
+def test_a_condition_the_papers_do_not_state_is_possible_a_contradicted_one_is_not(monkeypatch, answer, kw, possible):
+    ask(monkeypatch, short(**kw))
+    row = M.evaluate_item(gap_ctx(answer), SLABS)
+    assert (row["proven_marks"], row["possible_marks"]) == (0.0, possible)
+    if possible:
+        assert "client turnover of Rs 20 Cr" in row["to_get"][0]
+
+
+def test_a_fitting_order_without_a_readable_date_is_possible(monkeypatch):
+    ask(monkeypatch, short(missing=[], caveats=[AWARD_ONLY, "date not shown in the documents (no quote-backed date)"]))
+    row = M.evaluate_item(CTX, SLABS)
+    assert (row["proven_marks"], row["possible_marks"]) == (0.0, 8.0) and row["to_get"]
+
+
+def test_a_template_completion_letter_next_to_a_real_order_is_not_proof(monkeypatch):
+    form = {**ev("e1", "p1"), "template": {"level": "template", "signals": []}}
+    ask(monkeypatch, pq([assessed("Board portal", "p1", ["e1", "e2"])], [form, ev("e2", "p1", dtype="Work Order")]))
+    row = M.evaluate_item(CTX, SLABS)
+    assert (row["proven_marks"], row["possible_marks"]) == (0.0, 8.0) and "signed completion paper" in row["to_get"][0]
+    real = ev("e3", "p1")
+    ask(monkeypatch, pq([assessed("Board portal", "p1", ["e1", "e2", "e3"])], [form, ev("e2", "p1", dtype="Work Order"), real]))
+    assert M.evaluate_item(CTX, SLABS)["proven_marks"] == 8.0
+
+
+@pytest.mark.parametrize("thing, name", [("Material Requirement Planning (MRP)", "MRP"), ("Sales and Invoicing", "Sales"),
+                                         ("Inventory Accounting & Control", "Inventory Accounting"), ("Mobile Banking", "Mobile Banking"),
+                                         ("e-KYC", "e-KYC"), ("Management Information Systems", "Management Information"),
+                                         ("Quality Control-Incoming, inline and Outbound", "Quality Control"), ("DoT-DIP", "DoT-DIP")])
+def test_short_name(thing, name):
+    assert E.short_name(thing) == name
+
+
+def test_listed_things_reach_pq_as_whole_names():
+    from backend.app.qualify.alternatives import split_rule
+    things = ["Mobile Banking", "UPI", "IMPS", "Aadhaar Pay"]
+    assert split_rule(E.list_requirement("", things))["options"] == things
+
+
 def test_order_value_slabs_use_the_value_not_the_number_of_projects(monkeypatch):
     row_ = item("ERP for public bodies", "ERP for public bodies. Order value < 5 Cr : 5 marks; Order value > 5 Cr : 10 marks",
                 proof="Completion certificate")
