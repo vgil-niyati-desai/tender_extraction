@@ -247,3 +247,16 @@ def test_who_may_qualify_is_never_an_experience_attribute(text):
 def test_attributes_that_merely_mention_a_role_stay(text):
     from backend.app.qualify.experience import parse_attributes
     assert len(parse_attributes([{"n": 1, "text": text, "core": True}])) == 1
+
+
+@pytest.mark.parametrize("sentence, caps", [
+    ("The proposed software should be a web-based, ready-made, and proven solution specifically designed for the "
+     "Co-operative Banking sector.", False),
+    ("The offered solution must be a browser-based, proven product built for urban co-operative banks.", False),
+    ("The proposed software should have at least 50 live installations in co-operative banks.", True),
+    ("The proposed solution must hold a valid ISO 27001 certificate.", True),
+    ("The proposed RDBMS must be properly licensed and must include a valid support subscription.", True),
+])
+def test_a_description_of_the_checked_product_does_not_cap_the_row(sentence, caps):
+    describes = bool(C._PRODUCT_DESCRIPTION.match(sentence)) and not C._MEASURABLE.search(sentence)
+    assert (not describes) is caps

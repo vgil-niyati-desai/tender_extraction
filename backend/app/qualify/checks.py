@@ -288,6 +288,16 @@ _NOT_A_STATED_CONDITION = re.compile(r"\b(?:not|never|no)\s+(?:be\s+)?(?:allowed
                                      r"(?:these|the)\s+documents|should\s+be\s+(?:the\s+)?same\s+or\s+linked", re.I)
 
 
+# 'The proposed software should be a web-based, ready-made, proven solution designed for co-operative banks': a
+# description of the product the row's own product check already identifies, not a separate fact to prove; it stays
+# visible as a note but does not cap the row. Anything measurable (a number, certificate, licence, support term,
+# end-of-life, client count) is a condition of its own.
+_PRODUCT_DESCRIPTION = re.compile(r"\s*(?:the|such)\s+(?:proposed|offered|quoted|said)\s+(?:core\s+banking\s+)?"
+                                  r"(?:software|solution|system|product|application|platform|CBS)\b", re.I)
+_MEASURABLE = re.compile(r"\d|certif|licen[cs]|ISO|CMMI|subscription|support|end[\s-]*of[\s-]*(?:life|support)|\bEOL\b|"
+                         r"\bEOS\b|clients?|banks?\s+(?:live|running)|installations?|users?", re.I)
+
+
 def uncovered_condition_parts(crit: dict[str, Any], types: list[str]) -> list[dict[str, Any]]:
     """A paragraph with several conditions: a condition sentence that none of the row's checks reads is shown as not
     checked (Unable to Verify, needs_review), never silently dropped. The subject (who may meet it) is set aside."""
@@ -315,7 +325,9 @@ def uncovered_condition_parts(crit: dict[str, Any], types: list[str]) -> list[di
                  f"the row ('{name}') has no check of its own; review by hand", decided_by="none",
                  gaps=[f"not checked automatically: {name[:100]}"])
         p["needs_review"] = [f"condition not checked automatically: {name[:100]}"]
-        if not (_DECLARATION.search(name) or _NOT_A_STATED_CONDITION.search(name)):
+        describes_product = bool(set(types) & {"product_ownership", "own_or_oem"}) and \
+            bool(_PRODUCT_DESCRIPTION.match(name)) and not _MEASURABLE.search(name)
+        if not (_DECLARATION.search(name) or _NOT_A_STATED_CONDITION.search(name) or describes_product):
             p["unchecked_condition"] = name  # a substantive condition: the row cannot read Meets (policy.finalize)
         p["formality"] = True  # shown and flagged for review; it does not lower the verdict of the checked parts
         out.append(p)
@@ -2677,11 +2689,20 @@ def check_product_ownership(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
         if ids:
             p = part(label, "product_ownership", MEETS, f"{d.get('document_type')} held ({d.get('file_name')})", ids)
         else:  # matched by the document's name in PMS; the product name could not be quoted from its page
-            ev = bag.add_record("company", f"{d.get('file_name')}", fact=f"{d.get('document_type')} listed in PMS",
-                                supports=label, meta={**d, "_id": d["id"]})
-            p = part(label, "product_ownership", UTV, f"{d.get('document_type')} in PMS ({d.get('file_name')}), but "
-                     "the product name could not be read on its page", [ev], gaps=[f"'{item[:60]}' not readable on "
-                     "the registration"])
+            title = str(meta.get("title") or d.get("title") or "")
+            tkw = (_key_words(f"{d.get('file_name')} {title}") - _REGISTRATION_BOILERPLATE)
+            named = bool(words) and len(words & tkw) >= min(2, len(words))
+            ev = bag.add_record("company", f"{d.get('file_name')}" + (f" (PMS title: {title})" if title else ""),
+                                fact=f"{d.get('document_type')} listed in PMS", supports=label, meta={**d, "_id": d["id"]})
+            if named:  # as for a registration listed in PMS whose number is unreadable: at most Partially Meets
+                p = part(label, "product_ownership", PARTIAL, f"{d.get('document_type')} listed in PMS for this "
+                         f"product ({d.get('file_name')}); the product name could not be read on its page",
+                         [ev], gaps=[f"'{item[:60]}' not readable on the registration"],
+                         fixable=[f"a legible copy of the {d.get('document_type')}"])
+            else:
+                p = part(label, "product_ownership", UTV, f"{d.get('document_type')} in PMS ({d.get('file_name')}), "
+                         "but the product name could not be read on its page", [ev],
+                         gaps=[f"'{item[:60]}' not readable on the registration"])
             p["needs_review"] = [f"read the registration for '{item[:60]}'"]
         holder = _holder_note(ctx, pages)
         if holder:
