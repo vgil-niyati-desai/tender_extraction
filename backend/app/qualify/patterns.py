@@ -772,6 +772,16 @@ def amount_unit(text: str) -> tuple[float, str]:
     return _UNIT_MULT.get(word, 1.0), word
 
 
+def unit_near(page: str, start: int, end: int) -> tuple[float, str]:
+    """The unit stated beside a table (``page[start:end]``); when none stands there, the one the page states elsewhere ('Fig in
+    Lakhs' in the letterhead), if it states only one. A page with two units and none beside the table says nothing: rupees."""
+    mult, unit = amount_unit(page[start:end])
+    if unit != "rupees":
+        return mult, unit
+    others = {amount_unit(m.group(0)) for m in _UNIT_RX.finditer(page)}
+    return others.pop() if len(others) == 1 else (mult, unit)
+
+
 def _profit_kind(label: str) -> str | None:
     if _OTHER_PROFIT.search(label):
         return None
@@ -817,7 +827,7 @@ def profit_facts(text: str) -> list[dict[str, Any]]:
         if cols:
             years = [int(m.group(1)) for m in cols]
             header_quote = header_line[cols[0].start():cols[-1].end()]
-            mult, unit = amount_unit(flat[max(0, head.start() - 200):header_end])
+            mult, unit = unit_near(flat, max(0, head.start() - 200), header_end)
             rows: dict[str, tuple[int, str, list]] = {}
             for line in flat[header_end:].split("\n"):
                 if "|" in line:
