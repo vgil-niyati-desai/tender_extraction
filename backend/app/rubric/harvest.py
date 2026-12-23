@@ -707,7 +707,7 @@ def sentence_start(text: str, at: int) -> int:
         return at
     lo = max(0, at - 260)
     before = text[lo:at]
-    cut = max((m.end() for m in re.finditer(r"[.;:!?]\s+|\n\s*\n\s*|\n\s*(?:\(?(?:\d{1,2}(?:\.\d{1,2})*|[a-z])[.)]|[-\u2022])\s+", before)), default=None)
+    cut = max((m.end() for m in re.finditer(r"(?<!\bRs)(?<!\bNo)(?<!\bSr)(?<!\bM/s)[.;:!?]\s+|\n\s*\n\s*|\n\s*(?:\(?(?:\d{1,2}(?:\.\d{1,2})*|[a-z])[.)]|[-\u2022])\s+", before)), default=None)
     if cut is None:
         return lo if lo == 0 else at
     return lo + cut
@@ -848,6 +848,36 @@ def one_row_per_list(rows: list[dict], group: list[Clause]) -> list[dict]:
     return [r for k, r in enumerate(rows) if k not in drop]
 
 
+_ROW_MARK = re.compile(r"(?m)^[ \t]*([A-Z][A-Za-z]{0,4})[ \t]*[-./#]?[ \t]*(\d{1,2})[.):]?(?=\s|$)[^\n]{0,80}$")
+_NO_ROW_MARK = {"iso", "iec", "soc", "fy", "ay", "rs", "inr", "tier", "cmmi", "usb", "ram", "ddr", "os", "ipv", "level", "class", "form", "annex", "page", "phase", "stage",
+                "year", "day", "month", "part", "lot", "zone", "type", "grade", "cat", "act", "rule", "table", "fig", "note", "in", "at", "of", "to", "the", "and", "or", "for", "by"}
+
+
+def row_marks(text: str) -> list[int]:
+    """Where the rows of a table begin whose numbers carry letters ('PQ 4', 'EC-5', 'Cr. 6' at the start of a line): at least two
+    that count on, three when the letters are not all capitals."""
+    by: dict[str, list[tuple[int, int]]] = {}
+    for m in _ROW_MARK.finditer(text):
+        if m.group(1).lower() not in _NO_ROW_MARK:
+            by.setdefault(m.group(1), []).append((int(m.group(2)), m.start()))
+    out: list[int] = []
+    for letters, found in by.items():
+        run = [found[0]]
+        for n, at in found[1:]:
+            if n == run[-1][0] + 1:
+                run.append((n, at))
+        if len(run) >= (2 if letters.isupper() and len(letters) >= 2 else 3):
+            out += [at for _, at in run]
+    return sorted(out)
+
+
+def within_its_row(text: str, passage: str) -> str:
+    """A passage never runs over the number of the next row of its table."""
+    at = text.find(passage)
+    stop = next((m for m in row_marks(text) if at >= 0 and at + 12 < m < at + len(passage)), None)
+    return passage if stop is None else text[at:stop].rstrip()
+
+
 _GOES_ON = re.compile(r"(?i)[\s;,.]*(?:and\s*/\s*)?\bor\b")
 
 
@@ -898,11 +928,11 @@ def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = N
         hi = next((words[b][1] for b in borders if b > at[1]), len(text))
         item = _NEXT_ITEM.search(text, words[at[1]][2])
         hi = min(hi, item.start() if item else hi)
-        return re.sub(r"\s*(?:\d{1,2}[.)]?)?\s*$", "", text[lo:hi]) if hi - lo <= 1500 else text[lo:lo + 1500].rsplit(" ", 1)[0]
+        return within_its_row(text, re.sub(r"\s*(?:\d{1,2}[.)]?)?\s*$", "", text[lo:hi]) if hi - lo <= 1500 else text[lo:lo + 1500].rsplit(" ", 1)[0])
     b, a = min(spans, key=lambda x: x[0][1] - x[1][0])
     stop = sentence_end(text, words[b[1]][2])
     tail = text[stop:stop + 2]
-    return text[sentence_start(text, words[a[0]][1]):stop] + (re.match(r"[.;)%]*", tail).group(0))
+    return within_its_row(text, text[sentence_start(text, words[a[0]][1]):stop] + (re.match(r"[.;)%]*", tail).group(0)))
 
 
 _STRONG = re.compile(r"(?i)\b(?:must|shall|should|minimum|at\s+least|not\s+less\s+than|has\s+to|have\s+to|valid|not\s+be(?:en)?)\b")
@@ -926,12 +956,32 @@ def lead_in(text: str) -> str:
     return _one_line(m.group(1)).strip() + ":" if m and not re.search(r"[.;]\s+[A-Z(]", m.group(1)[8:]) else ""
 
 
+def _without_mark(text: str, start: int, end: int, marks: list[int]) -> str:
+    """One row's share of a stretch. The tail of a sentence is given from the start of its sentence ('..., and one of them shall still
+    be in use' says nothing alone); the number of a row and a name of one line under it are no text of a condition."""
+    if start in marks:
+        lines = text[start:end].split("\n", 1)
+        return lines[1] if len(lines) > 1 else ""
+    at = start + len(re.match(r"[\s,;]*", text[start:end]).group(0))
+    if at < end and text[at].islower():
+        row = max((m for m in marks if m <= at), default=0)
+        ends = [m.end() for m in re.finditer(r"(?<!\bRs)(?<!\bNo)(?<!\bSr)(?<!\bM/s)[.;!?]\s+(?=[A-Z])", text[row:at])]
+        begin = row + (ends[-1] if ends else 0)
+        cells = [m.end() for m in re.finditer(r"\n(?=[A-Z])", text[begin:at]) if _PARTY.search(text[begin + m.end():at][:60])]
+        return text[begin + (cells[-1] if cells else 0):end]  # the row's number and name stand on lines before the sentence
+    return text[start:end]
+
+
 def left_out(text: str, passages: list[str], heading: str = "") -> list[str]:
     """The stretches of a clause that no row took and that still state a condition (60+ characters with an obligation, or a
     fact the bidder declares about itself)."""
     rest = [text]
     for p in passages:
         rest = [piece for part in rest for piece in (part.split(p, 1) if p in part else [part])]
+    marks = row_marks(text)
+    if marks:  # a table: what is left of one row never joins the number and the name of the next
+        rest = [_without_mark(text, a, b, marks) for piece in rest for at in [text.find(piece)] if at >= 0
+                for a, b in zip([at, *[m for m in marks if at < m < at + len(piece)]], [*[m for m in marks if at < m < at + len(piece)], at + len(piece)])]
     lead = lead_in(text) or heading
     return [r.strip() for r in rest if len(_one_line(r)) >= 25 and lead and refused_for_record(f"{lead} {r}") or len(_one_line(r)) >= 60 and _STRONG.search(r) and _PARTY_OR_THING.search(r)
             or len(_one_line(r)) >= 25 and (_DECLARED_FACT.search(r) or clean_record(r))]

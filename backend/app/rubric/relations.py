@@ -94,6 +94,12 @@ def other_subject(a: Any, b: Any) -> bool:
     return x is not None and y is not None and x != y
 
 
+def completes(text: str, cut: str) -> bool:
+    """The text is the other one with the rest of its sentence: '... two portals' and '... two portals, and one of them shall be in use'."""
+    a, b = re.sub(r"\s+", " ", text).strip(), re.sub(r"\s+", " ", cut).strip().rstrip(" .;,")
+    return len(b) >= 30 and a.lower().startswith(b.lower()) and 10 <= len(a) - len(b) <= 500 and bool(re.match(r"\s*,?\s*[a-z]", a[len(b):]))
+
+
 def restates(text: str, row: dict) -> bool:
     """The text adds nothing to judge to the row: contained in it, or nearly all its words are the row's own with no
     number, named standard or negation the row lacks."""
@@ -456,6 +462,11 @@ def relate_rows(fixed: list[dict], new: list[dict], gw: Gateway, cfg: Settings, 
     stats: dict[str, Any] = {"asked": 0, "restated_by_code": 0, "same": 0, "version": 0, "different": 0, "unanswered": 0, "log": []}
     pending: list[dict] = []
     for r in new:
+        cut = next((o for o in out + pending if is_bid(o) and is_bid(r) and completes(str(r.get("requirement") or ""), str(o.get("requirement") or ""))), None)
+        if cut is not None:  # the same sentence, read to its end this time
+            cut["requirement"] = r["requirement"]
+            stats["completed"] = stats.get("completed", 0) + 1
+            continue
         hit = next((o for o in out + pending if is_bid(o) and restates(str(r.get("requirement") or ""), o)), None)
         if hit is not None:
             fold_same(hit, r)

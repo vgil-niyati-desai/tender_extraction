@@ -10,7 +10,7 @@ from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_
 from backend.app.rubric.marks import minimum_in_each
 from backend.app.rubric.pointers import fields, follow_pointers
 from backend.app.settings import settings
-from backend.app.rubric.relations import bare_paper, contract_representation, lift_conditions, other_subject, same_matter, settle, subject
+from backend.app.rubric.relations import bare_paper, completes, contract_representation, relate_rows, lift_conditions, other_subject, same_matter, settle, subject
 
 
 def row(rid, text, **k):
@@ -263,3 +263,60 @@ def test_the_stage_of_a_row_does_not_depend_on_its_neighbours():
     rows = [row(f"PQ-H{n}", f"The firm shall own {n} trucks.", harvested=True) for n in (3, 4)]
     H.verify_new_rows(rows, GW(), settings)
     assert len(asked) == 2 and all(t.count("The firm shall own") == 1 for t in asked)
+
+
+# a row never runs over the next numbered row ------------------------------------------------------------------------------
+
+TABLE = """Minimum Criteria
+Particulars
+Proof
+{p} 1
+Legal Status
+The agency shall be a company registered in India for five years.
+Registration certificate
+{p} 2
+Past Work
+The agency shall have built two web portals for a State body, each
+worth Rs. 1 crore, in the last five years, and one of them shall still be in
+use on the day of the bid.
+Work order and completion letter
+{p} 3
+Staff Strength
+The agency shall have 40 engineers on its rolls.
+Letter of the head of personnel
+{p} 4
+Quality Papers
+The agency shall hold ISO 9001 and ISO 27001.
+Copies of the valid papers"""
+FIRST_HALF = "The agency shall have built two web portals for a State body, each\nworth Rs. 1 crore, in the last five years"
+
+
+@pytest.mark.parametrize("p", ["PQ", "EC-", "Cr."])
+def test_a_passage_with_a_misquoted_end_stops_at_the_next_row(p):
+    got = cut_text(TABLE.format(p=p), "The agency shall have built two web portals", "words that are not printed")
+    assert got.endswith("Work order and completion letter") and "Staff Strength" not in got
+
+
+def test_a_passage_quoted_over_two_rows_stops_at_the_next_row():
+    got = cut_text(TABLE.format(p="PQ"), "The agency shall have built two web portals", "Letter of the head of personnel")
+    assert got.endswith("Work order and completion letter")
+
+
+def test_what_is_left_of_a_row_is_its_whole_sentence_without_the_next_rows_name():
+    text = TABLE.format(p="PQ")
+    gaps = H.left_out(text, ["The agency shall be a company registered in India for five years.", FIRST_HALF,
+                             "The agency shall have 40 engineers on its rolls.", "The agency shall hold ISO 9001 and ISO 27001."], "Minimum Criteria")
+    assert len(gaps) == 1 and gaps[0].startswith("The agency shall have built two web portals") and "in\nuse on the day of the bid." in gaps[0]
+    assert "Staff Strength" not in gaps[0] and "Copies of the valid papers" not in gaps[0]
+
+
+def test_a_sentence_read_to_its_end_completes_the_row_instead_of_adding_one():
+    whole = " ".join(TABLE.format(p="PQ").split("Past Work\n")[1].split("\nWork order")[0].split())
+    out, stats = relate_rows([row("PQ-4", " ".join(FIRST_HALF.split()))], [row("PQ-H9", whole)], None, None)
+    assert [r["id"] for r in out] == ["PQ-4"] and out[0]["requirement"] == whole and stats["completed"] == 1
+    assert not completes("The agency shall have 40 engineers on its rolls. The agency shall own a depot.", "The agency shall have 40 engineers on its rolls.")
+
+
+def test_standards_and_lists_of_forms_are_no_rows_of_a_table():
+    assert H.row_marks("The firm shall hold:\nISO 9001\nISO 27001\nSOC 1\nSOC 2\nSOC 3\nForm 1 letter\nForm 2 bid\nForm 3 price") == []
+    assert len(H.row_marks(TABLE.format(p="TQ"))) == 4
