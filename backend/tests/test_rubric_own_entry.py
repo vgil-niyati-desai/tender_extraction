@@ -390,3 +390,11 @@ def test_a_ground_is_named_after_what_it_asks():
     r = row("PQ-H1", "Offers are rejected in the following cases: a) firms that have tendered separately under different names, with action including blacklisting "
                      "b) firms declared ineligible by a Government for corrupt practices or that have been blacklisted")
     assert [x["title"] for x in H.split_grounds([r])] == ["One bid per bidder", "Not blacklisted, insolvent or convicted"]
+
+
+@pytest.mark.parametrize("text,rule", [
+    ("We confirm that our billing product has the tax rules of the State built in", True),
+    ("I certify that the offered software supports three languages and prints in all of them", True),
+    ("We confirm that we have submitted all papers", False), ("We confirm that our company is submitting the bid with all terms and conditions accepted", False)])
+def test_a_signed_fact_about_the_product_is_a_condition(text, rule):
+    assert H.states_a_rule(row("PQ-H1", text)) is rule

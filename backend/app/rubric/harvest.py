@@ -1765,6 +1765,11 @@ _JV_SIZE = re.compile(r"(?i)\b(?:consorti\w+|joint\s+venture|jv)\b[^.;]{0,90}?\b
 _DEMANDS = re.compile(r"(?i)\b(?:bidders?|tenderers?|firm|company|agency|applicant)\s+(?:should|must|shall)\s+(?:have|possess|be|hold|own)\b")
 
 
+# 'We confirm that our product has the tax features of the country': a fact the offer stands or falls with, on a signed form
+_PRODUCT_FACT = re.compile(r"(?i)\b(?:confirm|certif(?:y|ies)|declare|affirm|state)\w*\s+that\s+(?:our|the\s+(?:offered|proposed|quoted))\s+(?:[\w-]+\s+){0,4}?(?:products?|solutions?|software|systems?|platforms?|application|company|firm|organi[sz]ation)\b"
+                           r"[^.;]{0,60}?\b(?:has|have|had|is|are|supports?|includes?|contains?|compl(?:y|ies)|meets?|provides?)\b[^.;]{8,160}")
+
+
 def states_a_rule(row: dict) -> bool:
     """'No consortium shall be allowed', 'the bidder has to give an undertaking that OEM tools are used': conditions, whatever
     paper carries them. Acceptance of terms, truth of the information or authority to sign stay formalities."""
@@ -1772,7 +1777,8 @@ def states_a_rule(row: dict) -> bool:
     if _NOT_ALLOWED.search(text) or _ONLY_THOSE.search(text) or _PARTY_REJECTED.search(text) or _ONE_BID.search(text) or _JV_SIZE.search(text) or bid_by_wording(text):
         return True
     m = _COMMITS.search(text)
-    return bool(m and not _FORMAL.search(m.group(1)[:220]))
+    fact = _PRODUCT_FACT.search(text)
+    return bool(m and not _FORMAL.search(m.group(1)[:220]) or fact and not _FORMAL.search(fact.group(0)))
 
 
 def keep_with_list(rows: list[dict]) -> int:
