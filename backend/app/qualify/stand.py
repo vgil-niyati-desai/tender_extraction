@@ -1,14 +1,15 @@
 """Who has the last word on a Meets of an eligibility row. The ONE place where that is asked (the technical rows have theirs in qualify_tq/stand.py).
 
 ONE SETTING, ``STAND``:
-  "split"   our own check: the row is taken apart into its single conditions, each must be read (single.py)
-  "winner"  the winner of the comparison alone (issue_board/FALSE_MEETS_BAKEOFF.md); the splitting is not asked at all
+  "winner"  the last check the coordinator chose (23 Dec 2026, issue_board/FALSE_MEETS_BAKEOFF.md): a second judge who never sees our answer
+            (proof_check.py). It is the best net, not a proof: on unseen cases it left 1 of 45 false Meets and kept 13 of 42 right ones
+  "split"   our own check: the row is taken apart into its single conditions, each must be read (single.py); not asked in "winner"
   "both"    a Meets stands only when both let it stand: the splitting first, then the winner
-To put the winner in: set ``WINNER`` to a function (ctx, case) -> {"stands": bool, "not_shown": [words], "error": str | None}. ``case`` has the arena's
+``WINNER`` is a function (ctx, case) -> {"stands": bool, "not_shown": [words], "error": str | None}. ``case`` has the arena's
 format (``as_case``); ``error`` is anything that kept the question from being answered, never mixed with ``not_shown``.
 
 It FAILS CLOSED in every mode. No model, no winner, an error, a timeout, an unclear answer or an unknown setting: Unable to Verify, 'the check could
-not be done, run this row again'. Words that are not shown: Unable to Verify, naming them. What a check looked for and did not find stays Partially
+not be done, run this row again'. Words the second check does not confirm: Unable to Verify, naming them and why. What a check looked for and did not find stays Partially
 Meets. Outside the switch, in every mode: the gate for company papers, an unclear list of certificates, a check that could not run
 (single.could_not_run) and the papers the bidder encloses himself."""
 from __future__ import annotations
@@ -18,10 +19,12 @@ from typing import Any, Callable
 
 from . import checks, single
 from .context import Ctx
+from .enclosed import bidders_own_paper
 from .policy import MEETS
+from .proof_check import winner
 
-STAND = "split"  # "split" | "winner" | "both"
-WINNER: Callable[[Ctx, dict[str, Any]], dict[str, Any]] | None = None
+STAND = "winner"  # "split" | "winner" | "both"
+WINNER: Callable[[Ctx, dict[str, Any]], dict[str, Any]] | None = winner
 MODES = ("split", "winner", "both")
 _READ_BY = {"pattern": "rule", "llm": "model", "pms_record": "record"}
 
@@ -81,23 +84,27 @@ def _answer(got: Any) -> tuple[bool, list[str], str | None]:
 
 
 def _ask_winner(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any]) -> dict[str, Any]:
-    started = time.monotonic()
+    started, got = time.monotonic(), None
     try:
         if not getattr(ctx.llm, "enabled", False):
             words, error = [], "no model available"
         elif WINNER is None:
             words, error = [], "no second check is set"
         else:
-            _, words, error = _answer(WINNER(ctx, as_case(ctx, crit, verdict)))
+            got = WINNER(ctx, as_case(ctx, crit, verdict))
+            _, words, error = _answer(got)
     except Exception as failed:  # noqa: BLE001 - whatever stops the last check, the Meets was not checked
         words, error = [], f"the check stopped: {type(failed).__name__}"
-    trace = {"seconds": round(time.monotonic() - started, 1), "not_shown": words, "error": error}
-    enclosed = [w for w in words if single._SELF_WRITTEN.fullmatch(w)]  # DECISIONS 16: listed, never a reason against the row
+    trace = {"seconds": round(time.monotonic() - started, 1), "model_calls": got.get("model_calls") if isinstance(got, dict) else None, "not_confirmed": words, "error": error}
+    reasons = [str(x) for x in got.get("why") or []] if isinstance(got, dict) and isinstance(got.get("why"), list) else []
+    whys = dict(zip(words, reasons)) if len(reasons) == len(words) else {}
+    condition = str(verdict.get("judged_version") or crit.get("requirement") or "")
+    enclosed = [w for w in words if bidders_own_paper(w, condition)]  # DECISIONS 16: listed, never a reason against the row
     words = [w for w in words if w not in enclosed]
     if enclosed:
         verdict = {**verdict, "actions": list(dict.fromkeys([*(verdict.get("actions") or []), *(f"{checks.TO_ENCLOSE}{w}" for w in enclosed)]))}
     if error:
         verdict = single._hold(verdict, [], [], verdict.get("read_test"), undone=[f"whether the cited papers show every condition of the row ({error})"])
     elif words:
-        verdict = single._hold(verdict, words, [], verdict.get("read_test"), shown=False)
+        verdict = single._hold(verdict, words, [], verdict.get("read_test"), confirmed=False, whys=whys)
     return {**verdict, "last_word": trace}

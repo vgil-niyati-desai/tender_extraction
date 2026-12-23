@@ -14,6 +14,14 @@ from backend.tests.test_qualify_order_date import _FlowCtx, _PaperLLM
 from backend.tests.test_qualify_pq_fixes import IDENTITY_DOCS, IDENTITY_PAGES, _ctx, _fixture
 
 
+@pytest.fixture(autouse=True)
+def _the_splitting_has_the_last_word(monkeypatch):
+    """This file tests the splitting; which check the app asks last is a setting (stand.py, test_qualify_stand.py)."""
+    from backend.app.qualify import stand
+
+    monkeypatch.setattr(stand, "STAND", "split")
+
+
 class _Answers:
     enabled = True
     fast_model = judge_model = "m"
@@ -434,14 +442,6 @@ def test_a_paper_the_bidder_writes_is_listed_and_does_not_hold_the_row(tmp_path)
     got = _row(tmp_path, text, ["tax_registration"], ["GST registration", "company profile", "covering letter on its letterhead"])[1]
     assert got["verdict"] == "Meets", _said(got)  # the profile is listed by the check already: once is enough
     assert sorted(a for a in got["actions"] if a.startswith("to enclose")) == ["to enclose with the bid: company / organisational profile", "to enclose with the bid: covering letter on its letterhead"]
-
-
-@pytest.mark.parametrize("words, own", [
-    ("organizational profile", True), ("bank account details", True), ("duly filled in tender form", True), ("undertaking on letter head", True), ("self-declaration as per Annexure B", True),
-    ("banker's certificate", False), ("cancelled cheque", False), ("bank solvency certificate", False), ("undertaking that its turnover is Rs. 50 crore", False), ("CA certificate on letterhead", False),
-    ("client's letter", False), ("company profile certified by a chartered accountant", False)])
-def test_must_not_take_a_paper_somebody_else_issues_for_the_bidders_own(words, own):
-    assert bool(S._SELF_WRITTEN.fullmatch(words)) is own
 
 
 def test_the_first_line_reaches_the_screen(tmp_path):

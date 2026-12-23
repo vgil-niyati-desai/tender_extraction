@@ -50,8 +50,8 @@ def test_winner_asks_only_the_winner(run):
     got, cases, asked = run("winner", phrases=())  # the splitting would refuse: it gets no list
     assert got["verdict"] == "Meets" and len(cases) == 1 and not asked
     held = run("winner", answer=NO, row=SIKKIM)[0]
-    assert held["verdict"] == "Unable to Verify" and held["not_shown"] == ["in the State of Sikkim"] and held["needs_review"]
-    assert held["explanation"].startswith("Not shown by the cited papers: 'in the State of Sikkim'. Proven: ") and not held["not_checked"] and not held["not_done"]
+    assert held["verdict"] == "Unable to Verify" and held["not_confirmed"] == ["in the State of Sikkim"] and held["needs_review"]
+    assert held["explanation"].startswith("Not confirmed by the second check: 'in the State of Sikkim'. Proven: ") and not held["not_checked"] and not held["not_done"]
 
 
 def test_both_must_let_it_stand(run):
@@ -67,7 +67,7 @@ def test_both_must_let_it_stand(run):
     {"stands": True, "not_shown": [], "error": "no answer"}, TimeoutError("late"), RuntimeError("broken")], ids=str)
 def test_must_not_let_a_meets_through_without_a_clear_answer(run, mode, answer):
     got = run(mode, answer=answer)[0]
-    assert got["verdict"] == "Unable to Verify" and got["not_done"] and not got["not_checked"] and not got["not_shown"]
+    assert got["verdict"] == "Unable to Verify" and got["not_done"] and not got["not_checked"] and not got["not_confirmed"]
     assert got["explanation"].startswith("The check could not be done (no answer), run this row again")
 
 
@@ -79,15 +79,49 @@ def test_no_model_and_no_known_setting_let_nothing_through(run, mode):
 
 def test_a_mode_without_a_winner_lets_nothing_through(run, monkeypatch, tmp_path):
     monkeypatch.setattr(stand, "STAND", "winner")
-    assert stand.WINNER is None
+    monkeypatch.setattr(stand, "WINNER", None)
     ctx = _ctx(tmp_path, IDENTITY_DOCS, IDENTITY_PAGES)
     ctx.llm = _Lists("valid GST registration")
     got = PL.evaluate(ctx, GST)
     assert got["verdict"] == "Unable to Verify" and "no second check is set" in got["explanation"]
 
 
-def test_the_default_is_our_own_check():
-    assert stand.STAND == "split" and stand.WINNER is None
+def test_the_second_judge_has_the_last_word():
+    """Decided on 23 Dec 2026; the splitting is not asked."""
+    from backend.app.qualify import proof_check
+
+    assert stand.STAND == "winner" and stand.WINNER is proof_check.winner
+
+
+class _Judge:
+    """The model of the run as the second judge asks it."""
+    enabled, judge_model, fast_model = True, "m", "m"
+
+    def __init__(self, listed, reject="no", words=""):
+        self.listed, self.reject, self.words, self.asked = listed, reject, words, []
+
+    def json_call(self, purpose, system, user, **k):
+        self.asked.append((purpose, user))
+        return self.listed if purpose == "proof_list" else {"reason": "x", "words": self.words, "reject": self.reject}
+
+
+def _real(tmp_path, llm, row=GST):
+    ctx = _ctx(tmp_path, IDENTITY_DOCS, IDENTITY_PAGES)
+    ctx.llm = llm
+    return PL.evaluate(ctx, row)
+
+
+def test_the_real_second_judge_is_asked_and_never_told_our_answer(tmp_path):
+    llm = _Judge(None)
+    got = _real(tmp_path, llm)
+    assert got["verdict"] == "Unable to Verify" and got["not_done"] and not got["not_confirmed"] and got["last_word"]["error"]  # no answer: run again
+    assert [p for p, _ in llm.asked] == ["proof_list"] and "Meets" not in llm.asked[0][1] and "Condition: The bidder should have valid GST registration." in llm.asked[0][1]
+
+
+def test_what_the_real_second_judge_does_not_find_is_named(tmp_path):
+    asked = [{"words": "valid GST registration", "who": "bidder", "proof": [], "missing": "the registration", "shown": "no"}]
+    got = _real(tmp_path, _Judge({"asked": asked}))
+    assert got["verdict"] == "Unable to Verify" and got["not_confirmed"] and not got["not_done"] and "GST" in " ".join(got["not_confirmed"])
 
 
 @pytest.mark.parametrize("requirement, category", [
@@ -129,11 +163,28 @@ def test_a_missing_page_text_is_a_failed_check_not_an_empty_page(run, monkeypatc
 
 
 def test_papers_the_bidder_encloses_stay_outside_the_switch(run):
-    got = run("winner", answer={"stands": False, "not_shown": ["company profile"], "error": None})[0]
+    row = {**GST, "requirement": "The bidder should have valid GST registration in Sikkim. Submit company profile."}
+    got = run("winner", answer={"stands": False, "not_shown": ["company profile"], "error": None}, row=row)[0]
     assert got["verdict"] == "Meets" and "to enclose with the bid: company profile" in got["actions"]
-    assert run("winner", answer={"stands": False, "not_shown": ["company profile", "in Sikkim"], "error": None})[0]["not_shown"] == ["in Sikkim"]
+    assert run("winner", answer={"stands": False, "not_shown": ["company profile", "in Sikkim"], "error": None}, row=row)[0]["not_confirmed"] == ["in Sikkim"]
+
+
+@pytest.mark.parametrize("client", ["State undertaking", "public sector undertaking", "Central / State Government undertaking"])
+def test_must_not_take_a_client_for_a_paper_the_bidder_writes(run, client):
+    row = {**GST, "requirement": f"The bidder should have valid GST registration and be a {client}."}
+    for words in ("undertaking", client, f"a {client}"):
+        got = run("winner", answer={"stands": False, "not_shown": [words], "error": None}, row=row)[0]
+        assert got["verdict"] == "Unable to Verify" and got["not_confirmed"] == [words]
 
 
 def test_what_was_looked_for_and_not_found_stays_partly_met(run):
     row = {**GST, "requirement": "The bidder should have valid GST registration and an office in Mumbai."}
     assert run("both", phrases=("valid GST registration", "an office in Mumbai"), row=row)[0]["verdict"] == "Partially Meets"
+
+
+def test_the_person_reads_not_confirmed_with_the_reason_never_missing(run):
+    answer = {"stands": False, "not_shown": ["in the State of Sikkim", "valid"], "why": ["the State stands on no paper", "no date could be placed"], "error": None}
+    got = run("winner", answer=answer, row=SIKKIM)[0]
+    part = next(p for p in got["parts"] if p["part"] == "Not confirmed by the second check")
+    assert "'in the State of Sikkim': the State stands on no paper" in part["explanation"] and "'valid': no date could be placed" in part["explanation"]
+    assert not re.search(r"missing|not met|not shown", got["explanation"].split("\n")[0] + part["explanation"], re.I)
