@@ -395,3 +395,62 @@ def test_the_winner_sees_a_technical_row_in_the_arenas_format(monkeypatch):
     assert set(case) == {"id", "condition", "proof_asked", "bid_date", "tender", "bidder", "row", "evidence", "pages"} and "issued in Norway" in case["condition"]
     assert case["evidence"][0]["paper"] == "iso.pdf" and case["pages"] == {"iso.pdf": {"2": "Certificate ISO 9001 for Alpha Ltd"}} and case["row"]["parts"][0]["evidence"] == ["e1"] and case["row"]["checks"] == ["certification"]
     assert row["evidence_verdict"] == "Unable to Verify" and "not issued in Norway" in row["to_confirm"]
+
+
+@pytest.mark.parametrize("text, reason", [("Marks as decided by the committee.", "prints no rule"), ("Slabs: x marks for A type, y marks for B type 5 marks 7 marks", "could not be read")])
+def test_without_a_readable_rule_for_its_marks_a_row_never_reads_meets(monkeypatch, text, reason):
+    monkeypatch.setattr(E, "cert_unit", lambda ctx, it, label, n, marks=None: {"unit": "ISO 9001", "marks": marks, "status": "proven", "evidence_ids": [], "_evidence": [], "why": [], "to_get": None})
+    monkeypatch.setattr(stand, "GUARD", OK)
+    monkeypatch.setattr(M.reading, "read", lambda it, llm: ({"kind": "person", "readable": False, "person_reason": "no two readings agree", "flags": [], "wording": it["description"], "max_marks": 10.0, "bands": [], "measure": None},
+                                                             {"type": "certification", "why": ""}, {}))
+    row = M.evaluate_item(CTX, item("ISO 9001 certification", text))
+    assert row["evidence_verdict"] == row["verdict"] == "Unable to Verify" and row["needs_person_marks"] == 10 and not row["proven_marks"]
+    assert reason in row["person_reason"] and "a person scores it" in row["person_reason"] and row["summary"].startswith("Proven: ISO 9001.") and "a person scores it" in row["summary"]
+
+
+def by_papers(papers):
+    """A stand-in for the winner: every restricting word of the condition it is given must stand in the papers."""
+    def winner(ctx, case):
+        left = {w for w in W.limits(case["condition"].replace("The step to be shown", "")) if not w[0].isdigit()} - W.limits(papers)
+        return [f"not shown: {', '.join(sorted(left))}"] if left else []
+    winner.needs_no_model = True
+    return winner
+
+
+FIVE = "Completed dairy projects for a state undertaking. 1 to 2 projects: 5 marks; 3 or more projects: 10 marks"
+UPPER = "3 or more completed dairy projects for a state undertaking: 10 marks; 1 to 2 such projects: 5 marks"   # the general condition is printed with the higher step only
+PLUS = "Completed dairy projects for a state undertaking. 1 to 2 projects: 5 marks; 3 or more projects: 10 marks. Only projects in Goa will be counted."
+
+
+@pytest.mark.parametrize("text, papers, stands", [
+    (FIVE, "two dairy projects of the state undertaking are completed", True), (FIVE, "two dairy projects of a private firm are completed", False), (FIVE, "two dairy projects of the state undertaking have been ordered", False),
+    (UPPER, "two dairy projects of the state undertaking are completed", True), (UPPER, "two dairy projects of a private firm are completed", False),
+    (PLUS, "two dairy projects of the state undertaking in Goa are completed", True), (PLUS, "two dairy projects of the state undertaking are completed", False)])
+@pytest.mark.parametrize("mode", ["replace", "behind"])
+def test_the_winner_is_asked_about_the_step_that_is_proven(monkeypatch, mode, text, papers, stands):
+    units = [{"unit": n, "client": n, "status": "proven", "evidence_ids": [], "_evidence": [], "why": [], "to_get": None, "shown_items": [], "dates": [], "states": [], "value_without_tax": 0.0, "value_any": 0.0} for n in ("A", "B")]
+    monkeypatch.setattr(E, "project_units", lambda *a, **k: ([dict(u) for u in units], []))
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: {"id": "x", "requirement": req, "check_types": [], "verdict": "Meets", "explanation": "", "parts": [], "evidence": [], "review_reasons": []})
+    monkeypatch.setattr(stand, "WINNER", by_papers(papers)), monkeypatch.setattr(stand, "MODE", mode)
+    row = M.evaluate_item(CTX, item("Dairy projects", text))
+    if stands:
+        assert (row["evidence_verdict"], row["proven_marks"]) == ("Partially Meets", 5.0), row["to_confirm"]
+    else:  # the marks of the step fall with it: possible only
+        assert (row["evidence_verdict"], row["proven_marks"], row["possible_marks"]) == ("Unable to Verify", 0.0, 5.0)
+
+
+@pytest.mark.parametrize("text, marks, holds, lacks", [
+    ("5 completed projects for a dairy union of Rs 2 crore each: 10 marks; 3 projects: 6 marks", 6, ["dairy union", "2 crore", "completed", "3 projects"], ["5 completed"]),
+    ("Turnover from software in the last three years. Rs. 2 to 5 Crore = 5 marks; > Rs. 5 Crore = 10 marks", 5, ["software", "last three years", "2 to 5 Crore"], ["> Rs"]),
+    ("ERP in dairies: 5 marks for each completed project, maximum 10 marks", 5, ["dairies", "completed", "at least 1 project"], ["maximum"])])
+def test_the_higher_steps_are_left_out_and_what_holds_for_all_stays(text, marks, holds, lacks):
+    from backend.app.qualify_tq import scheme as S
+    x = item("Experience", text)
+    got = stand.step_condition(x, S.read(x), marks)
+    assert all(h.lower() in got.lower() for h in holds) and not any(n.lower() in got.lower() for n in lacks)
+
+
+def test_in_doubt_and_for_the_last_step_the_whole_text_is_asked():
+    from backend.app.qualify_tq import scheme as S
+    x = item("ERP projects", "1-2 projects: 5 marks; 3 or more projects, one of them for a bank: 10 marks")
+    assert stand.step_condition(x, S.read(x), 5) is None and stand.step_condition(item("Dairy projects", FIVE), S.read(item("Dairy projects", FIVE)), 10) is None

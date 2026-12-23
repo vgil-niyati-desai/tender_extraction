@@ -58,6 +58,37 @@ _CHECK = {I.EXPERIENCE: "similar_experience", I.YEARS: "years_in_business", I.TU
           I.HEADCOUNT: "personnel", I.REGISTRATION: "tax_registration"}
 
 
+def step_condition(item: dict[str, Any], scheme: dict[str, Any], proven: float | None) -> str | None:
+    """What a bidder had to show for the step that is PROVEN (DECISIONS 15): all conditions of the row in its own words and the text of that step, without the higher steps. None: ask the whole
+    text, because the row has no steps, its last one is reached, or it is not certain that nothing which holds for every step would be cut with the higher ones ('5 completed projects for a
+    PSU: 10 marks; 3 such: 6 marks')."""
+    from . import evidence as E
+    full = min(float(scheme.get("full") or scheme.get("max_marks") or 0), float(scheme.get("max_marks") or 0))
+    if not scheme.get("readable") or not proven or proven >= full - 1e-9 or scheme.get("kind") not in ("bands", "compound", "per_unit", "base_increment"):
+        return None
+    bands = [b for b in scheme.get("bands") or [] if b.get("marks") and b.get("label")]
+    if scheme["kind"] in ("bands", "compound"):
+        here = max((b for b in bands if b["marks"] <= proven + 1e-9), key=lambda b: b["marks"], default=None)
+        if here is None:
+            return None
+        step, higher = str(here["label"]), [str(b["label"]) for b in bands if b["marks"] > proven + 1e-9]
+    else:
+        unit = {"projects": "projects", "clients": "clients", "years": "years", "certificates": "certificates", "employees": "employees", "states": "states"}.get(str(scheme.get("measure")))
+        if not unit:
+            return None
+        n = proven / scheme["per"] * scheme["step"] if scheme["kind"] == "per_unit" else scheme["base_n"] + max(0.0, proven - scheme["base_marks"]) / scheme["inc"] * scheme["step"]
+        step, higher = f"at least {n:g} {unit}", []
+    own = E.conditions(item).rstrip(" .")
+    text = f"{own}. The step to be shown: {step}."
+    words = lambda t: {w for w in whole_row.limits(t) if not w[0].isdigit()}  # noqa: E731
+    have, above = words(text), words(" . ".join(higher))
+    if words(whole_row.marks_out(item)) - have - above:  # something of the row is in neither: do not cut
+        return None
+    if above - have and not words(step) - words(own):  # a word stands in a higher step only, and the step reached is a bare count: it may hold for that one too
+        return None
+    return text
+
+
 def as_case(ctx: Ctx, row: dict[str, Any]) -> dict[str, Any]:
     """The row in the arena's format: the whole condition, the row's Meets with its parts, the quotes it rests on and the pages they stand on. The winner sees what it was scored on."""
     item, units = row["item"], [u for u in row["units"] if u["status"] == "proven"]
@@ -71,7 +102,8 @@ def as_case(ctx: Ctx, row: dict[str, Any]) -> dict[str, Any]:
     tender, who = ctx.tender or {}, ctx.identity or {}
     parent = str(item.get("_parent_text") or "").strip()
     text = f"{item.get('title') or ''}. {item.get('description') or item.get('source_quote') or ''}"
-    return {"id": str(item.get("id")), "condition": f"{parent}. {text}" if parent else text, "proof_asked": str(item.get("evidence_required") or ""),
+    step = step_condition(item, row.get("scheme") or {}, row.get("proven_marks"))
+    return {"id": str(item.get("id")), "condition": step or (f"{parent}. {text}" if parent else text), "proof_asked": str(item.get("evidence_required") or ""),
             "bid_date": ctx.bid_date.isoformat() if ctx.bid_date else None, "tender": {"title": tender.get("title")},
             "bidder": {"name": who.get("legal_name"), "pan": who.get("pan"), "cin": who.get("cin")},
             "row": {"verdict": "Meets", "checks": [_CHECK.get(row["kind"], row["kind"])], "explanation": "; ".join(str(u["unit"]) for u in units), "review": [],

@@ -884,7 +884,7 @@ def test_unpaid_work_and_printed_mails_prove_nothing_alone(monkeypatch, text, as
     ask(monkeypatch, v)
     row = M.evaluate_item(paper_ctx(text, {1: "The tax portal is live"}), SLABS)
     assert [u["status"] for u in row["units"]] == ([status] if status else [])
-    assert (row["evidence_verdict"] == I.UTV) is (status is None) and (status == "proven" or row["proven_marks"] == 0.0)
+    assert row["evidence_verdict"] == I.UTV and "a person scores it" in row["person_reason"]  # the stand-in does not read the marks: no answer without them, the project's own status stands
 
 
 LETTER = ("Email: info@bank.example\nCLIENT REFERENCE LETTER\nDate: 5 June 2026\nTO WHOM IT MAY CONCERN\nContract Period\nFrom 2015 to date\nThe tax portal is live.\n"
@@ -950,7 +950,7 @@ def test_a_project_the_two_readings_dispute_is_possible_and_never_counted(monkey
     v["parts"][0]["attributes"] = [{"n": 1, "text": "tax portal", "core": True}, {"n": 2, "text": "Client is an Urban Co-op Bank", "core": True}]
     ask(monkeypatch, v)
     row = M.evaluate_item(paper_ctx("The tax portal is live.", {1: "The tax portal is live"}), SLABS)
-    assert [u["status"] for u in row["units"]] == ["possible"] and row["evidence_verdict"] == I.PARTIAL and row["proven_marks"] == 0.0
+    assert [u["status"] for u in row["units"]] == ["possible"] and row["evidence_verdict"] == I.UTV and row["proven_marks"] == 0.0
 
 
 @pytest.mark.parametrize("letter_date, words, status", [
@@ -1085,4 +1085,4 @@ def test_a_fast_models_generosity_does_not_undo_the_cut(monkeypatch):
     v["parts"][0]["attributes"] = [{"n": 1, "text": PORTAL + " (or similar IT system development)", "core": True}]
     ask(monkeypatch, v)
     row = M.evaluate_item(paper_ctx("We certify the development of web based ERP software.", {1: "development of web based ERP software"}), SLABS)
-    assert [u["status"] for u in row["units"]] == ["possible"] and row["evidence_verdict"] == I.PARTIAL
+    assert [u["status"] for u in row["units"]] == ["possible"] and row["evidence_verdict"] == I.UTV

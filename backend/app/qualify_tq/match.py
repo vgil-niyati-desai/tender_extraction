@@ -674,7 +674,7 @@ def _may_stand(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any], r: 
     tested = [f"{n:g}" for n in _scheme_figures(s) for n in ({n, n / CR, n / 1e5} if n >= 1e5 else {n})]  # tested against by the marking scheme
     # of a certificate row only the certificate is asked
     asked = [_MEASURED.get(kind, "")] + [" ".join(m.group(0) for m in E._CERT_TOKEN.finditer(str(u["unit"]))) if kind == I.CERT else str(u["unit"]) for u in r.units] + r.measured
-    why = stand.why_not(ctx, {"item": item, "kind": kind, "asked": asked, "tested": tested, "units": r.units, "pq": r.pq})
+    why = stand.why_not(ctx, {"item": item, "kind": kind, "asked": asked, "tested": tested, "units": r.units, "pq": r.pq, "scheme": s, "proven_marks": r.proven_marks})
     if not why:
         return
     r.open += why
@@ -753,11 +753,15 @@ def first_line(row: dict[str, Any]) -> str:
     whys = [str(w) for u in possible for w in (u.get("why") or [])[:1]]
     why = max(whys, key=whys.count) if whys else next(iter(row.get("to_confirm") or []), "")
     why = f" Why only possible: {' '.join(str(why).split())[:240].rstrip('.')}." if why else ""
+    said = str(row.get("person_reason") or "")
+    unread = f" {said.split(' (')[0][:1].upper()}{said.split(' (')[0][1:]}." if "a person scores it" in said else ""
     if proven:
         short = " That alone is below the lowest step." if row.get("step") and not row.get("proven_marks") and row.get("marks_calculated") else ""
-        return f"Proven: {names(proven)}." + short + (f" Found, not proven: {names(possible)}{marks}.{why}" if possible else "")
+        return f"Proven: {names(proven)}." + short + (f" Found, not proven: {names(possible)}{marks}.{why}" if possible else "") + unread
     if possible:
-        return f"Found, but not proven: {names(possible)}{marks}.{why}"
+        return f"Found, but not proven: {names(possible)}{marks}.{why}{unread}"
+    if unread and not units:
+        return f"Nothing found in PMS that shows this.{unread}"
     if any(str(x).startswith("technical error") for x in row.get("needs_review") or []):
         return "Not checked to the end because of a technical error: run this row again."
     return "Nothing found in PMS that shows this."
@@ -849,6 +853,10 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         seen = I.MEETS if proven >= maxm - 1e-9 else I.PARTIAL if proven > 0 else I.DNM if r.below_lowest and not possible and not failed else I.UTV
         step = _step(s, proven, maxm)
         row["notes"].append(step["text"])
+    if not s["readable"] and not by_person:  # DECISIONS 15: without a rule for its marks a row has no answer of its own; what was found is shown
+        printed = bool(re.search(r"\d\s*(?:marks?|points?)\b|\bslabs?\b", f"{item.get('description') or ''} {s.get('wording') or ''}", re.I))
+        row["person_reason"] = ("the marks table could not be read; a person scores it" if printed else "the tender prints no rule for these marks; a person scores it") + f" ({row['person_reason']})"
+        seen = I.UTV
     if not calculated and r.person_reason and seen == I.MEETS:
         seen = I.PARTIAL  # what the marks count is not checked, so the row is not simply met
     row.update(
