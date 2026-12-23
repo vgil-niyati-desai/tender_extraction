@@ -204,7 +204,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     raw, rubric = link.read_rubric(rubric_path)  # hashed and parsed from the same bytes
     meta = rubric.get("tender_meta") or {}
     bid_text = meta.get("final_submission_date") or meta.get("original_submission_date") or ""
-    bid_date = parse_bid_date(bid_text)
+    bid_date = P.amended_bid_date(parse_bid_date(bid_text), rubric.get("corrigenda_changes"))  # latest extension wins
     pms = pms or ReadOnlyPMS(out_dir / "pms_cache", offline=offline, replay_dirs=replay_dirs)
     llm = llm or QualifyLLM(enabled=use_llm)
     ctx = Ctx(pms, llm, bid_date, meta)

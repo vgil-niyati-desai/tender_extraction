@@ -13,7 +13,7 @@ from backend.app.qualify import checks as C
 from backend.app.qualify.alternatives import split_alternatives
 from backend.app.qualify.context import EvidenceBag
 from backend.app.qualify.experience import (assess, merge_readings, parse_attributes, set_condition, status_date)
-from backend.app.qualify.policy import MEETS, PARTIAL, UTV
+from backend.app.qualify.policy import DNM, MEETS, PARTIAL, UTV
 
 BID = date(2026, 3, 11)
 
@@ -599,7 +599,8 @@ def _iso(issued, initial=None, until=date(2028, 1, 1), fam="9001", ver="2015"):
     [_iso(date(2026, 9, 1))],                                   # first issued after the bid date, no initial date
     [_iso(date(2026, 9, 1), initial=date(2026, 8, 20))],        # its cycle began after the bid date
     [_iso(date(2026, 9, 1), fam="27001", ver="2022")],          # another standard, same rule
-    [_iso(date(2026, 9, 1)), _iso(date(2023, 1, 1), until=date(2026, 1, 1))],  # the earlier one lapsed before the bid
+    # (changed: the earlier one lapsed before the bid date + the later one = the complete sequence -> Does Not Meet,
+    # see test_qualify_cert_gap.py)
 ])
 def test_a_certificate_first_issued_after_the_bid_date_is_unable_to_verify(held):
     from backend.app.qualify.rules import certificate_verdict
@@ -617,10 +618,16 @@ def test_a_certificate_in_force_on_the_bid_date_still_meets(held):
     assert certificate_verdict("9001", "2015", held, date(2026, 8, 3))["verdict"] == MEETS
 
 
-def test_a_lapsed_cmmi_and_a_later_one_leave_the_bid_date_unproven(tmp_path):
+def test_a_lapsed_cmmi_and_a_later_one_show_the_lapse_on_the_bid_date(tmp_path):
+    # changed from Unable to Verify: PMS holds the complete sequence (old expiry and new date both quoted, nothing in
+    # between), which is verified non-compliance on the bid date
     ctx = _cmmi_ctx(tmp_path, {"later": CMMI_LATER, "early": CMMI_EARLY}, date(2026, 8, 3))
     p = C.check_cmmi(ctx, 3, EvidenceBag("A"))
-    assert p["verdict"] == UTV and not p["noncompliance_evidence_ids"]  # a gap in cover, not quoted non-compliance
+    assert p["verdict"] == DNM and p["noncompliance_evidence_ids"] and p["needs_review"]
+    # only the later one: missing proof, as before
+    ctx = _cmmi_ctx(tmp_path / "b", {"later": CMMI_LATER}, date(2026, 8, 3))
+    p = C.check_cmmi(ctx, 3, EvidenceBag("A"))
+    assert p["verdict"] == UTV and not p["noncompliance_evidence_ids"]
 
 
 # ---------------------------------------------------------------- B: applicability is not certificate scope
@@ -852,3 +859,44 @@ def test_a_row_deleted_by_corrigendum_is_recognised(crit, changes):
 ])
 def test_other_rows_and_amendments_are_not_deleted(crit, changes):
     assert C.deleted_by_corrigendum(crit, changes) is None
+
+
+# ---------------------------------------------------------------- the latest amended submission date is the bid date
+
+@pytest.mark.parametrize("changes, want", [
+    ([{"clause_ref": "NIB End date of Bid submission", "after": "21.08.2026 at 03:00 PM"},
+      {"clause_ref": "NIB End date of Bid submission", "after": "31.08.2026 at 03:00 PM"},
+      {"clause_ref": "NIB Date/Time/Place of Technical Bid Opening", "after": "05.09.2026 at 03:30 PM"}], date(2026, 8, 31)),
+    ([{"clause_ref": "Last date of submission of bids", "after": "15/09/2026 17:00"}], date(2026, 9, 15)),
+])
+def test_a_corrigendum_extension_moves_the_bid_date(changes, want):
+    assert C.P.amended_bid_date(date(2026, 8, 21), changes) == want
+
+
+@pytest.mark.parametrize("changes", [
+    [{"clause_ref": "Pre-bid meeting date", "after": "30.09.2026"}],
+    [{"clause_ref": "Date of technical bid opening", "after": "30.09.2026"}],
+    [{"clause_ref": "Last date of submission", "after": "10.08.2026"}],  # never earlier than tender_meta
+])
+def test_other_dates_never_move_the_bid_date(changes):
+    assert C.P.amended_bid_date(date(2026, 8, 21), changes) == date(2026, 8, 21)
+
+
+@pytest.mark.parametrize("req", [
+    "Average annual turnover of at least Rs. 40 Crore from IT/ITeS/Application Development and Implementation Work in "
+    "the last three (3) Financial years (FY 2021-22, FY 2022-23 and FY 2023-24).",
+    "Average Annual Turnover of the bidder from IT/ ITeS projects in application software development in India",
+    "Minimum annual turnover of Rs 5 crore from software development services during the last 3 years.",
+    "The bidder should have an average turnover of INR 10 Cr from e-Governance projects over the last three years.",
+])
+def test_a_turnover_segment_is_read_wherever_it_stands(req):
+    seg = C.turnover_segment(req)
+    assert seg and C._SOFTWARE_SEGMENT.search(seg)
+
+
+@pytest.mark.parametrize("req", [
+    "Average annual turnover of Rs 40 crore in the last three financial years.",
+    "Annual turnover of at least Rs 10 crore from FY 2021-22 to FY 2023-24.",
+])
+def test_a_plain_turnover_has_no_segment(req):
+    assert C.turnover_segment(req) is None
