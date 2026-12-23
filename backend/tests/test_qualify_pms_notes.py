@@ -13,6 +13,7 @@ from backend.app.qualify.template import flagged, read_note
     ("WEAK EVIDENCE: placeholder in the text; ask the client for a clean copy.", "template", "weak evidence"),
     ("Counterparty to the client is Local Partner Ltd, not the company directly.", "template", "made with another company"),
     ("This record covers: agreement undated.", "warning", "undated"),
+    ("As read: Price left blank on page.", "warning", "price not readable"),
     ("States migration and training complete, go-live pending.", "warning", "something pending"),
 ])
 def test_a_note_that_doubts_the_paper(note, level, kind):
@@ -21,7 +22,7 @@ def test_a_note_that_doubts_the_paper(note, level, kind):
 
 
 @pytest.mark.parametrize("note", [
-    None, "", "Signed on both sides on 9 October 2023.", "Price left blank on page.", "Signed by the Managing Director.",
+    None, "", "Signed on both sides on 9 October 2023.", "Signed by the Managing Director.",
     "Another unsigned draft exists as a separate record.", "The earlier 'undated' wording is superseded.",
     "Not attached to a project, pending management confirmation.", "Figures entered as DRAFT company financial records."])
 def test_harmless_notes(note):

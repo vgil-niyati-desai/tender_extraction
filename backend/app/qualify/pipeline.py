@@ -13,13 +13,14 @@ from typing import Any
 
 from . import checks, link, papers, services, versions
 from .context import Ctx, EvidenceBag, part
-from .experience import check_experience
+from .experience import check_experience, experience_text, min_value
 from .llm import QualifyLLM
 from . import patterns as P
 from .patterns import parse_bid_date
 from .pms_client import PMSError, ReadOnlyPMS
 from .policy import UTV, finalize
 from .report import write_outputs
+from .template import flagged
 
 SCHEMA_VERSION = "qualify/2"  # /2 adds the "extraction" block and criterion_fingerprint (link.py)
 
@@ -90,9 +91,10 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
 
 
 MAX_SCAN_NOTES = 4
+SIGNED_BY_CLIENT = {"Contract", "Agreement", "Addendum"}  # papers that bind only with the client's signature
 
 
-def scan_notes(parts: list[dict[str, Any]], bag: EvidenceBag) -> None:
+def scan_notes(parts: list[dict[str, Any]], bag: EvidenceBag, asks_value: bool = True) -> None:
     """Badly scanned pages are put up for review: evidence whose words the scan garbled, and, on a part that is not met,
     the pages of projects that did not count where a figure or name cannot be read. Never changes a verdict."""
     by_id = {e["id"]: e for e in bag.items}
@@ -101,8 +103,14 @@ def scan_notes(parts: list[dict[str, Any]], bag: EvidenceBag) -> None:
                           if by_id.get(i, {}).get("scan_garbled")})
         notes = [f"scan garbled, read the page itself: {x}" for x in garbled[:MAX_SCAN_NOTES]]
         said = {f"PMS note on {e.get('file_name')} ({e['pms_note']['kind']}): '{e['pms_note']['quote']}'"
-                for i in p.get("evidence_ids") or [] if (e := by_id.get(i, {})).get("pms_note")}
+                for i in p.get("evidence_ids") or [] if (e := by_id.get(i, {})).get("pms_note")
+                and (asks_value or e["pms_note"]["kind"] != "price not readable")}
         notes += sorted(said)[:MAX_SCAN_NOTES]
+        unsigned = sorted({str(e.get("file_name")) for i in p.get("evidence_ids") or [] if (e := by_id.get(i, {})).get("document_type")
+                           in SIGNED_BY_CLIENT and not e.get("signed_by_both") and not flagged(e)})
+        if unsigned:  # page text never shows a signature: a remark only, it changes no verdict
+            more = f" and {len(unsigned) - MAX_SCAN_NOTES} more" if len(unsigned) > MAX_SCAN_NOTES else ""
+            notes.append("signature by the client not confirmed: " + "; ".join(unsigned[:MAX_SCAN_NOTES]) + more)
         if p.get("assessments") and p.get("verdict") != "Meets":
             counted = {a.get("project_id") for a in p["assessments"] if a.get("status") in ("match", "close")}
             notes += list(dict.fromkeys(r["reason"] for r in bag.rejected if r.get("unreadable")
@@ -211,7 +219,7 @@ def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     with ctx.stage("template_check"):
         cited = {i for p in parts for i in p.get("evidence_ids", [])}
         ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
-    scan_notes(parts, bag)
+    scan_notes(parts, bag, asks_value=bool(min_value(experience_text(crit))))
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
     verdict["proof_papers"] = paper_lines
     checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict

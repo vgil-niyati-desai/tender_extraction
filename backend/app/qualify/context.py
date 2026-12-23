@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from datetime import date
 from typing import Any
 
-from . import second_text
+from . import same_paper, second_text
 from .llm import QualifyLLM
 from .pms_client import ReadOnlyPMS, pages_of
 from .quotes import verify_quote
@@ -83,13 +83,14 @@ class Ctx:
 
     def template_scan(self, doc_id: str) -> dict[str, Any]:
         """Unfilled-template check over the WHOLE document text (one full read per document, cached)."""
-        from .template import read_note, scan
+        from .template import read_note, scan, signed_by_both
 
         with self._lock:
             cached = self._templates.get(doc_id)
         if cached is None:
             record, pages = self.doc(doc_id, pages=None, max_chars=60000)
             cached = {**scan(record, pages), "file_name": record.get("file_name"), "pms_doc_id": doc_id,
+                      "signed_by_both": signed_by_both(record.get("notes")), "print": same_paper.fingerprint(pages),
                       "pms_note": read_note(record.get("notes"))}
             with self._lock:
                 self._templates[doc_id] = cached
@@ -111,6 +112,14 @@ class Ctx:
                              or res["signals"][:3]}
             if res.get("pms_note"):
                 e["pms_note"] = res["pms_note"]
+            if res.get("signed_by_both"):
+                e["signed_by_both"] = True
+        with self._lock:
+            prints = {i: self._templates[i]["print"] for i in {e.get("pms_doc_id") for e in items} if i in self._templates}
+        twice = same_paper.groups(prints)
+        for e in items:
+            if e.get("pms_doc_id") in twice:
+                e["same_paper"] = twice[e["pms_doc_id"]]
 
     def projects(self) -> list[dict[str, Any]]:
         return self.pms.get("projects", limit=500).get("projects") or []

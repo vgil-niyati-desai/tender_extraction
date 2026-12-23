@@ -1900,11 +1900,12 @@ def _distinct(s: str) -> set[str]:
 
 
 def distinct_projects(projects: list[dict[str, Any]], by_id: dict[str, dict]) -> list[list[dict[str, Any]]]:
-    """Group assessed projects that are one project: the same PMS project, a shared source document, or the same
+    """Group assessed projects that are one project: the same PMS project, a shared source document (also when that paper
+    is filed twice, same_paper.py), or the same
     client with largely the same title (several documents, phases or PMS records of one project count once)."""
     def info(a):
         items = [by_id[i] for i in a["evidence_ids"] if i in by_id]
-        return ({e.get("pms_doc_id") for e in items if e.get("pms_doc_id")},
+        return ({e.get("same_paper") or e.get("pms_doc_id") for e in items if e.get("pms_doc_id")},
                 next((k for k in (client_identity(str(e.get("client") or "")) for e in items) if k), None),
                 _tokens(a["project"]))
     groups: list[list[dict[str, Any]]] = []
@@ -1933,6 +1934,22 @@ def distinct_projects(projects: list[dict[str, Any]], by_id: dict[str, dict]) ->
         else:
             home.append(a)
     return groups
+
+
+def _filed_twice(groups: list[list[dict[str, Any]]], by_id: dict[str, dict]) -> list[str]:
+    """A line for every group that holds two PMS projects because one paper is filed under both."""
+    out = []
+    for g in groups:
+        papers: dict[str, dict[Any, str]] = {}
+        for a in g:
+            for e in (by_id[i] for i in a["evidence_ids"] if i in by_id):
+                if e.get("same_paper"):
+                    papers.setdefault(e["same_paper"], {})[a["project_id"]] = str(e.get("file_name"))
+        for files in papers.values():
+            if len(files) > 1:
+                out.append(f"the same paper is filed under two projects in PMS ({' and '.join(sorted(files.values()))}): counted "
+                           "once; check which project it belongs to")
+    return list(dict.fromkeys(out))
 
 
 _LEGAL_WORDS = {"the", "ltd", "limited", "pvt", "private", "and", "of", "co", "op", "operative", "cooperative",
@@ -2613,6 +2630,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             count["shortfall"] = f"{len(groups)} of {cinfo['n']} shown"
     if cinfo["note"]:
         review.append(cinfo["note"])
+    review += _filed_twice(groups, by_id)
     branch_line = None
     if total_branches and (matches or closes):  # branches of distinct clients added up across projects
         b_groups = by_client(distinct_projects(matches or closes, by_id), by_id)

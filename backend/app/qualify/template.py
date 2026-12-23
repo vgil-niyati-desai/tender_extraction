@@ -137,7 +137,10 @@ _NOTE_DOUBT = (
     ("made with another company", re.compile(r"\bcounter-?party\b[^.;]{0,80}\bnot\b[^.;]{0,40}", re.I)))
 _NOTE_HINT = (
     ("undated", re.compile(r"\bundated\b|\bdate\s+(?:line\s+)?blank\b", re.I)),
-    ("something pending", re.compile(r"\b(?:go-?live|deliverables?|work|acceptance|completion)\s+(?:is\s+|still\s+)?pending\b|\bpending\s+(?:go-?live|deliverables?|work)\b", re.I)))
+    ("something pending", re.compile(r"\b(?:go-?live|deliverables?|work|acceptance|completion)\s+(?:is\s+|still\s+)?pending\b|\bpending\s+(?:go-?live|deliverables?|work)\b", re.I)),
+    ("price not readable", re.compile(r"\b(?:price|cost|amount|value|total)s?\b[^.;|]{0,60}\b(?:blacked|whited|blanked)\s+out\b|\b(?:price|cost|amount|value|total)s?\b"
+                                      r"[^.;|]{0,40}\b(?:left\s+blank|(?:is|are)\s+blank|hidden|covered|redacted|not\s+legible|illegible|truncated)\b", re.I)))
+_SIGNED_BOTH = re.compile(r"\b(?:signed\s+(?:on|by)\s+both|both\s+(?:sides\s+|parties\s+)?(?:have\s+)?signed|signatures?\)?\s*:?\s+for)\b", re.I)
 # the sentence is about another file, or about a doubt that is settled
 _NOTE_OTHER = re.compile(r"\b(?:another|other|separate|earlier|previous|superseded|replaced|instead\s+of|no\s+longer|resolved)\b", re.I)
 
@@ -160,6 +163,11 @@ def flagged(e: dict[str, Any] | None) -> bool:
     """A paper that alone proves nothing: it looks like an unfilled template, or its PMS note says it is not signed,
     weak evidence or made with another company."""
     return bool(e) and "template" in ((e.get("template") or {}).get("level"), (e.get("pms_note") or {}).get("level"))
+
+
+def signed_by_both(note: str | None) -> bool:
+    """The PMS note says both sides signed. Page text never shows whether a signature is there."""
+    return bool(_SIGNED_BOTH.search(note or ""))
 
 
 def doubt(e: dict[str, Any]) -> str:
