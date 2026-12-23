@@ -1616,7 +1616,8 @@ def distinct_projects(projects: list[dict[str, Any]], by_id: dict[str, dict]) ->
     def info(a):
         items = [by_id[i] for i in a["evidence_ids"] if i in by_id]
         return ({e.get("pms_doc_id") for e in items if e.get("pms_doc_id")},
-                _tokens(" ".join(str(e.get("client") or "") for e in items[:1])), _tokens(a["project"]))
+                next((k for k in (client_identity(str(e.get("client") or "")) for e in items) if k), None),
+                _tokens(a["project"]))
     groups: list[list[dict[str, Any]]] = []
     for a in projects:
         docs, client, title = info(a)
@@ -1626,7 +1627,9 @@ def distinct_projects(projects: list[dict[str, Any]], by_id: dict[str, dict]) ->
                 bdocs, bclient, btitle = info(b)
                 same_pid = a["project_id"] and a["project_id"] == b["project_id"]
                 same_doc = bool(docs & bdocs)
-                clients_differ = bool(client and bclient and not (client & bclient))
+                clients_differ = same_client(client, bclient) is False  # never generic words such as 'sahakari'
+                if clients_differ and not same_pid and not same_doc:
+                    continue  # two clients' projects are two projects, however alike their titles
                 da, db = _distinct(a["project"]), _distinct(b["project"])
                 if da and db and not (da & db) and not same_pid and not same_doc:
                     continue  # 'Buldana DCCB' and 'Yavatmal DCCB' share only generic words: two clients
@@ -1647,11 +1650,65 @@ _LEGAL_WORDS = {"the", "ltd", "limited", "pvt", "private", "and", "of", "co", "o
                 "bank"}
 
 
+# words that say what KIND of body a client is, never which one ('sahakari', 'saccos', 'maryadit', 'mahila',
+# 'development', a state or country name): two clients sharing only these are two clients
+_CLIENT_GENERIC = _GENERIC_ORG | _LEGAL_WORDS | set(
+    "co-op co-operative sahkari sahakari sah nagarik karmachari employees employee staff savings credit saccos society "
+    "societies multi multi-state patsanstha pat sanstha maryadit mahila women karkhana sakhar sugar factory mills "
+    "federation foundation group trust fund agency directorate project pmu piu dept development marketing medical "
+    "zilla parishad prathamik shikshak teachers apex nagar mahanagar regional rural cooperation dist hospital "
+    "indian".split()) - {"state"}
+_PLACE_NAMES = {w.lower() for st in P.STATES for w in st.split()} | set(
+    "india tanzania malawi botswana zimbabwe kenya uganda nigeria nepal bangladesh".split())
+# the kind of body; for banks the kind of bank too: a district central bank and an urban bank of one town are two
+_CLIENT_KIND = [("bank-dccb", r"district\s+central[^,]*\bbank\b|\bDCCB\b"),
+                ("bank-urban", r"\burban\b[^,]*\bbank\b|\bbank\b[^,]*\burban\b"),
+                ("bank-state", r"\bstate\s+co-?\s?op[^,]*\bbank\b"), ("bank-apex", r"\bapex\b[^,]*\bbank\b"),
+                ("bank", r"\bbank\b"), ("society", r"\bsociet(?:y|ies)\b|\bsaccos\b|patsanstha|pat\.?\s*sanstha"),
+                ("factory", r"karkhana|\bsugar\b|\bmills?\b"), ("education", r"college|universit|institute|school")]
+# 'Dean, Government Medical College, Nagpur': a role before the name is not the client
+_ROLE_FIRST = re.compile(r"^\s*(?:the\s+)?(?:dean|principal|director|registrar|general\s+manager|manager|ceo|"
+                         r"chief\s+executive\s+officer|chairman|secretary|commissioner|officer|head)\s*$", re.I)
+
+
 def client_identity(name: str) -> frozenset[str] | None:
-    """The client's name words before the first comma, without legal words ('The Alpha Urban Co-operative Bank Ltd,
-    Town' -> {alpha, urban}): 'Alpha Urban Bank' and 'Alpha District Central Bank' stay two clients."""
-    words = {w for w in re.findall(r"[a-z]{3,}", (name or "").split(",")[0].lower()) if w not in _LEGAL_WORDS}
-    return frozenset(words) or None
+    """Which client a name is: its distinctive words before the first comma, with what is in brackets and the words
+    that only say what kind of body it is left out, plus a '#kind' marker (bank / society / factory / education)
+    ('The Alpha Urban Co-operative Bank Ltd, Town' -> {alpha, #bank}; 'Alpha Mahila Multi-State Society' ->
+    {alpha, #society}). None when nothing distinctive is left."""
+    parts = [x for x in (name or "").split(",")]
+    while len(parts) > 1 and _ROLE_FIRST.match(parts[0]):
+        parts = parts[1:]
+    head = re.sub(r"\([^)]*\)", " ", parts[0])
+    head = re.split(r"\b(?:trading\s+as|t/a)\b", head, flags=re.I)[0]
+    words = {w for w in re.findall(r"[a-z]{3,}", head.lower()) if w not in _CLIENT_GENERIC}
+    if words and words <= _PLACE_NAMES:  # 'Maharashtra ... Board' / 'Maharashtra ... Corporation': a state alone is
+        words |= {w for w in re.findall(r"[a-z]{3,}", head.lower())  # no client; keep what it is too
+                  if w not in _LEGAL_WORDS and w not in {"the", "and", "ltd", "limited"}}
+    if not words and len(parts) > 1:  # 'The City Co-operative Bank Ltd, Mysuru': the place is all that tells it apart
+        words = {f"@{w}" for w in re.findall(r"[a-z]{3,}", parts[1].lower())}
+    if not words:
+        return None
+    kind = next((k for k, rx in _CLIENT_KIND if re.search(rx, head, re.I)), None)
+    return frozenset(words | ({f"#{kind}"} if kind else set()))
+
+
+def same_client(a: frozenset[str] | None, b: frozenset[str] | None) -> bool | None:
+    """True / False when both names are readable, None when either is not. One client written two ways keeps its
+    distinctive words ('Wazo Hill SACCOS Ltd' / 'Wazo Hill Savings & Credit Co-operative Society Ltd'; 'Reserve Bank
+    of Malawi for Malawi Agricultural and Industrial Investment Corporation' / 'Malawi Agricultural and Industrial
+    Investment Corporation'): the same, or the shorter (2+ words) inside the longer. A single shared word (a town)
+    or a different kind of body (a bank and a society of one name) is two clients."""
+    if not a or not b:
+        return None
+    ka, kb = {w for w in a if w.startswith("#")}, {w for w in b if w.startswith("#")}
+    if ka and kb and ka != kb:
+        return False
+    wa, wb = a - ka, b - kb
+    if wa == wb:
+        return True
+    small, big = (wa, wb) if len(wa) <= len(wb) else (wb, wa)
+    return len(small) >= 2 and small <= big
 
 
 def by_client(groups: list[list[dict[str, Any]]], by_id: dict[str, dict]) -> list[list[dict[str, Any]]]:
@@ -1668,8 +1725,9 @@ def by_client(groups: list[list[dict[str, Any]]], by_id: dict[str, dict]) -> lis
     keys: list[frozenset | None] = []
     for g in groups:
         k = key(g)
-        if k is not None and k in keys:
-            out[keys.index(k)].extend(g)
+        home = next((n for n, k2 in enumerate(keys) if same_client(k, k2)), None)
+        if home is not None:
+            out[home].extend(g)
         else:
             out.append(list(g))
             keys.append(k)
