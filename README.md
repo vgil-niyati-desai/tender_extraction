@@ -222,6 +222,9 @@ Telemetry records each call's `purpose` and `section` (`all`, `details`, `pq`, `
    - `counting_rules` of an experience row also holds the tender's rule on which projects or papers count (repeated in `evidence_required`).
    - The EMD / bid security is a row of its own at stage `submission`: a formality, never a judged bid condition.
    - `pq_criteria[].parts` holds only restatements for display: nothing in it needs a verdict of its own.
+   - `evaluation_method.marks_check` (`marks.py`, only when the technical rows and the total differ): `verdict` = `total_corrected` (the total was
+     technical + financial; the model's value is in `total_technical_marks_by_model`), `rows_recovered` (rows with `recovered_from_table: true`, to be
+     reviewed), `tender_inconsistent` (every printed row is there: listed under `ambiguities`, the rubric is complete) or `unresolved` (incomplete).
    - `tq_criteria[].raw_max_marks` and `marks_scale` (`{"raw_total", "scaled_to", "factor"}`): a section scored out of A and scaled to
      B; `max_marks` is the scaled value, slabs keep the printed marks.
 

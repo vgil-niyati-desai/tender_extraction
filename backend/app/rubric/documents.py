@@ -151,7 +151,7 @@ def _items(lines: list[tuple[str, int, str]], at: int, file: str, lead: str) -> 
             loose += bool(text)
             if loose > 4 or _END.match(ln) and loose > 1:
                 break  # no list follows the lead
-        elif _END.match(ln) and not (m and kind != style):
+        elif _END.match(ln) and kind not in ("b", "letter"):  # '4.6 Consortium bidding' after item 12
             break
         elif text:
             if re.match(r"(?i)page\s+\d+|\d+\s*\|\s*page|signature\s+of\s+the\s+bidder", text):

@@ -76,3 +76,40 @@ def test_the_price_evaluation_is_a_later_stage(text, price):
     assert price_evaluation(row("PQ-1", text)) is price
     rows, _ = place_harvested([], [new(text)], Relate(), None)
     assert (rows[0]["stage"] == "later_stage") is price
+
+
+# worded after the real clauses of the third test ----------------------------------------------------------------------
+
+def test_a_device_sheet_that_asks_to_confirm_compliance_is_still_a_sheet():
+    text = "Bidders shall confirm compliance against each parameter at Form 2. Processor: 1.6 GHz octa-core. Memory: 4 GB RAM; 32 GB storage. Battery: 4000 mAh or higher. Camera: 8 MP."
+    assert device_sheet(row("PQ-1", text)) and not device_sheet(row("PQ-1", "The bidder shall own test devices with 4 GB RAM and 32 GB storage."))
+
+
+def test_proof_rules_go_to_every_condition_they_name():
+    have = [row("PQ-1", "The bidder shall have an average annual turnover of Rs 3 crore.", cat="turnover", evidence_required="Audited accounts"), row("PQ-2", "The bidder shall have a positive net worth.", cat="net_worth"),
+            row("PQ-3", "The bidder shall have executed two similar projects.", cat="experience_similar_works"), row("PQ-4", "The bidder shall have a local office.", cat="local_presence")]
+    whose = new("Turnover, net worth and experience shall be reckoned in respect of the bidding entity itself.")
+    instead = new("Where the audited accounts of the last year have not been finalised by the bid date, provisional accounts certified by a Chartered Accountant may be submitted with an undertaking.")
+    rows, info = place_harvested(have, [whose, instead], Relate(), None)
+    assert len(rows) == 4 and info["relations"]["counting_rules"] == 2
+    ev = {r["id"]: r.get("evidence_required") or "" for r in rows}
+    assert "bidding entity" in ev["PQ-1"] and "provisional" in ev["PQ-1"] and ev["PQ-1"].startswith("Audited accounts")
+    assert "bidding entity" in ev["PQ-2"] and "provisional" in ev["PQ-2"] and "bidding entity" in ev["PQ-3"] and "provisional" not in ev["PQ-3"] and not ev["PQ-4"]
+
+
+@pytest.mark.parametrize("text,stage,note", [
+    ("A Bidder may be an Indian entity or a foreign entity. A foreign entity shall register as a company in India within six months of the Letter of Intent.", "post_award", True),
+    ("Foreign bidders shall submit their accounts converted into Indian rupees.", "bid", True), ("Bidders from a country sharing a land border shall be registered with the competent authority.", "bid", False),
+    ("Foreign firms are not eligible to bid.", "bid", False),
+])
+def test_what_is_asked_of_foreign_bidders_only(text, stage, note):
+    r = {"tender_meta": {}, "pq_criteria": [row("PQ-1", text, cat="legal_entity")]}
+    mark_not_applicable(r)
+    assert r["pq_criteria"][0]["stage"] == stage and bool(r["pq_criteria"][0].get("applies_if")) is note
+
+
+def test_a_ban_on_influence_inside_the_price_evaluation_is_cut_out_of_it():
+    text = ("Stage 2 - Commercial evaluation (1) All qualified Bidders shall be notified of the commercial bid opening. (2) The commercial bids of only those Bidders who have qualified shall be opened. "
+            "Any attempt by a Bidder to influence the evaluation may result in the rejection of its bid. (3) The total price shall be computed for each commercial bid.")
+    rows, _ = place_harvested([], [new(text)], Relate(), None)
+    assert [(r["stage"], "influence" in r["requirement"]) for r in rows] == [("bid", True), ("later_stage", False)]
