@@ -1,0 +1,216 @@
+"""Was everything the condition asks really read? A remark for the reviewer on rows that read Meets.
+
+A false Meets nearly always leaves words of the condition that no check read: 'turnover ... FROM IT SERVICES', '50 TECHNICALLY QUALIFIED
+employees', 'AND A POSITIVE NET WORTH'. No list of such words is needed. The things asked come from ``qualify_tq.asked.checklist`` (exact
+words of the row). For each of them:
+
+1. the phrase is taken out of the condition and the row is decided again by the rules alone. When the decision, its reasons and everything
+   it says about what it looked at stay exactly the same, no rule read the phrase. A phrase the company passes easily changes the reason or
+   the trace ('>= 5 years') and is read;
+2. past work: the judge is not asked again. The phrase counts as read when it stands in a condition that both readings saw on the counted
+   projects, or when the code's own part (count, value, period, years, dates, client) changes without it;
+3. the finding itself may state the thing as a fixed fact ('registered under the Companies Act'), whatever the condition said;
+4. what is still open goes to the judge model once per row: could a company for which all findings are true still fail this phrase? 'No' counts
+   only with words of the finding that code looks up, or for a phrase without a figure that asks nothing by itself.
+
+What then remains was asked and not checked. It is a REMARK for the reviewer and never changes the verdict: as a rule it lowered too many
+rows that are met (integration/CONDITION_FORMAT.md, section 5). It is the only warning when a second condition of one sentence is lost.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import re
+from typing import Any, Callable
+
+from .context import Ctx
+from .policy import MEETS
+
+_LIGHT = set("a an the of or and in on for to with by from at as is are be been being was were has have had having it its their this that these those which who such any per etc then also if when should "
+             "shall must may will would can could bidder bidders tenderer firm company agency vendor least minimum maximum not less more than valid copy possess possessing hold holding maintain submit provide".split()) - {"not"}
+_WORDS = re.compile(r"[a-z]+|\d[\d,.]*", re.I)
+FINDING_SYSTEM = (
+    "A condition of an Indian tender was checked for one company. You get the CONDITION, the FINDINGS (what the check has established as true for this company) and some PHRASES of the condition that no rule "
+    "looked at. For each phrase ask: suppose all findings are true; could the company still FAIL the condition because of this phrase?\n"
+    "\"fails\": true when the phrase asks for something the findings do not establish: a further condition, or a narrower one. A wider fact never establishes a narrower one: turnover is not turnover from one "
+    "kind of service or from one country, employees are not qualified or certified employees, an office or an address is no laboratory, support centre or data centre, one office is not five, an address in a "
+    "State is not one in a named town, the age of a company is not years in one trade, one certificate is not two, the value of a contract is not the value of one part of it, an order is not completed work. "
+    "Then write in \"example\" one short, realistic way to fail.\n"
+    "\"fails\": false when the findings already settle it, also in other words or with a wide margin (then copy the words of the findings that settle it into \"settled_by\"), or when the phrase asks nothing "
+    "by itself: who the sentence is about, 'should have', a numbering mark, a heading, a repetition of what another phrase asks, the day of the bid as the day to look at, how or where a paper is handed in "
+    "(then \"settled_by\" is null).\n"
+    "When in doubt: true. Reply with JSON {\"phrases\": [{\"n\": 1, \"fails\": true|false, \"example\": \"...\"|null, \"settled_by\": \"...\"|null}]}, one entry per phrase.")
+
+
+def _content(text: str) -> set[str]:
+    out = set()
+    for w in _WORDS.findall(str(text or "").lower()):
+        w = w.strip(".,").replace(",", "")
+        if w and (w not in _LIGHT) and (len(w) > 1 or w.isdigit()):
+            out.add(w if w[0].isdigit() else re.sub(r"(?<=[a-z]{3})(?:ments?|ations?|ions?|ing|ed|ies|es|s|y|e)$", "", w))
+    return out
+
+
+def _cut(value: Any, words: str) -> Any:
+    """The same field with the phrase taken out of every text it holds, and figures of the phrase out of its numbers."""
+    if isinstance(value, str):
+        rx = r"\s+".join(re.escape(w) for w in words.split())
+        got = re.sub(rf"(?<!\w){rx}(?!\w)", " ", value, flags=re.I)
+        return re.sub(r"\s+([.,;:)])", r"\1", re.sub(r"[ \t]+", " ", got)).strip()
+    if isinstance(value, dict):
+        return {k: _cut(v, words) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_cut(v, words) for v in value]
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return None if f"{value:g}" in {x.replace(",", "") for x in re.findall(r"\d[\d,.]*\d|\d", words)} else value
+    return value
+
+
+# what stays of a row when a phrase is taken out; ids and settled fields are no text of the condition
+_KEEP = {"id", "check_types", "category", "stage", "criterion_fingerprint", "rfp_page", "page"}
+
+
+def without(crit: dict[str, Any], words: str) -> dict[str, Any]:
+    return {k: v if k in _KEEP else _cut(v, words) for k, v in crit.items()}
+
+
+def _signature(verdict: dict[str, Any]) -> str:
+    """Everything the decision says: verdict, parts with their names, reasons, gaps and notes, the papers and facts it used."""
+    parts = [{k: v for k, v in p.items() if k in ("part", "verdict", "explanation", "gaps", "fixable", "notes", "needs_review", "formality", "shortfall", "actions")} for p in verdict.get("parts") or []]
+    used = sorted(f"{e.get('file_name')} {e.get('page')} {e.get('fact')} {e.get('supports_part')}" for e in verdict.get("evidence") or [])
+    return json.dumps([verdict.get("verdict"), verdict.get("basis"), parts, used, verdict.get("actions"), verdict.get("pms_findings")], ensure_ascii=False, default=str)
+
+
+def _same(a: str, b: str, words: str) -> bool:
+    """The same decision; that a label merely repeats the phrase is no sign that it was read."""
+    def plain(s: str) -> str:
+        return re.sub(r"\W+", " ", _cut(re.sub(r"\\n", " ", s), words)).strip().lower()
+    return a == b or plain(a) == plain(b)
+
+
+class _NoModel:
+    enabled = False
+    fast_model = judge_model = "none"
+
+    def json_call(self, *a: Any, **k: Any) -> None:
+        return None
+
+
+def _rules_only(ctx: Ctx) -> Ctx:
+    twin = copy.copy(ctx)
+    twin.llm, twin.replays = _NoModel(), {}
+    return twin
+
+
+def read_by_rules(ctx: Ctx, crit: dict[str, Any], judge: Callable[[Ctx, dict[str, Any]], dict[str, Any]], phrases: list[str]) -> dict[str, str]:
+    """{phrase: how} of the phrases a rule reads (without them the rules decide differently, or say something else) or states by itself: the
+    decision still says it after it was taken out of the condition ('registered under the Companies Act', 'net worth positive')."""
+    if not [t for t in crit.get("_types") or [] if t not in ("similar_experience", "compliance_experience")]:
+        return {}  # past work only: read_test.unread asks its own replay
+    twin, base = _rules_only(ctx), None
+    out: dict[str, str] = {}
+    for words in phrases:
+        if base is None:
+            base = _signature(judge(twin, crit))
+        shorter = judge(twin, without(crit, words))
+        if not _same(base, _signature(shorter), words):
+            out[words] = "read by a rule"
+        elif _content(words) <= _content(" ".join(findings(shorter, names=True))):
+            out[words] = "stated by the check itself"
+    return out
+
+
+def _preferred(text: str, words: str) -> bool:
+    from .checks import _PREFERENCE
+
+    spans = [m.span() for m in _PREFERENCE.finditer(text)]
+    at = [m.span() for m in re.finditer(r"\s+".join(re.escape(w) for w in words.split()), text, re.I)]
+    return bool(at) and all(any(a <= x and y <= b for a, b in spans) for x, y in at)
+
+
+def findings(verdict: dict[str, Any], names: bool = False) -> list[str]:
+    """What the decision states as shown: the reasons of the parts that are met (not their names, which may repeat the condition) and
+    the facts read from the papers; and what it lists for the bidder to declare."""
+    by_id = {e["id"]: e for e in verdict.get("evidence") or []}
+    out = []
+    for p in verdict.get("parts") or []:
+        if p.get("formality"):
+            out.append(f"the bidder declares or arranges: {p.get('part')}: {p.get('explanation')}")
+        elif p.get("verdict") == MEETS:
+            text = (f"{p.get('part')}: " if names else "") + str(p.get("explanation") or "")
+            out += [text] + [str(by_id[i].get("fact") or "") for i in p.get("evidence_ids") or [] if i in by_id]
+    return list(dict.fromkeys(" ".join(x.split()) for x in out if x))
+
+
+def unread(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any], asked: list[dict[str, Any]],
+           judge: Callable[[Ctx, dict[str, Any]], dict[str, Any]]) -> list[dict[str, Any]]:
+    """The entries of the list that the decision did not check, with ``how`` of the others noted on them."""
+    text, said = str(crit.get("requirement") or ""), findings(verdict)
+    replays = [r for (cid, _), r in ctx.replays.items() if cid == crit["id"]]
+    open_: list[dict[str, Any]] = []
+    phrases = [a for a in asked if _content(a["words"])]
+    for a in phrases:
+        if _preferred(text, a["words"]):
+            a["how"] = "a preference, not a condition"
+    rules = read_by_rules(ctx, crit, judge, [a["words"] for a in phrases if not a.get("how")])
+    for a in phrases:
+        if a.get("how"):
+            continue
+        words = _content(a["words"])
+        if a["words"] in rules:
+            a["how"] = rules[a["words"]]
+        elif any(words <= r["seen"] for r in replays):
+            a["how"] = "seen by both readings on the counted projects"
+        elif any(r["again"](a["words"]) for r in replays):
+            a["how"] = "read by the past-work rules"
+        else:
+            open_.append(a)
+    _ask_findings(ctx, crit, open_, said + [x for r in replays for x in r["conditions"]])
+    left = [a for a in phrases if not a.get("how")]
+    for letter in {a["either"][0] for a in phrases if a.get("either")}:  # one whole branch of a choice is enough
+        branches: dict[str, list[dict]] = {}
+        for a in phrases:
+            if a.get("either") and a["either"][0] == letter:
+                branches.setdefault(a["either"], []).append(a)
+        if any(all(a.get("how") for a in b) for b in branches.values()):
+            left = [a for a in left if not (a.get("either") and a["either"][0] == letter)]
+    return left
+
+
+def _ask_findings(ctx: Ctx, crit: dict[str, Any], open_: list[dict[str, Any]], said: list[str]) -> None:
+    if not open_ or not said or not ctx.llm.enabled:
+        return
+    told = "\n".join(f"- {x[:700]}" for x in said)[:9000]
+    got = ctx.llm.json_call("read_test", FINDING_SYSTEM, f"CONDITION: {str(crit.get('requirement') or '')[:3000]}\n\nFINDINGS:\n{told}\n\nPHRASES:\n"
+                            + "\n".join(f"{n}. {a['words']}" for n, a in enumerate(open_, 1)), max_tokens=110 * len(open_) + 300, section=crit.get("id"),
+                            model=ctx.llm.judge_model) or {}  # the fast model leaves twice as many needless phrases (measured)
+    plain = re.sub(r"\W+", " ", told).lower()
+    for x in got.get("phrases") or []:
+        if not isinstance(x, dict) or not str(x.get("n")).isdigit() or not 1 <= int(x["n"]) <= len(open_):
+            continue
+        a = open_[int(x["n"]) - 1]
+        if x.get("fails") is not False:
+            a["example"] = str(x.get("example") or "")[:200]
+            continue
+        pieces = [re.sub(r"\W+", " ", w).strip().lower() for w in re.split(r";|\.{2,}|…|\n|\band\b", str(x.get("settled_by") or ""))]
+        words = [w for w in pieces if len(w) >= 4]  # often put together from two findings: each piece must stand there
+        if words and all(w in plain for w in words):
+            a["how"] = f"settled by the finding: '{str(x['settled_by'])[:160]}'"
+        elif not words and not re.search(r"\d", re.sub(r"^\W*\(?\w{1,3}[).]\W*$", "", a["words"])):  # a figure asks something, a list mark does not
+            a["how"] = "asks nothing by itself"
+
+
+def remark(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any], listed: dict[str, Any], judge: Callable[[Ctx, dict[str, Any]], dict[str, Any]]) -> dict[str, Any]:
+    """A row that reads Meets says which words of the condition nobody looked at, for the reviewer. The verdict never changes: of the rows
+    where such words are left, about two in three are met all the same (measured 23 Dec, referee_pack_phrases)."""
+    if verdict.get("verdict") != MEETS or verdict.get("basis") == "declaration":
+        return verdict
+    if not listed.get("ok"):  # no list, no remark; kept for the record only
+        return {**verdict, "read_test": {"asked": [], "problems": listed.get("problems") or ["no answer"]}}
+    asked = [dict(a) for a in listed["asked"]]
+    left = list(dict.fromkeys(a["words"] for a in unread(ctx, crit, verdict, asked, judge)))
+    out = {**verdict, "read_test": {"asked": asked, "problems": []}}
+    if left:
+        out["review_reasons"] = [*(verdict.get("review_reasons") or []), "not checked: " + "; ".join(f"'{w}'" for w in left)]
+        out["needs_review"] = True
+    return out
