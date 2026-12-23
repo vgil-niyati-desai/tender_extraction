@@ -21,7 +21,7 @@ class LLM:
 
 
 ROW = {"id": "A", "requirement": "The bidder must have a local office in the district on the bid date."}
-REMARK = [{"quote": "Local office in the district is mandatory on the bid date", "issue": "Condition 14 lets the bidder open it after award."}]
+REMARK = [{"quote": "Local office in the district is mandatory on the bid date", "issue": "Condition 14 lets the bidder open the office after award."}]
 
 
 @pytest.mark.parametrize("answer, warned", [
@@ -66,6 +66,19 @@ def test_a_demand_in_other_words_is_read_by_the_model():
 ])
 def test_must_not_warn(req, answer, enabled, types_):
     assert provider(req, answer, enabled, types_)[0] == []
+
+
+def test_the_demand_must_be_about_the_product_the_paper_names():
+    req = "The billing software must be built and owned by the bidder. It is interfaced with the gateway of the board."
+    assert provider(req, {"own_product_only": True, "words": "must be built and owned by the bidder"})[0] == []
+
+
+@pytest.mark.parametrize("quote, issue", [
+    ("Local office in the district is mandatory on the bid date", "The security deposit is Rs 2 lakh in the notice and Rs 3 lakh in the form."),
+    ("Local office in the district is mandatory on the bid date", "The marks table gives 5 marks for an office opened after award."),
+])
+def test_remarks_on_another_matter_or_on_marks_are_not_linked(quote, issue):
+    assert C.linked_remarks(ROW, [{"quote": quote, "issue": issue}]) == []
 
 
 def test_the_model_is_not_asked_when_no_paper_names_the_product():

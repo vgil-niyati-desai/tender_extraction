@@ -282,7 +282,12 @@ def _own_product_asked(ctx: Ctx, crit: dict[str, Any], products: list[str]) -> b
     got = ctx.llm.json_call("own_product", OWN_PRODUCT_SYSTEM, f"Condition: {crit.get('requirement')}\nProduct: {', '.join(products)}",
                             max_tokens=200, section=crit.get("id")) if ctx.llm.enabled else None
     plain = [" ".join(re.findall(r"\w+", str(x).lower())) for x in ((got or {}).get("words") or "", crit.get("requirement") or "")]
-    return (got or {}).get("own_product_only") is True and len(plain[0].split()) >= 3 and plain[0] in plain[1]
+    if (got or {}).get("own_product_only") is not True or len(plain[0].split()) < 3 or plain[0] not in plain[1]:
+        return False
+    # the demand must be about this product: 'own software ... . It is interfaced with the dispensers' asks nothing of the dispensers
+    clauses = [" ".join(re.findall(r"\w+", x.lower())) for x in re.split(r"(?<=[a-z)])[.;]\s+", str(crit.get("requirement") or ""))]
+    names = {w.lower() for p in products for w in p.split()}
+    return any((plain[0] in c or c in plain[0]) and names & set(c.split()) for c in clauses if c)
 
 
 def other_provider_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:

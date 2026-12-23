@@ -4412,14 +4412,20 @@ def ask_two_versions(ctx: Ctx, crit: dict[str, Any], remarks: list[str]) -> list
     return out
 
 
+# a table of marks beside the condition is no second version of it
+_MARKS_REMARK = re.compile(r"\bslabs?\b|\bmarks?\b|\bscor(?:e|es|ing)\b|\btechnical\s+evaluation\b|\bTQ\b", re.I)
+
+
 def linked_remarks(crit: dict[str, Any], ambiguities: list[dict[str, Any]]) -> list[str]:
-    """What extraction noted about this row's own sentence (the quoted sentence may be worded differently)."""
+    """What extraction noted about this row's own condition: the remark quotes its sentence (perhaps in other words) and itself
+    speaks of the same matter."""
     own = _content(crit.get("requirement") or "")
     out = []
     for a in ambiguities or []:
         quote, issue = _content(str(a.get("quote") or "")), " ".join(str(a.get("issue") or "").split())
         shared = len(quote & own)
-        if issue and len(quote) >= 3 and shared >= 3 and shared / min(len(quote), len(own)) >= 0.7:
+        if issue and len(quote) >= 3 and shared >= 3 and shared / min(len(quote), len(own)) >= 0.6 \
+                and own & _content(issue) and not _MARKS_REMARK.search(issue):
             out.append(issue)
     return list(dict.fromkeys(out))
 
