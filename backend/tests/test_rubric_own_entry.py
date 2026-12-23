@@ -10,7 +10,7 @@ from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_
 from backend.app.rubric.marks import minimum_in_each
 from backend.app.rubric.pointers import fields, follow_pointers
 from backend.app.settings import settings
-from backend.app.rubric.relations import bare_paper, completes, contract_representation, earns_marks, hidden_thresholds, in_eligibility_list, lift_conditions, only_who_signs, relate_rows, other_subject, same_matter, settle, signatory_authority, split_records, subject, withdrawing_this_bid, years_beside_works
+from backend.app.rubric.relations import bare_paper, completes, contract_representation, earns_marks, hidden_thresholds, in_eligibility_list, lift_conditions, nothing_lost, only_who_signs, relate_rows, other_subject, same_matter, settle, signatory_authority, split_records, subject, vanishing_thresholds, withdrawing_this_bid, years_beside_works
 
 
 def row(rid, text, **k):
@@ -701,3 +701,25 @@ def test_same_is_not_believed_when_a_threshold_would_vanish():
     a = row("PQ-H1", "Engineers of the group: not less than 55% of the team from the lead firm.", category="personnel")
     b = row("PQ-2", "The firm shall have minimum 12 engineers in its team.", category="personnel")
     assert settle(a, b, "same", False, "")[0] == "different"
+
+
+def test_the_same_number_for_another_thing_does_not_keep_a_threshold():
+    share = "Crew: not less than 55% of the drivers from the lead firm."
+    into = "The firm shall have minimum 12 drivers."
+    assert vanishing_thresholds(share, into, "The lead firm shall do not less than 55% of the building work.")
+    assert not vanishing_thresholds(share, into, "Of all drivers, 55% of the drivers come from the lead firm.")
+
+
+# the last look ----------------------------------------------------------------------------------------------------------------
+
+
+def test_what_was_folded_step_by_step_and_is_judged_nowhere_comes_back():
+    share = "7 Crew (minimum 12 drivers): not less than 55% of the drivers from the lead firm."
+    counted = "The experience of the members shall be aggregated to see whether the firm qualifies."
+    rows = [row("PQ-1", "The firm shall have minimum 12 drivers.", rfp_page="p.3", parts=[{"title": "Crew", "requirement": share, "rfp_page": "p.4"}]),
+            row("PQ-2", "The lead firm shall do not less than 55% of the building work.", parts=[{"title": "Sum", "requirement": counted}, {"title": "x", "requirement": "The lead firm shall do not less than 55% of the building work."}]),
+            row("PQ-3", "No consortium is allowed.", parts=[{"title": "y", "requirement": "Bids of a joint venture or consortium shall not be accepted here."}])]
+    out, log = nothing_lost(rows)
+    assert [r["requirement"] for r in out[3:]] == [share, counted] and out[3]["rfp_page"] == "p.4" and out[3]["stage"] == "bid"
+    assert len({r["id"] for r in out}) == 5 and len(log) == 2
+    assert nothing_lost(out)[1] == []  # nothing twice
