@@ -11,6 +11,7 @@ from typing import Any
 
 from ..rubric.evidence import snap_quote
 from ..rubric.validate import Page, norm
+from . import garbled
 
 
 def _pages(file_name: str, pages: dict[int, str]) -> list[Page]:
@@ -21,8 +22,11 @@ def _loose(s: str) -> str:
     return re.sub(r"[^\w₹%./,-]+", " ", norm(s)).strip()
 
 
-def verify_quote(quote: str, pages: dict[int, str], file_name: str = "", claimed_page: int | None = None) -> dict[str, Any]:
-    """{verified, page, text, coverage, method}. ``text`` is the exact page substring when verified."""
+def verify_quote(quote: str, pages: dict[int, str], file_name: str = "", claimed_page: int | None = None,
+                 allow_garbled: bool = False) -> dict[str, Any]:
+    """{verified, page, text, coverage, method}. ``text`` is the exact page substring when verified. ``allow_garbled``: a
+    quote the exact checks miss is tried against the page it names with garbled.match (method ``scan_garbled``); when a
+    figure, name or negation of it is garbled there, ``unreadable`` names it and the quote stays unverified."""
     quote = (quote or "").strip()
     if not quote or not pages:
         return {"verified": False, "page": claimed_page, "text": quote, "coverage": 0.0, "method": "none"}
@@ -32,19 +36,36 @@ def verify_quote(quote: str, pages: dict[int, str], file_name: str = "", claimed
         for n in order:
             if q in _loose(pages[n]):
                 exact = _exact_span(quote, pages[n])
+                if allow_garbled and exact and garbled.cut_negation(exact, pages[n], quote):
+                    continue  # the model's quote starts or stops right at a 'not' it leaves out
                 return {"verified": True, "page": n, "text": exact or quote, "coverage": 1.0, "method": "substring"}
         # scanned pages: OCR often drops the space between words ('select oneMEITYempaneled'); the quote's own words,
         # in order, with nothing but missing / extra whitespace between them, are the same text
         if len(q) >= 25:
             for n in order:
                 exact = _exact_span(quote, pages[n], whole_words=True)
-                if exact:
+                if exact and not (allow_garbled and garbled.cut_negation(exact, pages[n], quote)):
                     return {"verified": True, "page": n, "text": exact, "coverage": 1.0, "method": "substring_ocr"}
     snapped = snap_quote(quote, _pages(file_name, {n: pages[n] for n in order}))
-    if snapped:
+    # an aligned quote may differ from the page in ordinary words only: a figure, name or negation that is not the page's
+    # own makes it another statement
+    joined = " … ".join(s["text"] for s in snapped["spans"]) if snapped else ""
+    same = snapped and garbled.kept_exactly(quote, joined) and garbled.in_order(quote, joined)
+    if same and garbled.word_by_word(quote, joined) and \
+            not any(garbled.cut_negation(s["text"], pages[s["page"]], quote) for s in snapped["spans"]):
         spans = snapped["spans"]
-        return {"verified": True, "page": spans[0]["page"], "text": " … ".join(s["text"] for s in spans),
+        return {"verified": True, "page": spans[0]["page"], "text": joined,
                 "coverage": snapped["coverage"], "method": "snap", "pages": sorted({s["page"] for s in spans})}
+    if allow_garbled and claimed_page in pages:
+        got = garbled.match(quote, pages[claimed_page])
+        if got and got["ok"] and garbled.cut_negation(got["text"], pages[claimed_page], quote):
+            got = None
+        if got and got["ok"]:
+            return {"verified": True, "page": claimed_page, "text": got["text"], "coverage": got["coverage"],
+                    "method": "scan_garbled"}
+        if got:
+            return {"verified": False, "page": claimed_page, "text": quote, "coverage": 0.0, "method": "not_found",
+                    "unreadable": got["unreadable"]}
     return {"verified": False, "page": claimed_page, "text": quote, "coverage": 0.0, "method": "not_found"}
 
 

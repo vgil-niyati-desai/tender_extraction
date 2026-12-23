@@ -52,10 +52,18 @@ _STRIKE = re.compile(r"\(?\s*(?:strike|delete|cross)\s+(?:out|off)?\s*(?:whichev
 # ('[Signature]', '[Stamp: ...]', '[Seal]', '[illegible]', '[logo]', '[photo]', '[QR code]') are never placeholders
 _FIELD_WORD = r"(?:name|date|amount|no\.?|number|value|address|designation|place|period|title|details?|year|month|" \
               r"city|state|location|figure|sum|rate|reference|ref\.?)"
+# the words of a field name may be joined by a slash, '&' or a hyphen, with or without spaces ('[Bank / Financial Institution
+# Name]'); a comma or '|' joins field words only ('[Name, Designation]'): before one there may stand a real name that a
+# reader copied from a stamp ('[A. B. Kumar | Designation]')
+_JOIN = r"(?:\s*[/&]\s*|\s+|\s*-\s*)"
+_FIELD_JOIN = r"(?:\s*[/&,|]\s*|\s+)"
+# '[Bank / Financial Institution]': nothing but the kind of party that belongs there
+_PARTY = r"(?:bank|client|customer|company|organi[sz]ation|institution|institute|department|vendor|bidder|agency|firm|society|employer|purchaser)"
 _FIELD_NAME = re.compile(
-    rf"\[\s*(?:[A-Za-z][\w&'./-]*\s+){{0,4}}{_FIELD_WORD}(?:\s+(?:in\s+\w+|of\s+[\w ]{{1,30}}))?\s*\]"
+    rf"\[\s*(?:[A-Za-z][\w&'.-]*{_JOIN}){{0,7}}{_FIELD_WORD}(?:{_FIELD_JOIN}{_FIELD_WORD})*(?:\s+(?:in\s+\w+|of\s+[\w /&]{{1,40}}))?\s*\]"
     rf"|\[\s*{_FIELD_WORD}\s+(?:of|in)\s+[^\]\n]{{1,40}}\]"
-    rf"|<\s*(?:[A-Za-z][\w&'./-]*\s+){{0,4}}{_FIELD_WORD}\s*>", re.I)
+    rf"|\[\s*(?:the\s+)?(?:financial\s+)?{_PARTY}(?:{_JOIN}(?:or\s+)?(?:financial\s+)?{_PARTY})*\s*\]"
+    rf"|<\s*(?:[A-Za-z][\w&'.-]*{_JOIN}){{0,7}}{_FIELD_WORD}\s*>", re.I)
 _SCANNER_MARK = re.compile(r"^[\[<]\s*(?:signature|signed|stamp|seal|illegible|logo|photo|image|qr\s*code|barcode|"
                            r"handwritten|initials?|watermark|emblem|crest)\b", re.I)
 # a blank where a NAME / DATE / AMOUNT belongs is an unfilled form (a blank signature / place line is not)
@@ -126,6 +134,56 @@ def scan(meta: dict[str, Any], pages: dict[int, str]) -> dict[str, Any]:
         if x in strong:
             x["strength"] = "strong"
     return {"level": level, "signals": signals[:12], "pages_scanned": sorted(pages), "note": note}
+
+
+# what a person wrote in PMS about the paper itself. Read as a warning only: it never proves anything.
+_NOTE_DOUBT = (
+    ("not signed", re.compile(r"\bunsigned\b|\bnot\s+(?:yet\s+)?(?:counter-?\s?)?signed\b|\bno\s+signatures?\b|\bsignature\s+blocks?\b[^.;]{0,60}\b"
+                              r"(?:blank|empty)\b|\bsignatory\s+block\s+(?:is\s+)?(?:blank|empty)\b|\bsigned\s+(?:on|by)\s+(?:the\s+)?[\w' ]{1,30}"
+                              r"\bside\s+only\b", re.I)),
+    ("weak evidence", re.compile(r"\bweak\s+evidence\b|\b(?:not|never)\s+(?:a\s+)?(?:valid\s+)?(?:proof|evidence)\b", re.I)),
+    ("made with another company", re.compile(r"\bcounter-?party\b[^.;]{0,80}\bnot\b[^.;]{0,40}", re.I)))
+_NOTE_HINT = (
+    ("undated", re.compile(r"\bundated\b|\bdate\s+(?:line\s+)?blank\b", re.I)),
+    ("something pending", re.compile(r"\b(?:go-?live|deliverables?|work|acceptance|completion)\s+(?:is\s+|still\s+)?pending\b|\bpending\s+(?:go-?live|deliverables?|work)\b", re.I)),
+    ("price not readable", re.compile(r"\b(?:price|cost|amount|value|total)s?\b[^.;|]{0,60}\b(?:blacked|whited|blanked)\s+out\b|\b(?:price|cost|amount|value|total)s?\b"
+                                      r"[^.;|]{0,40}\b(?:left\s+blank|(?:is|are)\s+blank|hidden|covered|redacted|not\s+legible|illegible|truncated)\b", re.I)))
+_SIGNED_BOTH = re.compile(r"\b(?:signed\s+(?:on|by)\s+both|both\s+(?:sides\s+|parties\s+)?(?:have\s+)?signed|signatures?\)?\s*:?\s+for)\b", re.I)
+# the sentence is about another file, or about a doubt that is settled
+_NOTE_OTHER = re.compile(r"\b(?:another|other|separate|earlier|previous|superseded|replaced|instead\s+of|no\s+longer|resolved)\b", re.I)
+
+
+def read_note(note: str | None) -> dict[str, Any] | None:
+    """{level: template|warning, kind, quote}: what the paper's own PMS note says against it, in the note's words."""
+    sentences = [s.strip() for s in re.split(r"(?<=[.;\n])\s+(?=[A-Z\[(\"\d])|\n|\s\|\s", note or "") if s.strip()]
+    for level, kinds in (("template", _NOTE_DOUBT), ("warning", _NOTE_HINT)):
+        for s in sentences:
+            for kind, rx in kinds:
+                m = rx.search(s)
+                if m and not _NOTE_OTHER.search(s):
+                    a = max(0, m.start() - 60)
+                    level = "warning" if re.search(r"\bcheck\s+(?:it\s+)?visually\b", s, re.I) else level  # not looked at yet
+                    return {"level": level, "kind": kind, "quote": " ".join(s[a:m.end() + 80].split())[:200]}
+    return None
+
+
+def flagged(e: dict[str, Any] | None) -> bool:
+    """A paper that alone proves nothing: it looks like an unfilled template, or its PMS note says it is not signed,
+    weak evidence or made with another company."""
+    return bool(e) and "template" in ((e.get("template") or {}).get("level"), (e.get("pms_note") or {}).get("level"))
+
+
+def signed_by_both(note: str | None) -> bool:
+    """The PMS note says both sides signed. Page text never shows whether a signature is there."""
+    return bool(_SIGNED_BOTH.search(note or ""))
+
+
+def doubt(e: dict[str, Any]) -> str:
+    """Why a flagged paper alone proves nothing, in words for the row."""
+    note = e.get("pms_note") or {}
+    if note.get("level") == "template":
+        return f"which PMS notes as {note['kind']} ('{note['quote']}')"
+    return "which looks like an unfilled template; signed copy not confirmed"
 
 
 def describe(result: dict[str, Any], file_name: str | None) -> str:

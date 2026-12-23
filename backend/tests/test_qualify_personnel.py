@@ -53,9 +53,10 @@ def _ctx(tmp_path, docs, staff=(), register=484, bid=BID):
     "Minimum 100 employees on the rolls of the bidder.",
     "Bidder must have not less than 100 permanent staff on its payroll.",
 ])
-def test_an_epf_return_after_the_bid_date_does_not_count(tmp_path, req):
+def test_an_epf_return_after_the_bid_date_does_not_prove_the_count(tmp_path, req):
+    # it lists enough members within a year of the date: proof for the wrong month, so Partially Meets, never Meets
     p = C.check_personnel(_ctx(tmp_path, [LATE], register=150), {"id": "A", "requirement": req}, EvidenceBag("A"))[0]
-    assert p["verdict"] == UTV
+    assert p["verdict"] == PARTIAL
     assert "wage month Apr 2026" in p["explanation"] and "after the bid date (12/08/2025)" in p["explanation"]
     assert p["needs_review"]
 
@@ -172,3 +173,19 @@ def test_a_slash_list_of_certificates_is_any_one_of_them(tmp_path):
     crit = {"id": "K", "requirement": "Team", "personnel": [
         {"role": "Security Analyst", "count": 1, "qualification": "CISA/ CEH/ CISSP/ CISM/ CRISC"}]}
     assert [p["verdict"] for p in C.check_personnel(_ctx(tmp_path, [], staff), crit, EvidenceBag("K"))] == [MEETS]
+
+
+@pytest.mark.parametrize("text, counts", [
+    ("One project of the stated value. PQ 5 Manpower Strength", []),
+    ("Sr. No. 5 Staff details to be given in Form 3", []),
+    ("Clause 7 personnel requirements apply", []),
+    ("PQ 5 Manpower: the bidder must have at least 50 employees", ["50"]),
+    ("The bidder should have a minimum of 120 employees and 30 engineers", ["120"]),
+    ("Work order No. 14 with 25 employees on site", ["25"]),
+    ("Minimum 80 (Eighty) technically qualified staff on its rolls", ["80"]),
+    ("At least 60 nos. of employees on the payroll", ["60"]),
+    ("14 Personnel: every person carries an identity card. 15 Staff Welfare: labour laws apply", []),
+])
+def test_a_row_label_is_no_number_of_staff(text, counts):
+    from backend.app.qualify.checks import _headcounts
+    assert [m.group(1) for m in _headcounts(text)][:max(1, len(counts))] == counts

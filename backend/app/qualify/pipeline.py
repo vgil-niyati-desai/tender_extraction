@@ -11,15 +11,16 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks, link
+from . import checks, link, papers, services, versions
 from .context import Ctx, EvidenceBag, part
-from .experience import check_experience
+from .experience import check_experience, experience_text, min_value
 from .llm import QualifyLLM
 from . import patterns as P
 from .patterns import parse_bid_date
 from .pms_client import PMSError, ReadOnlyPMS
 from .policy import UTV, finalize
 from .report import write_outputs
+from .template import flagged
 
 SCHEMA_VERSION = "qualify/2"  # /2 adds the "extraction" block and criterion_fingerprint (link.py)
 
@@ -75,6 +76,9 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             return checks.check_own_or_oem(ctx, crit, bag), None, [], {}
         if t == "oem_authorisation":
             return checks.check_oem_authorisation(ctx, crit, bag), None, [], {}
+        if t == "letter_if_applicable":
+            got, basis, notes = checks.check_letter_if_applicable(ctx, crit, bag)
+            return got, basis, notes, {}
         if t == "authorisation_document":
             return checks.check_authorisation_document(ctx, crit, bag), None, [], {}
         if t == "declaration":
@@ -86,7 +90,58 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
         return got, basis, [], trace
 
 
+MAX_SCAN_NOTES = 4
+SIGNED_BY_CLIENT = {"Contract", "Agreement", "Addendum"}  # papers that bind only with the client's signature
+
+
+def only_contracts(p: dict[str, Any], by_id: dict[str, dict]) -> list[str]:
+    """The contracts a part rests on with nothing beside them: no order, completion paper or client letter of the same project,
+    and not enough other projects that count. A contract whose PMS note says both sides signed needs no remark."""
+    if p.get("verdict") not in ("Meets", "Partially Meets"):
+        return []
+    status = "match" if p["verdict"] == "Meets" else ("match", "close")
+    groups = [a.get("evidence_ids") or [] for a in p.get("assessments") or [] if a.get("status") in status and a.get("status")]
+    bare, backed = [], 0
+    for ids in groups or [p.get("evidence_ids") or []]:
+        items = [by_id[i] for i in ids if i in by_id and by_id[i].get("extracted_by") != "pms_record"]
+        if items and all(e.get("document_type") in SIGNED_BY_CLIENT for e in items) and not any(e.get("signed_by_both") for e in items):
+            bare += [str(e.get("file_name")) for e in items if not flagged(e)]
+        elif items:
+            backed += 1
+    needed = (p.get("project_count") or {}).get("required") or 1
+    return list(dict.fromkeys(bare)) if backed < needed else []
+
+
+def scan_notes(parts: list[dict[str, Any]], bag: EvidenceBag, asks_value: bool = True) -> None:
+    """Badly scanned pages are put up for review: evidence whose words the scan garbled, and, on a part that is not met,
+    the pages of projects that did not count where a figure or name cannot be read. Never changes a verdict."""
+    by_id = {e["id"]: e for e in bag.items}
+    for p in parts:
+        garbled = sorted({f"{by_id[i].get('file_name')} p.{by_id[i].get('page')}" for i in p.get("evidence_ids") or []
+                          if by_id.get(i, {}).get("scan_garbled")})
+        notes = [f"scan garbled, read the page itself: {x}" for x in garbled[:MAX_SCAN_NOTES]]
+        said = {f"PMS note on {e.get('file_name')} ({e['pms_note']['kind']}): '{e['pms_note']['quote']}'"
+                for i in p.get("evidence_ids") or [] if (e := by_id.get(i, {})).get("pms_note")
+                and (asks_value or e["pms_note"]["kind"] != "price not readable")}
+        notes += sorted(said)[:MAX_SCAN_NOTES]
+        unsigned = only_contracts(p, by_id)
+        if unsigned:  # page text never shows a signature: a remark only, it changes no verdict
+            notes.append("signature by the client not confirmed, and no other paper supports the project: "
+                         + "; ".join(unsigned[:MAX_SCAN_NOTES]))
+        if p.get("assessments") and p.get("verdict") != "Meets":
+            counted = {a.get("project_id") for a in p["assessments"] if a.get("status") in ("match", "close")}
+            notes += list(dict.fromkeys(r["reason"] for r in bag.rejected if r.get("unreadable")
+                                        and r.get("project_id") not in counted))[:MAX_SCAN_NOTES]
+        if notes:
+            p["needs_review"] = list(p.get("needs_review") or []) + notes
+
+
 def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
+    """The verdict of a row; of a condition the tender states in two versions, that of the stricter one (versions.py)."""
+    return versions.judge_versions(ctx, crit, lambda c: _judge_row(ctx, c))
+
+
+def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     started = time.monotonic()
     bag = EvidenceBag(crit["id"])
     with ctx.stage("classify"):
@@ -101,6 +156,13 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     parts: list[dict[str, Any]] = []
     basis, actions, notes = None, [], []
     retrieval: dict[str, Any] = {}
+    other_bidder = checks.not_applicable_parts(ctx, crit, bag)  # a foreign bidder's duty: not this bidder's condition
+    if other_bidder:
+        verdict = finalize(crit, other_bidder, bag.items, basis="not_applicable", not_used=bag.not_used)
+        verdict.update(classified_by="rule", condition_holder="foreign bidder", template_checks=[], pms_findings=[],
+                       trace={"retrieval": {}, "rejected_quotes": bag.rejected, "parts": []},
+                       seconds=round(time.monotonic() - started, 2))
+        return verdict
     for t in types:
         try:
             got, basis_t, notes_t, retrieval_t = _run_check(ctx, crit, bag, t)
@@ -141,6 +203,16 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
             p.setdefault("needs_review", []).append(f"Does Not Meet from a {p.get('check_type')} check that the "
                                                     "requirement does not ask for was set aside")
     parts = checks.facility_certificate_parts(crit, parts)  # certificates asked of a proposed DC / DRC / facility
+    if "certification" in types:  # the bidder must host from a graded data centre: a client's hosting paper is partial proof
+        try:
+            parts += services.graded_hosting_parts(ctx, crit, bag)
+        except PMSError as error:
+            notes.append(f"past hosting could not be searched: {error}")
+    try:  # only the bidder's own product is accepted, but a client's paper names another company behind it
+        parts += services.other_provider_parts(ctx, crit, bag)
+    except PMSError as error:
+        notes.append(f"client papers could not be searched for another provider: {error}")
+        parts += services.provider_not_searched(crit, error)
     holder = checks.condition_holder(crit)
     if holder:  # whose condition: a third party's is never decided from the bidder's own documents
         parts = checks.third_party_parts(crit, parts, holder)
@@ -151,13 +223,22 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
                                        f"{date.today().isoformat()} instead")
             if p.get("check_type") == "years_in_business" and not P.as_on_date(crit.get("requirement") or "")[0]:
                 ctx.bid_date_review(p, "years in business need a reference date")
+    paper_lines: list[dict[str, Any]] = []
+    if basis != "declaration" and any(not p.get("formality") for p in parts):
+        try:
+            paper_lines, shown = papers.paper_report(ctx, crit, parts, bag)  # every paper the row names: found or not
+            parts += [shown] if shown else []
+        except PMSError as error:
+            notes.append(f"papers named by the row could not be listed: {error}")
     flags = []
     if set(types) & {"legal_entity", "tax_registration", "local_presence"}:
         flags = ctx.id_flags  # filled by the identity cross-check before the criteria run
     with ctx.stage("template_check"):
         cited = {i for p in parts for i in p.get("evidence_ids", [])}
         ctx.annotate_templates([e for e in bag.items if e["id"] in cited])
+    scan_notes(parts, bag, asks_value=bool(min_value(experience_text(crit))))
     verdict = finalize(crit, parts, bag.items, basis=basis, actions=actions, flags=flags, not_used=bag.not_used)
+    verdict["proof_papers"] = paper_lines
     checks.carry_variants(crit, verdict)  # extraction's conflicting versions and its review flag reach the verdict
     verdict["condition_holder"] = holder or "bidder"
     if crit.get("estimate_note") and "requirement" in verdict:
@@ -210,6 +291,8 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     llm = llm or QualifyLLM(enabled=use_llm)
     ctx = Ctx(pms, llm, bid_date, meta)
     criteria = load_criteria(rubric, only)
+    ctx.rows = load_criteria(rubric)
+    ctx.ambiguities = [a for a in rubric.get("ambiguities") or [] if isinstance(a, dict)]
     with ctx.stage("identity"):
         try:
             checks.id_crosscheck(ctx)

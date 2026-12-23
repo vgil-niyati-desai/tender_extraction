@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import date
 from typing import Any
 
+from . import same_paper, second_text
 from .llm import QualifyLLM
 from .pms_client import ReadOnlyPMS, pages_of
 from .quotes import verify_quote
@@ -15,6 +16,8 @@ PROOF_RANK = {  # VGIL's own proof of work, strongest first
     "Completion Certificate": 0, "Client Testimonial": 1, "Go-live Certificate": 1, "Work Order": 2, "Contract": 3,
     "Agreement": 3, "LOI": 4, "Purchase Order": 4, "Acceptance of Tender-cum-Order": 4,
     "Acceptance of Quotation-cum-Order": 4, "Addendum": 6, "CA Certificate": 2,
+    # a client's paper that shows delivery, not completed work; a panel letter shows neither an order nor work
+    "Installation Certificate": 3, "Empanelment Letter": 6,
 }
 EXCLUDED_TYPES = {"Tender Document", "Technical Proposal", "Submitted Bid", "Resume", "CV", "Resume CV",
                   "Financial Proposal", "Corrigendum", "Pre-bid Reply"}
@@ -34,6 +37,9 @@ class Ctx:
         self.id_flags: list[str] = []
         self.identity: dict[str, Any] = {}
         self._templates: dict[str, dict[str, Any]] = {}
+        self.named_providers: list | None = None  # services._named_providers, read once per tender
+        self.ambiguities: list[dict[str, Any]] = []  # what extraction noted as unclear or contradictory in the tender
+        self.rows: list[dict[str, Any]] = []  # every bid-stage row of the tender, for a row that refers to another
 
     def bid_date_review(self, p: dict[str, Any], use: str) -> dict[str, Any]:
         """The bid date could not be read: say so on the part that needed it (never a silent 'today')."""
@@ -68,18 +74,25 @@ class Ctx:
             data = self.pms.get("doc", id=doc_id, pages=pages, max_chars=max_chars)
             meta = dict(data.get("document") or {})
             meta.setdefault("_id", doc_id)
-            self._docs[key] = (meta, pages_of(data))
+            meta["_pages_available"] = data.get("pages_available") or []
+            pages, doubtful = second_text.overlay(doc_id, pages_of(data))
+            if doubtful:
+                meta[second_text.KEY] = doubtful
+            self._docs[key] = (meta, pages)
         return self._docs[key]
 
     def template_scan(self, doc_id: str) -> dict[str, Any]:
         """Unfilled-template check over the WHOLE document text (one full read per document, cached)."""
-        from .template import scan
+        from .template import read_note, scan, signed_by_both
 
         with self._lock:
             cached = self._templates.get(doc_id)
         if cached is None:
-            meta, pages = self.doc(doc_id, pages=None, max_chars=60000)
-            cached = {**scan(meta, pages), "file_name": meta.get("file_name"), "pms_doc_id": doc_id}
+            record, pages = self.doc(doc_id, pages=None, max_chars=60000)
+            cached = {**scan(record, pages), "file_name": record.get("file_name"), "pms_doc_id": doc_id,
+                      "signed_by_both": signed_by_both(record.get("notes")), "print": same_paper.fingerprint(pages),
+                      "own": (str(record.get("reference_number") or ""), str(record.get("document_date") or "")),
+                      "pms_note": read_note(record.get("notes"))}
             with self._lock:
                 self._templates[doc_id] = cached
         return cached
@@ -98,6 +111,16 @@ class Ctx:
             e["template"] = {"level": res["level"], "note": res["note"],
                              "signals": [s for s in res["signals"] if s["strength"] == "strong"][:4]
                              or res["signals"][:3]}
+            if res.get("pms_note"):
+                e["pms_note"] = res["pms_note"]
+            if res.get("signed_by_both"):
+                e["signed_by_both"] = True
+        with self._lock:
+            known = {i: self._templates[i] for i in {e.get("pms_doc_id") for e in items} if i in self._templates}
+        twice = same_paper.groups({i: r["print"] for i, r in known.items()}, {i: r["own"] for i, r in known.items()})
+        for e in items:
+            if e.get("pms_doc_id") in twice:
+                e["same_paper"] = twice[e["pms_doc_id"]]
 
     def projects(self) -> list[dict[str, Any]]:
         return self.pms.get("projects", limit=500).get("projects") or []
@@ -130,15 +153,22 @@ class EvidenceBag:
     def add_quote(self, meta: dict[str, Any], pages: dict[int, str], quote: str, *, fact: str, supports: str,
                   extracted_by: str, page: int | None = None, values: dict | None = None) -> str | None:
         """Verify ``quote`` against the document's page text; keep it only when it is on the page."""
-        check = verify_quote(quote, pages, meta.get("file_name") or "", page)
+        check = verify_quote(quote, pages, meta.get("file_name") or "", page, allow_garbled=extracted_by == "llm")
         ref = doc_ref(meta)
         with self._lock:
-            return self._keep(ref, check, quote, page, fact, supports, extracted_by, values)
+            kept = self._keep(ref, check, quote, page, fact, supports, extracted_by, values)
+            unsure = second_text.doubtful_in(check.get("text") or "", (meta.get(second_text.KEY) or {}).get(check.get("page")) or [])
+            if kept and unsure:  # a figure no second reading confirms
+                next(e for e in self.items if e["id"] == kept)["doubtful"] = unsure
+            return kept
 
     def _keep(self, ref, check, quote, page, fact, supports, extracted_by, values) -> str | None:
         if not check["verified"]:
             self.rejected.append({**ref, "claimed_page": page, "quote": quote[:300], "fact": fact,
-                                  "extracted_by": extracted_by, "reason": "quote not found on the page text"})
+                                  "extracted_by": extracted_by, "project_id": (values or {}).get("project_id"),
+                                  "reason": "quote not found on the page text" if not check.get("unreadable") else
+                                  f"scan not readable here: {ref.get('file_name')} p.{page} ('{check['unreadable']}')",
+                                  **({"unreadable": check["unreadable"]} if check.get("unreadable") else {})})
             return None
         for item in self.items:  # same doc, page, quote and fact: one item
             if item["pms_doc_id"] == ref["pms_doc_id"] and item["page"] == check["page"] and \
@@ -149,6 +179,10 @@ class EvidenceBag:
                 "fact": fact, "supports_part": supports, "extracted_by": extracted_by, "values": values or {}}
         if page is not None and page != check["page"]:
             item["verification"]["claimed_page"] = page
+        if check["method"] in ("snap", "scan_garbled"):
+            item["verification"]["quote_as_written"] = quote[:500]  # the model's wording, for replays; never shown as proof
+        if check["method"] == "scan_garbled":
+            item["scan_garbled"] = True  # the words are the page's own, misread by the scan: a person checks the page
         item["composite"] = check["method"] == "snap" and " … " in check["text"]  # fragments joined with …
         if check.get("pages") and check["pages"] != [check["page"]]:
             item["verification"]["pages"] = check["pages"]  # a quote that runs over a page break

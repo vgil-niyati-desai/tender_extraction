@@ -1,0 +1,59 @@
+"""Every ISO standard of a list is checked (dated or not, numbered or hyphenated); 'ISO 20000' is met by 20000-1."""
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from backend.app.qualify import checks as C
+from backend.app.qualify.context import Ctx, EvidenceBag
+from backend.app.qualify.llm import QualifyLLM
+from backend.app.qualify.policy import MEETS, UTV
+
+from backend.tests.test_qualify_pq_fixes import _pms
+
+BID = date(2026, 6, 1)
+
+
+def _page(std: str) -> str:
+    return (f"This is to certify that the management system of EXAMPLE LIMITED conforms to {std}\nCertificate No: AB12345\n"
+            "Date of initial registration\nDate of this Certificate\nRecertification Due\n"
+            "10 January 2025\n12 January 2026\n9 January 2028\n")
+
+
+def _parts(tmp_path, requirement, held=("ISO 9001:2015", "ISO/IEC 27001:2022", "ISO/IEC 20000-1:2018")):
+    docs = [{"id": f"c{i}", "document_type": "ISO Certificate", "category": "Certifications", "file_name": f"{h.replace('/', '')}.pdf"}
+            for i, h in enumerate(held)]
+    ctx = Ctx(_pms(tmp_path, docs, {f"c{i}": {1: _page(h)} for i, h in enumerate(held)}), QualifyLLM(enabled=False), BID, {})
+    crit = {"id": "A", "requirement": requirement, "check_types": ["certification"]}
+    return {p["part"]: p["verdict"] for p in C.check_certification(ctx, crit, EvidenceBag("A"))}
+
+
+@pytest.mark.parametrize("text, n", [
+    ("Certificates in force on the bid date: (a) ISO 9001 (b) ISO 27001 (c) ISO 20000", 3),
+    ("The agency must hold ISO 9001, ISO/IEC 27001 and ISO 20000 certificates", 3),
+    ("The agency must hold ISO-9001 & ISO-27001", 2),
+    ("The firm shall be certified to ISO 9001:2015 and ISO 27001", 2),
+])
+def test_every_standard_of_the_list_is_a_part(tmp_path, text, n):
+    got = _parts(tmp_path, text)
+    assert len(got) == n and set(got.values()) == {MEETS}, got
+
+
+def test_a_missing_standard_of_the_list_is_shown(tmp_path):
+    got = _parts(tmp_path, "Certificates required: 1. ISO 9001 2. ISO-22301", held=("ISO 9001:2015",))
+    assert got == {"ISO 9001": MEETS, "ISO-22301": UTV}
+
+
+def test_any_one_of_an_or_list_is_enough(tmp_path):
+    got = _parts(tmp_path, "The firm must hold ISO 22301 / ISO 9001 / CMMI or equivalent certification")
+    assert list(got.values()) == [MEETS]
+
+
+def test_must_not_accept_another_part_of_the_standard(tmp_path):
+    assert set(_parts(tmp_path, "Valid ISO/IEC 20000-2 certificate").values()) == {UTV}
+
+
+def test_must_not_read_a_slash_list_without_or_as_alternatives():
+    assert not C.iso_alternatives("ISO 9001 / ISO 27001 certificates to be enclosed")
+    assert not C.iso_alternatives("ISO 9001:2015 or latest and ISO 27001")

@@ -79,6 +79,7 @@ def test_generic_iso_or_cmmi_is_any_valid_certificate_and_none_held_is_unable_to
     docs = [{"id": "iso", "document_type": "ISO Certificate", "category": "Certifications", "file_name": "ISO 9001.jpg",
              "certificate_number": "IN58347A"}]
     ctx = _ctx(tmp_path, docs, {"iso": _fixture("iso9001_jpg.json")})
+    ctx.bid_date = date(2026, 5, 1)  # before this edition's audit date
     crit = {"id": "A", "requirement": "Either The Main Bidder or the Consortium Partner must have a valid ISO/CMMI "
             "certification", "certifications": [{"type": "ISO/CMMI", "standard": "ISO/CMMI"}]}
     p = C.check_certification(ctx, crit, EvidenceBag("A"))[0]
@@ -228,7 +229,7 @@ def test_classification_routes_new_check_types():
     assert "cbs" in C._key_words("E-BANKER Core Banking Solution")
     cond = {"category": "oem_authorization", "requirement": "Bidder should provide applicable ERP Product Vendor's "
             "Authorization Letter, if applicable. Bidder should be an Authorized representative of the ERP vendor."}
-    assert C.classify(cond)[0] == ["declaration"]
+    assert C.classify(cond)[0] == ["letter_if_applicable"]  # a declaration unless the bidder owns such a product
     form = {"category": "registration_class", "requirement": "Details of Main Bidder: 1. Name of the company 2. Title of "
             "the Project 3. Official address 4. Phone No. and Fax No. 7. Web Site Address"}
     assert C.classify(form)[0] == ["declaration"]

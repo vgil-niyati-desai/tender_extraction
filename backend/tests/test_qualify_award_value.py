@@ -308,3 +308,38 @@ def test_another_tenders_award_still_counts(ref):
                   proof=None, alts=None)
     assert r["verdict"] == base["verdict"] != UTV  # award-only: Partially Meets, exactly as without the reference
     assert "award of this tender itself" not in " ".join(r["assessments"][0]["caveats"])
+
+
+@pytest.mark.parametrize("quote, kinds", [
+    ("4 | [Payment already made to M/s -- |Rs. 2,28,09,556/- the vendor against above said work order", {"paid"}),
+    ("an amount paid of Rs. 1,20,00,000/- till date", {"paid"}),
+    ("Rs. 75,00,000/- has been released. Contract value Rs. 3,10,00,000/-", {None, "value"}),
+    ("Contract value Rs. 3,10,00,000/- of which payment received Rs. 2,00,00,000/-", {"value", "paid"}),
+    ("The total cost of Rs. 2,05,00,000/- will be paid in three instalments", {"value"}),
+    ("Order value to be paid Rs. 2,05,00,000/-", {"value"}),
+])
+def test_money_paid_is_not_the_value_of_the_order(quote, kinds):
+    assert {k for _, k in award_amounts(quote)} == kinds
+
+
+def test_only_the_money_paid_is_known_at_most_partially_meets():
+    from datetime import date
+
+    from backend.app.qualify.context import EvidenceBag
+    from backend.app.qualify.experience import assess
+
+    def run(*quotes):
+        bag, ids = EvidenceBag("X"), []
+        for n, (kind, q) in enumerate(quotes, 1):
+            bag.items.append({"id": f"X/E{n}", "pms_doc_id": f"d{n}", "file_name": f"{n}.pdf", "document_type": kind, "page": 1, "client": "Lake Board",
+                              "project_title": "Lake ERP", "extracted_by": "llm", "quote_verified": True, "fact": "f", "quote": q, "values": {"project_id": "p"}})
+            ids.append(f"X/E{n}")
+        r = {"attributes": [{"n": 1, "text": "ERP software developed", "core": True, "options": []}], "projects": [{
+            "project": "Lake ERP", "evidence_ids": ids, "work_type": "same", "client_type": "govt", "shows": [1], "missing": [], "options_shown": {}, "reason": "r"}]}
+        return assess("The bidder should have completed one ERP software project of value not less than Rs 2 crore", r, bag, window=None,
+                      bid_date=date(2026, 1, 1), years_n=None, proof="Completion certificate", alts=None)
+    paid = ("Completion Certificate", "ERP software work completed. Payment already made Rs. 2,28,09,556/-")
+    got = run(paid)
+    assert got["verdict"] == "Partially Meets" and "amount paid" in got["explanation"]
+    assert run(paid, ("Work Order", "ERP software, total order value Rs. 3,10,00,000/-"))["verdict"] == "Meets"
+    assert run(("Completion Certificate", "ERP software work completed. Payment already made Rs. 1,28,09,556/-"))["verdict"] == "Unable to Verify"

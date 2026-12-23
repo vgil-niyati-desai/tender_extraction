@@ -21,6 +21,7 @@ from .facts import check_fact
 from .pms_client import ReadOnlyPMS, pages_of
 from .policy import MEETS, NEGATIVE
 from .quotes import fragments_on_page, verify_quote
+from .second_text import overlay
 from .template import scan
 
 
@@ -47,7 +48,7 @@ def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
             if key not in pages_cache:
                 spec = str(span[0]) if len(span) == 1 else f"{min(span)}-{max(span)}"
                 data = pms.get("doc", id=e["pms_doc_id"], pages=spec, max_chars=40000)
-                pages_cache[key] = (data.get("document") or {}, pages_of(data))
+                pages_cache[key] = (data.get("document") or {}, overlay(e["pms_doc_id"], pages_of(data))[0])
             meta, pages = pages_cache[key]
             counts["quotes_checked"] += 1
             if meta.get("file_name") == e.get("file_name") and meta.get("document_type") == e.get("document_type"):
@@ -77,7 +78,7 @@ def verify_run(run_dir: Path, pms: ReadOnlyPMS | None = None) -> dict[str, Any]:
                 continue
             if e["pms_doc_id"] not in templates:
                 data = pms.get("doc", id=e["pms_doc_id"], max_chars=60000)
-                templates[e["pms_doc_id"]] = scan(data.get("document") or {}, pages_of(data))
+                templates[e["pms_doc_id"]] = scan(data.get("document") or {}, overlay(e["pms_doc_id"], pages_of(data))[0])
             counts["template_checked"] += 1
             level = templates[e["pms_doc_id"]]["level"]
             if (e.get("template") or {}).get("level") != level:

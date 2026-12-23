@@ -201,9 +201,17 @@ def test_certificate_validity_on_the_bid_date():
     assert unknown["verdict"] == PARTIAL
     absent = certificate_verdict("9001", "2015", [_held("27001", "2022", date(2027, 1, 1))], BID)
     assert absent["verdict"] == UTV and not absent["noncompliance"]
-    audit = certificate_verdict("9001", "2015", [_held("9001", "2015", date(2027, 10, 25), date(2025, 11, 1),
-                                                       surveillance=date(2026, 10, 25))], BID)
-    assert audit["verdict"] == MEETS and any("surveillance" in n for n in audit["notes"])
+    # the audit / expiry date counts, not the end of the three-year cycle; a later edition of the same number covers it
+    first = {**_held("9001", "2015", date(2026, 10, 25), date(2025, 11, 1)), "cycle_end": date(2027, 10, 25),
+             "initial": date(2024, 10, 26)}
+    due = certificate_verdict("9001", "2015", [first], BID)
+    assert due["verdict"] == UTV and "2026-10-25" in due["explanation"] and not due["noncompliance"]
+    nxt = {**first, "valid_until": date(2027, 10, 25), "issued": date(2026, 10, 31)}
+    assert certificate_verdict("9001", "2015", [first, nxt], BID)["verdict"] == MEETS
+    between = certificate_verdict("9001", "2015", [first, nxt], date(2026, 10, 28))
+    assert between["verdict"] == MEETS and "confirm the audit" in between["notes"][0]
+    over = {**first, "cycle_end": date(2026, 11, 1)}
+    assert certificate_verdict("9001", "2015", [over], BID)["verdict"] == DNM
 
 
 def test_years_in_business_from_the_incorporation_date():
@@ -417,10 +425,11 @@ def test_look_back_window_uses_quote_backed_dates_only():
     assert old["verdict"] == UTV and "before the look-back start" in str(old["assessments"][0]["caveats"])
     nodate = assess(text, _reading(("nd", ids["nodate"], "same", [1], None)), bag, window=date(2021, 12, 2),
                     bid_date=BID, years_n=None, proof=None, alts=None, pms_dates={"nodate": "2024-01-01"})
-    # no quote-backed date in a look-back row: the project cannot count (it used to cap at Partially Meets); the
-    # unverified PMS record date is still raised for review, never used
-    assert nodate["verdict"] == UTV and nodate["needs_review"]
-    assert "date not shown in the documents" in str(nodate["assessments"][0]["caveats"])
+    # no date on any paper: possible, never proven, and only because the unverified record date fits; said for review
+    assert nodate["verdict"] == PARTIAL and "unverified" in str(nodate["needs_review"])
+    unknown = assess(text, _reading(("nd", ids["nodate"], "same", [1], None)), bag, window=date(2021, 12, 2),
+                     bid_date=BID, years_n=None, proof=None, alts=None, pms_dates={"nodate": "2019-01-01"})
+    assert unknown["verdict"] == UTV and "date not shown in the documents" in str(unknown["assessments"][0]["caveats"])
 
 
 def test_project_status_rules_and_used_vs_not_used_evidence():
@@ -1231,13 +1240,13 @@ def test_certificate_held_but_scope_not_covering_the_work_is_unable_to_verify_na
                                          "pages_available": [1], "pages": {"1": iso[1]}})
 
     pms = ReadOnlyPMS(tmp_path / "c", config_path=_cfg(tmp_path), transport=httpx.MockTransport(handler), min_interval=0)
-    ctx = Ctx(pms, QualifyLLM(enabled=False), BID, {})
+    ctx = Ctx(pms, QualifyLLM(enabled=False), date(2026, 5, 1), {})  # before this edition's audit date
     scoped = {"id": "PQ-3", "requirement": "The bidder should possess ISO 9001:2015, or latest updated version of the "
               "Certification in providing quality Housekeeping Facility Services.",
               "certifications": [{"type": "ISO", "standard": "ISO 9001:2015"}]}
     p = check_certification(ctx, scoped, EvidenceBag("PQ-3"))[0]
     assert p["verdict"] == UTV and p["evidence_ids"]  # the held certificate is cited
-    assert "9001:2015 valid until 2027-10-25" in p["explanation"]
+    assert "9001:2015 valid until 2026-10-25" in p["explanation"]
     assert p["scope_check"]["result"] in ("not_covered", "unclear")  # no LLM here: differing wording is unclear
     assert "in providing quality Housekeeping Facility Services" in p["explanation"]  # required scope quoted
     assert "Software Product Development" in p["explanation"]  # actual scope quoted

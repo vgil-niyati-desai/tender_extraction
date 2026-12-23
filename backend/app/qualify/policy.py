@@ -30,6 +30,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .template import doubt, flagged
+
 MEETS = "Meets"
 PARTIAL = "Partially Meets"
 DNM = "Does Not Meet"
@@ -56,6 +58,21 @@ def _review(part: dict[str, Any], text: str) -> None:
         part["needs_review"].append(text)
 
 
+def doubtful_deciding(part: dict[str, Any], cited: list[dict[str, Any]]) -> list[str]:
+    """The scanned figures a Meets rests on that no second reading confirms: one the explanation itself uses, or any
+    when every quoted paper has one. A figure beside the point, or one that another paper backs, is no matter."""
+    quoted = [e for e in cited if e.get("extracted_by") != "pms_record"]
+    unsure = [(e, v) for e in quoted for v in e.get("doubtful") or []]
+    if not unsure:
+        return []
+    said = re.sub(r"[,\s]", "", str(part.get("explanation") or ""))
+    alone = all(e.get("doubtful") for e in quoted)
+    hits = [f"'{v['value']}' on {e.get('file_name')} p.{e.get('page')}"
+            + (f" (another reading: '{v['other']}')" if v.get("other") else "") for e, v in unsure
+            if alone or (len(re.sub(r"\D", "", str(v["value"]))) >= 4 and re.sub(r"[,\s]", "", str(v["value"])) in said)]
+    return list(dict.fromkeys(hits))[:4]
+
+
 def enforce_part(part: dict[str, Any], evidence: list[dict[str, Any]]) -> dict[str, Any]:
     """Apply the policy to one part of a requirement. Returns the (possibly corrected) part."""
     by_id = {e["id"]: e for e in evidence}
@@ -80,27 +97,41 @@ def enforce_part(part: dict[str, Any], evidence: list[dict[str, Any]]) -> dict[s
         _note(part, f"{verdict} without verified evidence -> {UTV}")
         verdict = UTV
     if verdict == MEETS:
-        templ = [i for i in cited if (by_id[i].get("template") or {}).get("level") == "template"]
+        templ = [i for i in cited if flagged(by_id[i])]
         if templ and len(templ) < len(cited):  # other documents carry the Meets: the template is not cited under it
             cited = [i for i in cited if i not in templ]
             part["evidence_ids"] = cited
-            files = sorted({str(by_id[i].get("file_name")) for i in templ})
-            _note(part, "not cited: looks like an unfilled template (signed copy not confirmed): " + ", ".join(files))
+            files = sorted({f"{by_id[i].get('file_name')}, {doubt(by_id[i])}" for i in templ})
+            _note(part, "shown as a warning, not as proof: " + "; ".join(files))
         if part.get("unverified_inputs"):
             verdict = PARTIAL
             _review(part, "Meets would rest on unverified inputs: " + "; ".join(part["unverified_inputs"]))
-        elif cited and all((by_id[i].get("template") or {}).get("level") == "template" for i in cited
+        elif cited and all(flagged(by_id[i]) for i in cited
                            if by_id[i].get("extracted_by") != "pms_record") and \
                 any(by_id[i].get("extracted_by") != "pms_record" for i in cited):
             verdict = PARTIAL
-            files = sorted({by_id[i].get("file_name") for i in cited if by_id[i].get("template")})
-            _review(part, "Meets would rest only on documents that look like unfilled templates (signed copy not "
-                          "confirmed): " + ", ".join(files))
+            files = sorted({by_id[i].get("file_name") for i in cited if flagged(by_id[i])})
+            _review(part, "Meets would rest only on " + "; ".join(sorted({f"{by_id[i].get('file_name')}, {doubt(by_id[i])}"
+                                                                          for i in cited if flagged(by_id[i])})))
             part.setdefault("fixable", []).extend(f"get the signed copy of {f}" for f in files)
+        elif unsure := doubtful_deciding(part, [by_id[i] for i in cited]):
+            verdict = UTV
+            _review(part, "read the page: " + "; ".join(unsure))
+            part["explanation"] = "Not confirmed: " + "; ".join(unsure) + ". " + str(part.get("explanation") or "")
         elif part.get("check_type") not in RECORD_OK_TYPES and cited and \
                 all(by_id[i].get("extracted_by") == "pms_record" for i in cited):
             verdict = PARTIAL
             _review(part, "Meets would rest only on PMS record fields, not on a quoted document")
+    if verdict == MEETS and part.get("assessments"):
+        # whatever lowered a project after the verdict was worked out: a Meets needs a project that still fully counts
+        def stands(a: dict[str, Any]) -> bool:
+            ids = [i for i in a.get("evidence_ids") or [] if i in verified]
+            return bool(ids) and not all(flagged(by_id[i]) for i in ids)
+        left = {a.get("status") for a in part["assessments"] if stands(a)}
+        if "match" not in left:
+            verdict = PARTIAL if "close" in left else UTV
+            _review(part, "no project that fully counts is left behind this verdict")
+            part["explanation"] = f"No project fully counts any more -> {verdict}. " + str(part.get("explanation") or "")
     if verdict == MEETS:
         text = " ".join([str(part.get("explanation") or "")] + [str(x) for x in part.get("gaps") or []]
                         + [str(x) for x in part.get("notes") or []])
@@ -127,6 +158,14 @@ def combine(parts: list[dict[str, Any]]) -> str:
     if any(v in (MEETS, PARTIAL) for v in verdicts):
         return PARTIAL
     return UTV
+
+
+def blocked(verdict: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
+    """A finished verdict with one more part that decides the row: Unable to Verify, unless it is already Does Not Meet."""
+    p = {**p, "blocks": True}
+    return {**verdict, "parts": [*(verdict.get("parts") or []), p], "gaps": [*(verdict.get("gaps") or []), *(p.get("gaps") or [])],
+            "verdict": verdict["verdict"] if verdict["verdict"] == DNM else UTV,
+            "confidence": verdict.get("confidence") if verdict["verdict"] == DNM else "low"}
 
 
 def decided_by(parts: list[dict[str, Any]]) -> str:
@@ -158,7 +197,9 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
              explanation: str = "", not_used: dict[str, str] | None = None) -> dict[str, Any]:
     flags = list(flags or [])
     actions = list(actions or [])
-    parts = [enforce_part(dict(p), evidence) for p in parts]
+    # a report of the papers a row names is no judgement: shown as written, it changes neither verdict nor basis
+    parts = [{"needs_review": [], "consistency": "ok", **p} if p.get("report") else enforce_part(dict(p), evidence)
+             for p in parts]
     # a formality inside a substantive criterion (an undertaking it accepts, a declaration it adds) is an action for
     # the bidder, never an evidence failure: it does not lower the verdict of the evidence parts
     for p in parts:
@@ -177,12 +218,14 @@ def finalize(criterion: dict[str, Any], parts: list[dict[str, Any]], evidence: l
             actions.insert(0, DECLARATION_ACTION)
     else:
         verdict = combine(substantive)
+        if verdict != DNM and any(p.get("blocks") for p in substantive):
+            verdict = UTV  # an open point that decides the whole row (another company's product, a stricter version)
         unchecked = [p["unchecked_condition"] for p in parts if p.get("unchecked_condition")]
         if verdict == MEETS and unchecked:  # proven parts stay Meets; the row never reads Meets past an unchecked one
             verdict = PARTIAL
             flags = flags + [f"at most Partially Meets: a stated condition is not checked ({unchecked[0][:100]})"]
         if basis is None:
-            basis = "evidence" if any(p.get("evidence_ids") for p in parts) else "no_evidence"
+            basis = "evidence" if any(p.get("evidence_ids") for p in parts if not p.get("report")) else "no_evidence"
     gaps = [g for p in parts for g in p.get("gaps", [])]
     fixable = [f for p in parts for f in p.get("fixable", [])]
     if not explanation:
