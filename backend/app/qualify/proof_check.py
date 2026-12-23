@@ -120,7 +120,7 @@ also it its their they this that these those which who whose such there here int
 tenderer tenderers agency agencies vendor vendors applicant applicants firm company companies organisation organization participant party parties
 interested participating prospective eligible possess possesses possessing hold holds holding submit submits submitted furnish provide provided
 provides least minimum min not less more or above s nos no number i ii iii iv v vi vii viii ix x b c d e g following below respective said
-bid bids tender proposal rfp he she own itself main lead member consortium partner partners jv joint venture service provider however note further mandatory compulsory during received filed earned maintained obtained documentary example case namely both rs inr rupees only of""".split())
+bid bids tender proposal rfp he she own itself main lead member consortium partner partners jv joint venture service provider however note further mandatory compulsory during made undertaken received filed earned maintained obtained documentary example case namely both rs inr rupees only of""".split())
 # words that restrict wherever they stand; they are never free when nobody accounts for them
 _TIGHT = {"not", "only", "each", "every", "all", "no", "own", "itself", "both"}
 _HAND_IN = re.compile(r"\b(?:cop(?:y|ies)\s+of|self[\s-]*attested|certificates?\s+(?:from|by|duly|of|shall|should|to)|supporting\s+documents?|documentary\s+(?:proof|evidence)|"
