@@ -49,3 +49,9 @@ def test_a_contract_copy_shows_the_award_only():
 ])
 def test_which_conditions_ask_for_work_done(text, done):
     assert asks_work_done(text) is done
+
+
+def test_an_order_plus_a_certificate_asks_for_both():
+    from backend.app.qualify.experience import needs_completion_proof
+    assert needs_completion_proof("1. Work Order + Work Completion Certificates from the client OR 2. Work Order + Certificate by CA")
+    assert not needs_completion_proof("Work orders / completion certificates")

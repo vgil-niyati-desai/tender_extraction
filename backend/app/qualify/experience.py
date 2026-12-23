@@ -70,6 +70,9 @@ MAX_PROJECTS = 10
 # 'verdict' (each reading assessed alone, the more cautious verdict kept). QUALIFY_JUDGE_MERGE is a test knob.
 JUDGE_MERGE = __import__("os").environ.get("QUALIFY_JUDGE_MERGE", "project")
 MAX_LOOSE_DOCS = 3
+# PMS mixes tender files, CVs and staff certificates into every answer (about 6 of 10 hits); they are dropped here, so with 10 hits
+# only a few client papers were left. One call costs the same whatever its limit
+SEARCH_LIMIT = 100
 KEYWORD_ALWAYS = 6
 PROJECT_PROOF = {k: v for k, v in PROOF_RANK.items() if k != "CA Certificate"}
 
@@ -365,13 +368,14 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
     loose_docs: dict[str, dict] = {}
     matched: dict[str, dict[str, dict]] = {}  # project id -> its papers a search found
     for q in queries:
-        res = ctx.pms.get("search", q=q, limit=10)
+        res = ctx.pms.get("search", q=q, limit=SEARCH_LIMIT)
         for r in res.get("results") or []:
             if r.get("document_type") in EXCLUDED_TYPES or r.get("category") == "Tender" or r.get("tender_id"):
                 continue
             if r.get("project_id") in by_id:
                 note(r["project_id"], f"search '{q}' matched {r.get('document_type')} {r.get('file_name')}")
-                matched.setdefault(r["project_id"], {}).setdefault(r["id"], r)
+                hit = matched.setdefault(r["project_id"], {}).setdefault(r["id"], {**r, "found_by": 0})
+                hit["found_by"] += 1
             elif r.get("document_type") in PROJECT_PROOF and r["id"] not in loose_docs:
                 loose_docs[r["id"]] = {**r, "why": f"search '{q}'"}
     def best_proof(p: dict) -> int:
@@ -423,7 +427,7 @@ def _unlinked_completion(ctx: Ctx, projects: list[dict], targets: list[tuple[dic
         key = _client_key(p.get("client") or "")
         if not key:
             continue
-        res = ctx.pms.get("search", q=" ".join(sorted(key))[:60], limit=10)
+        res = ctx.pms.get("search", q=" ".join(sorted(key))[:60], limit=SEARCH_LIMIT)
         for r in res.get("results") or []:
             if r["id"] in have or r.get("document_type") not in DONE_DOCS or r.get("tender_id") or \
                     r.get("category") == "Tender":
@@ -599,6 +603,7 @@ def _proof_docs(ctx: Ctx, project: dict[str, Any], want_value: bool = False, win
 
 
 MAX_MATCHED_PAPERS = 4
+MAX_MATCHED_READ = 12  # how many of the papers found are looked at for it, those found by most searches first
 # capitals that name a client type, a paper or a duty, not the work
 _NOT_WORK_NAMES = set("bfsi psu psus govt govt. rfp rfq eoi loi loa po wo nit tor msme mse nsic gst pan inr rs csp asp msp si oem jv "
                       "bank india indian pq tq udin ca cv and or the of".split())
@@ -624,6 +629,7 @@ def matched_papers(ctx: Ctx, crit: dict, text: str, found: dict, targets: list[t
             and not _out_of_range(d, window, cutoff)]
     if not left:
         return []
+    left = sorted(left, key=lambda x: (-int(x[0].get("found_by") or 0), str(x[0]["id"])))[:MAX_MATCHED_READ]
     named = other_names(text)
     terms = work_names(crit, text)
     if not terms and not named:
@@ -1125,7 +1131,7 @@ def needs_completion_proof(proof: str | None) -> bool:
     award = re.search(r"work\s+orders?|\bLOIs?\b|letters?\s+of\s+(?:intent|award)|contracts?", proof, re.I)
     if not award:
         return True
-    return bool(re.search(r"(?:work\s+orders?|\bLOIs?\b|contracts?)\s*(?:&|and|along\s+with|with)\s*(?:the\s+|a\s+)?"
+    return bool(re.search(r"(?:work\s+orders?|\bLOIs?\b|contracts?)\s*(?:&|\+|\bplus\b|and|along\s+with|with)\s*(?:the\s+|a\s+)?(?:work\s+)?"
                           r"(?:completion|certificate|go-?\s*live|client|performance)", proof, re.I))
 
 
