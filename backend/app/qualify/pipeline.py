@@ -94,6 +94,24 @@ MAX_SCAN_NOTES = 4
 SIGNED_BY_CLIENT = {"Contract", "Agreement", "Addendum"}  # papers that bind only with the client's signature
 
 
+def only_contracts(p: dict[str, Any], by_id: dict[str, dict]) -> list[str]:
+    """The contracts a part rests on with nothing beside them: no order, completion paper or client letter of the same project,
+    and not enough other projects that count. A contract whose PMS note says both sides signed needs no remark."""
+    if p.get("verdict") not in ("Meets", "Partially Meets"):
+        return []
+    status = "match" if p["verdict"] == "Meets" else ("match", "close")
+    groups = [a.get("evidence_ids") or [] for a in p.get("assessments") or [] if a.get("status") in status and a.get("status")]
+    bare, backed = [], 0
+    for ids in groups or [p.get("evidence_ids") or []]:
+        items = [by_id[i] for i in ids if i in by_id and by_id[i].get("extracted_by") != "pms_record"]
+        if items and all(e.get("document_type") in SIGNED_BY_CLIENT for e in items) and not any(e.get("signed_by_both") for e in items):
+            bare += [str(e.get("file_name")) for e in items if not flagged(e)]
+        elif items:
+            backed += 1
+    needed = (p.get("project_count") or {}).get("required") or 1
+    return list(dict.fromkeys(bare)) if backed < needed else []
+
+
 def scan_notes(parts: list[dict[str, Any]], bag: EvidenceBag, asks_value: bool = True) -> None:
     """Badly scanned pages are put up for review: evidence whose words the scan garbled, and, on a part that is not met,
     the pages of projects that did not count where a figure or name cannot be read. Never changes a verdict."""
@@ -106,11 +124,10 @@ def scan_notes(parts: list[dict[str, Any]], bag: EvidenceBag, asks_value: bool =
                 for i in p.get("evidence_ids") or [] if (e := by_id.get(i, {})).get("pms_note")
                 and (asks_value or e["pms_note"]["kind"] != "price not readable")}
         notes += sorted(said)[:MAX_SCAN_NOTES]
-        unsigned = sorted({str(e.get("file_name")) for i in p.get("evidence_ids") or [] if (e := by_id.get(i, {})).get("document_type")
-                           in SIGNED_BY_CLIENT and not e.get("signed_by_both") and not flagged(e)})
+        unsigned = only_contracts(p, by_id)
         if unsigned:  # page text never shows a signature: a remark only, it changes no verdict
-            more = f" and {len(unsigned) - MAX_SCAN_NOTES} more" if len(unsigned) > MAX_SCAN_NOTES else ""
-            notes.append("signature by the client not confirmed: " + "; ".join(unsigned[:MAX_SCAN_NOTES]) + more)
+            notes.append("signature by the client not confirmed, and no other paper supports the project: "
+                         + "; ".join(unsigned[:MAX_SCAN_NOTES]))
         if p.get("assessments") and p.get("verdict") != "Meets":
             counted = {a.get("project_id") for a in p["assessments"] if a.get("status") in ("match", "close")}
             notes += list(dict.fromkeys(r["reason"] for r in bag.rejected if r.get("unreadable")

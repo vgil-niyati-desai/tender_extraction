@@ -122,6 +122,16 @@ def enforce_part(part: dict[str, Any], evidence: list[dict[str, Any]]) -> dict[s
                 all(by_id[i].get("extracted_by") == "pms_record" for i in cited):
             verdict = PARTIAL
             _review(part, "Meets would rest only on PMS record fields, not on a quoted document")
+    if verdict == MEETS and part.get("assessments"):
+        # whatever lowered a project after the verdict was worked out: a Meets needs a project that still fully counts
+        def stands(a: dict[str, Any]) -> bool:
+            ids = [i for i in a.get("evidence_ids") or [] if i in verified]
+            return bool(ids) and not all(flagged(by_id[i]) for i in ids)
+        left = {a.get("status") for a in part["assessments"] if stands(a)}
+        if "match" not in left:
+            verdict = PARTIAL if "close" in left else UTV
+            _review(part, "no project that fully counts is left behind this verdict")
+            part["explanation"] = f"No project fully counts any more -> {verdict}. " + str(part.get("explanation") or "")
     if verdict == MEETS:
         text = " ".join([str(part.get("explanation") or "")] + [str(x) for x in part.get("gaps") or []]
                         + [str(x) for x in part.get("notes") or []])

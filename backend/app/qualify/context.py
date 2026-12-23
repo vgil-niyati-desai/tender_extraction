@@ -91,6 +91,7 @@ class Ctx:
             record, pages = self.doc(doc_id, pages=None, max_chars=60000)
             cached = {**scan(record, pages), "file_name": record.get("file_name"), "pms_doc_id": doc_id,
                       "signed_by_both": signed_by_both(record.get("notes")), "print": same_paper.fingerprint(pages),
+                      "own": (str(record.get("reference_number") or ""), str(record.get("document_date") or "")),
                       "pms_note": read_note(record.get("notes"))}
             with self._lock:
                 self._templates[doc_id] = cached
@@ -115,8 +116,8 @@ class Ctx:
             if res.get("signed_by_both"):
                 e["signed_by_both"] = True
         with self._lock:
-            prints = {i: self._templates[i]["print"] for i in {e.get("pms_doc_id") for e in items} if i in self._templates}
-        twice = same_paper.groups(prints)
+            known = {i: self._templates[i] for i in {e.get("pms_doc_id") for e in items} if i in self._templates}
+        twice = same_paper.groups({i: r["print"] for i, r in known.items()}, {i: r["own"] for i, r in known.items()})
         for e in items:
             if e.get("pms_doc_id") in twice:
                 e["same_paper"] = twice[e["pms_doc_id"]]

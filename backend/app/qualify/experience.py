@@ -15,6 +15,7 @@ experience part is Unable to Verify.
 from __future__ import annotations
 
 import json
+import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -339,6 +340,48 @@ def count_bound(text: str) -> int | None:
     return min(MAX_COUNT_CANDIDATES, max(DET_CANDIDATES, 2 * n + 4))
 
 
+def client_fits(text: str, client: str) -> bool:
+    """The client is of a kind the requirement names (government / public body, bank). False where it names no kind, or
+    accepts private clients as well: then the kind says nothing."""
+    if _REQ_ANY_CLIENT.search(text or ""):
+        return False
+    govt = bool(re.search(_GOVT_FAMILY, client or "", re.I)) and not _NON_GOVT_CLIENT.search(client or "")
+    return bool(_REQ_GOVT.search(text or "")) and govt or \
+        bool(_REQ_BANK.search(text or "") and re.search(_CLIENT_WORDS["bank"], client or "", re.I))
+
+
+MAX_BY_TITLE = 4  # places beyond the limit for projects whose title shares rare words with the condition
+_PLAIN = set("experience implementation implementing implemented bidder project projects work works should have years last minimum value "
+             "similar values services service system systems software solution solutions development develop developed agency firm company india "
+             "least copy order orders completion certificate certificates client clients government organization organisation department "
+             "undertaking state central bank banks cooperative urban public sector following including maintenance support".split())
+
+
+def _title_words(text: str) -> set[str]:
+    words = (w for w in re.findall(r"[a-z][a-z0-9-]{2,}", (text or "").lower()) if w not in _STOP and w not in _PLAIN)
+    return {re.sub(r"(?:ing|ed|es|s)$", "", w) if len(w) > 4 else w for w in words}
+
+
+def title_weight(text: str, projects: list[dict]) -> dict[str, float]:
+    """{project id: weight of the condition's words in its title}; a word few titles have weighs more."""
+    titles = {p["id"]: _title_words(p.get("title") or "") for p in projects}
+    asked, n = _title_words(text), len(titles) + 1
+    return {pid: sum(math.log(n / (1 + sum(w in t for t in titles.values()))) for w in words & asked) for pid, words in titles.items()}
+
+
+def rank_rest(text: str, projects: list[dict], reasons: dict[str, list[str]], terms: list[str]) -> list[str]:
+    """The order of the projects only the searches found: a client of the kind asked for first (long agreements contain every
+    word, so the number of searches alone favours them), then a completion paper found while two searches or more lead to the project,
+    then the number of searches."""
+    def key(p: dict) -> tuple:
+        why = reasons[p["id"]]
+        searches = {r.split("' matched ")[0] for r in why if "' matched " in r}
+        done = len(searches) > 1 and any(f" matched {t}" in r for r in why for t in ("Completion Certificate", "Go-live Certificate",
+                                                                                     "Client Testimonial"))
+        return (not client_fits(text, str(p.get("client") or "")), not done, -len(why), -_score(p.get("title") or "", terms))
+    return [p["id"] for p in sorted(projects, key=key)]
+
+
 def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = None) -> dict[str, Any]:
     """Candidate projects for an experience criterion. A deterministic, bounded set from the PMS project records
     and the requirement's own conditions comes first and is always read; keyword search hits, the record-value
@@ -395,11 +438,14 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
                  any(r.startswith("LLM") or r.startswith("PMS record value") for r in reasons[pid])]
     llm_first = llm_first[:MAX_PROJECTS + VALUE_CANDIDATES]
     keyword_top = [p["id"] for p, sc in scored[:KEYWORD_ALWAYS] if sc > 0]  # never crowded out by the shortlist
-    rest = sorted((pid for pid in reasons if pid not in det and pid not in llm_first and pid not in keyword_top),
-                  key=lambda pid: (-len(reasons[pid]), -_score(by_id[pid].get("title") or "", terms)))
+    rest = rank_rest(text, [by_id[pid] for pid in reasons if pid not in det and pid not in llm_first and pid not in keyword_top],
+                     reasons, terms)
     chosen = list(dict.fromkeys(det + keyword_top + llm_first + rest))  # the deterministic set is never displaced
     limit = max(len(det), MAX_PROJECTS + KEYWORD_ALWAYS + VALUE_CANDIDATES, bound or 0)
     chosen, unread = chosen[:limit], chosen[limit:]
+    weight = title_weight(text, projects) if unread else {}
+    extra = sorted((pid for pid in unread if weight[pid] >= 2), key=lambda pid: -weight[pid])[:MAX_BY_TITLE]
+    chosen, unread = chosen + extra, [pid for pid in unread if pid not in extra]
     return {"terms": terms, "queries": queries, "projects": [by_id[pid] for pid in chosen],
             "reasons": {pid: reasons[pid] for pid in chosen}, "structured": det, "matched": matched,
             "unread": [by_id[pid] for pid in unread],

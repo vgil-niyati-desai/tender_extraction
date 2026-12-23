@@ -45,11 +45,56 @@ def test_two_projects_resting_on_one_paper_count_once_and_the_row_says_so():
     assert len(got) == 1 and "P1.pdf and P2.pdf" in _filed_twice(got, by_id)[0]
 
 
-def test_the_signature_remark_changes_no_verdict():
+def _contract_part(*projects, verdict="Meets", required=None):
     bag = EvidenceBag("X")
-    bag.items += [{"id": "X/E1", "file_name": "a.pdf", "document_type": "Agreement"},
-                  {"id": "X/E2", "file_name": "b.pdf", "document_type": "Contract", "signed_by_both": True},
-                  {"id": "X/E3", "file_name": "c.pdf", "document_type": "Completion Certificate"}]
-    part = {"verdict": "Meets", "evidence_ids": ["X/E1", "X/E2", "X/E3"]}
+    part = {"verdict": verdict, "evidence_ids": [], "assessments": [], "project_count": {"required": required}}
+    for n, papers in enumerate(projects):
+        ids = []
+        for kind, more in papers:
+            bag.items.append({"id": f"X/E{len(bag.items)}", "file_name": f"{n}-{kind}.pdf", "document_type": kind, **more})
+            ids.append(bag.items[-1]["id"])
+        part["assessments"].append({"status": "match", "project_id": f"P{n}", "evidence_ids": ids})
+        part["evidence_ids"] += ids
     scan_notes([part], bag)
-    assert part["verdict"] == "Meets" and part["needs_review"] == ["signature by the client not confirmed: a.pdf"]
+    return part["verdict"], [x for x in part.get("needs_review") or [] if "signature" in x]
+
+
+def test_the_signature_remark_only_where_a_contract_stands_alone_and_decides():
+    contract, order = ("Contract", {}), ("Work Order", {})
+    verdict, said = _contract_part([contract])
+    assert verdict == "Meets" and len(said) == 1 and "0-Contract.pdf" in said[0]
+    assert not _contract_part([contract, order])[1]  # its own order supports it
+    assert not _contract_part([contract], [order])[1]  # another project carries the row
+    assert _contract_part([contract], [order], required=2)[1]  # both are needed
+    assert not _contract_part([("Contract", {"signed_by_both": True})])[1]
+    assert not _contract_part([contract], verdict="Unable to Verify")[1]
+
+
+def _order(ref, date, amount, firm="Alpha Foods", stamp="", noise=lambda t: t):
+    text = (f"{firm} Pvt Ltd purchase order number {ref} dated {date} for supply installation configuration training and maintenance of the "
+            "enterprise resource planning software at the soya processing unit including stores purchase production quality despatch accounts "
+            f"payroll modules total amount rupees {amount} only payable in four instalments GSTIN 27AAACV5098G1Z1 telephone 0712-2234567 "
+            f"mobile 9822012345 pin 440010 authorised signatory seal of the company {stamp}")
+    return S.fingerprint({1: noise(text)})
+
+
+def test_two_orders_from_one_template_are_two_papers():
+    one = _order("1W24Y-00147", "01-03-2025", "4,50,000")
+    assert not S.same(one, _order("SGPPL/024-25/0070", "20-02-2025", "6,75,000", firm="Beta Proteins"))
+    assert not S.same(one, _order("1W24Y-00147", "15-11-2023", "4,50,000"))  # only the date
+    assert not S.same(one, _order("1W24Y-00147", "01-03-2025", "8,12,500"))  # only the amount
+
+
+def test_another_scan_of_one_order_stays_one_paper():
+    one = _order("1W24Y-00147", "01-03-2025", "4,50,000", stamp="page 547")
+    assert S.same(one, _order("1W24Y-00147", "01-03-2025", "4,50,000", stamp="page 397"))  # the bid's own page stamp
+    assert S.same(one, _order("1W24Y-00147", "01-03-2025", "4,60,000", stamp="page 547"))  # one digit: misread, not another order
+    assert S.same(one, _order("1W24Y-00147", "01-03-2025", "4,50,000", firm="Alpha F00ds", noise=lambda t: t.replace("payroll", "payrol1")))
+
+
+def test_the_records_of_two_orders_tell_them_apart_only_when_reference_and_date_both_differ():
+    a, b = ("1W24Y-00147", "2025-03-01"), ("SGPPL/024-25/0070", "2025-02-20")
+    assert S.records_differ(a, b) and not S.records_differ(a, ("1W24Y-00147", "2025-02-20")) and not S.records_differ(a, ("X/1", "2025-03-01"))
+    assert not S.records_differ(a, ("", "2025-02-20")) and not S.records_differ(None, b)
+    page = _order("1W24Y-00147", "01-03-2025", "4,50,000")
+    assert S.groups({"a": page, "b": page}) and not S.groups({"a": page, "b": page}, {"a": a, "b": b})
