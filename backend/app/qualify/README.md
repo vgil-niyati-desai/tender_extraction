@@ -295,7 +295,12 @@ example, and what a person should check. "False Meets" items matter most: there 
   set is stated in the explanation. One resolver (`patterns.period`) serves turnover, net worth, profit, financial
   documents and look-back windows: "last three (financial) years as on / as at / ending <date>" gives named Indian
   financial years (as on 31.03.2026 -> 2023-24, 2024-25, 2025-26); without such a date, the last completed financial
-  years before the bid date, stated as an assumption in the explanation.
+  years before the bid date, stated as an assumption in the explanation. Audited years ("last three audited
+  financial years", "audited balance sheets for the last three years"; "the last audited financial report" is one
+  year) are the years that could be audited by the bid date: a year that ended less than six months before the bid
+  (FY 2024-25 for a bid on 15.04.2025) counts only when PMS holds its audited statement dated (or signed) on or
+  before the bid date; otherwise the window moves one year back, said in the explanation, and a turnover verdict that
+  would differ with the year left out is put up for review. Wording without "audited" keeps the calendar rule.
 * **Net profit** is its own check (`profit`): profit after tax per year from audited statements of profit and loss
   or a CA certificate, quoted with file and page; turnover and net worth never prove it; profit before tax is shown
   as PBT and never used as PAT; a loss year is Does Not Meet, a missing year Partially Meets naming the year;

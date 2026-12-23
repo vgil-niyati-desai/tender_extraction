@@ -940,6 +940,13 @@ def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
               gaps=res["gaps"], fixable=res["fixable"], noncompliance=res["noncompliance"], notes=res["notes"])
     if per.get("assumed"):
         tp["explanation"] = f"Years {per['how']}. " + tp["explanation"]
+    if per.get("not_yet_audited"):  # the year left out may have been audited by the bid date after all: say what
+        alt = turnover_verdict(per["unaudited_fys"], threshold, average, certs, any_year=any_year and not average)
+        if alt["verdict"] != res["verdict"]:  # the verdict would be with it, for review
+            line = (f"if FY {per['not_yet_audited']} was audited by the bid date (no audited statement for it dated by "
+                    f"then is in PMS), FY {', '.join(per['unaudited_fys'])} give {alt['verdict']}: {alt['explanation']}")
+            tp["notes"].append(line)
+            tp["needs_review"] = list(tp.get("needs_review") or []) + [line]
     if per.get("problem"):
         ctx.bid_date_review(tp, "the financial years of the turnover condition could not be set")
     parts.append(tp)
@@ -1055,7 +1062,7 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
         start = ref.year - 1 if (ref.month, ref.day) <= (3, 31) else ref.year
         window, how = [P.fy_label(start)], f"as on {ref.isoformat()}"
     if not window and not per["problem"]:
-        per = fy_period(ctx, "", "last three financial years")
+        per = fy_period(ctx, req, "last three financial years")  # the default; audited when the row says so
         window, how = per["fys"], per["how"]
     if not window:
         p = part("Net worth", "net_worth", UTV, f"the financial years could not be set: {per['problem'] or per['how']}",
@@ -1126,12 +1133,44 @@ _PROFIT_MIN = re.compile(r"(?:net\s+profit|profits?\s+after\s+tax|\bPAT\b)[^.;]{
 _SOURCE_RANK = {"Financial Statement": 0, "CA Certificate": 1}
 
 
+def audited_by_bid(ctx: Ctx) -> set[str]:
+    """Financial years whose audited statement in PMS is dated on or before the bid date (the PMS document date; the
+    year from the file name or the statement's own 'year ended 31 March' line in the PMS record)."""
+    out: set[str] = set()
+    if not ctx.bid_date:
+        return out
+    for d in ctx.company_docs_of("Financial Statement"):
+        name = str(d.get("file_name") or "")
+        if re.search(r"provisional|un-?audited|draft", name, re.I):
+            continue
+        y = P.statement_year(" ".join(str(x) for x in d.get("key_lines") or []))
+        fys = {y["fy"]} if y else {P.fy_label(st) for m in P.FY.finditer(name) if (st := P.fy_start(m.group(1),
+                                                                                                    m.group(2)))}
+        for fy in fys:
+            ended = date(int(fy[:4]) + 1, 3, 31)
+            # the statement's date: the PMS document date, else the date it is signed on ('Dated : 20/09/2023'); a
+            # date on or before the year's end is not an audit date
+            dates = [P.parse_date(str(d.get("issue_date") or ""))] + [
+                P.parse_tender_date(str(f.get("date") or "")) for f in d.get("dates_found") or []
+                if re.search(r"\bDated?\s*[:\-]", str(f.get("context") or ""), re.I)]
+            signed = sorted(x for x in dates if x and x > ended)
+            if signed and signed[0] <= ctx.bid_date:
+                out.add(fy)
+    return out
+
+
 def fy_period(ctx: Ctx, req: str, p_default: str | None = "last three financial years") -> dict[str, Any]:
     """The shared period resolver for financial checks; 'last three financial years' only when the requirement names
-    no period at all (said so)."""
-    per = P.period(req, ctx.bid_date, financial=True)
+    no period at all (said so). Audited years ('last three audited financial years') are the years that could be
+    audited by the bid date, a just-ended year only when PMS holds its audited statement dated by then."""
+    def resolve(text: str, audited: bool | None) -> dict[str, Any]:
+        got = P.period(text, ctx.bid_date, financial=True, audited=audited)
+        if got.get("not_yet_audited") and got["not_yet_audited"] in audited_by_bid(ctx):
+            got = P.period(text, ctx.bid_date, financial=True, audited=audited, audited_fys={got["not_yet_audited"]})
+        return got
+    per = resolve(req, None)
     if not per["fys"] and not per["problem"] and per["kind"] is None and p_default:
-        per = P.period(p_default, ctx.bid_date, financial=True)
+        per = resolve(p_default, P.says_audited(req))
         if per["fys"]:
             per["how"] = f"no period stated; {per['how']}"
             per["assumed"] = True

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from collections.abc import Iterable
 from typing import Any
 
 MONTHS = {m: i for i, m in enumerate(
@@ -361,7 +362,34 @@ def as_on_date(text: str) -> tuple[date | None, str | None]:
     return None, None
 
 
-def period(text: str, bid_date: date | None, *, financial: bool = False) -> dict[str, Any]:
+# 'last three audited financial years', 'audited balance sheets for the last three years': only years whose audit could
+# be done by the bid date count; a financial year is taken as auditable six months after it ends (31 March -> 30 Sept)
+_AUDITED = re.compile(r"\baudited\b", re.I)
+_SENTENCE_END = re.compile(r"[.;](?=\s+[A-Z(•\-])|\n|•")
+
+
+# 'as per the last audited financial report / balance sheet', 'latest audited accounts': one year, the latest audited
+LAST_AUDITED_RX = re.compile(r"\b(?:last|latest|most\s+recent|preceding|previous)\s+audited\s+(?:financial\s+|annual\s+)?"
+                             r"(?:year|report|statements?|balance[\s-]*sheets?|accounts?|results?)\b", re.I)
+
+
+def says_audited(text: str, at: int | None = None) -> bool:
+    """The sentence of ``text`` holding position ``at`` (else any sentence) says 'audited'."""
+    text = text or ""
+    if at is None:
+        return bool(_AUDITED.search(text))
+    start = max((m.end() for m in _SENTENCE_END.finditer(text, 0, at)), default=0)
+    nxt = _SENTENCE_END.search(text, at)
+    return bool(_AUDITED.search(text[start:nxt.start() if nxt else len(text)]))
+
+
+def auditable_by(fy_end_year: int, bid_date: date) -> bool:
+    """The financial year ending 31 March ``fy_end_year`` could be audited by ``bid_date`` (six months after it ends)."""
+    return date(fy_end_year, 9, 30) <= bid_date
+
+
+def period(text: str, bid_date: date | None, *, financial: bool = False, audited: bool | None = None,
+           audited_fys: Iterable[str] = ()) -> dict[str, Any]:
     """One resolver for every period a criterion names (turnover, net worth, profit, financial documents, the
     look-back window of experience).
 
@@ -374,10 +402,17 @@ def period(text: str, bid_date: date | None, *, financial: bool = False) -> dict
       * no date and no readable bid date: no window, with the problem stated (never a silent 'today').
     For a non-financial look-back ('in the last 5 years') `start` is the reference date minus N years and `fys` is
     empty. ``financial=True`` reads 'years' as financial years (turnover, profit, net worth, financial documents).
+
+    Audited years ('last three audited financial years', 'audited balance sheets for the last three years', 'the last
+    audited financial report' = one year; or ``audited=True``) counted back from the bid date are the latest years that could be audited by then: a year that
+    ended less than six months before the bid is left out, unless it is in ``audited_fys`` (an audited statement for
+    it dated on or before the bid date is held); the year left out is returned as ``not_yet_audited`` and the window
+    that would hold it as ``unaudited_fys``. A stated
+    'as on' date or an explicit FY list is used as written.
     """
     text = text or ""
     out: dict[str, Any] = {"kind": None, "n": None, "financial": financial, "fys": [], "start": None,
-                           "how": "not stated", "assumed": False, "problem": None}
+                           "how": "not stated", "assumed": False, "problem": None, "not_yet_audited": None}
     starts = sorted({s for m in FY.finditer(text) if (s := fy_start(m.group(1), m.group(2)))})
     if starts:
         fys = [fy_label(y) for y in range(starts[0], starts[-1] + 1)] if len(starts) >= 2 else [fy_label(starts[0])]
@@ -385,13 +420,17 @@ def period(text: str, bid_date: date | None, *, financial: bool = False) -> dict
                    how="explicit in the requirement")
         return out
     m = PERIOD_RX.search(text)
-    if not m:
-        return out
-    n = int(m.group(1)) if m.group(1) else NUM_WORDS.get(m.group(2).lower())
+    if m:
+        n = int(m.group(1)) if m.group(1) else NUM_WORDS.get(m.group(2).lower())
+        word = (m.group(3) or "").lower()
+        fin = word in ("financial", "fiscal") or m.group(4).lower().startswith("f") or (financial and word != "calendar")
+    else:
+        m = LAST_AUDITED_RX.search(text) if financial else None
+        if not m:
+            return out
+        n, fin, audited = 1, True, True  # 'as per the last audited financial report': the latest audited year
     if not n:
         return out
-    word = (m.group(3) or "").lower()
-    fin = word in ("financial", "fiscal") or m.group(4).lower().startswith("f") or (financial and word != "calendar")
     out.update(kind="relative", n=n, financial=fin)
     ref, ref_quote = as_on_date(text)
     if fin:
@@ -403,6 +442,20 @@ def period(text: str, bid_date: date | None, *, financial: bool = False) -> dict
             how = (f"assumed: the last {n} financial years completed before the bid date {bid_date:%d.%m.%Y} "
                    "(the requirement gives no 'as on' date)")
             out["assumed"] = True
+            if (says_audited(text, m.start()) if audited is None else audited) and not auditable_by(last_end, bid_date):
+                latest = fy_label(last_end - 1)
+                years = "the latest audited financial year" if n == 1 else f"the last {n} audited financial years"
+                if latest in set(audited_fys):
+                    how = (f"assumed: {years} before the bid date {bid_date:%d.%m.%Y}; FY {latest} ended "
+                           f"31.03.{last_end}, less than six months before the bid, and counts because its audited "
+                           "statement dated on or before the bid date is in PMS")
+                else:
+                    out["not_yet_audited"] = latest
+                    out["unaudited_fys"] = [fy_label(y) for y in range(last_end - n, last_end)]
+                    last_end -= 1
+                    how = (f"assumed: {years} before the bid date {bid_date:%d.%m.%Y}: FY {latest} ended "
+                           f"31.03.{last_end + 1}, less than six months before the bid, so it could not yet be audited "
+                           "(no audited statement for it dated on or before the bid date in PMS)")
         else:
             out["problem"] = (f"'{m.group(0)}' cannot be placed: the requirement gives no 'as on' date and the bid "
                               "date could not be read")
