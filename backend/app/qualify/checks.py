@@ -4571,7 +4571,7 @@ _ANY_N_OF = re.compile(r"\bany\s+(\d|one|two|three|four|five)\s+(?:\(\s*\w+\s*\)
 def any_n_proof_parts(ctx: Ctx, crit: dict[str, Any]) -> list[dict[str, Any]]:
     """'Work order & any two documents out of: payment receipts, release of performance security, final payment,
     completion certificate': N different kinds must exist. A kind of document PMS does not hold at all cannot be one
-    of the N, so fewer kinds held than N is a part of its own (Unable to Verify)."""
+    of the N; they must be about one work, so they are counted project by project, and the order asked beside them too."""
     text = f"{crit.get('requirement') or ''}\n{crit.get('evidence_required') or ''}"
     m = _ANY_N_OF.search(text)
     if not m:
@@ -4588,18 +4588,32 @@ def any_n_proof_parts(ctx: Ctx, crit: dict[str, Any]) -> list[dict[str, Any]]:
                 break
     if len(kinds) < 2 or n < 2 or n > len(kinds):
         return []
-    types_held = " | ".join(str(d.get("document_type") or "") for p in ctx.projects()
-                            for d in p.get("documents") or []) + " | " + \
-        " | ".join(str(d.get("document_type") or "") for d in ctx.company_docs())
-    held = [name for name, have in kinds if re.search(have, types_held, re.I)]
-    if len(held) >= n:
+    release = re.compile(r"releas|return|refund|discharg", re.I)
+
+    def held_by(p: dict[str, Any]) -> list[str]:
+        papers = [f"{d.get('document_type') or ''} {d.get('file_name') or ''}" for d in p.get("documents") or []]
+        return [name for name, have in kinds if any(  # a guarantee in force is no proof that it was released
+            re.search(have, t, re.I) and (not name.startswith("performance security") or release.search(t)) for t in papers)]
+
+    lead = text[max(0, m.start() - 80):m.start()]
+    award_need, award_have = next((need, have) for name, need, have in EXECUTION_PROOFS if name == "award document")
+    order_too = bool(re.search(award_need, lead, re.I)) and "award document" not in (k[0] for k in kinds)
+    best: tuple[int, str, list[str]] = (0, "", [])
+    for p in ctx.projects():  # the papers must be about one and the same work
+        if order_too and not any(re.search(award_have, str(d.get("document_type") or ""), re.I) for d in p.get("documents") or []):
+            continue
+        held = held_by(p)
+        if len(held) > best[0]:
+            best = (len(held), str(p.get("title") or ""), held)
+    if best[0] >= n:
         return []
-    absent = [name for name, _ in kinds if name not in held]
-    p = part(f"Any {n} proofs of execution", "other", UTV,
-             f"the row asks for any {n} of: {', '.join(k[0] for k in kinds)}; PMS holds only "
-             f"{len(held)} of these kinds ({', '.join(held) or 'none'}), so {n} cannot be shown",
-             decided_by="rule", gaps=[f"no {a} in PMS" for a in absent], fixable=absent)
-    p["needs_review"] = [f"only {len(held)} of the {n} proofs of execution asked for are held in PMS"]
+    absent = [name for name, _ in kinds if name not in best[2]]
+    p = part(f"Any {n} proofs of execution", "other", "Partially Meets" if best[0] else UTV,
+             f"the row asks for any {n} of: {', '.join(k[0] for k in kinds)}, for the same work; "
+             + (f"the best project in PMS ({best[1]}) holds only {best[0]} ({', '.join(best[2])})" if best[0] else
+                "no project in PMS holds any of them") + f", so {n} cannot be shown",
+             decided_by="rule", gaps=[f"no {a} with the project in PMS" for a in absent], fixable=absent)
+    p["needs_review"] = [f"no project holds {n} of the proofs of execution asked for; the best holds {best[0]}"]
     return [p]
 
 
