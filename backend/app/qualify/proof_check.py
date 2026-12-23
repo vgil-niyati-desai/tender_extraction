@@ -7,10 +7,12 @@ show it. Code trusts none of it: see ``verify``.
 from __future__ import annotations
 
 import re
+from difflib import SequenceMatcher
 from datetime import date
 from typing import Any
 
 from . import proof_figures as F
+from .quotes import verify_quote
 
 AROUND, MOST = 1500, 30000  # characters of a page shown around a quote; of all papers together
 
@@ -224,7 +226,11 @@ class Paper:
 
     def quote(self, words: str) -> tuple[int, int] | None:
         at = _find(words, self.tokens) or self.cell(words) or self.year_row(words)
-        if not at or (len(at) < 2 and len(self.tokens[at[0]][0]) < 4 and not self.tokens[at[0]][0].isdigit()):
+        if not at:  # a scan that misread letters: the app's own matcher, which refuses a changed figure, name or 'not'
+            got = verify_quote(words, {1: self.text}, "", 1, allow_garbled=True) if len(_toks(words)) >= 3 else {"verified": False}
+            place = self.text.find(got["text"]) if got["verified"] else -1
+            return (place, place + len(got["text"])) if place >= 0 else None
+        if len(at) < 2 and len(self.tokens[at[0]][0]) < 4 and not self.tokens[at[0]][0].isdigit():
             return None
         return self.tokens[min(at)][1], self.tokens[max(at)][2]
 
@@ -239,6 +245,10 @@ class Paper:
             core = [w for w in re.findall(r"[a-z0-9]+", name.lower()) if w not in ("limited", "ltd", "private", "pvt", "the")]
             if core and "".join(core[:3]) in joined:
                 return None
+            for m in _COMPANY.finditer(self.text):  # the same name with a letter or two misread
+                words = [w for w in re.findall(r"[a-z0-9]+", m[0].lower()) if w not in ("limited", "ltd", "private", "pvt", "the", "m", "s")]
+                if any(SequenceMatcher(None, "".join(core[:3]), "".join(words[i:i + len(core[:3])])).ratio() >= 0.9 for i in range(len(words))):
+                    return None
         other = _COMPANY.search(self.text)
         person = re.search(r"\bName\s*:\s*[A-Z][A-Z .]{3,40}|\b(?:Mr|Mrs|Ms|Shri|Smt)\.?\s+[A-Z][\w.]*(?:\s+[A-Z][\w.]*)*", self.text)
         if self.type.lower() in _COMPANY_PAPERS and (other or person):
