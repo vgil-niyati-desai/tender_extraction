@@ -22,6 +22,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from . import facts as F
+from . import pages as PG
 from .alternatives import match_option, split_alternatives
 from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, part
 from . import patterns as P
@@ -584,13 +585,24 @@ def _read(ctx: Ctx, doc_id: str, value: bool = False) -> tuple[dict, dict[int, s
     return ctx.doc(doc_id, pages="1-10", max_chars=16000) if value else ctx.doc(doc_id, pages="1-4", max_chars=7000)
 
 
+def _read_for(ctx: Ctx, crit: dict, text: str, doc: dict) -> tuple[dict, dict[int, str]]:
+    """The pages of a proof document read for this requirement: all of a short one; of a long one the first pages and
+    those that hold most of the requirement's words, wherever they stand (pages.py)."""
+    value = bool(min_value(text)) and doc.get("document_type") in AWARD_DOCS
+    about, pages = _read(ctx, doc["id"], value=value)
+    if len(about.get("_pages_available") or []) <= len(pages):
+        return about, pages
+    about, whole = PG.whole_text(ctx, doc["id"])
+    return about, {n: whole[n] for n in PG.choose(crit, text, whole, value=value)}
+
+
 def _extract(ctx: Ctx, crit: dict, text: str, doc: dict, project: dict | None, bag: EvidenceBag) -> list[str]:
-    meta, pages = _read(ctx, doc["id"], value=bool(min_value(text)) and doc.get("document_type") in AWARD_DOCS)
+    meta, pages = _read_for(ctx, crit, text, doc)
     if not pages:
         return []
     meta.setdefault("project_title", (project or {}).get("title"))
     meta.setdefault("client_name", (project or {}).get("client"))
-    body = "\n\n".join(f"=== Page {n} ===\n{t}" for n, t in sorted(pages.items()))[:24000]
+    body = "\n\n".join(f"=== Page {n} ===\n{t}" for n, t in sorted(pages.items()))[:30000]
     value_note = VALUE_EXTRACT_NOTE if min_value(text) else ""
     got = ctx.llm.json_call(
         "extract", EXTRACT_SYSTEM,
@@ -2287,7 +2299,7 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
         return [p], info
     with ctx.stage("extract"):
         for d, p in targets:  # read every candidate's pages first (PMS is sequential, rate-limited)
-            _read(ctx, d["id"], value=bool(min_value(text)) and d.get("document_type") in AWARD_DOCS)
+            _read_for(ctx, crit, text, d)
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda t: _extract(ctx, crit, text, t[0], t[1], bag), targets))
         for d, p in targets:

@@ -68,6 +68,7 @@ class Ctx:
             data = self.pms.get("doc", id=doc_id, pages=pages, max_chars=max_chars)
             meta = dict(data.get("document") or {})
             meta.setdefault("_id", doc_id)
+            meta["_pages_available"] = data.get("pages_available") or []
             self._docs[key] = (meta, pages_of(data))
         return self._docs[key]
 
