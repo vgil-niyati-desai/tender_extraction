@@ -346,12 +346,27 @@ def marks_conflict(r: dict) -> str:
         tq_sum = sum(tq_groups(r).values())
     except (TypeError, ValueError):
         return ""
+    if ((r.get("evaluation_method") or {}).get("marks_check") or {}).get("verdict") == "tender_inconsistent":
+        return ""  # every printed row is there; the tender contradicts itself
     if r.get("tq_criteria") and total and abs(tq_sum - total) > 0.5:
         return f"technical rows add up to {tq_sum:g} but the tender's total is {total:g}"
     return ""
 
 
-def recheck_marks(session: Session, raw: dict, ctx: Context, problem: str) -> tuple[dict | None, dict[str, Any]]:
+def missing_marks_hint(check: dict | None) -> str:
+    """Where to look: how many marks are open and which printed rows no technical row covers."""
+    if not check or check.get("verdict") != "unresolved":
+        return ""
+    gap = float(check.get("stated_total") or 0) - float(check.get("rows_sum") or 0)
+    if gap <= 0:
+        return ""
+    rows = "; ".join(check.get("unclaimed") or [])
+    return (f" {gap:g} marks are not covered by any row. Look for a row continued on the next page, a row without a number, and a "
+            f"presentation, demonstration or interview row; also make sure that the total is the total of the TECHNICAL part alone."
+            + (f" Printed rows that no returned row covers: {rows}." if rows else ""))
+
+
+def recheck_marks(session: Session, raw: dict, ctx: Context, problem: str, check: dict | None = None) -> tuple[dict | None, dict[str, Any]]:
     """C6-compatible consistency re-ask: the technical rows contradict the tender's printed total, so the tq section is
     asked once to re-read its marks. Code keeps the new answer only when its rows add up to the printed total and it
     keeps most rows; otherwise the first answer stays (flagged)."""
@@ -359,7 +374,7 @@ def recheck_marks(session: Session, raw: dict, ctx: Context, problem: str) -> tu
     if session.remaining <= 0:
         entry["outcome"] = "skipped: extraction call ceiling reached"
         return None, entry
-    user = (ctx.user if ctx.mode == "full_text" else ctx.full_user) + MARKS_SUFFIX.format(problem=problem)
+    user = (ctx.user if ctx.mode == "full_text" else ctx.full_user) + MARKS_SUFFIX.format(problem=problem) + missing_marks_hint(check)
     answer = session.call("rubric_marks_recheck", "tq", False, session.cfg.rubric_retry_max_tokens, user, ctx.images)
     if not answer or not answer.get("tq_criteria"):
         entry["outcome"] = "rejected: no usable answer"

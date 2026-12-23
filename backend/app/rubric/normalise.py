@@ -320,7 +320,8 @@ def rubric_problem(r: dict) -> str:
     try:
         total = float(em.get("total_technical_marks") or 0)
         tq_sum = sum(tq_groups(r).values())
-        if tq and total and abs(tq_sum - total) > 0.5:
+        contradiction = (em.get("marks_check") or {}).get("verdict") == "tender_inconsistent"  # the tender's own, not a lost row
+        if tq and total and abs(tq_sum - total) > 0.5 and not contradiction:
             return f"technical rows add up to {tq_sum:g} but the tender's total is {total:g}"
     except (TypeError, ValueError):
         pass

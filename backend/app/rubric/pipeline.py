@@ -23,6 +23,8 @@ from .relations import fix_polarity_titles, mark_not_applicable, mark_who_applie
 from .confidence import apply_opinions
 from .bds_join import enrich_rubric_rows
 from .consolidate import consolidate_bid_rows, filter_other_noise
+from .documents import use_listed_documents
+from .marks import settle_marks
 from .fact_enrich import enrich_missing_facts
 from .derive import derive_thresholds
 from .amend import apply_changes
@@ -149,6 +151,8 @@ def finalise_rubric(rubric: dict, base_pages: list[dict], amendments: list[tuple
     n_bds = enrich_rubric_rows(rubric, base_pages + [pg for _, pgs in amendments for pg in pgs])
     n_derived = derive_thresholds(rubric)  # R-C2a: '20% of the estimated cost' -> the rupee figure, computed in code
     n_scaled = scale_groups(rubric, Sources(base_pages, amendments))
+    (rubric.get("evaluation_method") or {}).pop("marks_check", None)
+    settle_marks(rubric, base_pages)  # a wrong total, a missed row or the tender's own contradiction
     fix_polarity_titles(rubric)
     mark_who_applies(rubric)
     mark_not_applicable(rubric)
@@ -303,6 +307,7 @@ def run_pipeline(
             merged_rows, other_stats = filter_other_noise(merged_rows, gateway(), cfg)
         with m.stage("consolidate_bid_rows"):
             merged_rows, consol_stats = consolidate_bid_rows(merged_rows, gateway(), cfg)
+        merged_rows, placing["documents"] = use_listed_documents(merged_rows, base_pages + notice_pages)
         ex.rubric["pq_criteria"] = merged_rows
         if ex.raw_first is not None:  # the raw answer carries the same rows (and stages) as the merged rubric
             ex.raw_first["pq_criteria"] = copy.deepcopy(merged_rows)
@@ -357,7 +362,7 @@ def run_pipeline(
     if problem and cfg.rubric_mode == "sectioned" and ex.session is not None and "tq" in ctxs:
         stage("rechecking marks")  # a conflict, not a gap: one re-read, kept only if code finds it consistent
         with m.stage("marks_recheck"):
-            fixed, entry = recheck_marks(ex.session, raw_used, ctxs["tq"], problem)
+            fixed, entry = recheck_marks(ex.session, raw_used, ctxs["tq"], problem, (rubric.get("evaluation_method") or {}).get("marks_check"))
         repairs.append(entry)
         if fixed is not None:
             raw_used = fixed

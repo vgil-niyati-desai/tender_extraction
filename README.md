@@ -217,8 +217,14 @@ Telemetry records each call's `purpose` and `section` (`all`, `details`, `pq`, `
      dropped from `corrigenda_changes`; when the speaker is unclear the change stays listed with `speaker: "unclear"`, the row keeps its
      text and gets `amendment_text`, `needs_review` and a reason. Final dates follow the last accepted amendment, the original is kept.
    - `status: "not_applicable"` with `applies_if`: a condition for a case the tender itself rules out.
+   - Listed documents (`documents.py`): a paper that proves a registration or qualification is added to `evidence_required` of the bid row it
+     proves, or becomes a bid row; "if available" sets `applies_if: "optional: ..."` on a live row. `extraction.harvest.documents` counts both.
+   - `counting_rules` of an experience row also holds the tender's rule on which projects or papers count (repeated in `evidence_required`).
    - The EMD / bid security is a row of its own at stage `submission`: a formality, never a judged bid condition.
    - `pq_criteria[].parts` holds only restatements for display: nothing in it needs a verdict of its own.
+   - `evaluation_method.marks_check` (`marks.py`, only when the technical rows and the total differ): `verdict` = `total_corrected` (the total was
+     technical + financial; the model's value is in `total_technical_marks_by_model`), `rows_recovered` (rows with `recovered_from_table: true`, to be
+     reviewed), `tender_inconsistent` (every printed row is there: listed under `ambiguities`, the rubric is complete) or `unresolved` (incomplete).
    - `tq_criteria[].raw_max_marks` and `marks_scale` (`{"raw_total", "scaled_to", "factor"}`): a section scored out of A and scaled to
      B; `max_marks` is the scaled value, slabs keep the printed marks.
 
