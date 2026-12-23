@@ -460,7 +460,10 @@ def test_two_models_that_agree_outvote_the_rules():
 
 def test_readings_that_give_different_marks_go_to_a_person():
     other = {**PER, "kind": "bands", "bands": [{"from": 1, "to": None, "marks": 15}]}
-    s, _, how = R.read(ODD, llm_says(PER, other))
+    # a wording the rules do not read either, so that no reading has a partner
+    row = item("Works", "Credit accrues at 3 marks as and when eligible engagements are completed by the bidder, not exceeding 15 marks.", 15)
+    assert not S.read(row)["readable"]
+    s, _, how = R.read(row, llm_says(PER, other))
     assert how["agreed"] is None and not s["readable"] and S.marks_for(s, 9) == 0
 
 
