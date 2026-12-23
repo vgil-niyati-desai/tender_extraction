@@ -311,7 +311,9 @@ _EXPERIENCE = frozenset({"experience_similar_works", "technical_capacity"})
 _FACT_KINDS = (re.compile(r"(?i)\blitigations?\b|\blegal\b[^.;]{0,30}\b(?:actions?|proceedings?|cases?)\b|\b(?:actions?|proceedings?|cases?|suits?)\b[^.;]{0,40}\b(?:pending|initiated|instituted)\b"),
                re.compile(r"(?i)\bconvict\w*|\bcriminal\b"), re.compile(r"(?i)\binsolven\w*|\bbankrupt\w*|\bliquidation\b|\bwinding[-\s]up\b"),
                re.compile(r"(?i)\bcorrupt\w*|\bfraudulent\b|\bcoercive\b|\bcollusive\b|\bbrib\w+|\b(?:prohibited|undesirable|restrictive)\s+practices?\b"),
-               re.compile(r"(?i)\bconsultants?\b[^.;]{0,120}\b(?:prepar\w*|design\w*|specification\w*|tender|bid|project)\b"))
+               re.compile(r"(?i)\bconsultants?\b[^.;]{0,120}\b(?:prepar\w*|design\w*|specification\w*|tender|bid|project)\b"),
+               re.compile(r"(?i)\b(?:poor|unsatisfactory)\s+(?:past\s+)?performance\b|\bnon-?\s?performance\b|\bpenali[sz]ed\b|\babandon\w*|\brescind\w*|\bterminated\b"),
+               re.compile(r"(?i)\b(?:withdrawn|withdrew|backed\s+out|resiled)\b"))
 
 
 def adds_something(text: str, others: str, into: str | None = None) -> bool:
@@ -526,6 +528,8 @@ def asks_nothing(row: dict) -> bool:
     """A topic without a demand ('Experience of the System Integrator and local presence'): no verb, no threshold, no named
     standard, no place."""
     req = str(row.get("requirement") or "")
+    if signatory_authority(row):
+        return False  # 'Authorised signatory: power of attorney or board resolution'
     return not (_ASKS.search(req) or _SAYS_SOMETHING.search(req) or standards(req) or quantities(req) or places(req))
 
 
@@ -563,6 +567,74 @@ def component_spec(row: dict) -> bool:
     answered in the compliance sheet. A sentence that speaks of the bidder, its record or its data centre is none."""
     req = str(row.get("requirement") or "")
     return bool(_COMPONENT.search(req)) and not _SPEAKS_OF_BIDDER.search(req) and not re.search(r"(?i)\boem\b|\bcertificate\b[^.;]{0,60}\b(?:submit|enclos|attach)|\breject|\beligib|\bdisqualif", req)
+
+
+_SIGNATORY = re.compile(r"(?i)\b(?:signator(?:y|ies)|(?:person|persons|official|officer|individual|representative)s?\s+(?:who\s+(?:is|are|will\s+be)\s+)?(?:signing|authori[sz]ed)|sign(?:ing|ed)?\s+(?:of\s+)?(?:the\s+)?(?:bid|tender|proposal))\b")
+_AUTHORITY = re.compile(r"(?i)\bpowers?\s+of\s+attorney\b|\bboard(?:\s+of\s+directors)?(?:['\u2019]s?)?\s+(?:of\s+)?resolution\b|\bresolution\s+of\s+the\s+board\b|\b(?:duly|legally|properly)\s+authori[sz]ed\s+(?:by|through)\b|\bletters?\s+of\s+authori[sz]ation\b")
+
+
+def signatory_authority(row: dict) -> bool:
+    """'The person signing the bid must be authorised by a power of attorney or board resolution.'"""
+    req = str(row.get("requirement") or "")
+    text = f"{row.get('title') or ''}. {req}"
+    return bool(_SIGNATORY.search(text) and _AUTHORITY.search(text)) and len(req) <= 700 and not re.search(r"(?i)\bseal\b[^.;]{0,30}\bdate\b|\bdear\s+sir|\bletter\s*head\b", text)
+
+
+def _list_place(row: dict) -> tuple[str, str, int] | None:
+    m = re.match(r"\W*(?:pq|sl|sr|no|clause)?\W*((?:\d+\.)*)(\d{1,2})\W*(?:\(?[a-z]{1,3}\)?)?\W*$", str(row.get("rfp_sl_no") or "").strip().lower())
+    return (_file_page(row)[0], m.group(1), int(m.group(2))) if m else None
+
+
+def in_eligibility_list(row: dict, rows: list[dict]) -> bool:
+    """The row stands under an eligibility heading, or between items of the same numbered list that are bid conditions."""
+    if _ELIGIBILITY_PAGE.search(str(row.get("section_heading") or "")):
+        return True
+    mine = _list_place(row)
+    if mine is None:
+        return False
+    near = {p[2] for o in rows if o is not row and is_bid(o) and not signatory_authority(o) for p in [_list_place(o)] if p and p[1] == mine[1] and (p[0] == mine[0] or not p[0] or not mine[0]) and 0 < abs(p[2] - mine[2]) <= 2}
+    return len(near) >= 2
+
+
+_OWN_MARKS = re.compile(r"(?i)\b\d{1,3}(?:\.\d+)?\s*marks?\b|\b(?:max(?:imum)?\.?|full)\s+marks?\b|\bmarks?\s*[:=-]\s*\d|\b\d{1,3}\s*points?\s+(?:each|per|for|will|shall)\b|\b(?:max(?:imum)?\.?|score\s+of)\s+\d{1,3}\s+points?\b")
+
+
+def earns_marks(row: dict) -> bool:
+    """The row's own text says what it scores ('... 5 marks'): a scoring parameter, whatever table it was read from."""
+    req = str(row.get("requirement") or "")
+    return len(req) <= 600 and bool(_OWN_MARKS.search(req))  # a longer text only mentions marks somewhere
+
+
+_VERB = re.compile(r"(?i)\b(?:must|shall|should|will|may|can|has|have|had|having|is|are|be|been|was|were|not|no|declares?|compl(?:y|ies)|undertakes?|certif(?:y|ies)|confirms?|minimum|least|"
+                   r"required?|possess\w*|hold\w*|disqualif\w*|reject\w*|valid)\b")
+
+
+def garbled(row: dict) -> bool:
+    """Cells and file names run together: extensions, words printed twice, more loose numbers and letters than words."""
+    req = re.sub(r"\s+", " ", str(row.get("requirement") or "")).strip()
+    if len(re.findall(r"(?i)\.(?:pdf|docx?|xlsx?|jpe?g|zip|rar)\b", req)) >= 2 and not re.search(r"(?i)\b(?:must|shall|should)\b", req):
+        return True
+    words = re.findall(r"[^\W_]+", req)
+    if len(words) < 8:
+        return False
+    twice = sum(a.lower() == b.lower() and len(a) > 2 for a, b in zip(words, words[1:]))
+    loose = sum(len(w) == 1 or w.isdigit() and len(w) <= 3 for w in words)
+    return twice >= 3 or loose >= 0.45 * len(words) and "money" not in quantities(req) or \
+        not _VERB.search(req) and loose >= 0.2 * len(words) and not (quantities(req) & {"money", "percent"}) and not standards(req)
+
+
+_HOSTED = re.compile(r"(?i)^\W*(?:\d[\d.)]*\s*)?(?:the\s+|all\s+|entire\s+|complete\s+)*(?:proposed\s+|offered\s+|production\s+)?(?:\w+\s+){0,3}?"
+                     r"(?:hosting(?:\s+(?:environment|infrastructure|services?|platform))?|cloud(?:\s+(?:environment|infrastructure|services?|platform))?|solution|software|application|portal|website|system|platform|"
+                     r"data|databases?|environment|infrastructure|servers?|backups?|vm|virtual\s+machines?)\s+(?:must|shall|should|will|has\s+to|is\s+to)\b")
+_HOSTING = re.compile(r"(?i)\bhost(?:ed|ing)\b|\bcloud\b|\bdata\s+cent(?:re|er)s?\b|\bdr\s+site\b|\buptime\b|\bbandwidth\b|\bvcpu\b|\bram\b|\bauto-?\s?scal")
+
+
+def hosting_spec(row: dict, rows: list[dict]) -> bool:
+    """'The application shall be hosted on a cloud with ...': how the system is to be run, outside every eligibility list and
+    without a word about the bidder. The same sentence as an item of the eligibility list is a condition."""
+    req = str(row.get("requirement") or "")
+    return bool(_HOSTED.search(req) and _HOSTING.search(req)) and not _SPEAKS_OF_BIDDER.search(req) \
+        and not re.search(r"(?i)\boem\b|\bprovider\b|\bcsp\b|\breject|\beligib|\bdisqualif|\bcertificates?\b[^.;]{0,60}\b(?:submit|enclos|attach)", req) and not in_eligibility_list(row, rows)
 
 
 def is_form_field(row: dict) -> bool:
@@ -786,6 +858,10 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     # called a formality by the reader, a conduct rule would be merged into the conflict-of-interest row and never be judged
     harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and (conduct_rule(str(r.get("requirement") or "")) or linked_to_consultant(str(r.get("requirement") or "")))
                  else r for r in harvested]
+    # the authority of the person who signs, asked as an item of the eligibility list, is one of its conditions whatever the paper
+    lists = table + harvested
+    harvested = [dict(r, stage="bid", list_item=True) if r.get("stage") in ("bid", "submission") and signatory_authority(r) and in_eligibility_list(r, lists) else r for r in harvested]
+    table = [dict(r, stage="bid") if r.get("stage") == "submission" and signatory_authority(r) and in_eligibility_list(r, table) else r for r in table]
     heads = [r for r in harvested if table_heading(r)]
     harvested = [r for r in harvested if not table_heading(r)]
     table = [dict(r, stage="submission") if is_bid(r) and table_heading(r) else r for r in table]
@@ -795,15 +871,18 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     page_texts = {(p.get("file", ""), int(p.get("page") or 0)): p.get("text") or "" for p in pages or []}
     scored = 0
     for r in bid:
-        if names_a_document(r) or component_spec(r) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts):
+        if r.get("list_item"):
+            continue
+        if names_a_document(r) or component_spec(r) or garbled(r) or hosting_spec(r, lists) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts):
             r["stage"] = "submission"
-        elif scored_not_required(r, tq_rows or [], page_texts):
+        elif earns_marks(r) or scored_not_required(r, tq_rows or [], page_texts):
             r["stage"] = "later_stage"
             scored += 1
     bid, verdicts = verify_new_rows(bid, gw, cfg)
     for r in bid + other:
         r.pop("section_heading", None)
         r.pop("signed_form", None)
+        r.pop("list_item", None)
     other += [r for r in bid if not is_bid(r)]
     bid, topics = combine_topics([r for r in bid if is_bid(r)], FORMALITY_TOPICS, by_words=False)
     fixed = [dict(r) for r in table]

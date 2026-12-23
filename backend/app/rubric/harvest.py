@@ -268,7 +268,7 @@ _CERT_OR_STATUTORY = re.compile(
 def candidates(clauses: list[Clause]) -> list[Clause]:
     """Clauses that read like a requirement (code pre-filter): an obligation word is enough. The subject need not be the
     bidder - 'the solution must be capable of ...' inside an eligibility list is a condition too; the model decides."""
-    return [c for c in clauses if len(c.text) >= 25 and (_OBLIGATION.search(c.text) or _DECLARED_FACT.search(c.text) or linked_to_consultant(c.text))
+    return [c for c in clauses if len(c.text) >= 25 and (_OBLIGATION.search(c.text) or _DECLARED_FACT.search(c.text) or linked_to_consultant(c.text) or clean_record(c.text))
             and (not is_template_clause(c.text) or _DECLARED_FACT.search(c.text)) and not is_employer_procedure_clause(c.text)]
 
 
@@ -341,8 +341,29 @@ def linked_to_consultant(text: str) -> bool:
     return bool(_NO_CONSULTANT.search(text))
 
 
+# what the bidder must be able to say about its record with earlier clients. Told in the perfect tense or as a record, so that
+# 'the contractor shall not abandon the work' (a term of the contract) is none
+_WHO_BIDS = r"(?:\b(?:bidders?|tenderers?|applicants?|vendors?|firm|company|agency|organi[sz]ation)\b|\b(?:i\s*/\s*we|we|our|i)\b)"
+_NEVER = r"\b(?:not|never|nor|neither|none|no|without)\b"
+_BAD_RECORD = (r"(?:(?:poor|unsatisfactory|inadequate)\s+(?:past\s+)?(?:performance|record|quality)|non-?\s?performance|abandon\w*|rescind\w*|(?:left|leaving|leave)\s+(?:\w+\s+){0,4}?incomplete|"
+               r"terminat\w*|foreclos\w*|penali[sz]ed|fail\w*\s+to\s+(?:complete|perform|execute))")
+_WITHDREW = (r"(?:withdr(?:awn|ew)|back(?:ed)?\s+out|resiled|refused|declined|failed\s+to\s+(?:accept|sign|honou?r|enter)|walked\s+away)\b[^.;]{0,140}?"
+             r"\b(?:bids?|offers?|tenders?|proposals?|work\s+orders?|contracts?|agreements?|awards?|l\s?-?\s?1|lowest)")
+_PERFECT = r"\b(?:have|has|had|having|been|was|were|record|history)\b"
+_TRACK_RECORD = re.compile(
+    rf"(?i)(?=[^.;]*{_PERFECT}){_WHO_BIDS}[^.;]{{0,160}}?{_NEVER}[^.;]{{0,200}}?\b(?:{_BAD_RECORD}|{_WITHDREW})\b"
+    rf"|{_WHO_BIDS}[^.;]{{0,160}}?\b(?:record|history)\b[^.;]{{0,60}}?{_NEVER}[^.;]{{0,120}}?\b{_BAD_RECORD}\b"
+    rf"|{_NEVER}\s+(?:of\s+)?(?:(?:our|the|any|its|earlier|previous|past)\s+){{0,2}}(?:contracts?|projects?|works?|orders?)\b[^.;]{{0,120}}?{_PERFECT}[^.;]{{0,60}}?\b{_BAD_RECORD}\b")
+
+
+def clean_record(text: str) -> bool:
+    """'The bidder must not have shown poor performance, abandoned a work or had a contract terminated', 'has never withdrawn a bid
+    after being L1': facts about the bidder's past, declared with the bid."""
+    return any(_TRACK_RECORD.search(x) and not re.search(r"(?i)\?|\byes\s*/\s*no\b", x) for x in _SENTENCE.split(re.sub(r"\s+", " ", text)))
+
+
 def bid_by_wording(text: str) -> bool:
-    return bool(_DECLARED_FACT.search(text) or _DISQUALIFIES.search(text) or _PARTY_REJECTED.search(text) or linked_to_consultant(text))
+    return bool(_DECLARED_FACT.search(text) or _DISQUALIFIES.search(text) or _PARTY_REJECTED.search(text) or linked_to_consultant(text) or clean_record(text))
 
 
 def needs_second_look(c: Clause) -> bool:
@@ -825,7 +846,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 and not re.search(r"(?i)\b(?:guarantor|surety|the\s+bank)\b", c.text)]
     clauses.extend(declared)
     cands.extend(declared)
-    cands = [u for c in cands for u in units(c) if len(u.text) >= 25 and (_OBLIGATION.search(u.text) or _DECLARED_FACT.search(u.text) or linked_to_consultant(u.text))]
+    cands = [u for c in cands for u in units(c) if len(u.text) >= 25 and (_OBLIGATION.search(u.text) or _DECLARED_FACT.search(u.text) or linked_to_consultant(u.text) or clean_record(u.text))]
     h.candidates = len(cands)
     budget = [MAX_HARVEST_CALLS]
     budget_lock = threading.Lock()
@@ -1493,7 +1514,7 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
     for r in ask:  # a prohibition, a threshold or a stated commitment is no matter of how the bid is handed in
         req, st = str(r.get("requirement") or ""), r.get("verified_stage")
         around = f"{r.get('section_heading') or ''} {str(r.get('clause_text') or '')[:200]}"
-        if st not in (None, "bid") and (_NOT_ALLOWED.search(req) or bid_by_wording(req)) or st in ("submission", "later_stage") and states_a_rule(r) \
+        if r.get("list_item") or st not in (None, "bid") and (_NOT_ALLOWED.search(req) or bid_by_wording(req)) or st in ("submission", "later_stage") and states_a_rule(r) \
                 or st in ("post_award", "later_stage") and (r.get("signed_form") or _CERTIFIES.match(req) and _COMMITS.search(req)) \
                 or st == "later_stage" and _DEMANDS.search(req) and re.search(r"(?i)\beligib|\bpre-?\s?qualif", around):
             r["verified_stage"] = "bid"
