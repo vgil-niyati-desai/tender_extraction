@@ -819,3 +819,14 @@ def test_slabs_of_years_make_a_row_about_years():
     _, kind, _ = __import__("backend.app.qualify_tq.reading", fromlist=["read"]).read(
         item("Experience in years of similar works", "2 to 5 years - 5 marks, more than 5 years - 10 marks", 10, proof="work orders"), voting_ctx(bands).llm)
     assert kind["type"] == I.YEARS
+
+
+@pytest.mark.parametrize("n, slabs, verdict", [
+    (1, "10 marks per project, maximum 20 marks", I.PARTIAL), (2, "10 marks per project, maximum 20 marks", I.MEETS),
+    (1, "1 project: 8 marks; 2 or more projects: 20 marks", I.PARTIAL), (1, "Full marks if the bidder has such experience", I.MEETS)])
+def test_the_evidence_answer_counts_what_the_row_asks_for(monkeypatch, n, slabs, verdict):
+    names = (("Sugar factory accounts", "Riverside Sugar Mills"), ("Hospital stores", "Hilltop Medical Trust"))[:n]
+    ask(monkeypatch, pq([assessed(x, f"p{k}", [f"e{k}"]) for k, (x, _) in enumerate(names)], [ev(f"e{k}", f"p{k}", c) for k, (_, c) in enumerate(names)]))
+    row = M.evaluate_item(CTX, item("ERP projects executed", slabs, 20, proof="Completion certificates"))
+    assert row["evidence_verdict"] == verdict
+    assert any("of the 2" in x for x in row["notes"]) is (verdict == I.PARTIAL)
