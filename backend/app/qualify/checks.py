@@ -12,7 +12,7 @@ from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, part
 from .pms_client import PMSError
 from .policy import DNM, MEETS, PARTIAL, UTV
 from . import scope as S
-from .rules import certificate_gap, certificate_verdict, gstin_pan_consistent, id_variants, turnover_verdict, years_in_business
+from .rules import same_standard, certificate_gap, certificate_verdict, gstin_pan_consistent, id_variants, turnover_verdict, years_in_business
 
 CHECK_TYPES = ("legal_entity", "years_in_business", "turnover", "net_worth", "profit", "solvency", "financial_documents",
                "certification", "liquid_assets", "product_ownership", "oem_authorisation", "authorisation_document",
@@ -1461,19 +1461,33 @@ def _required_certs(crit: dict[str, Any]) -> list[tuple[str, str | None, str]]:
              if _named_in_row(c, crit)] or [crit.get("requirement") or ""]
     if not any(P.ISO_STD.search(t) or re.search(r"ISO\s*(?:/\s*IEC\s*)?\d{4}", t) for t in texts):
         texts.append(crit.get("requirement") or "")
-    for t in texts:
-        for m in P.ISO_STD.finditer(t):
-            out.append((m.group(1), m.group(2), m.group(0)))
-        if not P.ISO_STD.search(t):
-            m = re.search(r"ISO\s*(?:/\s*IEC\s*)?(\d{4,5}(?:-\d)?)", t)
-            if m:
-                out.append((m.group(1), None, m.group(0)))
+    for t in texts:  # every standard of a list ('1. ISO 9001 2. ISO 27001'), dated or not
+        dated = [(m.start(), m.end(), m.group(1), m.group(2), m.group(0)) for m in P.ISO_STD.finditer(t)]
+        plain = [(m.start(), m.end(), m.group(1), None, m.group(0)) for m in _ISO_UNDATED.finditer(t)
+                 if not any(a <= m.start() < b for a, b, *_ in dated)]
+        out += [(fam, ver, label) for _, _, fam, ver, label in sorted(dated + plain)]
     seen, uniq = set(), []
+    with_year = {fam for fam, ver, _ in out if ver}
     for fam, ver, label in out:
-        if (fam, ver) not in seen:
+        if (fam, ver) not in seen and not (ver is None and fam in with_year):
             seen.add((fam, ver))
             uniq.append((fam, ver, label))
     return uniq
+
+
+_ISO_UNDATED = re.compile(r"\bISO\s*(?:/\s*IEC\s*)?[:\-]?\s*(\d{4,5}(?:-\d(?!\d))?)(?!\d)")
+_ISO_ANY = r"ISO\s*(?:/\s*IEC\s*)?[:\-]?\s*\d{4,5}(?:-\d(?!\d))?(?:\s*[:\-]\s*(?:19|20)\d{2})?"
+# 'ISO 9001 / ISO 27001 / CMMI or equivalent', 'ISO 9001 or ISO 27001': any one of them satisfies. A slash alone
+# ('ISO 9001 / ISO 27001') does not say so; it needs an 'or' that closes the list
+_ISO_ALTERNATIVES = re.compile(rf"{_ISO_ANY}(?:\s*(?:/|,)\s*(?:{_ISO_ANY}|CMMI[^/,.;]{{0,20}}))*\s*(?:/|,)?\s*\bor\b\s*"
+                               rf"(?:{_ISO_ANY}|CMMI\b|(?:an?\s+|any\s+)?(?:other\s+)?(?:equivalent|similar))", re.I)
+
+
+def iso_alternatives(text: str) -> bool:
+    """The ISO standards of the row are alternatives of one list (two or more of them, joined by 'or')."""
+    m = _ISO_ALTERNATIVES.search(text or "")
+    return bool(m) and len({x.split("-")[0] for x in re.findall(r"\d{4,5}(?=\D|$)", re.sub(
+        r"[:\-]\s*(?:19|20)\d{2}\b", " ", m.group(0)))}) >= 2
 
 
 def _required_cmmi(crit: dict[str, Any]) -> int | None:
@@ -1638,6 +1652,12 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
         if issuer and issuer["kind"] == "accreditation" and chosen:
             _apply_issuer(p, issuer, [(chosen["meta"], chosen["pages"], chosen["page"])], bag, label)
         parts.append(p)
+    if len(parts) > 1 and iso_alternatives(crit.get("requirement") or ""):
+        order = {MEETS: 0, PARTIAL: 1, UTV: 2, DNM: 3}
+        best = min(parts, key=lambda p: order[p["verdict"]])
+        best["notes"].append("the row accepts any one of these certificates; the others: " + "; ".join(
+            f"{p['part']} ({p['verdict']})" for p in parts if p is not best))
+        parts = [best]
     if cmmi:
         cp = check_cmmi(ctx, cmmi, bag)
         src = cp.pop("_src", None)
@@ -1737,7 +1757,7 @@ def _best_scope(ctx: Ctx, fam: str, ver: str | None, held: list[dict], res: dict
     result wins (scopes are never combined across certificates)."""
     bid = ctx.bid_date or date.today()
     best = None
-    for h in [h for h in held if h.get("family") == fam]:
+    for h in [h for h in held if same_standard(h.get("family"), fam)]:
         own = certificate_verdict(fam, ver, [h], bid)
         if own["verdict"] not in (MEETS, PARTIAL):
             continue

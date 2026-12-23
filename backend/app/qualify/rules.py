@@ -56,13 +56,19 @@ def certificate_gap(held: list[dict[str, Any]], bid_date: date) -> tuple[dict[st
             min(nxt, key=lambda h: h.get("initial") or h["issued"]))
 
 
+def same_standard(held: str | None, required: str) -> bool:
+    """'ISO 20000' without a part number is met by the certifiable part 'ISO/IEC 20000-1'; a part that is named must
+    be the one held ('20000-1' is not '20000-2')."""
+    return held == required or ("-" not in required and (held or "").split("-")[0] == required)
+
+
 def certificate_verdict(required_family: str, required_version: str | None, held: list[dict[str, Any]],
                         bid_date: date) -> dict[str, Any]:
     """``held``: [{family, version, valid_until (date|None), issued (date|None), surveillance (date|None), ...}].
 
     Returns {verdict, explanation, chosen (held item or None), notes, noncompliance (held items)}.
     """
-    same = [h for h in held if h.get("family") == required_family]
+    same = [h for h in held if same_standard(h.get("family"), required_family)]
     if not same:
         return {"verdict": UTV, "explanation": f"no {required_family} certificate found", "chosen": None, "notes": [],
                 "noncompliance": []}
