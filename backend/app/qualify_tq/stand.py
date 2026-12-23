@@ -1,8 +1,8 @@
 """May this row's Meets stand? The ONE place where that is asked for technical rows (the eligibility rows have theirs in qualify/stand.py).
 
-``last_word`` gets the whole condition, the questions that were really asked and what they rest on, and answers {"stands", "not_shown": [words], "error": str | None, "why": [sentences for the row],
+``last_word`` gets the whole condition, the questions that were really asked and what they rest on, and answers {"stands", "not_confirmed": [words], "error": str | None, "why": [sentences for the row],
 "enclose": [papers the bidder writes himself]}: the form of qualify/stand.py. ``error`` is anything that kept the question from being answered ('could not be checked, run this row again') and is never mixed
-with ``not_shown``. It FAILS CLOSED: an error, no model, no winner where one is set, an unclear answer or no complete list never lets a row pass. ``match`` lowers the row, names the reasons and flags it.
+with ``not_confirmed``: words the winner could not confirm in the cited papers, mostly because it could not read or place something; they are never said as missing or not met. It FAILS CLOSED: an error, no model, no winner where one is set, an unclear answer or no complete list never lets a row pass. ``match`` lowers the row, names the reasons and flags it.
 
 ONE SETTING, ``MODE``, decides who is asked (coordinator, 23 Dec 2026; the winner comes from the comparison in issue_board/FALSE_MEETS_BAKEOFF.md):
   "own"      our own guard by words alone: until there is a winner. Every sub-question keeps PQ's last word
@@ -115,8 +115,8 @@ def as_case(ctx: Ctx, row: dict[str, Any]) -> dict[str, Any]:
          "parts": [{"part": str(u["unit"]), "verdict": "Meets", "explanation": "; ".join(map(str, u.get("why") or [])), "evidence_ids": [str(e["id"]) for e in u.get("_evidence") or []]} for u in units]})
 
 
-def _said(stands: bool = False, not_shown: list[str] | None = None, error: str | None = None, why: list[str] | None = None, enclose: list[str] | None = None) -> dict[str, Any]:
-    return {"stands": stands, "not_shown": not_shown or [], "error": error, "why": why or [], "enclose": enclose or []}
+def _said(stands: bool = False, not_confirmed: list[str] | None = None, error: str | None = None, why: list[str] | None = None, enclose: list[str] | None = None) -> dict[str, Any]:
+    return {"stands": stands, "not_confirmed": not_confirmed or [], "error": error, "why": why or [], "enclose": enclose or []}
 
 
 def _failed(what: str) -> dict[str, Any]:
@@ -136,7 +136,7 @@ _TO_HAND_IN = re.compile(r"(?:\b(?:submit|enclose|attach|provide|furnish|give|up
 
 
 def his_own_paper(words: str, condition: str) -> bool:
-    """Words that are not shown, but name a paper the bidder writes or encloses himself (DECISIONS 16, PQ's list of them). 'undertaking' is also a kind of client ('a State undertaking'): it is only a
+    """Words that are not confirmed, but name a paper the bidder writes or encloses himself (DECISIONS 16, PQ's list of them). 'undertaking' is also a kind of client ('a State undertaking'): it is only a
     paper where the condition everywhere asks for it to be handed in."""
     if not single._SELF_WRITTEN.fullmatch(words):
         return False
@@ -149,14 +149,19 @@ def _winner(ctx: Ctx, row: dict[str, Any]) -> dict[str, Any]:
         if WINNER is None:
             return _failed("no second check is set")
         case = as_case(ctx, row)
-        _, words, error = pq_stand._answer(WINNER(ctx, case))
+        got = WINNER(ctx, case)
+        _, words, error = pq_stand._answer(got)
     except Exception as failed:  # noqa: BLE001 - whatever stops the last check, the row was not checked
         return _failed(f"the check stopped: {type(failed).__name__}")
+    calls = got.get("model_calls") if isinstance(got, dict) else None
     if error:
-        return _failed(error)
+        return {**_failed(error), "model_calls": calls}
+    reasons = [" ".join(str(x).split()) for x in got["why"]] if isinstance(got.get("why"), list) else []
+    whys = dict(zip(words, reasons)) if len(reasons) == len(words) else {}
     enclose = [w for w in words if his_own_paper(w, str(case.get("condition") or ""))]  # DECISIONS 16: listed, never a reason against the row
     words = [w for w in words if w not in enclose]
-    return _said(stands=not words, not_shown=words, why=["the cited papers do not show: " + "; ".join(f"'{w}'" for w in words)] if words else [], enclose=enclose)
+    said = "; ".join(f"'{w}'" + (f" ({whys[w][:120]})" if whys.get(w) else "") for w in words)
+    return {**_said(stands=not words, not_confirmed=words, why=[f"not confirmed by the second check: {said}"] if words else [], enclose=enclose), "model_calls": calls}
 
 
 def last_word(ctx: Ctx, row: dict[str, Any]) -> dict[str, Any]:

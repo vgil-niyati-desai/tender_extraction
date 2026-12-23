@@ -378,7 +378,7 @@ def test_one_setting_decides_who_is_asked_and_every_way_fails_closed(monkeypatch
 def test_without_a_model_or_an_answer_nothing_stands_whoever_proved_it(monkeypatch, mode, llm, unanswered, stands):
     monkeypatch.setattr(stand, "GUARD", OK), monkeypatch.setattr(stand, "WINNER", YES_W), monkeypatch.setattr(stand, "MODE", mode), monkeypatch.setattr(stand, "as_case", lambda ctx, row: {})
     got = stand.last_word(SimpleNamespace(llm=llm), {"unanswered": unanswered})
-    assert got["stands"] is stands and (stands or got["error"] and not got["not_shown"] and "could not be checked" in got["why"][0] and "run this row again" in got["why"][0])
+    assert got["stands"] is stands and (stands or got["error"] and not got["not_confirmed"] and "could not be checked" in got["why"][0] and "run this row again" in got["why"][0])
 
 
 def test_our_guard_is_not_followed_by_a_costly_question_when_it_already_says_no(monkeypatch):
@@ -398,7 +398,7 @@ def test_the_winner_sees_a_technical_row_in_the_arenas_format(monkeypatch):
     case = seen[0]
     assert set(case) == {"id", "condition", "proof_asked", "bid_date", "tender", "bidder", "row", "evidence", "pages"} and "issued in Norway" in case["condition"]
     assert case["evidence"][0]["paper"] == "iso.pdf" and case["pages"] == {"iso.pdf": {"2": "Certificate ISO 9001 for Alpha Ltd"}} and case["row"]["parts"][0]["evidence"] == ["e1"] and case["row"]["checks"] == ["certification"]
-    assert row["evidence_verdict"] == "Unable to Verify" and "the cited papers do not show: 'issued in Norway'" in row["to_confirm"] and row["last_word"]["not_shown"] == ["issued in Norway"]
+    assert row["evidence_verdict"] == "Unable to Verify" and "not confirmed by the second check: 'issued in Norway'" in row["to_confirm"] and row["last_word"]["not_confirmed"] == ["issued in Norway"]
 
 
 @pytest.mark.parametrize("text, reason", [("Marks as decided by the committee.", "prints no rule"), ("Slabs: x marks for A type, y marks for B type 5 marks 7 marks", "could not be read")])

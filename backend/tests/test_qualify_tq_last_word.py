@@ -43,6 +43,7 @@ def run(tmp_path, monkeypatch):
             real_last, real_split = pq_stand.last_word, single.safeguard
             m.setattr(pq_stand, "last_word", lambda *a: last.append(1) or real_last(*a))
             m.setattr(single, "safeguard", lambda *a: split.append(1) or real_split(*a))
+            m.setattr(pq_stand, "STAND", "split")                                                         # PQ's own setting plays no part here
             m.setattr(stand, "WINNER", winner), m.setattr(stand, "MODE", mode), m.setattr(stand, "GUARD", guard)
             if ctx is None:
                 ctx = _ctx(tmp_path / str(next(count)), IDENTITY_DOCS, IDENTITY_PAGES)
@@ -70,7 +71,7 @@ def test_a_sub_question_that_wrongly_reads_meets_is_stopped_by_the_rows_last_wor
     assert row["pq"][0]["before_last_word"] == "Meets"                                                  # PQ's check alone does not see the State
     assert (row["verdict"], row["evidence_verdict"], row["proven_marks"], row["possible_marks"]) == ("Unable to Verify", "Unable to Verify", 0.0, 10.0) and (len(cases), last) == (1, 0)
     assert row["pq"][0]["verdict"] == "Unable to Verify" and all(u["status"] != "proven" for u in row["units"])
-    assert row["last_word"]["not_shown"] == ["in the State of Sikkim"] and row["last_word"]["error"] is None and "do not show: 'in the State of Sikkim'" in row["summary"] and "run this row again" not in row["summary"]
+    assert row["last_word"]["not_confirmed"] == ["in the State of Sikkim"] and row["last_word"]["error"] is None and "not confirmed by the second check: 'in the State of Sikkim'" in row["summary"] and "run this row again" not in row["summary"]
 
 
 @pytest.mark.parametrize("mode", ["replace", "behind"])
@@ -79,8 +80,8 @@ def test_a_sub_question_that_wrongly_reads_meets_is_stopped_by_the_rows_last_wor
 def test_an_error_stays_an_error_and_is_never_not_shown(run, mode, answer):
     row, cases, _, _ = run(GST, mode, answer)
     assert (row["verdict"], row["proven_marks"], row["possible_marks"], len(cases)) == ("Unable to Verify", 0.0, 10.0, 1)
-    assert row["last_word"]["error"] and row["last_word"]["not_shown"] == [] and "a technical error, no missing paper" in row["person_reason"]
-    assert row["summary"].count("run this row again") == 1 and "do not show" not in row["summary"] and "Nothing found" not in row["summary"]
+    assert row["last_word"]["error"] and row["last_word"]["not_confirmed"] == [] and "a technical error, no missing paper" in row["person_reason"]
+    assert row["summary"].count("run this row again") == 1 and "not confirmed" not in row["summary"] and "Nothing found" not in row["summary"]
 
 
 @pytest.mark.parametrize("mode", ["replace", "behind"])
@@ -111,11 +112,18 @@ def test_a_row_with_nothing_to_prove_costs_no_question(run):
     assert row["proven_marks"] == 0.0 and not cases and last == 0 and row["last_word"] is None
 
 
+def test_the_winners_reason_and_its_calls_reach_the_row(run):
+    row, _, _, _ = run(SIKKIM, "replace", {**NO, "why": ["the certificate names no State"], "model_calls": 2})
+    assert "'in the State of Sikkim' (the certificate names no State)" in row["summary"] and row["last_word"]["model_calls"] == 2
+    row, _, _, _ = run(SIKKIM, "replace", {**NO, "why": ["one", "two"]})                                   # reasons that do not fit the words are not guessed
+    assert "not confirmed by the second check: 'in the State of Sikkim'." in row["summary"]
+
+
 def test_what_the_bidder_encloses_himself_never_holds_a_row(run):
     row, _, _, _ = run(GST, "replace", {"stands": False, "not_shown": ["a covering letter"], "error": None})
     assert row["verdict"] == "Meets" and any(n.startswith("to enclose with the bid: a covering letter") for n in row["notes"])
     row, _, _, _ = run(GST, "replace", {"stands": False, "not_shown": ["a covering letter", "in the State of Sikkim"], "error": None})
-    assert row["verdict"] == "Unable to Verify" and row["last_word"]["not_shown"] == ["in the State of Sikkim"]
+    assert row["verdict"] == "Unable to Verify" and row["last_word"]["not_confirmed"] == ["in the State of Sikkim"]
 
 
 @pytest.mark.parametrize("condition, words, his_own", [
