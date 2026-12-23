@@ -10,7 +10,7 @@ from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_
 from backend.app.rubric.marks import minimum_in_each
 from backend.app.rubric.pointers import fields, follow_pointers
 from backend.app.settings import settings
-from backend.app.rubric.relations import bare_paper, completes, contract_representation, earns_marks, hidden_thresholds, in_eligibility_list, lift_conditions, only_who_signs, relate_rows, other_subject, same_matter, settle, signatory_authority, split_records, subject, withdrawing_this_bid, years_beside_works
+from backend.app.rubric.relations import bare_paper, completes, contract_representation, earns_marks, hidden_thresholds, in_eligibility_list, lift_conditions, only_who_signs, relate_rows, other_subject, same_matter, settle, signatory_authority, split_records, subject, vanishing_thresholds, withdrawing_this_bid, years_beside_works
 
 
 def row(rid, text, **k):
@@ -701,3 +701,10 @@ def test_same_is_not_believed_when_a_threshold_would_vanish():
     a = row("PQ-H1", "Engineers of the group: not less than 55% of the team from the lead firm.", category="personnel")
     b = row("PQ-2", "The firm shall have minimum 12 engineers in its team.", category="personnel")
     assert settle(a, b, "same", False, "")[0] == "different"
+
+
+def test_the_same_number_for_another_thing_does_not_keep_a_threshold():
+    share = "Crew: not less than 55% of the drivers from the lead firm."
+    into = "The firm shall have minimum 12 drivers."
+    assert vanishing_thresholds(share, into, "The lead firm shall do not less than 55% of the building work.")
+    assert not vanishing_thresholds(share, into, "Of all drivers, 55% of the drivers come from the lead firm.")

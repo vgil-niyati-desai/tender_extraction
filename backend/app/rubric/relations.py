@@ -478,6 +478,20 @@ def _certificates(text: str) -> set[str]:
     return {x for x in standards(text) if not re.match(r"tier|gst|pan|epf|esi", x)}
 
 
+def vanishing_thresholds(text: str, into: str, others: str) -> list[str]:
+    """The thresholds that would be gone if the text were folded: not in the row it goes into, and in no other row with the same number
+    for the same thing. '51% of the team' is not kept by '51% of the work' elsewhere."""
+    out = []
+    for phrase in hidden_thresholds(text, into):
+        number = re.search(rf"(?i){_NUMBER}", re.sub(r"(?i)^\D*?(?=\d)", "", phrase)) or re.search(rf"(?i)\b{_NUMBER}\b", phrase)
+        at = re.sub(r"\s+", " ", text).find(phrase)
+        what = _stems(re.sub(r"\s+", " ", text)[at + (number.end() if number else 0):at + len(phrase) + 50]) if at >= 0 else set()
+        kept = number and any(what & _stems(m.group(1)) for m in re.finditer(rf"(?i)(?<![\d.]){re.escape(number.group(0))}(?![\d])(.{{0,90}})", re.sub(r"\s+", " ", others)))
+        if not kept:
+            out.append(phrase)
+    return out
+
+
 def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference: str, others: str | None = None) -> tuple[str, bool, str]:
     """The model's answer about ``row`` against ``into``, corrected by what code can tell:
     - 'same', but limited to one State the other text does not name -> a version;
@@ -510,7 +524,7 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
     named, others_named = (_certificates(t) for t in (req, other))
     if relation != "different" and is_bid(row) and not proof_only(row) and not (asks_for_papers(row) and not asks_for_papers(into)) and named and others_named and named != others_named and not (named < others_named and not _CHOICE.search(other)) and category(row) in ("certification", "product_certification", "other"):
         return "different", False, difference  # 'ISO 27001 is mandatory' is no version of 'ISO 9001 / ISO 27001 / CMMI or equivalent': each is judged by what it names
-    if relation == "same" and is_bid(row) and not proof_only(row) and hidden_thresholds(req, others if others is not None else full_text(into)):
+    if relation == "same" and is_bid(row) and not proof_only(row) and vanishing_thresholds(req, full_text(into), others or ""):
         return "different", False, difference
     if relation != "version":
         return relation, False, difference
