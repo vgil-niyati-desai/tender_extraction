@@ -1918,6 +1918,12 @@ _FORMAL = re.compile(r"(?i)\b(?:terms\s+(?:and|&)\s+conditions|read\s+and\s+unde
                      r"signatory|meet\s+(?:all\s+)?the\s+(?:eligibility|qualification)|bid\s+(?:is|shall\s+be|shall\s+remain)\s+valid|confidential)\b")
 
 
+# 'the bidder has to provide an undertaking that the changes are made with authorised tools': given with the bid, whatever it promises
+_GIVES_UNDERTAKING = re.compile(r"(?i)\b(?:bidders?|tenderers?|vendors?|applicants?|firm|agency)\b\W{0,3}(?:\w+\W+){0,3}?(?:has\s+to|have\s+to|must|shall|should)\s+(?:\w+\s+){0,2}?(?:provide|submit|furnish|give|enclose)\s+(?:an?\s+|the\s+)?"
+                                r"(?:written\s+|signed\s+)?(?:undertaking|declaration|certificate|affidavit|confirmation)\s+(?:to\s+the\s+effect\s+)?that\b")
+_ONCE_CHOSEN = re.compile(r"(?i)\b(?:successful|selected|awarded|winning)\s+(?:bidder|tenderer|vendor|agency|firm)|\b(?:after|on|upon|within\s+\d+\s+days\s+of)\s+(?:the\s+)?(?:award|receipt\s+of\s+(?:the\s+)?(?:letter|work|purchase)|signing|completion|delivery|go-?\s?live)\b|\bbefore\s+(?:final\s+)?payment")
+
+
 _ONLY_THOSE = re.compile(r"(?i)\bonly\s+(?:those\s+)?(?:bidders?|tenderers?|firms?|companies|agencies|vendors?)\s+who\b[^.;]{0,120}\b(?:eligible|participate|qualif)|"
                          r"\bis\s+a\s+(?:basic\s+|mandatory\s+|essential\s+)?(?:pre-?\s?)?qualif\w+\s+(?:requirement|condition|criteri)")
 
@@ -1995,6 +2001,7 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
         req, st = str(r.get("requirement") or ""), r.get("verified_stage")
         around = f"{r.get('section_heading') or ''} {str(r.get('clause_text') or '')[:200]}"
         if r.get("list_item") or st not in (None, "bid") and (_NOT_ALLOWED.search(req) or bid_by_wording(req)) or st in ("submission", "later_stage") and states_a_rule(r) \
+                or st == "post_award" and _GIVES_UNDERTAKING.search(req) and not _ONCE_CHOSEN.search(req) \
                 or st in ("post_award", "later_stage") and (r.get("signed_form") or _CERTIFIES.match(req) and _COMMITS.search(req)) \
                 or st == "later_stage" and _DEMANDS.search(req) and re.search(r"(?i)\beligib|\bpre-?\s?qualif", around):
             r["verified_stage"] = "bid"

@@ -607,3 +607,15 @@ def test_a_text_never_hides_a_threshold_it_has_no_value_for(loser, governing, lo
 
 def test_related_firms_bidding_apart_is_a_rule():
     assert H.states_a_rule(row("PQ-H1", "Several bidders have sent offers under different names of firms with one address."))
+
+
+@pytest.mark.parametrize("text,stage", [
+    ("If a module is changed, the software house/bidder has to provide undertaking that the change is made with authorised tools.", "bid"),
+    ("The successful bidder shall submit an undertaking that the staff is insured.", "post_award"),
+    ("The bidder shall give a certificate that the site is cleared within 10 days of award.", "post_award")])
+def test_an_undertaking_given_with_the_bid_is_judged_whatever_it_promises(text, stage):
+    class GW:
+        def chat(self, **k):
+            return type("R", (), {"content": '{"post_award": ["R1"]}', "reasoning": "", "finish_reason": "stop", "telemetry": {}, "usage": {}})()
+    out, _ = H.verify_new_rows([row("PQ-H1", text, harvested=True)], GW(), settings)
+    assert out[0]["stage"] == stage
