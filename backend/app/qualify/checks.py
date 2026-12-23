@@ -896,6 +896,11 @@ _SEGMENT = re.compile(r"\bturnover\s+(?:of|from|in)\s+(?:the\s+)?((?:related|sim
                       r"business|activities)|[A-Za-z/&\- ]{2,40}?\s+(?:services|works?|business|activities|projects|"
                       r"solutions))\b|\bfrom\s+((?:IT|ITeS|software|IT\s*/\s*Software|IT\s*/\s*ITeS)[\w /&-]*?)"
                       r"(?:\s+services|\s+business)?\s*[.;,]?$", re.I)
+_SEGMENT_FROM = re.compile(r"\bturnover\b[^.;]{0,120}?\bfrom\s+((?:IT|ITeS|software|information\s+technology|"
+                           r"application\s+(?:software\s+)?development|e-?governance|system\s+integration)"
+                           r"[A-Za-z/&\- ]{0,60}?)(?=\s*(?:work|works|services|projects|business|activities|"
+                           r"in\s+the\s+last|during|in\s+India|for\s+the|over\s+the|of\s+the\s+last|\(|[.;,]|$))",
+                           re.I)
 _SOFTWARE_SEGMENT = re.compile(r"\b(?:IT|ITeS|software|computer|e-?governance|information\s+technology|system\s+"
                                r"integration)\b", re.I)
 
@@ -903,9 +908,11 @@ _SOFTWARE_SEGMENT = re.compile(r"\b(?:IT|ITeS|software|computer|e-?governance|in
 def turnover_segment(requirement: str) -> str | None:
     """The business segment the turnover must come from ('from IT/Software services', 'of related services')."""
     m = _SEGMENT.search((requirement or "").strip())
-    if not m:
-        return None
-    return (m.group(1) or m.group(2) or "").strip()
+    if m:
+        return (m.group(1) or m.group(2) or "").strip()
+    text = re.sub(r"\b(Rs|INR|No|approx)\.\s*", r"\1 ", requirement or "", flags=re.I)  # 'Rs. 40 Crore' is no sentence end
+    m = _SEGMENT_FROM.search(text)  # 'turnover ... from IT/ITeS/Application Development Work in the last'
+    return " ".join(m.group(1).split()).strip(" /,") if m else None
 
 
 def _turnover_segment(ctx: Ctx, segment: str, bag: EvidenceBag, requirement: str = "") -> dict[str, Any]:

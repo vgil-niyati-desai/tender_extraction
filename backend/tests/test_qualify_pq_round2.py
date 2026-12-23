@@ -873,3 +873,23 @@ def test_a_corrigendum_extension_moves_the_bid_date(changes, want):
 ])
 def test_other_dates_never_move_the_bid_date(changes):
     assert C.P.amended_bid_date(date(2026, 8, 21), changes) == date(2026, 8, 21)
+
+
+@pytest.mark.parametrize("req", [
+    "Average annual turnover of at least Rs. 40 Crore from IT/ITeS/Application Development and Implementation Work in "
+    "the last three (3) Financial years (FY 2021-22, FY 2022-23 and FY 2023-24).",
+    "Average Annual Turnover of the bidder from IT/ ITeS projects in application software development in India",
+    "Minimum annual turnover of Rs 5 crore from software development services during the last 3 years.",
+    "The bidder should have an average turnover of INR 10 Cr from e-Governance projects over the last three years.",
+])
+def test_a_turnover_segment_is_read_wherever_it_stands(req):
+    seg = C.turnover_segment(req)
+    assert seg and C._SOFTWARE_SEGMENT.search(seg)
+
+
+@pytest.mark.parametrize("req", [
+    "Average annual turnover of Rs 40 crore in the last three financial years.",
+    "Annual turnover of at least Rs 10 crore from FY 2021-22 to FY 2023-24.",
+])
+def test_a_plain_turnover_has_no_segment(req):
+    assert C.turnover_segment(req) is None
