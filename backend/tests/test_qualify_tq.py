@@ -1035,6 +1035,46 @@ def test_one_of_two_things_asked_side_by_side_is_partly_shown_whatever_the_gap_q
     assert "not shown: interbank networks" in " ".join(row["units"][0]["why"])
 
 
+def service_row(doc_type, kind, said, requirement="Experience in hosting of cloud applications."):
+    """One project PQ accepted, and what PQ found about its papers (DECISIONS 10)."""
+    v = pq([{**assessed("Hosting", "p1", ["e1"]), "shows": [1]}], [{**ev("e1", "p1"), "document_type": doc_type, "quote": "hosting of the cloud application"}])
+    v["requirement"] = requirement
+    v["parts"][0]["attributes"] = [{"n": 1, "text": "hosting of cloud applications", "core": True}]
+    v["trace"] = {"parts": [{"work_kind": kind, "client_papers": {"p1": said}}]}
+    return v
+
+
+@pytest.mark.parametrize("doc_type, kind, said, status", [
+    ("Work Order", "service", {"ok": True, "why": "its service began on 2024-04-01 by the order"}, "proven"),            # 10b: an order plus a start that has passed
+    ("Work Order", "service", {"ok": False, "why": "its service follows go-live"}, "possible"),
+    ("Work Order", "service", {"ok": True, "why": ""}, "possible"),                                                      # yes without a reason: not told apart
+    ("Work Order", "build", {"ok": True, "why": "", "state": "began", "words": "Phase 1 accepted"}, "proven"),           # 10c: an accepted milestone
+    ("Work Order", "completed", {"ok": True, "why": "", "state": "began", "words": "Phase 1 accepted"}, "possible"),     # 10d: asked as completed
+    ("Work Order", "build", {}, "possible"), ("Work Order", "orders", {}, "proven")])                                    # 10c, 10a: the order alone
+def test_rule_ten_what_an_order_proves_follows_from_what_the_row_asks(monkeypatch, doc_type, kind, said, status):
+    ask(monkeypatch, service_row(doc_type, kind, said))
+    row = M.evaluate_item(paper_ctx("Order for hosting.", {1: None}), SLABS)
+    assert [u["status"] for u in row["units"]] == [status]
+
+
+@pytest.mark.parametrize("state, status", [("contract", "proven"), ("asked", "possible")])
+def test_rule_ten_a_paper_that_closes_the_contract_closes_the_work_in_it(monkeypatch, state, status):
+    ask(monkeypatch, service_row("Completion Certificate", "completed", {"ok": True, "why": "", "state": state, "words": "work order 12 is completed"}))
+    row = M.evaluate_item(paper_ctx("Work order 12 is completed.", {1: None}), SLABS)  # my own reading finds the hosting not named in it
+    assert [u["status"] for u in row["units"]] == [status]
+
+
+def test_rule_eleven_the_tenders_contradictions_reach_technical_rows(monkeypatch, tmp_path):
+    import json
+    seen = []
+    monkeypatch.setattr(M, "evaluate_item", lambda ctx, it: seen.append(ctx.ambiguities) or (_ for _ in ()).throw(ValueError("enough")))
+    monkeypatch.setattr(M.C, "id_crosscheck", lambda ctx: None)
+    note = {"quote": "turnover of 5 crore", "issue": "The clause on p.5 says 5 crore, but the notice says 7 crore."}
+    (tmp_path / "rubric.json").write_text(json.dumps({"tender_meta": {}, "ambiguities": [note, "x"], "tq_criteria": [{"id": "TQ-1", "title": "Turnover", "max_marks": 5}]}))
+    M.run(tmp_path / "rubric.json", tmp_path / "out", use_llm=False, offline=True)
+    assert seen == [[note]]
+
+
 def test_a_label_both_readings_see_but_no_quote_names_is_possible_with_its_reason(monkeypatch):
     ask(monkeypatch, two_readings(([1, 2], [1, 2]), quoted="Interbank"))
     row = M.evaluate_item(paper_ctx("The ATM switch is live.", {1: "The ATM switch is live"}), SLABS)

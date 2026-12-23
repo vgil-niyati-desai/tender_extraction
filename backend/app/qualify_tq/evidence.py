@@ -669,9 +669,20 @@ def in_time(e: dict[str, Any], cutoff: Any) -> bool:
     return bool(cutoff) and bool(re.fullmatch(r"\d{4}-\d\d-\d\d", day)) and day <= cutoff.isoformat()
 
 
-def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, printed_list: bool, requirement: str = "") -> None:
+def rule_ten(verdict: dict[str, Any]) -> tuple[str | None, dict[str, dict[str, Any]]]:
+    """(what the condition asks of the work: orders | service | build | completed, {project id: what the client's papers say}) as PQ found it (DECISIONS 10, qualify/done.py)."""
+    for t in (verdict.get("trace") or {}).get("parts") or []:
+        if isinstance(t, dict) and t.get("work_kind"):
+            return t["work_kind"], t.get("client_papers") or {}
+    return None, {}
+
+
+def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, printed_list: bool, requirement: str = "",
+                        kind: str | None = None, papers: dict[str, dict[str, Any]] | None = None) -> None:
     """A proven unit stays proven only for what its real completion paper names (DECISIONS 2). ``proven_items``: the listed things
-    that paper names; a listed thing that only the order names is possible. Without a list, every asked work must be named."""
+    that paper names; a listed thing that only the order names is possible. Without a list, every asked work must be named.
+    DECISIONS 10, as PQ read it (``kind``, ``papers``): a running service, or a build the row does not want finished, is shown by an order plus a sign that it began; a paper that closes
+    the contract by its number, date or title closes the work in its scope. Things of a printed list must still be named one by one."""
     asked = []
     for u in units:
         if u["status"] == "dropped":
@@ -704,6 +715,15 @@ def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, prin
                 continue
             u.update(status=POSSIBLE, to_get=f"the buyer's word that unpaid work counts ({u['unit']})")
         things = list(u["shown_items"]) or [t for t in u["_core"] if about_the_work(t)]
+        said = (papers or {}).get(str(u.get("project_id"))) or {}
+        if u["status"] == PROVEN and not u["shown_items"] and not printed_list and not u["_widened"]:
+            # ``state`` tells why PQ said yes; without it only the start of a running service, which comes with its reason, is told apart
+            if said.get("ok") and (kind in ("service", "build") and said.get("state") == "began" or kind == "service" and said.get("why")):
+                u["why"].append(str(said.get("why") or f"its client's paper shows that the work is under way ('{str(said.get('words') or '')[:160]}')"))
+                continue
+            if said.get("ok") and done and said.get("state") == "contract":
+                u["why"].append(f"its client's paper closes the whole contract, which contains this work ('{str(said.get('words') or '')[:160]}')")
+                continue
         if info:
             if done and things:
                 asked.append((u, {"done": done, "things": things, "project": u["unit"], "named": printed_list, "strict": u["_widened"], "info": True}))
@@ -820,8 +840,9 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
                                  to_get({**a, "caveats": why}, client)) if status == POSSIBLE else None})
     if printed_list:
         _drop_mentions(ctx, units, str(verdict.get("requirement") or ""), str(verdict.get("id")))
-    if needs_done or not _ORDERS_ASKED.search(str(verdict.get("requirement") or "")):
-        _hold_to_completion(ctx, units, str(verdict.get("id")), printed_list, str(verdict.get("requirement") or ""))
+    kind, papers = rule_ten(verdict)
+    if kind != "orders" and (needs_done or kind or not _ORDERS_ASKED.search(str(verdict.get("requirement") or ""))):
+        _hold_to_completion(ctx, units, str(verdict.get("id")), printed_list, str(verdict.get("requirement") or ""), kind, papers)
     dropped = [f"{u['unit']}: {'; '.join(u['why'])}" for u in units if u["status"] == "dropped"]
     for u in units:
         if u.pop("_part_only") and not any(not _is_state(t) for t in u.get("named_when_done") or {}):  # a part of what is asked counts only when it is itself proven

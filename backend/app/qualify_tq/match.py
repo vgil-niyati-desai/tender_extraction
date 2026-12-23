@@ -679,6 +679,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     pms = ReadOnlyPMS(out_dir / "pms_cache", offline=offline, replay_dirs=replay_dirs, min_interval=1.2)  # shared token
     llm = QualifyLLM(enabled=use_llm)
     ctx = Ctx(pms, llm, bid_date, meta)
+    ctx.ambiguities = [a for a in rubric.get("ambiguities") or [] if isinstance(a, dict)]  # a condition stated in two versions: the lower answer (DECISIONS 11)
     try:
         C.id_crosscheck(ctx)
     except Exception as error:  # noqa: BLE001 - a cross-check failure must not stop the run
