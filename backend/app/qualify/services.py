@@ -140,8 +140,9 @@ def service_parts(ctx: Ctx, title: str, services: list, bag: EvidenceBag) -> tup
             p["unchecked_condition"] = name  # never Meets (policy.finalize)
             p["needs_review"] = [f"{name}: read the quoted client papers, no automatic check"]
         else:
-            p = part(label, "other", UTV, f"PMS searched for {asked}: no client paper dated up to the bid date shows this "
-                     "service in its own words", decided_by="none", gaps=[f"{name}: not shown in PMS"],
+            p = part(label, "other", UTV, (f"PMS did not answer the search for {failed[0][:160]}; run this row again" if failed else
+                                           f"PMS searched for {asked}: no client paper dated up to the bid date shows this service in its "
+                                           "own words"), decided_by="none", gaps=[f"{name}: not shown in PMS"],
                      fixable=[f"a client letter that confirms {name}"])
             p["needs_review"] = [f"{name}: not shown, condition not checked automatically"]
         parts.append(p)
@@ -190,7 +191,7 @@ def graded_hosting_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> li
         return []
     label = "Past hosting from a data centre of the tier asked"
     want = ", ".join(f"{s} at Tier {_ROMAN[t]}" + ("" if t == 4 else " or higher") for s, t in sorted(asked.items()))
-    papers, _ = _papers(ctx, [f"Tier {_ROMAN[t]} data center hosting" for t in sorted(set(asked.values()), reverse=True)])
+    papers, failed = _papers(ctx, [f"Tier {_ROMAN[t]} data center hosting" for t in sorted(set(asked.values()), reverse=True)])
     shown: dict[str, list[tuple[str, str]]] = {}
     for r in papers:
         for site, tier in asked.items():
@@ -201,6 +202,9 @@ def graded_hosting_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> li
             if len(shown.get(site, [])) < 2 and (got := _quoted(ctx, r, find, bag, f"{site} at the tier asked", label)):
                 shown.setdefault(site, []).append(got)
     certs = "the data centre's tier certificates and the DC / DR addresses"
+    if not shown and failed:
+        return [part(label, "other", UTV, f"PMS did not answer the search for {failed[0][:160]}; run this row again", decided_by="none",
+                     gaps=["client papers not searched"])]
     if not shown:
         return [part(label, "other", UTV, f"no client paper dated up to the bid date states hosting at the tier asked ({want})",
                      decided_by="rule", gaps=["hosting at the tier asked not shown"], fixable=[certs])]
@@ -259,8 +263,11 @@ _PRODUCT_ROWS = {"product_ownership", "own_or_oem", "oem_authorisation", "letter
 def _named_providers(ctx: Ctx) -> list[tuple[dict[str, Any], list[tuple[str, str]]]]:
     """The client papers that name a provider / vendor / OEM: [(paper, [(product words, company)])]; read once per tender."""
     if ctx.named_providers is None:
+        papers, failed = _papers(ctx, ["solution provider", "OEM", "vendor"], limit=100)
+        if failed:  # not remembered: an unanswered search is no proof that nobody else is named
+            raise PMSError("; ".join(failed)[:300])
         ctx.named_providers = []
-        for r in _papers(ctx, ["solution provider", "OEM", "vendor"], limit=100)[0]:
+        for r in papers:
             try:
                 pages = ctx.doc(r["id"], pages=None)[1]
             except PMSError:
@@ -290,6 +297,17 @@ def _own_product_asked(ctx: Ctx, crit: dict[str, Any], products: list[str]) -> b
     # its own clause, or the one just before ('Telemedicine platform: ... . Platforms taken from partners are not eligible')
     return any((plain[0] in c or c in plain[0]) and names & set((clauses[n - 1] + " " + c if n else c).split())
                for n, c in enumerate(clauses) if c)
+
+
+def provider_not_searched(crit: dict[str, Any], error: Exception) -> list[dict[str, Any]]:
+    """The client papers could not be searched for another provider: said on a row that accepts only the bidder's own product."""
+    if not _OWN_ONLY.search(crit.get("requirement") or ""):
+        return []
+    p = part("Own product, not another company's", "product_ownership", UTV, "PMS did not answer the search for client papers that name another "
+             f"company as the provider ({error}); run this row again", decided_by="none", gaps=["client papers not searched"])
+    p["needs_review"] = ["WARNING: the check whether client papers name another company behind this product could not be made"]
+    p["blocks"] = True
+    return [p]
 
 
 def other_provider_parts(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:

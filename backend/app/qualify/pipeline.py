@@ -184,6 +184,7 @@ def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
         parts += services.other_provider_parts(ctx, crit, bag)
     except PMSError as error:
         notes.append(f"client papers could not be searched for another provider: {error}")
+        parts += services.provider_not_searched(crit, error)
     holder = checks.condition_holder(crit)
     if holder:  # whose condition: a third party's is never decided from the bidder's own documents
         parts = checks.third_party_parts(crit, parts, holder)

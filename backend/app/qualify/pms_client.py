@@ -141,7 +141,12 @@ class ReadOnlyPMS:
             self._last = time.monotonic()
         client = self._client()
         for attempt in range(MAX_429_ATTEMPTS):
-            response = client.get(f"/agent/{command}", params=args)
+            try:
+                response = client.get(f"/agent/{command}", params=args)
+            except httpx.HTTPError as error:  # a timeout or lost connection is an unanswered question, never 'nothing found'
+                if attempt == 0:
+                    continue
+                raise PMSError(f"PMS {command} did not answer ({type(error).__name__})") from error
             if response.status_code == 429 and attempt < MAX_429_ATTEMPTS - 1:
                 # shared token, rate-limited per minute: honour Retry-After, else back off 15 s, 30 s, 60 s, ...
                 try:
