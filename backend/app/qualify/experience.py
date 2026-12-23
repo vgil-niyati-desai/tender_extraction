@@ -1083,6 +1083,47 @@ def award_relation(award: dict, other: dict) -> str:
     return "unknown"
 
 
+_AWARD_WINDOW = re.compile(
+    r"\b(?:work\s+orders?|purchase\s+orders?|orders?|LoIs?|LoAs?|letters?\s+of\s+(?:intent|award|acceptance)|"
+    r"contracts?|agreements?)\b[^.;]{0,40}?\b(?:issued|awarded|placed|signed|executed|dated)\s+"
+    r"(?:in|during|within|between|from|on\s+or\s+after|after|since)\b|"
+    r"\bdate\s+of\s+(?:the\s+)?(?:award|work\s+order|order|LoI|LoA|contract|agreement)\b|"
+    r"\b(?:awarded|issued|placed|received)\s+(?:in|during|within|between|from|on\s+or\s+after|after|since)\b", re.I)
+
+
+def award_window(text: str) -> bool:
+    """True when the look-back window is on the award date ('the work order should be issued between ...',
+    'awarded in the last 5 years', 'date of the contract'), not on completion or ongoing work."""
+    return bool(_AWARD_WINDOW.search(text or ""))
+
+
+def same_award_value(award_values: list[tuple[float, str]], dates: list[tuple[date, str, str]],
+                     by_id: dict[str, dict], threshold: float, window: date) -> dict[str, Any]:
+    """With the window on the award date, the SAME award document must give both a value reaching the minimum and
+    an award / start date inside the window; a value and a date from two awards of one project (an old order and a
+    later renewal / O&M / AMC contract) are never combined. Returns {'pair': (value, value id, date id) or None,
+    'state': 'ok' | 'undated' (a passing award without a quote-backed date of its own) | 'out', 'big': the largest
+    passing award (value, id, latest own date or None), 'small_inside': the largest in-window award below the
+    minimum (value, id, date) or None}."""
+    def own_dates(eid):
+        doc = (by_id.get(eid) or {}).get("pms_doc_id")
+        return [(d, i) for d, i, role in dates if role in ("award", "start") and doc
+                and (by_id.get(i) or {}).get("pms_doc_id") == doc]
+    big, small_inside, undated = None, None, False
+    for v, eid in award_values:
+        own = own_dates(eid)
+        inside = [x for x in own if x[0] >= window]
+        if v >= threshold:
+            if inside:
+                return {"pair": (v, eid, inside[-1][1]), "state": "ok", "big": None, "small_inside": None}
+            undated = undated or not own
+            if big is None:
+                big = (v, eid, own[-1][0] if own else None)
+        elif inside and small_inside is None:
+            small_inside = (v, eid, inside[-1][0])
+    return {"pair": None, "state": "undated" if undated else "out", "big": big, "small_inside": small_inside}
+
+
 def project_value(bag_items: list[dict], ids: list[str], pid: str | None) -> tuple[float, str | None]:
     """The project's largest award value (amount, evidence id); see project_values."""
     vals = project_values(bag_items, ids, pid)
@@ -1320,11 +1361,40 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         value_conflict = None
         value_ids: list[str] = []
         under_value = False
+        award_undated = False
+        paired_date: str | None = None
+        dates = _activity_dates(bag, pid)
+        if threshold and window and best_amount >= threshold and award_window(text):
+            same = same_award_value(award_values, dates, by_id, threshold, window)
+            if same["pair"]:  # one award document gives both the value and the in-window date
+                best_amount, value_eid, paired_date = same["pair"]
+            else:
+                rule_applied = True
+                bv, bid_, bdate = same["big"]
+                small = same["small_inside"]
+                small_txt = (f"; its award inside the window ({small[1]}, {small[2].isoformat()}) is only "
+                             f"₹{small[0] / 1e5:,.2f} lakh" if small else "")
+                no_reach = (f"no award of the project dated inside the window reaches ₹{threshold / 1e5:,.0f} lakh"
+                            + (f" (largest: ₹{small[0] / 1e5:,.2f} lakh, {small[1]}, dated {small[2].isoformat()})"
+                               if small else ""))
+                if same["state"] == "undated":  # the passing award's own date is not quoted: cannot place it
+                    award_undated = True
+                    why.append(f"the award giving ₹{bv / 1e5:,.2f} lakh ({bid_}) has no quote-backed award date of "
+                               f"its own to place it in the look-back window (from {window.isoformat()}){small_txt}; "
+                               "a date of another document of the project is not used")
+                else:  # value and date from two different awards: never combined
+                    best_amount, value_eid = (small[0], small[1]) if small else (0.0, None)
+                    under_value = True
+                    why.append(f"the award giving ₹{bv / 1e5:,.2f} lakh ({bid_}) is dated {bdate.isoformat()}, before "
+                               f"the look-back start {window.isoformat()}; {no_reach}; value and date must come from "
+                               "the same award")
         if threshold:  # a minimum contract value is checked in code against amounts quoted on the project's pages
             value_attrs = {a["n"] for a in attrs
                            if re.search(r"value|cost|amount|worth|fees?\b|price|Rs\.?|₹|lakh|crore", a["text"], re.I)}
             best = best_amount
-            if best >= threshold:
+            if under_value:  # the passing value is on an award outside the window (said above)
+                shows -= value_attrs
+            elif best >= threshold:
                 if value_eid and value_eid not in ids:  # the award amount the judge did not cite is cited here
                     value_ids.append(value_eid)
                 shows |= value_attrs
@@ -1363,6 +1433,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             status = "related"
         if value_conflict and status == "match":
             status = "close"
+        if award_undated and status == "match":
+            status = "close"
         if status == "match" and work_type == "close":
             status, rule_applied = "close", True
         if status == "close" and work_type == "close":
@@ -1387,7 +1459,6 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             why.append("rests only on " + "; ".join(refs) + ", which looks like an unfilled template; signed copy "
                        "not confirmed")
             template_fixes.extend(f"get the signed copy of {by_id[i].get('file_name')}" for i in ids)
-        dates = _activity_dates(bag, pid)
         date_ids: list[str] = []
         cutoff = status_date(text) or bid_date
         if cutoff and dates and status in ("match", "close") and min(d for d, _, _ in dates) > cutoff:
@@ -1402,7 +1473,9 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 why.append(f"its only look-back date is on {template_ref(by_id[inside[-1][1]])}, which looks like an "
                            "unfilled template; signed copy not confirmed")
                 template_fixes.append(f"get the signed copy of {by_id[inside[-1][1]].get('file_name')}")
-            if inside:
+            if paired_date:  # the date of the very award that gives the value
+                date_ids.append(paired_date)
+            elif inside:
                 date_ids.append((clean_inside or inside)[-1][1])
             elif dates:  # proven outside the window: whatever the judge read, the project cannot count
                 status, rule_applied = "related", True
