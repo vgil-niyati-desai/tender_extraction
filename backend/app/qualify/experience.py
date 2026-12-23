@@ -797,7 +797,7 @@ def _is_count_attr(text: str) -> bool:
     """An attribute that states how MANY projects / clients ('at least 3 Urban Co-operative Banks', 'minimum of 200
     Co-operative Banks/Societies'): the number is counted in code over distinct matching projects."""
     return bool(required_counts(text)) or bool(re.search(r"\b(?:at\s+least|minimum(?:\s+of)?|not\s+less\s+than)\s+"
-                                                         r"(?:\w+\s+)?\(?\d+\)?\s+(?:[A-Za-z/&-]+\s+){0,4}"
+                                                         r"(?:\w+\s+)?\(?\d+\+?\)?\s+(?:[A-Za-z/&-]+\.?\s+){0,4}"
                                                          r"(?:banks?|societ\w+|clients?|customers?|institutions?|"
                                                          r"organi[sz]ations?|UCBs?|projects?)\b", text, re.I))
 
@@ -995,14 +995,15 @@ _COUNT_NOUN = (r"(?:projects?|works?|assignments?|contracts?|orders?|implementat
                r"engagements?|services?|clients?|customers?|apps?|applications?|portals?|websites?|systems?|"
                r"banks?|societ(?:y|ies)|UCBs?|institutions?)")
 _COUNT_NUM = r"(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten)"
-_COUNT_BEFORE = re.compile(r"(?<![\d.,₹])(?<!Rs\.)(?<!Rs)(?<!INR)\b" + _COUNT_NUM + r"\b\s*(?:\(\s*(?:\d{1,2}|[a-z]+)\s*\)\s*)?"
-                           r"(?:nos?\.?\s*(?:of\s+)?)?((?:[A-Za-z/&\-]+\s+){0,7}?)" + _COUNT_NOUN + r"\b", re.I)
+# '15+ satisfied urban co-operative banks', '100 Co-op. Banks': a '+' after the number and abbreviated words count
+_COUNT_BEFORE = re.compile(r"(?<![\d.,₹])(?<!Rs\.)(?<!Rs)(?<!INR)\b" + _COUNT_NUM + r"\b\+?\s*(?:\(\s*(?:\d{1,2}|[a-z]+)\s*\)\s*)?"
+                           r"(?:nos?\.?\s*(?:of\s+)?)?((?:[A-Za-z/&\-]+\.?\s+){0,7}?)" + _COUNT_NOUN + r"\b", re.I)
 _COUNT_AFTER = re.compile(_COUNT_NOUN + r"[^.;\d]{0,40}?(?:at\s+least|atleast|minimum(?:\s+of)?|min\.?|not\s+less\s+than)\s+"
                           + _COUNT_NUM + r"\s*(?:\(\s*\w+\s*\)\s*)?nos?\b", re.I)
 # words between the number and the noun that make it something other than a count of projects
 _NOT_A_COUNT = re.compile(r"\b(?:marks?|points?|scores?|per|each|years?|months?|days?|lakhs?|lacs?|crores?|cr|rs|inr|"
                           r"employees?|staff|persons?|personnel|manpower|engineers?|professionals?|resources?|members?|"
-                          r"workers?|percent|times|sites?|locations?|users?|seats?|beds?)\b|%", re.I)
+                          r"workers?|percent|times|sites?|locations?|users?|seats?|beds?|branch(?:es)?)\b|%", re.I)
 
 
 # what an amount in an award quote is: the words between it and the amount before it (a table row inherits the
@@ -1194,6 +1195,54 @@ def project_count(text: str) -> dict[str, Any]:
     return {"n": counts[0], "options": [], "note": None}
 
 
+# 'at least 100 co-operative banks', '15+ satisfied clients': the requirement counts CLIENTS, not projects, so several
+# projects of one client count once
+_CLIENT_COUNT_NOUN = re.compile(r"\b(?:banks?|societ(?:y|ies)|UCBs?|clients?|customers?|institutions?|"
+                                r"organi[sz]ations?)\b", re.I)
+
+
+def counts_clients(text: str) -> bool:
+    """The counted noun of the requirement's number is a client ('100 Co-op. Banks'), not a project."""
+    counted = required_counts(text)
+    if not counted:
+        return False
+    for m in _COUNT_BEFORE.finditer(text or ""):
+        if _num(m.group(1)) in counted and not _NOT_A_COUNT.search(m.group(2) or ""):
+            return bool(_CLIENT_COUNT_NOUN.fullmatch(m.group(0).split()[-1]))
+    for m in _COUNT_AFTER.finditer(text or ""):
+        return bool(_CLIENT_COUNT_NOUN.fullmatch(m.group(0).split()[0]))
+    return False
+
+
+# 'more than 200+ branches collectively from all clients', '200 branches in all': a TOTAL over all clients, never a
+# condition on one project
+_TOTAL_WORD = r"(?:collectively|cumulative(?:ly)?|in\s+all|in\s+total|aggregate|together|combined|put\s+together)"
+_BRANCH_TOTAL = re.compile(r"(\d[\d,]*)\s*\+?\s*branches\b[^.;]{0,40}?\b" + _TOTAL_WORD + r"|\b(?:total|aggregate|"
+                           r"cumulative|combined)\s+(?:of\s+)?(?:at\s+least\s+|minimum\s+(?:of\s+)?|more\s+than\s+)?"
+                           r"(\d[\d,]*)\s*\+?\s*branches\b", re.I)
+_BRANCHES_QUOTED = re.compile(r"(?<![\d,.])(\d[\d,]{0,5})\s*\+?\s*(?:nos\.?\s*(?:of\s+)?)?(?:\w+\s+)?branch(?:es)?\b", re.I)
+
+
+def branch_total(text: str) -> int | None:
+    """N of 'N branches collectively / in all' (summed over distinct clients in code), else None."""
+    m = _BRANCH_TOTAL.search(text or "")
+    if not m:
+        return None
+    n = int((m.group(1) or m.group(2)).replace(",", ""))
+    return n if n > 1 else None
+
+
+def quoted_branches(quotes: list[str]) -> int:
+    """The largest branch count quoted for one project ('HO + 93 branches', '94 branches'), 0 if none."""
+    got = [int(m.group(1).replace(",", "")) for q in quotes for m in _BRANCHES_QUOTED.finditer(q or "")]
+    return max([n for n in got if 0 < n < 100000], default=0)
+
+
+def _is_total_attr(text: str, total: int | None) -> bool:
+    return bool(total) and bool(re.search(r"branch", text, re.I)) and \
+        (bool(re.search(_TOTAL_WORD, text, re.I)) or bool(re.search(rf"\b{total}\b", text)))
+
+
 _TITLE_STOP = set("the a an of and or in on for to with by from at project projects system systems services service "
                   "software development implementation design supply work works ltd limited pvt private".split())
 
@@ -1243,6 +1292,39 @@ def distinct_projects(projects: list[dict[str, Any]], by_id: dict[str, dict]) ->
         else:
             home.append(a)
     return groups
+
+
+_LEGAL_WORDS = {"the", "ltd", "limited", "pvt", "private", "and", "of", "co", "op", "operative", "cooperative",
+                "bank"}
+
+
+def client_identity(name: str) -> frozenset[str] | None:
+    """The client's name words before the first comma, without legal words ('The Alpha Urban Co-operative Bank Ltd,
+    Town' -> {alpha, urban}): 'Alpha Urban Bank' and 'Alpha District Central Bank' stay two clients."""
+    words = {w for w in re.findall(r"[a-z]{3,}", (name or "").split(",")[0].lower()) if w not in _LEGAL_WORDS}
+    return frozenset(words) or None
+
+
+def by_client(groups: list[list[dict[str, Any]]], by_id: dict[str, dict]) -> list[list[dict[str, Any]]]:
+    """Project groups merged by client (the distinctive words of the client named on the cited documents): for a
+    requirement that counts clients, several projects or contracts of one client count once."""
+    def key(g):
+        for a in g:
+            for i in a["evidence_ids"]:
+                k = client_identity(str((by_id.get(i) or {}).get("client") or ""))
+                if k:
+                    return k
+        return None
+    out: list[list[dict[str, Any]]] = []
+    keys: list[frozenset | None] = []
+    for g in groups:
+        k = key(g)
+        if k is not None and k in keys:
+            out[keys.index(k)].extend(g)
+        else:
+            out.append(list(g))
+            keys.append(k)
+    return out
 
 
 def service_only(requirement: str, quotes: list[str]) -> bool:
@@ -1298,7 +1380,13 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     attrs = parse_attributes(verdict.get("attributes"))
     cinfo = project_count(text)
     if cinfo["n"] or cinfo["options"]:  # the number of projects is counted in code, not read per project
-        attrs = [a for a in attrs if a["options"] or not _is_count_attr(a["text"])]
+        # an attribute whose only 'options' are counts too ('Minimum scale: 5 banks', options ['5 or more banks'])
+        # is the same count, not alternatives of the work
+        attrs = [a for a in attrs if not _is_count_attr(a["text"]) or
+                 (a["options"] and (cinfo["options"] or not all(_is_count_attr(o) for o in a["options"])))]
+    total_branches = branch_total(text)
+    if total_branches:  # a total over all clients ('200+ branches collectively') is summed in code, never per project
+        attrs = [a for a in attrs if not _is_total_attr(a["text"], total_branches)]
     options = [] if cinfo["options"] else ((alts or {}).get("options") or [])  # count/value options are counted
     if options and all(_ROLE_ONLY.fullmatch(str(o).strip()) for o in options):
         options = []  # 'the OEM and/or its authorised partner': who may qualify, not alternatives of the work
@@ -1582,6 +1670,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     count = {"required": cinfo["n"], "options": cinfo["options"], "counted": [], "satisfied_option": None,
              "note": cinfo["note"]}
     groups = distinct_projects(matches, by_id)
+    if cinfo["n"] and counts_clients(text):  # clients are counted: several projects of one client count once
+        groups = by_client(groups, by_id)
     count["counted"] = [g[0]["project"] for g in groups]
     count_line = None
     if cinfo["options"] and matches:
@@ -1603,17 +1693,39 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                           + (f" ({'; '.join(near['projects'])})" if near["projects"] else "") + ".")
             count["shortfall"] = f"{near['shown']} of {near['n']} shown"
     elif cinfo["n"] and cinfo["n"] > 1 and matches:
+        unit = "clients" if counts_clients(text) else "projects"
         if len(groups) >= cinfo["n"]:
-            count_line = (f"Count: {len(groups)} distinct projects shown, {cinfo['n']} required "
+            count_line = (f"Count: {len(groups)} distinct {unit} shown, {cinfo['n']} required "
                           f"({'; '.join(count['counted'])}).")
         else:
             verdict_value, rule_applied = PARTIAL, True
-            count_line = (f"Count: {len(groups)} of {cinfo['n']} shown; counted: {'; '.join(count['counted'])}. "
-                          "A project counts only if it meets every condition; documents, phases or records of one "
-                          "project count once.")
+            count_line = (f"Count: {len(groups)} of {cinfo['n']}{' clients' if unit == 'clients' else ''} shown; counted: {'; '.join(count['counted'])}. "
+                          + ("The number is added up over distinct clients across projects, never asked of one "
+                             "project; a client counts only if its project meets every other condition."
+                             if unit == "clients" else
+                             "A project counts only if it meets every condition; documents, phases or records of one "
+                             "project count once."))
             count["shortfall"] = f"{len(groups)} of {cinfo['n']} shown"
     if cinfo["note"]:
         review.append(cinfo["note"])
+    branch_line = None
+    if total_branches and (matches or closes):  # branches of distinct clients added up across projects
+        b_groups = by_client(distinct_projects(matches or closes, by_id), by_id)
+        per = [(quoted_branches([by_id[i]["quote"] for a in g for i in a["evidence_ids"] if i in by_id]),
+                g[0]["project"]) for g in b_groups]
+        per = [(n, name) for n, name in per if n]
+        summed = sum(n for n, _ in per)
+        shown_txt = "; ".join(f"{name}: {n}" for n, name in per)
+        if summed >= total_branches and matches:
+            branch_line = (f"Branches: {summed} quoted across {len(per)} distinct clients, at least {total_branches} "
+                           f"required in all ({shown_txt}).")
+        else:
+            if verdict_value == MEETS:
+                verdict_value, rule_applied = PARTIAL, True
+            branch_line = (f"Branches: {summed} of {total_branches} shown across distinct clients"
+                           + (f" ({shown_txt})" if shown_txt else " (no branch count quoted)")
+                           + "; the total is added up over clients, never asked of one project.")
+            count["branch_shortfall"] = f"{summed} of {total_branches} branches shown"
     if years_n and verdict_value == MEETS and not years_ok:
         verdict_value, rule_applied = PARTIAL, True
     set_gap = None
@@ -1663,6 +1775,11 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
             gaps.append(f"{a['project']}: {c}")
     if count_line and not count.get("shortfall"):
         lines.append(count_line)
+    if branch_line:
+        lines.append(branch_line)
+        if count.get("branch_shortfall"):
+            gaps.append(f"total branches: {count['branch_shortfall']}")
+            fixable.append("work orders or client certificates that state the branch count of further clients")
     if duration:
         if duration["first_date"]:
             lines.append(f"Experience: {duration['years_since_first']} years since the first proven project on "
