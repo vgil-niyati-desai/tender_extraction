@@ -96,6 +96,41 @@ def lookback(text: str, bid_date: date | None) -> dict[str, Any] | None:
     return P.period(text or "", bid_date)
 
 
+_A_TIME = re.compile(r"\b(?:\d{1,2}|" + "|".join(P.NUM_WORDS) + r")\s*(?:\(\s*\w+\s*\)\s*)?(?:\w+\s+){0,2}?(?:years?|FYs?|F\.\s?Y)\b|"
+                     r"\b(?:since|after|from|before|preceding)\s+(?:the\s+)?(?:" + P._DATE_TEXT + ")", re.I)
+WINDOW_SYSTEM = (
+    "You read one condition of a tender about a bidder's past projects. Decide whether it limits WHEN the projects must have been done "
+    "(a look-back period such as 'during the N years ending on the bid date' or 'executed since <date>'). Not such a limit: the age of the "
+    "company, years of experience of the bidder or its staff, the length of a contract, a warranty, how long records are kept, a period "
+    "for turnover. Copy the words that set the limit exactly. Reply with JSON {\"limit\": true|false, \"words\": \"...\", \"years\": "
+    "<number or null>, \"financial_years\": true|false, \"counted_back_from\": \"<date as written, or null for the bid date>\", "
+    "\"since\": \"<first day as written, or null>\"}.")
+
+
+def ask_window(ctx: Ctx, crit: dict, text: str) -> dict[str, Any] | None:
+    """The look-back period of a condition that names a number of years or a date in a form the rules do not read: the fast
+    model copies the words, code takes number and dates from those words only. Same shape as ``lookback``."""
+    if not ctx.llm.enabled or not _A_TIME.search(_YEARS.sub(" ", text or "")):
+        return None
+    got = ctx.llm.json_call("window", WINDOW_SYSTEM, f"Condition: {text}", max_tokens=200, section=crit.get("id")) or {}
+    words = " ".join(str(got.get("words") or "").split())
+    if got.get("limit") is not True or len(words) < 8 or words.lower() not in " ".join((text or "").split()).lower():
+        return None
+    since = P.parse_tender_date(str(got.get("since") or "")) if got.get("since") and str(got["since"]) in words else None
+    if since:
+        return {"kind": "relative", "n": None, "financial": False, "fys": [], "start": since, "how": f"'{words}' in the requirement",
+                "assumed": False, "problem": None, "not_yet_audited": None}
+    m = re.search(r"\b(\d{1,2}|" + "|".join(P.NUM_WORDS) + r")\b\s*(?:\(\s*\w+\s*\)\s*)?(?:\w+\s+){0,2}?(?:years?|FYs?|F\.\s?Y)", words, re.I)
+    n = (int(m.group(1)) if m.group(1).isdigit() else P.NUM_WORDS[m.group(1).lower()]) if m else None
+    if not n or str(got.get("years")) != str(n):  # the model's number must be the one in its own words
+        return None
+    ref = str(got.get("counted_back_from") or "")
+    ref = ref if ref and ref in (text or "") and P.parse_tender_date(ref) else ""
+    financial = bool(re.search(r"\b(?:financial|fiscal)\b|\bF\.?\s?Ys?\b", words, re.I))
+    per = P.period(f"last {n} {'financial ' if financial else ''}years" + (f" as on {ref}" if ref else ""), ctx.bid_date)
+    return {**per, "how": f"{per['how']} (read from '{words}')"} if per.get("start") or per.get("problem") else None
+
+
 def lookback_start(text: str, bid_date: date | None) -> date | None:
     per = lookback(text, bid_date)
     return per["start"] if per else None
@@ -2747,7 +2782,7 @@ def _read_continuing(ctx: Ctx, found: list[dict], window: date, cutoff: date | N
 
 def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_type: str) -> tuple[list[dict], dict]:
     text = experience_text(crit)
-    per = lookback(text, ctx.bid_date)
+    per = lookback(text, ctx.bid_date) or ask_window(ctx, crit, text)
     window = per["start"] if per else None
     window_problem = per["problem"] if per else None
     years_n = required_years(text)
