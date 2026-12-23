@@ -1522,6 +1522,19 @@ def _raw_attributes(raw: Any):
         yield n, text, core, options
 
 
+def _code_checks_all(text: str, own: str, texts: list[str]) -> bool:
+    """A condition on years of experience, the look-back period or the proof is the code's only when it asks nothing else: 'work orders
+    from Central ministries', 'a warranty period of three years' and 'work order management module' stay the judge's."""
+    if re.match(r"\W*(?:required\s+)?proof\b", text, re.I):
+        return True
+    if _years_match(text) or re.search(r"\bpractice\b[^.]{0,30}\byears?\b", text, re.I):
+        return True  # 'ten years of experience in X': counted from the first project that shows X
+    years = {float(m.group(1) if m.group(1).isdigit() else NUM_WORDS[m.group(1).lower()]) for m in
+             [x for x in (_years_match(text),) if x] + [x for x in re.finditer(r"\b(?:last|past|preceding|previous|within)\s+(?:the\s+)?(?:last\s+)?" + _N_OF_YEARS, text, re.I)]}
+    left = _demand_left(re.sub(r"look-?\s?back(?:\s+(?:period|window))?|\b(?:time\s*frame|period)\s*:", " ", text, flags=re.I), years)
+    return not left or _said_elsewhere(left, [t for t in texts if t != own])
+
+
 def code_checked_attributes(raw: Any) -> list[dict[str, Any]]:
     """The judge's attributes that code checks instead of the judge (years of experience or of professional
     practice, the look-back period, the proof format): {n, text, core: False, options, mode, scope: bidder,
@@ -1529,7 +1542,8 @@ def code_checked_attributes(raw: Any) -> list[dict[str, Any]]:
     return [{"n": n, "text": text.strip(), "core": False, "options": options, "mode": "any", "scope": "bidder",
              "check": "code"}
             for n, text, core, options in _raw_attributes(raw)
-            if text.strip() and not _FILLER.search(text) and _CODE_CHECKED.search(text)]
+            if text.strip() and not _FILLER.search(text) and _CODE_CHECKED.search(text)
+            and _code_checks_all(text, text, [t for _, t, _, _ in _raw_attributes(raw)])]
 
 
 def parse_attributes(raw: Any) -> list[dict[str, Any]]:
@@ -1537,8 +1551,9 @@ def parse_attributes(raw: Any) -> list[dict[str, Any]]:
     proof-document clauses; a per-project scale condition is never core. mode / scope / check are set by code
     (assess ties the requirement's option lists to attributes); the defaults (any, project, judge) are today's
     reading: one option is enough, ONE project must show every attribute, the judge reads it."""
-    out = []
+    out, texts = [], [t for _, t, _, _ in _raw_attributes(raw)]
     for n, text, core, options in _raw_attributes(raw):
+        text0 = text
         if not options:
             text = _strip_proof(text)
         text = _STATUS_AT.sub("", text).strip(" ;,:-")
@@ -1546,12 +1561,43 @@ def parse_attributes(raw: Any) -> list[dict[str, Any]]:
             text = ""
         if _ROLE_ONLY.fullmatch(text.strip()):
             text = ""  # who may qualify ('Entity: the OEM or its authorised partner') is never a property of the work
-        if text.strip() and not _FILLER.search(text) and not _CODE_CHECKED.search(text):
+        if text.strip() and not _FILLER.search(text) and not (_CODE_CHECKED.search(text) and _code_checks_all(text, text0, texts)):
             if _SCALE.search(text) and not options:
                 core = False
             out.append({"n": n, "text": text.strip(), "core": core, "options": options, "mode": "any",
                         "scope": "project", "check": "judge"})
     return out
+
+
+# words of a judge's condition that carry no demand of their own beside the count, amount, years or proof the code checks itself
+_CODE_WORDS = set("""at least atleast minimum min maximum more less than not of or and above over exceeding upto up to in on for from by with within during a an the each every one single any all total overall
+is are be been have has having should must number nos no scale criteria criterion threshold value values valued cost amount worth price fee fees contract contracts order orders work works project projects
+assignment assignments client clients customer customers distinct different separate satisfied similar rs inr rupees crore crores cr lakh lakhs lac lacs experience experienced year years yrs last past
+preceding previous financial completed completion complete executed successfully successful implemented implementation implementing proof proofs document documents documentary evidence certificate
+certificates copy copies go live golive letter letters credential credentials required relevant working professional practice equivalent purchase agreement agreements po loi estimated same more""".split())
+
+
+def _demand_left(text: str, numbers: set[float]) -> set[str]:
+    """What a condition of the judge asks beyond what code checks itself: its words that name something, and figures other than
+    ``numbers`` (the counts, amounts and years code uses). Code may only take over a condition of which nothing is left."""
+    t = plain_numbers(text or "")
+    left = set()
+    for m in _AMOUNT.finditer(t):
+        if quoted_amounts([m.group(0)]) and max(quoted_amounts([m.group(0)])) not in numbers:
+            left.add(m.group(0).strip())
+    t = _AMOUNT.sub(" ", t)
+    for w in re.findall(r"[A-Za-z]+(?:[/-]\d+)?|\d+(?:\.\d+)?", t):
+        if w[0].isdigit():
+            if float(w) not in numbers:
+                left.add(w)
+        elif w.lower() not in _CODE_WORDS and w.lower() not in NUM_WORDS and len(w) > 1:
+            left.add(re.sub(r"(?<=[a-z]{3})(?:ies|es|s|y)$", "", w.lower()))
+    return left
+
+
+def _said_elsewhere(left: set[str], others: list[str]) -> bool:
+    words = {re.sub(r"(?<=[a-z]{3})(?:ies|es|s|y)$", "", w.lower()) for o in others for w in re.findall(r"[A-Za-z]+|\d+(?:\.\d+)?", o)}
+    return left <= words
 
 
 def _is_count_attr(text: str) -> bool:
@@ -2520,10 +2566,21 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     done = done or {}
     attrs = parse_attributes(verdict.get("attributes"))
     cinfo = project_count(text)
+    group_attrs: list[tuple[dict, int]] = []  # 'at least two for Central ministries': the count is code's, whom it is for the judge's
     if cinfo["n"] or cinfo["options"]:  # the number of projects is counted in code, not read per project
+        own = {float(x) for x in required_counts(text)} | {float(o["n"]) for o in cinfo["options"]} | {float(o["value"]) for o in cinfo["options"]}
+        kinds = [label + " " + " ".join(rx.findall(text)[:3] if not rx.groups else []) for label, rx, *_ in CLIENT_KINDS if rx.search(text)]
+        for a in [a for a in attrs if _is_count_attr(a["text"]) and not a["options"]]:
+            left = _demand_left(a["text"], own)
+            if left and not _said_elsewhere(left, [b["text"] for b in attrs if b is not a] + kinds):
+                stated = [int(x) for x in required_counts(a["text"])]
+                if any(re.fullmatch(r"\d+(?:\.\d+)?", w) for w in left) or not stated:
+                    a["keep"] = True  # another figure ('50 branches', 'SAP S/4 HANA'): no count of projects
+                else:
+                    group_attrs.append((a, max(stated)))
         # an attribute whose only 'options' are counts too ('Minimum scale: 5 banks', options ['5 or more banks'])
         # is the same count, not alternatives of the work
-        attrs = [a for a in attrs if not _is_count_attr(a["text"]) or
+        attrs = [a for a in attrs if a.pop("keep", False) or not _is_count_attr(a["text"]) or
                  (a["options"] and (cinfo["options"] or not all(_is_count_attr(o) for o in a["options"])))]
     total_branches = branch_total(text)
     if total_branches:  # a total over all clients ('200+ branches collectively') is summed in code, never per project
@@ -2579,6 +2636,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     bidder_ns = {n for t in ties if t["kind"] == "attrs" for n in t["attr_items"].values()} - set_attrs
     option_ties = [t for t in ties if t["kind"] == "options"]
     valid = {a["n"] for a in attrs} - set_attrs - bidder_ns
+    group_ns = {a["n"] for a, _ in group_attrs}
     core = {a["n"] for a in attrs if a["core"] and a["n"] not in bidder_ns} or ({min(valid)} if valid else set())
     names = {a["n"]: a["text"] for a in attrs}
     assessed, review, rule_applied = [], [], False
@@ -2599,7 +2657,8 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
         quotes = [by_id[i]["quote"] for i in ids]
         # the second look may take the industry from the project's title or its client ('soya unit'): possible at most
         named_by = list(dict.fromkeys(str(by_id[i].get(k) or "") for i in ids for k in ("project_title", "client"))) if doubt else []
-        shows = {int(x) for x in jp.get("shows") or [] if str(x).strip().isdigit()} & (valid | set_attrs | bidder_ns)
+        said_shown = {int(x) for x in jp.get("shows") or [] if str(x).strip().isdigit()}
+        shows = said_shown & (valid | set_attrs | bidder_ns)
         work_type = str(jp.get("work_type") or jp.get("kind") or "").lower()
         in_larger = work_type == "part"  # a duty of a larger contract: the asked work, but its own completion is not shown
         work_type = "same" if in_larger else work_type if work_type in ("same", "close", "different") else "different"
@@ -2669,6 +2728,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 shows.add(t["n"])
         threshold = min(o["value"] for o in cinfo["options"]) if cinfo["options"] else value_threshold(text)
         named = _COMPONENT_VALUE.search(text)
+        own_amounts = {float(threshold or 0)} | {float(o["value"]) for o in cinfo["options"]} | {float(o["n"]) for o in cinfo["options"]} | {float(x) for x in required_counts(text)}
         component = "|".join(re.escape(w) for w in re.findall(r"[A-Za-z]{5,}", named.group(1))) if named and threshold else ""
         # the largest quote-backed amount of the project (its award, not a later renewal / O&M contract)
         award_values = project_values(bag.items, ids, pid)
@@ -2709,10 +2769,13 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                                f"the look-back start {window.isoformat()}; {no_reach}; value and date must come from "
                                "the same award")
         if threshold:  # a minimum contract value is checked in code against amounts quoted on the project's pages
-            value_attrs = {a["n"] for a in attrs if a["n"] != client_kind_attr and VALUE_ATTR.search(a["text"])}
+            about_value = {a["n"] for a in attrs if a["n"] != client_kind_attr and VALUE_ATTR.search(a["text"])}
+            # code answers for a condition only when nothing but the amount it compares is in it ('online fee collection', 'another of 5 crore')
+            value_attrs = {a["n"] for a in attrs if a["n"] in about_value and (not (left := _demand_left(a["text"], own_amounts)) or not any(
+                re.search(r"\d", w) for w in left) and _said_elsewhere(left, [b["text"] for b in attrs if b is not a]))}
             best = best_amount
             if under_value:  # the passing value is on an award outside the window (said above)
-                shows -= value_attrs
+                shows -= about_value
             elif best >= threshold:
                 if component and not re.search(rf"(?:{component})(?:(?!\btotal\b|\bcontract\b)[^;]){{0,60}}?(?:Rs\.?|INR|₹|\d)",
                                                 str((by_id.get(value_eid) or {}).get("quote") or ""), re.I):
@@ -2747,7 +2810,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                            "value is not shown")
                 review.append(f"{jp.get('project')}: get the order or contract that states its value")
             else:  # whatever the judge read: no quoted amount reaches the minimum -> the project cannot count
-                shows -= value_attrs
+                shows -= about_value
                 under_value = True
                 rule_applied = True
                 why.append(f"no quoted amount reaches ₹{threshold / 1e5:,.0f} lakh"
@@ -2962,7 +3025,7 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
                 review.append(f"{jp.get('project')}: decide whether it shows what is asked; {reason}")
             else:  # it stays dropped: with the reasons of the first look
                 why = list(dict.fromkeys(((jp.get("strict") or {}).get("why") or []) + why))
-        assessed.append({"set_shown": sorted(set_shown), "bidder_shown": sorted(bidder_shown),
+        assessed.append({"set_shown": sorted(set_shown), "bidder_shown": sorted(bidder_shown), "group_shown": sorted(said_shown & group_ns),
                          "lists_shown": lists_shown, "lists_quoted": lists_quoted,
                          "project": str(jp.get("project") or ""), "project_id": pid,
                          "status": status,
@@ -3043,6 +3106,14 @@ def assess(text: str, verdict: dict, bag: EvidenceBag, *, window: date | None, b
     if open_points and verdict_value == MEETS:  # what nobody checked is never taken as met
         verdict_value, rule_applied = PARTIAL, True
     review += [f"not checked: {x}" for x in open_points]
+    for a, need in group_attrs:  # code counts the projects, the judge says for which of them the rest of the line is shown
+        seen = len({m["project_id"] or m["project"] for m in matches if a["n"] in m["group_shown"]})
+        if matches and seen < need:
+            group_gap = f"'{a['text']}': shown for {seen} of the {len(matches)} counted projects, {need} asked"
+            if verdict_value == MEETS:
+                verdict_value, rule_applied = PARTIAL, True
+            open_points.append(group_gap)
+            review.append(group_gap)
     # ---- number of projects (in code): distinct projects that pass every per-project condition ('match');
     # close projects never count towards the number
     count = {"required": cinfo["n"], "options": cinfo["options"], "counted": [], "satisfied_option": None,

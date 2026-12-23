@@ -79,3 +79,4 @@
 }
 
 .ev-open { margin-left: auto; height: 28px; font-size: var(--fs-caption); }
+.ev-not-checked { font-weight: 500; color: var(--heading); }

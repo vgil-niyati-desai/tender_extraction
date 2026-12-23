@@ -310,7 +310,7 @@ def _shape_criterion(c: dict[str, Any]) -> dict[str, Any]:
     return {"verdict": c.get("verdict"), "basis": c.get("basis"), "needs_review": bool(c.get("needs_review")),
             "review_reasons": [_scrub(r) for r in _strs(c.get("review_reasons"))], "explanation": _scrub(c.get("explanation")),
             "parts": parts, "evidence": evidence, "gaps": _strs(c.get("gaps")), "fixable": _strs(c.get("fixable")),
-            "actions": _strs(c.get("actions")), "error": False,
+            "actions": _strs(c.get("actions")), "error": False, "not_checked": [_scrub(w) for w in _strs(c.get("not_checked"))],
             "similar_work": bool((set(_strs(c.get("check_types"))) | {str(p.get("check_type")) for p in c.get("parts") or []
                                                                    if isinstance(p, dict)}) & SIMILAR_WORK_TYPES)}
 
