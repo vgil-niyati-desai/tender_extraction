@@ -117,3 +117,11 @@ def passed(side: str, path: Path | None = None) -> set[str]:
         return {k for k in KINDS if k not in NEVER and isinstance(data.get(k), dict) and data[k].get(side) == "passed"}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return set()
+
+
+def hints_on(path: Path | None = None) -> bool:
+    """May a closed row carry the hint of gate.hint? Off unless the settings say exactly true (``show_hints``)."""
+    try:
+        return json.loads((path or Path(os.environ.get("KIND_GATE_SETTINGS") or SETTINGS)).read_text(encoding="utf-8")).get("show_hints") is True
+    except (OSError, ValueError, AttributeError):
+        return False

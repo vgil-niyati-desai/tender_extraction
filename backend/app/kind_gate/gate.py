@@ -220,3 +220,25 @@ def at_reading(verdicts: dict[str, Any]) -> dict[str, Any]:
         return verdicts
     then = set((verdicts.get("kind_gate") or {}).get("passed") or [])
     return gate_pq(verdicts, then & passed("eligibility"))
+
+
+FOUND = "All parts found, please confirm."
+OPEN = "Something is missing or unclear"
+
+
+def hint(row: dict[str, Any]) -> str:
+    """For a CLOSED eligibility row, beside 'A person decides': did the app find every part with its papers, or what is missing or unclear. A way to sort the
+    work, no answer: never the word of a verdict. '' for a row the gate did not close, a declaration of the bidder, a failed row."""
+    if not row.get("person_decides") or not row.get("kinds_not_passed") or row.get("basis") == "declaration" or row.get("error"):
+        return ""
+    own = _restore(copy.deepcopy(row))
+    if own.get("verdict") == "Meets" and own.get("evidence") and not own.get("not_done"):
+        return FOUND
+    words = lambda k: [f"'{w}'" for w in _told_all(own.get(k))]  # noqa: E731
+    parts = [p for p in own.get("parts") or [] if isinstance(p, dict) and not p.get("report") and p.get("unchecked_condition") is None]
+    why = [f"{start} {', '.join(got[:4])}" for start, got in (("not shown by the papers:", words("not_shown")), ("nobody has checked:", words("not_checked"))) if got]
+    why += ["the check was not finished for a technical reason"] if own.get("not_done") else []
+    why += [t for p in parts if p.get("verdict") != "Meets" and (t := told(p.get("part")).rstrip(" .:;"))][:4]
+    why = list(dict.fromkeys(why)) or [t.rstrip(" .;") for g in own.get("gaps") or [] if (t := told(g))][:2]
+    why = ([] if own.get("evidence") else ["no paper was found"]) + why or ["see the reasons below"]
+    return f"{OPEN}: {'; '.join(why)}."

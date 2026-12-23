@@ -1,5 +1,6 @@
 {
  "_note": "DECISIONS 13. Only 'passed' lets the app decide a kind; every other word means a person decides. Changed only after the measurement, on Vansh's word.",
+ "show_hints": false,
  "kinds": {
   "turnover": {
    "name": "Turnover",

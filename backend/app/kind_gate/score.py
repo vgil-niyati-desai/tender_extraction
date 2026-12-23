@@ -196,23 +196,53 @@ def _share(c: dict[str, int]) -> str:
     return f"{c['too_careful']} of {c['rows']} ({round(100 * c['too_careful'] / c['rows'])} %)" if c["rows"] else "no rows"
 
 
+ANSWERS = ("Meets", "Partially Meets", "Unable to Verify", "Does Not Meet")
+
+
+def answers_table(rows: list[dict[str, Any]], kinds: list[str]) -> list[str]:
+    """Per kind: how often each answer of the app was right, and right with its proof. The app's own verdict, behind the gate."""
+    out = []
+    for title, some in (("Rows nobody tuned on", [r for r in rows if not r["tuned_on"]]), ("Live round", [r for r in rows if r["source"] == "live"])):
+        out += [f"### How often each answer was right: {title.lower()}", "", "Read: right of given (of those, with right proof).", "",
+                "| Kind | " + " | ".join(ANSWERS) + " | Not judged |", "|" + "---|" * 6]
+        for k in kinds:
+            mine = [r for r in some if k in r["kinds"]]
+            cells = []
+            for a in ANSWERS:
+                said = [r for r in mine if a in r["got"]]
+                cells.append(f"{sum(r['verdict_right'] for r in said)} of {len(said)} ({sum(r['proof_right'] for r in said)})" if said else "never given")
+            out.append(f"| {KINDS[k]} | {' | '.join(cells)} | {sum(NOT_JUDGED in r['got'] for r in mine)} |")
+        out.append("")
+    return out
+
+
+def false_answers(rows: list[dict[str, Any]]) -> list[str]:
+    """Every false Meets and false Does Not Meet by name."""
+    bad = [r for r in rows if r["false_meets"] or r["false_dnm"]]
+    return [f"- {'FALSE MEETS' if r['false_meets'] else 'FALSE DOES NOT MEET'}: {_md(r['tender'], 60)} {r['row']} ({', '.join(KINDS[k] for k in r['kinds'])}; {r['source']}), "
+            f"expected {' or '.join(r['accepted'])}" for r in bad] or ["None."]
+
+
 def report(res: dict[str, Any]) -> str:
-    out = ["# Which kinds of condition the app may decide", "", res["rule"] + ". Only rows nobody tuned on count for passing; a false Meets or a false Does Not "
-           "Meet in the live round blocks a kind also on a tuned row. A row counts in every kind it has.", ""]
+    out = ["# How right the app's own answers are, per kind of condition", "", res["rule"] + ". Only rows nobody tuned on count for passing; a false Meets or a false Does Not "
+           "Meet in the live round blocks a kind also on a tuned row. A row counts in every kind it has.", "",
+           "This table opens nothing. The gate stays closed for every kind until Vansh opens it by hand.", ""]
     for side in SIDES:
         used = {k: v for k, v in res["kinds"][side].items() if v["all"]["rows"] or k not in NEVER}
         out += [f"## {side.capitalize()} rows", "", "| Kind | Result | Rows that count | Verdict right | Verdict and proof right | False Meets | False Does Not Meet | "
-                "Live round: right of rows | Tuned rows, only listed: right of rows | " + ("Too careful: right word, fewer marks than the key | " if side == "technical" else "") + "Why not passed |",
+                "Live round: right of rows | Tuned rows, only listed: right of rows | " + ("Too careful: right word, fewer marks than the key | " if side == "technical" else "") + "What is short |",
                 "|" + "---|" * (11 if side == "technical" else 10)]
         for k, v in used.items():
             c = v["counting"]
-            out.append(f"| {KINDS[k]} | {'**PASSED**' if v['passed'] else 'not passed'} | {c['rows']} | {c['verdict_right']} | {c['both_right']} | {c['false_meets']} | "
+            out.append(f"| {KINDS[k]} | {'reaches the marks' if v['passed'] else 'below the marks'} | {c['rows']} | {c['verdict_right']} | {c['both_right']} | {c['false_meets']} | "
                        f"{c['false_dnm']} | {v['live']['both_right']} of {v['live']['rows']} | {v['tuned']['both_right']} of {v['tuned']['rows']} | "
                        + (f"{_share(c)}; live round {_share(v['live'])} | " if side == "technical" else "") + f"{'; '.join(v['why_not'])} |")
         few = [f"{KINDS[k]} ({v['counting']['rows']})" for k, v in used.items() if k not in NEVER and v["counting"]["rows"] < MIN_ROWS]
         out += ["", f"Fewer than {MIN_ROWS} rows that count: {', '.join(few) or 'none'}.", ""]
         if side == "technical" and (n := sum(r.get("fewer_marks", False) for r in res["rows"] if r["side"] == side)):
             out += [f"{n} rows prove fewer marks than the key: too careful, listed but not counted as wrong.", ""]
+        out += [*answers_table([r for r in res["rows"] if r["side"] == side], list(used)), "### False Meets and false Does Not Meet by name", "",
+                *false_answers([r for r in res["rows"] if r["side"] == side]), ""]
     out += ["## Every row", "", "| Tender | Row | Kinds | Source | Expected | App said | Verdict | Proof | Remark |", "|" + "---|" * 9]
     for r in res["rows"]:
         bad = " FALSE MEETS" * r["false_meets"] + " FALSE DOES NOT MEET" * r["false_dnm"]

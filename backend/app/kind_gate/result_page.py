@@ -13,9 +13,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .gate import at_reading, documents_found, gate_tq, told, tq_answer
+from .gate import FOUND, OPEN, at_reading, documents_found, gate_tq, hint, told, tq_answer
+from .kinds import hints_on
 
 ANSWERS = {"Meets": ("Met", "ok"), "Partially Meets": ("Partly met", "part"), "Does Not Meet": ("Not met", "bad"), "Unable to Verify": ("No proof found", "open")}
+HINT_NOTE = ("The line beside 'A person decides' only sorts the work: it says whether the app found something for every part of the condition. It is not an answer and it can be wrong. "
+             "Every condition must be read by a person, also those where all parts were found.")
 STAGES = {"submission": "To hand in with the bid", "post_award": "After the award", "later_stage": "Later stage or scored", "price_bid": "Price bid"}
 CSS = """:root{--line:#d5d9e0;--soft:#f5f6f8;--ink:#1d2330;--grey:#5b6474}
 *{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:#fff;margin:0 auto;padding:24px 16px 60px;max-width:980px}
@@ -77,16 +80,19 @@ def _reason(row: dict[str, Any]) -> list[str]:
     return out
 
 
-def eligibility(rubric: dict[str, Any], run: dict[str, Any]) -> tuple[str, dict[str, int]]:
+def eligibility(rubric: dict[str, Any], run: dict[str, Any], hints: bool = False) -> tuple[str, dict[str, int]]:
     rows, counts, out = {str(c["id"]): c for c in run.get("criteria") or []}, {}, []
     for q in [q for q in rubric.get("pq_criteria") or [] if (q.get("stage") or "bid") == "bid"]:
         c = rows.get(str(q["id"]))
         name, tone = _answer(c) if c else ("Not checked", "open")
-        counts[name] = counts.get(name, 0) + 1
         c = c or {}
+        line = hint(c) if hints else ""
+        said = f"{name}: {FOUND.rstrip('.').lower() if line == FOUND else OPEN.lower()}" if line else name
+        counts[said] = counts.get(said, 0) + 1
         where = " · ".join(x for x in (_t(q["id"]), f"tender {_t(q.get('rfp_page'))}" if q.get("rfp_page") else "") if x)
         checks = [_t(r, 400) for r in c.get("review_reasons") or [] if not str(r).startswith(("A person decides", "not checked: '"))]  # said above, and under 'What is missing'
         out.append(f'<div class="row"><div class="head"><span><b>{_t(q.get("title"), 160)}</b> <span class="grey">{where}</span></span><span class="tag {tone}">{name}</span></div>'
+                   + (f'<p class="first">{_t(line, 500)}</p>' if line else "") +
                    f"<blockquote>{_t(q.get('requirement'))}</blockquote>{_list('What was found', _reason(c))}{_papers(c)}"
                    f"{_list('Could not be checked for a technical reason: run this row again', [_t(w, 200) for w in c.get('not_done') or []])}"
                    f"{_list('What is missing', [_t(told(g), 300) for g in c.get('gaps') or []])}"
@@ -120,12 +126,13 @@ def technical(run: dict[str, Any]) -> str:
     return head + "".join(out)
 
 
-def page(rubric: dict[str, Any], pq: dict[str, Any], tq: dict[str, Any] | None, notes: list[str] = ()) -> str:
+def page(rubric: dict[str, Any], pq: dict[str, Any], tq: dict[str, Any] | None, notes: list[str] = (), hints: bool | None = None) -> str:
+    hints = hints_on() if hints is None else hints
     pq = at_reading(pq)
     if tq is not None and "kind_gate" not in tq:
         tq = gate_tq(tq, set())
     m = rubric.get("tender_meta") or {}
-    body, counts = eligibility(rubric, pq)
+    body, counts = eligibility(rubric, pq, hints)
     other = [q for q in rubric.get("pq_criteria") or [] if (q.get("stage") or "bid") != "bid"]
     facts = [("Authority", m.get("authority")), ("Reference", m.get("reference_no")), ("Last day for the bid", m.get("final_submission_date")), ("Estimated value", m.get("estimated_value"))]
     table = "".join(f"<tr><th>{k}</th><td>{_t(v)}</td></tr>" for k, v in facts if v)
@@ -133,7 +140,7 @@ def page(rubric: dict[str, Any], pq: dict[str, Any], tq: dict[str, Any] | None, 
     rest = "".join(f"<tr><td>{_t(q.get('title'), 160)}</td><td>{STAGES.get(str(q.get('stage')), _t(q.get('stage')))}</td><td>{_t(q.get('rfp_page'))}</td></tr>" for q in other)
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{_t(m.get("title"), 90)}</title>'
             f"<style>{CSS}</style></head><body><h1>{_t(m.get('title'), 300)}</h1><p class=\"grey\">Checked against VGIL's documents. Suggestions only: a person confirms every answer before the bid.</p>"
-            + "".join(f'<div class="note">{_t(n)}</div>' for n in notes) + f"<table>{table}</table>"
+            + "".join(f'<div class="note">{_t(n)}</div>' for n in [*notes, *([HINT_NOTE] if hints else [])]) + f"<table>{table}</table>"
             f"<h2>Eligibility in short</h2><table><tr><th>Answer</th><th>Conditions</th></tr>{summary}</table>"
             f"<h2>Eligibility, condition by condition</h2>{body}"
             + (f"<h2>Technical marks</h2>{technical(tq)}" if tq and tq.get("items") else "<h2>Technical marks</h2><p>The tender gives no technical marks.</p>")
@@ -147,10 +154,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--pq", required=True)
     ap.add_argument("--tq")
     ap.add_argument("--note", action="append", default=[])
+    ap.add_argument("--hints", action="store_true", help="show the hint beside 'A person decides' (else as the settings say; off)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     read = lambda f: json.loads(Path(f).read_text(encoding="utf-8")) if f else None  # noqa: E731
-    text = page(read(a.rubric), read(a.pq), read(a.tq), a.note)
+    text = page(read(a.rubric), read(a.pq), read(a.tq), a.note, a.hints or None)
     Path(a.out).write_text(re.sub(r"[ \t]+\n", "\n", text), encoding="utf-8")
     print(a.out)
     return 0

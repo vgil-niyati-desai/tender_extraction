@@ -181,3 +181,17 @@ def test_a_failed_row_is_not_judged_and_a_row_people_score_is_unable_to_verify()
     assert S.score_row("technical", want, [{"id": "TQ-1", "type": "error", "error": "x", "verdict": None}])["got"] == ["not judged"]
     person = S.score_row("technical", want, [{"id": "TQ-1", "type": "person", "covered": False, "verdict": None, "max_marks": 5.0}])
     assert person["got"] == ["Unable to Verify"] and person["verdict_right"] and "staff" in person["kinds"]
+
+
+def test_the_report_counts_every_answer_names_the_false_ones_and_opens_nothing(tmp_path):
+    d = tmp_path / "r"
+    d.mkdir()
+    row = lambda i, v, f: {"id": i, "verdict": v, "basis": "evidence", "parts": [{"part": "Turnover", "check_type": "turnover", "verdict": v, "evidence_ids": ["E1"]}], "evidence": [{"id": "E1", "file_name": f}]}  # noqa: E731
+    (d / "verdicts.json").write_text(json.dumps({"criteria": [row("PQ-1", "Meets", "a.pdf"), row("PQ-2", "Meets", "wrong.pdf"), row("PQ-3", "Meets", "a.pdf"), row("PQ-4", "Unable to Verify", "a.pdf")]}))
+    want = [{"tender": "T", "row": f"PQ-{n}", "accepted": [a], "proof": [["a.pdf"]]} for n, a in ((1, "Meets"), (2, "Meets"), (3, "Partially Meets"), (4, "Unable to Verify"))]
+    res = S.score(S.load_answers([answers(tmp_path, want)]), {"T": [d]})
+    text = S.report(res)
+    line = next(x for x in text.split("rows nobody tuned on\n")[1].splitlines() if x.startswith("| Turnover"))
+    assert line == "| Turnover | 2 of 3 (1) | never given | 1 of 1 (1) | never given | 0 |"
+    assert "- FALSE MEETS: T PQ-3 (Turnover; unseen), expected Partially Meets" in text and text.count("- FALSE") == 1
+    assert "opens nothing" in text and "PASSED" not in text

@@ -95,3 +95,47 @@ def test_a_question_without_an_answer_is_said_on_the_page():
     run["criteria"][0]["not_done"] = ["whether 'last' is covered"]
     text = P.page(rubric, G.gate_pq(run, set()), None)
     assert "run this row again" in text and "whether &#x27;last&#x27; is covered" in text
+
+
+def _closed(**kw):
+    rubric, run = _run()
+    run["criteria"][0].update(kw)
+    return rubric, G.gate_pq(run, set())
+
+
+def test_the_hint_sorts_closed_rows_and_never_says_a_verdict():
+    rubric, run = _closed()
+    assert G.hint(run["criteria"][0]) == "All parts found, please confirm."
+    text = P.page(rubric, run, None, hints=True)
+    assert "All parts found, please confirm." in text and "A person decides: all parts found, please confirm</td><td>1" in text and "it can be wrong" in text
+    assert "A person decides</span>" in text and not any(w in text for w in ("Meets", "Does Not Meet", ">Met<"))
+
+
+@pytest.mark.parametrize("change, says", [
+    ({"evidence": []}, "no paper was found"),
+    ({"verdict": "Unable to Verify", "not_shown": ["in Bihar", "Meets the rule"]}, "not shown by the papers: 'in Bihar'"),
+    ({"verdict": "Unable to Verify", "not_checked": ["for banks"]}, "nobody has checked: 'for banks'"),
+    ({"not_done": ["last"]}, "the check was not finished for a technical reason"),
+    ({"verdict": "Does Not Meet", "parts": [{"part": "Turnover", "check_type": "turnover", "verdict": "Does Not Meet", "explanation": "Does Not Meet: too low"}]}, "unclear: Turnover."),
+    ({"verdict": "Partially Meets", "parts": [], "gaps": ["FY 2021-22 not shown"]}, "FY 2021-22 not shown")])
+def test_anything_but_a_full_find_with_papers_is_missing_or_unclear(change, says):
+    rubric, run = _closed(**change)
+    got = G.hint(run["criteria"][0])
+    assert got.startswith("Something is missing or unclear: ") and says in got and "Meet" not in got
+    assert says.replace("'", "&#x27;") in P.page(rubric, run, None, hints=True)
+
+
+def test_the_hint_is_off_until_it_is_switched_on(monkeypatch, tmp_path):
+    rubric, run = _closed()
+    assert "All parts found" not in P.page(rubric, run, None) and "it can be wrong" not in P.page(rubric, run, None)
+    for value, shown in ((True, True), ("true", False), (1, False), (False, False)):
+        (tmp_path / "s.json").write_text(json.dumps({"show_hints": value, "kinds": {}}))
+        monkeypatch.setenv("KIND_GATE_SETTINGS", str(tmp_path / "s.json"))
+        assert ("All parts found" in P.page(rubric, run, None)) is shown
+
+
+def test_no_hint_on_a_declaration_a_failed_row_an_open_kind_or_a_technical_row():
+    assert not G.hint(_closed(basis="declaration", verdict="Unable to Verify")[1]["criteria"][0]) and not G.hint(_closed(error="x")[1]["criteria"][0])
+    assert not G.hint(G.gate_pq(_run()[1], {"turnover"})["criteria"][0])
+    item = {"id": "TQ-1", "type": "experience", "covered": True, "title": "Projects", "max_marks": 10.0, "proven_marks": 10.0, "units": [], "evidence": [], "pq": [], "verdict": "Meets", "evidence_verdict": "Meets"}
+    assert "All parts found" not in P.page({"tender_meta": {"title": "T"}}, {}, {"items": [item], "totals": {}}, hints=True)
