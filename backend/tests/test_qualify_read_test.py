@@ -287,6 +287,10 @@ def test_a_new_subject_inside_a_sentence_is_seen():
     assert [S.other_party(c.sentence) for c in S.conditions(row, asked)] == [None, "OEM", None]
 
 
+def test_certificate_and_certification_are_one_word():
+    assert R._content("certifications") == R._content("certificates")
+
+
 def test_the_name_of_a_part_is_no_sign_that_its_words_were_read():
     """'At least 50 employees of whom 20 are certified ethical hackers': the check names its part so and counts the 50 only."""
     row = "The bidder should have at least 50 employees of whom 20 are certified ethical hackers."
@@ -328,6 +332,57 @@ def test_a_rule_reads_only_where_it_reaches_the_meets_itself():
     crit = {"id": "A", "requirement": "5 harbour pilots on the rolls", "_types": ["personnel"]}
     ctx = Ctx(None, QualifyLLM(enabled=False), date(2026, 6, 1), {})
     assert R.read_by_rules(ctx, crit, judge, ["harbour pilots"]) == {} and R.read_by_rules(ctx, crit, met, ["harbour pilots"])
+
+
+FILL = " The harbour office keeps a register of every ferry that calls at the port during the monsoon and the dry season." * 15
+
+
+class _PerPiece(_Answers):
+    """Lists every piece as one phrase per sentence, and refuses the pieces that hold ``bad``."""
+
+    def __init__(self, bad="nothing"):
+        super().__init__(*[None] * 50)
+        self.bad, self.lists = bad, []
+
+    def json_call(self, purpose, system, user, **k):
+        if purpose != "asked_list":
+            return super().json_call(purpose, system, user, **k)
+        text = user.split("Text: ", 1)[1].split("\n\nYour last answer")[0]
+        self.lists.append(text)
+        return {"asked": [{"words": "not printed there" if self.bad in text else text, "kind": "bidder"}], "not_asked": []}
+
+
+def test_a_long_row_is_split_by_code_before_it_is_listed():
+    ctx = Ctx(None, _PerPiece(), date(2026, 6, 1), {})
+    row = "The bidder should have valid GST registration." + FILL
+    got = S.take_apart(ctx, row)
+    assert got["path"] == "pieces" and got["ok"] and len(got["asked"]) > 1 and all(len(x) <= S.PIECE for x in ctx.llm.lists)
+    assert [a["n"] for a in got["asked"]] == list(range(1, len(got["asked"]) + 1))
+
+
+def test_must_not_pass_over_a_piece_without_a_list(tmp_path):
+    text = "The bidder should have valid GST registration." + FILL + " The bidder must hold a harbour pilot licence."
+    ctx = _ctx(tmp_path, IDENTITY_DOCS, IDENTITY_PAGES)
+    ctx.llm = _PerPiece("pilot licence")
+    listed = S.take_apart(ctx, text)
+    assert len(listed["unlisted"]) == 1
+    crit = {"id": "A", "title": "", "requirement": text, "_types": ["tax_registration"]}
+    got = S.hold(ctx, crit, {"verdict": "Meets", "check_types": ["tax_registration"], "parts": [{"part": "GST", "verdict": "Meets", "explanation": "x"}]}, listed, PL._judge_row)
+    assert got["verdict"] == "Unable to Verify" and any("could not be taken apart" in x for x in got["not_checked"])
+
+
+def test_a_refused_list_falls_back_to_the_clauses_of_the_code():
+    ctx = Ctx(None, _PerPiece("GST"), date(2026, 6, 1), {})
+    got = S.take_apart(ctx, "The bidder should have valid GST registration, an office in Pune and a turnover of Rs. 1,00,00,000.")
+    assert got["path"] == "code" and [a["words"] for a in got["asked"]] == ["The bidder should have valid GST registration", "an office in Pune", "a turnover of Rs. 1,00,00,000"]
+    assert not S.take_apart(Ctx(None, _Lists(), date(2026, 6, 1), {}), "The bidder should have valid GST registration.")["ok"]  # no answer: closed
+
+
+@pytest.mark.parametrize("sentence, only", [
+    ("The bidder shall submit an undertaking that it has not been blacklisted by any authority.", True), ("The bidder shall submit an undertaking that its turnover is Rs. 50 crore.", False),
+    ("The bidder should have an office in Pune.", False)])
+def test_only_a_plain_declaration_needs_no_list(sentence, only):
+    assert S._only_declared(sentence) is only
 
 
 def test_the_first_line_reaches_the_screen(tmp_path):

@@ -49,7 +49,7 @@ def _content(text: str) -> set[str]:
     for w in _WORDS.findall(str(text or "").lower().replace("organiz", "organis").replace("authoriz", "authoris")):
         w = w.strip(".,").replace(",", "")
         if w and (w not in _LIGHT) and (len(w) > 1 or w.isdigit()):
-            out.add(w if w[0].isdigit() else re.sub(r"(?<=[a-z]{3})(?:ments?|ations?|ions?|ing|ed|ies|es|s|y|e)$", "", w))
+            out.add(w if w[0].isdigit() else re.sub(r"(?<=[a-z]{3})(?:ments?|ations?|ates?|ions?|ing|ed|ies|es|s|y|e)$", "", w))
     return out
 
 

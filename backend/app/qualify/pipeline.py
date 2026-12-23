@@ -11,7 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks, link, papers, services, single, versions
+from . import checks, kinds, link, papers, services, single, versions
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience, experience_text, min_value
 from .llm import QualifyLLM
@@ -138,6 +138,11 @@ def scan_notes(parts: list[dict[str, Any]], bag: EvidenceBag, asks_value: bool =
 
 
 def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
+    """The verdict of a row, every part with its kind of condition (kinds.py)."""
+    return kinds.label(_evaluate(ctx, crit))
+
+
+def _evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     """The verdict of a row; of a condition the tender states in two versions, that of the stricter one (versions.py)."""
     verdict = versions.judge_versions(ctx, crit, lambda c: _judge_row(ctx, c))
     verdict = single.could_not_run(ctx, verdict)
@@ -332,7 +337,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
             r["basis"], r["deleted_by_corrigendum"] = "deleted_by_corrigendum", deleted
             r["actions"] = []
             r["criterion_fingerprint"] = fingerprint
-            results.append(r)
+            results.append(kinds.label(r))
             continue
         try:
             results.append(evaluate(ctx, crit))
@@ -341,6 +346,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
                                                 f"evaluation failed: {type(error).__name__}: {error}",
                                                 decided_by="none", gaps=["evaluation error"])], []))
             results[-1]["error"] = f"{type(error).__name__}: {error}"
+            results[-1] = kinds.label(results[-1])
         results[-1]["criterion_fingerprint"] = fingerprint
     with ctx.stage("identity"):  # rerun over every company document read during the run
         flags = checks.id_crosscheck(ctx)
