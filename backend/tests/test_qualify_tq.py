@@ -936,3 +936,19 @@ def test_a_project_the_two_readings_dispute_is_possible_and_never_counted(monkey
     ask(monkeypatch, v)
     row = M.evaluate_item(paper_ctx("The tax portal is live.", {1: "The tax portal is live"}), SLABS)
     assert [u["status"] for u in row["units"]] == ["possible"] and row["evidence_verdict"] == I.PARTIAL and row["proven_marks"] == 0.0
+
+
+@pytest.mark.parametrize("letter_date, words, status", [
+    ("2025-09-21", "The tax portal is live", "proven"),    # the certificate was there before the bid (1 June 2026), only an extra agreement came later
+    ("2026-07-10", "The tax portal is live", "possible"),  # the certificate itself is late
+    (None, "The tax portal is live", "possible"),          # nobody knows when it was written
+    ("2025-09-21", None, "possible")])                     # in time, but it does not name the work
+def test_a_later_extra_paper_takes_nothing_from_a_timely_certificate(monkeypatch, letter_date, words, status):
+    a = {**assessed("Tax portal", "p1", ["e1", "e2"], "close"), "shows": [1], "caveats": ["partly shown by papers dated after 2026-06-01: later agreement.pdf (2026-08-01)"]}
+    v = pq([a], [{**ev("e1", "p1"), "document_date": letter_date}, {**ev("e2", "p1", dtype="Agreement"), "document_date": "2026-08-01"}], "Partially Meets")
+    v["requirement"] = "Experience in tax portals."
+    v["parts"][0]["attributes"] = [{"n": 1, "text": "tax portal", "core": True}]
+    ask(monkeypatch, v)
+    row = M.evaluate_item(paper_ctx("The tax portal is live.", {1: words}), SLABS)
+    u = row["units"][0]
+    assert u["status"] == status and ("e2" in u["evidence_ids"]) is (letter_date != "2025-09-21")  # the late paper is set aside with a timely one

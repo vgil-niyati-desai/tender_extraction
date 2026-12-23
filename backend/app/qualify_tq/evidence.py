@@ -554,6 +554,15 @@ def unpaid(pages: dict[int, str]) -> str | None:
     return None
 
 
+_LATE = "partly shown by papers dated after"
+
+
+def in_time(e: dict[str, Any], cutoff: Any) -> bool:
+    """The paper's PMS record dates it on or before the day the row is judged at; an undated paper is not known to be in time."""
+    day = str(e.get("document_date") or "")[:10]
+    return bool(cutoff) and bool(re.fullmatch(r"\d{4}-\d\d-\d\d", day)) and day <= cutoff.isoformat()
+
+
 def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, printed_list: bool, requirement: str = "") -> None:
     """A proven unit stays proven only for what its real completion paper names (DECISIONS 2). ``proven_items``: the listed things
     that paper names; a listed thing that only the order names is possible. Without a list, every asked work must be named."""
@@ -561,9 +570,18 @@ def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str, prin
     for u in units:
         if u["status"] == "dropped":
             continue
-        info = u["status"] != PROVEN and not u["_part_only"]  # already only possible: its paper is read to SHOW the part it proves
         by_id = {e["id"]: e for e in u["_evidence"]}
         done = [by_id[i] for i in completion_proof(list(by_id), by_id)[0]]
+        if u["_late"]:  # a later paper beside it takes nothing from a completion paper that was there before the bid: judged on the timely papers alone
+            cutoff = status_date(requirement) or P.reference_date(requirement, ctx.bid_date)[0]
+            timely = [e for e in done if in_time(e, cutoff)]
+            if timely:
+                late = {e["id"] for e in u["_evidence"] if e.get("document_date") and not in_time(e, cutoff)}
+                u["_evidence"] = [e for e in u["_evidence"] if e["id"] not in late]
+                u["evidence_ids"] = [i for i in u["evidence_ids"] if i not in late]
+                u.update(status=PROVEN, why=[w for w in u["why"] if not w.startswith(_LATE)], to_get=None)
+                done, by_id = timely, {e["id"]: e for e in u["_evidence"]}
+        info = u["status"] != PROVEN and not u["_part_only"]  # already only possible: its paper is read to SHOW the part it proves
         texts = {d: ctx.doc(d, pages="1-4", max_chars=7000)[1] for d in {e["pms_doc_id"] for e in done}} if ctx.llm.enabled else {}
         mails = {d for d, t in texts.items() if is_email(t)}
         if mails:
@@ -678,6 +696,8 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
                       "value_any": anyv, "states": _states(" ".join([client] + [e["quote"] for e in ev])),
                       "dates": a.get("dates"), "judge_reason": a.get("judge_reason"),
                       "shown_items": [x["option"] for x in a.get("alternatives_quoted") or []],
+                      "_late": a["status"] == "close" and a.get("work_type") == "same" and not a.get("missing") and not open_ and not a.get("disputed")
+                      and bool(a.get("caveats")) and all(str(c).startswith(_LATE) for c in a["caveats"]),
                       "_part_only": bool(a.get("part_only")), "_missing": list(a.get("open_conditions") or []),
                       "_core": [x["text"] for x in p.get("attributes") or [] if x.get("core") and x["n"] in (a.get("shows") or [])
                                 and not (x.get("options") and a.get("alternatives_quoted"))],
@@ -692,7 +712,7 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
         if u.pop("_part_only") and not any(not _is_state(t) for t in u.get("named_when_done") or {}):  # a part of what is asked counts only when it is itself proven
             u["status"] = "dropped"
             dropped.append(f"{u['unit']}: {'; '.join(u['why'])}")
-        u.pop("_core", None), u.pop("_missing", None)
+        u.pop("_core", None), u.pop("_missing", None), u.pop("_late", None)
     units = [u for u in units if u["status"] != "dropped"]
     rejected = [f"{a['project']}: {'; '.join(a.get('caveats') or []) or a.get('judge_reason') or 'different work'}"
                 for a in p["assessments"] if a["status"] == "related"]
