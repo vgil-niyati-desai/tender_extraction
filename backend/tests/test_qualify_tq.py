@@ -210,12 +210,12 @@ def test_all_of_a_list_needs_every_thing(monkeypatch):
     assert M.evaluate_item(CTX, row_)["proven_marks"] == 5.0
 
 
-def gap_ctx(answer):
-    """Both models read SLABS as printed; the gap question gets `answer`."""
+def gap_ctx(answer, kind="client_size"):
+    """Both models read SLABS as printed; the gap question gets `answer` and says what the condition is about."""
     bands = {"earns": "experience", "kind": "bands", "counts": "projects", "bands": [{"from": 1, "to": 1, "marks": 8}, {"from": 2, "to": None, "marks": 10}]}
 
     def reply(purpose, *a, **k):
-        return bands if purpose == "tq_read" else {"answers": [{"project": 1, "condition": 2, "answer": answer}]} if answer else None
+        return bands if purpose == "tq_read" else {"answers": [{"project": 1, "condition": 2, "kind": kind, "answer": answer}]} if answer else None
     return SimpleNamespace(**{**CTX.__dict__, "llm": SimpleNamespace(enabled=True, fast_model="f", judge_model="j", json_call=reply)})
 
 
@@ -236,6 +236,16 @@ def test_a_condition_the_papers_do_not_state_is_possible_a_contradicted_one_is_n
     assert (row["proven_marks"], row["possible_marks"]) == (0.0, possible)
     if possible:
         assert "client turnover of Rs 20 Cr" in row["to_get"][0]
+
+
+@pytest.mark.parametrize("kind, possible", [("scale", 8.0), ("client_size", 8.0), ("previous_vendor", 8.0), ("date", 8.0),
+                                            ("work", 0.0), ("client", 0.0), ("place", 0.0), (None, 0.0), ("something else", 0.0)])
+def test_only_a_side_condition_may_be_left_unsaid(monkeypatch, kind, possible):
+    """The work asked, the kind of client and its place are shown or they are not: a paper that is silent on them is no evidence."""
+    ask(monkeypatch, short())
+    row = M.evaluate_item(gap_ctx("not_stated", kind), SLABS)
+    assert (row["proven_marks"], row["possible_marks"]) == (0.0, possible)
+    assert row["evidence_verdict"] == (I.PARTIAL if possible else I.UTV)
 
 
 @pytest.mark.parametrize("dates, possible", [
@@ -479,8 +489,40 @@ def test_readings_that_differ_only_at_a_limit_give_the_lower_marks():
 PEOPLE = {"earns": "person", "kind": "all_or_nothing", "counts": "other", "target": None}
 
 
+def paper_ctx(text, words, reading=None):
+    """A completion paper with ``text``; the model copies ``words`` ({thing number: words}) for it, None when it does not answer."""
+    def reply(purpose, *a, **k):
+        if purpose == "tq_done":
+            return None if words is None else {"answers": [{"paper": 1, "thing": n, "words": w} for n, w in words.items()]}
+        return reading if purpose == "tq_read" else None
+    return SimpleNamespace(**{**CTX.__dict__, "doc": lambda *a, **k: ({"file_name": "letter.pdf"}, {1: text}),
+                              "llm": SimpleNamespace(enabled=True, fast_model="f", judge_model="j", json_call=reply)})
+
+
+LIST_ROW = item("UPI, IMPS, BBPS, Aadhaar Pay", "Full marks if all modules implemented.", 5, proof="Completion letters")
+
+
+@pytest.mark.parametrize("text, words, done", [
+    ("We confirm that UPI and IMPS services are operational.", {1: "UPI and IMPS services are operational", 2: "UPI and IMPS services are operational"}, ["UPI", "IMPS"]),
+    ("We confirm that the IMPS Switch is live.", {1: None, 2: "the IMPS Switch is live"}, ["IMPS"]),  # the order alone names UPI
+    ("Modules implemented:\n* cIMPS\n* IMPS\n* HR", {1: None, 2: "* IMPS"}, ["IMPS"]),  # a bare name of a module list
+    ("The Unified Payments Interface is operational.", {1: "The Unified Payments Interface is operational", 2: None}, ["UPI"]),
+    ("Thank you for your support during the audit.", {1: "UPI is operational", 2: None}, []),  # words that are not on the paper
+    ("The switch is live since May.", {1: "The switch is live since May", 2: None}, []),  # words that do not name it
+    ("We confirm that UPI is live.", None, [])])  # no answer: never proven
+def test_a_listed_thing_is_proven_only_by_a_completion_paper_that_names_it(monkeypatch, text, words, done):
+    bands = {"earns": "experience", "kind": "all_or_nothing", "counts": "other", "target": None}
+    ask(monkeypatch, pq([assessed("A", "p1", ["e1"], options=["UPI", "IMPS"])], [ev("e1", "p1")]))
+    row = M.evaluate_item(paper_ctx(text, words, bands), LIST_ROW)
+    u = row["units"][0]
+    assert u["proven_items"] == done and u["status"] == ("proven" if done else "possible")
+    assert row["evidence_verdict"] == I.PARTIAL
+    if len(done) < 2:
+        assert u["to_get"] and any("completion paper" in w for w in u["why"])
+
+
 def voting_ctx(answer):
-    return SimpleNamespace(**{**CTX.__dict__, "llm": SimpleNamespace(enabled=True, fast_model="f", judge_model="j", json_call=lambda purpose, *a, **k:
+    return SimpleNamespace(**{**CTX.__dict__, "doc": lambda *a, **k: ({"file_name": "letter.pdf"}, {1: "UPI is live."}), "llm": SimpleNamespace(enabled=True, fast_model="f", judge_model="j", json_call=lambda purpose, *a, **k:
                                                                      answer if purpose == "tq_read" else None)})
 
 
@@ -492,6 +534,7 @@ def test_people_give_the_marks_but_the_evidence_is_still_checked(monkeypatch, ti
     calls = ask(monkeypatch, pq([assessed("A", "p1", ["e1"], options=["UPI"])], [ev("e1", "p1")]))
     row = M.evaluate_item(voting_ctx(PEOPLE), item(title, text, 3, proof="Client completion letters"))
     assert calls and row["verdict"] and row["evidence_verdict"] and row["evidence"]
+    assert any("could not be checked" in w for w in row["units"][0]["why"])  # the model that reads the letter did not answer
     assert (row["proven_marks"], row["needs_person_marks"], row["marks_calculated"]) == (0.0, 3.0, False)
     assert "people give these marks" in row["person_reason"]
     adds_up(row)

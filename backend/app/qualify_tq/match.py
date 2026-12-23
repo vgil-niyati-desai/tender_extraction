@@ -27,6 +27,7 @@ from backend.app.qualify.pms_client import ReadOnlyPMS
 
 from . import evidence as E
 from . import items as I
+from . import lists as L
 from . import reading
 from . import scheme as S
 
@@ -87,13 +88,14 @@ def _set(r: Result, proven: float, total: float) -> None:
 def experience(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     r = Result()
     text = E.conditions(item)
-    if s["kind"] in ("named",) or E._ALL_OF.search(f"{item.get('title')} {item.get('description')}") or \
-            (s.get("measure") == "scale" and re.search(r"modules?", text, re.I)):
-        lead, things = E.listed_things(text)
-        if s["kind"] == "named":
-            lead, things = str(item.get("title") or ""), [b["label"] for b in s["bands"]]
-        if len(things) >= 2:
-            return _listed(ctx, item, s, text, lead, things, r)
+    # a row that counts projects, clients or states keeps its own sentence: the list is then one condition of each project
+    counts_work = s["kind"] == "compound" or s.get("measure") in ("projects", "clients", "states", "rupees")
+    listed = None if counts_work else L.read(str(item.get("title") or ""), str(item.get("description") or item.get("source_quote") or ""),
+                                             ctx.llm, item["id"])
+    if listed is None and s["kind"] == "named" and len(s["bands"]) >= 2:  # things that each have marks of their own
+        listed = {"things": [b["label"] for b in s["bands"]], "asked": None, "source": "scheme"}
+    if listed:
+        return _listed(ctx, item, s, listed, r)
     options = [o["value"] for b in s["bands"] for o in b.get("options") or []]
     by_value = s.get("measure") == "rupees" and s["kind"] in ("bands", "all_or_nothing", "proportional")
     lows = [b["lo"] for b in s["bands"]] if by_value and s["kind"] == "bands" else []
@@ -159,21 +161,26 @@ def _noun(s: dict[str, Any]) -> str:
             "employees": "people"}.get(str(s.get("measure")), str(s.get("measure") or "something the row does not name"))
 
 
-def _listed(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], text: str, lead: str, things: list[str], r: Result) -> Result:
+def _listed(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], listed: dict[str, Any], r: Result) -> Result:
     """Marks for a list of things: all of them, each on its own, or how many of them one project covers. PQ reads the
     list as alternatives and records, with quoted words, which of them each project shows."""
+    things = listed["things"]
     short = {t: E.short_name(t) for t in things} if s["kind"] != "named" else {t: t for t in things}
     if len(set(short.values())) < len(things):
         short = {t: t for t in things}
-    v = (E.ask_pq(ctx, item, E.list_requirement(lead, list(short.values())), "experience_similar_works"))
+    asked = L.question(listed, short) if listed["asked"] else E.list_requirement(str(item.get("title") or ""), list(short.values()))
+    parent = str(item.get("_parent_text") or "").strip()
+    v = E.ask_pq(ctx, item, f"{parent.rstrip('.')}. {asked}" if parent else asked, "experience_similar_works")
+    r.notes.append(f"asked as a list ({listed['source']}): {asked}")
     units, r.rejected = E.project_units(ctx, v, count_clients=False)
     r.take(v)
     clean = {re.sub(r"\W+", " ", x.lower()).strip(): t for t, x in short.items()}
 
-    def shown(us: list[dict[str, Any]]) -> set[str]:
-        return {clean.get(re.sub(r"\W+", " ", x.lower()).strip(), x) for u in us for x in u["shown_items"]} & set(things)
+    def shown(us: list[dict[str, Any]], key: str = "shown_items") -> set[str]:
+        got = {x for u in us for x in (u.get(key) if u.get(key) is not None else u["shown_items"])}
+        return {clean.get(re.sub(r"\W+", " ", x.lower()).strip(), x) for x in got} & set(things)
     proven_units = [u for u in units if u["status"] == E.PROVEN]
-    have, could = shown(proven_units), shown(units)
+    have, could = shown(proven_units, "proven_items"), shown(units)
     missing = [t for t in things if t not in could]
     r.units = units
     r.evidence_verdict = I.MEETS if have == set(things) else I.PARTIAL if could else I.UTV
@@ -185,12 +192,12 @@ def _listed(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], text: str, lead: 
         _set(r, min(pick([mk[t] for t in things if t in have] or [0.0]), s["max_marks"]),
              min(pick([mk[t] for t in things if t in could] or [0.0]), s["max_marks"]))
     elif s.get("measure") == "scale" and s["kind"] == "bands":  # how many of the listed modules one project (or both) covers
-        def best(us: list[dict[str, Any]]) -> int:
-            sets = [shown([u]) for u in us]
+        def best(us: list[dict[str, Any]], key: str = "shown_items") -> int:
+            sets = [shown([u], key) for u in us]
             if _BOTH_PROJECTS.search(str(item.get("description") or "")):
                 return max((len(a & b) for a, b in combinations(sets, 2)), default=0)
             return max((len(x) for x in sets), default=0)
-        n, m = best(proven_units), best(units)
+        n, m = best(proven_units, "proven_items"), best(units)
         _set(r, S.marks_for(s, n) if n else 0.0, max((S.marks_for(s, k) for k in range(1, m + 1)), default=0.0))
         r.basis = f"{n} of the listed modules proven, {m} with the orders" if m else None
         r.evidence_verdict = None

@@ -19,6 +19,7 @@ from backend.app.qualify import pipeline
 from backend.app.qualify.context import PROOF_RANK, Ctx
 from backend.app.qualify.experience import (AWARD_DOCS, award_amounts, by_client, client_identity, completion_proof, distinct_projects, lookback,
                                             needs_completion_proof, required_counts, status_date)
+from backend.app.qualify.quotes import verify_quote
 
 from . import items as I
 from . import scheme as S
@@ -149,14 +150,25 @@ _SETTLED = re.compile(r"before the look-back start|no quoted amount|is after|awa
                       r"different kind of work|value and date must come", re.I)
 MAX_OPEN = 2  # a project that leaves more of the row's conditions unsaid is not one step short
 
+_SIDE = {"scale", "client_size", "previous_vendor", "date"}  # DECISIONS 5: all that a paper may leave unsaid
 _GAP_SYSTEM = (
     "You check why a past project was not counted for a tender requirement. For each project you get its client, the verified "
-    "quotes from its papers and the conditions its quotes do not show. For each condition decide: 'contradicted' when the "
-    "client, its place, its kind or the quoted work shows that the condition is NOT true of this project (a bank in another "
-    "state for 'in <state>', a college for 'a factory', a state-level bank for 'an urban bank', maintenance only for "
-    "'implementation'), or 'not_stated' when the papers simply do not say it and it could well be true. When unsure answer "
-    "'contradicted'. Never say that a condition is met. Reply with JSON {\"answers\": [{\"project\": <number>, "
-    "\"condition\": <number>, \"answer\": \"contradicted|not_stated\", \"why\": \"<under 15 words>\"}]}.")
+    "quotes from its papers and the conditions its quotes do not show. For each condition give two answers.\n"
+    "'kind', what the condition is about:\n"
+    "- 'work': the work done, or the system, product, module, technology, integration, standard or certification asked, or that it is live\n"
+    "- 'client': what kind of organisation, industry or sector the client is, or a named client\n"
+    "- 'place': the state, country, town or area\n"
+    "- 'scale': how big the project is (value, users, branches, records, duration)\n"
+    "- 'client_size': the client's own turnover, staff or size\n"
+    "- 'previous_vendor': whose system was replaced, or where the data came from\n"
+    "- 'date': when it was done\n"
+    "A condition that holds more than one of these takes the first that fits in this order: work, client, place, then the rest; but "
+    "the part its quotes do show does not count ('data migration from another vendor's software' with the migration quoted is "
+    "'previous_vendor').\n"
+    "'answer': 'contradicted' when the client, its place, its kind or the quoted work shows that the condition is NOT true of this "
+    "project, or 'not_stated' when the papers simply do not say it and it could well be true. When unsure answer 'contradicted'. "
+    "Never say that a condition is met. Reply with JSON {\"answers\": [{\"project\": <number>, \"condition\": <number>, "
+    "\"kind\": \"work|client|place|scale|client_size|previous_vendor|date\", \"answer\": \"contradicted|not_stated\"}]}.")
 
 
 def out_of_time(ctx: Ctx, a: dict[str, Any], requirement: str) -> str | None:
@@ -176,8 +188,10 @@ def out_of_time(ctx: Ctx, a: dict[str, Any], requirement: str) -> str | None:
 
 def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_id: str, requirement: str) -> None:
     """PQ sets a project aside when a core condition is not shown, whether its papers contradict it or only do not say it. For
-    marks the difference matters: work of the right kind whose papers leave at most MAX_OPEN conditions unsaid is POSSIBLE
-    (never proven), and what is unsaid is named. LLMThing says which it is; no answer means contradicted."""
+    marks the difference matters: work of the right kind whose papers leave at most MAX_OPEN SIDE conditions unsaid (its scale, its
+    client's size, whose system it replaced, its date) is POSSIBLE (never proven), and what is unsaid is named. The work or thing
+    asked, the kind of client and its place are never merely unsaid: a paper that does not show them is no evidence for the row.
+    LLMThing says which it is; no answer means contradicted."""
     names = {a["n"]: a["text"] for a in part.get("attributes") or []}
     asked = []
     for a in part.get("assessments") or []:
@@ -209,12 +223,92 @@ def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_i
     said = {}
     for x in (got or {}).get("answers") or []:
         try:
-            said[(int(x["project"]), int(x["condition"]))] = str(x.get("answer") or "")
+            said[(int(x["project"]), int(x["condition"]))] = str(x.get("answer") or "") if x.get("kind") in _SIDE else "not a side condition"
         except (KeyError, TypeError, ValueError):
             continue
     for n, a in enumerate(asked, 1):
         if all(said.get((n, m)) == "not_stated" for m in a["missing"]):
             a.update(status="close", open_conditions=[names.get(m, str(m)) for m in a["missing"]])
+
+
+_DONE_SYSTEM = (
+    "You read completion papers (completion or go-live certificates, client letters) of past projects. For each paper you get the "
+    "things a tender asks for. For each thing copy the words of THIS paper that say it was done, delivered, is live or in use: "
+    "letter for letter, under 25 words, and they must name that very thing or an unmistakable other name of it (UPI for 'Unified "
+    "Payments Interface'). Another service of the same kind is not that thing: a letter about an IMPS switch names no ATM switch. "
+    "Null when the paper does not name the thing, only orders or promises it, or names it as the client's own or somebody else's "
+    "work. 'not_work' when the thing is no work or system but the kind of client, a place, a size, a value or a date. Reply with "
+    "JSON {\"answers\": [{\"paper\": <number>, \"thing\": <number>, \"words\": \"...\"|null|\"not_work\"}]}.")
+
+
+def _named_plainly(name: str, page: str) -> bool:
+    """The name stands in the text as its own words, whatever the case, hyphens and spaces ('cKYC', 'C-KYC', 'e KYC')."""
+    letters = re.sub(r"[^a-z0-9]", "", name.lower())
+    return len(letters) >= 3 and bool(re.search(r"(?<![a-z0-9])" + r"[^a-z0-9]{0,3}".join(map(re.escape, letters)) + r"(?![a-z0-9])", page.lower()))
+
+
+def named_when_done(ctx: Ctx, units: list[dict[str, Any]], row_id: str) -> dict[int, dict[str, dict[str, Any] | None]] | None:
+    """{unit number: {asked thing: {quote, page, doc} | None}} for units with a real completion paper: is the asked thing named in
+    THAT paper? An order next to a letter about something else proves the award of the one and the completion of the other. The
+    words must stand on the paper's page, else they do not count; a thing that is no work ('a co-operative bank') is left out.
+    None when the model did not answer."""
+    papers, lines = [], []
+    for n, u in enumerate(units):
+        docs = {e["pms_doc_id"]: e for e in u["done"]}
+        for d in docs:
+            meta, pages = ctx.doc(d, pages="1-4", max_chars=7000)
+            papers.append((n, d, meta, pages))
+            lines.append(f"Paper {len(papers)}: {meta.get('file_name')} | client {docs[d].get('client')} | project {u['project']}\n things: "
+                         + "; ".join(f"[{k}] {t}" for k, t in enumerate(u["things"], 1)) + "\n text: "
+                         + " ".join(" ".join(pages.values()).split())[:3500])
+    out: dict[int, dict[str, dict[str, Any] | None]] = {n: {t: None for t in u["things"]} for n, u in enumerate(units)}
+    got = ctx.llm.json_call("tq_done", _DONE_SYSTEM, "\n\n".join(lines), max_tokens=min(6000, 300 + 80 * sum(
+        len(units[p[0]]["things"]) for p in papers)), section=row_id)
+    if not isinstance(got, dict) or not isinstance(got.get("answers"), list):
+        return None
+    said: dict[tuple[int, int], str] = {}
+    for x in got["answers"]:
+        try:
+            said[(int(x["paper"]), int(x["thing"]))] = str(x.get("words") or "")
+        except (KeyError, TypeError, ValueError):
+            continue
+    for k, (n, d, meta, pages) in enumerate(papers, 1):
+        for m, t in enumerate(units[n]["things"], 1):
+            words = said.get((k, m), "")
+            if words == "not_work":
+                out[n].pop(t, None)
+                continue
+            if t not in out[n] or out[n][t] or not words:
+                continue
+            check = verify_quote(words, pages, meta.get("file_name") or "")
+            if not check["verified"]:  # a module list prints bare names ('* cKYC'), too short for the quote check
+                check = _bare_name(words, pages) or check
+            if check["verified"] and (not units[n]["named"] or _named_plainly(t, check["text"]) or _other_name(t, check["text"])):
+                out[n][t] = {"quote": check["text"], "page": check["page"], "pms_doc_id": d, "file_name": meta.get("file_name")}
+    return out
+
+
+def _bare_name(words: str, pages: dict[int, str]) -> dict[str, Any] | None:
+    """A quote that is only a name of up to three words: the line of the page on which it stands as words of its own."""
+    name = " ".join(re.findall(r"[A-Za-z0-9][A-Za-z0-9\-/]*", words))
+    if not name or len(name.split()) > 3:
+        return None
+    for n, text in sorted(pages.items()):
+        line = next((x for x in text.splitlines() if _named_plainly(name, x)), None)
+        if line:
+            return {"verified": True, "page": n, "text": " ".join(line.split())[:200]}
+    return None
+
+
+def _other_name(thing: str, words: str) -> bool:
+    """An abbreviation written out or a name abbreviated: 'UPI' / 'Unified Payments Interface', either way round."""
+    def initials(text: str) -> str:
+        return "".join(w[0] for w in re.findall(r"[A-Za-z][A-Za-z]*", text) if w.lower() not in ("and", "of", "the", "for", "to", "in")).lower()
+    short = re.sub(r"[^A-Za-z]", "", thing).lower()
+    if len(short) <= 6 and short in initials(words):
+        return True
+    full = initials(thing)
+    return len(full) >= 3 and _named_plainly(full, words)
 
 
 def one_client_each(groups: list[list[dict]], by_id: dict[str, dict]) -> list[list[dict]]:
@@ -237,6 +331,41 @@ def one_client_each(groups: list[list[dict]], by_id: dict[str, dict]) -> list[li
                 home.append(a)
         out += homes
     return out
+
+
+def _hold_to_completion(ctx: Ctx, units: list[dict[str, Any]], row_id: str) -> None:
+    """A proven unit stays proven only for what its real completion paper names (DECISIONS 2). ``proven_items``: the listed things
+    that paper names; a listed thing that only the order names is possible. Without a list, every asked work must be named."""
+    asked = []
+    for u in units:
+        if u["status"] != PROVEN:
+            continue
+        by_id = {e["id"]: e for e in u["_evidence"]}
+        done = [by_id[i] for i in completion_proof(list(by_id), by_id)[0]]
+        things = list(u["shown_items"]) or u["_core"]
+        if done and things:
+            asked.append((u, {"done": done, "things": things, "project": u["unit"], "named": bool(u["shown_items"])}))
+    if not asked or not ctx.llm.enabled:  # without the models nothing is judged at all (diagnostic mode)
+        return
+    answers = named_when_done(ctx, [x for _, x in asked], row_id)
+    if answers is None:
+        for u, x in asked:
+            u.update(status=POSSIBLE, to_get=f"a look at the completion paper of {u['unit']}: does it name {', '.join(x['things'])}?"[:300],
+                     why=u["why"] + ["whether its completion paper names what the row asks could not be checked"])
+            if u["shown_items"]:
+                u["proven_items"] = []
+        return
+    for n, got in answers.items():
+        u = asked[n][0]
+        open_ = [t for t, w in got.items() if not w]
+        if u["shown_items"]:
+            u["proven_items"] = [t for t, w in got.items() if w]
+        u["named_when_done"] = {t: w for t, w in got.items() if w}
+        if open_:
+            u["why"].append(f"its completion paper does not name {', '.join(open_)}: only the order does")
+            u["to_get"] = f"a completion or go-live paper of {u['unit']} that names {', '.join(open_)}"[:300]
+            if not u["shown_items"] or not u["proven_items"]:
+                u["status"] = POSSIBLE
 
 
 def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, want_value: bool = False,
@@ -294,8 +423,14 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
                       "value_any": anyv, "states": _states(" ".join([client] + [e["quote"] for e in ev])),
                       "dates": a.get("dates"), "judge_reason": a.get("judge_reason"),
                       "shown_items": [x["option"] for x in a.get("alternatives_quoted") or []],
+                      "_core": [x["text"] for x in p.get("attributes") or [] if x.get("core") and x["n"] in (a.get("shows") or [])
+                                and not x.get("options")],
                       "to_get": (f"the signed completion paper of {a['project']}" if "unfilled template" in " ".join(why) else
                                  to_get(a, client)) if status == POSSIBLE else None})
+    if needs_done:
+        _hold_to_completion(ctx, units, str(verdict.get("id")))
+    for u in units:
+        u.pop("_core", None)
     rejected = [f"{a['project']}: {'; '.join(a.get('caveats') or []) or a.get('judge_reason') or 'different work'}"
                 for a in p["assessments"] if a["status"] == "related"]
     return units, rejected
