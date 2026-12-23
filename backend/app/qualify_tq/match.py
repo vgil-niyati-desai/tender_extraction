@@ -354,6 +354,26 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
                                "to_get": None if ok else f"a completion certificate of {d['first_project']}"})
             proven_y = d["years_since_first"] if ok else proven_y
             possible_y = max(possible_y or 0, d["years_since_first"])
+        if ref and E.asks_time_in_field(text):
+            # how long the firm has been in the field (DECISIONS 8): the first dated paper that shows the activity, an order too
+            starts = [(min(str(x[0]) for x in a["dates"]), a) for p_ in v["parts"] for a in p_.get("assessments") or []
+                      if a["status"] in ("match", "close") and a.get("work_type") == "same" and not a.get("missing") and a.get("dates")]
+            if starts:
+                start, a = min(starts, key=lambda x: x[0])
+                y = round((ref - datetime.fromisoformat(start).date()).days / 365.25, 1)
+                if y > (proven_y or 0):
+                    got = [i for i in a["evidence_ids"] + a["date_evidence_ids"] if i in ev]
+                    r.units = [u for u in r.units if a["project"] not in u["unit"]]
+                    r.units.insert(0, {"unit": f"{a['project']} (from {start}): {y:g} years", "years": y, "status": E.PROVEN, "evidence_ids": got,
+                                       "_evidence": [ev[i] for i in got], "why": ["the paper shows when the activity began; it need not show finished work"], "to_get": None})
+                    proven_y = y
+            reg = E.registered_since(ctx, field)
+            if reg and (y := round((ref - datetime(reg["year"], 12, 31).date()).days / 365.25, 1)) > (proven_y or 0):
+                e = reg["evidence"]
+                r.units.insert(0, {"unit": f"own software in the Copyright Register since {reg['year']}: {y:g} years", "years": y, "status": E.PROVEN, "evidence_ids": [e["id"]],
+                                   "_evidence": [e], "why": [], "to_get": None})
+                proven_y = y
+            possible_y = max(possible_y or 0, proven_y or 0) or None
     if s["kind"] != "person" and s.get("measure") in (None, "years"):
         full = bool(proven_y) and S.marks_for(s, proven_y) >= s["max_marks"] - 1e-9
     else:  # the scheme could not be read: the longest time the row prints

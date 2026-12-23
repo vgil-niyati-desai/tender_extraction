@@ -960,6 +960,42 @@ _GENERIC_YEARS = set("presence bidder firm company agency tenderer years year op
                      "established establishment age old proof".split())
 
 
+_DELIVERED = re.compile(r"\b(?:projects?|assignments?|contracts?|orders?|clients?|customers?|similar\s+(?:works?|services?|nature)|works?\s+(?:executed|completed)|executed|"
+                        r"completed|delivered|deliver(?:y|ing)|implement\w*|install\w*|integrat\w+|migrat\w+|maintain\w*)\b", re.I)
+
+
+def asks_time_in_field(text: str) -> bool:
+    """DECISIONS 8: 'experience of the company in the software development domain (1 mark per year)' asks HOW LONG the firm has been in the field;
+    'years of completed similar works' asks for years of work delivered to clients. The row's own words decide."""
+    return not _DELIVERED.search(re.sub(r"completed\s+years?", " ", text, flags=re.I))
+
+
+_SOFTWARE_FIELD = re.compile(r"software|application|\bERP\b|\bIT\b|information\s+technology|programming|e-?governance|computer", re.I)
+
+
+def registered_since(ctx: Ctx, field: str) -> dict[str, Any] | None:
+    """{year, evidence}: the earliest first publication of a software work of the company in the Copyright Register, when the field asked is software.
+    A dated official paper that shows the activity in that year; the register gives a year only, so the year counts from its end."""
+    if not _SOFTWARE_FIELD.search(field or ""):
+        return None
+    best = None
+    for d in ctx.company_docs():
+        if not re.search(r"copyright", f"{d.get('document_type')} {d.get('file_name')}", re.I):
+            continue
+        meta, pages = ctx.doc(d["id"])
+        for n, text in sorted(pages.items()):
+            if not re.search(r"software\s+work", text, re.I):
+                continue
+            line = re.search(r"year\s+and\s+country\s+of\s+first(?:(?!\n\W*1[01]\W).){0,400}?\b((?:19|20)\d{2})\s+IN[DI]\w*", text, re.I | re.S)
+            if line and (best is None or int(line.group(1)) < best["year"]):
+                at = line.start(1)
+                best = {"year": int(line.group(1)), "evidence": {
+                    "id": f"register/{d['id']}/{n}", "pms_doc_id": d["id"], "file_name": d.get("file_name") or meta.get("file_name"),
+                    "document_type": d.get("document_type") or meta.get("document_type"), "page": n, "quote": text[at:line.end()].strip(), "extracted_by": "pattern",
+                    "fact": f"software work first published in {line.group(1)} (Copyright Register)", "supports_part": "years in the field"}}
+    return best
+
+
 def field_of_work(text: str) -> str | None:
     """The kind of work whose years are asked ('software development'), None when only the firm's age is asked."""
     t = re.sub(r"\([^)]*years?[^)]*\)", " ", text, flags=re.I)

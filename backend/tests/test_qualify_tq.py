@@ -127,6 +127,7 @@ def pq(assessments, evidence, verdict="Meets", parts=(), review=(), gaps=()):
 
 CTX = SimpleNamespace(llm=SimpleNamespace(enabled=False), bid_date=date(2026, 6, 1), identity={}, tender={},
                       pms=SimpleNamespace(get=lambda *a, **k: {"documents": []}))
+CTX.company_docs = lambda: []
 
 
 def ask(monkeypatch, *verdicts):
@@ -790,7 +791,7 @@ def test_a_completion_paper_is_asked_only_for_the_work(text, work):
     assert E.about_the_work(text) is work
 
 
-def years_run(monkeypatch, dtype, dates, slabs, gaps=()):
+def years_run(monkeypatch, dtype, dates, slabs, gaps=(), title="Experience in software development"):
     """A project judged as matching from 2014, a second one with a completion letter from ``dates``."""
     first = {**assessed("Old ERP", "p1", ["e1"]), "dates": [("2014-06-01", "award")]}
     second = {**assessed("Tax portal", "p2", ["e2"]), "dates": dates}
@@ -799,12 +800,13 @@ def years_run(monkeypatch, dtype, dates, slabs, gaps=()):
     v["parts"][0]["duration"] = {"years_since_first": 12.0, "anchored_on": "match", "first_project": "Old ERP", "first_date": "2014-06-01", "evidence_ids": ["e1"]}
     age = {"id": "a", "verdict": "Unable to Verify", "explanation": "", "parts": [], "evidence": [], "considered_not_used": [], "trace": {}}
     ask(monkeypatch, age, v)
-    row = item("Experience in software development", slabs, 10, proof="Work orders and completion certificates")
+    row = item(title, slabs, 10, proof="Work orders and completion certificates")
     return M.years(CTX if dtype != "LOI" else paper_ctx("The tax portal is live.", {1: "The tax portal is live"}), row, S.read(row))
 
 
 def test_years_run_from_finished_work_not_from_an_order(monkeypatch):
-    r = years_run(monkeypatch, "LOI", [("2021-06-01", "done_by")], "3 years: 5 marks; more than 10 years: 10 marks")
+    r = years_run(monkeypatch, "LOI", [("2021-06-01", "done_by")], "3 years: 5 marks; more than 10 years: 10 marks",
+                  title="Experience in completed software projects")
     assert r.units[0]["status"] == "proven" and r.units[0]["years"] == 5.0 and "Tax portal" in r.units[0]["unit"]
     assert r.evidence_verdict == I.PARTIAL and r.units[-1]["status"] == "possible" and "Old ERP" in r.units[-1]["unit"]
 
@@ -879,3 +881,36 @@ LETTER = ("Email: info@bank.example\nCLIENT REFERENCE LETTER\nDate: 5 June 2026\
     (MAIL + "\n\nCompletion certificate\nFor the Bank\nAuthorised Signatory (seal)", False)])  # a signed letter that was sent by e-mail
 def test_only_a_plain_mail_body_is_no_letter(text, mail):
     assert E.is_email({1: text}) is mail
+
+
+@pytest.mark.parametrize("text, time_in_field", [
+    ("Experience of the company in the software development domain (1 mark per year)", True), ("Presence of the bidder in Software Development (Years of operation)", True),
+    ("The firm should be working in the IT field for 5 completed years", True), ("Years of experience in ongoing/completed similar works", False),
+    ("Years of experience in delivering portals to Government clients", False), ("Number of years implementing ERP", False)])
+def test_time_in_a_field_or_years_of_delivered_work(text, time_in_field):
+    assert E.asks_time_in_field(text) is time_in_field
+
+
+REGISTER = ("Extract from the Register of Copyrights\n4. Class and description of the work : COMPUTER SOFTWARE WORK\n9. Year and country of first publication and name, address : 2009 INDIA\n"
+            "and nationality of the publisher FIRM LTD\n10. Years and countries of subsequent publications : ONLY IN INDIA")
+
+
+@pytest.mark.parametrize("title, years", [("Experience of the company in software development", 16.4), ("Experience of the company in completed software projects", 12.0),
+                                          ("Experience of the company in civil construction", 12.0)])
+def test_the_copyright_register_shows_time_in_the_software_field_only(monkeypatch, title, years):
+    first = {**assessed("Old ERP", "p1", ["e1"]), "dates": [("2014-06-01", "award")]}
+    v = pq([first], [ev("e1", "p1")])
+    v["parts"][0]["duration"] = {"years_since_first": 12.0, "anchored_on": "match", "first_project": "Old ERP", "first_date": "2014-06-01", "evidence_ids": ["e1"]}
+    age = {"id": "a", "verdict": "Unable to Verify", "explanation": "", "parts": [], "evidence": [], "considered_not_used": [], "trace": {}}
+    ask(monkeypatch, age, v)
+    ctx = SimpleNamespace(**{**CTX.__dict__, "company_docs": lambda: [{"id": "c1", "document_type": "Copyright Registration", "file_name": "register.pdf"}],
+                             "doc": lambda *a, **k: ({}, {1: REGISTER})})
+    row = item(title, "1 mark per year, maximum 15 marks", 15)
+    r = M.years(ctx, row, S.read(row))
+    assert r.units[0]["years"] == years and r.units[0]["status"] == "proven"
+    assert r.evidence_verdict == (I.MEETS if years > 15 else I.PARTIAL)
+
+
+def test_an_order_shows_when_the_activity_began(monkeypatch):
+    r = years_run(monkeypatch, "LOI", [("2021-06-01", "done_by")], "3 to 15 years: 5 marks; more than 15 years: 10 marks")
+    assert r.units[0]["years"] == 12.0 and r.units[0]["status"] == "proven" and "began" in r.units[0]["why"][0]
