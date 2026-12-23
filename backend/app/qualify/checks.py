@@ -177,6 +177,8 @@ def routed_types(crit: dict[str, Any], types: list[str]) -> list[str]:
             re.search(r"\b(?:E?PF|ESIC?)\b[^.;]{0,30}(?:registration|registered|code)|(?:registration|registered)[^.;]{0,30}"
                       r"\b(?:E?PF|ESIC?)\b", req, re.I):
         out.append("tax_registration")  # 'employees with PF and ESI registration': the registrations are parts
+    if types and types[0] == "tax_registration" and "financial_documents" not in out and _AUDITED_ACCOUNTS.search(full_req):
+        out.append("financial_documents")  # 'income tax returns and audited accounts for the last three years'
     if types and types[0] in ("turnover", "net_worth", "profit") and "financial_documents" not in out and \
             _proof_clauses(crit):
         out.append("financial_documents")  # the documents the row names as proof are a part of their own
@@ -207,6 +209,7 @@ _EVIDENCE_ENCLOSED = re.compile(r"(?:documentary\s+evidence|certificates?|cop(?:
                                 r"certificates?|cop(?:y|ies))", re.I)
 
 
+_AUDITED_ACCOUNTS = re.compile(r"audited\s+(?:financial\s+statements?|balance\s+sheets?|accounts?|annual\s+accounts?)", re.I)
 _PROOF_DOC = re.compile(r"\bI\.?\s?T\.?\s?Rs?\b|income\s*-?\s*tax\s+returns?|audited\s+(?:financial\s+statements?|"
                         r"balance\s+sheets?|accounts?|P\s*&\s*L)|(?:P\s*&\s*L|profit\s*(?:&|and)\s*loss)\s+"
                         r"(?:statements?|accounts?)", re.I)
@@ -1455,7 +1458,8 @@ def check_financial_documents(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) 
         else:
             parts.append(part(label, "financial_documents", MEETS, f"audited statements for FY {', '.join(window)}"
                               f"{' with UDIN' if need_udin else ''}", ids))
-    if re.search(r"income\s*-?\s*tax\s+returns?|\bI\.?\s?T\.?\s?Rs?\b", req, re.I):
+    if "tax_registration" not in (crit.get("check_types") or []) and \
+            re.search(r"income\s*-?\s*tax\s+returns?|\bI\.?\s?T\.?\s?Rs?\b", req, re.I):
         parts.append(_itr_part(ctx, {**crit, "requirement": full if routed else req}, bag))
     return parts or [part("Financial documents", "financial_documents", UTV, "documents asked for not recognised")]
 
@@ -2317,8 +2321,22 @@ def _itr_part(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any
                  fixable=[f"ITR acknowledgement for FY {', '.join(missing or sorted(late))}"],
                  notes=late_kw.get("notes", []))
         return p
-    return part(label, "tax_registration", MEETS, f"ITR acknowledgements for FY {', '.join(window)} ({how})",
-                list(found.values()))
+    p = part(label, "tax_registration", MEETS, f"ITR acknowledgements for FY {', '.join(window)} ({how})",
+             list(found.values()))
+    if re.search(r"\bregular(?:ly)?\b", crit.get("requirement") or "", re.I):  # 'regular in filing returns': the acknowledgements say how they were filed
+        late_filed = []
+        for d in ctx.company_docs_of("Income Tax Return"):
+            for _, t in ctx.doc(d["id"])[1].items():
+                m = _FILED_LATE.search(t)
+                late_filed += [f"FY {f['fy']} ({' '.join(m.group(0).split())})" for f in P.itr_facts(t)
+                               if m and f["fy"] in window]
+        if late_filed:
+            p["needs_review"] = ["the row asks for regular filing; the acknowledgements show late or updated returns: "
+                                 + ", ".join(sorted(set(late_filed)))]
+    return p
+
+
+_FILED_LATE = re.compile(r"139\s*\(\s*4\s*\)(?:\s*-?\s*After\s+due\s+date)?|139\s*\(\s*8A\s*\)(?:\s*-?\s*Updated\s+Return)?", re.I)
 
 
 _ITR_FILED = re.compile(r"Date\s+of\s+filing\s*[:\-]?\s*(\d{1,2}[\s\-/.](?:[A-Za-z]{3,9}|\d{1,2})[\s\-/.]\d{4})", re.I)
