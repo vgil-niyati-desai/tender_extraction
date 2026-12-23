@@ -508,3 +508,26 @@ Found on six VGIL-profile tenders (CBS, ERP, e-gov portal, DC/IaaS); general rul
 * **Hand-over from extraction.** `variants` (other versions of the same condition) are named in the explanation with
   needs_review. A row's own needs_review is kept. Conditions held only in a row's `parts` are listed as "not
   checked" with needs_review; they are not judged and do not change the verdict.
+
+### Company papers (`issue/company-papers`)
+
+* **Damaged balance sheet** (`balance.py`). Where a section's sub-total and lines disagree, a reading is used only when
+  the whole sheet balances with it and no other reading does. A sheet that does not balance as read is flagged, also
+  when a line and its sub-total agree. Such a sheet can support Meets, never Does Not Meet; an amount inside the
+  difference is Unable to Verify. Known side effect: a right sheet can be flagged when one of its lines is not read.
+* **Vendor's letter "if applicable"** (`letter_if_applicable`). Not due when a work is registered to the bidder and a
+  client's order or certificate calls it the kind of product the row and the tender name. Proposals and brochures are
+  not used. Otherwise the row stays a declaration.
+* **Enterprise class.** MSE / MSME rows are decided by the Udyam entry in force on the bid date.
+* **Staff on a past date.** A later EPF return with at least the number asked, within 12 months, gives Partially Meets
+  (it was Unable to Verify). It never gives Meets or Does Not Meet.
+* **Foreign bidder's duty.** Shown with `basis: not_applicable` (Unable to Verify, no action) once the bidder's CIN is
+  quoted. Readers of `basis` should count it apart from evidence gaps.
+* **ISO lists.** Every standard is a part, with or without a year; "ISO 20000" accepts 20000-1; an "or" list needs one.
+* **Prescribed in another clause.** A row that names certificates or a turnover share only by clause reads the tender's
+  own rows (`Ctx.rows`). Its verdict then depends on those rows too, which `criterion_fingerprint` does not cover:
+  `check-link` can call it unchanged after such a row changed.
+* **Papers the row names** (`papers.py`, `proof_papers` in `verdicts.json`). Each named paper is found, not on file, or on
+  file for other years only. A paper no check opened is cited. CA certificates, copyrights, trade marks and OEM letters
+  are reported only when the row's own check used them, because their kind does not say what they are about. The report
+  never changes a verdict or a basis.
