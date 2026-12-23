@@ -27,6 +27,7 @@ from .alternatives import item_match, match_option, requirement_lists, split_alt
 from .context import EXCLUDED_TYPES, PROOF_RANK, Ctx, EvidenceBag, part
 from . import patterns as P
 from .patterns import date_facts
+from .pms_client import PMSError
 from .policy import MEETS, NEGATIVE, PARTIAL, UTV
 
 SYNONYMS = {
@@ -47,6 +48,16 @@ SYNONYMS = {
     "security": ["security audit", "VAPT", "security hardening"],
     "e-commerce": ["e-commerce", "ecommerce"],
 }
+# a part of a system that orders list under another name: searched, and looked for on the pages, under both names
+OTHER_NAMES = {
+    r"(?:regulatory|statutory)\s+(?:reporting|reports?|returns?)": ["RBI returns", "statutory reports", "regulatory reporting"],
+}
+
+
+def other_names(text: str) -> list[str]:
+    return [n for rx, names in OTHER_NAMES.items() if re.search(rf"\b{rx}\b", text or "", re.I) for n in names]
+
+
 _STOP = set("the a an of and or in on for to with by from as at be is are any other its their this that shall should "
             "must have has having experience minimum during last years year five three two one bidder".split())
 # 'last five years', 'last 5 (five) financial years', 'preceding three fiscal years', 'past seven calendar years'
@@ -298,6 +309,7 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
     if similar_undefined(text, terms):  # 'similar work' undefined: search for the kind of work the tender is for
         terms = list(dict.fromkeys(scope_terms(ctx.tender) + terms))[:10]
     queries = list(terms[:5])
+    queries += [n for n in other_names(text) if n.lower() not in {q.lower() for q in queries}]
     if ctx.llm.enabled:
         for q in _llm_queries(ctx, crit, text):
             if q.lower() not in {x.lower() for x in queries}:
@@ -316,6 +328,7 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
     for pid, why in _llm_shortlist(ctx, crit, text, projects) if ctx.llm.enabled else []:
         note(pid, f"LLM shortlist: {why}")
     loose_docs: dict[str, dict] = {}
+    matched: dict[str, dict[str, dict]] = {}  # project id -> its papers a search found
     for q in queries:
         res = ctx.pms.get("search", q=q, limit=10)
         for r in res.get("results") or []:
@@ -323,6 +336,7 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
                 continue
             if r.get("project_id") in by_id:
                 note(r["project_id"], f"search '{q}' matched {r.get('document_type')} {r.get('file_name')}")
+                matched.setdefault(r["project_id"], {}).setdefault(r["id"], r)
             elif r.get("document_type") in PROJECT_PROOF and r["id"] not in loose_docs:
                 loose_docs[r["id"]] = {**r, "why": f"search '{q}'"}
     def best_proof(p: dict) -> int:
@@ -349,7 +363,7 @@ def retrieve(ctx: Ctx, crit: dict[str, Any], text: str, window: date | None = No
             chosen.append(pid)
     chosen = chosen[:max(len(det), MAX_PROJECTS + KEYWORD_ALWAYS + VALUE_CANDIDATES, bound or 0)]
     return {"terms": terms, "queries": queries, "projects": [by_id[pid] for pid in chosen],
-            "reasons": {pid: reasons[pid] for pid in chosen}, "structured": det,
+            "reasons": {pid: reasons[pid] for pid in chosen}, "structured": det, "matched": matched,
             "loose_docs": list(loose_docs.values())[:MAX_LOOSE_DOCS]}
 
 
@@ -549,6 +563,61 @@ def _proof_docs(ctx: Ctx, project: dict[str, Any], want_value: bool = False, win
     return detail, picked[:2]
 
 
+MAX_MATCHED_PAPERS = 4
+# capitals that name a client type, a paper or a duty, not the work
+_NOT_WORK_NAMES = set("bfsi psu psus govt govt. rfp rfq eoi loi loa po wo nit tor msme mse nsic gst pan inr rs csp asp msp si oem jv "
+                      "bank india indian pq tq udin ca cv and or the of".split())
+
+
+def work_names(crit: dict, text: str) -> list[str]:
+    """What the requirement names: its acronyms and mixed-case names ('C-SOC', 'MeitY') and its search phrases."""
+    out = [w for w in re.findall(r"\b[A-Za-z][\w-]*[A-Z][\w-]*", text or "") if w.lower() not in _NOT_WORK_NAMES and len(w) >= 3]
+    out += [str(k) for k in crit.get("search_keywords") or [] if " " in str(k).strip() and not re.search(r"\d", str(k))
+            and not all(w in _GENERIC_WORK or w in _NOT_WORK_NAMES for w in re.findall(r"[a-z]+", str(k).lower()))]
+    return list(dict.fromkeys(x.lower() for x in out))
+
+
+def matched_papers(ctx: Ctx, crit: dict, text: str, found: dict, targets: list[tuple[dict, dict | None]],
+                   window: date | None, cutoff: date | None) -> list[tuple[dict, dict, list[str]]]:
+    """Papers a search found that ``_proof_docs`` left out (it takes one completion and one award paper per project, so
+    the order hides the agreement): [(document, project, the words)]. Added only when the paper states a distinctive
+    name of the requirement (work_names) that no chosen paper of its project states, is dated in range, and within a bound."""
+    have = {d["id"] for d, _ in targets}
+    projects = {p["id"]: p for p in found["projects"]}
+    left = [(d, projects[pid]) for pid, docs in (found.get("matched") or {}).items() if pid in projects
+            for d in docs.values() if d["id"] not in have and d.get("document_type") in AWARD_OR_COMPLETION
+            and not _out_of_range(d, window, cutoff)]
+    if not left:
+        return []
+    named = other_names(text)
+    terms = work_names(crit, text)
+    if not terms and not named:
+        return []
+    texts: dict[str, str] = {}
+    for d in [d for d, _ in targets] + [d for d, _ in left]:
+        try:
+            texts[d["id"]] = " ".join(PG.whole_text(ctx, d["id"])[1].values())
+        except PMSError:
+            continue
+    holds = {i: PG.held(terms + named, t) for i, t in texts.items()}
+    rare = {t for t in terms if sum(t in h for h in holds.values()) * 4 <= len(holds)} | set(named)
+    out = []
+    for d, p in left:
+        chosen = set().union(*(holds.get(x["id"], set()) for x, q in targets if (q or {}).get("id") == p["id"]), set())
+        if named and chosen & set(named):  # the part is already shown under one of its names
+            chosen |= set(named)
+        new = sorted((holds.get(d["id"], set()) & rare) - chosen)
+        if new:
+            out.append((d, p, new))
+    out.sort(key=lambda x: (-len(x[2]), str(x[0].get("document_date") or ""), x[0]["id"]))
+    picked, per = [], set()
+    for x in out:  # one paper of a project
+        if x[1]["id"] not in per:
+            per.add(x[1]["id"])
+            picked.append(x)
+    return picked[:MAX_MATCHED_PAPERS]
+
+
 EXTRACT_SYSTEM = (
     "You read pages of one of the bidder's own past-work documents (work order, LoI, contract, completion "
     "certificate, client testimonial) and extract facts that are relevant to a tender requirement. Every fact must "
@@ -593,6 +662,8 @@ def _read_for(ctx: Ctx, crit: dict, text: str, doc: dict) -> tuple[dict, dict[in
     if len(about.get("_pages_available") or []) <= len(pages):
         return about, pages
     about, whole = PG.whole_text(ctx, doc["id"])
+    if named := other_names(text):
+        crit = {**crit, "search_keywords": list(crit.get("search_keywords") or []) + named}
     return about, {n: whole[n] for n in PG.choose(crit, text, whole, value=value)}
 
 
@@ -2650,6 +2721,9 @@ def check_experience(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, check_typ
             detail, docs = _proof_docs(ctx, p, want_value=bool(min_value(text)), window=window, cutoff=cutoff)
             details[p["id"]] = detail
             targets += [(d, p) for d in docs]
+        for d, p, words in matched_papers(ctx, crit, text, found, targets, window, cutoff):
+            targets.append((d, p))
+            found["reasons"].setdefault(p["id"], []).append(f"{d.get('file_name')} read too: it states {', '.join(words)}")
         if count_bound(text):
             targets += _unlinked_completion(ctx, found["projects"], targets)
         targets += [(d, None) for d in found["loose_docs"]]

@@ -42,6 +42,13 @@ def _holds(term: str, page: str, page_joined: str) -> bool:
                                                           rf"\b{re.escape(joined)}\b", page_joined) is not None
 
 
+def held(names: list[str], text: str) -> set[str]:
+    """Those of the words and phrases that a text states."""
+    low = re.sub(r"\s+", " ", text.lower())
+    joined = low.replace("-", "")
+    return {n for n in names if _holds(n.lower(), low, joined)}
+
+
 def choose(crit: dict[str, Any], text: str, pages: dict[int, str], value: bool = False) -> list[int]:
     """Page numbers to read, in order: the first ones, the best matches and, with ``value``, the price pages."""
     if len(pages) <= FIRST + BEST:
