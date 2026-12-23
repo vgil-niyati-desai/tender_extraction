@@ -370,6 +370,10 @@ _IF_APPLICABLE = re.compile(r"\bif\s+applicable\b|\bwhere\s+applicable\b|\bin\s+
                             r"third[\s-]party|\bif\s+(?:the\s+)?(?:bidder\s+)?(?:is\s+not\s+the\s+OEM|offers?\s+a\s+"
                             r"third)", re.I)
 _AUTH_DOC = re.compile(r"power\s+of\s+attorney|board\s+resolution|resolution\s+of\s+the\s+board", re.I)
+# the condition is the signatory's authorisation itself, not a paper merely 'signed by the authorised signatory'
+_SIGNATORY_AUTHORISED = re.compile(r"\b(?:signator(?:y|ies)|person\s+signing|signing\s+the\s+(?:bid|tender|proposal))\b[^.;]{0,120}"
+                                   r"\bauthori[sz]ed\s+by\s+(?:the\s+|its\s+)?(?:board|directors?|partners?|competent|company|"
+                                   r"management)", re.I)
 _PARTICULARS = re.compile(r"\b(?:(?:company|firm|bidder'?s?|organi[sz]ation)\s+name|name\s+of\s+(?:the\s+)?(?:company|firm|"
                           r"bidder|organi[sz]ation|authori[sz]ed\s+signatory)|(?:official|registered|office|postal)\s+"
                           r"address|address\s+of\s+(?:the\s+)?(?:firm|company|bidder|office)|(?:phone|telephone|mobile|"
@@ -470,6 +474,8 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
         types = base                  # row's own check decides; nothing to add
     elif keyword[0] == "solvency" and base[0] in ("turnover", "net_worth", "profit", "financial_documents"):
         types = keyword  # a bank solvency certificate is its own document check, never net worth / turnover
+    elif keyword == ["authorisation_document"] and base == ["legal_entity"] and not states_entity_condition(text):
+        types = keyword  # 'the signatory must be authorised by the firm': the firm is named, no entity type is asked
     elif type_matches(base[0], criterion):
         types = base + [t for t in keyword if t not in base]  # both conditions are checked
     else:
@@ -580,6 +586,8 @@ def _keyword_types(crit: dict[str, Any], req: str, text: str, threshold: bool) -
     if (_AUTH_DOC.search(title) or len(req.split()) <= 30 and _AUTH_DOC.search(req) or _AUTH_DOC.search(req[:120])) \
             and not threshold and not re.search(r"\bOEM\b|manufacturer|vendor", text, re.I):
         return ["authorisation_document"]  # POA / board resolution: proved only by that document
+    if _SIGNATORY_AUTHORISED.search(req) and len(req.split()) <= 60 and not threshold:
+        return ["authorisation_document"]  # 'the signatory should be duly authorised by the Board of Directors'
     if _LIQUID.search(title) or (_LIQUID.search(req) and not _NET_WORTH.search(text)
                                  and not re.search(r"turnover", text, re.I)):
         return ["liquid_assets"]
@@ -4190,6 +4198,10 @@ def check_authorisation_document(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBa
                     p = part(label, "authorisation_document", MEETS, f"{d.get('document_type')} in PMS "
                              f"({d.get('file_name')}); the signatory named must be the one signing this bid", [ev])
                     p["actions"] = ["use the signatory named in the resolution, or issue a fresh one for this bid"]
+                    if re.search(r"power\s+of\s+attorney", text, re.I) and not re.search(r"resolution", text, re.I) and \
+                            not re.search(r"attorney", f"{d.get('document_type')} {d.get('file_name')}", re.I):
+                        p["actions"].append("execute the power of attorney the tender names as proof, on the strength of "
+                                            "this resolution")
                     return [p]
     p = part(label, "authorisation_document", UTV, "no power of attorney or board resolution in PMS",
              gaps=["POA / board resolution not in PMS"], fixable=["board resolution / POA for the signatory"])
