@@ -90,10 +90,12 @@ _INCL = re.compile(r"grand\s+total|\btotal\b|incl\w*|with\s+(?:GST|tax)|\bGST\b|
 
 
 def project_value(quotes: list[str]) -> tuple[float, float]:
-    """(largest amount not stated to include tax, largest amount of any kind), each judged from its own words."""
+    """(largest amount not stated to include tax, largest amount of any kind), each judged from its own words. An amount its words call something else than the award's value (deposit,
+    guarantee, estimate, turnover, money paid ...) is none: PQ's own distinction (award_amounts)."""
     clean = anyv = 0.0
     unit = {"crore": 1e7, "crores": 1e7, "cr": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5}
     for q in quotes:
+        other = {round(v) for v, k in award_amounts(q) if k in ("excluded", "paid")} - {round(v) for v, k in award_amounts(q) if k not in ("excluded", "paid")}
         taxy = bool(re.search(r"\bGST\b|\btax(?:es)?\b|grand\s+total", q, re.I))
         for m in _AMT.finditer(q):
             raw, u = (m.group(1), m.group(2)) if m.group(1) else ((m.group(3), None) if m.group(3) else (m.group(4), m.group(5)))
@@ -101,7 +103,7 @@ def project_value(quotes: list[str]) -> tuple[float, float]:
                 v = float(raw.replace(",", "")) * unit.get((u or "").lower(), 1.0)
             except (TypeError, ValueError):
                 continue
-            if v < 1e5:
+            if v < 1e5 or round(v) in other:
                 continue
             before, after = q[max(0, m.start() - 50):m.start()], q[m.end():m.end() + 40]
             anyv = max(anyv, v)
@@ -111,6 +113,24 @@ def project_value(quotes: list[str]) -> tuple[float, float]:
             elif not _INCL.search(before[-35:]) and not taxy:
                 clean = max(clean, v)
     return clean, anyv
+
+
+def order_value(papers: list[dict[str, Any]], cutoff: Any) -> tuple[float, float]:
+    """(proven, possible) value of a project: from its order, contract or LoI, or from a client's paper whose own words state the order's value, dated by the day the row is judged at. A paper
+    without a date shows a value that is possible only; one from after that day shows none; a presentation, invoice or balance sheet never does."""
+    dated, undated = [], []
+    for e in papers:
+        day, kind = str(e.get("document_date") or "")[:10], e.get("document_type")
+        if kind not in AWARD_DOCS and not any(k == "value" for _, k in award_amounts(str(e["quote"]))) or kind not in (*AWARD_DOCS, *_CLIENT_PAPERS):
+            continue
+        if re.fullmatch(r"\d{4}-\d\d-\d\d", day) and cutoff and day > cutoff.isoformat():
+            continue
+        (dated if re.fullmatch(r"\d{4}-\d\d-\d\d", day) else undated).append(str(e["quote"]))
+    clean, anyv = project_value(dated)
+    return clean, max(anyv, *project_value(undated))
+
+
+_CLIENT_PAPERS = ("Completion Certificate", "Go-live Certificate", "Client Testimonial", "Installation Certificate")
 
 
 def award_quotes(ctx: Ctx, pid: str | None) -> list[dict[str, Any]]:
@@ -127,7 +147,7 @@ def award_quotes(ctx: Ctx, pid: str | None) -> list[dict[str, Any]]:
                 line = " ".join(line.split())
                 if 8 <= len(line) <= 400 and any(k == "value" and v >= 1e5 for v, k in award_amounts(line)):
                     out.append({"id": f"award/{d['id']}/{n}/{len(out)}", "pms_doc_id": d["id"], "file_name": d.get("file_name"),
-                                "document_type": d.get("document_type"), "page": n, "quote": line, "extracted_by": "pattern",
+                                "document_type": d.get("document_type"), "document_date": d.get("document_date") or meta.get("document_date"), "page": n, "quote": line, "extracted_by": "pattern",
                                 "fact": "award value stated in the document", "supports_part": "order value"})
     return out[:12]
 
@@ -758,7 +778,8 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
             status = POSSIBLE
             why += open_
         extra = award_quotes(ctx, a.get("project_id")) if want_value else []
-        clean, anyv = project_value([e["quote"] for e in ev] + [e["quote"] for e in extra])
+        cutoff = status_date(str(verdict.get("requirement") or "")) or P.reference_date(str(verdict.get("requirement") or ""), ctx.bid_date)[0]
+        clean, anyv = order_value(ev + extra, cutoff)
         if extra:  # cite the line that states the largest value
             best = max(extra, key=lambda e: max(v for v, _ in award_amounts(e["quote"])))
             ev.append(best)

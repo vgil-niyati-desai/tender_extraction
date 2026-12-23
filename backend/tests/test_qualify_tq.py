@@ -298,11 +298,23 @@ def test_listed_things_reach_pq_as_whole_names():
 def test_order_value_slabs_use_the_value_not_the_number_of_projects(monkeypatch):
     row_ = item("ERP for public bodies", "ERP for public bodies. Order value < 5 Cr : 5 marks; Order value > 5 Cr : 10 marks",
                 proof="Completion certificate")
-    ask(monkeypatch, pq([assessed("A", "p1", ["e1"])], [ev("e1", "p1", quote="Total contract value Rs. 8,00,00,000 exclusive of GST")]))
+    ask(monkeypatch, pq([assessed("A", "p1", ["e1"])], [{**ev("e1", "p1", quote="Total contract value Rs. 8,00,00,000 exclusive of GST"), "document_date": "2024-05-02"}]))
     assert M.evaluate_item(CTX, row_)["proven_marks"] == 10.0
-    ask(monkeypatch, pq([assessed("A", "p1", ["e1"])], [ev("e1", "p1", quote="Grand Total Rs. 5,40,00,000 including GST")]))
+    ask(monkeypatch, pq([assessed("A", "p1", ["e1"])], [{**ev("e1", "p1", quote="Grand Total Rs. 5,40,00,000 including GST"), "document_date": "2024-05-02"}]))
     row = M.evaluate_item(CTX, row_)
     assert (row["proven_marks"], row["possible_marks"]) == (5.0, 5.0)  # above the slab only with tax
+
+
+@pytest.mark.parametrize("quote, dtype, day, proven, possible", [
+    ("Total contract value Rs. 8,00,00,000 exclusive of GST", "Work Order", "2024-05-02", 8e7, 8e7),
+    ("Total contract value Rs. 8,00,00,000 exclusive of GST", "Work Order", "2027-05-02", 0.0, 0.0),                          # a paper from after the bid
+    ("Total contract value Rs. 8,00,00,000 exclusive of GST", "Work Order", None, 0.0, 8e7),                                  # nobody knows when
+    ("The programme is funded by a loan of Rs. 2100 crore", "Contract", "2024-05-02", 0.0, 0.0),                    # the client's money, not the order
+    ("Performance bank guarantee of Rs. 45,00,000", "Work Order", "2024-05-02", 0.0, 0.0), ("Estimated cost Rs. 9 crore", "Work Order", "2024-05-02", 0.0, 0.0),
+    ("Order value Rs. 9 crore", "Presentation", "2024-05-02", 0.0, 0.0),                                                      # no order and no paper of the client
+    ("The work order value of Rs. 3 crore stands completed", "Completion Certificate", "2024-05-02", 3e7, 3e7)])
+def test_a_projects_value_is_its_orders_value_from_a_paper_in_time(quote, dtype, day, proven, possible):
+    assert E.order_value([{**ev("e1", "p1", quote=quote, dtype=dtype), "document_date": day}], date(2026, 6, 1)) == (proven, possible)
 
 
 def test_several_projects_of_one_bank_are_one_bank(monkeypatch):
