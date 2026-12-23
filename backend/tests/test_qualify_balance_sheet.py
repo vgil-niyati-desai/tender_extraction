@@ -128,3 +128,15 @@ def test_must_not_refute_the_condition_from_a_damaged_sheet(tmp_path):
     ctx = Ctx(_pms(tmp_path, docs, {"fs": {1: sheet(ca="400.00")}}), QualifyLLM(enabled=False), BID, {})
     crit = {**CRIT, "requirement": CRIT["requirement"].replace("2.00 Crore", "9.00 Crore")}
     assert C.check_liquid_assets(ctx, crit, EvidenceBag("A"))[0]["verdict"] == UTV
+
+
+def test_a_figure_misread_in_line_and_total_alike_is_flagged(tmp_path):
+    p = _run(tmp_path, sheet(ca="1,000.00", stock="200.00"))  # both 100 too high: they agree, the sheet does not
+    assert p["verdict"] == MEETS and "100.00 off balance" in p["explanation"] and p["needs_review"]
+
+
+def test_must_not_meet_an_amount_inside_the_difference(tmp_path):
+    docs = [{"id": "fs", "document_type": "Financial Statement", "file_name": "Audited statements.pdf"}]
+    ctx = Ctx(_pms(tmp_path, docs, {"fs": {1: sheet(ca="1,000.00", stock="200.00")}}), QualifyLLM(enabled=False), BID, {})
+    crit = {**CRIT, "requirement": CRIT["requirement"].replace("2.00 Crore", "6.50 Crore")}
+    assert C.check_liquid_assets(ctx, crit, EvidenceBag("A"))[0]["verdict"] == UTV

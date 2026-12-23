@@ -14,11 +14,11 @@ from typing import Any
 
 # headings in the order of the sheet: equity and liabilities first, then assets
 _HEADINGS = [
-    ("equity", "L", re.compile(r"^\W*(?:\(?\d+\)?\s*)?share\s*holders?\W{0,3}s?\s*funds?\b", re.I)),
-    ("non_current_liabilities", "L", re.compile(r"^\W*(?:\(?\d+\)?\s*)?non\W{0,3}current\s+liabilities\b", re.I)),
-    ("current_liabilities", "L", re.compile(r"^\W*(?:\(?\d+\)?\s*)?current\s+liabilities\b", re.I)),
-    ("non_current_assets", "A", re.compile(r"^\W*(?:\(?\d+\)?\s*)?non\W{0,3}current\s+assets\b", re.I)),
-    ("current_assets", "A", re.compile(r"^\W*(?:\(?\d+\)?\s*)?current\s+assets\b", re.I)),
+    ("equity", "L", re.compile(r"^\W*(?:\(?\d+\)?\W*)?share\s*holders?\W{0,3}s?\s*funds?\b", re.I)),
+    ("non_current_liabilities", "L", re.compile(r"^\W*(?:\(?\d+\)?\W*)?non\W{0,3}current\s+liabilities\b", re.I)),
+    ("current_liabilities", "L", re.compile(r"^\W*(?:\(?\d+\)?\W*)?current\s+liabilities\b", re.I)),
+    ("non_current_assets", "A", re.compile(r"^\W*(?:\(?\d+\)?\W*)?non\W{0,3}current\s+assets\b", re.I)),
+    ("current_assets", "A", re.compile(r"^\W*(?:\(?\d+\)?\W*)?current\s+assets\b", re.I)),
 ]
 _SUBTOTAL = re.compile(r"^\W*sub\W{0,3}\s*total\b|^\W*total\s+(?:non\W{0,3})?(?:current\s+)?(?:assets|liabilities)\b", re.I)
 _GRAND = re.compile(r"^\W*total\W+(?:equit|assets|liabilit)", re.I)
@@ -158,3 +158,21 @@ def balance_sheet(text: str) -> dict[str, Any] | None:
     for key, b in first.items():
         out[key].update(printed=b["printed"], lines=b["lines"], quote=" ".join(text[b["start"]:b["end"]].split()))
     return out
+
+
+def sheet_gap(text: str) -> float | None:
+    """How far the sheet is from balancing with its sections as read (0 when it balances within rounding); None when
+    a section cannot be read or the sheet has no equity / assets side to compare. A figure misread in a line AND in its
+    sub-total alike still leaves this gap."""
+    blocks = [b for b in _sections(text) if b["entries"] and (b["subtotal"] or _line_sum(b, 0) is not None)]
+    if not {"equity", "current_liabilities", "non_current_assets", "current_assets"} <= {b["key"] for b in blocks}:
+        return None
+    side = {"L": 0.0, "A": 0.0}
+    for b in blocks:
+        printed, lines = (b["subtotal"][0] if b["subtotal"] else None), _line_sum(b, 0)
+        v = printed if printed is not None else lines
+        if v is None:
+            return None
+        side[b["side"]] += v
+    gap = abs(side["L"] - side["A"])
+    return 0.0 if _close(side["L"], side["A"], 0.0002) else round(gap, 2)
