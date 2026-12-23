@@ -516,3 +516,24 @@ def test_a_certificate_level_is_no_number_of_certificates(monkeypatch):
     ctx = SimpleNamespace(**{**CTX.__dict__, "doc": lambda *a, **k: ({}, {1: "Lead Appraiser: X"})})
     row = M.evaluate_item(ctx, item("CMMI maturity level 3 or above", "CMMI Leve 3 or above = 10 Marks.", 10))
     assert (row["verdict"], row["proven_marks"]) == (I.MEETS, 10.0)
+
+
+@pytest.mark.parametrize("clients, units", [
+    (("Birch Sahakari Bank Ltd, Townley", "Nadir Mahanagarpalika Karmachari Sahakari Bank Ltd, Nadir"), 2),
+    (("Birch Sahakari Bank Ltd, Townley", "The Birch Sahakari Bank Ltd"), 1)])
+def test_like_titles_of_two_clients_are_two_projects(monkeypatch, clients, units):
+    names = ["ATM switch and card system", "ATM switch system with cards"]
+    ask(monkeypatch, pq([assessed(names[0], "p1", ["e1"], "close", [AWARD_ONLY]), assessed(names[1], "p2", ["e2"])],
+                        [ev("e1", "p1", clients[0]), ev("e2", "p2", clients[1])]))
+    row = M.evaluate_item(CTX, item("Switch projects", "1 project: 5 marks; 2 or more projects: 10 marks", proof="Completion letter"))
+    assert len(row["units"]) == units and row["proven_marks"] == 5.0  # the finished one is never hidden behind the other bank
+
+
+@pytest.mark.parametrize("title, proven, possible", [("Product certifications (e.g., ISO 27001, STQC etc.)", 1.0, 1.0),
+                                                     ("ISO certificates of the bidder", 2.0, 0.0)])
+def test_a_certificate_the_row_does_not_name_is_the_buyers_choice(monkeypatch, title, proven, possible):
+    monkeypatch.setattr(E.C, "_held_iso", lambda ctx, fams: [{"family": "27001"}, {"family": "9001"}])
+    monkeypatch.setattr(E, "ask_pq", lambda c, i, req, cat, **k: cert("Meets" if "ISO" in req else "Unable to Verify"))
+    ctx = SimpleNamespace(**{**CTX.__dict__, "company_docs_of": lambda *a: []})
+    row = M.evaluate_item(ctx, item(title, "Full marks for 3 or more valid certifications, otherwise proportionate.", 3))
+    assert (row["proven_marks"], row["possible_marks"]) == (proven, possible)

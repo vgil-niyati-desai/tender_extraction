@@ -17,7 +17,7 @@ from backend.app.qualify import checks as C
 from backend.app.qualify import patterns as P
 from backend.app.qualify import pipeline
 from backend.app.qualify.context import PROOF_RANK, Ctx
-from backend.app.qualify.experience import (AWARD_DOCS, award_amounts, by_client, distinct_projects, completion_proof, lookback,
+from backend.app.qualify.experience import (AWARD_DOCS, award_amounts, by_client, client_identity, completion_proof, distinct_projects, lookback,
                                             needs_completion_proof, required_counts, status_date)
 
 from . import items as I
@@ -217,6 +217,28 @@ def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_i
             a.update(status="close", open_conditions=[names.get(m, str(m)) for m in a["missing"]])
 
 
+def one_client_each(groups: list[list[dict]], by_id: dict[str, dict]) -> list[list[dict]]:
+    """PQ joins projects whose titles share most words; two banks' 'ATM switch' projects are still two projects. A group is
+    split when its members name different clients, unless they are the same PMS project or cite the same paper."""
+    def who(a):
+        ev = [by_id[i] for i in a["evidence_ids"] if i in by_id]
+        names = [client_identity(str(e.get("client") or "")) for e in ev]
+        return next((n for n in names if n), None), a.get("project_id"), {e.get("pms_doc_id") for e in ev if e.get("pms_doc_id")}
+    out = []
+    for g in groups:
+        homes: list[list[dict]] = []
+        for a in g:
+            c, pid, docs = who(a)
+            home = next((h for h in homes for b in h for c2, pid2, docs2 in [who(b)]
+                         if (pid and pid == pid2) or docs & docs2 or not c or not c2 or c <= c2 or c2 <= c), None)
+            if home is None:
+                homes.append([a])
+            else:
+                home.append(a)
+        out += homes
+    return out
+
+
 def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, want_value: bool = False,
                   ) -> tuple[list[dict[str, Any]], list[str]]:
     """Distinct projects (or clients) PQ accepted (`match` -> proven) or found one step short (`close` -> possible)."""
@@ -234,7 +256,7 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
     one_step_short(ctx, p, by_id, str(verdict.get("id")), str(verdict.get("requirement") or ""))
     needs_done = needs_completion_proof(verdict.get("evidence_required"))
     counted = [a for a in p["assessments"] if a["status"] in ("match", "close") and a.get("evidence_ids")]
-    groups = distinct_projects(counted, by_id)
+    groups = one_client_each(distinct_projects(counted, by_id), by_id)
     if count_clients:
         groups = by_client(groups, by_id)
     units = []
@@ -398,21 +420,22 @@ def cert_unit(ctx: Ctx, item: dict[str, Any], label: str, n: int, marks: float |
     return best[1]
 
 
-def held_certificates(ctx: Ctx, text: str) -> list[str]:
-    """The certificates a row that counts them may count: those it names, and when its list is open ('e.g.', 'etc.', or no
-    name at all) every ISO standard and the CMMI level the company holds."""
+def held_certificates(ctx: Ctx, text: str) -> list[tuple[str, bool]]:
+    """(certificate, named by the row): those the row names; when its list is open ('e.g.', 'etc.') every other ISO standard
+    and the CMMI level the company holds may be offered, but only the buyer can say that they count (named False). A row that
+    names none ('ISO certificates of the bidder') asks for any of them, so all count as named."""
     named = [" ".join(m.group(0).split()) for m in _CERT_TOKEN.finditer(text)]
     slash = re.search(r"ISO\s*(\d{4,5})((?:\s*(?:/|,|and|&)\s*\d{4,5})+)", text)  # 'ISO 9001 / 20000 / 27001'
     if slash:
         named += [f"ISO {n}" for n in re.findall(r"\d{4,5}", slash.group(2))]
     key = lambda s: re.sub(r"\D", "", s)[:5] if re.match(r"ISO", s, re.I) else re.sub(r"\W", "", s).lower()  # noqa: E731
-    out = {key(n): n for n in named}
+    out = {key(n): (n, True) for n in named}
     if not named or re.search(r"\be\.?g\b|\betc\b|such\s+as|any\s+other|or\s+similar|\bor\s+equivalent", text, re.I):
         for h in C._held_iso(ctx, None):
             fam = str(h["family"])
-            out.setdefault(re.sub(r"\D", "", fam)[:5], f"ISO {fam}")
+            out.setdefault(re.sub(r"\D", "", fam)[:5], (f"ISO {fam}", not named))
         if not any("cmm" in k for k in out) and ctx.company_docs_of("CMMI"):
-            out["cmmi"] = "CMMI Level 1"
+            out["cmmi"] = ("CMMI Level 1", not named)
     return list(out.values())
 
 

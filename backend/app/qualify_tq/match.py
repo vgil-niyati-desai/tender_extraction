@@ -211,13 +211,19 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         r.units = [E.cert_unit(ctx, item, b["label"], n, b["marks"]) for n, b in enumerate(s["bands"], 1)]
     elif s.get("measure") == "certificates" and s["kind"] in ("bands", "per_unit", "proportional", "base_increment") or \
             s.get("target") and s.get("measure") == "certificates":
-        r.units = [E.cert_unit(ctx, item, name, n) for n, name in enumerate(E.held_certificates(ctx, whole), 1)]
+        for n, (name, asked) in enumerate(E.held_certificates(ctx, whole), 1):
+            u = E.cert_unit(ctx, item, name, n)
+            if not asked and u["status"] == E.PROVEN:
+                u.update(status=E.POSSIBLE, to_get=f"the buyer's word that {name} counts for this row",
+                         why=u["why"] + ["the row does not name this certificate; it may or may not count it"])
+            if asked or u["status"] != "not shown":
+                r.units.append(u)
     else:
         cond = s.get("condition") or I.strip_marking(whole) or title
         named = [m.group(0) for m in E._CERT_TOKEN.finditer(cond)] or [m.group(0) for m in E._CERT_TOKEN.finditer(title)]
         if s["kind"] == "person" and not named:
             generic = [k for k in ("ISO", "CMMI") if re.search(rf"\b{k}\b", whole)]
-            named = E.held_certificates(ctx, "") if generic else []
+            named = [n for n, _ in E.held_certificates(ctx, "")] if generic else []
         if s["kind"] == "person" and named:
             r.units = [E.cert_unit(ctx, item, name, n) for n, name in enumerate(dict.fromkeys(named), 1)]
         else:

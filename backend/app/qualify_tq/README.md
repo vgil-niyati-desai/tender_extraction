@@ -43,6 +43,8 @@ Its maximum is split into four figures that always add up to it:
 * Work of the right kind whose papers leave at most two conditions unsaid is possible and names them; a condition the papers
   contradict means it does not count (LLMThing decides which; no answer means contradicted).
 * A completion letter that is still an unfilled template proves nothing, also next to a real order.
+* A certificate the row does not name is possible, not proven, also when its list is open ("e.g.", "etc."): only the buyer can say.
+* Projects of different clients are never one project, however alike their titles.
 * The firm's age never proves years in a kind of work.
 * A row that counts something PMS checks do not count (users, modules without a list, audit reports, offices) runs its
   evidence check, and the marks go to a person.
@@ -57,5 +59,4 @@ and sends the rest to a person. `backend/tests/data/tq_wordings*.json` are now d
 * The rows' marks are taken as extracted: a shared maximum split over sub-rows, or a section scaled to another total, is not
   corrected. When the rows and the total differ, the extraction's `evaluation_method.marks_check` says why (wrong total, rows
   recovered, contradiction in the tender, unclear); rubrics without it only get the difference stated.
-* An unnamed certificate counts when the row's list is open ("e.g.", "etc.").
 * Order values come from amounts quoted in award documents.
