@@ -342,3 +342,51 @@ def test_a_share_is_read_with_what_it_is_a_share_of():
 def test_an_abbreviation_does_not_end_the_declared_fact():
     r = row("PQ-H1", "We shall keep the papers confidential. We confirm that we have not been blacklisted by any Govt. Department or by any bank.", harvested=True)
     assert [x["requirement"] for x in lift_conditions([r])] == ["We confirm that we have not been blacklisted by any Govt. Department or by any bank."]
+
+
+# grounds whose sentence stands in the enclosing clause ---------------------------------------------------------------------
+
+
+GROUNDS = """9 REFUSAL OF OFFERS
+Apart from other terms, offers may be rejected on the following grounds:
+9.1 General
+i.
+Offers sent by fax
+ii.
+Offers without power of attorney or other proof of the authority of the signatory
+iii.
+Record of poor performance, such as works abandoned, in the last four years
+9.2 Price
+i.
+Offers with prices in the technical part
+10 PAYMENT
+10.1 Bills are paid in a month."""
+
+
+def test_a_part_of_a_clause_knows_the_sentence_that_announces_it():
+    c = {x.id: x for x in H.segment([{"file": "t.pdf", "page": 4, "text": GROUNDS}])}
+    assert c["9.1"].announced == "Apart from other terms, offers may be rejected on the following grounds:" == c["9.2"].announced or c["9.1"].announced.endswith("on the following grounds:")
+    assert c["10.1"].announced == ""
+
+
+def test_grounds_under_the_enclosing_clause_become_conditions():
+    said = "offers may be rejected on the following grounds:"
+    whole = row("PQ-H1", "9.1 General i. Offers sent by fax ii. Offers without power of attorney or other proof of the authority of the signatory "
+                         "iii. Record of poor performance, such as works abandoned, in the last four years", stage="submission", _announced=said, harvested=True)
+    out = H.split_grounds([with_its_lead(whole)])
+    assert [(r["title"], r["stage"]) for r in out] == [("Authority of the signatory", "bid"), ("x", "submission"), ("No record of poor performance or abandoned work", "bid")]
+    assert all(r["requirement"].startswith(said) for r in out)
+    one = with_its_lead(row("PQ-H2", "Record of poor performance, such as works abandoned, in the last four years", stage="submission", _announced=said))
+    assert one["stage"] == "bid" and one["requirement"].startswith(said)
+    fax = with_its_lead(row("PQ-H3", "Offers sent by fax", stage="submission", _announced=said))
+    assert fax["stage"] == "submission" and fax["requirement"] == "Offers sent by fax"
+
+
+def test_a_footer_with_the_number_behind_is_left_out():
+    assert without_running_lines("The firm shall own P a g e | 49 a depot", set()) == "The firm shall own a depot"
+
+
+def test_a_ground_is_named_after_what_it_asks():
+    r = row("PQ-H1", "Offers are rejected in the following cases: a) firms that have tendered separately under different names, with action including blacklisting "
+                     "b) firms declared ineligible by a Government for corrupt practices or that have been blacklisted")
+    assert [x["title"] for x in H.split_grounds([r])] == ["One bid per bidder", "Not blacklisted, insolvent or convicted"]

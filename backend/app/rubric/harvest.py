@@ -59,6 +59,7 @@ class Clause:
     stage: str = ""
     group_id: int = 0
     alone: bool = False  # a sentence that is a condition of its own: read as its own clause, never joined to its neighbours
+    announced: str = ""  # 'bids may be rejected under the following circumstances:' at the end of the clause this one is a part of
 
 
 @dataclass
@@ -255,8 +256,23 @@ def segment(pages: list[dict]) -> list[Clause]:
             continue
         for i, part in enumerate(_pieces(t, MAX_CLAUSE_CHARS)):
             split.append(Clause(c.id if i == 0 else f"{c.id} (cont. {i + 1})", c.file, c.pages, part,
-                                c.heading, group_id=gid))
+                                c.heading, group_id=gid, announced=_announced_above(out, gid)))
     return split
+
+
+_ANNOUNCEMENT = re.compile(r"([^.:;\u2022]{15,300}?(?:circumstances|grounds|reasons|cases|conditions|events?|following)[^:.]{0,40}:)\s*$")
+
+
+def _announced_above(clauses: list[Clause], n: int) -> str:
+    """The sentence at the end of the enclosing clause that says the list below it is one of grounds for refusal: '14 ... bids may be
+    rejected under the following circumstances:' for 14.1 and 14.2, '(a)' and '(b)'."""
+    c = clauses[n]
+    for up in reversed(clauses[max(0, n - 25):n]):
+        if up.file == c.file and up.id and re.match(re.escape(up.id) + r"[.(]", c.id):
+            lines = [ln.strip() for ln in up.text.strip().splitlines()]
+            m = _ANNOUNCEMENT.search(_lead_line(lines, len(lines) - 1))
+            return m.group(1).strip() if m and re.search(rf"(?i){_REFUSED}|\bdisqualif", m.group(1)) else ""
+    return ""
 
 
 _CERT_OR_STATUTORY = re.compile(
@@ -559,7 +575,7 @@ _SIGNATURE = re.compile(r"(?is)(?:\b(?:date|place|name|designation|signature|sea
                         r"\bfor\s+and\s+on\s+behalf\s+of\b|\bcompany\s+seal\b).*$")
 
 
-_PAGE_NO = re.compile(r"(?i)\bpage\s*(?:no\.?\s*)?\d+(?:\s*(?:of|/)\s*\d+)?|\b\d+\s*\|\s*p\s*a\s*g\s*e\b")
+_PAGE_NO = re.compile(r"(?i)\bp\s*a\s*g\s*e\s*\|\s*\d+|\bpage\s*(?:no\.?\s*)?\d+(?:\s*(?:of|/)\s*\d+)?|\b\d+\s*\|\s*p\s*a\s*g\s*e\b")
 
 
 def _no_digits(line: str) -> str:
@@ -603,7 +619,7 @@ def without_running_lines(text: str, furniture: set[str] | None) -> str:
     for ln in sorted(furniture or (), key=len, reverse=True):
         if len(ln) >= 45 or _PAGE_NO.search(ln.replace("#", "1")):
             text = re.sub(r"(?i)\s*(?<![^\W_])" + r"\s+".join(re.escape(w).replace(r"\#", r"\d+") for w in ln.split()) + r"(?![^\W_])\s*", " ", text)
-    text = re.sub(r"(?i)\s*(?:(?<!\d)\d+\s*\|\s*p\s*a\s*g\s*e\b|\bpage\s+\d+\s+of\s+\d+\b)\s*", " ", text)  # a page counter is never part of a condition
+    text = re.sub(r"(?i)\s*(?:\bp\s*a\s*g\s*e\s*\|\s*\d+\b|(?<!\d)\d+\s*\|\s*p\s*a\s*g\s*e\b|\bpage\s+\d+\s+of\s+\d+\b)\s*", " ", text)  # a page counter is never part of a condition
     return re.sub(r"\s{2,}", " ", text).strip()
 
 
@@ -737,17 +753,23 @@ def named_line(text: str) -> str:
     return next((ln for ln in lines if re.search(r"[A-Za-z]{3}", ln)), lines[0] if lines else "")
 
 
+def _lead_line(lines: list[str], n: int) -> str:
+    """The sentence that ends on line ``n``, without the numbered heading above it."""
+    lead = lines[n] if lines else ""
+    for up in reversed(lines[:n]):
+        if not up or re.search(r"[.:;]$", up) or _LABEL.match(up) or len(lead) > 300:
+            break
+        lead = f"{up} {lead}"
+    return lead
+
+
 def own_lead(row: dict, item: str) -> str:
     """The sentence of the row's own clause that announces the list the item stands in, when the list is of grounds for refusal."""
     lines = [ln.strip() for ln in str(row.get("clause_text") or "").splitlines()]
     for n, line in enumerate(lines):
         if not line.endswith(":") or _one_line(item)[:60] not in _one_line(" ".join(lines[n + 1:])):
             continue
-        lead = line
-        for up in reversed(lines[:n]):
-            if not up or re.search(r"[.:;]$", up) or _LABEL.match(up) or len(lead) > 300:
-                break
-            lead = f"{up} {lead}"
+        lead = _lead_line(lines, n)
         if refused_under(lead, item):
             return lead
     return ""
@@ -758,8 +780,18 @@ def with_its_lead(row: dict) -> dict:
     'they are subject to be disqualified if they have:': the sentence that announces the list goes before the item."""
     lead = _one_line(row.pop("_lead", "") or "").strip()
     req = _one_line(str(row.get("requirement") or ""))
+    announced = str(row.pop("_announced", "") or "")
     if not refused_under(lead, req):
         lead = own_lead(row, req) or lead
+    if announced and not refused_under(lead, req) and announced.lower() not in req.lower() and (refused_under(announced, req) or _BINDS.search(req)):
+        first = _BULLET.search(req)
+        if len(_BULLET.findall(req)) >= 2:  # the whole list in one row: ``split_grounds`` takes it apart under its sentence
+            row["requirement"] = f"{announced} {req[first.start():].strip()}"
+            return row
+        if refused_under(announced, req):
+            lead = announced
+        else:
+            return dict(row, requirement=f"{announced} {req}", title="Authority of the signatory", stage="bid", list_item=True)
     if lead and not clean_record(req) and refused_for_record(f"{lead} {req}") and re.search(rf"(?i)\b{_POOR}", req) and lead.lower() not in req.lower():
         row["requirement"] = f"{lead} {req}"
         row["title"] = "No record of poor performance or abandoned work"
@@ -769,6 +801,8 @@ def with_its_lead(row: dict) -> dict:
     return row
 
 
+# 'Bids without power of authorization or other proof that the signatory can bind the bidder': the authority of the person who signs
+_BINDS = re.compile(r"(?i)\bpower\s+of\s+(?:attorney|authori[sz]ation)\b|\b(?:ability|authority|competence)\s+of\s+the\s+signator|\bsignator\w+\s+(?:to|can)\s+bind\b")
 _BULLET = re.compile(r"\s*(?:[\u2022\u25aa\u25cf\u27a2\uf000-\uf0ff]|(?<=[\s;:])\(?(?:[a-h]|[ivx]{1,4}|\d{1,2})[.)])\s+(?=[A-Za-z])")
 def split_grounds(rows: list[dict]) -> list[dict]:
     """'... disqualify bidders in the following circumstances: incomplete proposals; collusion among bidders; previous history of poor
@@ -785,8 +819,15 @@ def split_grounds(rows: list[dict]) -> list[dict]:
         lead = m.group(1)
         named: list[tuple[str, str, str]] = []
         rest: list[str] = []
+        authority: list[str] = []
         for x in items:
-            if re.search(rf"(?i)\b{_POOR}", x):
+            if _BINDS.search(x):
+                authority.append(x)
+            elif re.search(r"(?i)\b(?:separate(?:ly)?|multiple|more\s+than\s+one)\b[^.;]{0,80}\b(?:tender|bid|quotation|offer|proposal)|\btendered\s+separately|\bunder\s+different\s+names\b", x):
+                named.append((x, "One bid per bidder", "conflict_of_interest"))  # blacklisting is what follows from it, not what is asked
+            elif re.search(r"(?i)\b(?:has|have|had)\s+been\s+(?:\w+\s+)?(?:black-?\s?list|debar)|\bdeclared\s+ineligible\b", x):
+                named.append((x, "Not blacklisted, insolvent or convicted", "blacklisting_debarment"))
+            elif re.search(rf"(?i)\b{_POOR}", x):
                 named.append((x, "No record of poor performance or abandoned work", "blacklisting_debarment"))
             elif _CONDUCT_RX.search(x) or re.search(r"(?i)\bcanvass|\binfluenc", x):
                 named.append((x, "No corrupt or fraudulent practice", "other"))
@@ -794,9 +835,10 @@ def split_grounds(rows: list[dict]) -> list[dict]:
                 named.append((x, "Not blacklisted, insolvent or convicted", "blacklisting_debarment"))
             else:
                 rest.append(x)
-        if not named:
+        if not named and not authority:
             out.append(r)
             continue
+        out += [dict(r, title="Authority of the signatory", requirement=f"{lead} {x}", source_quote=x, category="other", stage="bid", split_by_code=True, list_item=True) for x in authority]
         if rest:
             out.append(dict(r, requirement=f"{lead} {'; '.join(rest)}", source_quote=rest[0], split_by_code=True))
         for x, title, cat in named:
@@ -1080,6 +1122,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     drop_keys = toc_keys | form_keys
     clean_pages = [p for p in pages if (p.get('file', ''), p.get('page', 0)) not in drop_keys]
     clauses = segment(clean_pages or pages)
+    announced = {c.group_id: c.announced for c in clauses if c.announced}
     h.clauses = len(clauses)
     cands = [c for c in candidates(clauses)
              if not (skip_pages and all((c.file, pg) in skip_pages for pg in c.pages))]  # the PQ table is read already
@@ -1143,7 +1186,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         else:
             c.stage = first[id(c)] or c.stage
     for c in cands:  # wording that by the stage definition is a bid condition (a wrong declaration / such conduct rejects the bid)
-        if c.stage in ("submission", "none", "later_stage", "") and (bid_by_wording(c.text) or refused_under(c.heading, c.text)):
+        if c.stage in ("submission", "none", "later_stage", "") and (bid_by_wording(c.text) or refused_under(c.heading, c.text) or refused_under(announced.get(c.group_id, ""), c.text)):
             c.stage = "bid"
     for c in cands:  # never lost silently: a clause no answer covered is read as a bid condition when it has bid wording
         if not c.stage:  # (the stage check that follows decides)
@@ -1253,6 +1296,8 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 r["source_quote"] = first_sentences(src.text)
             if src is not None:  # the verbatim clause the row was read from (all its pieces), as evidence
                 read_from.add(id(src))
+                if announced.get(src.group_id):
+                    r["_announced"] = announced[src.group_id]
                 if src.heading:
                     r["section_heading"] = src.heading[:110]
                     r["_lead"] = src.heading

@@ -91,9 +91,10 @@ _AMOUNT_RE = re.compile(r"(?i)(?:(?:\brs\.?|\binr|₹)\s*\d|\d[\d,.]*\s*(?:lakh|
 
 
 def states_a_rule(row: dict) -> bool:
-    from .harvest import states_a_rule as rule  # noqa: PLC0415 - harvest imports the gateway side of this package
+    from .harvest import _BINDS  # noqa: PLC0415 - harvest imports the gateway side of this package
+    from .harvest import states_a_rule as rule  # noqa: PLC0415
 
-    return rule(row)
+    return rule(row) or bool(_BINDS.search(str(row.get("requirement") or "")))
 
 
 def filter_other_noise(
