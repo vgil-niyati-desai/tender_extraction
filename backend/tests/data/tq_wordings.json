@@ -1,0 +1,2669 @@
+[
+ {
+  "id": "D01",
+  "title": "Similar e-Governance projects",
+  "description": "Bidder should have executed similar e-Governance projects for Central / State Government in last 5 years. 5 marks per project. Maximum 15 marks.",
+  "evidence_required": "Work order and completion certificate",
+  "max_marks": 15,
+  "slabs": [],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "per_unit",
+   "cases": [
+    {
+     "input": 0,
+     "marks": 0
+    },
+    {
+     "input": 1,
+     "marks": 5
+    },
+    {
+     "input": 2,
+     "marks": 10
+    },
+    {
+     "input": 3,
+     "marks": 15
+    },
+    {
+     "input": 4,
+     "marks": 15
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D02",
+  "title": "ERP implementation in co-operative sector",
+  "description": "No. of ERP implementations completed in co-operative societies / federations.\n2 Marks / project, Max. 10 Marks",
+  "evidence_required": "Copy of PO + Go-live certificate",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "Per project",
+    "min": 1,
+    "max": null,
+    "marks": "proportionate"
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "per_unit",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 2
+    },
+    {
+     "input": 3,
+     "marks": 6
+    },
+    {
+     "input": 5,
+     "marks": 10
+    },
+    {
+     "input": 7,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D03",
+  "title": "Past assignments",
+  "description": "The bidder shall be awarded two (02) marks for each assignment subject to maximum of ten marks.",
+  "evidence_required": "",
+  "max_marks": 10,
+  "slabs": [],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "experience",
+   "scheme": "per_unit",
+   "cases": [
+    {
+     "input": 0,
+     "marks": 0
+    },
+    {
+     "input": 2,
+     "marks": 4
+    },
+    {
+     "input": 4,
+     "marks": 8
+    },
+    {
+     "input": 5,
+     "marks": 10
+    },
+    {
+     "input": 6,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D04",
+  "title": "System integration orders from PSUs",
+  "description": "SI orders of value not less than Rs. 1 Crore each, executed for PSUs - 3 marks each, max 12.",
+  "evidence_required": "Purchase orders",
+  "max_marks": 12,
+  "slabs": [
+   {
+    "label": "1 order",
+    "min": 1,
+    "max": 1,
+    "marks": 3
+   },
+   {
+    "label": "2 orders",
+    "min": 2,
+    "max": 2,
+    "marks": 6
+   },
+   {
+    "label": "3 orders",
+    "min": 3,
+    "max": 3,
+    "marks": 9
+   },
+   {
+    "label": "4 or more",
+    "min": 4,
+    "max": null,
+    "marks": 12
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "per_unit",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 3
+    },
+    {
+     "input": 2,
+     "marks": 6
+    },
+    {
+     "input": 4,
+     "marks": 12
+    },
+    {
+     "input": 5,
+     "marks": 12
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D05",
+  "title": "Experience of Core Banking roll-out",
+  "description": "Minimum 3 projects: 5 marks, 1 additional mark for every additional project up to 10 marks.",
+  "evidence_required": "Client certificates",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "3 projects",
+    "min": 3,
+    "max": 3,
+    "marks": 5
+   },
+   {
+    "label": "4 projects",
+    "min": 4,
+    "max": 4,
+    "marks": 6
+   },
+   {
+    "label": "5 projects",
+    "min": 5,
+    "max": 5,
+    "marks": 7
+   },
+   {
+    "label": "6 projects",
+    "min": 6,
+    "max": 6,
+    "marks": 8
+   },
+   {
+    "label": "7 projects",
+    "min": 7,
+    "max": 7,
+    "marks": 9
+   },
+   {
+    "label": "8 or more",
+    "min": 8,
+    "max": null,
+    "marks": 10
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 2,
+     "marks": 0
+    },
+    {
+     "input": 3,
+     "marks": 5
+    },
+    {
+     "input": 5,
+     "marks": 7
+    },
+    {
+     "input": 8,
+     "marks": 10
+    },
+    {
+     "input": 10,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D06",
+  "title": "Similar works experience",
+  "description": "Similar completed works during last 7 years ending last day of previous month:\n(a) 1 project of 10 Cr or 2 of 5 Cr or 3 of 4 Cr : 10 marks\n(b) 1 project of 20 Cr or 2 of 10 Cr or 3 of 8 Cr : 15 marks",
+  "evidence_required": "Work Order & Completion Certificate",
+  "max_marks": 15,
+  "slabs": [],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "compound",
+   "cases": [],
+   "note": ""
+  }
+ },
+ {
+  "id": "D07",
+  "title": "No. of projects in document management",
+  "description": "1 – 2 projects – 6 marks\n3 – 4 projects – 9 marks\n5 projects and above – 12 marks",
+  "evidence_required": "",
+  "max_marks": 12,
+  "slabs": [
+   {
+    "label": "1 – 2 projects",
+    "min": 1,
+    "max": 2,
+    "marks": 6
+   },
+   {
+    "label": "3 – 4 projects",
+    "min": 3,
+    "max": 4,
+    "marks": 9
+   },
+   {
+    "label": "5 projects and above",
+    "min": 5,
+    "max": null,
+    "marks": 12
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 6
+    },
+    {
+     "input": 2,
+     "marks": 6
+    },
+    {
+     "input": 3,
+     "marks": 9
+    },
+    {
+     "input": 4,
+     "marks": 9
+    },
+    {
+     "input": 5,
+     "marks": 12
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D08",
+  "title": "Mobile application development",
+  "description": "Number of mobile apps developed and live on Play Store / App Store:\nUp to 5: 2 marks\nMore than 5 and up to 10: 6 marks\nMore than 10: 10 marks",
+  "evidence_required": "Play Store links and client letter",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "Up to 5",
+    "min": 1,
+    "max": 5,
+    "marks": 2
+   },
+   {
+    "label": "More than 5 and up to 10",
+    "min": 6,
+    "max": 10,
+    "marks": 6
+   },
+   {
+    "label": "More than 10",
+    "min": 11,
+    "max": null,
+    "marks": 10
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 5,
+     "marks": 2
+    },
+    {
+     "input": 6,
+     "marks": 6
+    },
+    {
+     "input": 10,
+     "marks": 6
+    },
+    {
+     "input": 11,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D09",
+  "title": "Highest value single order",
+  "description": "Value of single largest IT order executed in last five years:\n>= Rs. 5 Cr and < Rs. 10 Cr - 5 marks\n>= Rs. 10 Cr and < Rs. 20 Cr - 8 marks\n>= Rs. 20 Cr - 10 marks",
+  "evidence_required": "Copy of Work Order",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": ">= 5 Cr and < 10 Cr",
+    "min": 50000000,
+    "max": 99999999,
+    "marks": 5
+   },
+   {
+    "label": ">= 10 Cr and < 20 Cr",
+    "min": 100000000,
+    "max": 199999999,
+    "marks": 8
+   },
+   {
+    "label": ">= 20 Cr",
+    "min": 200000000,
+    "max": null,
+    "marks": 10
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "value",
+   "cases": [
+    {
+     "input": 40000000,
+     "marks": 0
+    },
+    {
+     "input": 50000000,
+     "marks": 5
+    },
+    {
+     "input": 100000000,
+     "marks": 8
+    },
+    {
+     "input": 150000000,
+     "marks": 8
+    },
+    {
+     "input": 200000000,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D10",
+  "title": "Geographical spread of projects",
+  "description": "Bidder having executed projects in different States / UTs of India:\n2 States – 2 Marks; 3 to 5 States – 4 Marks; 6 States & above – 5 Marks",
+  "evidence_required": "",
+  "max_marks": 5,
+  "slabs": [
+   {
+    "label": "2 States",
+    "min": 2,
+    "max": 2,
+    "marks": 2
+   },
+   {
+    "label": "3 to 5 States",
+    "min": 3,
+    "max": 5,
+    "marks": 4
+   },
+   {
+    "label": "6 States & above",
+    "min": 6,
+    "max": null,
+    "marks": 5
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 0
+    },
+    {
+     "input": 2,
+     "marks": 2
+    },
+    {
+     "input": 3,
+     "marks": 4
+    },
+    {
+     "input": 5,
+     "marks": 4
+    },
+    {
+     "input": 6,
+     "marks": 5
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D11",
+  "title": "Banking clientele",
+  "description": "Number of scheduled banks / DCCBs using the offered solution:\n>= 10 banks - 10 marks\n>= 6 & < 10 banks - 7 marks\n>= 3 & < 6 banks - 4 marks",
+  "evidence_required": "Letter from the bank",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": ">= 10 banks",
+    "min": 10,
+    "max": null,
+    "marks": 10
+   },
+   {
+    "label": ">= 6 & < 10 banks",
+    "min": 6,
+    "max": 10,
+    "marks": 7
+   },
+   {
+    "label": ">= 3 & < 6 banks",
+    "min": 3,
+    "max": 60,
+    "marks": 4
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 2,
+     "marks": 0
+    },
+    {
+     "input": 3,
+     "marks": 4
+    },
+    {
+     "input": 5,
+     "marks": 4
+    },
+    {
+     "input": 6,
+     "marks": 7
+    },
+    {
+     "input": 10,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D12",
+  "title": "Scale of implementation (users)",
+  "description": "Single project with number of concurrent users:\n500 to 999 users: 4 marks\n1000 to 2499 users: 7 marks\n2500 users or more: 10 marks",
+  "evidence_required": "Certificate from client mentioning number of users",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "500 to 999",
+    "min": 500,
+    "max": 999,
+    "marks": 4
+   },
+   {
+    "label": "1000 to 2499",
+    "min": 1000,
+    "max": 2499,
+    "marks": 7
+   },
+   {
+    "label": "2500 or more",
+    "min": 2500,
+    "max": null,
+    "marks": 10
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 500,
+     "marks": 4
+    },
+    {
+     "input": 999,
+     "marks": 4
+    },
+    {
+     "input": 1000,
+     "marks": 7
+    },
+    {
+     "input": 2500,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D13",
+  "title": "Multi-location implementation",
+  "description": "Bidder should have implemented software in one organisation with multiple branches. 25-50 branches -3 Marks , 51-100 branches -5 Marks , Above 100 branches -8 Marks",
+  "evidence_required": "",
+  "max_marks": 8,
+  "slabs": [],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 25,
+     "marks": 3
+    },
+    {
+     "input": 50,
+     "marks": 3
+    },
+    {
+     "input": 51,
+     "marks": 5
+    },
+    {
+     "input": 100,
+     "marks": 5
+    },
+    {
+     "input": 101,
+     "marks": 8
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D14",
+  "title": "Bidder credentials",
+  "description": "One credential - 4 marks. Two credentials - 7 marks. Three or more credentials - 10 marks.",
+  "evidence_required": "Work orders along with completion certificates from the clients",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "One",
+    "min": 1,
+    "max": 1,
+    "marks": 4
+   },
+   {
+    "label": "Two",
+    "min": 2,
+    "max": 2,
+    "marks": 7
+   },
+   {
+    "label": "Three or more",
+    "min": 3,
+    "max": null,
+    "marks": 10
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 0,
+     "marks": 0
+    },
+    {
+     "input": 1,
+     "marks": 4
+    },
+    {
+     "input": 2,
+     "marks": 7
+    },
+    {
+     "input": 3,
+     "marks": 10
+    },
+    {
+     "input": 4,
+     "marks": 10
+    }
+   ],
+   "note": "proof shows it is past projects"
+  }
+ },
+ {
+  "id": "D15",
+  "title": "Experience with municipal bodies",
+  "description": "Full marks if the bidder has completed at least 2 projects for Urban Local Bodies, otherwise zero.",
+  "evidence_required": "Completion certificate",
+  "max_marks": 5,
+  "slabs": [],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "experience",
+   "scheme": "all_or_nothing",
+   "cases": [
+    {
+     "input": 0,
+     "marks": 0
+    },
+    {
+     "input": 1,
+     "marks": 0
+    },
+    {
+     "input": 2,
+     "marks": 5
+    },
+    {
+     "input": 3,
+     "marks": 5
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D16",
+  "title": "HRMS and payroll projects",
+  "description": "Bidders with 5 HRMS / payroll projects will get 10 marks, otherwise proportionate.",
+  "evidence_required": "",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "5 projects",
+    "min": 5,
+    "max": null,
+    "marks": 10
+   },
+   {
+    "label": "Less than 5",
+    "min": 0,
+    "max": 4,
+    "marks": "proportionate"
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "proportional",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 2
+    },
+    {
+     "input": 2,
+     "marks": 4
+    },
+    {
+     "input": 4,
+     "marks": 8
+    },
+    {
+     "input": 5,
+     "marks": 10
+    },
+    {
+     "input": 6,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D17",
+  "title": "Citizen service portals delivered",
+  "description": "8 marks for 4 or more citizen service portals. For lesser number marks shall be given on pro-rata basis.",
+  "evidence_required": "URL of portals, work order",
+  "max_marks": 8,
+  "slabs": [
+   {
+    "label": "4 or more",
+    "min": 4,
+    "max": null,
+    "marks": 8
+   },
+   {
+    "label": "3",
+    "min": 3,
+    "max": 3,
+    "marks": 6
+   },
+   {
+    "label": "2",
+    "min": 2,
+    "max": 2,
+    "marks": 4
+   },
+   {
+    "label": "1",
+    "min": 1,
+    "max": 1,
+    "marks": 2
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "proportional",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 2
+    },
+    {
+     "input": 2,
+     "marks": 4
+    },
+    {
+     "input": 3,
+     "marks": 6
+    },
+    {
+     "input": 4,
+     "marks": 8
+    },
+    {
+     "input": 5,
+     "marks": 8
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D18",
+  "title": "Cloud migration experience",
+  "description": "Migration of at least 3 enterprise applications to MeitY empanelled cloud: 6 marks. Partial marks for fewer migrations.",
+  "evidence_required": "Client sign-off",
+  "max_marks": 6,
+  "slabs": [
+   {
+    "label": "3 or more",
+    "min": 3,
+    "max": null,
+    "marks": 6
+   },
+   {
+    "label": "Fewer than 3",
+    "min": 1,
+    "max": 2,
+    "marks": "partial"
+   }
+  ],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "experience",
+   "scheme": "all_or_nothing",
+   "cases": [
+    {
+     "input": 0,
+     "marks": 0
+    },
+    {
+     "input": 3,
+     "marks": 6
+    },
+    {
+     "input": 4,
+     "marks": 6
+    }
+   ],
+   "note": "1 and 2 left out: partial marks promised but no number printed"
+  }
+ },
+ {
+  "id": "D19",
+  "title": "Certificate of completion for similar works",
+  "description": "Bidder to furnish certificates of completion for similar works. 1 no. - 5 marks, 2 nos. - 8 marks, 3 nos. or more - 10 marks",
+  "evidence_required": "",
+  "max_marks": 10,
+  "slabs": [],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "experience",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 5
+    },
+    {
+     "input": 2,
+     "marks": 8
+    },
+    {
+     "input": 3,
+     "marks": 10
+    },
+    {
+     "input": 5,
+     "marks": 10
+    }
+   ],
+   "note": "completion certificates are project experience, not ISO-type certification"
+  }
+ },
+ {
+  "id": "D20",
+  "title": "Experience in dairy / milk union automation",
+  "description": "4 to 6 milk unions : 10 points\n2 to 3 milk unions : 6 points\n1 milk union : 3 points\nMore than 6 milk unions : 12 points",
+  "evidence_required": "Satisfactory performance report",
+  "max_marks": 12,
+  "slabs": [
+   {
+    "label": "1 milk union",
+    "min": 1,
+    "max": 1,
+    "marks": 3
+   },
+   {
+    "label": "2 to 3 milk unions",
+    "min": 2,
+    "max": 3,
+    "marks": 6
+   },
+   {
+    "label": "4 to 6 milk unions",
+    "min": 4,
+    "max": 6,
+    "marks": 10
+   },
+   {
+    "label": "More than 6",
+    "min": 7,
+    "max": null,
+    "marks": 12
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 3
+    },
+    {
+     "input": 3,
+     "marks": 6
+    },
+    {
+     "input": 4,
+     "marks": 10
+    },
+    {
+     "input": 6,
+     "marks": 10
+    },
+    {
+     "input": 7,
+     "marks": 12
+    }
+   ],
+   "note": "points instead of marks, bands out of order"
+  }
+ },
+ {
+  "id": "D21",
+  "title": "Live install ations",
+  "description": "No s. of live install ations of offered  software as on bid date :  05 Nos. -5 marks ; 06 to 10 Nos. -8 marks ; 11 Nos. and abv. -10 marks",
+  "evidence_required": "Self declaration with client list",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "05 Nos.",
+    "min": 5,
+    "max": 5,
+    "marks": 5
+   },
+   {
+    "label": "06 to 10 Nos.",
+    "min": 0,
+    "max": 10,
+    "marks": 8
+   },
+   {
+    "label": "11 Nos. and abv.",
+    "min": 11,
+    "max": null,
+    "marks": 10
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 4,
+     "marks": 0
+    },
+    {
+     "input": 5,
+     "marks": 5
+    },
+    {
+     "input": 6,
+     "marks": 8
+    },
+    {
+     "input": 10,
+     "marks": 8
+    },
+    {
+     "input": 11,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D22",
+  "title": "Integration experience",
+  "description": "Experience of integrating with: Aadhaar authentication - 2 marks; DigiLocker - 2 marks; Payment gateway - 3 marks; SMS / e-mail gateway - 1 mark",
+  "evidence_required": "Client letter confirming integration",
+  "max_marks": 8,
+  "slabs": [
+   {
+    "label": "Aadhaar authentication",
+    "min": null,
+    "max": null,
+    "marks": 2
+   },
+   {
+    "label": "DigiLocker",
+    "min": null,
+    "max": null,
+    "marks": 2
+   },
+   {
+    "label": "Payment gateway",
+    "min": null,
+    "max": null,
+    "marks": 3
+   },
+   {
+    "label": "SMS / e-mail gateway",
+    "min": null,
+    "max": null,
+    "marks": 1
+   }
+  ],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "experience",
+   "scheme": "named",
+   "cases": [],
+   "note": ""
+  }
+ },
+ {
+  "id": "D23",
+  "title": "Legacy data migration",
+  "description": "Largest data migration handled in one project - records migrated: 10 lakh to 50 lakh records - 3 marks; more than 50 lakh and up to 1 crore records - 6 marks; more than 1 crore records - 10 marks",
+  "evidence_required": "",
+  "max_marks": 10,
+  "slabs": [],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 1000000,
+     "marks": 3
+    },
+    {
+     "input": 5000000,
+     "marks": 3
+    },
+    {
+     "input": 6000000,
+     "marks": 6
+    },
+    {
+     "input": 10000000,
+     "marks": 6
+    },
+    {
+     "input": 20000000,
+     "marks": 10
+    }
+   ],
+   "note": "input is number of records, not rupees"
+  }
+ },
+ {
+  "id": "D24",
+  "title": "Experience in turnkey ICT projects",
+  "description": "3 marks: One order of Rs. 80 lakh or two orders of Rs. 50 lakh each\n5 marks: One order of Rs. 160 lakh or two orders of Rs. 100 lakh each",
+  "evidence_required": "PO copies",
+  "max_marks": 5,
+  "slabs": [
+   {
+    "label": "One order of Rs. 80 lakh",
+    "min": 80,
+    "max": null,
+    "marks": 3
+   },
+   {
+    "label": "One order of Rs. 160 lakh",
+    "min": 160,
+    "max": null,
+    "marks": 5
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "compound",
+   "cases": [],
+   "note": ""
+  }
+ },
+ {
+  "id": "D25",
+  "title": "At least 2 live Disaster Recovery implementations for Government customers",
+  "description": "10 Marks",
+  "evidence_required": "Go-live letter",
+  "max_marks": 10,
+  "slabs": [],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "experience",
+   "scheme": "all_or_nothing",
+   "cases": [
+    {
+     "input": 0,
+     "marks": 0
+    },
+    {
+     "input": 1,
+     "marks": 0
+    },
+    {
+     "input": 2,
+     "marks": 10
+    },
+    {
+     "input": 3,
+     "marks": 10
+    }
+   ],
+   "note": "title carries the condition"
+  }
+ },
+ {
+  "id": "D26",
+  "title": "Prior work with apex co-operative institutions",
+  "description": "Has the bidder worked with any apex level co-operative institution? Yes – 5 marks, No – 0 marks",
+  "evidence_required": "Work order",
+  "max_marks": 5,
+  "slabs": [
+   {
+    "label": "Yes",
+    "min": 1,
+    "max": null,
+    "marks": 5
+   },
+   {
+    "label": "No",
+    "min": 0,
+    "max": 0,
+    "marks": 0
+   }
+  ],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "experience",
+   "scheme": "all_or_nothing",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 5
+    },
+    {
+     "input": 0,
+     "marks": 0
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D27",
+  "title": "Years since incorporation",
+  "description": "Bidder in existence for:\n3 to 5 years – 3 marks\nMore than 5 years and up to 10 years – 4 marks\nMore than 10 years – 5 marks",
+  "evidence_required": "Certificate of Incorporation",
+  "max_marks": 5,
+  "slabs": [
+   {
+    "label": "3 to 5 years",
+    "min": 3,
+    "max": 5,
+    "marks": 3
+   },
+   {
+    "label": "More than 5 and up to 10 years",
+    "min": 6,
+    "max": 10,
+    "marks": 4
+   },
+   {
+    "label": "More than 10 years",
+    "min": 11,
+    "max": null,
+    "marks": 5
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "years",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 3,
+     "marks": 3
+    },
+    {
+     "input": 5,
+     "marks": 3
+    },
+    {
+     "input": 6,
+     "marks": 4
+    },
+    {
+     "input": 10,
+     "marks": 4
+    },
+    {
+     "input": 11,
+     "marks": 5
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D28",
+  "title": "Experience in software development business",
+  "description": "1 mark for each completed year of operation in software development, max 10 marks",
+  "evidence_required": "",
+  "max_marks": 10,
+  "slabs": [],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "years",
+   "scheme": "per_unit",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 1
+    },
+    {
+     "input": 4,
+     "marks": 4
+    },
+    {
+     "input": 10,
+     "marks": 10
+    },
+    {
+     "input": 15,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D29",
+  "title": "Standing of the firm",
+  "description": "Minimum 5 years in IT services: 6 marks. Thereafter 1 mark for every additional 2 years, subject to overall maximum of 10 marks.",
+  "evidence_required": "MoA / AoA and first work order",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "Minimum 5 years",
+    "min": 5,
+    "max": null,
+    "marks": 6
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "years",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 4,
+     "marks": 0
+    },
+    {
+     "input": 5,
+     "marks": 6
+    },
+    {
+     "input": 7,
+     "marks": 7
+    },
+    {
+     "input": 11,
+     "marks": 9
+    },
+    {
+     "input": 13,
+     "marks": 10
+    }
+   ],
+   "note": "base plus one mark per 2 extra years"
+  }
+ },
+ {
+  "id": "D30",
+  "title": "Bidder should be operating in GIS domain for not less than 7 years",
+  "description": "5 marks if complied",
+  "evidence_required": "Oldest GIS work order",
+  "max_marks": 5,
+  "slabs": [],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "years",
+   "scheme": "all_or_nothing",
+   "cases": [
+    {
+     "input": 6,
+     "marks": 0
+    },
+    {
+     "input": 7,
+     "marks": 5
+    },
+    {
+     "input": 9,
+     "marks": 5
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D31",
+  "title": "Experience of the bidder (in years)",
+  "description": "< 3 years: Nil ; 3 - 7 years: 5 ; above 7 years: 8",
+  "evidence_required": "",
+  "max_marks": 8,
+  "slabs": [
+   {
+    "label": "< 3 years",
+    "min": 0,
+    "max": 2,
+    "marks": 0
+   },
+   {
+    "label": "3 - 7 years",
+    "min": 3,
+    "max": 7,
+    "marks": 5
+   },
+   {
+    "label": "above 7 years",
+    "min": 8,
+    "max": null,
+    "marks": 8
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "years",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 2,
+     "marks": 0
+    },
+    {
+     "input": 3,
+     "marks": 5
+    },
+    {
+     "input": 7,
+     "marks": 5
+    },
+    {
+     "input": 8,
+     "marks": 8
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D32",
+  "title": "Average annual turnover",
+  "description": "Average annual turnover from IT services during last three financial years:\nRs. 10 Crore to Rs. 25 Crore: 5 marks\nMore than Rs. 25 Crore and up to Rs. 50 Crore: 7 marks\nMore than Rs. 50 Crore: 10 marks",
+  "evidence_required": "Audited balance sheet and CA certificate",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "10 to 25 Crore",
+    "min": 100000000,
+    "max": 250000000,
+    "marks": 5
+   },
+   {
+    "label": "More than 25 and up to 50 Crore",
+    "min": 250000000,
+    "max": 500000000,
+    "marks": 7
+   },
+   {
+    "label": "More than 50 Crore",
+    "min": 500000000,
+    "max": null,
+    "marks": 10
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "turnover",
+   "scheme": "value",
+   "cases": [
+    {
+     "input": 100000000,
+     "marks": 5
+    },
+    {
+     "input": 250000000,
+     "marks": 5
+    },
+    {
+     "input": 300000000,
+     "marks": 7
+    },
+    {
+     "input": 500000000,
+     "marks": 7
+    },
+    {
+     "input": 600000000,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D33",
+  "title": "Avg. Turnover (INR in Crores)",
+  "description": "5 - 10 : 4 marks\n>10 - 20 : 6 marks\n>20 : 8 marks",
+  "evidence_required": "",
+  "max_marks": 8,
+  "slabs": [
+   {
+    "label": "5 - 10",
+    "min": 5,
+    "max": 10,
+    "marks": 4
+   },
+   {
+    "label": ">10 - 20",
+    "min": 10,
+    "max": 20,
+    "marks": 6
+   },
+   {
+    "label": ">20",
+    "min": 20,
+    "max": null,
+    "marks": 8
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "turnover",
+   "scheme": "value",
+   "cases": [
+    {
+     "input": 50000000,
+     "marks": 4
+    },
+    {
+     "input": 100000000,
+     "marks": 4
+    },
+    {
+     "input": 120000000,
+     "marks": 6
+    },
+    {
+     "input": 200000000,
+     "marks": 6
+    },
+    {
+     "input": 210000000,
+     "marks": 8
+    }
+   ],
+   "note": "unit appears only in the title"
+  }
+ },
+ {
+  "id": "D34",
+  "title": "Cumulative turnover of last 3 FYs",
+  "description": "Cumulative turnover >= 300 lakh : 3 marks ; >= 600 lakh : 6 marks ; >= 1000 lakh : 10 marks",
+  "evidence_required": "CA certificate",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": ">= 300 lakh",
+    "min": 30000000,
+    "max": 59999999,
+    "marks": 3
+   },
+   {
+    "label": ">= 600 lakh",
+    "min": 60000000,
+    "max": 99999999,
+    "marks": 6
+   },
+   {
+    "label": ">= 1000 lakh",
+    "min": 100000000,
+    "max": null,
+    "marks": 10
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "turnover",
+   "scheme": "value",
+   "cases": [
+    {
+     "input": 29900000,
+     "marks": 0
+    },
+    {
+     "input": 30000000,
+     "marks": 3
+    },
+    {
+     "input": 60000000,
+     "marks": 6
+    },
+    {
+     "input": 99900000,
+     "marks": 6
+    },
+    {
+     "input": 100000000,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D35",
+  "title": "Turnover in each year",
+  "description": "Bidder having turnover of minimum Rs. 15 Cr. in each of the last three financial years shall get full marks i.e. 5; else 0.",
+  "evidence_required": "P&L statements",
+  "max_marks": 5,
+  "slabs": [],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "turnover",
+   "scheme": "all_or_nothing",
+   "cases": [
+    {
+     "input": 140000000,
+     "marks": 0
+    },
+    {
+     "input": 150000000,
+     "marks": 5
+    },
+    {
+     "input": 200000000,
+     "marks": 5
+    }
+   ],
+   "note": "input is the lowest yearly turnover"
+  }
+ },
+ {
+  "id": "D36",
+  "title": "CA certificate for turnover",
+  "description": "Turnover certified by Chartered Accountant (avg. of 3 yrs) - upto Rs 2 Cr. - 2 marks, above Rs 2 Cr. upto Rs 5 Cr. - 4 marks, above Rs 5 Cr. - 5 marks",
+  "evidence_required": "CA certificate with UDIN",
+  "max_marks": 5,
+  "slabs": [],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "turnover",
+   "scheme": "value",
+   "cases": [
+    {
+     "input": 20000000,
+     "marks": 2
+    },
+    {
+     "input": 30000000,
+     "marks": 4
+    },
+    {
+     "input": 50000000,
+     "marks": 4
+    },
+    {
+     "input": 60000000,
+     "marks": 5
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D37",
+  "title": "Financial capacity",
+  "description": "Average turnover of Rs. 100 Crore or above = 10 marks; bidders below this figure will be marked pro-rata.",
+  "evidence_required": "Audited accounts showing turnover",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "100 Crore or above",
+    "min": 1000000000,
+    "max": null,
+    "marks": 10
+   },
+   {
+    "label": "Below 100 Crore",
+    "min": 0,
+    "max": 1000000000,
+    "marks": "pro-rata"
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "turnover",
+   "scheme": "proportional",
+   "cases": [
+    {
+     "input": 400000000,
+     "marks": 4
+    },
+    {
+     "input": 750000000,
+     "marks": 7.5
+    },
+    {
+     "input": 1000000000,
+     "marks": 10
+    },
+    {
+     "input": 1500000000,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D38",
+  "title": "Relative turnover",
+  "description": "The bidder with the highest average turnover will be given 10 marks and the others will be given marks in proportion to the highest.",
+  "evidence_required": "",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "Highest",
+    "min": null,
+    "max": null,
+    "marks": 10
+   },
+   {
+    "label": "Others",
+    "min": null,
+    "max": null,
+    "marks": "proportionate"
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "turnover",
+   "scheme": "person",
+   "cases": [],
+   "note": "depends on the other bidders' figures"
+  }
+ },
+ {
+  "id": "D39",
+  "title": "Net worth",
+  "description": "Net worth as on 31st March of last FY: Rs. 1 Cr to below Rs. 3 Cr – 2 marks; Rs. 3 Cr to below Rs. 5 Cr – 3 marks; Rs. 5 Cr and above – 5 marks",
+  "evidence_required": "CA certificate",
+  "max_marks": 5,
+  "slabs": [
+   {
+    "label": "1 Cr to below 3 Cr",
+    "min": 10000000,
+    "max": 29999999,
+    "marks": 2
+   },
+   {
+    "label": "3 Cr to below 5 Cr",
+    "min": 30000000,
+    "max": 49999999,
+    "marks": 3
+   },
+   {
+    "label": "5 Cr and above",
+    "min": 50000000,
+    "max": null,
+    "marks": 5
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "other_financial",
+   "scheme": "value",
+   "cases": [
+    {
+     "input": 10000000,
+     "marks": 2
+    },
+    {
+     "input": 20000000,
+     "marks": 2
+    },
+    {
+     "input": 30000000,
+     "marks": 3
+    },
+    {
+     "input": 50000000,
+     "marks": 5
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D40",
+  "title": "Profitability",
+  "description": "Profit after tax positive in all 3 of last 3 years - 5 marks; in any 2 years - 3 marks; in 1 year or less - 0",
+  "evidence_required": "Audited P&L",
+  "max_marks": 5,
+  "slabs": [
+   {
+    "label": "all 3 years",
+    "min": 3,
+    "max": 3,
+    "marks": 5
+   },
+   {
+    "label": "any 2 years",
+    "min": 2,
+    "max": 2,
+    "marks": 3
+   },
+   {
+    "label": "1 year or less",
+    "min": 0,
+    "max": 1,
+    "marks": 0
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "other_financial",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 0
+    },
+    {
+     "input": 2,
+     "marks": 3
+    },
+    {
+     "input": 3,
+     "marks": 5
+    }
+   ],
+   "note": "input is number of profitable years"
+  }
+ },
+ {
+  "id": "D41",
+  "title": "Solvency",
+  "description": "Solvency certificate of Rs. 50 lakh from a scheduled bank not older than 6 months: 3 marks",
+  "evidence_required": "Bank solvency certificate",
+  "max_marks": 3,
+  "slabs": [],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "other_financial",
+   "scheme": "all_or_nothing",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 3
+    },
+    {
+     "input": 0,
+     "marks": 0
+    }
+   ],
+   "note": "input 1 = valid certificate of the stated amount submitted"
+  }
+ },
+ {
+  "id": "D42",
+  "title": "Quality certifications",
+  "description": "ISO 9001 = 2 marks; ISO 27001 = 3 marks; CMMI Level 5 = 5 marks",
+  "evidence_required": "Valid certificates",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "ISO 9001",
+    "min": null,
+    "max": null,
+    "marks": 2
+   },
+   {
+    "label": "ISO 27001",
+    "min": null,
+    "max": null,
+    "marks": 3
+   },
+   {
+    "label": "CMMI Level 5",
+    "min": null,
+    "max": null,
+    "marks": 5
+   }
+  ],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "certification",
+   "scheme": "named",
+   "cases": [],
+   "note": ""
+  }
+ },
+ {
+  "id": "D43",
+  "title": "CMMI maturity level",
+  "description": "CMMI Level 3 – 5 marks\nCMMI Level 5 – 10 marks",
+  "evidence_required": "CMMI appraisal certificate valid on bid date",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "CMMI Level 3",
+    "min": 3,
+    "max": 3,
+    "marks": 5
+   },
+   {
+    "label": "CMMI Level 5",
+    "min": 5,
+    "max": 5,
+    "marks": 10
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "certification",
+   "scheme": "named",
+   "cases": [],
+   "note": "levels are alternatives, not additive"
+  }
+ },
+ {
+  "id": "D44",
+  "title": "ISO certificates of the bidder",
+  "description": "2 marks for every valid ISO certificate (ISO 9001 / 20000 / 27001 / 22301). Max. marks 6",
+  "evidence_required": "Copy of certificates",
+  "max_marks": 6,
+  "slabs": [],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "certification",
+   "scheme": "per_unit",
+   "cases": [
+    {
+     "input": 0,
+     "marks": 0
+    },
+    {
+     "input": 1,
+     "marks": 2
+    },
+    {
+     "input": 2,
+     "marks": 4
+    },
+    {
+     "input": 3,
+     "marks": 6
+    },
+    {
+     "input": 4,
+     "marks": 6
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D45",
+  "title": "STQC certification",
+  "description": "Full marks for STQC certified product, no marks otherwise.",
+  "evidence_required": "STQC certificate",
+  "max_marks": 5,
+  "slabs": [],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "certification",
+   "scheme": "all_or_nothing",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 5
+    },
+    {
+     "input": 0,
+     "marks": 0
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D46",
+  "title": "Certifications held",
+  "description": "Any one certification out of ISO 9001, ISO 27001, ISO 20000-1: 2 marks\nAny two: 4 marks\nAll three: 5 marks",
+  "evidence_required": "",
+  "max_marks": 5,
+  "slabs": [
+   {
+    "label": "Any one",
+    "min": 1,
+    "max": 1,
+    "marks": 2
+   },
+   {
+    "label": "Any two",
+    "min": 2,
+    "max": 2,
+    "marks": 4
+   },
+   {
+    "label": "All three",
+    "min": 3,
+    "max": 3,
+    "marks": 5
+   }
+  ],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "certification",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 0,
+     "marks": 0
+    },
+    {
+     "input": 1,
+     "marks": 2
+    },
+    {
+     "input": 2,
+     "marks": 4
+    },
+    {
+     "input": 3,
+     "marks": 5
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D47",
+  "title": "Bidder is CERT-In empanelled auditor",
+  "description": "4 Marks",
+  "evidence_required": "Empanelment letter",
+  "max_marks": 4,
+  "slabs": [],
+  "evaluation_mode": "committee_hitl",
+  "expect": {
+   "type": "certification",
+   "scheme": "all_or_nothing",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 4
+    },
+    {
+     "input": 0,
+     "marks": 0
+    }
+   ],
+   "note": "title carries the condition"
+  }
+ },
+ {
+  "id": "D48",
+  "title": "Process maturity",
+  "description": "(i) CMMI L3 or higher (3 marks) (ii) ISO/IEC 27001:2022 (2 marks)",
+  "evidence_required": "Certificates in the name of the bidder",
+  "max_marks": 5,
+  "slabs": [
+   {
+    "label": "CMMI L3 or higher",
+    "min": 3,
+    "max": null,
+    "marks": 5
+   },
+   {
+    "label": "ISO/IEC 27001:2022",
+    "min": null,
+    "max": null,
+    "marks": 2
+   }
+  ],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "certification",
+   "scheme": "named",
+   "cases": [],
+   "note": ""
+  }
+ },
+ {
+  "id": "D49",
+  "title": "ISO 27001 for data centre operations",
+  "description": "Valid ISO 27001 certificate: Yes [3] / No [0]",
+  "evidence_required": "Certificate copy",
+  "max_marks": 3,
+  "slabs": [
+   {
+    "label": "Yes",
+    "min": 1,
+    "max": null,
+    "marks": 3
+   },
+   {
+    "label": "No",
+    "min": 0,
+    "max": 0,
+    "marks": 0
+   }
+  ],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "certification",
+   "scheme": "all_or_nothing",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 3
+    },
+    {
+     "input": 0,
+     "marks": 0
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D50",
+  "title": "Ownership of the software",
+  "description": "Bidder is OEM / owns source code: 10 marks. Bidder is authorised partner of OEM: 5 marks.",
+  "evidence_required": "Copyright registration or MAF",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "OEM / owns source code",
+    "min": null,
+    "max": null,
+    "marks": 10
+   },
+   {
+    "label": "Authorised partner",
+    "min": null,
+    "max": null,
+    "marks": 5
+   }
+  ],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "ownership",
+   "scheme": "named",
+   "cases": [],
+   "note": "alternatives, not additive"
+  }
+ },
+ {
+  "id": "D51",
+  "title": "IPR of offered product",
+  "description": "The IPR of the offered product should vest with the bidder. Compliance: 5 marks, Non-compliance: 0",
+  "evidence_required": "Undertaking on letterhead",
+  "max_marks": 5,
+  "slabs": [],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "ownership",
+   "scheme": "all_or_nothing",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 5
+    },
+    {
+     "input": 0,
+     "marks": 0
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D52",
+  "title": "Manufacturer's authorisation",
+  "description": "Submission of tender specific MAF from OEM of the database and application server carries 3 marks",
+  "evidence_required": "MAF",
+  "max_marks": 3,
+  "slabs": [],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "ownership",
+   "scheme": "all_or_nothing",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 3
+    },
+    {
+     "input": 0,
+     "marks": 0
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D53",
+  "title": "Local office",
+  "description": "Bidder having registered / branch office within the State: 5 marks. No office: 0 marks",
+  "evidence_required": "Rent agreement / electricity bill",
+  "max_marks": 5,
+  "slabs": [
+   {
+    "label": "Office in State",
+    "min": 1,
+    "max": null,
+    "marks": 5
+   },
+   {
+    "label": "No office",
+    "min": 0,
+    "max": 0,
+    "marks": 0
+   }
+  ],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "presence",
+   "scheme": "all_or_nothing",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 5
+    },
+    {
+     "input": 0,
+     "marks": 0
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D54",
+  "title": "Support centres",
+  "description": "No. of own support centres in the State: 1-3 centres = 2 ; 4-6 centres = 4 ; 7 or more centres = 6",
+  "evidence_required": "List of centres with address",
+  "max_marks": 6,
+  "slabs": [
+   {
+    "label": "1-3 centres",
+    "min": 1,
+    "max": 3,
+    "marks": 2
+   },
+   {
+    "label": "4-6 centres",
+    "min": 4,
+    "max": 6,
+    "marks": 4
+   },
+   {
+    "label": "7 or more centres",
+    "min": 7,
+    "max": null,
+    "marks": 6
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "presence",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 1,
+     "marks": 2
+    },
+    {
+     "input": 3,
+     "marks": 2
+    },
+    {
+     "input": 4,
+     "marks": 4
+    },
+    {
+     "input": 6,
+     "marks": 4
+    },
+    {
+     "input": 7,
+     "marks": 6
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D55",
+  "title": "Office location",
+  "description": "Office in the headquarters city – 5 marks; Office elsewhere in the State – 3 marks; Outside the State – 1 mark",
+  "evidence_required": "GST registration",
+  "max_marks": 5,
+  "slabs": [],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "presence",
+   "scheme": "named",
+   "cases": [],
+   "note": "alternatives, not additive"
+  }
+ },
+ {
+  "id": "D56",
+  "title": "Manpower strength",
+  "description": "Technically qualified employees on the payroll of the bidder:\n50-100: 3 marks\n101-200: 6 marks\nMore than 200: 10 marks",
+  "evidence_required": "EPF challan of last month",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "50-100",
+    "min": 50,
+    "max": 100,
+    "marks": 3
+   },
+   {
+    "label": "101-200",
+    "min": 101,
+    "max": 200,
+    "marks": 6
+   },
+   {
+    "label": "More than 200",
+    "min": 201,
+    "max": null,
+    "marks": 10
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "headcount",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 49,
+     "marks": 0
+    },
+    {
+     "input": 50,
+     "marks": 3
+    },
+    {
+     "input": 100,
+     "marks": 3
+    },
+    {
+     "input": 101,
+     "marks": 6
+    },
+    {
+     "input": 201,
+     "marks": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ {
+  "id": "D57",
+  "title": "Employees with certifications",
+  "description": "Number of full-time employees on company rolls having PMP / ITIL / OCP or equivalent: 5 to 9 – 2 marks, 10 to 19 – 3 marks, 20 and more – 5 marks",
+  "evidence_required": "HR declaration with employee list",
+  "max_marks": 5,
+  "slabs": [
+   {
+    "label": "5 to 9",
+    "min": 5,
+    "max": 9,
+    "marks": 2
+   },
+   {
+    "label": "10 to 19",
+    "min": 10,
+    "max": 19,
+    "marks": 3
+   },
+   {
+    "label": "20 and more",
+    "min": 20,
+    "max": null,
+    "marks": 5
+   },
+   {
+    "label": "Below 5",
+    "min": 0,
+    "max": 4,
+    "marks": 1
+   }
+  ],
+  "evaluation_mode": "cv_rubric",
+  "expect": {
+   "type": "headcount",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 5,
+     "marks": 2
+    },
+    {
+     "input": 9,
+     "marks": 2
+    },
+    {
+     "input": 10,
+     "marks": 3
+    },
+    {
+     "input": 20,
+     "marks": 5
+    }
+   ],
+   "note": "count of staff on rolls, not certificates of the firm; below 5 left out because extracted slab invents a mark"
+  }
+ },
+ {
+  "id": "D58",
+  "title": "IT professionals on roll",
+  "description": "1 mark for every 20 IT professionals on roll, subject to maximum 5 marks",
+  "evidence_required": "HR head certificate",
+  "max_marks": 5,
+  "slabs": [],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "headcount",
+   "scheme": "per_unit",
+   "cases": [
+    {
+     "input": 20,
+     "marks": 1
+    },
+    {
+     "input": 40,
+     "marks": 2
+    },
+    {
+     "input": 100,
+     "marks": 5
+    },
+    {
+     "input": 140,
+     "marks": 5
+    }
+   ],
+   "note": "only multiples of 20 used"
+  }
+ },
+ {
+  "id": "D59",
+  "title": "Technical presentation",
+  "description": "Presentation before the Evaluation Committee covering understanding of requirements, solution and timelines. Marks at the discretion of the committee.",
+  "evidence_required": "",
+  "max_marks": 20,
+  "slabs": [],
+  "evaluation_mode": "committee_hitl",
+  "expect": {
+   "type": "person",
+   "scheme": "person",
+   "cases": [],
+   "note": ""
+  }
+ },
+ {
+  "id": "D60",
+  "title": "Project Manager experience",
+  "description": "Marks will be awarded by the committee on the basis of the CV of the proposed Project Manager, with regard to quality and relevance of experience.",
+  "evidence_required": "CV signed by the candidate",
+  "max_marks": 5,
+  "slabs": [],
+  "evaluation_mode": "cv_rubric",
+  "expect": {
+   "type": "person",
+   "scheme": "person",
+   "cases": [],
+   "note": ""
+  }
+ },
+ {
+  "id": "D61",
+  "title": "Experience of proposed team",
+  "description": "Proposed Team Leader having relevant experience of: 5 to 8 years - 3 marks; more than 8 and up to 12 years - 4 marks; more than 12 years - 5 marks",
+  "evidence_required": "CV",
+  "max_marks": 5,
+  "slabs": [
+   {
+    "label": "5 to 8 years",
+    "min": 5,
+    "max": 8,
+    "marks": 3
+   },
+   {
+    "label": "more than 8 and up to 12 years",
+    "min": 9,
+    "max": 12,
+    "marks": 4
+   },
+   {
+    "label": "more than 12 years",
+    "min": 13,
+    "max": null,
+    "marks": 5
+   }
+  ],
+  "evaluation_mode": "cv_rubric",
+  "expect": {
+   "type": "person",
+   "scheme": "count",
+   "cases": [
+    {
+     "input": 5,
+     "marks": 3
+    },
+    {
+     "input": 8,
+     "marks": 3
+    },
+    {
+     "input": 9,
+     "marks": 4
+    },
+    {
+     "input": 12,
+     "marks": 4
+    },
+    {
+     "input": 13,
+     "marks": 5
+    }
+   ],
+   "note": "scored from CV; printed bands exist"
+  }
+ },
+ {
+  "id": "D62",
+  "title": "Certified functional consultants",
+  "description": "2 marks for each certified functional consultant proposed for deployment on this project, maximum 6 marks",
+  "evidence_required": "CV and certificate of each resource",
+  "max_marks": 6,
+  "slabs": [],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "person",
+   "scheme": "per_unit",
+   "cases": [
+    {
+     "input": 0,
+     "marks": 0
+    },
+    {
+     "input": 1,
+     "marks": 2
+    },
+    {
+     "input": 3,
+     "marks": 6
+    },
+    {
+     "input": 4,
+     "marks": 6
+    }
+   ],
+   "note": "proposed team, not certificates of the firm"
+  }
+ },
+ {
+  "id": "D63",
+  "title": "Approach based on past experience",
+  "description": "Bidder to explain the approach & methodology drawing on its past experience in similar projects. Evaluation based on quality of write-up.",
+  "evidence_required": "Write-up not exceeding 15 pages",
+  "max_marks": 10,
+  "slabs": [],
+  "evaluation_mode": "committee_hitl",
+  "expect": {
+   "type": "person",
+   "scheme": "person",
+   "cases": [],
+   "note": ""
+  }
+ },
+ {
+  "id": "D64",
+  "title": "Demonstration of implemented projects",
+  "description": "Live demonstration of already implemented projects to the committee. Excellent: 9-10, Good: 6-8, Average: 1-5",
+  "evidence_required": "",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "Excellent",
+    "min": 9,
+    "max": 10,
+    "marks": 10
+   },
+   {
+    "label": "Good",
+    "min": 6,
+    "max": 8,
+    "marks": 8
+   },
+   {
+    "label": "Average",
+    "min": 1,
+    "max": 5,
+    "marks": 5
+   }
+  ],
+  "evaluation_mode": "deterministic_slab",
+  "expect": {
+   "type": "person",
+   "scheme": "person",
+   "cases": [],
+   "note": "grades are a committee judgement"
+  }
+ },
+ {
+  "id": "D65",
+  "title": "ISO-compliant methodology",
+  "description": "Quality of the proposed ISO-compliant project management and testing methodology",
+  "evidence_required": "Technical proposal",
+  "max_marks": 5,
+  "slabs": [],
+  "evaluation_mode": "document_llm",
+  "expect": {
+   "type": "person",
+   "scheme": "person",
+   "cases": [],
+   "note": ""
+  }
+ },
+ {
+  "id": "D66",
+  "title": "Implementation plan",
+  "description": "Detailed implementation plan with milestones, risk register and resource loading: partial marks for partly acceptable plan.",
+  "evidence_required": "",
+  "max_marks": 10,
+  "slabs": [
+   {
+    "label": "Acceptable plan",
+    "min": null,
+    "max": null,
+    "marks": 10
+   },
+   {
+    "label": "Partly acceptable",
+    "min": null,
+    "max": null,
+    "marks": "partial"
+   }
+  ],
+  "evaluation_mode": "committee_hitl",
+  "expect": {
+   "type": "person",
+   "scheme": "person",
+   "cases": [],
+   "note": ""
+  }
+ },
+ {
+  "id": "D67",
+  "title": "Functional compliance",
+  "description": "Compliance to functional requirement specifications as per Annexure. Marks based on extent of feature coverage as assessed by the committee.",
+  "evidence_required": "Filled compliance sheet",
+  "max_marks": 15,
+  "slabs": [],
+  "evaluation_mode": "committee_hitl",
+  "expect": {
+   "type": "person",
+   "scheme": "person",
+   "cases": [],
+   "note": ""
+  }
+ },
+ {
+  "id": "D68",
+  "title": "Live reference sites visit",
+  "description": "Committee may visit any two reference sites of the bidder; marks will be given on feedback of users and observation of the committee.",
+  "evidence_required": "",
+  "max_marks": 10,
+  "slabs": [],
+  "evaluation_mode": "committee_hitl",
+  "expect": {
+   "type": "person",
+   "scheme": "person",
+   "cases": [],
+   "note": ""
+  }
+ },
+ {
+  "id": "D69",
+  "title": "Proof of Concept",
+  "description": "PoC of the offered solution on the sample data provided by the Purchaser. Marks based on performance in PoC",
+  "evidence_required": "",
+  "max_marks": 15,
+  "slabs": [
+   {
+    "label": "PoC cleared",
+    "min": 1,
+    "max": null,
+    "marks": 15
+   }
+  ],
+  "evaluation_mode": "committee_hitl",
+  "expect": {
+   "type": "person",
+   "scheme": "person",
+   "cases": [],
+   "note": ""
+  }
+ },
+ {
+  "id": "D70",
+  "title": "Team composition and CVs",
+  "description": "Adequacy of the proposed team and suitability of key personnel for the assignment",
+  "evidence_required": "CVs in prescribed format",
+  "max_marks": 10,
+  "slabs": [],
+  "evaluation_mode": "cv_rubric",
+  "expect": {
+   "type": "person",
+   "scheme": "person",
+   "cases": [],
+   "note": ""
+  }
+ }
+]

@@ -1,0 +1,607 @@
+"""Technical scoring of a tender: row type (items.py) -> marking scheme (scheme.py) -> evidence through the PQ matcher
+(evidence.py) -> marks, computed here in code.
+
+Every row's maximum is split into four figures that always add up to it:
+  proven         evidence passes every condition of the row
+  possible       more marks if the papers named in `to_get` are found, or the buyer accepts what is named there
+  needs_person   the tender leaves the marks to people (demo, CVs, visits ...) or prints no rule that gives a number
+  not_available  a check ran and PMS shows nothing that would earn them
+The evidence check runs whether or not the marks can be calculated.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from datetime import datetime
+from itertools import combinations
+from pathlib import Path
+from typing import Any
+
+from backend.app.qualify import checks as C
+from backend.app.qualify import link
+from backend.app.qualify import patterns as P
+from backend.app.qualify.context import Ctx
+from backend.app.qualify.llm import QualifyLLM
+from backend.app.qualify.pms_client import ReadOnlyPMS
+
+from . import evidence as E
+from . import items as I
+from . import scheme as S
+
+SCHEMA = "qualify_tq/2"
+CR = 1e7
+_REUSE = re.compile(r"over\s+and\s+above|in\s+addition\s+to\s+the\s+projects?\s+(?:submitted|used)|other\s+than\s+the\s+projects?\s+"
+                    r"(?:submitted|used)\s+for|not\s+(?:be\s+)?(?:counted|considered)\s+again", re.I)
+_THIRD_TOO = re.compile(r"certificates?\s+(?:of|from)\s+(?:the\s+|both\s+)?(?:OEMs?\s+(?:and|&)\s+(?:the\s+)?(?:integrator|bidder|SI)|"
+                        r"(?:integrator|bidder|SI)\s+(?:and|&)\s+(?:the\s+)?OEMs?)\b", re.I)
+_BOTH_PROJECTS = re.compile(r"\b(?:both|two|2)\s+(?:the\s+|of\s+the\s+)?projects?\b", re.I)
+_SUM_VALUE = re.compile(r"\b(?:cumulative|total|aggregate|combined)\s+(?:order\s+|contract\s+|project\s+)?value\b", re.I)
+_QUALIFIED_STAFF = re.compile(r"technical|qualified|certified|\bIT\b|engineer|professional|degree|graduate|PMP|ITIL|\bOCP\b", re.I)
+
+
+class Result:
+    """What the evidence says for one row: a proven and a possible number (or units), and what is still open."""
+
+    def __init__(self) -> None:
+        self.units: list[dict[str, Any]] = []
+        self.proven_marks: float | None = None  # None: the marks cannot be calculated
+        self.possible_total: float | None = None  # proven + possible
+        self.evidence_verdict: str | None = None
+        self.notes: list[str] = []
+        self.open: list[str] = []
+        self.review: list[str] = []
+        self.pq: list[dict[str, Any]] = []
+        self.rejected: list[str] = []
+        self.basis: str | None = None
+        self.below_lowest = False
+        self.person_reason: str | None = None
+
+    def take(self, v: dict[str, Any]) -> dict[str, Any]:
+        """Keep PQ's own verdict and reasons for the reader."""
+        self.pq.append({"id": v["id"], "requirement": v.get("requirement"), "check_types": v.get("check_types"),
+                        "verdict": v["verdict"], "parts": [{k: p.get(k) for k in ("part", "check_type", "verdict", "explanation")}
+                                                           for p in v["parts"]],
+                        "readings": next((t.get("judge_readings") for t in (v.get("trace") or {}).get("parts") or []
+                                          if t.get("judge_readings")), None)})
+        self.review += v.get("review_reasons") or []
+        return v
+
+
+def _count(units: list[dict[str, Any]], *status: str) -> int:
+    return sum(1 for u in units if u["status"] in status)
+
+
+def _set(r: Result, proven: float, total: float) -> None:
+    r.proven_marks, r.possible_total = proven, max(proven, total)
+
+
+# ---------------------------------------------------------------- one function per type
+
+
+def experience(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
+    r = Result()
+    text = E.conditions(item)
+    if s["kind"] in ("named",) or E._ALL_OF.search(f"{item.get('title')} {item.get('description')}") or \
+            (s.get("measure") == "scale" and re.search(r"modules?", text, re.I)):
+        lead, things = E.listed_things(text)
+        if s["kind"] == "named":
+            lead, things = str(item.get("title") or ""), [b["label"] for b in s["bands"]]
+        if len(things) >= 2:
+            return _listed(ctx, item, s, text, lead, things, r)
+    options = [o["value"] for b in s["bands"] for o in b.get("options") or []]
+    by_value = s.get("measure") == "rupees" and s["kind"] in ("bands", "all_or_nothing", "proportional")
+    lows = [b["lo"] for b in s["bands"]] if by_value and s["kind"] == "bands" else []
+    floor = min(options) if options else min(lows) if lows and all(lows) else s.get("target") if by_value else None
+    v = r.take(E.ask_pq(ctx, item, E.experience_requirement(text, s, floor), "experience_similar_works"))
+    clients = s.get("measure") == "clients"
+    r.units, r.rejected = E.project_units(ctx, v, count_clients=clients, want_value=by_value or bool(options))
+    r.evidence_verdict = v["verdict"]
+    if not r.units:
+        r.notes.append(next((p["explanation"][:400] for p in v["parts"] if p.get("check_type") in E._EXP), v["explanation"][:400]))
+    minimum = E.S.bounds(m.group(1)) if (m := re.search(
+        r"value\s*((?:>=|of\s+(?:at\s+least|minimum|not\s+less\s+than)|not\s+less\s+than)\s*(?:Rs\.?|INR)?\s*[\d.,]+\s*(?:crores?|cr|lakhs?|lacs?))",
+        S.normalise(text), re.I)) else None
+    if minimum and minimum.get("lo"):  # a minimum reached only with tax included is not proven
+        for u in r.units:
+            if u["status"] == E.PROVEN and u["value_without_tax"] < minimum["lo"] <= u["value_any"]:
+                u.update(status=E.POSSIBLE, to_get=f"the value of {u['unit']} without tax",
+                         why=u["why"] + [f"reaches ₹{minimum['lo'] / CR:g} Cr only with tax included, or tax is not stated"])
+    if _REUSE.search(text) and _count(r.units, E.PROVEN):
+        u = min((u for u in r.units if u["status"] == E.PROVEN), key=lambda u: u["value_without_tax"])
+        u.update(status=E.POSSIBLE, to_get="which project the bid uses for eligibility",
+                 why=u["why"] + ["the row excludes the project submitted for eligibility; which one that is, is not known"])
+    proven = [u for u in r.units if u["status"] == E.PROVEN]
+    if s["kind"] == "person":
+        return r
+    if s["kind"] == "compound":
+        pm, r.basis = S.compound_marks(s, [u["value_without_tax"] for u in proven])
+        am, _ = S.compound_marks(s, [max(u["value_any"], u["value_without_tax"]) for u in r.units])
+        _set(r, pm, am)
+        return r
+    if by_value:
+        total = _SUM_VALUE.search(f"{item.get('title')} {item.get('description')}")
+
+        def marks(units: list[dict[str, Any]], key: str) -> float:
+            vals = [u[key] for u in units]
+            if total:
+                return S.marks_for(s, sum(vals)) if vals else 0.0
+            # an order whose value is not shown still earns what the lowest open-ended slab gives any order
+            return max((S.marks_for(s, v if v else 1.0) for v in vals), default=0.0)
+        _set(r, marks(proven, "value_without_tax"), max(marks(r.units, "value_any"), marks(r.units, "value_without_tax")))
+        r.basis = "; ".join(f"{u['unit']}: ₹{u['value_any'] / CR:.2f} Cr" for u in proven) or None
+        return r
+    if s.get("measure") == "states":
+        ps = {x for u in proven for x in u["states"][:1]}
+        extra = {x for u in r.units for x in u["states"][:1]} | {f"?{i}" for i, u in enumerate(r.units) if not u["states"]}
+        _set(r, S.marks_for(s, len(ps)), S.marks_for(s, len(ps | extra)))
+        r.basis = f"{len(ps)} state(s): {', '.join(sorted(ps))}" if ps else None
+        return r
+    counted = s.get("measure") in ("projects", "clients") or (s["kind"] == "all_or_nothing" and not s.get("target")) or \
+        s.get("measure") is None
+    if not counted:
+        r.person_reason = f"the marks count {_noun(s)}, which no check of past documents counts"
+        return r
+    if s["kind"] in ("proportional", "bands", "per_unit", "base_increment", "all_or_nothing"):
+        _set(r, S.marks_for(s, len(proven)) if proven else 0.0, S.marks_for(s, len(r.units)) if r.units else 0.0)
+        r.basis = f"{len(proven)} {'client(s)' if clients else 'project(s)'} proven" if proven else None
+    return r
+
+
+def _noun(s: dict[str, Any]) -> str:
+    return {"scale": "something inside a project (users, modules, reports ...)", "percent": "a percentage",
+            "employees": "people"}.get(str(s.get("measure")), str(s.get("measure") or "something the row does not name"))
+
+
+def _listed(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], text: str, lead: str, things: list[str], r: Result) -> Result:
+    """Marks for a list of things: all of them, each on its own, or how many of them one project covers. PQ reads the
+    list as alternatives and records, with quoted words, which of them each project shows."""
+    rest = text if item.get("_parent_text") else ""
+    req = E.list_requirement(lead, things, text) + (f". {rest}" if rest else ".")
+    v = r.take(E.ask_pq(ctx, item, req, "experience_similar_works"))
+    units, r.rejected = E.project_units(ctx, v, count_clients=False)
+    clean = {re.sub(r"\W+", " ", t.lower()).strip(): t for t in things}
+
+    def shown(us: list[dict[str, Any]]) -> set[str]:
+        return {clean.get(re.sub(r"\W+", " ", x.lower()).strip(), x) for u in us for x in u["shown_items"]} & set(things)
+    proven_units = [u for u in units if u["status"] == E.PROVEN]
+    have, could = shown(proven_units), shown(units)
+    missing = [t for t in things if t not in could]
+    r.units = units
+    r.evidence_verdict = I.MEETS if have == set(things) else I.PARTIAL if could else I.UTV
+    r.notes.append(f"shown on finished work: {', '.join(t for t in things if t in have) or 'none'}; only on orders or in part: "
+                   f"{', '.join(t for t in things if t in could - have) or 'none'}; not in PMS: {', '.join(missing) or 'none'}")
+    if s["kind"] == "named":
+        mk = {b["label"]: b["marks"] for b in s["bands"]}
+        pick = max if s.get("alternatives") else sum
+        _set(r, min(pick([mk[t] for t in things if t in have] or [0.0]), s["max_marks"]),
+             min(pick([mk[t] for t in things if t in could] or [0.0]), s["max_marks"]))
+    elif s.get("measure") == "scale" and s["kind"] == "bands":  # how many of the listed modules one project (or both) covers
+        def best(us: list[dict[str, Any]]) -> int:
+            sets = [shown([u]) for u in us]
+            if _BOTH_PROJECTS.search(str(item.get("description") or "")):
+                return max((len(a & b) for a, b in combinations(sets, 2)), default=0)
+            return max((len(x) for x in sets), default=0)
+        n, m = best(proven_units), best(units)
+        _set(r, S.marks_for(s, n) if n else 0.0, max((S.marks_for(s, k) for k in range(1, m + 1)), default=0.0))
+        r.basis = f"{n} of the listed modules proven, {m} with the orders" if m else None
+        r.evidence_verdict = None
+    elif s["kind"] == "all_or_nothing":
+        _set(r, s["max_marks"] if have == set(things) else 0.0, s["max_marks"] if not missing else 0.0)
+        if missing:
+            r.open.append(f"the row asks for all of them; nothing in PMS shows {', '.join(missing)}")
+    elif s["kind"] == "proportional":
+        _set(r, round(s["max_marks"] * len(have) / len(things), 2), round(s["max_marks"] * len(could) / len(things), 2))
+    return r
+
+
+def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
+    r = Result()
+    title, body = str(item.get("title") or ""), str(item.get("description") or "")
+    whole = f"{title}. {body}"
+    if s["kind"] == "named":
+        r.units = [E.cert_unit(ctx, item, b["label"], n, b["marks"]) for n, b in enumerate(s["bands"], 1)]
+    elif s.get("measure") == "certificates" and s["kind"] in ("bands", "per_unit", "proportional", "base_increment") or \
+            s.get("target") and s.get("measure") == "certificates":
+        r.units = [E.cert_unit(ctx, item, name, n) for n, name in enumerate(E.held_certificates(ctx, whole), 1)]
+    else:
+        cond = s.get("condition") or I.strip_marking(whole) or title
+        named = [m.group(0) for m in E._CERT_TOKEN.finditer(cond)] or [m.group(0) for m in E._CERT_TOKEN.finditer(title)]
+        if s["kind"] == "person" and not named:
+            generic = [k for k in ("ISO", "CMMI") if re.search(rf"\b{k}\b", whole)]
+            named = E.held_certificates(ctx, "") if generic else []
+        if s["kind"] == "person" and named:
+            r.units = [E.cert_unit(ctx, item, name, n) for n, name in enumerate(dict.fromkeys(named), 1)]
+        else:
+            r.units = [E.cert_unit(ctx, item, cond if E._CERT_TOKEN.search(cond) or not E._CERT_TOKEN.search(title) else title, 1)]
+    if _THIRD_TOO.search(whole):  # 'certificates of OEM and integrator': the bidder's own certificates are only its half
+        for u in r.units:
+            if u["status"] == E.PROVEN:
+                u.update(status=E.POSSIBLE, to_get="the product maker's own certificates",
+                         why=u["why"] + ["the row also asks for the product maker's certificates, which are not the bidder's"])
+    for u in r.units:
+        r.review += u.pop("needs_review", [])
+    p, m = _count(r.units, E.PROVEN), _count(r.units, E.PROVEN, E.POSSIBLE)
+    r.evidence_verdict = I.MEETS if r.units and p == len(r.units) else I.PARTIAL if m else I.UTV
+    if s["kind"] == "person":
+        return r
+    if s["kind"] == "named":
+        pick = max if s.get("alternatives") else sum
+        _set(r, min(pick([u["marks"] for u in r.units if u["status"] == E.PROVEN] or [0.0]), s["max_marks"]),
+             min(pick([u["marks"] for u in r.units if u["status"] in (E.PROVEN, E.POSSIBLE)] or [0.0]), s["max_marks"]))
+    else:
+        _set(r, S.marks_for(s, p) if p else 0.0, S.marks_for(s, m) if m else 0.0)
+    r.basis = f"{p} certificate(s) in force on the bid date" if p else None
+    return r
+
+
+def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
+    r = Result()
+    text = f"{item.get('title') or ''}. {item.get('description') or ''} {item.get('evidence_required') or ''}"
+    t = E.turnover(ctx, item, s, text)
+    r.open += t["open"]
+    r.notes.append(f"financial years: {t['period_how']}")
+    figures = [e for e in t["_evidence"] if (e.get("values") or {}).get("fy")]
+    r.units = [{"unit": f"FY {fy}", "status": E.POSSIBLE if t["open"] else E.PROVEN, "turnover_inr": val,
+                "evidence_ids": [e["id"] for e in figures if e["values"]["fy"] == fy and "net worth" not in str(e.get("fact"))],
+                "why": list(t["open"]), "to_get": None} for fy, val in t["values"].items()]
+    if r.units:
+        r.units[0]["_evidence"] = t["_evidence"]
+    m = t["measure"]
+    if m is None:
+        r.evidence_verdict = I.PARTIAL if t["values"] else I.UTV
+        r.open.append(f"turnover for FY {', '.join(t['missing']) or 'the years asked'} not shown")
+        if s["kind"] != "person":
+            _set(r, 0.0, 0.0)
+        return r
+    r.basis = f"{t['how']} turnover ₹{m / CR:.2f} Cr over FY {', '.join(t['fys'])}"
+    r.notes.append(r.basis)
+    r.evidence_verdict = I.PARTIAL if t["open"] else I.MEETS
+    if s["kind"] == "person":
+        return r
+    if s.get("measure") not in (None, "rupees") and s["kind"] != "all_or_nothing":
+        r.person_reason = f"the marks count {_noun(s)}"
+        return r
+    marks = S.marks_for(s, m)
+    _set(r, 0.0 if t["open"] else marks, marks)
+    los = [b["lo"] for b in s["bands"] if b.get("lo") is not None and b["marks"] > 0] or [s.get("target") or 0]
+    r.below_lowest = not t["open"] and m < min(los)
+    if t["open"] and r.units:
+        r.units[0]["to_get"] = "a statutory auditor / CA certificate that states " + (
+            f"turnover from {t['segment']}" if t["segment"] else "what is open above")
+    return r
+
+
+def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
+    """Years in a kind of work: from the first project whose own papers show it. The firm's age proves only its age."""
+    r = Result()
+    text = E.conditions(item)
+    top = S.top_need(s) or 1
+    field = E.field_of_work(text)
+    age_v = r.take(E.ask_pq(ctx, item, f"The company should be in business for at least {int(top)} years.", "years_in_business",
+                            part=".a", proof=""))
+    inc = ctx.identity.get("incorporated")
+    ref = P.reference_date(text, ctx.bid_date)[0]
+    age = round((ref - inc).days / 365.25, 1) if inc and ref else None
+    by_id = E.evidence_of(age_v)
+    ids = [i for p in age_v["parts"] for i in p.get("evidence_ids") or [] if i in by_id]
+    proven_y = possible_y = None
+    if age and ids:
+        r.units.append({"unit": f"incorporated {inc.isoformat()}: {age:g} years", "years": age, "evidence_ids": ids,
+                        "status": E.POSSIBLE if field else E.PROVEN, "_evidence": [by_id[i] for i in ids],
+                        "why": [f"the firm's age, not its years in {field}"] if field else [],
+                        "to_get": f"its earliest work order in {field}" if field else None})
+        possible_y = age
+        proven_y = None if field else age
+    if field:
+        v = r.take(E.ask_pq(ctx, item, f"The bidder should have minimum {int(top)} years of experience in {field}.",
+                            "experience_similar_works", part=".b"))
+        ev = E.evidence_of(v)
+        p = next((p for p in v["parts"] if p.get("duration")), None)
+        d = (p or {}).get("duration") or {}
+        if d.get("years_since_first"):
+            ok = d.get("anchored_on") == "match" and not E.open_conditions(v, E._EXP)
+            got = list(d.get("evidence_ids") or []) + [i for a in p["assessments"] if a["project"] == d.get("first_project")
+                                                       for i in a["evidence_ids"]]
+            r.units.insert(0, {"unit": f"{d['first_project']} (from {d['first_date']}): {d['years_since_first']:g} years",
+                               "years": d["years_since_first"], "status": E.PROVEN if ok else E.POSSIBLE,
+                               "evidence_ids": [i for i in got if i in ev], "_evidence": [ev[i] for i in got if i in ev],
+                               "why": [] if ok else ["the earliest dated work is only related or not fully shown"],
+                               "to_get": None if ok else f"a completion certificate of {d['first_project']}"})
+            proven_y = d["years_since_first"] if ok else None
+            possible_y = max(possible_y or 0, d["years_since_first"])
+    r.evidence_verdict = I.MEETS if proven_y else I.PARTIAL if possible_y else I.UTV
+    if s["kind"] != "person":
+        if s.get("measure") not in (None, "years"):
+            r.person_reason = f"the marks count {_noun(s)}"
+            return r
+        _set(r, S.marks_for(s, proven_y) if proven_y else 0.0, S.marks_for(s, possible_y) if possible_y else 0.0)
+    r.basis = r.units[0]["unit"] if r.units else None
+    return r
+
+
+def by_threshold(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], category: str, ask, *, cap: str | None = None) -> Result:
+    """A figure PQ tests against a minimum (net worth, solvency, headcount): each slab's minimum is asked in turn, from
+    the highest; the first PQ accepts is proven, the first it accepts in part is possible."""
+    r = Result()
+    if s["kind"] == "bands" and s.get("bands"):
+        steps = sorted({b["lo"] for b in s["bands"] if b.get("lo") and b["marks"] > 0}, reverse=True)
+    else:
+        steps = [S.top_need(s)] if S.top_need(s) else [None]
+    proven = possible = 0.0
+    for n, step in enumerate(steps, 1):
+        v = r.take(E.ask_pq(ctx, item, ask(step), category, part=f".s{n}"))
+        ids = list(dict.fromkeys(i for p in v["parts"] for i in p.get("evidence_ids") or []))
+        by_id = E.evidence_of(v)
+        full = v["verdict"] == I.MEETS and not E.open_conditions(v, tuple(v.get("check_types") or []))
+        ok = full and not cap
+        some = v["verdict"] in (I.MEETS, I.PARTIAL)
+        marks = (S.marks_for(s, step) if step else s["max_marks"]) if s["kind"] != "person" else 0.0
+        if some:
+            r.units.append({"unit": ask(step).rstrip("."), "status": E.PROVEN if ok else E.POSSIBLE, "evidence_ids": ids,
+                            "_evidence": [by_id[i] for i in ids if i in by_id], "marks": marks,
+                            "why": [v["explanation"][:300]] + ([cap] if cap and full else []),
+                            "to_get": None if ok else (cap or "; ".join(v.get("fixable") or [])[:200] or "see the reason")})
+            possible = max(possible, marks)
+            if ok:
+                proven = marks
+                break
+        r.evidence_verdict = I.MEETS if ok else I.PARTIAL if possible or some else r.evidence_verdict or v["verdict"]
+        if n == 1 and not some:
+            r.notes.append(v["explanation"][:300])
+    if r.units and any(u["status"] == E.PROVEN for u in r.units):
+        r.evidence_verdict = I.MEETS
+    if s["kind"] != "person":
+        _set(r, proven, possible)
+    return r
+
+
+def other_financial(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
+    text = I.strip_marking(f"{item.get('title') or ''}. {item.get('description') or ''}")
+    when = P.PERIOD_RX.search(text)
+    tail = f" in the {when.group(0)}" if when else ""
+    if re.search(r"solvency", text, re.I):
+        return by_threshold(ctx, item, s, "solvency", lambda v: "The bidder should submit a bank solvency certificate"
+                            + (f" of Rs. {v / CR:g} Crore." if v and v >= 1e5 else "."))
+    if re.search(r"profit", text, re.I) and not re.search(r"net[\s-]*worth", text, re.I):
+        def ask(v):
+            n = when and (int(when.group(1)) if when.group(1) else P.NUM_WORDS.get(when.group(2).lower()))
+            if v and n and v < 50:
+                return f"The bidder should have net profit after tax in at least {int(v)} of the last {n} financial years."
+            return f"The bidder should have net profit after tax{tail or ' in the last three financial years'}."
+        return by_threshold(ctx, item, s, "profit", ask)
+    if re.search(r"net[\s-]*worth", text, re.I):
+        as_on = P.AS_ON_RX.search(text)
+        tail = tail or (f" {as_on.group(0)}" if as_on else "")
+        return by_threshold(ctx, item, s, "net_worth", lambda v: "The bidder should have a "
+                            + (f"net worth of not less than Rs. {v / CR:g} Crore" if v and v >= 1e5 else "positive net worth") + f"{tail}.")
+    return by_threshold(ctx, item, s, "", lambda _: text)
+
+
+def headcount(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
+    text = I.strip_marking(f"{item.get('title') or ''}. {item.get('description') or ''}")
+    kind = _QUALIFIED_STAFF.search(text)
+    cap = (f"the staff register and the EPF return do not say who is '{kind.group(0)}'; an HR certificate that lists them is "
+           "needed") if kind else None
+    return by_threshold(ctx, item, s, "personnel", lambda v: f"The bidder should have at least {int(v or 1)} employees on its payroll.",
+                        cap=cap)
+
+
+def ownership(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
+    r = Result()
+    text = E.conditions(item)
+    rows = [(b["label"], b["marks"]) for b in s["bands"]] if s["kind"] == "named" else [(None, s["max_marks"])]
+    for n, (label, marks) in enumerate(rows, 1):
+        req = text if label is None else f"The bidder should be the {re.sub(r'^bidder is (?:the |an? )?', '', label, flags=re.I)}."
+        if E.names_no_product(req):  # PQ then takes the product from the tender's own title
+            r.notes.append(f"the row names no product: the software this tender buys is meant ('{req[:160]}')")
+            req = "The bidder should be the owner of the proposed software."
+        types, _ = C.classify({"id": item["id"], "title": item.get("title"), "requirement": req, "category": "",
+                               "evidence_required": item.get("evidence_required")})
+        if not set(types) & {"product_ownership", "own_or_oem", "oem_authorisation"}:
+            req = f"The bidder should be the owner of the proposed software. {req}"
+        v = r.take(E.ask_pq(ctx, item, req, "", part=f".o{n}"))
+        by_id = E.evidence_of(v)
+        ids = list(dict.fromkeys(i for p in v["parts"] for i in p.get("evidence_ids") or [] if i in by_id))
+        open_ = E.open_conditions(v, ("product_ownership", "own_or_oem", "oem_authorisation"))
+        status = E.PROVEN if v["verdict"] == I.MEETS and ids and not open_ else E.POSSIBLE if ids and v["verdict"] in (
+            I.MEETS, I.PARTIAL) else "not shown"
+        r.units.append({"unit": label or str(item.get("title")), "marks": marks, "status": status, "evidence_ids": ids,
+                        "_evidence": [by_id[i] for i in ids], "why": [v["explanation"][:300]] + open_,
+                        "to_get": None if status == E.PROVEN else "; ".join(v.get("fixable") or open_)[:200] or None})
+    p = [u["marks"] for u in r.units if u["status"] == E.PROVEN]
+    m = [u["marks"] for u in r.units if u["status"] in (E.PROVEN, E.POSSIBLE)]
+    r.evidence_verdict = I.MEETS if p else I.PARTIAL if m else I.UTV
+    if s["kind"] != "person":
+        _set(r, max(p, default=0.0), max(m, default=0.0))
+    return r
+
+
+def presence(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
+    text = re.sub(r"\bHQ\b", "head office", E.conditions(item))
+    if s.get("measure") == "centres" and s["kind"] in ("bands", "per_unit", "base_increment", "proportional"):
+        r = by_threshold(ctx, item, {**s, "kind": "person", "bands": []}, "local_presence", lambda _: text)
+        r.person_reason = "the marks count offices or centres; PMS shows where the company is registered, not how many it has"
+        return r
+    r = by_threshold(ctx, item, {**s, "kind": "all_or_nothing", "bands": [], "target": None} if s["kind"] != "person" else s,
+                     "local_presence", lambda _: text)
+    return r
+
+
+CHECKS = {I.EXPERIENCE: experience, I.YEARS: years, I.TURNOVER: turnover, I.OTHER_FIN: other_financial, I.CERT: certification,
+          I.OWNERSHIP: ownership, I.PRESENCE: presence, I.HEADCOUNT: headcount}
+
+
+# ---------------------------------------------------------------- rows
+
+
+def with_parents(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A heading row that carries conditions but no marks ('1.2 ... at least 2 ERP projects ...: 0') passes them to the
+    rows numbered under it ('1.2(a) modules covered: 5')."""
+    heads = [(str(x.get("rfp_sl_no") or "").strip(), x) for x in rows if not float(x.get("max_marks") or 0)]
+    out = []
+    for x in rows:
+        no = str(x.get("rfp_sl_no") or "").strip()
+        head = next((h for n, h in heads if n and no != n and re.match(re.escape(n) + r"(?:\W|[a-z])", no, re.I)), None)
+        if head is not None and float(x.get("max_marks") or 0):
+            x = {**x, "_parent_id": head["id"], "_parent_text": I.strip_marking(str(head.get("description") or head.get("title") or ""))}
+        out.append(x)
+    return out
+
+
+def _slim(e: dict[str, Any]) -> dict[str, Any]:
+    return {k: e.get(k) for k in ("id", "pms_doc_id", "file_name", "document_type", "page", "quote", "fact", "supports_part",
+                                  "extracted_by", "values", "fact_check", "template", "project_title", "client")}
+
+
+def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
+    t0 = time.monotonic()
+    s = S.read(item)
+    kind = I.row_type(item, s)
+    asked = None
+    if not kind["sure"] and ctx.llm.enabled:
+        asked = I.ask_type(ctx.llm, item)
+        if asked and asked != kind["type"]:
+            kind = {"type": asked, "sure": True, "why": f"read by LLMThing from the whole row (the rules said {kind['type']}, unsure)"}
+    maxm = float(item.get("max_marks") or 0)
+    covered = kind["type"] in I.EVIDENCE_TYPES and maxm > 0
+    row: dict[str, Any] = {
+        "id": item["id"], "title": item.get("title"), "requirement": item.get("description"), "source_quote": item.get("source_quote"),
+        "rfp_page": item.get("rfp_page"), "max_marks": maxm, "type": kind["type"], "type_reason": kind["why"], "type_llm": asked,
+        "covered": covered, "verdict": None, "evidence_verdict": None, "marks_calculated": False, "proven_marks": None,
+        "possible_marks": None, "needs_person_marks": 0.0, "not_available_marks": 0.0, "person_reason": None, "basis": None,
+        "to_get": [], "to_confirm": [], "needs_review": [], "notes": [], "units": [], "evidence": [], "not_counted": [], "pq": [],
+        "scheme": {k: v for k, v in s.items()}, "parent": item.get("_parent_id")}
+    if not maxm:
+        row["person_reason"] = "carries no marks of its own; its conditions are applied to the rows under it"
+        row["seconds"] = round(time.monotonic() - t0, 2)
+        return row
+    if not covered:
+        row.update(needs_person_marks=maxm, person_reason=kind["why"], seconds=round(time.monotonic() - t0, 2))
+        return row
+    r = CHECKS[kind["type"]](ctx, item, s)
+    row["needs_review"] += [f"marking scheme: {f}" for f in s["flags"]]
+    calculated = r.proven_marks is not None and s["readable"]
+    proven = min(r.proven_marks or 0.0, maxm) if calculated else 0.0
+    possible = min(r.possible_total or 0.0, maxm) - proven if calculated else 0.0
+    person = 0.0
+    if not calculated:
+        person = maxm
+        row["person_reason"] = r.person_reason or s.get("person_reason") or "the marks could not be calculated"
+        row["notes"].append(f"the marks need a person: {row['person_reason']}; tender wording: {s['wording']}")
+    elif s.get("unprinted") and proven + possible >= maxm - s["unprinted"] - 1e-9:
+        person = s["unprinted"]  # the top printed band is reached; what the tender does not explain is not called missing
+        row["person_reason"] = f"the tender does not print how the last {person:g} marks are earned"
+    elif s.get("partial") and r.units and proven + possible < maxm - 1e-9:
+        person = maxm - proven - possible
+        row["person_reason"] = "partial marks are promised without a number; something is shown, a person decides how much it earns"
+    for u in r.units:
+        for e in u.pop("_evidence", []) or []:
+            if e["id"] not in {x["id"] for x in row["evidence"]}:
+                row["evidence"].append(_slim(e))
+    seen = r.evidence_verdict or I.UTV
+    if not calculated and r.person_reason and seen == I.MEETS:
+        seen = I.PARTIAL  # what the marks count is not checked, so the row is not simply met
+    row.update(
+        marks_calculated=calculated, proven_marks=round(proven, 2), possible_marks=round(possible, 2),
+        needs_person_marks=round(person, 2), not_available_marks=round(max(0.0, maxm - proven - possible - person), 2),
+        evidence_verdict=seen, basis=r.basis, units=r.units, not_counted=r.rejected[:12], pq=r.pq,
+        verdict=I.verdict(maxm, proven, possible, r.below_lowest) if calculated else seen,
+        to_get=list(dict.fromkeys(u["to_get"] for u in r.units if u.get("to_get") and u["status"] != E.PROVEN))[:12],
+        to_confirm=list(dict.fromkeys(r.open)))
+    row["notes"] += r.notes
+    row["needs_review"] = list(dict.fromkeys(row["needs_review"] + r.review))
+    if proven and kind["type"] == I.EXPERIENCE:
+        row["needs_review"].append("proven experience marks: read the cited documents before relying on them")
+    row["seconds"] = round(time.monotonic() - t0, 2)
+    return row
+
+
+def _failed(item: dict[str, Any], error: Exception) -> dict[str, Any]:
+    maxm = float(item.get("max_marks") or 0)
+    return {"id": item["id"], "title": item.get("title"), "max_marks": maxm, "type": "error", "covered": False, "verdict": None,
+            "proven_marks": None, "possible_marks": None, "needs_person_marks": maxm, "not_available_marks": 0.0,
+            "person_reason": "the check failed; a person must look", "error": f"{type(error).__name__}: {error}"}
+
+
+def totals(rows: list[dict[str, Any]], printed: float | None) -> dict[str, Any]:
+    def total(key: str) -> float:
+        return round(sum(float(x.get(key) or 0) for x in rows), 2)
+    out = {"max_marks": total("max_marks"), "proven_marks": total("proven_marks"), "possible_marks": total("possible_marks"),
+           "needs_person_marks": total("needs_person_marks"), "not_available_marks": total("not_available_marks"),
+           "covered_items": sum(1 for x in rows if x.get("covered")), "uncovered_items": sum(1 for x in rows if not x.get("covered")),
+           "tender_total": printed, "warnings": []}
+    if printed and abs(out["max_marks"] - printed) > 0.01:
+        out["warnings"].append(f"the rows add to {out['max_marks']:g} marks but the tender's total is {printed:g}: a section may be "
+                               "scaled, or a row missing or read twice; the figures above are per row as printed")
+    return out
+
+
+def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[str] | None = None,
+        replay_dirs: list[Path] | None = None, offline: bool = False) -> dict[str, Any]:
+    t0 = time.monotonic()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    raw, rubric = link.read_rubric(Path(rubric_path))
+    meta = rubric.get("tender_meta") or {}
+    bid_text = meta.get("final_submission_date") or meta.get("original_submission_date") or ""
+    bid_date = P.amended_bid_date(P.parse_bid_date(bid_text), rubric.get("corrigenda_changes"))
+    pms = ReadOnlyPMS(out_dir / "pms_cache", offline=offline, replay_dirs=replay_dirs)
+    llm = QualifyLLM(enabled=use_llm)
+    ctx = Ctx(pms, llm, bid_date, meta)
+    try:
+        C.id_crosscheck(ctx)
+    except Exception as error:  # noqa: BLE001 - a cross-check failure must not stop the run
+        ctx.id_flags = [f"ID cross-check failed: {error}"]
+    rows = []
+    for item in with_parents([x for x in rubric.get("tq_criteria") or [] if (x.get("status") or "active") == "active"]):
+        if only and item["id"] not in only:
+            continue
+        try:
+            rows.append(evaluate_item(ctx, item))
+        except Exception as error:  # noqa: BLE001 - one row failing is reported, never turned into marks
+            rows.append(_failed(item, error))
+    printed = (rubric.get("evaluation_method") or {}).get("total_technical_marks")
+    out = {"schema_version": SCHEMA, "mode": "hybrid" if llm.enabled else "rules_only",
+           "generated_at": datetime.now().isoformat(timespec="seconds"),
+           "tender": {"title": meta.get("title"), "rubric": str(rubric_path), "bid_date": bid_date.isoformat() if bid_date else None,
+                      "bid_date_source": bid_text},
+           "extraction": link.extraction_block(raw, rubric, Path(rubric_path), tender_id=None, tender_id_source=None, only=only),
+           "totals": totals(rows, float(printed) if printed and not only else None), "items": rows,
+           "metrics": {"seconds": round(time.monotonic() - t0, 1), "stages_seconds": {k: round(v, 1) for k, v in ctx.stage_seconds.items()},
+                       "llm": llm.metrics(), "pms": dict(pms.stats)}}
+    pms.close()
+    llm.close()
+    (out_dir / "tq_verdicts.json").write_text(json.dumps(out, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
+    (out_dir / "tq_report.md").write_text(report(out), encoding="utf-8")
+    return out
+
+
+def report(out: dict[str, Any]) -> str:
+    t = out["totals"]
+    lines = [f"# Technical scoring: {out['tender']['title']}", "",
+             f"Bid date {out['tender']['bid_date']} ('{out['tender']['bid_date_source']}'). Suggested marks only.", "",
+             f"**{t['max_marks']:g} marks: {t['proven_marks']:g} proven, {t['possible_marks']:g} possible, {t['needs_person_marks']:g} "
+             f"need a person, {t['not_available_marks']:g} not available.**", ""]
+    lines += [f"- {w}" for w in t["warnings"]]
+    lines += ["", "| Row | Type | Max | Evidence | Proven | Possible | Needs a person | Not available |", "|---|---|---|---|---|---|---|---|"]
+    for r in out["items"]:
+        lines.append(f"| {r['id']} {str(r.get('title') or '')[:60]} | {r.get('type')} | {r.get('max_marks'):g} | "
+                     f"{r.get('evidence_verdict') or '-'} | {r.get('proven_marks') or 0:g} | {r.get('possible_marks') or 0:g} | "
+                     f"{r.get('needs_person_marks') or 0:g} | {r.get('not_available_marks') or 0:g} |")
+    for r in out["items"]:
+        lines += ["", f"## {r['id']} {r.get('title')}", "", f"*Type:* {r.get('type')} ({r.get('type_reason') or r.get('error')})"]
+        if r.get("person_reason"):
+            lines.append(f"- needs a person: {r['person_reason']}")
+        if not r.get("covered"):
+            continue
+        lines.append(f"*Evidence:* {r['evidence_verdict']}; proven {r['proven_marks']:g}, possible {r['possible_marks']:g} of {r['max_marks']:g}")
+        if r.get("basis"):
+            lines.append(f"- basis: {r['basis']}")
+        for u in r.get("units") or []:
+            lines.append(f"- {u['status']}: {u['unit']}" + (f" ({'; '.join(u['why'])[:300]})" if u.get("why") else ""))
+        for label, key in (("get", "to_get"), ("open", "to_confirm"), ("note", "notes"), ("not counted", "not_counted"),
+                           ("review", "needs_review")):
+            lines += [f"- {label}: {str(x)[:400]}" for x in r.get(key) or []]
+        for e in r.get("evidence") or []:
+            lines.append(f"- evidence {e['id']}: {e.get('file_name')} p.{e.get('page')} “{' '.join(str(e['quote']).split())[:220]}”")
+    return "\n".join(lines) + "\n"

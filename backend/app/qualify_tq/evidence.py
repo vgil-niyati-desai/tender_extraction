@@ -1,0 +1,419 @@
+"""Evidence for one technical-scoring row. Every check is the PQ matcher's own (``qualify.pipeline.evaluate``): the row is
+written as an eligibility criterion without its marking words, and PQ retrieves, reads, judges and applies its rules
+(work type, client, look-back window, value and date of one award, completion proof, templates, certificates in force
+on the bid date, whose condition it is, conditions no check reads). Nothing of PQ is copied or changed here.
+
+This module only turns what PQ proved into UNITS that earn marks:
+  proven      PQ accepts it with every condition of the row
+  possible    one named thing is missing (completion certificate, a date, the buyer's acceptance ...): `to_get` says what
+  (anything else is listed with the reason and earns nothing)
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from backend.app.qualify import checks as C
+from backend.app.qualify import patterns as P
+from backend.app.qualify import pipeline
+from backend.app.qualify.context import PROOF_RANK, Ctx
+from backend.app.qualify.experience import AWARD_DOCS, award_amounts, by_client, distinct_projects, required_counts
+
+from . import items as I
+from . import scheme as S
+
+PROVEN, POSSIBLE = "proven", "possible"
+_EXP = ("similar_experience", "compliance_experience")
+_CMMI_ISSUER = {"kind": "cmmi_institute", "bodies": ["CMMI Institute"]}
+
+
+# ---------------------------------------------------------------- the row as a PQ criterion
+
+
+def conditions(item: dict[str, Any]) -> str:
+    """The row's conditions: its parent's (a heading row that carries conditions but no marks), its title when the text
+    does not repeat it, and its text without marking clauses."""
+    title = " ".join(str(item.get("title") or "").split()).strip(" .:")
+    body = I.strip_marking(str(item.get("description") or item.get("source_quote") or ""))
+    words = {w for w in re.findall(r"[a-z]{4,}", title.lower())}
+    same = words and len(words & set(re.findall(r"[a-z]{4,}", body.lower()))) >= 0.7 * len(words)
+    out = body if same else f"{title}. {body}".strip(" .") if body else title
+    parent = str(item.get("_parent_text") or "").strip()
+    return f"{parent.rstrip('.')}. {out}" if parent else out
+
+
+def ask_pq(ctx: Ctx, item: dict[str, Any], requirement: str, category: str, *, part: str = "",
+           proof: str | None = None) -> dict[str, Any]:
+    """PQ's full verdict on one requirement of the row (its evidence ids carry the row id and the part)."""
+    crit = {"id": f"{item['id']}{part}", "title": item.get("title"), "requirement": requirement, "category": category,
+            "evidence_required": item.get("evidence_required") if proof is None else proof, "stage": "bid",
+            "search_keywords": item.get("search_keywords") or [], "rfp_page": item.get("rfp_page")}
+    return pipeline.evaluate(ctx, crit)
+
+
+def evidence_of(verdict: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {e["id"]: e for e in (verdict.get("evidence") or []) + (verdict.get("considered_not_used") or []) if e.get("id")}
+
+
+def open_conditions(verdict: dict[str, Any], own: tuple[str, ...]) -> list[str]:
+    """Conditions of the row that PQ did not prove, other than the row's own measured check: while one is open no unit is
+    proven."""
+    out = []
+    for p in verdict.get("parts") or []:
+        if p.get("unchecked_condition"):
+            out.append(f"not checked: {p['unchecked_condition'][:140]}")
+        elif p.get("check_type") not in own and not p.get("formality") and p.get("verdict") != I.MEETS:
+            out.append(f"{p.get('part')}: {p.get('verdict')}")
+        elif p.get("consistency") == "forced":
+            out.append(f"{str(p.get('part'))[:80]}: the check's own text contradicts it")
+    return list(dict.fromkeys(out))
+
+
+# ---------------------------------------------------------------- past work
+
+_AMT = re.compile(r"(?:(?:Rs\.?|INR|₹)\s*([\d,]+(?:\.\d+)?)\s*(?:/-)?\s*(crores?|cr\b|lakhs?|lacs?)?|(?<![\d,.])(\d{1,3}"
+                  r"(?:,\d{2})+,\d{3})(?:\.\d+)?|([\d,]+(?:\.\d+)?)\s*(crores?|lakhs?|lacs?)\b)", re.I)
+_EXCL = re.compile(r"(?:excl\w*|exclusives?\s+of|without)\s*(?:of\s+)?(?:GST|tax(?:es)?)|\bbase\b|before\s+(?:GST|tax)", re.I)
+_INCL = re.compile(r"grand\s+total|\btotal\b|incl\w*|with\s+(?:GST|tax)|\bGST\b|\btax(?:es)?\b", re.I)
+
+
+def project_value(quotes: list[str]) -> tuple[float, float]:
+    """(largest amount not stated to include tax, largest amount of any kind), each judged from its own words."""
+    clean = anyv = 0.0
+    unit = {"crore": 1e7, "crores": 1e7, "cr": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5}
+    for q in quotes:
+        taxy = bool(re.search(r"\bGST\b|\btax(?:es)?\b|grand\s+total", q, re.I))
+        for m in _AMT.finditer(q):
+            raw, u = (m.group(1), m.group(2)) if m.group(1) else ((m.group(3), None) if m.group(3) else (m.group(4), m.group(5)))
+            try:
+                v = float(raw.replace(",", "")) * unit.get((u or "").lower(), 1.0)
+            except (TypeError, ValueError):
+                continue
+            if v < 1e5:
+                continue
+            before, after = q[max(0, m.start() - 50):m.start()], q[m.end():m.end() + 40]
+            anyv = max(anyv, v)
+            excl = _EXCL.search(before[-30:] + " " + after[:30]) or re.match(r"\s*(?:/-)?\s*(?:\+|plus)\s*(?:GST|tax)", after, re.I)
+            if excl and not re.search(r"grand\s+total|=\s*$", before[-30:], re.I):
+                clean = max(clean, v)
+            elif not _INCL.search(before[-35:]) and not taxy:
+                clean = max(clean, v)
+    return clean, anyv
+
+
+def award_quotes(ctx: Ctx, pid: str | None) -> list[dict[str, Any]]:
+    """Lines of the project's own award documents that state the award's value, quoted from the page (a scoring row that
+    grades by order value names no minimum, so PQ does not look for the figure)."""
+    if not pid:
+        return []
+    docs = [d for d in ctx.pms.get("project", id=pid).get("documents") or [] if d.get("document_type") in AWARD_DOCS]
+    out = []
+    for d in sorted(docs, key=lambda d: PROOF_RANK.get(d.get("document_type"), 9))[:3]:
+        meta, pages = ctx.doc(d["id"], pages="1-10", max_chars=16000)
+        for n, text in sorted(pages.items()):
+            for line in text.splitlines():
+                line = " ".join(line.split())
+                if 8 <= len(line) <= 400 and any(k == "value" and v >= 1e5 for v, k in award_amounts(line)):
+                    out.append({"id": f"award/{d['id']}/{n}/{len(out)}", "pms_doc_id": d["id"], "file_name": d.get("file_name"),
+                                "document_type": d.get("document_type"), "page": n, "quote": line, "extracted_by": "pattern",
+                                "fact": "award value stated in the document", "supports_part": "order value"})
+    return out[:12]
+
+
+def _states(text: str) -> list[str]:
+    return sorted({s for s in P.STATES if re.search(rf"\b{re.escape(s)}\b", text or "", re.I)})
+
+
+def to_get(a: dict[str, Any], client: str) -> str:
+    """The paper that would turn a possible project into a proven one."""
+    name = a["project"] + (f" ({client})" if client and client.lower() not in a["project"].lower() else "")
+    why = " ".join(a.get("caveats") or [])
+    if "only award documents" in why:
+        return f"completion / go-live certificate of {name}"
+    if "still pending" in why:
+        return f"completion certificate of {name} once the work is finished"
+    if "template" in why:
+        return f"the signed copy of the document of {name}"
+    if "look-back" in why or "award date" in why:
+        return f"a document of {name} that shows its date"
+    if a.get("work_type") == "close":
+        return f"the buyer's acceptance that {name}, a related kind of work, counts"
+    return f"a client document of {name} that shows what is missing"
+
+
+def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, want_value: bool = False,
+                  ) -> tuple[list[dict[str, Any]], list[str]]:
+    """Distinct projects (or clients) PQ accepted (`match` -> proven) or found one step short (`close` -> possible)."""
+    by_id = evidence_of(verdict)
+    parts = [p for p in verdict.get("parts") or [] if p.get("check_type") in _EXP and p.get("assessments")]
+    if not parts:
+        return [], []
+    p = parts[0]
+    names = {a["n"]: a["text"] for a in p.get("attributes") or []}
+    open_ = open_conditions(verdict, _EXP)
+    open_ += [g for g in p.get("gaps") or [] if re.match(r"none of the projects shows|\d+ years (?:rest on|of experience not)|"
+                                                         r"total branches", g)]
+    doubted = {r.split(": the judge's own reason")[0] for r in verdict.get("review_reasons") or []
+               if ": the judge's own reason" in r}
+    counted = [a for a in p["assessments"] if a["status"] in ("match", "close") and a.get("evidence_ids")]
+    groups = distinct_projects(counted, by_id)
+    if count_clients:
+        groups = by_client(groups, by_id)
+    units = []
+    for g in groups:
+        g = sorted(g, key=lambda a: a["status"] != "match")
+        a = g[0]
+        ids = list(dict.fromkeys(i for x in g if x["status"] == a["status"]
+                                 for i in x["evidence_ids"] + x["date_evidence_ids"] + x["value_evidence_ids"]))
+        ev = [by_id[i] for i in ids if i in by_id]
+        client = next((str(e.get("client")) for e in ev if e.get("client")), "")
+        why = [c for c in a.get("caveats") or []]
+        if a.get("missing"):
+            why.append("not shown: " + "; ".join(names.get(n, str(n)) for n in a["missing"]))
+        status = PROVEN if a["status"] == "match" else POSSIBLE
+        if status == PROVEN and a["project"] in doubted:
+            status = POSSIBLE
+            why.append("the judge's own reason contradicts its reading")
+        if status == PROVEN and open_:
+            status = POSSIBLE
+            why += open_
+        extra = award_quotes(ctx, a.get("project_id")) if want_value else []
+        clean, anyv = project_value([e["quote"] for e in ev] + [e["quote"] for e in extra])
+        if extra:  # cite the line that states the largest value
+            best = max(extra, key=lambda e: max(v for v, _ in award_amounts(e["quote"])))
+            ev.append(best)
+        units.append({"unit": a["project"], "client": client, "project_id": a.get("project_id"), "status": status,
+                      "evidence_ids": [e["id"] for e in ev], "_evidence": ev, "why": why, "value_without_tax": clean,
+                      "value_any": anyv, "states": _states(" ".join([client] + [e["quote"] for e in ev])),
+                      "dates": a.get("dates"), "judge_reason": a.get("judge_reason"),
+                      "shown_items": [x["option"] for x in a.get("alternatives_quoted") or []],
+                      "to_get": to_get(a, client) if status == POSSIBLE else None})
+    rejected = [f"{a['project']}: {'; '.join(a.get('caveats') or []) or a.get('judge_reason') or 'different work'}"
+                for a in p["assessments"] if a["status"] == "related"]
+    return units, rejected
+
+
+_COUNT_NOUN = {"clients": "clients", "states": "projects", "projects": "projects"}
+
+
+def experience_requirement(text: str, scheme: dict[str, Any], floor: float | None) -> str:
+    """The row's conditions plus how many are worth finding, so that PQ reads every plausible project (it bounds its
+    search by the number asked), and the smallest order value any slab accepts."""
+    out = text
+    if scheme.get("measure") == "states":  # the number of states is counted in code; no single project shows it
+        out = re.sub(r"\s*(?:in|across|from)\s+(?:different|two\s+or\s+more|2\s+or\s+more|multiple|various|several)\s+"
+                     r"states?(?:\s*/\s*UTs?)?\b", "", out, flags=re.I)
+    need = S.top_need(scheme) if scheme.get("measure") in ("projects", "clients", "states") or \
+        scheme["kind"] in ("compound", "per_unit") else None
+    if need and need >= 2 and not required_counts(out):
+        noun = "projects"
+        if scheme.get("measure") == "clients":
+            m = re.search(r"\b(banks|UCBs|societies|unions|clients|customers|institutions|organi[sz]ations)\b", text, re.I)
+            noun = m.group(1).lower() if m and m.group(1).lower() != "unions" else "clients"
+        out = f"{out.rstrip('. ')}. At least {int(need)} {noun}."
+    if floor and not re.search(r"\b(?:value|cost|worth)\b[^.;]{0,60}\d", out, re.I):
+        out = f"{out.rstrip('. ')}. Each project of value not less than Rs. {floor / 1e7:g} crore."
+    return out
+
+
+# ---------------------------------------------------------------- rows about a list of things ('all modules', per module)
+
+_ALL_OF = re.compile(r"\ball\s+(?:of\s+)?(?:the\s+)?(?:above\s+|listed\s+|said\s+|these\s+|required\s+|following\s+)?(?:modules?|systems?|"
+                     r"items?|services?|channels?|components?|integrations?|features?)\b|\b(?:with|of|for)\s+all\b", re.I)
+
+
+def listed_things(text: str) -> tuple[str, list[str]]:
+    """(what is asked of them, the things) of a printed list of at least three: 'Integration with regulators (A, B, C etc.)',
+    'A, B, C, D', '... out of the below listed modules: A, B, C.'"""
+    m = re.search(r"\b(?:modules?|systems?|services?|items?|areas?)\s*(?:are|is|as\s+follows)?\s*:\s*([^.;]+)", text, re.I) or \
+        re.search(r"\(([^()]*,[^()]*,[^()]*)\)", text)
+    lead = text[:m.start()] if m else ""
+    raw = m.group(1) if m else re.split(r"\.\s", text)[0]
+    raw = re.sub(r"\b(?:e\.g\.?|such\s+as|like|viz\.?)\s*,?", "", re.sub(r"\betc\b\.?", "", raw, flags=re.I), flags=re.I)
+    got = [" ".join(re.sub(r"^\s*(?:and|&|or)\s+", "", x, flags=re.I).split()).strip(" .") for x in raw.split(",")]
+    got = [x for x in got if x and len(x.split()) <= 7]
+    return (" ".join(lead.split()), got) if len(got) >= 3 else ("", [])
+
+
+def list_requirement(lead: str, things: list[str], text: str) -> str:
+    """The list as alternatives (any one shown is recorded per project), so that code can count which are shown."""
+    clean = [re.sub(r"\s+(?:and|&)\s+", " & ", t).replace("(", " ").replace(")", " ") for t in things]
+    kind = lead or "Implementation"
+    return f"{kind.rstrip('. ')}: experience of implementing {', '.join(clean[:-1])} or {clean[-1]}"
+
+
+# ---------------------------------------------------------------- certificates
+
+_CMM = re.compile(r"\bCMMI?\b\s*[-:]?\s*(?:maturity\s+)?(?:level|lev\.?|ML|L)?\s*[-:.]?\s*(\d)", re.I)
+_CERT_TOKEN = re.compile(r"ISO\s*(?:/\s*IEC\s*)?[-:]?\s*\d{4,5}(?:-\d)?(?:\s*:\s*\d{4})?|" + _CMM.pattern + r"|\bSTQC\b|\bCERT-?\s?In\b|"
+                         r"\bPCI[\s-]?DSS\b|\bSOC\s*[123]\b|\bTier\s*(?:-\s*)?(?:III|IV|3|4)\b", re.I)
+
+
+def cert_requirement(label: str) -> str:
+    m = _CMM.search(label)
+    if m:
+        return f"The bidder should have a valid CMMI Level {m.group(1)} or above appraisal."
+    lab = re.sub(r"^\s*(?:only|valid|having|holding|bidder\s+(?:is|having|has))\s+", "", label, flags=re.I).strip(" .")
+    if len(lab.split()) > 9 or re.search(r"\b(?:should|must|shall)\b", lab, re.I):
+        return lab
+    return f"The bidder should have a valid {lab}" + ("." if re.search(r"certifi|empanel|accredit", lab, re.I) else " certificate.")
+
+
+def cert_unit(ctx: Ctx, item: dict[str, Any], label: str, n: int, marks: float | None = None) -> dict[str, Any]:
+    """One certificate through PQ's certificate check; 'A or B' names alternatives, the best of them counts."""
+    whole = _CERT_TOKEN.findall(label) and [m.group(0) for m in _CERT_TOKEN.finditer(label)]
+    options = whole if whole and len(whole) > 1 and re.search(r"\bor\b|/", label, re.I) else [label]
+    best = None
+    for k, opt in enumerate(options):
+        v = ask_pq(ctx, item, cert_requirement(opt), "certification", part=f".c{n}{'abcdefgh'[k] if len(options) > 1 else ''}",
+                   proof="")
+        ids = list(dict.fromkeys(i for p in v["parts"] for i in p.get("evidence_ids") or []))
+        by_id = evidence_of(v)
+        ev = [by_id[i] for i in ids if i in by_id]
+        open_ = open_conditions(v, ("certification",))
+        status = PROVEN if v["verdict"] == I.MEETS and ev and not open_ else POSSIBLE if v["verdict"] in (I.MEETS, I.PARTIAL) and ev \
+            else "not shown"
+        why, get = [v["explanation"][:300]], None
+        if _CMM.search(opt) and status == PROVEN:
+            # a level is appraised by the CMMI Institute's partners; a certification body's 'certificate of compliance' is not
+            # that appraisal, so the buyer may refuse it
+            issuer = [P.certificate_issuer(ctx.doc(e["pms_doc_id"], max_chars=60000)[1].get(e["page"]) or "", _CMMI_ISSUER)
+                      for e in ev if e.get("pms_doc_id")]
+            if not any(x["status"] == "named" for x in issuer):
+                status = POSSIBLE
+                seen = next((x["quote"] for x in issuer if x.get("quote")), None)
+                why.append("the certificate does not name the CMMI Institute or a lead appraiser"
+                           + (f" (it names '{seen}')" if seen else ""))
+                get = "the CMMI Institute appraisal record (or the listing on its site) for the level"
+        if status == POSSIBLE and not get:
+            get = "; ".join(v.get("fixable") or open_)[:200] or f"proof that settles: {why[0][:120]}"
+        if status == "not shown":
+            get = f"{opt} certificate, if held"
+        u = {"unit": opt if len(options) > 1 else label, "marks": marks, "status": status, "evidence_ids": [e["id"] for e in ev],
+             "_evidence": ev, "why": why, "to_get": get, "needs_review": v.get("review_reasons") or []}
+        rank = {PROVEN: 0, POSSIBLE: 1}.get(status, 2)
+        if best is None or rank < best[0]:
+            best = (rank, u)
+        if rank == 0:
+            break
+    return best[1]
+
+
+def held_certificates(ctx: Ctx, text: str) -> list[str]:
+    """The certificates a row that counts them may count: those it names, and when its list is open ('e.g.', 'etc.', or no
+    name at all) every ISO standard and the CMMI level the company holds."""
+    named = [" ".join(m.group(0).split()) for m in _CERT_TOKEN.finditer(text)]
+    slash = re.search(r"ISO\s*(\d{4,5})((?:\s*(?:/|,|and|&)\s*\d{4,5})+)", text)  # 'ISO 9001 / 20000 / 27001'
+    if slash:
+        named += [f"ISO {n}" for n in re.findall(r"\d{4,5}", slash.group(2))]
+    key = lambda s: re.sub(r"\D", "", s)[:5] if re.match(r"ISO", s, re.I) else re.sub(r"\W", "", s).lower()  # noqa: E731
+    out = {key(n): n for n in named}
+    if not named or re.search(r"\be\.?g\b|\betc\b|such\s+as|any\s+other|or\s+similar|\bor\s+equivalent", text, re.I):
+        for h in C._held_iso(ctx, None):
+            fam = str(h["family"])
+            out.setdefault(re.sub(r"\D", "", fam)[:5], f"ISO {fam}")
+        if not any("cmm" in k for k in out) and ctx.company_docs_of("CMMI"):
+            out["cmmi"] = "CMMI Level 1"
+    return list(out.values())
+
+
+# ---------------------------------------------------------------- turnover
+
+
+def turnover_years(ctx: Ctx, text: str) -> dict[str, Any]:
+    """The financial years a row asks about, from PQ's resolver. 'last three years (till 2025-26)' is three years ending
+    there: PQ reads a single printed year as the only one."""
+    per = C.fy_period(ctx, text)
+    m = P.PERIOD_RX.search(text)
+    n = (int(m.group(1)) if m.group(1) else P.NUM_WORDS.get(m.group(2).lower())) if m else None
+    if n and n > 1 and len(per["fys"]) == 1 and re.search(r"\b(?:till|until|up\s*to|upto|ending|including)\b[^.;]{0,30}20\d\d", text, re.I):
+        end = int(per["fys"][0][:4])
+        per = {**per, "fys": [P.fy_label(y) for y in range(end - n + 1, end + 1)],
+               "how": f"the last {n} financial years up to {per['fys'][0]}, as the row says"}
+    return per
+
+
+def turnover(ctx: Ctx, item: dict[str, Any], scheme: dict[str, Any], text: str) -> dict[str, Any]:
+    """The turnover figure the row measures (average, cumulative, or the lowest year when each year must reach it)."""
+    per = turnover_years(ctx, text)
+    fys = per["fys"]
+    how = "average" if re.search(r"\b(?:average|avg)\b", text, re.I) else \
+        "cumulative" if re.search(r"\bcumulative|\baggregate|\btotal\s+(?:turnover|of)|\bsum\b|combined", text, re.I) else "lowest"
+    los = [b["lo"] for b in scheme.get("bands") or [] if b.get("lo")] + ([scheme["target"]] if scheme.get("target") else [])
+    ask = (min(los) if los else 1e7) / (len(fys) if how == "cumulative" and fys else 1)
+    segment = C.turnover_segment(text) or next((m.group(1).strip() for m in [re.search(
+        r"turnover\s*\(?\s*from\s+([A-Za-z/&, ]{3,90}?)\s*(?:\)|of\s+the\s+company|during|in\s+the|for\s+the|since|$)", text, re.I)] if m), None)
+    req = (f"{'Average annual' if how == 'average' else 'Annual'} turnover of not less than Rs. {ask / 1e7:.4g} Crore"
+           + f" during FY {', '.join(fys)}.")
+    out = {"fys": fys, "period_how": per.get("problem") or per.get("how"), "how": how, "segment": segment, "values": {},
+           "missing": list(fys), "measure": None, "open": [], "_evidence": []}
+    if not fys:
+        out["open"].append(f"the financial years could not be set: {out['period_how']}")
+        return out
+    v = ask_pq(ctx, item, req, "turnover", part=".t")
+    by_id = evidence_of(v)
+    main = next((p for p in v["parts"] if p.get("check_type") == "turnover"), None)
+    for i in (main or {}).get("evidence_ids") or []:
+        val = (by_id.get(i) or {}).get("values") or {}
+        if val.get("fy") in fys and val.get("amount_inr") is not None and val["fy"] not in out["values"]:
+            out["values"][val["fy"]] = float(val["amount_inr"])
+            out["_evidence"].append(by_id[i])
+    out["missing"] = [fy for fy in fys if fy not in out["values"]]
+    if not out["missing"]:
+        nums = [out["values"][fy] for fy in fys]
+        out["measure"] = sum(nums) / len(nums) if how == "average" else sum(nums) if how == "cumulative" else min(nums)
+    if segment:
+        words = [w for w in re.findall(r"[A-Za-z]{3,}", segment) if w.lower() not in (
+            "from", "business", "services", "sector", "related", "and", "the", "work", "works", "projects")]
+        pages = [(ctx.doc(e["pms_doc_id"], max_chars=60000)[1].get(e["page"]) or "") for e in out["_evidence"]]
+        if not words or not all(re.search(r"turnover[^.]{0,120}\b(?:" + "|".join(map(re.escape, words)) + r")\b", p, re.I)
+                                for p in pages):
+            out["open"].append(f"the certificates give total turnover; turnover from {segment} is not separated")
+    if re.search(r"net[\s-]*worth", text, re.I):  # 'turnover ... with positive net worth': a condition of its own
+        nw = ask_pq(ctx, item, f"The bidder should have a positive net worth in each of FY {', '.join(fys)}.", "net_worth",
+                    part=".n")
+        nw_ids = evidence_of(nw)
+        out["_evidence"] += [nw_ids[i] for p in nw["parts"] for i in p.get("evidence_ids") or [] if i in nw_ids]
+        out["net_worth"] = nw["verdict"]
+        if nw["verdict"] != I.MEETS:
+            out["open"].append(f"positive net worth: {nw['verdict']} ({nw['explanation'][:160]})")
+    return out
+
+
+# ---------------------------------------------------------------- years the firm has worked
+
+_GENERIC_YEARS = set("presence bidder firm company agency tenderer years year operation operations existence incorporation "
+                     "incorporated standing experience since completed minimum least with have having should must shall been "
+                     "working work works business relevant supporting document documents attached number total thereafter "
+                     "every additional subject overall maximum domain operating field not less than from date the and for "
+                     "established establishment age old proof".split())
+
+
+def field_of_work(text: str) -> str | None:
+    """The kind of work whose years are asked ('software development'), None when only the firm's age is asked."""
+    t = re.sub(r"\([^)]*years?[^)]*\)", " ", text, flags=re.I)
+    words = [w for w in re.findall(r"[A-Za-z]{2,}", t) if w.lower() not in _GENERIC_YEARS]
+    if not [w for w in words if len(w) > 2 or w.isupper()]:
+        return None
+    best = ""
+    for m in re.finditer(r"\b(?:in|of)\s+(?:the\s+)?(?:(?:field|area)\s+of\s+)?(?=([A-Za-z /&-]{2,80}?)\s*(?:\b(?:domain|business|field|"
+                         r"sector|for|in|during)\b|[.,;]|$))", t):
+        phrase = " ".join(m.group(1).split())
+        if phrase and not any(w.lower() in _GENERIC_YEARS - {"and", "the", "of"} for w in re.findall(r"[A-Za-z]+", phrase)):
+            best = phrase  # the last phrase that names a kind of work and nothing else
+    return best or " ".join(t.split())[:120]
+
+
+# ---------------------------------------------------------------- ownership
+
+_NO_PRODUCT = set("the a an of be is being should must shall bidder oem original equipment manufacturer software developer owner "
+                  "owners ipr copyright intellectual property rights right source code own owns product products solution solutions "
+                  "system application proposed offered quoted said ready made readymade proven fully web based cloud native that "
+                  "which complies comply compliant with functional requirements requirement specified in rfp tender eoi document "
+                  "this its for and or vest have has holding valid ownership certificate registration name by to as per compliance".split())
+
+
+def names_no_product(text: str) -> bool:
+    """'The bidder should be the OEM of a web-based solution that complies with the RFP': the product is the one the tender
+    buys, not one the row names."""
+    return not [w for w in re.findall(r"[A-Za-z]{2,}", text) if w.lower() not in _NO_PRODUCT]

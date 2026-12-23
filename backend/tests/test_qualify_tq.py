@@ -1,0 +1,327 @@
+"""Technical scoring (backend.app.qualify_tq): marking schemes, row types, units from PQ verdicts, marks, verify.
+
+data/tq_wordings.json: 70 fictional rows written by someone who had not seen the code. No PMS, no LLM, no network.
+"""
+from __future__ import annotations
+
+import json
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from backend.app.qualify_tq import evidence as E
+from backend.app.qualify_tq import items as I
+from backend.app.qualify_tq import match as M
+from backend.app.qualify_tq import scheme as S
+from backend.app.qualify_tq import verify as V
+
+ROWS = json.loads((Path(__file__).parent / "data" / "tq_wordings.json").read_text(encoding="utf-8"))
+KINDS = {"count": {"bands", "base_increment"}, "value": {"bands"}, "per_unit": {"per_unit"}, "compound": {"compound"},
+         "named": {"named"}, "all_or_nothing": {"all_or_nothing"}, "proportional": {"proportional"}, "person": {"person"}}
+
+
+@pytest.mark.parametrize("row", ROWS, ids=[r["id"] for r in ROWS])
+def test_wording_set(row):
+    s = S.read(row)
+    assert s["kind"] in KINDS[row["expect"]["scheme"]]
+    for c in row["expect"]["cases"]:
+        assert S.marks_for(s, c["input"]) == pytest.approx(c["marks"]), c
+    assert I.row_type(row, s)["type"] == row["expect"]["type"]
+
+
+def item(title, description, max_marks=10, slabs=(), proof="", mode="deterministic_slab", **kw):
+    return {"id": "TQ-1", "title": title, "description": description, "max_marks": max_marks, "slabs": list(slabs),
+            "evidence_required": proof, "evaluation_mode": mode, **kw}
+
+
+# ---------------------------------------------------------------- schemes: what must NOT be read
+
+
+def test_slab_marks_not_printed_in_the_row_are_not_believed():
+    s = S.read(item("Projects", "Marks as decided for projects of the bidder.", slabs=[{"label": "2 projects", "min": 2, "max": None, "marks": 7}]))
+    assert s["kind"] == "person" and any("not used" in f for f in s["flags"])
+
+
+def test_the_rows_own_maximum_in_brackets_is_no_band():
+    s = S.read(item("Strength", "Cumulative turnover of the last 3 years. Points would be awarded as below: (6 Points) >5 Crores -3 "
+                    "Points; 5to15 Crores-3 Points", 6))
+    assert [b["marks"] for b in s["bands"]] == [3.0, 3.0] and s["measure"] == "rupees" and s["unprinted"] == 3.0
+
+
+def test_numbered_slabs_are_not_read_as_marks():
+    s = S.read(item("Banks live", "Number of banks live. Slabs: 1. 200 or more banks - 10 marks; 2. 100 to 199 banks - 5 marks.", 10))
+    assert [(b["lo"], b["marks"]) for b in s["bands"]] == [(100.0, 5.0), (200.0, 10.0)]
+
+
+@pytest.mark.parametrize("label, value, inside", [
+    ("more than 5 and up to 10", 5, False), ("more than 5 and up to 10", 10, True), ("5 to 10 yrs", 10, True), (">10yrs", 10, False),
+    ("Rs. 1 Cr to below Rs. 3 Cr", 3e7, False), (">= 6 & < 10 banks", 10, False), ("20 <= T.R <= 35", 35, True),
+    ("3 nos. or more", 9, True), ("20+ projects", 25, True)])
+def test_bounds(label, value, inside):
+    assert S.inside(value, S.bounds(label)) is inside
+
+
+def test_look_back_years_and_standard_numbers_are_not_counts():
+    assert S.read(item("Projects", "Full marks if at least 2 projects are completed in the last 7 years."))["target"] == 2
+    assert S.bounds("Any two of ISO 9001, ISO 27001")["lo"] == 2
+
+
+@pytest.mark.parametrize("text", ["Marks shall be given in proportion to the highest turnover quoted by the bidders.",
+                                  "Evaluated based on quality of the documents.", "Marks at the discretion of the committee."])
+def test_no_printed_rule_needs_a_person(text):
+    s = S.read(item("Past work", text))
+    assert s["kind"] == "person" and s["person_reason"] and S.marks_for(s, 100) == 0
+
+
+# ---------------------------------------------------------------- types: a misleading word never decides
+
+
+@pytest.mark.parametrize("title, text, proof, expected", [
+    ("Certified consultants team", "3 marks per certified resource person for core modules.", "Details of resource persons", I.PERSON),
+    ("Certificate of the work done", "2 marks per certificate.", "Work completion certificate of the client", I.EXPERIENCE),
+    ("Live roll-out in societies", "20 live societies: 5 marks; 10-19: 3 marks", "Client reference certificates", I.EXPERIENCE),
+    ("Proven web based software", "The bidder should be the OEM of a fully web-based solution.", "IPR / copyright certificate", I.OWNERSHIP),
+    ("Presence in software development (years of operation)", "5 to 10 yrs = 5 marks; > 10 yrs = 10 marks", "", I.YEARS),
+    ("Experience in training delivery", "2 marks per project", "Work orders", I.EXPERIENCE),
+    ("Training approach for users", "Evaluation of the training plan.", "Training plan", I.PERSON),
+    ("ERP for companies with turnover above Rs. 20 Cr", "5 marks per project", "Completion certificate", I.EXPERIENCE),
+])
+def test_row_type(title, text, proof, expected):
+    assert I.row_type(item(title, text, proof=proof))["type"] == expected
+
+
+def test_marking_words_leave_the_conditions_and_conditions_stay():
+    t = I.strip_marking("Work for departments (last five financial years; value >= 250 Lakhs each). Basis of Marking: 1 project: 8; "
+                        "2 or more projects: 10.")
+    assert "last five financial years; value >= 250 Lakhs each" in t and "Basis" not in t and "10" not in t
+    assert I.strip_marking("Full marks if all modules are implemented and live; otherwise nil.").startswith("all modules are implemented")
+    assert I.strip_marking("ERP for factories covering finance and stores. 5 marks per project.") == "ERP for factories covering finance and stores"
+
+
+def test_unsure_type_asks_the_llm_and_a_wrong_answer_is_ignored():
+    llm = SimpleNamespace(json_call=lambda *a, **k: {"type": "PERSON"})
+    assert I.ask_type(llm, item("x", "y")) == I.PERSON
+    assert I.ask_type(SimpleNamespace(json_call=lambda *a, **k: {"type": "banana"}), item("x", "y")) is None
+
+
+# ---------------------------------------------------------------- units from a PQ verdict
+
+AWARD_ONLY = "only award documents (LoI / work order / contract): award is shown, completed work is not"
+
+
+def ev(i, pid, client="Alpha Board", quote="Implementation of the portal", doc=None, dtype="Completion Certificate"):
+    return {"id": i, "pms_doc_id": doc or f"d-{i}", "file_name": f"{i}.pdf", "document_type": dtype, "page": 1, "quote": quote,
+            "client": client, "values": {"project_id": pid}, "extracted_by": "llm", "fact": quote}
+
+
+def assessed(name, pid, ids, status="match", caveats=(), work_type="same", missing=(), options=()):
+    return {"project": name, "project_id": pid, "status": status, "evidence_ids": list(ids), "date_evidence_ids": [],
+            "value_evidence_ids": [], "caveats": list(caveats), "missing": list(missing), "work_type": work_type, "dates": [],
+            "judge_reason": "", "alternatives_quoted": [{"option": o, "quoted_as": o} for o in options]}
+
+
+def pq(assessments, evidence, verdict="Meets", parts=(), review=(), gaps=()):
+    return {"id": "TQ-1", "requirement": "r", "check_types": ["similar_experience"], "verdict": verdict, "explanation": "e",
+            "review_reasons": list(review), "evidence": evidence, "considered_not_used": [], "fixable": [], "trace": {"parts": []},
+            "parts": [{"part": "work", "check_type": "similar_experience", "verdict": verdict, "explanation": "e", "attributes": [],
+                       "assessments": assessments, "gaps": list(gaps)}, *parts]}
+
+
+CTX = SimpleNamespace(llm=SimpleNamespace(enabled=False), bid_date=date(2026, 6, 1), identity={}, tender={},
+                      pms=SimpleNamespace(get=lambda *a, **k: {"documents": []}))
+
+
+def ask(monkeypatch, *verdicts):
+    calls, left = [], list(verdicts)
+
+    def fake(ctx, it, requirement, category, **kw):
+        calls.append(requirement)
+        return left.pop(0) if len(left) > 1 else left[0]
+    monkeypatch.setattr(E, "ask_pq", fake)
+    return calls
+
+
+def adds_up(row):
+    assert row["proven_marks"] + row["possible_marks"] + row["needs_person_marks"] + row["not_available_marks"] == \
+        pytest.approx(row["max_marks"])
+
+
+SLABS = item("Experience in licensing portals", "Experience in licensing portals. 1 project: 8 marks; 2 or more projects: 10 marks",
+             proof="Completion certificate")
+
+
+def test_award_only_work_is_possible_never_proven_and_names_the_certificate(monkeypatch):
+    ask(monkeypatch, pq([assessed("Board portal", "p1", ["e1"]), assessed("Mines portal", "p2", ["e2"], "close", [AWARD_ONLY])],
+                        [ev("e1", "p1"), ev("e2", "p2", "Mines Department", dtype="Work Order")]))
+    row = M.evaluate_item(CTX, SLABS)
+    assert (row["proven_marks"], row["possible_marks"], row["verdict"]) == (8.0, 2.0, I.PARTIAL)
+    assert row["to_get"] == ["completion / go-live certificate of Mines portal (Mines Department)"]
+    adds_up(row)
+
+
+def test_only_award_documents_prove_nothing(monkeypatch):
+    ask(monkeypatch, pq([assessed("A", "p1", ["e1"], "close", [AWARD_ONLY]), assessed("B", "p2", ["e2"], "close", [AWARD_ONLY])],
+                        [ev("e1", "p1"), ev("e2", "p2", "Beta Board")], "Partially Meets"))
+    row = M.evaluate_item(CTX, SLABS)
+    assert (row["proven_marks"], row["possible_marks"]) == (0.0, 10.0)
+
+
+def test_documents_of_one_project_count_once(monkeypatch):
+    ask(monkeypatch, pq([assessed("Board portal", "p1", ["e1"]), assessed("Board portal phase 2", "p1", ["e2"])],
+                        [ev("e1", "p1"), ev("e2", "p1")]))
+    assert M.evaluate_item(CTX, SLABS)["proven_marks"] == 8.0
+
+
+@pytest.mark.parametrize("kw", [
+    {"parts": [{"part": "Condition not checked: x", "check_type": "other", "verdict": "Unable to Verify", "formality": True,
+                "unchecked_condition": "the portal must be in Hindi"}]},
+    {"parts": [{"part": "300 employees", "check_type": "personnel", "verdict": "Partially Meets"}]},
+    {"review": ["Board portal: the judge's own reason says 'not shown' for a project it rated as fully matching"]},
+    {"gaps": ["none of the projects shows a PSU client (the projects must include one)"]}])
+def test_an_open_condition_of_the_row_keeps_marks_possible(monkeypatch, kw):
+    ask(monkeypatch, pq([assessed("Board portal", "p1", ["e1"])], [ev("e1", "p1")], **kw))
+    row = M.evaluate_item(CTX, SLABS)
+    assert (row["proven_marks"], row["possible_marks"]) == (0.0, 8.0) and row["units"][0]["why"]
+
+
+def test_related_work_is_listed_not_counted(monkeypatch):
+    ask(monkeypatch, pq([assessed("Weighing scale app", "p1", ["e1"], "related", ["a different kind of work"], "different")],
+                        [ev("e1", "p1")], "Unable to Verify"))
+    row = M.evaluate_item(CTX, SLABS)
+    assert row["verdict"] == I.UTV and row["not_available_marks"] == 10 and "Weighing scale app" in row["not_counted"][0]
+
+
+def test_evidence_runs_when_the_marks_cannot_be_calculated(monkeypatch):
+    calls = ask(monkeypatch, pq([assessed("Bank migration", "p1", ["e1"])], [ev("e1", "p1")]))
+    row = M.evaluate_item(CTX, item("Migration experience and audits", "Based on past migration audit reports; full marks for >=3 "
+                                    "satisfactory audits.", 5, proof="Migration audit reports, client references"))
+    assert calls and row["units"] and row["verdict"] == I.PARTIAL  # audit reports are counted, projects are not reports
+    assert (row["proven_marks"], row["needs_person_marks"], row["marks_calculated"]) == (0.0, 5.0, False)
+    adds_up(row)
+
+
+def test_all_of_a_list_needs_every_thing(monkeypatch):
+    row_ = item("UPI, IMPS, BBPS, Aadhaar Pay", "Full marks if all modules implemented.", 5, proof="Completion letters")
+    calls = ask(monkeypatch, pq([assessed("A", "p1", ["e1"], options=["UPI", "IMPS"]), assessed("B", "p2", ["e2"], options=["BBPS"])],
+                                [ev("e1", "p1"), ev("e2", "p2", "Beta Bank")]))
+    row = M.evaluate_item(CTX, row_)
+    assert "UPI, IMPS, BBPS or Aadhaar Pay" in calls[0]
+    assert (row["proven_marks"], row["possible_marks"], row["evidence_verdict"]) == (0.0, 0.0, I.PARTIAL)
+    assert any("Aadhaar Pay" in x for x in row["to_confirm"])
+    ask(monkeypatch, pq([assessed("A", "p1", ["e1"], options=["UPI", "IMPS", "Aadhaar Pay"]), assessed("B", "p2", ["e2"], options=["BBPS"])],
+                        [ev("e1", "p1"), ev("e2", "p2", "Beta Bank")]))
+    assert M.evaluate_item(CTX, row_)["proven_marks"] == 5.0
+
+
+def test_order_value_slabs_use_the_value_not_the_number_of_projects(monkeypatch):
+    row_ = item("ERP for public bodies", "ERP for public bodies. Order value < 5 Cr : 5 marks; Order value > 5 Cr : 10 marks",
+                proof="Completion certificate")
+    ask(monkeypatch, pq([assessed("A", "p1", ["e1"])], [ev("e1", "p1", quote="Total contract value Rs. 8,00,00,000 exclusive of GST")]))
+    assert M.evaluate_item(CTX, row_)["proven_marks"] == 10.0
+    ask(monkeypatch, pq([assessed("A", "p1", ["e1"])], [ev("e1", "p1", quote="Grand Total Rs. 5,40,00,000 including GST")]))
+    row = M.evaluate_item(CTX, row_)
+    assert (row["proven_marks"], row["possible_marks"]) == (5.0, 5.0)  # above the slab only with tax
+
+
+def test_several_projects_of_one_bank_are_one_bank(monkeypatch):
+    row_ = item("Banks live on the software", "2 or more banks: 10 marks; 1 bank: 4 marks", proof="Letter from the bank")
+    ask(monkeypatch, pq([assessed("CBS", "p1", ["e1"]), assessed("Switch", "p2", ["e2"])],
+                        [ev("e1", "p1", "Alpha Urban Bank Ltd"), ev("e2", "p2", "Alpha Urban Bank Ltd")]))
+    assert M.evaluate_item(CTX, row_)["proven_marks"] == 4.0
+
+
+def test_project_value_ignores_tax_inclusive_totals():
+    assert E.project_value(["Grand Total 5,47,00,013/- incl. GST"])[0] == 0.0
+    assert E.project_value(["Rs. 4,62,78,299 exclusive of GST"])[0] == 46278299.0
+
+
+# ---------------------------------------------------------------- certificates, years, ownership
+
+
+def cert(verdict, page_text="Certificate ISO/IEC 27001:2022", unchecked=None):
+    e = ev("e1", None, dtype="Certificate", quote="x")
+    return {"id": "TQ-1.c1", "verdict": verdict, "explanation": "e", "review_reasons": [], "fixable": [], "considered_not_used": [],
+            "evidence": [e] if verdict != "Unable to Verify" else [], "check_types": ["certification"], "trace": {},
+            "parts": [{"part": "c", "check_type": "certification", "verdict": verdict, "explanation": "e",
+                       "evidence_ids": ["e1"] if verdict != "Unable to Verify" else [], "unchecked_condition": unchecked}]}
+
+
+def test_either_of_two_certificates_is_enough(monkeypatch):
+    calls = ask(monkeypatch, cert("Unable to Verify"), cert("Meets"))
+    row = M.evaluate_item(CTX, item("Quality certifications - ISO 27001 or ISO 20000", "ISO 27001 or ISO 20000 = 5 marks.", 5))
+    assert row["proven_marks"] == 5.0 and len(calls) == 2 and "20000" in calls[1]
+
+
+@pytest.mark.parametrize("page, proven", [("CMMI Institute Partner. Lead Appraiser: X", 5.0),
+                                          ("Certificate of Compliance issued by Some Certification Limited", 0.0)])
+def test_cmmi_shown_only_by_a_certification_body_is_possible(monkeypatch, page, proven):
+    ask(monkeypatch, cert("Meets"))
+    ctx = SimpleNamespace(**{**CTX.__dict__, "doc": lambda *a, **k: ({}, {1: page})})
+    row = M.evaluate_item(ctx, item("Quality certifications - CMM Lev. 3 & up", "CMM Lev. 3 & up = 5 marks.", 5))
+    assert row["proven_marks"] == proven and row["proven_marks"] + row["possible_marks"] == 5.0
+
+
+def test_age_of_the_firm_does_not_prove_years_in_a_field(monkeypatch):
+    age = {"id": "a", "verdict": "Meets", "explanation": "", "parts": [{"part": "y", "check_type": "years_in_business", "verdict": "Meets",
+           "evidence_ids": ["e1"], "explanation": ""}], "evidence": [ev("e1", None)], "considered_not_used": [], "trace": {}}
+    ask(monkeypatch, age, pq([], [], "Unable to Verify"))
+    ctx = SimpleNamespace(**{**CTX.__dict__, "identity": {"incorporated": date(2000, 1, 1)}})
+    slabs = "5 to 10 yrs = 5 marks; > 10 yrs = 10 marks"
+    row = M.evaluate_item(ctx, item("Presence of the bidder in software development (year of operations)", slabs))
+    assert (row["proven_marks"], row["possible_marks"]) == (0.0, 10.0)
+    ask(monkeypatch, age)
+    assert M.evaluate_item(ctx, item("Years since incorporation", f"Bidder in existence for: {slabs}"))["proven_marks"] == 10.0
+
+
+@pytest.mark.parametrize("text, field", [("Presence of the bidder in Software Development. (Year of operations)", "Software Development"),
+                                         ("Years since incorporation of the company", None),
+                                         ("Bidder should be operating in GIS domain for not less than 7 years", "GIS")])
+def test_field_of_work(text, field):
+    assert E.field_of_work(text) == field
+
+
+def test_a_row_that_names_no_product_means_the_tenders_software():
+    assert E.names_no_product("The bidder should be the OEM of a fully web-based solution that complies with the functional requirements")
+    assert not E.names_no_product("The bidder should be the OEM of the billing engine")
+
+
+# ---------------------------------------------------------------- run-level
+
+
+def test_heading_row_without_marks_gives_its_conditions_to_its_children():
+    rows = M.with_parents([{"id": "A", "rfp_sl_no": "1.2", "title": "ERP", "description": "At least 2 ERP projects for dairies.", "max_marks": 0},
+                           {"id": "B", "rfp_sl_no": "1.2(a)", "title": "Modules", "description": "8 modules: 5 marks", "max_marks": 5},
+                           {"id": "C", "rfp_sl_no": "1.20", "title": "Other", "description": "x", "max_marks": 5}])
+    assert "dairies" in rows[1]["_parent_text"] and "_parent_text" not in rows[2]
+    assert "dairies" in E.conditions(rows[1])
+
+
+def test_person_rows_keep_their_marks_in_the_total(monkeypatch):
+    row = M.evaluate_item(CTX, item("Technical presentation", "Presentation before the committee.", 30, mode="committee_hitl"))
+    assert row["needs_person_marks"] == 30 and row["verdict"] is None and row["person_reason"]
+    t = M.totals([row], 100.0)
+    assert t["max_marks"] == 30 and t["warnings"]
+
+
+def test_a_failed_row_gets_no_marks_and_needs_a_person():
+    row = M._failed({"id": "x", "max_marks": 5}, ValueError("boom"))
+    assert row["needs_person_marks"] == 5 and row["proven_marks"] is None
+
+
+@pytest.mark.parametrize("scheme_text, n", [("1 project: 8 marks; 2 or more projects: 10 marks", 2), ("5 marks per project, max 10 marks", 1),
+                                            ("Full marks for 4 projects or more, otherwise proportionate.", 3)])
+def test_verify_recomputes_the_same_marks(monkeypatch, scheme_text, n):
+    names = ["Alpha", "Beta", "Gamma", "Delta"][:n]
+    ask(monkeypatch, pq([assessed(f"{x} portal", x, [x]) for x in names], [ev(x, x, f"{x} Board") for x in names]))
+    row = M.evaluate_item(CTX, item("Experience in portals", scheme_text, 10, proof="Completion certificate"))
+    assert row["proven_marks"] > 0 and V.recompute(row) == pytest.approx(row["proven_marks"])
+    row["proven_marks"] += 1
+    assert V.recompute(row) != row["proven_marks"]
+
+
+def test_nothing_in_the_package_names_a_client_or_a_tender():
+    import re
+    src = " ".join(p.read_text(encoding="utf-8") for p in Path(M.__file__).parent.glob("*.py"))
+    assert not re.search(r"keltron|nilambur|bcpl|dhamul|affiliation|e-?banker|birdev|vgil|\bTQ-\d", src, re.I)
