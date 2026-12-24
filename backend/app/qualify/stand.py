@@ -1,8 +1,10 @@
 """Who has the last word on a Meets of an eligibility row. The ONE place where that is asked (the technical rows have theirs in qualify_tq/stand.py).
 
 ONE SETTING, ``STAND``:
-  "winner"  the check of fix round 1 (24 Dec 2026, integration/round1/ROUND1.md): does what was checked cover everything the condition asks? (cover.py)
-            It took the place of the judge who proved everything anew from the papers (proof_check.py, still here and usable as WINNER)
+  "winner"  one check per row, chosen by the kind of its conditions (``by_kind``; fix round 1, 24 Dec 2026, integration/round1/ROUND1.md):
+            company papers (turnover, net worth, certificates, registration, age, office ...): does what was checked cover everything the condition asks?
+            (cover.py). Past work, staff, own product and OEM: the papers are read anew against the condition (proof_check.py); there a wrong Meets is
+            mostly a misread paper, and the first question does not see the papers
   "split"   our own check: the row is taken apart into its single conditions, each must be read (single.py); not asked in "winner"
   "both"    a Meets stands only when both let it stand: the splitting first, then the winner
 ``WINNER`` is a function (ctx, case) -> {"stands": bool, "not_shown": [words], "error": str | None}. ``case`` has the arena's
@@ -18,15 +20,24 @@ import re
 import time
 from typing import Any, Callable
 
-from . import checks, single
+from . import checks, cover, kinds, proof_check, single
 from . import read_test as RT
 from .context import Ctx
 from .enclosed import bidders_own_paper
 from .policy import DNM, MEETS, PARTIAL, UTV
-from .cover import winner
+
+_FROM_THE_PAPERS = {kinds.PAST_WORK, kinds.STAFF, kinds.OEM}
+
+
+def by_kind(ctx: Ctx, case: dict[str, Any]) -> dict[str, Any]:
+    """The check that has the last word on this row. One condition from the papers is enough for the check that reads them."""
+    row = case["row"]
+    of = {kinds.of_part(p, row["checks"]) for p in row["parts"] if not p.get("formality")} | {kinds.OF_CHECK.get(t) for t in row["checks"]}
+    return (proof_check if of & _FROM_THE_PAPERS else cover).winner(ctx, case)
+
 
 STAND = "winner"  # "split" | "winner" | "both"
-WINNER: Callable[[Ctx, dict[str, Any]], dict[str, Any]] | None = winner
+WINNER: Callable[[Ctx, dict[str, Any]], dict[str, Any]] | None = by_kind
 MODES = ("split", "winner", "both")
 _READ_BY = {"pattern": "rule", "llm": "model", "pms_record": "record"}
 

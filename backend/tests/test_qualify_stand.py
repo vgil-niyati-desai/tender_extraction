@@ -86,11 +86,19 @@ def test_a_mode_without_a_winner_lets_nothing_through(run, monkeypatch, tmp_path
     assert got["verdict"] == "Unable to Verify" and "no second check is set" in got["explanation"]
 
 
-def test_the_second_judge_has_the_last_word():
-    """Decided on 23 Dec 2026; the splitting is not asked."""
-    from backend.app.qualify import cover
+def test_one_check_by_kind_has_the_last_word():
+    """Fix round 1, 24 Dec 2026; the splitting is not asked."""
+    assert stand.STAND == "winner" and stand.WINNER is stand.by_kind
 
-    assert stand.STAND == "winner" and stand.WINNER is cover.winner
+
+@pytest.mark.parametrize("checks, part, asked", [
+    (["turnover"], "Average turnover", "cover"), (["legal_entity", "years_in_business"], "Years in business", "cover"), (["tax_registration", "certification"], "GST registration", "cover"),
+    (["similar_experience"], "Similar work", "papers"), (["personnel"], "Engineers", "papers"), (["own_or_oem"], "Vendor of the product", "papers"), (["turnover", "similar_experience"], "Average turnover", "papers")])
+def test_what_the_papers_say_about_work_staff_and_products_is_read_anew(monkeypatch, checks, part, asked):
+    from backend.app.qualify import cover, proof_check
+    monkeypatch.setattr(cover, "winner", lambda ctx, case: "cover")
+    monkeypatch.setattr(proof_check, "winner", lambda ctx, case: "papers")
+    assert stand.by_kind(None, {"row": {"checks": checks, "parts": [{"part": part, "verdict": "Meets", "formality": False}]}}) == asked
 
 
 class _Cover:
