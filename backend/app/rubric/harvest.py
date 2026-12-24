@@ -1265,7 +1265,7 @@ def left_out(text: str, passages: list[str], heading: str = "", letters: set[str
                 for a, b in zip([at, *[m for m in marks if at < m < at + len(piece)]], [*[m for m in marks if at < m < at + len(piece)], at + len(piece)])]
     lead = lead_in(text) or heading
     return [r.strip() for r in rest if len(_one_line(r)) >= 25 and lead and refused_for_record(f"{lead} {r}") or len(_one_line(r)) >= 60 and _STRONG.search(r) and _PARTY_OR_THING.search(r)
-            or len(_one_line(r)) >= 25 and (_DECLARED_FACT.search(r) or clean_record(r))]
+            or len(_one_line(r)) >= 25 and (bid_by_wording(r) or _WHO_MAY_NOT.search(r))]  # 'any attempt to influence ... may result in the rejection of the bid'
 
 
 _PARTY_OR_THING = re.compile(_PARTY.pattern[:-3] + r"|solution|system|software|product|data\s+cent(?:re|er)|experience|turnover|credentials)\b", re.I)

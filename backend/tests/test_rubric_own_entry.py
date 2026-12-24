@@ -963,3 +963,13 @@ def test_a_sentence_is_not_cut_where_another_row_begins_almost_alike():
     assert H.cut_text(listed, "The firm must own a", "words nobody printed", ["The duration of the offer"]) == "The firm must own a depot in the State."  # a misprint at the start of a sentence
     table = "Turnover of 25 lakh in three years The firm should be in profit for two of the years"
     assert H.cut_text(table, "Turnover of 25 lakh in", "words nobody printed", ["The firm must be in profit"]) == "Turnover of 25 lakh in three years"  # cells of a table on one line
+
+
+def test_a_ground_for_refusal_the_reader_skips_is_noticed_without_must_or_shall(monkeypatch):
+    rule = "Any attempt by a firm to influence the Board in its evaluation may result in the rejection of its bid."
+    text = f"6.1 The firm must have a turnover of Rs. 4 crore in each of the last three years.\nAn offer is complete when it has all the sheets of the list. {rule}"
+    assert any(rule in r for r in H.left_out(text, ["The firm must have a turnover of Rs. 4 crore in each of the last three years."]))
+    monkeypatch.setattr(H, "_call", lambda gw, cfg, purpose, *a, **k: {"bid": ["C1", "C2"]} if "classify" in purpose or "second" in purpose else
+                        {"pq_criteria": [{"rfp_sl_no": "6.1", "title": "Turnover", "start": "The firm must have a", "end": "the last three years", "stage": "bid", "category": "turnover"}]})
+    rows = H.harvest([{"file": "t.pdf", "page": 2, "doc_role": "rfp", "text": text}], None, settings).rows
+    assert any(r["requirement"].endswith(rule) and r["stage"] == "bid" for r in rows)
