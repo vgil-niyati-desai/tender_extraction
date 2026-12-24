@@ -305,7 +305,7 @@ _BANS = re.compile(r"(?i)\b(?:bidders?|tenderers?|applicants?|vendors?|firms?|ag
 _ELIGIBLE_WHO = re.compile(r"(?i)\bonly\s+(?:(?:such|those)\s+)?(?:bidders?|tenderers?|applicants?|vendors?|firms?|agencies|companies|participants?)\b[^.;:]{0,60}\b(?:eligible|qualif\w+|participate|considered)\b"
                            r"[^.;:]{0,40}\b(?:who|which|that|if)\s*:?\s*$")  # 'Only such bidders are eligible who:'
 _UNDER_CONTRACT = re.compile(r"(?i)\b(?:on|upon|after)\s+(?:being\s+)?(?:selected|selection|appointed|appointment)\b|\bappointed\s+for\b|\b(?:during|throughout|under|in)\s+(?:the\s+)?(?:\w+\s+){0,2}(?:contract|warranty|amc|maintenance|operations?|implementation|execution)\b")
-_ITEM_TEXT = re.compile(r"^\s*(?:\(?\w{1,4}[.)]|\d{1,2}(?:\.\d{1,2})+\.?|[-*\u2013\u2022\u25aa\u25cf\u25a0\u27a2\u2713\uf000-\uf0ff])\s*(?=\S)")
+_ITEM_TEXT = re.compile(r"^\s*(?:\(?(?!(?:Rs|No|Sr|Mr|Ms|Dr|INR)\b)\w{1,4}[.)]|\d{1,2}(?:\.\d{1,2})+\.?|[-*\u2013\u2022\u25aa\u25cf\u25a0\u27a2\u2713\uf000-\uf0ff])\s*(?=\S)")
 
 
 def under_duty(lead: str, item: str) -> bool:
@@ -883,15 +883,16 @@ _PARTY_SAID = r"(?:bidders?|tenderers?|applicants?|vendors?|firms?|agenc(?:y|ies
 _MODAL = r"(?:shall|must|should|may|will|can|cannot|has\s+to|have\s+to)"
 _NO_RELATIVE = r"(?:(?!\b(?:who|whose|whom|which|that|where)\b)(?:[^.;:]|(?<=\d)\.(?=\d)|(?<=\bRs)\.|(?<=\bNo)\.))"
 _DETERMINER = r"(?:(?:the|an?|any|all|each|every|no|such|only|these|those)\s+)"
-_BARE_VERB = r"(?:be|have|own|hold|work|employ|engage|possess|maintain|submit|provide|give|get|take|make|keep|use|supply|offer|act|do|not|run|bid\s+(?:for|on|in|with)|sell|pay|share|join|enter|show|hide|send|sign)"
+_BARE_VERB = r"(?:be|have|own|hold|work|employ|engage|possess|maintain|submit|provide|give|get|take|make|keep|use|supply|offer|act|do|not|run|bid(?!\s+(?:validity|security|documents?|price|bond|form|opening|amount|is|shall|must|should|will|has|may)\b)|sell|pay|share|join|enter|show|hide|send|sign)"
 # a sentence of its own begins with its subject: 'The bidder shall ...', 'Interested firms must ...', 'Turnover of the firm should ...', 'Any effort by a bidder ... may ...',
 # 'Only those bidders, who ..., shall ...'. Not 'be a firm whose director is ...', 'hold shares in an agency which must ...', 'bids that must be signed are sent unsigned'
 _STANDS_ALONE = re.compile(rf"(?i)^\W*(?:(?:i\s*/\s*we|we|i|our|this|must|should|shall)\b|"
                            rf"{_DETERMINER}{{1,2}}(?:[\w/-]+\s+){{0,3}}?{_PARTY_SAID}\b{_NO_RELATIVE}{{0,90}}?\b(?:{_MODAL}|is|are)\b|"
                            rf"(?!{_BARE_VERB}\b)(?:[\w-]+\s+)?{_PARTY_SAID}\b{_NO_RELATIVE}{{0,90}}?\b(?:{_MODAL}|is|are)\b|"
                            rf"{_DETERMINER}{{1,2}}{_NO_RELATIVE}{{2,260}}?\b{_MODAL}\b|{_DETERMINER}{{1,2}}[^.;:]{{2,260}}?,\s*{_MODAL}\b|"
-                           rf"(?!{_BARE_VERB}\b)[^;:]{{3,90}}?,\s*{_DETERMINER}?(?:[\w/-]+\s+){{0,1}}?{_PARTY_SAID}\b{_NO_RELATIVE}{{0,60}}?\b(?:{_MODAL}|is|are)\b|"
                            rf"(?:if|in\s+case|where|when)\b[^.;:]{{2,300}}?,\s*[^.;:]{{2,140}}?\b(?:{_MODAL}|is|are)\b)")
+# 'In support of Sr. No. 1.1, the bidder has to furnish ...'
+_PHRASE_THEN_SUBJECT = re.compile(rf"(?i)^\W*(?!{_BARE_VERB}\b)[^;:]{{3,90}}?,\s*{_DETERMINER}?(?:[\w/-]+\s+){{0,1}}?{_PARTY_SAID}\b{_NO_RELATIVE}{{0,60}}?\b(?:{_MODAL}|is|are)\b")
 _STARTS_WITH_ITS_SUBJECT = re.compile(rf"^\W*(?!(?i:{_BARE_VERB}|it|he|she|they)\b)[A-Z]{_NO_RELATIVE}{{2,110}}?\b(?:{_MODAL}|is|are)\b")
 _INTRODUCES = re.compile(r"(?i)[^.;:]{3,300}(?::(?=\s)|\b(?:shall|must|should|may|will|can)(?:\s+(?:not|never))?\b(?=\s*(?:\(?\w{1,4}[.)]|[-*\u2013\u2022\u25aa\u25cf\u25a0\u27a2\u2713\uf000-\uf0ff])\s))")
 _AN_INTRODUCTION = re.compile(r"(?i)(?::|[\-\u2013]|\b(?:not|never|shall|must|should|may|will|can|to|from|who|which|if)|\bfollowing\b[^.;:]{0,60})\s*$")
@@ -912,6 +913,7 @@ def asks_plainly(introduction: str) -> bool:
     return not _TURNS.search(said) and (bool(_PLAINLY_ASKS.search(said)) or not _BARE_HEADING.search(said))
 
 
+# The rule for doubt: may the introduction forbid, then it stands in front of the row; else the row stands alone.
 def introduction_needed(row: dict, lead: str, req: str) -> str:
     """The introduction that has to stand in front of an item of a list: every one that is not known to ask plainly. Without '... shall not:'
     the item '(a) have an office in the premises of the Bank' asks for what the tender forbids; one too many only makes a row longer. The
@@ -930,6 +932,8 @@ def introduction_needed(row: dict, lead: str, req: str) -> str:
         return ""  # whole sentences stand between the two and the row has no mark of a list: that list is over
     above = (near[-1].group(0) if near else re.split(r"(?<=[.;])\s+(?=[A-Z])|\s/\s", lead)[-1]).strip()
     if not above or not _AN_INTRODUCTION.search(above) or not always and asks_plainly(above):
+        return ""
+    if not always and not _TURNS.search(above) and _PHRASE_THEN_SUBJECT.match(item):
         return ""
     if near and not always and not _TURNS.search(above) and not _MARK_BEFORE.search(text[max(0, at - 40):at]) and not _ITEM_TEXT.match(req) and at - near[-1].end() > 4:
         return ""  # unclear, but nothing in it can turn a meaning round, and the row is neither its first words nor an item of a list

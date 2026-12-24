@@ -1151,3 +1151,11 @@ def test_rows_of_other_lists_get_no_introduction():
     parts = "The set-up will be paid in two parts:\n1. half at the start\n2. half at the end\n"
     assert led("Performance deposit 5% of the value", parts + "Performance deposit 5% of the value") == "Performance deposit 5% of the value"  # unclear, no item of the list
     assert led("sent a late offer", "The Board may refuse a firm if it has:\nleft a sheet out\nsent a late offer").startswith("The Board may refuse")  # it may forbid: always
+
+
+@pytest.mark.parametrize("item", ["bid for another firm in this tender", "bid as a member of two groups", "bid jointly with a barred firm", "at any time, directly or through others, meet the staff who are to judge the bid",
+                                  "in support of its bid, any contact with the staff which is not in writing", "contact with the staff of the Board"])
+def test_what_may_be_forbidden_never_stands_alone(item):
+    for req in (item, f"(b) {item}"):
+        said = H.with_its_lead({"requirement": req, "stage": "bid", "title": "x", "_lead": "The firm shall not:", "clause_text": f"The firm shall not:\nown a boat\n{req}"})["requirement"]
+        assert said == f"The firm shall not: {req}"
