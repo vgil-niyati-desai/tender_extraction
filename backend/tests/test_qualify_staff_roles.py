@@ -1132,7 +1132,7 @@ def test_r46_a_cv_is_the_proof_only_where_no_other_paper_is_asked(proof, words, 
 @pytest.mark.parametrize("proof, says", [("CVs and undertaking", "undertaking"), ("CV signed by the HR head", "CV signed by the HR head"), ("CVs duly attested by the candidate", "CV duly attested by the candidate")])
 def test_r46_what_the_bidder_writes_or_signs_is_named_to_enclose(proof, says):  # DECISIONS 16
     got = judge([manager()], {**row(years=10), "requirement": PLAIN_ASK, "evidence_required": proof})[0]
-    assert got["verdict"] == MEETS and f"to enclose with the bid: {says}" in got["actions"]
+    assert got["verdict"] == MEETS and (f"to arrange: {says}" if says.startswith("CV") else f"to enclose with the bid: {says}") in got["actions"]
     assert any("not seen on the CV on file" in r for r in got["review_reasons"]) is ("signed" in proof or "attested" in proof)
 
 
@@ -1282,3 +1282,11 @@ def test_the_bidders_own_hr_certificate_is_his_to_enclose_and_the_facts_need_the
 @pytest.mark.parametrize("paper", ["HR certificate of the previous employer", "HR certificate countersigned by the auditor", "certificate from the client's HR", "HR certificate issued by the labour department", "HR certificate attested by a notary", "HR certificates of the group companies", "HR certificate and salary slips"])
 def test_an_hr_certificate_of_somebody_else_still_holds(tmp_path, paper):
     assert not staff.cv_is_proof({**row(), "evidence_required": f"CVs; {paper}"}) and _heads(tmp_path, paper)["verdict"] == PARTIAL
+
+
+@pytest.mark.parametrize("words, noted", [("100 permanent employees on its payroll", True), ("100 full time regular employees on its payroll", True), ("100 employees permanently employed", True), ("100 employees on its payroll", False), ("100 full time employees on its payroll", False)])
+def test_a_payroll_return_shows_permanent_staff_with_a_note(tmp_path, words, noted):  # coordinator, 24 Dec
+    ask = lambda payroll, d: (lambda p: (p.mkdir(), _scored(p, {"requirement": f"The bidder must have at least {words}", "stage": "bid", "category": "manpower_strength", "evidence_required": "EPF return", "personnel": [{"role": "employees", "count": 100}]}, payroll=payroll, register=200)["criteria"][0])[1])(tmp_path / d)  # noqa: E731
+    got = ask(160, "a")
+    assert got["verdict"] == MEETS and (staff.NOT_PERMANENCE in got["review_reasons"]) is noted
+    assert ask(60, "b")["verdict"] != MEETS  # the note changes nothing about the number

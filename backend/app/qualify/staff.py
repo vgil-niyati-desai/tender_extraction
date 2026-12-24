@@ -312,6 +312,10 @@ def _ask_note(ctx: Ctx) -> str:
     return f"{' and '.join(ALSO_OWN)} staff are counted as own staff, but the tender says '{ctx.pms.rule[1][:200]}': ask the authority or propose VGIL staff"
 
 
+_PERMANENT = re.compile(r"\b(?:permanent(?:ly)?|regular)\b", re.I)
+NOT_PERMANENCE = "The payroll return shows employees on the company's rolls; it doesn't state permanence. Attach an HR certificate if the buyer asks."  # coordinator, 24 Dec: no reason against the row
+
+
 def personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """Headcounts and counts of certified people of a staff row. The headcount is that of checks.check_personnel; a certified person counts only with the
     certificate itself (DECISIONS 13a), where that check goes by the staff register."""
@@ -331,6 +335,8 @@ def personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str
     # what the tender wants besides stands with the headcount, else with the certified people, else with the first part: it never goes unnamed
     if head := next((p for p in parts if p.get("payroll_shown") is not None), None) or next((p for p in parts if "people_shown" in p), None) or next(iter(parts), None):
         head["actions"] = [*(head.get("actions") or []), *(f"{C.TO_ENCLOSE}{x}" for x in [*papers["own"], *papers["cv"]])]
+        if head.get("payroll_shown") is not None and _PERMANENT.search(str(crit.get("requirement") or "")):
+            head["needs_review"] = [*(head.get("needs_review") or []), NOT_PERMANENCE]
         if papers["other"]:  # a paper of somebody else that is asked as proof and is not shown (DECISIONS 13a, 16)
             head["verdict"] = PARTIAL if head["verdict"] == MEETS else head["verdict"]
             head["gaps"] = [*(head.get("gaps") or []), f"asked as proof and not shown: {'; '.join(papers['other'])}"]
@@ -1220,9 +1226,9 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
             open_ = open_ or part(f"{name}: conditions not checked", CHECK, UTV, "", gaps=[])
             open_["gaps"] = [*open_.get("gaps", []), f"{name}: '{beside}' in the qualification not checked"]
         first = next(p for p in parts if p["part"] == f"{name}: {_NAMES['role']}")
-        enclose = [*papers["own"], *(f"CV {x}" for x in papers["signed"])]  # the bidder's own to write or sign: named, no reason against the row (DECISIONS 16)
-        if enclose:
-            first["actions"] = [f"{C.TO_ENCLOSE}{x}" for x in enclose]
+        # the bidder's own to write or sign: named, no reason against the row (DECISIONS 16; for the signature the coordinator, 24 Dec)
+        if papers["own"] or papers["signed"]:
+            first["actions"] = [*(f"{C.TO_ENCLOSE}{x}" for x in papers["own"]), *(f"to arrange: CV {x}" for x in papers["signed"])]
             first["needs_review"] = [*(first.get("needs_review") or []), *(f"not seen on the CV on file: {x}" for x in papers["signed"])]
         rule, words = getattr(ctx.pms, "rule", ("", ""))
         if rule == "out" and (left := [p for c in ALSO_OWN for p in _people(ctx, name, ref, c)]):
