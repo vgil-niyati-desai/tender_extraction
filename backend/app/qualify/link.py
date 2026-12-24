@@ -154,7 +154,7 @@ def check_link(run_dir: Path, rubric_path: Path) -> dict[str, Any]:
     tender_note = "content unchanged; tender field(s) changed: " + (", ".join(tender_diff) or "see tender_fingerprint")
     judged = {c["id"]: c.get("criterion_fingerprint") for c in v.get("criteria") or []}
     rows_by_id: dict[str, list[dict[str, Any]]] = {}
-    for row in load_criteria(rubric):  # the rows a run of this rubric would judge (bid stage, active)
+    for row in load_criteria(rubric, None, ext.get("block")):  # the rows a run of this rubric would judge (bid stage, active)
         rows_by_id.setdefault(row["id"], []).append(row)
     new_fp = {i: [criterion_fingerprint(r) for r in rows] for i, rows in rows_by_id.items()}
     old_by_fp = {fp: i for i, fp in judged.items() if fp}

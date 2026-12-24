@@ -26,7 +26,7 @@ from .context import Ctx
 from .enclosed import bidders_own_paper
 from .policy import DNM, MEETS, PARTIAL, UTV
 
-_FROM_THE_PAPERS = {kinds.PAST_WORK, kinds.STAFF, kinds.OEM}
+_FROM_THE_PAPERS = {kinds.PAST_WORK, kinds.STAFF, kinds.STAFF_ROLES, kinds.OEM}
 
 
 def by_kind(ctx: Ctx, case: dict[str, Any]) -> dict[str, Any]:

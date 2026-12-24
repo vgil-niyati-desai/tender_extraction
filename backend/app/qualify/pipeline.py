@@ -11,7 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks, kinds, link, own_paper, papers, periods, services, single, stand, unread, versions
+from . import checks, kinds, link, own_paper, papers, periods, services, single, staff, stand, unread, versions
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience, experience_text, min_value
 from .llm import QualifyLLM
@@ -25,10 +25,13 @@ from .template import flagged
 SCHEMA_VERSION = "qualify/2"  # /2 adds the "extraction" block and criterion_fingerprint (link.py)
 
 
-def load_criteria(rubric: dict[str, Any], only: list[str] | None = None) -> list[dict[str, Any]]:
-    """Bid-stage eligibility criteria (``pq_criteria`` with stage 'bid', active)."""
-    rows = [c for c in rubric.get("pq_criteria") or []
-            if (c.get("stage") or "bid") == "bid" and (c.get("status") or "active") == "active"]
+def load_criteria(rubric: dict[str, Any], only: list[str] | None = None, block: str | None = None) -> list[dict[str, Any]]:
+    """Bid-stage eligibility criteria (``pq_criteria`` with stage 'bid', active); with ``block`` the rows of another block of the rubric."""
+    if block not in (None, "staff_requirements"):
+        raise ValueError(f"no check for the block {block!r}")
+    rows = staff.rows(rubric) if block else \
+        [c for c in rubric.get("pq_criteria") or []
+         if (c.get("stage") or "bid") == "bid" and (c.get("status") or "active") == "active"]
     if only:
         wanted = [x.strip() for x in only if x.strip()]
         rows = [c for c in rows if c["id"] in wanted]
@@ -71,6 +74,8 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             return [main] + ([] if main.get("formality") else checks.presence_proof_parts(ctx, crit, bag)), None, [], {}
         if t == "personnel":
             return checks.check_personnel(ctx, crit, bag), None, [], {}
+        if t == staff.CHECK:
+            return staff.check_roles(ctx, crit, bag), None, [], {}
         if t == "liquid_assets":
             return checks.check_liquid_assets(ctx, crit, bag), None, [], {}
         if t == "product_ownership":
@@ -311,7 +316,7 @@ def _fact_counts(results: list[dict[str, Any]]) -> dict[str, int]:
 
 def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[str] | None = None,
         replay_dirs: list[Path] | None = None, offline: bool = False, pms: ReadOnlyPMS | None = None,
-        llm: QualifyLLM | None = None, tender_id: str | None = None) -> dict[str, Any]:
+        llm: QualifyLLM | None = None, tender_id: str | None = None, block: str | None = None) -> dict[str, Any]:
     t0 = time.monotonic()
     tender_id, tender_id_source = link.resolve_tender_id(rubric_path, tender_id)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -322,8 +327,9 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     pms = pms or ReadOnlyPMS(out_dir / "pms_cache", offline=offline, replay_dirs=replay_dirs)
     llm = llm or QualifyLLM(enabled=use_llm)
     ctx = Ctx(pms, llm, bid_date, meta)
-    criteria = load_criteria(rubric, only)
+    criteria = load_criteria(rubric, only, block)
     ctx.rows = load_criteria(rubric)
+    ctx.staff_rows = load_criteria(rubric, None, block) if block else []  # one person fills one role over all of them
     ctx.ambiguities = [a for a in rubric.get("ambiguities") or [] if isinstance(a, dict)]
     with ctx.stage("identity"):
         try:
@@ -374,7 +380,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
                    "reference_no": meta.get("reference_no"), "rubric": str(rubric_path),
                    "bid_date": bid_date.isoformat() if bid_date else None, "bid_date_source": bid_text},
         "extraction": link.extraction_block(raw, rubric, rubric_path, tender_id=tender_id,
-                                            tender_id_source=tender_id_source, only=only),
+                                            tender_id_source=tender_id_source, only=only) | ({"block": block} if block else {}),
         "company": identity,
         "id_crosscheck": flags,
         "summary": summary,

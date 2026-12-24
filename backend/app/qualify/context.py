@@ -44,6 +44,7 @@ class Ctx:
         self.replays: dict[tuple, dict[str, Any]] = {}  # (row, check): the past-work decision on another wording (read_test.py)
         self.named_providers: list | None = None  # services._named_providers, read once per tender
         self.ambiguities: list[dict[str, Any]] = []  # what extraction noted as unclear or contradictory in the tender
+        self.staff_rows: list[dict[str, Any]] = []  # the staff rows of the tender, when a run judges those
         self.rows: list[dict[str, Any]] = []  # every bid-stage row of the tender, for a row that refers to another
 
     def bid_date_review(self, p: dict[str, Any], use: str) -> dict[str, Any]:

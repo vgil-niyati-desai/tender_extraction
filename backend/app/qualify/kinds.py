@@ -10,12 +10,13 @@ from typing import Any
 TURNOVER, WORTH, SOLVENCY, CERTIFICATES, REGISTRATION = "turnover", "net worth and profit", "solvency", "certificates", "registration and tax"
 AGE, FIELD, OFFICE, DECLARATION = "company age", "years in a line of work", "office and place", "declarations and authority"
 PAST_WORK, STAFF, OEM, OTHER = "past work", "staff", "own product and OEM", "other"
-KINDS = (TURNOVER, WORTH, SOLVENCY, CERTIFICATES, REGISTRATION, AGE, FIELD, OFFICE, DECLARATION, PAST_WORK, STAFF, OEM, OTHER)
+STAFF_ROLES = "staff roles"  # named people against a role (staff.py); headcounts are STAFF
+KINDS = (TURNOVER, WORTH, SOLVENCY, CERTIFICATES, REGISTRATION, AGE, FIELD, OFFICE, DECLARATION, PAST_WORK, STAFF, STAFF_ROLES, OEM, OTHER)
 OF_CHECK = {
     "turnover": TURNOVER, "net_worth": WORTH, "profit": WORTH, "financial_documents": WORTH, "solvency": SOLVENCY, "liquid_assets": SOLVENCY,
     "certification": CERTIFICATES, "legal_entity": REGISTRATION, "tax_registration": REGISTRATION, "years_in_business": AGE,
     "local_presence": OFFICE, "declaration": DECLARATION, "authorisation_document": DECLARATION, "similar_experience": PAST_WORK,
-    "compliance_experience": PAST_WORK, "personnel": STAFF, "product_ownership": OEM, "own_or_oem": OEM, "oem_authorisation": OEM,
+    "compliance_experience": PAST_WORK, "personnel": STAFF, "staff_roles": STAFF_ROLES, "product_ownership": OEM, "own_or_oem": OEM, "oem_authorisation": OEM,
     "letter_if_applicable": OEM}
 _FIELD_PART = re.compile(r"^Years in the line of work", re.I)
 
