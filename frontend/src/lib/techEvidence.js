@@ -36,6 +36,7 @@ function normRow(raw) {
     covered: Boolean(r.covered),
     verdict: str(r.verdict),
     personDecides: Boolean(r.person_decides),
+    readNote: str(r.read_note),
     kindsNotPassed: asArray(r.kinds_not_passed).map(str).filter(Boolean),
     summary: readable(r.summary),
     maxMarks: n(r.max_marks),
@@ -70,6 +71,7 @@ export function normaliseTechnical(raw) {
   const t = asObject(r?.totals)
   return {
     state: ['never', 'running', 'done', 'failed', 'interrupted'].includes(d.state) ? d.state : 'never',
+    extractionWarnings: asArray(d.extraction_warnings).map(str).filter(Boolean),
     busyOther: d.busy_other ? { title: str(d.busy_other.title) } : null,
     running: d.running ? { startedAt: str(d.running.started_at), by: str(d.running.by), elapsed: Number(d.running.elapsed_s) || 0 } : null,
     lastAttempt: d.last_attempt ? { status: str(d.last_attempt.status), message: str(d.last_attempt.message) } : null,

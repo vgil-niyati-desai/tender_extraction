@@ -315,3 +315,41 @@ def test_the_same_content_written_again_is_equivalent(client):
     path = jobs.job_dir(job) / "rubric.json"
     path.write_text(json.dumps(json.loads(path.read_text()), indent=3))
     assert client.get(f"/api/jobs/{job}/technical-evidence").json()["result"]["freshness"] == "equivalent"
+
+
+# ------------------------------------------------------------------ extraction warnings on the job
+
+def test_extraction_warnings_from_status_and_rubric(tmp_path):
+    from backend.app.read_warnings import extraction_warnings
+
+    (tmp_path / "status.json").write_text(json.dumps({"status": "incomplete", "completeness_problem": "a step failed: corrigendum 2 not read",
+                                                      "pages_failed": 2, "issues": ["amendment pages could not be read: C2.pdf page(s) 3",
+                                                                                    "B.pdf has the same text as A.pdf; the duplicate was not used",
+                                                                                    "Traceback (most recent call last) SECRET"]}))
+    (tmp_path / "rubric.json").write_text(json.dumps({"tender_meta": {"extraction_warning": "amendment pages could not be read: C2.pdf page(s) 3; text cut at page 40"},
+                                                      "validation": {"warnings": [{"check": "reading", "message": "text cut at page 40"},
+                                                                                  {"check": "gap", "message": "dates: not stated"}]}}))
+    w = extraction_warnings(tmp_path)
+    assert w == ["The reading is incomplete: a step failed: corrigendum 2 not read", "2 pages could not be read.",
+                 "Amendment pages could not be read: C2.pdf page(s) 3", "A step of the reading failed (details are in the server log).", "Text cut at page 40"]
+    assert extraction_warnings(tmp_path / "missing") == []
+
+
+def test_both_sections_get_the_warnings_and_every_result_the_note(client, monkeypatch):
+    from backend.app.read_warnings import READ_NOTE
+    from test_evidence_check import fake_runner
+
+    job = _job(client)
+    _check(client, job)
+    monkeypatch.setattr(evidence_check, "RUNNER", fake_runner())
+    assert client.post(f"/api/jobs/{job}/evidence/check").status_code == 202 and evidence_check.wait_idle(10)
+    tq, pq = (client.get(f"/api/jobs/{job}/{p}").json() for p in ("technical-evidence", "evidence"))
+    assert tq["extraction_warnings"] == pq["extraction_warnings"] == []
+    assert not any("read_note" in r for r in tq["result"]["rows"].values())
+    status = jobs.job_dir(job) / "status.json"
+    s = json.loads(status.read_text())
+    status.write_text(json.dumps({**s, "issues": ["RFP pages could not be read from the image: rfp.pdf p.4"]}))
+    tq, pq = (client.get(f"/api/jobs/{job}/{p}").json() for p in ("technical-evidence", "evidence"))
+    assert tq["extraction_warnings"] == pq["extraction_warnings"] == ["RFP pages could not be read from the image: rfp.pdf p.4"]
+    assert all(r["read_note"] == READ_NOTE for r in tq["result"]["rows"].values() if r["shown"])
+    assert all(c["read_note"] == READ_NOTE for c in pq["result"]["criteria"].values() if c["shown"])
