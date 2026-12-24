@@ -94,6 +94,7 @@ NONE = "nothing asked"
     ("The bidder should have valid GST registration and an ISO 27001 or CMMI Level 5 certificate.", [("an ISO 27001", "yes"), ("CMMI Level 5 certificate", NONE)], False),
     ("The bidder should have valid GST registration and an ISO 27001 or CMMI Level 5 certificate.", [("an ISO 27001", NONE), ("CMMI Level 5 certificate", "yes")], False),
     ("The bidder should have valid GST registration and an office in Bihar or Jharkhand.", [("an office in Bihar", NONE), ("Jharkhand", NONE)], True),
+    ("The bidder should have valid GST registration or PAN, and an office in Bihar.", [("PAN, and an office in Bihar", NONE)], True), ("The bidder should have valid GST registration or an Udyam certificate.", [("an Udyam certificate", NONE)], False),
     ("The bidder should have valid GST registration and any two of: ISO 9001, ISO 27001, CMMI Level 5.", [("ISO 9001", "yes"), ("ISO 27001", "yes"), ("CMMI Level 5", NONE)], False),
     ("The bidder should have valid GST registration and any two of: ISO 9001, ISO 27001, CMMI Level 5.", [("ISO 9001", "yes"), ("ISO 27001", NONE), ("CMMI Level 5", NONE)], True)])
 def test_a_branch_of_a_choice_only_beside_one_that_is_shown(text, demands, open_):
@@ -104,6 +105,7 @@ def test_a_branch_of_a_choice_only_beside_one_that_is_shown(text, demands, open_
 @pytest.mark.parametrize("words, open_", [
     ("If the bidder has no office in Bihar, it must open one before bidding", True), ("In case the bidder holds no ISO 27001 certificate, it shall get one", True), ("If the bidder is a consortium, each member must have an ISO 27001 certificate", False),
     ("In case of a foreign company, registration with its own authority", False), ("The bidder shall be responsible for having 20 engineers on its rolls at the time of bid", True),
+    ("If the bidder is not a consortium, it must have an office in Bihar", True), ("If the bidder is not a manufacturer, it must hold an OEM authorisation", True), ("In case of bidders other than MSMEs, a turnover of Rs. 90 crore is needed", True),
     ("The bidder shall be responsible for training the staff of the Board", False)])
 def test_whose_rule_a_sentence_is(words, open_):
     text = f"The bidder should have valid GST registration. {words}."

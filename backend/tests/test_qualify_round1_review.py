@@ -105,3 +105,16 @@ def test_the_company_number_is_known_before_the_first_row(tmp_path):
 def test_a_bare_cover_page_is_a_paper_of_the_bidders_own(text, own):
     from backend.app.qualify.enclosed import bidders_own_paper
     assert bidders_own_paper("with summary as cover page on company\u2019s letterhead", text) is own
+
+
+@pytest.mark.parametrize("text, verdict, acts", [
+    ("The bidder must hold a valid ISO 9001:2015 certificate, which should remain valid during the entire contract period of five years.", "Partially Meets", True),
+    ("The bidder must hold a valid ISO 9001:2015 certificate, which should remain valid throughout the contract period.", "Meets", True), ("The bidder must hold a valid ISO 9001:2015 certificate.", "Meets", False)])
+def test_a_certificate_that_must_last_through_the_contract(tmp_path, monkeypatch, text, verdict, acts):
+    ctx = _ctx(tmp_path, IDENTITY_DOCS, IDENTITY_PAGES)
+    ctx.bid_date = date(2026, 11, 20)
+    held = {"family": "9001", "version": "2015", "valid_until": date(2028, 1, 11), "issued": date(2025, 1, 12), "meta": {"file_name": "iso.pdf"}, "pages": {1: "x"}, "page": 1}
+    monkeypatch.setattr(checks, "_held_iso", lambda c, f: [held])
+    monkeypatch.setattr(checks, "_cert_evidence", lambda h, bag, label: ["e"])
+    part = checks.check_certification(ctx, {"id": "A", "requirement": text}, _Bag())[0]
+    assert part["verdict"] == verdict and bool(part.get("actions")) is acts, part

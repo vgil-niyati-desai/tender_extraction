@@ -95,7 +95,7 @@ _NUMBER_WORD = re.compile(rf"(?:{amounts.NUMBER_WORDS})", re.I)
 _IN_WORDS = re.compile(r"(?:\b(?:rupees|crores?|lakhs?|lacs?|thousand|hundred|paise)\b)", re.I)
 # a rule for another kind of bidder: 'if' alone is not enough, 'If the bidder has no office in Bihar, it must open one' is about this one
 _ANOTHER_KIND = r"(?:consorti\w+|joint\s+ventures?|\bJVs?\b|MSMEs?|\bMSEs?\b|start-?ups?|foreign|manufacturers?|dealers?|distributors?)"
-_FOR_OTHERS = re.compile(rf"\W*(?:note\W+)?(?:(?:if\s+(?:any|applicable)|where(?:ver)?\s+applicable|for\s+example|preferabl[ey]|e\.g\.?)\b|(?:if|in\s+case(?:\s+of)?|where)\b[^,.;]{{0,60}}?{_ANOTHER_KIND}|for\s+(?:the\s+)?{_ANOTHER_KIND})", re.I)
+_FOR_OTHERS = re.compile(rf"\W*(?:note\W+)?(?:(?:if\s+(?:any|applicable)|where(?:ver)?\s+applicable|for\s+example|preferabl[ey]|e\.g\.?)\b|(?:if|in\s+case(?:\s+of)?|where)\b(?:(?!\b(?:not|no|non|other\s+than|except\w*|without|neither|nor)\b)[^,.;]){{0,60}}?{_ANOTHER_KIND}(?!\s+(?:is|are)\s+not\b)|for\s+(?:the\s+)?{_ANOTHER_KIND})", re.I)
 # the form of a sentence: 'Participation is open only to', 'The bidder / consortium partner must', 'subject to Clause 2.2', 'all subsidiaries shall be treated as one entity'
 _FORM = re.compile(r"\bparticipation\s+is\s+open\s+(?:only\s+)?to\b|(?<=bidder)\s*(?:/|or)\s*(?:the\s+)?(?:lead\s+)?consortium\s+(?:partner|member)\b|\bsubject\s+to\s+(?:clause|section)\s+[\d.]+|"
                    r"\ball\s+(?:\w+[\s/,]+){1,8}(?:shall|will)\s+be\s+(?:treated|considered)\s+as\s+(?:one|a\s+single)\s+entity\b", re.I)
@@ -217,6 +217,10 @@ def skipped(condition: str, demands: list[dict[str, Any]]) -> list[str]:
 _HANDED = re.compile(r"\b(?:cop(?:y|ies)|submit\w*|furnish\w*|enclos\w*|attach\w*|upload\w*|provid\w*)\b", re.I)
 
 
+# a list of papers that stands for the other branch: 'Or income tax filing certificates and CA certificate Form 26 AS to be submitted'
+_PAPERS_ONLY = re.compile(r"(?:(?:the|a|of|CA|income|tax|filing|audited|form|26\s*AS|certificates?|returns?|statements?|to|be|submitted|enclosed|attached|furnished)\b[\s,]*)+", re.I)
+
+
 def _spans(words: str, text: str) -> list[tuple[int, int]]:
     """Where a demand stands in the condition; when the model shortened it, where its beginning and its end stand (three words at least)."""
     if (k := text.find(words)) >= 0:
@@ -256,6 +260,9 @@ def _idle(words: str, condition: str, case: dict[str, Any] | None, shown: list[s
         return True
     if _LIMITS.search(words):
         return False
+    first, *more = re.split(r"\s*(?:,\s*)?\b(?:and|with|having|as\s+well\s+as|along\s+with)\b\s*|[.;]\s+", words)
+    if any(m.strip() and not (_PAPERS_ONLY.fullmatch(m.strip()) or _idle(m.strip(), condition, case, shown)) for m in more):
+        return False  # 'PAN, and an office in Bihar': the branch excuses only itself
     # a branch of a choice, but only beside a branch a result was named for: 'ISO 27001 or CMMI Level 5' with neither shown is an open demand
     met = [span for w in shown for span in _spans(w, flat.lower())]
     if (m := re.search(r"\W*(?:/|\bor)\W*(?:an?\s+|the\s+)?$", before, re.I)) and any(a < m.start() <= b + 2 for a, b in met):

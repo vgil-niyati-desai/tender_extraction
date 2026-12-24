@@ -1897,6 +1897,22 @@ def check_cmmi(ctx: Ctx, required_level: int, bag: EvidenceBag) -> dict[str, Any
     return p
 
 
+# 'which should remain valid during the entire contract period of five years': no certificate on file can show that, only its last day
+_STAYS_VALID = re.compile(rf"\b(?:remain|kept?|stay|be|maintain\w*)\s+(?:in\s+force|valid\w*)\s+(?:during|throughout|through|till|until|up\s*to|for)\b[^.;]{{0,40}}?\b(?:contract|project|agreement|engagement)(?:\s+(?:period|duration|tenure|term))?"
+                          rf"(?:\s+of\s+(?:(\d{{1,2}})|({amounts.NUMBER_WORDS}))\s+years?)?", re.I)
+
+
+def _through_the_contract(p: dict[str, Any], stay: re.Match, ends: date | None, label: str, bid: date) -> None:
+    """Names the renewal the bidder takes on. Where the condition gives the length of the contract and the certificate ends before it does, only the first
+    half of the condition is met."""
+    until = f"{label} on file runs to {ends.isoformat()}" if ends else f"the last day of {label} on file was not read"
+    p["actions"] = [*(p.get("actions") or []), f"keep {label} valid through the contract ({until}): the renewal is the bidder's undertaking"]
+    years = amounts.number(stay.group(1) or stay.group(2))
+    if years and (not ends or ends < date(bid.year + years, bid.month, min(bid.day, 28))):
+        p["verdict"] = PARTIAL
+        p["explanation"] += f"; the condition asks for it through a contract of {years} years: {until}, a renewal will be needed"
+
+
 def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     required = _required_certs(crit)
     cmmi = _required_cmmi(crit)
@@ -1953,6 +1969,8 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
                  fixable=fixable, noncompliance=nc, notes=res["notes"])
         if res.get("expired"):
             p["needs_review"] = [f"{label}: {res['explanation']}"]
+        if res["verdict"] == MEETS and chosen and (stay := _STAYS_VALID.search(crit.get("requirement") or "")):
+            _through_the_contract(p, stay, (chosen.get("cycle_end") or chosen.get("valid_until")), label, ctx.bid_date or date.today())
         if lapse:
             p["needs_review"] = [f"{label} certificate lapsed across the bid date: ask for an extension / validity "
                                  "letter covering the bid date"]
