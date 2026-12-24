@@ -9,8 +9,10 @@ said in ``block_status`` and in the job's issues, and the job is not 'complete'.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
+from dataclasses import replace
 from typing import Any, Callable
 
 from ..settings import Settings
@@ -281,6 +283,41 @@ def _lean(page: dict) -> dict:
     return {**page, "text": re.sub(r"[^\S\n]*\n(?:[^\S\n]*\n)+", "\n", str(page.get("text") or ""))}
 
 
+def _respaced(text: str, page: str) -> str:
+    """The page's own words when the copy differs from them only in its spaces ('<95%&>=90%(5%of' for '<95% & >=90% (5% of'); else the copy as it is."""
+    want = re.sub(r"\s+", "", text).lower()
+    if len(want) < 8 or re.search(r"\s+".join(map(re.escape, text.split())), page, re.I):
+        return text
+    at = [n for n, c in enumerate(page) if not c.isspace()]
+    flat, start = "".join(page[n].lower()[:1] for n in at), 0
+    while (i := flat.find(want, start)) >= 0:
+        a, b = at[i], at[i + len(want) - 1] + 1
+        if not (a and page[a - 1].isalnum() and page[a].isalnum()) and not (b < len(page) and page[b].isalnum() and page[b - 1].isalnum()):
+            return " ".join(page[a:b].split())
+        start = i + 1
+    return text
+
+
+class _Respacing:
+    """The gateway; in its answers the copied words get the page's own spaces, so that ``list_reader`` finds them there."""
+
+    def __init__(self, inner: Any):
+        self._inner = inner
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def chat(self, **kw: Any) -> Any:
+        got = self._inner.chat(**kw)
+        try:
+            answer = json.loads(got.content)
+            for row in answer["rows"]:
+                row["text"] = _respaced(row["text"], kw["messages"][-1]["content"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return got  # not the asked form: the reader deals with it
+        return replace(got, content=json.dumps(answer, ensure_ascii=False))
+
+
 def _left_out(pages: list[dict], reissued: list[tuple[str, list[dict]]]) -> list[str]:
     """A reprint of the whole RFP may leave a clause out, and nothing else would say so: the RFP pages with a sentence the reprint does not repeat."""
     said, size = [], sum(len(_letters(p.get("text"))) for p in pages)
@@ -340,7 +377,7 @@ def add(rubric: dict, pages: list[dict], amendments: list[tuple[str, list[dict]]
         again = [p for _, pgs in reissued or [] for p in pgs if _letters(p.get("text")) not in known or p.get("method") == "read_failed"]
         every, gw = pages + [p for _, pgs in amendments for p in pgs] + again, gateway()
         before = len(getattr(gw, "calls", []))
-        got = read_rows([_lean(p) for p in every], gw, cfg, purpose=PURPOSE, system=SYSTEM, fields=FIELDS, distinct=lambda row: tuple(row.get(f) for f in DISTINCT))
+        got = read_rows([_lean(p) for p in every], _Respacing(gw), cfg, purpose=PURPOSE, system=SYSTEM, fields=FIELDS, distinct=lambda row: tuple(row.get(f) for f in DISTINCT))
         calls = [c for c in list(getattr(gw, "calls", []))[before:] if c.get("purpose") == PURPOSE]
         rfp, names = " ".join(_letters(p.get("text")) for p in pages), {n for n, _ in reissued or []}
         got.rows = [r for r in got.rows if r["file"] not in names or _letters(r["text"]) not in rfp]  # the unchanged clauses of a reprint are the RFP's

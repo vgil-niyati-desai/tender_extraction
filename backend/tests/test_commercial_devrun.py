@@ -231,3 +231,19 @@ def test_kept_answers_can_be_replayed_and_nothing_else():
 
 def test_every_subject_filled_from_words_is_known():
     assert set(cf._KIND) <= set(cf.TERMS) | set(cf.RULES) and con.TERMS
+
+
+def test_a_copy_that_differs_only_in_spaces_is_found_on_the_page():
+    page = "4 Uptime\n<95% & >=90% (5% of the Quarterly\nPayment)\nthe new environment— including hosting"
+    row = dict(topic="sla_penalty", page=1, text="<95%&>=90%(5%of the Quarterly Payment)", number=5, unit="%", base="quarterly_payment")
+    rubric = _add([row], [_page(1, page)])[0]
+    assert [(r["text"], r["number"]) for r in rubric["commercial_terms"]] == [("<95% & >=90% (5% of the Quarterly Payment)", 5)] and rubric["block_status"]["commercial_terms"]["dropped"] == 0
+    assert cf._respaced("the new environment—including hosting", page) == "the new environment— including hosting"
+
+
+def test_other_words_or_a_part_of_a_number_are_never_made_to_fit():
+    page = "a deposit of 115 % (5 % of the value) is paid"
+    for text in ("5%(5%of the value)", "15%(5%ofthevalue)", "a deposit of 5%(5% of the value)", "5% (5"):
+        assert cf._respaced(text, page) == text
+    rubric = _add([dict(topic="retention", page=1, text="15%(5%of the value)", number=15, unit="%")], [_page(1, page)])[0]
+    assert not rubric["commercial_terms"] and rubric["block_status"]["commercial_terms"]["dropped"] == 1
