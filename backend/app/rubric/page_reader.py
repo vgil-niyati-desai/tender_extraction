@@ -361,10 +361,11 @@ def add_picture_text(res: dict, pdf_path: str, page_idx: int, gw: Gateway) -> di
         main, check = _both(gw, pdf_path, page_idx, box)
         failed = [x in (FAILED, CUT_OFF) for x in (main, check)]
         refused = [not f and bad_reading(x) == "refusal" for f, x in zip(failed, (main, check))]
-        if any(failed) or all(refused):
-            why = "both readers refused it" if all(refused) else "cut off even in bands" if CUT_OFF in (main, check) else "reader unavailable"
+        nothing = any(refused) and all(f or bad_reading(x) in ("empty", "refusal") for f, x in zip(failed, (main, check)))
+        if any(failed) or nothing:
+            why = "both readers refused it" if all(refused) else "one reader refused it, the other found no text" if nothing and not any(failed) else "cut off even in bands" if CUT_OFF in (main, check) else "reader unavailable"
             res["pictures_failed"] = res.get("pictures_failed", 0) + 1
-            other = "" if all(failed) or all(refused) else check if failed[0] else main
+            other = "" if all(failed) or nothing else check if failed[0] else main
             if other and not bad_reading(other):
                 c = combine(other, "")
                 res["text"] = f"{res['text']}\n\n{PICTURE_ONE_READER}\n{c['text']}"

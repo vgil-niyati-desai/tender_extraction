@@ -927,3 +927,29 @@ def test_choices_a_table_row_already_prints_are_not_listed_again():
              enumerate(("3 depots each costing not less than 30% of the estimate", "2 depots each costing not less than 45% of the estimate"), 1)]
     rows, _ = place_harvested([row("PQ-1", whole, category="experience_similar_works", rfp_page="p.1")], found, None, settings, [], [{"file": "t.pdf", "page": 1, "doc_role": "rfp", "text": text}])
     assert [r["requirement"] for r in rows] == [whole] and not any("_choices" in r for r in rows)
+
+
+def test_what_one_choice_asks_is_judged_in_the_table_row_that_prints_the_choices():
+    a, b = "Three depots each costing not less than 30% of the estimate", "Two depots each costing not less than 45% of the estimate"
+    asks = "One of the two depots shall be for a State Government"
+    page = {"file": "t.pdf", "page": 1, "doc_role": "rfp", "text": f"5. Work done before:\n1. {a}; or\n2. {b}."}
+    table = [row("PQ-1", f"5. Work done before: 1. {a}; or 2. {b}.", category="experience_similar_works", rfp_page="p.1")]
+    found = [row("PQ-H1", a, category="experience_similar_works", harvested=True, rfp_page="p.1"),
+             row("PQ-H2", b, category="experience_similar_works", harvested=True, rfp_page="p.1", parts=[{"title": "Client", "requirement": asks}])]
+    rows, _ = place_harvested(table, found, None, settings, [], [page])
+    rows, _ = nothing_lost(rows)
+    assert [r["requirement"] for r in rows] == [f"5. Work done before: 1. {a}; or 2. {b} ({asks})."]
+
+
+def test_a_choice_the_reader_gave_no_row_for_does_not_split_the_others():
+    from backend.app.rubric.relations import join_choices
+
+    a, b, c = "Three depots each costing not less than 30% of the estimate", "Two depots each costing not less than 45% of the estimate", "One depot costing not less than 70% of the estimate"
+    ends = [row("PQ-1", a, category="experience_similar_works"), row("PQ-3", c, category="experience_similar_works")]
+    page = {"file": "t.pdf", "page": 1, "text": f"1. {a}; or\n2. {b}; or\n3. {c}."}
+    out = join_choices([dict(r) for r in ends], [page])
+    assert [r["requirement"] for r in out] == [f"{a}; or {b}; or {c}"]
+    other = row("PQ-2", b, category="other")  # there is a row for it, under another heading: it goes in, it is not asked beside them
+    assert len(join_choices([dict(r) for r in (ends[0], other, ends[1])], [page])) == 1
+    assert len(join_choices([dict(r) for r in ends], [dict(page, text=page["text"].replace("; or\n3", "; and\n3"))])) == 2
+    assert len(join_choices([dict(r) for r in ends], [dict(page, text=f"1. {a}; or as follows. The bid is valid for 90 days. Fee 500; or\n3. {c}.")])) == 2

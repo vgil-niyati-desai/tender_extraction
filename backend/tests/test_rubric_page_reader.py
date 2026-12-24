@@ -239,6 +239,9 @@ def test_refused_and_surplus_pictures_are_named_and_a_photo_is_not(tmp_path: Pat
     res = read(("I am sorry, I cannot read this image", "I can't help with that"))
     assert res["pictures_failed"] == 1 and page_reader.PICTURE_UNREAD in res["text"]
     assert read((page_reader.FAILED, page_reader.FAILED))["pictures_failed"] == 1
+    for one in (("I am sorry, I cannot read this image", ""), ("", "I am sorry, I cannot read this image")):
+        assert read(one)["pictures_failed"] == 1 and page_reader.PICTURE_UNREAD in read(one)["text"]
+    assert "Fee 4500" in read(("Fee 4500", "I am sorry, I cannot read this image"))["text"]
     assert read(("", "")) == {"text": "page"}
     res = read(("Fee 4500", "Fee 4500"), pictures=5)
     assert res["pictures_read"] == 3 and res["pictures_skipped"] == 2 and "2 more picture(s)" in res["text"] and "pictures_failed" not in res

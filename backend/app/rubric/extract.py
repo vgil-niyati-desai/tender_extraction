@@ -628,6 +628,8 @@ def run_amendment_section(session: Session, amend_ctxs: list[tuple[str, Context]
                 why = why_not()
             except GatewayError as error:
                 why = why_not(error)
+            if not isinstance((answer or {}).get("corrigenda_changes"), list):
+                answer = None  # '{}' says nothing about the file; 'no changes' is an empty list
             if answer is not None:
                 break
         if answer is None:
@@ -637,17 +639,20 @@ def run_amendment_section(session: Session, amend_ctxs: list[tuple[str, Context]
         for c in answer.get("corrigenda_changes") or []:
             if isinstance(c, dict) and (c.get("after") or c.get("before")):
                 c["source_file"] = c.get("source_file") or name
-                c["extracted_by"] = "amendments_section"
+                c["extracted_by"], c["_asked_in"] = "amendments_section", name
                 changes.append(c)
     # a file counts as read only when every part of it was: until then the changes the details call found in it are kept as well
     for name in by_file:
         if name in parts_open:
             for why in dict.fromkeys(parts_open[name]):
                 note_gap(session.gw, "rubric_extract", parts_open[name].count(why), section="amendments", why=why)
-            if name in table_open:
-                note_gap(session.gw, "rubric_qa_rows", table_open[name][0], why=table_open[name][1])
-        else:
+        elif name not in table_open:
             covered.add(name)
+        # rows of its table stayed open: 'no changes' in the whole text is a weak answer against them
+        if name in table_open and (name in parts_open or not any(c.get("extracted_by") == "amendments_section" and c.get("_asked_in") == name for c in changes)):
+            note_gap(session.gw, "rubric_qa_rows", table_open[name][0], why=table_open[name][1])
+    for c in changes:
+        c.pop("_asked_in", None)
     from .amend import who_says  # noqa: PLC0415
 
     texts: dict[str, list[dict]] = {}

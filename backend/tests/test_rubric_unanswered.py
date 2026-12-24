@@ -220,7 +220,26 @@ def test_a_change_the_details_call_found_is_kept_while_the_table_is_unread():
     # the rows fail but the whole text is read: the corrigendum is known, no alarm
     gw = Says(lambda k: "no json" if k["purpose"] == "rubric_qa_rows" else json.dumps({"corrigenda_changes": [{"after": "Turnover of Rs. 2 crore", "page": "p.1"}]}))
     _, covered = X.run_amendment_section(X.Session(gw, make_settings(), 12), _file("r.pdf", [page]), {})
+    assert covered == set() and gw.gaps == []
+    # 'no changes' in the whole text is weak against eight unread rows
+    gw = Says(lambda k: "no json" if k["purpose"] == "rubric_qa_rows" else '{"corrigenda_changes": []}')
+    changes, covered = X.run_amendment_section(X.Session(gw, make_settings(), 12), _file("r.pdf", [page]), {})
+    assert X.merge_changes(found, changes, covered) == found and [(g["purpose"], g["count"]) for g in gw.gaps] == [("rubric_qa_rows", 8)]
+
+
+def test_an_answer_that_says_nothing_about_the_file_is_none():
+    gw = Says(lambda k: "{}")
+    _, covered = X.run_amendment_section(X.Session(gw, make_settings(), 12), _file("r.pdf", [{"page": 1, "text": "x"}]), {})
+    assert covered == set() and [g["section"] for g in gw.gaps] == ["amendments"] and len(gw.asked) == 2
+    gw = Says(lambda k: '{"corrigenda_changes": []}')
+    _, covered = X.run_amendment_section(X.Session(gw, make_settings(), 12), _file("r.pdf", [{"page": 1, "text": "x"}]), {})
     assert covered == {"r.pdf"} and gw.gaps == []
+
+
+@pytest.mark.parametrize("said", [{"class": "maybe"}, {"class": "amendment", "after": ""}, {}])
+def test_only_a_real_class_answers_a_row(said):
+    res = qa.classify_rows("r.pdf", _table(10), Says(lambda k: json.dumps({"rows": [{"n": n, **said} for n in _numbers(k)]})), make_settings())
+    assert res.unanswered == 10 and res.changes == []
 
 
 def test_a_long_corrigendum_is_read_only_when_all_its_parts_are():

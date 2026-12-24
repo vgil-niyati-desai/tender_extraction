@@ -79,7 +79,9 @@ def _row_number(x: dict) -> int:
 
 
 def _rows_said(rounds: list[list[dict]]) -> set[int]:
-    return {_row_number(x) for answers in rounds for x in answers if x.get("class")}
+    """The rows with a real answer: one of the three classes, and for an amendment the new text."""
+    return {_row_number(x) for answers in rounds for x in answers
+            if x.get("class") in ("no_change", "clarification") or x.get("class") == "amendment" and str(x.get("after") or "").strip()}
 
 
 def classify_rows(name: str, rows: list[dict], gw: Gateway, cfg: Settings) -> QAResult:

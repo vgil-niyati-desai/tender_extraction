@@ -1267,6 +1267,21 @@ _OR_THEN = re.compile(r"(?i)^[\s;,.]*(?:and\s*/\s*)?or\b[\s;,:]*(?P<lines>(?:[^\
 _CHOICES = _EXPERIENCE | {"turnover", "net_worth", "solvency", "bid_capacity", "financial"}
 
 
+# '; or 2. two works of 50%; or 3.': a whole choice between two rows for which the reader gave no row
+_ONE_BETWEEN = re.compile(r"(?is)^[\s;,.]*or\b[\s;,:]*(?:\(?\w{1,4}[.)]\s*|[-\u2022\uf0b7]\s*)?(?P<choice>\S[^;]{25,500}?)[\s;,.]*\bor\b[\s;,:]*(?:\(?\w{1,4}[.)]|[-\u2022\uf0b7])?\s*$")
+
+
+def _behind(text: str, choice: str, extra: str) -> str:
+    """The text with what one choice asks beside it in brackets behind that choice; unchanged when the choice is not in it."""
+    kept = [(i, ch.lower()) for i, ch in enumerate(text) if ch.isalnum()]
+    want = "".join(ch.lower() for ch in choice if ch.isalnum())
+    at = "".join(ch for _, ch in kept).find(want)
+    if at < 0 or not want:
+        return text
+    end = kept[at + len(want) - 1][0] + 1
+    return f"{text[:end]} ({extra}){text[end:]}"
+
+
 def _heading_of_choices(before: str, others: list[str]) -> str:
     """What stands over a list of choices, when it is a heading or an opening sentence by itself: '... any one of the following:' from the
     start of its sentence, or a line with the number of its clause and no sentence in it. The end of a neighbour's sentence is neither."""
@@ -1325,8 +1340,15 @@ def join_choices(rows: list[dict], pages: list[dict] | None) -> list[dict]:
         for this in places:
             m = _OR_THEN.match(text[chains[-1][-1][1]:this[0]]) if chains and this[0] >= chains[-1][-1][1] else None
             between = [ln for ln in m.group("lines").splitlines() if ln.strip()] if m else []
+            gap = _ONE_BETWEEN.match(text[chains[-1][-1][1]:this[0]]) if chains and this[0] >= chains[-1][-1][1] else None
+            unread = gap.group("choice").strip() if gap else ""
             if m and (not between or any(_PAGE_NO.search(ln) for ln in between)):
                 chains[-1].append(this)
+            elif gap and re.search(r"\d", unread) and not re.search(r"\.\s+[A-Z]", unread) and not _PAGE_NO.search(unread):
+                start = chains[-1][-1][1] + gap.start("choice")
+                own = next((o for o in out if is_bid(o) and not o.get("variants") and all(o is not r for _, _, r in places)
+                            and (flat(o.get("requirement")) in flat(unread) or flat(unread) in flat(o.get("requirement")) and len(flat(o.get("requirement"))) < 1.5 * len(flat(unread)))), None)
+                chains[-1] += [(start, start + len(unread), own or {"requirement": unread, "rfp_page": chains[-1][-1][2].get("rfp_page")}), this]
             else:
                 chains.append([this])
         for chain in (c for c in chains if len(c) > 1):
@@ -1337,6 +1359,7 @@ def join_choices(rows: list[dict], pages: list[dict] | None) -> list[dict]:
             whole = [re.sub(r"\s+", " ", text[a:b]).strip() for a, b, _ in chain]
             parts: list[dict] = []
             said: list[str] = []
+            asks: list[str] = []
             for n, (own, r) in enumerate(zip(whole, members), 1):
                 parts.append({"title": f"Choice {n}", "requirement": own, **{k: copy.deepcopy(v) for k, v in r.items()
                               if v not in (None, "", [], {}) and k not in ("id", "title", "requirement", "parts", "stage", "category", "harvested")}})
@@ -1346,9 +1369,10 @@ def join_choices(rows: list[dict], pages: list[dict] | None) -> list[dict]:
                     parts.append(dict(copy.deepcopy(p), title=f"Choice {n}: {p.get('title') or 'detail'}"))
                     if extra and flat(extra) not in flat(own) and not proof_only(dict(r, requirement=extra)):
                         beside.append(extra.rstrip(" .;"))
-                said.append(f"{own} ({'; '.join(beside)})" if beside else own)
+                asks.append("; ".join(beside))
+                said.append(f"{own} ({asks[-1]})" if beside else own)
             first = members[0]
-            first["_choices"] = [head, *whole]
+            first["_choices"] = [(head, ""), *zip(whole, asks)]
             joined = "; or ".join(said)
             first["requirement"] = f"{head} {joined}".strip() if flat(head) not in flat(joined) else joined
             first["title"] = re.sub(r"(?i)\W*\b(?:option|alternative|choice)\s*\w{0,3}$", "", str(first.get("title") or "")) or first.get("title")
@@ -1385,8 +1409,11 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     harvested, cut_h = separate_rows(split_records(lift_conditions(conduct_out_of_price(harvested))))
     table, harvested = join_choices(table, pages), join_choices(harvested, pages)
     for r in [r for r in harvested if r.get("_choices")]:  # the table row that already prints all the choices under the same heading is that condition
-        same = next((t for t in table if is_bid(t) and all(flat(x) in flat(t.get("requirement")) for x in r["_choices"])), None)
+        same = next((t for t in table if is_bid(t) and all(flat(x) in flat(t.get("requirement")) for x, _ in r["_choices"])), None)
         if same is not None:
+            for choice, extra in r["_choices"]:  # what one choice asks beside its text is judged there as well
+                if extra and flat(extra) not in flat(same.get("requirement")):
+                    same["requirement"] = _behind(str(same["requirement"]), choice, extra)
             fold_same(same, r)
             harvested = [x for x in harvested if x is not r]
     for r in table + harvested:
