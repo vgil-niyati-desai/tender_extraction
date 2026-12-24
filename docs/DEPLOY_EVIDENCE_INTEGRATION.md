@@ -83,8 +83,14 @@ worker's live run as interrupted.
 - Data: normally not needed (`technical/` folders are new and ignored by the old code; eligibility `state.json` format is unchanged). If it is:
   restore `data-*.tar.zst` as in `DEPLOY_NEWPI.md` ("Restore a backup").
 
+## Follow-up (coordinator, 24 Dec)
+
+For this deploy the cleanup of closed technical rows stays in the integration layer (`technical_check.close_rows`: verdict words out of all free
+text, "not available" marks to a person), reviewed and tested there; `kind_gate/gate.py` stays as measured. When the new categories are integrated,
+move that cleanup into the gate itself, so every category gets it in one place, and keep the tests of `test_technical_check.py` for it.
+
 ## Reading fixes later
 
 `feature/pq-extraction-delivery2` (48c9c70, 92f1f9d, ad0faa3) touches only `backend/app/rubric/`, its tests and `README.md`; this branch
-touches none of them. `git merge-tree` of this branch with ad0faa3: clean. Their new warnings go to the job's `issues`,
+touches none of them. The cleared reading commit is 2b87366: see the trial merge noted in the report. Their new warnings go to the job's `issues`,
 `validation.warnings` and `tender_meta.extraction_warning`, which the new warning box already reads.

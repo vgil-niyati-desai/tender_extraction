@@ -519,3 +519,19 @@ def test_two_rows_with_one_id_are_neither_shown_nor_added(client, monkeypatch):
     result = client.get(f"/api/jobs/{job}/technical-evidence").json()["result"]
     assert result["rows"][twin["id"]] == {"link": "duplicate", "shown": False} and not result["totals_complete"]
     assert result["totals"]["max_marks"] == sum(i["max_marks"] for i in SAVED["items"][1:-1])
+
+
+def test_no_real_warning_is_lost_beside_another(tmp_path):
+    """Review of 77364ce: short messages that stand only in extraction_warning, and 'p.4' beside 'p.40', are shown."""
+    from backend.app.read_warnings import extraction_warnings
+
+    gap = "MODEL GAP: reading the corrigenda got no answer for 1 item(s); conditions, amounts and dates may be the old ones"
+    for short in ("technical rows add up to 90, not 100", "no eligibility criteria found"):
+        (tmp_path / "status.json").write_text(json.dumps({"issues": [gap]}))
+        (tmp_path / "rubric.json").write_text(json.dumps({"tender_meta": {"extraction_warning": f"{short}; {gap}"}}))
+        w = extraction_warnings(tmp_path)
+        assert len(w) == 2 and w[1].lower() == short and w[0].startswith("MODEL GAP")
+    four, forty = "RFP pages could not be read from the image: rfp.pdf p.4", "RFP pages could not be read from the image: rfp.pdf p.40"
+    (tmp_path / "status.json").write_text(json.dumps({"issues": [forty, four]}))
+    (tmp_path / "rubric.json").write_text(json.dumps({"tender_meta": {"extraction_warning": f"{forty}; {four}; text cut at page 40"}}))
+    assert extraction_warnings(tmp_path) == [forty, four, "Text cut at page 40"]
