@@ -62,7 +62,15 @@ def test_a_text_that_gives_the_answer_away_becomes_a_plain_request(text, verdict
 
 def test_a_useful_text_stays_beside_one_that_is_left_out():
     s = shape(row(fixable=[KEEP[0], JUDGED[0]], gaps=["net worth for FY 2024-25 not in PMS", "number of projects: 1 of 3"]))
-    assert s["fixable"] == [KEEP[0]] and s["gaps"] == ["net worth for FY 2024-25 not in PMS"]
+    assert s["fixable"] == [KEEP[0]] and s["gaps"] == ["net worth for FY 2024-25 not in PMS", wording.OPEN_GAP]
+
+
+@pytest.mark.parametrize("gap", ["experience of more than 5 years not in PMS", "a certificate for more than 500 employees not found", "number of projects: 1 of 3"])
+def test_a_gap_never_disappears(gap):
+    r = row(gaps=[gap, gap])
+    r["parts"][0]["gaps"] = [gap]
+    s = shape(r)
+    assert s["gaps"] == s["parts"][0]["gaps"] == [wording.OPEN_GAP]
 
 
 def test_an_open_kind_speaks_freely_and_nothing_else_of_the_row_changes():
@@ -85,7 +93,7 @@ def test_technical_rows():
     r = {"id": "TQ-1", "title": "Past projects", "covered": True, "verdict": "Unable to Verify", "person_decides": True, "kinds_not_passed": ["past_work"], "max_marks": 10, "to_get": [JUDGED[2]], "to_confirm": ["2 of 3 projects shown", "which project the bid uses"],
          "units": [{"unit": "ERP for A", "status": "possible", "to_get": JUDGED[3]}, {"unit": "ERP for B", "status": "possible", "to_get": "a completion certificate of ERP for B"}]}
     s = technical_check.shape_row(r)
-    assert s["to_get"] == ["a paper that shows: Past projects"] and s["to_confirm"] == ["which project the bid uses"]
+    assert s["to_get"] == ["a paper that shows: Past projects"] and s["to_confirm"] == ["which project the bid uses", wording.OPEN_GAP]
     assert [u["to_get"] for u in s["units"]] == ["a paper that shows: ERP for A", "a completion certificate of ERP for B"]
     assert technical_check.shape_row({**r, "kinds_not_passed": [], "person_decides": False})["to_get"] == [JUDGED[2]]
 

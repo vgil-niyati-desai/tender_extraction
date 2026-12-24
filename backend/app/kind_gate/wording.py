@@ -20,6 +20,7 @@ _NAMES_PAPER = re.compile(
 _PLAIN_STEP = re.compile(r"^\W*(?:ask\s+the\s+authority|complete\s+the\s+submission\s+formality|state\s+the\s+office|upload\s+the|attach\s+the|fill\s+the)\b", re.I)
 # the fixed words of the approved hints (gate.hint), which are not the matcher's
 _HINT_FRAME = re.compile(r"^All parts found, please confirm\.$|not confirmed by the second check")
+OPEN_GAP = "an open point: see the papers"
 OPEN_HINT = "Open point: see the papers below. Please check."
 
 
@@ -34,8 +35,9 @@ def to_do(texts: list[str], title: Any) -> list[str]:
 
 
 def missing(texts: list[str]) -> list[str]:
-    """What was not found. A text that judges is left out; the row says already that a person decides."""
-    return [t for t in texts if not judges(t)]
+    """What was not found. A text that judges gives way to one neutral line, so that a gap never disappears ('experience of more than 5 years not in PMS')."""
+    kept = [t for t in texts if not judges(t)]
+    return kept + [OPEN_GAP] * (len(kept) < len(texts))
 
 
 def hint_line(line: str) -> str:
