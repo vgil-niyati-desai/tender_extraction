@@ -96,6 +96,15 @@ def _number(m: re.Match) -> float:
     return float(next(x for x in m.groups() if x and re.fullmatch(r"\d+(?:\.\d+)?", x)))
 
 
+_SAYS_NOTHING_MORE = set("for of the a an each per mark point maximum max total weightage person resource expert cv profile role post position proposed key full to be awarded".split())
+
+
+def _plain(text: str, roles: list[dict[str, Any]]) -> bool:
+    """The words give a number of marks for the role and nothing else: no condition, no step, no 'up to', no 'per year'. Every word must be known to say nothing more."""
+    known = _SAYS_NOTHING_MORE | {w for r in roles for w in _stem(r.get("role"))}
+    return not re.search(r"\bup\s*to\b|[<>≥≤%+]", text, re.I) and all(w in known or re.fullmatch(r"\d+(?:\.\d+)?|\d+", w) for w in _stem(text))
+
+
 def _stem(text: Any) -> set[str]:
     return {re.sub(r"s$", "", w) for w in _words(text)}
 
@@ -112,7 +121,7 @@ def marks_of(text: Any, personnel: list[dict[str, Any]]) -> dict[str, Any]:
         role = _stem(p.get("role"))
         mine = [s for s in said if role and _share(role, _stem(s)) >= SAME]
         values = [m for s in mine for m in _MARKS.finditer(_MOST.sub(" ", s) if _MARKS.search(_MOST.sub(" ", s)) else s)]
-        if len(mine) == 1 and len({_number(m) for m in values}) == 1:
+        if len(mine) == 1 and _plain(mine[0], [p]) and len({_number(m) for m in values}) == 1:
             one, each, cap = _number(values[0]), bool(values[0].group(2)), _MOST.search(mine[0])
             need = max(1, int(p.get("count") or 1))
             most = _number(cap) if cap else one * need if each else one
@@ -128,7 +137,7 @@ def marks_of(text: Any, personnel: list[dict[str, Any]]) -> dict[str, Any]:
     most = max([_number(whole)] if whole else values)
     if len(personnel) == 1 and own[0] and len(said) == 1:
         return {"marking": text, "max_marks": max(most, own[0]["most"]), "role_marks": own}
-    return {"marking": text, "max_marks": most, "marks_by_steps": len(set(values)) > 1 or bool(values) and most not in values}
+    return {"marking": text, "max_marks": most, "marks_by_steps": len(set(values)) > 1 or bool(values) and most not in values or not _plain(text, personnel)}
 
 
 def app_row(row: dict[str, Any]) -> dict[str, Any]:

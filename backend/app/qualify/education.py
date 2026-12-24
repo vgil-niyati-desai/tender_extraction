@@ -105,35 +105,48 @@ def holds(degrees: list[dict[str, Any]], ask: dict[str, Any]) -> dict[str, Any] 
 
 def is_a_job(kind: str) -> bool:
     """'network engineers', 'software professionals', 'technical support staff': what the people do, which no degree shows (DECISIONS 22 is about education only)."""
-    if re.search(r"\b(?:developers?|programmers?|testers?|administrators?|analysts?|architects?|designers?|managers?|support|network\w*|security|software|hardware|cloud|database|field|service|maintenance)\b", kind, re.I):
+    if re.search(r"\b(?:developers?|programmers?|testers?|administrators?|analysts?|architects?|designers?|consultants?|managers?|support|network\w*|security|software|hardware|cloud|database|field|service|maintenance)\b", kind, re.I):
         return True
     return bool(re.search(r"\bengineers?\b", kind, re.I)) and not re.search(r"\bgraduate|\bqualified\b", kind, re.I)
 
 
-_AWARDED = re.compile(r"\bconfer\w*|\baward\w*|\bpassing\s+certificate\b|\bconvocation\b|\badmitted\s+to\s+the\s+degree\b|\bdegree\s+of\b|\b(?:has|have|having)\s+(?:duly\s+)?passed\b|\bpassed\s+the\b", re.I)
-_NO_DEGREE_PAPER = re.compile(r"\bbona\s?fide\b|\btransfer\s+certificate\b|\bleaving\s+certificate\b|\bprovisional\s+admission\b|\bmigration\b|\bsemester\b|\bstatement\s+of\s+marks?\b|\bmarks?\s?-?\s?(?:sheet|memo|list)\b|"
-                              r"\bgrade\s+(?:card|sheet)\b|\bfail(?:ed|s)?\b|\bATKT\b|\bis\s+a\s+student\b|\bstudying\b|\badmit\s+card\b|\bhall\s+ticket\b", re.I)
+_NO_DEGREE_PAPER = re.compile(
+    r"\bbona\s?fide\b|\btransfer\s+certificate\b|\bleaving\s+certificate\b|\bmigration\b|\bsemester\b|\bstatement\s+of\s+marks?\b|\bmarks?\s?-?\s?(?:sheet|memo|list)\b|\bgrade\s+(?:card|sheet)\b|"
+    r"\bfail(?:ed|s)?\b|\bATKT\b|\bstudents?\b|\bstudying\b|\badmit\s+card\b|\bhall\s+ticket\b|\bnot\b|\bappl(?:y|ied|ication)\b|\beligib\w+|\bscholarship\b|\bfees?\b|\breceipt\b|\badmission\b|\bleading\s+to\b|"
+    r"\b(?:first|second|third|fourth|fifth|final|1st|2nd|3rd|4th)\s+(?:year|part|rank|prize)\b|\bpart\s*-?\s*(?:I+|\d)\b|\bsubjects?\b|\battempt\b|\brank\b|\bprize\b|\bdegree\s+course\b|\bcourse\s+of\s+study\b|\bpursuing\b", re.I)
+_NAMED = "(?:" + "|".join(rx.pattern for _, rx in _DEGREES) + r"|(?i:\b(?:bachelor|master)(?:['’]?s)?\s+of\s+(?:engineering|technology|science|commerce|arts|computer\s+applications?|business\s+administration)\b))"
+_BEHIND = r"(?:\s*\([^)]{2,60}\)|\s+in\s+[A-Z][\w&,/ ]{2,60}?(?=\s+(?:has|have|is|was|at|on|with|held|examination|\d)|[.;\n]|$))?"
+_CONFERS = tuple(re.compile(rx) for rx in (  # the words of the award and the degree in one sentence; nothing else counts
+    rf"(?i:\b(?:conferred|awarded|admitted\s+to)(?:\s+(?:with|upon|on))?\s+the\s+degree\s+of)\s+(?P<d>{_NAMED}{_BEHIND})",
+    rf"(?i:\bthe\s+degree\s+of)\s+(?P<d>{_NAMED}{_BEHIND})(?i:\s+(?:has|have|is|was)\s+(?:been\s+)?(?:duly\s+)?(?:conferred|awarded))",
+    rf"(?i:\bpassed\s+the)\s+(?P<d>{_NAMED}{_BEHIND})(?i:\s+(?:degree\s+)?examination)",
+    rf"(?i:^\W*(?:[\w.,' ]{{0,80}}\s)?(?:passing\s+certificate|convocation))\W+(?P<d>{_NAMED}(?:\s+(?!in\b)[A-Z][\w& ]{{2,40}}?(?=\s+\d|$)|{_BEHIND}))",
+))
 
 
 def on_paper(text: str, year: int | None = None) -> list[dict[str, Any]]:
-    """The degrees a page confers, with their line. None from a mark sheet, a bonafide or transfer certificate, or a page that only names a degree. Capitals decide here:
-    'to be' is no B.E."""
-    if _NO_DEGREE_PAPER.search(text) or not _AWARDED.search(text):
+    """The degrees a page confers, each with the words that name it. The award and the degree must stand in one sentence; a page that is anything else (a mark sheet, an
+    application, one year or one subject passed, a prize) confers none, whatever it names. Capitals decide: 'to be' is no B.E."""
+    flat = " ".join(text.split())
+    if _NO_DEGREE_PAPER.search(flat):
         return []
-    lines = [x.strip() for x in text.split("\n") if any(rx.search(re.sub(r"\b(?:TO|WILL|SHALL|MAY|CAN|MUST|NOT)\s+BE\b", "", x)) for _, rx in _DEGREES)]
-    return [{**d, "entry": x} for x in lines if len(x) <= 160 for d in recorded({"education": [re.sub(r"^.*?\bdegree\s+of\s+", "", x, flags=re.I)]}, year)]
+    return [{**d, "entry": said} for rx in _CONFERS for m in rx.finditer(flat) for said in [m.group("d").strip()] for d in recorded({"education": [said]}, year)]
 
 
 def of_kind(degrees: list[dict[str, Any]], kind: str) -> dict[str, Any] | None:
-    """The recorded degree that makes a person one of the kind a headcount asks for ('technically qualified', 'IT professionals'). None for a kind that is a job
-    ('developers') or says nothing a degree could show ('experts')."""
+    """The recorded degree that makes a person one of the kind a headcount asks for ('technically qualified', 'IT professionals', 'civil graduates'). None for a kind that is
+    a job ('developers') or says nothing a degree could show ('experts')."""
     if is_a_job(kind) or re.search(r"\bcertified\b", kind, re.I):
         return None
+    if branch := fields_of(kind):  # the field the tender names must stand on the record
+        degrees = [d for d in degrees if d["fields"] & branch]
     computing = next((d for d in degrees if "computing" in d["fields"] and d["degree"] in ENGINEER | {"MCA", "BCA", "BSC", "MSC"}), None)
     if re.search(r"\b(?-i:IT|ICT)\b", kind, re.I):
         return computing
     if re.search(r"\btechnical|\bqualified\b|\bgraduate\s+engineers?\b|\bengineering\s+graduates?\b", kind, re.I):
         return computing or next((d for d in degrees if d["degree"] in ENGINEER), None)
+    if re.search(r"\bpost\s?-?\s?graduates?\b", kind, re.I):
+        return next((d for d in degrees if d["degree"] in MASTER), None)
     return (degrees or [None])[0] if re.search(r"\bgraduates?\b", kind, re.I) else None
 
 

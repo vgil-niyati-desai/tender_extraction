@@ -698,3 +698,106 @@ def test_each_row_goes_by_its_own_words_on_whose_staff_counts():
         pms.for_row(r)
         bag = EvidenceBag(r["id"])
         assert finalize(r, staff.check_roles(ctx, r, bag), bag.items)["verdict"] == verdict
+
+
+# ---------------------------------------------------------------- re-check of b1f72f1: only what is known to say it counts, everything else stays open
+
+def _ten(words, role="Project Manager", since="Jan 2025", extra="Clerk, Trial Labs (Jan 2010 - Dec 2024)", **more):
+    asks = {**row(role=role, years=10, more=more), "requirement": words}
+    return judge([{"designation": role.upper(), "cvs": [cv_text(role, since, extra=extra)]}], asks)[0]
+
+
+@pytest.mark.parametrize("words", [
+    "Project Manager with 10 years of experience as Project Manager", "Project Manager with 10 years of experience in the role", "Project Manager with 10 years of experience in project management", "Project Manager with 10 years of relevant experience",
+    "Project Manager with 10 years of IT experience", "Project Manager with total 10 years of experience, of which 5 years as Project Manager", "The person must have worked as Project Manager for at least 10 years",
+    "Project Manager, minimum 10 years post-qualification experience", "Project Manager who has managed at least 3 e-governance projects and has 10 years of experience",
+    # own wordings
+    "Project Manager having ten (10) years experience in a similar position", "Project Manager: 10+ yrs in PMO of government departments", "Project Manager with 10 years hands-on experience", "10 years' experience as a Project Manager",
+    "Project Manager with 10 years experience after graduation", "Project Manager with 10 years of managerial experience", "Project Manager with 10 years of experience, handled two similar projects", "Project Manager with experience in the last 10 years",
+    "Project Manager, senior level"])
+def test_r13_years_that_the_tender_ties_to_something_are_not_shown_by_any_job(words):
+    assert _ten(words)["verdict"] != MEETS, words
+
+
+def test_r13_years_of_any_work_and_years_under_the_title_do_count():
+    assert _ten("Project Manager with minimum 10 years of total work experience")["verdict"] == MEETS
+    got = _ten("Project Manager with 10 years of experience as Project Manager", since="Jan 2014", extra="")
+    assert got["verdict"] == MEETS and "12.1 years in jobs with this title" in got["explanation"]
+
+
+@pytest.mark.parametrize("words, role, more", [
+    ("The bidder must have 10 staff with CISA", "staff", {}), ("At least 10 employees holding CISA certification", "employees", {}), ("10 employees on its payroll with CISA", "employees", {}),
+    ("10 staff with CISA", "employee", {"certifications": ["CISA"]}), ("10 employees on its payroll with CISA", "employee", {"certifications": ["CISA"]}),
+    ("10 employees on its payroll", "employee", {"certifications": ["CISA"]}), ("10 employees on its payroll", "employees", {"certifications": ["Example Maker Certified Expert"]}),
+    ("At least 10 persons on the rolls of the company who are CEH", "persons", {}), ("Not less than 10 employees, each PMP certified, on its payroll", "employees", {})])
+def test_r14_a_certificate_asked_of_a_number_of_people_never_gets_lost(tmp_path, words, role, more):
+    got = _scored(tmp_path, {"requirement": words, "stage": "bid", "category": "personnel", "personnel": [{"role": role, "count": 10, **more}]}, payroll=160, register=200)["criteria"][0]
+    assert got["verdict"] != MEETS and any("shown for 0 of 10" in g or "a person decides which certificates count" in g for g in got["gaps"])
+
+
+@pytest.mark.parametrize("words, any_", [
+    ("B.E./B.Tech, CISA and CISSP certified", False), ("any graduate, with CISA and CISSP", False), ("CISA in force on or before the bid date and CISSP", False), ("CISA and CISSP / CISM", False), ("either sex, CISA, CISSP", False),
+    ("one manager with CISA, CISSP", False), ("CISA, CISSP as applicable or relevant", False), ("CISA & CISSP", False), ("CISA or CISSP", True), ("CISA/CISSP", True), ("CISA, CISSP or CISM", True), ("any one of the following certifications: CISA, CISSP", True),
+    ("CISA certified or CISSP certified", True)])
+def test_r15_any_of_is_read_only_between_the_names_or_right_before_them(words, any_):
+    names = {m for m in ("CISA", "CISSP", "CISM") if m in words}
+    assert staff._any_of(names, {"requirement": words}) is any_
+
+
+NEXT_LINE = ["Project Manager: Ravi Shah", "Project Manager - Ravi Shah", "Project Manager for client: Ravi Shah", "Under Project Manager", "Supported Project Manager, clients", "Project Manager was my superior",
+             "Project Manager, Ravi Shah", "Project Manager (Ravi Shah)", "Escalated issues to Project Manager", "Project Manager at client side was Ravi", "With Project Manager", "Project Manager and me", "Acting for Project Manager"]
+SAME_LINE = ["Sales Officer under Project Manager, Example Soft", "Sales Officer, Example Soft, Project Manager Ravi Shah", "Office of the Project Manager, Clerk", "Project Manager (Trainee)", "Project Manager certification course, Example Institute",
+             "Clerk to Project Manager", "Secretary / Project Manager office", "Project Manager: Ravi Shah", "Junior to Project Manager", "Internship as Project Manager"]
+
+
+@pytest.mark.parametrize("job", [*(f"{who}\n{line}" for line in NEXT_LINE for who in (SALES, "Example Soft Pvt Ltd (Jan 2012 - Present)\nSales Officer")), f"{SALES}\nTeam Lead: Ravi\nProject Manager, Ravi Shah",
+                                 *(f"{line} (Jan 2012 - Present)" for line in SAME_LINE)])
+def test_r16_every_dated_job_has_one_title_and_it_must_be_the_role(job):
+    assert judge([{"designation": "PROJECT MANAGER", "cvs": [_jobs("Asha", job)]}], row(years=5))[0]["verdict"] != MEETS
+
+
+@pytest.mark.parametrize("job", ["Working with Example Soft as Project Manager since Jan 2012", "Project Manager | Example Soft | Jan 2012 - Present", "1. Example Soft Pvt Ltd, Project Manager, 01/2012 to till date", "Senior IT Project Manager, Example Soft (Jan 2012 - Present)",
+                                 "Organisation: Example Soft\nDesignation: Project Manager\nDuration: Jan 2012 - Present", "Project Manager - IT Infrastructure\nExample Soft Pvt Ltd\nJan 2012 - Present"])
+def test_r16_the_usual_ways_to_write_a_job_are_still_read(job):
+    assert judge([{"designation": "PROJECT MANAGER", "cvs": [_jobs("Asha", job)]}], row(years=5))[0]["verdict"] == MEETS
+
+
+@pytest.mark.parametrize("words", ["2 IT professionals certified in ITIL", "2 IT consultants", "2 IT professionals such as developers and testers", "2 technical experts in GIS", "2 technical manpower with MCA/B.Tech in the field of AI", "2 civil graduates engineers",
+                                   "2 IT professionals posted at Delhi", "2 technically qualified persons for data centre work", "2 mechanical graduates", "2 IT professionals of Indian nationality", "2 IT professionals (5 years experience)", "2 postgraduates", "2 chartered accountants", "2 drivers", "2 women employees"])
+def test_r19_what_stands_behind_the_people_is_a_further_condition(tmp_path, words):
+    got = _educated(tmp_path, "BE(IT)", "BE(IT)", requirement=f"The bidder must have at least {words} on its payroll", personnel=[{"role": "employees", "count": 2}])
+    assert got["verdict"] != MEETS
+
+
+@pytest.mark.parametrize("words", ["100 employees with 5 years of experience on its payroll", "100 employees trained in cyber security", "100 employees who speak Marathi"])
+def test_r19_a_plain_headcount_with_a_condition_is_not_met_by_the_number(tmp_path, words):
+    assert _scored(tmp_path, {"requirement": f"The bidder must have at least {words}", "stage": "bid", "category": "manpower_strength", "personnel": [{"role": "employees", "count": 100}]}, payroll=160, register=200)["criteria"][0]["verdict"] != MEETS
+
+
+@pytest.mark.parametrize("words", ["100 employees on its payroll", "100 employees on the rolls of the company as on the date of bid submission", "100 regular employees in India", "100 (one hundred) employees on its own payroll as on 31.12.2025"])
+def test_r19_words_that_ask_nothing_more_do_not_stop_a_headcount(tmp_path, words):
+    assert _scored(tmp_path, {"requirement": f"The bidder must have at least {words}", "stage": "bid", "category": "manpower_strength", "personnel": [{"role": "employees", "count": 100}]}, payroll=160, register=200)["criteria"][0]["verdict"] == MEETS
+
+
+@pytest.mark.parametrize("text", ["This is to certify that the above is eligible for the PMP examination\n05.05.2024", "This certifies that the above has earned 35 PDUs\nPMP exam prep\n05.05.2024", "PMP\nyour certification has been revoked\nCertification Number 123\n05.05.2024",
+                                  "This is to certify that the above is a candidate for PMP\n05.05.2024", "Congratulations on starting PMP\n05.05.2024", "PMP handbook, certified copy\n05.05.2024"])
+def test_r20_only_the_words_of_a_granted_certificate_count(text):
+    assert not staff._is_award("Asha Example\n" + text)
+
+
+def test_r20_a_certificate_may_speak_of_best_practice():
+    assert staff._is_award("This is to certify that the above holds the PMP credential, best practice in project management")
+
+
+@pytest.mark.parametrize("said", ["Employees of the parent company may be counted, but those of subsidiaries shall not.", "Staff of affiliates will not be evaluated.", "Staff of group companies may be counted up to 20 percent.", "Employees of sister concerns are allowed only if deputed."])
+def test_r21_words_taken_in_on_terms_are_never_silent(said):
+    assert staff.staff_of_others({"pq_criteria": [{"requirement": said}]})[0] in ("out", "ask") and staff.words_on_staff(said)[0] in ("out", "ask")
+
+
+def test_r21_group_staff_with_prior_approval_warns():
+    assert staff.words_on_staff("Employees of group companies may be counted with prior approval")[0] == "ask"
+
+
+def test_r24_a_row_always_says_what_is_open(tmp_path):
+    got = _scored(tmp_path, {"requirement": "Project staff as per the scope", "stage": "bid", "category": "personnel", "personnel": [{"role": "Project staff", "count": 20}]}, payroll=160)["criteria"][0]
+    assert got["parts"] and got["gaps"] and got["verdict"] != MEETS

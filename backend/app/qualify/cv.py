@@ -174,36 +174,82 @@ def degrees(pages: dict[int, str], ref: date | None = None) -> list[dict[str, An
     return out
 
 
-_LABEL = re.compile(r"^\W*(?:(?:job|position|current|present|last)\s+)?(?:title|designation|role|position|post)(?:\s+held)?\s*[:\-–]\s*|^\W*(?:worked|working)\s+as\s+(?:an?\s+)?|^\W*(?:as\s+)?(?:an?\s+)?", re.I)
-_DUTY = re.compile(r"\b(?:seek\w*|looking|aspir\w*|prepar\w*|train(?:ing|ed)|meetings?|reports?|reporting|interact\w*|discuss\w*|help(?:ed|ing)?|follow\w*|handl\w*|objective|desired|applied|applying|"
-                   r"interview\w*|hiring|recruit\w*|to\s+become|want\w*|wish\w*|and\s+team)\b", re.I)
-_PIECE = re.compile(r"\s*(?:[|,;:()•–—]|\s-\s|\bat\b|\bin\b|\bfor\b|\bfrom\b|\bsince\b)\s*", re.I)
+_LABEL = re.compile(r"^\W*(?:\d+[.)]\s*)?(?:(?:(?:job|position|current|present|last)\s+)?(?:title|designation|role|position|post)(?:\s+held)?\s*[:\-–]\s*|(?:worked|working)\s+as\s+)?(?:an?\s+)?", re.I)
+_AS = re.compile(r"^\W*(?:currently\s+)?(?:work(?:ed|ing)|employed|associated)\s+(?:with|at|in|for)\s+.+?\s+as\s+(?:an?\s+|the\s+)?(?P<t>.+)$", re.I)
+_PIECE = re.compile(r"\s*([|,;:()•–—\t]|\s-\s|\bat\b|\bwith\b|\bin\b|\bfor\b|\bfrom\b|\bsince\b)\s*", re.I)
+_TITLE_NOUN = re.compile(r"\b(?:manager|engineer|developer|programmer|lead|leader|head|principal|architect|analyst|administrator|admin|dba|consultant|designer|tester|scientist|specialist|expert|trainer|director|"
+                         r"co-?ordinator|officer|clerk|executive|assistant|trainee|intern|apprentice|president|operator|technician|accountant|supervisor|superintendent|representative|salesperson|faculty|teacher|"
+                         r"lecturer|professor|associate|in-?charge|advis[eo]r|secretary|cashier|partner|founder|owner|member)s?\b", re.I)
+_COMPANY = re.compile(r"\b(?:pvt|ltd|limited|inc|llp|llc|corp(?:oration)?|company|co|technologies|solutions|softwares?|soft|infotech|systems|services|labs?|bank|university|institute|college|group|industries|enterprises|"
+                      r"consultanc(?:y|ies)|department|ministry|municipal|government|VGIL|VGIPL|galaxy)\b", re.I)
+_ENDS_AS_TITLE = re.compile(rf"(?:{_TITLE_NOUN.pattern})(?:\s+(?:[IVX]+|\d))?$", re.I)  # 'Software Developer', but not 'Example Consultants Pvt Ltd'
+_NOT_THE_JOB = re.compile(r"\b(?:trainee|intern(?:ship)?|apprentice(?:ship)?|course|certification|training|certificate|workshop|seminar)\b", re.I)
+_PLACE_OR_FIELD = re.compile(r"^(?:[\w&/.]+\s+){0,3}?(?:it|infrastructure|software|erp|sap|projects?|delivery|operations|banking|gis|testing|development|applications?|web|mobile|cloud|security|network\w*|data|"
+                             r"nagpur|mumbai|pune|delhi|india|bangalore|bengaluru|hyderabad|chennai)$", re.I)
 
 
-def _title_line(line: str) -> str:
-    """What a line beside the dates of a job says as its title: its first piece; '' for a sentence or a duty."""
-    if len(line.split()) > 10 or _DUTY.search(line):
+def _title(line: str, *, dated: bool) -> str | None:
+    """The job title a line gives, '' when it gives none, None when it names one in a way that is not sure to be the person's own ('Project Manager: Ravi Shah')."""
+    if m := _AS.match(_SINCE.sub(" ", _SPAN.sub(" ", line))):
+        line = m.group("t")
+    bare = _LABEL.sub("", _SINCE.sub(" ", _SPAN.sub(" ", line)), count=1).strip(" .-–|,()\t")
+    cut = _PIECE.split(bare)
+    pieces, marks = [x.strip(" .") for x in cut[::2]], cut[1::2]
+    first = next((n for n, x in enumerate(pieces) if _TITLE_NOUN.search(x) and (_ENDS_AS_TITLE.search(x) or not _COMPANY.search(x)) and not re.search(r"\bhead\s+office\b", x, re.I)), None)
+    if first is None:
         return ""
-    return next((x for x in _PIECE.split(_LABEL.sub("", line, count=1)) if x.strip()), "").strip()
+    if _NOT_THE_JOB.search(line) or len(pieces[first].split()) > 6:
+        return None
+    after = [x for x in pieces[first + 1:] if x and not re.fullmatch(r"[\W\d]*", x)]
+    if after and marks[first].strip() == ":":
+        return None  # 'Project Manager: Ravi Shah' is somebody else
+    if not dated and (first or not all(_COMPANY.search(x) or _PLACE_OR_FIELD.search(x) for x in after)):
+        return None  # beside the dates only a line that is the title, with an employer, a place or a field behind it
+    return pieces[first]
+
+
+def titled_jobs(pages: dict[int, str]) -> list[dict[str, Any]]:
+    """jobs(), each with the ONE title the CV gives it: {.., title, title_page, title_quote}; title '' when none is sure. The title stands on the line with the dates; when that
+    line gives none, on one of the two lines above or below, on the side where this CV puts them."""
+    lines, found = sections(pages), jobs(pages)
+    at = [next((n for n, (_, page, line) in enumerate(lines) if page == j["page"] and (line == j["quote"] or j["quote"].startswith(f"{line} "))), None) for j in found]
+
+    def beside(n: int | None, step: int) -> tuple[str, int] | None:
+        for k in (1, 2) if n is not None else ():
+            m = n + k * step
+            if not 0 <= m < len(lines) or lines[m][:2] != lines[n][:2] or _SPAN.search(lines[m][2]) or _SINCE.search(lines[m][2]):
+                return None
+            said = _title(lines[m][2], dated=False)
+            if said != "":
+                return (said, m) if said else None  # the nearest line that speaks of a title decides, also when it is not sure
+        return None
+
+    own = [_title(j["quote"], dated=True) for j in found]
+    open_ = [k for k, said in enumerate(own) if said == ""]
+    above, below = ({k: x for k in open_ if (x := beside(at[k], step))} for step in (-1, 1))
+    side = below if len(below) > len(above) else above
+    out = []
+    for k, j in enumerate(found):
+        title, where = (own[k], None) if own[k] != "" else side.get(k) or ("", None)
+        page, quote = (lines[where][1], _quote(lines, where)) if where is not None else (j["page"], j["quote"])
+        out.append({**j, "title": title or "", "title_page": page, "title_quote": quote})
+    return out
 
 
 def says_role(pages: dict[int, str], fits: Any) -> dict[str, Any] | None:
-    """A dated job whose title is the role: the title stands on the line with the dates, or opens one of the two lines above or below it. The head of a CV, a wish, a
-    duty and a project line name a role without the person having held it. ``fits(words)`` decides."""
-    lines = sections(pages)
-    for job in jobs(pages):
-        at = next((n for n, (_, page, line) in enumerate(lines) if page == job["page"] and (line == job["quote"] or job["quote"].startswith(f"{line} "))), None)
-        if at is None:
-            continue
-        if len(job["quote"].split()) <= 20 and not _DUTY.search(job["quote"]) and fits(job["quote"]):
-            return {"page": job["page"], "quote": job["quote"]}
-        for step in (-1, 1):
-            for n in (at + step, at + 2 * step):
-                if not 0 <= n < len(lines) or lines[n][:2] != lines[at][:2] or _SPAN.search(lines[n][2]):
-                    break  # the next job begins
-                if (title := _title_line(lines[n][2])) and fits(title):
-                    return {"page": lines[n][1], "quote": _quote(lines, n)}
-    return None
+    """A dated job whose title is the role, by the line that gives the title. The head of a CV, a wish, a duty, a project or another person's name beside a job name a role
+    without the person having held it. ``fits(title)`` decides."""
+    return next(({"page": j["title_page"], "quote": j["title_quote"]} for j in titled_jobs(pages) if j["title"] and fits(j["title"])), None)
+
+
+_DUTY = re.compile(r"\b(?:seek\w*|looking|aspir\w*|prepar\w*|train(?:ing|ed)|meetings?|reports?|reporting|under|support\w*|assist\w*)\b", re.I)
+
+
+def _title_line(line: str) -> str:
+    """The first piece of a line that may name a role, for a person to look at; '' for a sentence or a duty."""
+    if len(line.split()) > 10 or _DUTY.search(line):
+        return ""
+    return next((x for x in _PIECE.split(_LABEL.sub("", line, count=1))[::2] if x.strip()), "").strip()
 
 
 def names_role(pages: dict[int, str], fits: Any) -> dict[str, Any] | None:

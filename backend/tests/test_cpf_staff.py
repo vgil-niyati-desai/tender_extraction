@@ -163,17 +163,32 @@ def test_a_degree_on_the_staff_record_needs_no_page():  # DECISIONS 22
 
 # ---------------------------------------------------------------- judge()
 
+from backend.app.qualify.pipeline import run as RUN  # noqa: E402  (before a test replaces it)
+
 MANAGER, ENGINEERS = {"role": "Project manager", "count": 1}, {"role": "Network engineer", "count": 2}
 
 
 @pytest.mark.parametrize("text, roles, want", [
     ("Project manager 5 marks; network engineers 2 marks each, maximum 4", [MANAGER, ENGINEERS], (9, [(5, 5), (4, 4)], None)),
     ("5 marks", [MANAGER], (5, None, False)), ("Project manager: 5 marks", [MANAGER], (5, [(5, 5)], None)),
-    ("5 years: 2 marks; 10 years: 5 marks", [MANAGER], (5, None, True)), ("Team quality, maximum 10 marks", [MANAGER, ENGINEERS], (10, None, False)),
+    ("5 years: 2 marks; 10 years: 5 marks", [MANAGER], (5, None, True)), ("Team quality, maximum 10 marks", [MANAGER, ENGINEERS], (10, None, True)),
     ("Network engineer 2 marks each, maximum 10", [ENGINEERS], (10, [(4, 10)], None)), ("by the committee", [MANAGER], (None, None, None)), (None, [MANAGER], (None, None, None))])
 def test_marks_in_words(text, roles, want):
     got = S.marks_of(text, roles)
     assert (got.get("max_marks"), got.get("role_marks") and [(o["earns"], o["most"]) for o in got["role_marks"]], got.get("marks_by_steps")) == want
+
+
+@pytest.mark.parametrize("text", ["1 mark per year of experience", "Project Manager: 5 marks if PMP certified", "Up to 10 marks for Project Manager", "Project Manager 5 marks (B.E.)", "Project Manager > 5 years: 5 marks", "5 marks subject to interview",
+                                  "Project Manager: 5 marks, PMP: 2 marks", "Project Manager 50% of 10 marks", "Marks for Project Manager at the discretion of the committee: 5 marks", "Project Manager with government work 5 marks"])
+def test_marks_with_a_condition_or_steps_are_never_full_marks_for_the_role(tmp_path, monkeypatch, text):
+    from test_qualify_staff_roles import cv_text
+
+    people = [{"designation": "PROJECT MANAGER", "cvs": [cv_text("Project Manager", "Jan 2012")]}]
+    asks = {"id": "a", "requirement": "A Project manager", "stage": "scoring", "evidence_required": "CVs", "personnel": [MANAGER]}
+    got, _ = _judge(tmp_path, monkeypatch, [{**asks, "marks": text}], people)
+    assert (got["a"]["verdict"], got["a"]["proven_marks"]) == (U, 0)
+    got, _ = _judge(tmp_path / "plain", monkeypatch, [{**asks, "marks": "Project Manager: 5 marks"}], people)
+    assert (got["a"]["verdict"], got["a"]["proven_marks"]) == (M, 5)
 
 
 def _judge(tmp_path, monkeypatch, rows, people=(), payroll=44, on_return=(), when="14.10.2026"):
@@ -185,8 +200,7 @@ def _judge(tmp_path, monkeypatch, rows, people=(), payroll=44, on_return=(), whe
     pms.docs["e1"], ask = (paper, ecr_pages(payroll, None, on_return)), pms.get
     pms.get = lambda command, **a: {"company_documents": [dict(paper)]} if command == "company" else ask(command, **a)
     monkeypatch.setattr(S, "snapshots", lambda: pms)
-    real = qualify.run
-    monkeypatch.setattr(qualify, "run", lambda *a, **k: real(*a, **k, llm=qualify.QualifyLLM(enabled=False, unguarded="test of the rules alone")))
+    monkeypatch.setattr(qualify, "run", lambda *a, **k: RUN(*a, **k, llm=qualify.QualifyLLM(enabled=False, unguarded="test of the rules alone")))
     base = {"title": "t", "evidence_required": None, "category": "personnel", "stage": "bid", "status": "active", "clause": "4", "rfp_page": "p.31-32", "as_on": None, "who_counts": None, "who_counts_silent": True, "marks": None}
     got = S.judge({"tender_meta": {"title": "Library", "authority": "Board", "final_submission_date": when, "bid_date_source": "notice"}, S.BLOCK: [{**base, **r} for r in rows]}, tmp_path / "out")
     json.dumps(got)
@@ -236,3 +250,12 @@ def test_judge_names_the_person_behind_every_paper_and_every_recorded_degree(tmp
     of = lambda i: {(e["staff_id"], e["degree_on_record"]) for p in got[i]["parts"] for e in p["proof"]}  # noqa: E731
     assert got["role"]["verdict"] == got["count"]["verdict"] == M
     assert of("role") == {("p1", False), ("p1", True)} and of("count") == {(None, False), ("p1", True), ("p2", True)}  # the return itself is nobody's paper
+
+
+@pytest.mark.parametrize("words, marks, want", [
+    ("More than 40 employees: 10 marks", "10 marks", (M, 10)), ("More than 40 employees", "10 marks", (M, 10)), ("More than 50 employees: 10 marks", "10 marks", (U, 0)),
+    ("40 to 80 employees - 5 marks", "10 marks", (U, 0)), ("More than 40 employees with ten years of experience", "10 marks", (U, 0)), ("More than 40 employees", "40 to 80 employees: 5 marks; more than 80 employees: 10 marks", (P, 5)),
+    ("More than 40 employees", "Up to 10 marks", (U, 0))])
+def test_marks_of_a_headcount(tmp_path, monkeypatch, words, marks, want):
+    got, _ = _judge(tmp_path, monkeypatch, [{"id": "a", "requirement": words, "stage": "scoring", "marks": marks, "personnel": [{"role": "employees", "count": 41 if "50" not in words else 51}]}])
+    assert (got["a"]["verdict"], got["a"]["proven_marks"]) == want
