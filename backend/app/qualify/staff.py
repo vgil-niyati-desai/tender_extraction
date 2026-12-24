@@ -338,6 +338,8 @@ def _payroll_rule(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, parts: list[
         if page:
             p["evidence_ids"].append(page)
             p["payroll_shown"] = ecr["members"]
+            if p["verdict"] == UTV and ecr["members"] >= int(re.match(r"At least (\d+)", p["part"]).group(1)) and p.get("place"):
+                p["verdict"] = PARTIAL  # DECISIONS 21.4: the number is proven, where they work is not
             if (kind := kind_asked(crit)) and ref:
                 _of_the_kind(ctx, crit, bag, p, ecr, kind, ref)
             continue
@@ -707,7 +709,7 @@ def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[
         return verdict
     item, note = _scale(row, tq), ""
     most, own = float(item.get("max_marks") or 0), [p for p in verdict["parts"] if not p.get("report") and not p.get("formality")]
-    proven, possible, half = 0.0, 0.0, False
+    proven = possible = 0.0
     roles = [p for p in own if p.get("check_type") == CHECK]
     certified = next((p for p in own if "people_shown" in p), None)
     rule = S.read(item) if most else {"kind": "person", "person_reason": "the marks of this row are not printed or were not read"}
@@ -723,15 +725,15 @@ def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[
         paid, listed = _payroll(ctx, own)
         kind, known = kind_asked(row), next((p["qualified_shown"] for p in own if "qualified_shown" in p), 0)
         reached, hoped = (S.marks_range(rule, n)[0] if n else 0.0 for n in (paid, listed))
-        proven = 0.0 if paid is None else reached if not kind else S.marks_range(rule, known)[0] if known else 0.0
-        half = bool(kind and reached)  # the number of people is proven, what they are is not
+        elsewhere = any(p.get("place") for p in own)  # the total is no count of the people at the place asked
+        proven = 0.0 if paid is None or elsewhere else reached if not kind else S.marks_range(rule, known)[0] if known else 0.0
         possible = max(reached, hoped) - proven
         note = f"{paid if paid is not None else 'no'} people on the payroll paper for the date asked, {listed} on the staff register" + \
             (f"; the payroll paper does not say who is '{kind}', shown for {known} by their own papers" if kind else "")
     if proven >= most > 0 and verdict["verdict"] != MEETS:  # a check held the row back: full marks are not proven past it
         proven, possible = 0.0, most
     person = most - proven - possible if rule["kind"] == "person" and not proven and not possible else 0.0
-    answer = MEETS if most and proven >= most else PARTIAL if proven > 0 or half and verdict["verdict"] == PARTIAL else UTV  # DECISIONS 21.4 for the second
+    answer = MEETS if most and proven >= most else PARTIAL if proven > 0 else UTV  # DECISIONS 15 for every scored row; 21.4 gives Partially Meets to pass/fail rows only
     line = f"Marks: {proven:g} of {most:g} proven, {possible:g} more possible" + (f", {person:g} given by a person" if person else "") + (f" ({note})" if note else "") + "."
     return {**verdict, "verdict": answer, "evidence_verdict": verdict["verdict"], "max_marks": most, "proven_marks": round(proven, 2), "possible_marks": round(possible, 2),
             "needs_person_marks": round(person, 2), "explanation": f"{line}\n{verdict.get('explanation') or ''}"}

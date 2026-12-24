@@ -437,11 +437,11 @@ def test_work_the_people_must_do_is_for_a_person_to_confirm(tmp_path):
     assert got["verdict"] == PARTIAL and any("for a person to confirm" in g for g in got["gaps"])
 
 
-def test_a_scored_headcount_of_experts_is_partial_with_no_marks_when_only_the_total_is_shown(tmp_path):  # DECISIONS 21.4
+def test_a_scored_headcount_of_experts_with_only_the_total_shown_has_no_proven_marks_and_is_unable(tmp_path):  # DECISIONS 15 before 21.4
     steps = {"requirement": "Technically qualified professionals on payroll", "marking": "50 to 100 - 5 marks; more than 100 - 10 marks", "category": "manpower_strength", "max_marks": 10,
              "stage": "scoring", "personnel": [{"role": "technically qualified professionals", "count": 50}]}
     got = _experts(tmp_path, steps)
-    assert (got["proven_marks"], got["possible_marks"], got["verdict"]) == (0, 10, PARTIAL)
+    assert (got["proven_marks"], got["possible_marks"], got["verdict"]) == (0, 10, UTV) and "does not say who is" in got["explanation"] and any("of the 50 people asked" in g for g in got["gaps"])
     assert _experts(tmp_path, steps, payroll=30)["verdict"] == UTV  # the number of people is not proven either
 
 
@@ -455,3 +455,22 @@ def test_a_group_on_the_payroll_is_a_headcount_and_a_total_with_examples_is_a_pl
 def test_other_conditions_beside_the_headcount_stay_unchecked(tmp_path):
     got = _experts(tmp_path, {**EXPERTS, "requirement": EXPERTS["requirement"] + ". The bidder must have run a call desk for 24 hours"})
     assert got["verdict"] != MEETS and any("call desk" in g for g in got["gaps"])
+
+
+OFFICE = "minimum 100 fulltime employees{} at their office in Noida & Delhi NCR"
+
+
+def test_a_headcount_at_a_place_is_partial_and_names_every_gap(tmp_path):  # DECISIONS 21.4
+    row_ = {"title": "Staff in Delhi NCR", "requirement": OFFICE.format(" working on Software Development"), "category": "manpower_strength", "stage": "bid",
+            "personnel": [{"role": "full-time software employees in Delhi NCR", "count": 100}]}
+    got = _scored(tmp_path, row_, payroll=160, register=200)["criteria"][0]
+    assert got["verdict"] == PARTIAL and any("Delhi NCR not shown" in g for g in got["gaps"]) and any("shown for 0 of the 100" in g for g in got["gaps"])
+    assert _scored(tmp_path, row_, payroll=60, register=200)["criteria"][0]["verdict"] == UTV  # the number is not proven
+    assert _scored(tmp_path, row_, payroll=160, register=200, wage="Mar 2026", filed="2026-04-10")["criteria"][0]["verdict"] == UTV  # after the bid
+
+
+def test_a_scored_headcount_at_a_place_earns_nothing_from_the_company_total(tmp_path):
+    row_ = {"requirement": OFFICE.format(""), "marking": "100 to 150 employees - 5 marks; more than 150 employees - 10 marks", "max_marks": 10, "category": "manpower_strength",
+            "personnel": [{"role": "employees in Delhi NCR", "count": 100}]}
+    got = _scored(tmp_path, row_, payroll=140, register=200)["criteria"][0]
+    assert (got["proven_marks"], got["verdict"]) == (0, UTV) and any("not shown" in g for g in got["gaps"])
