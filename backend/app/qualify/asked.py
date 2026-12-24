@@ -65,7 +65,7 @@ def projects_in(words: str) -> int | None:
 # ---------------------------------------------------------------- words that ask nothing
 
 _GRAMMAR = """a an the of and or to for by with who whose which that is are be been has have had having shall should must will would may can it its their his her he she they them this these those as at from on in into
-each every all both per any one also following above given least minimum min at-least atleast less than more over exceeding s eg ie viz etc nos number numbers namely i e if"""
+each every all both per any one also following above given least minimum min at-least atleast less than more over exceeding s eg ie viz etc nos number numbers namely i e"""
 _BIDDER = """bidder bidders agency company firm vendor applicant tenderer contractor propose proposes proposed proposing provide provides provided depute deploy deployed deploying deployment nominate nominated engage
 appoint appointed identify name named names offer offered assign assigned submit needs need needed require requires required requirement requirements person persons candidate candidates resource resources personnel
 position positions post posts role roles profile key staff member members people manpower team dedicated full time fulltime full-time possess possesses possessing hold holds holding individual individuals"""
@@ -74,34 +74,62 @@ NOTHING = set(f"{_GRAMMAR} {_BIDDER}".split())
 # --- whole wordings that ask nothing more, by class; each class has a test that it is harmless and one that a condition beside it is kept
 _FEWEST = re.compile(r"\b(?:not|no)\s+(?:less|fewer|lesser)\s+than\b|\bat\s*least\b|\bminimum(?:\s+of)?\b|\bmin\b\.?|\bmore\s+than\b|(?<=\d)\s*nos?\b\.?", re.I)  # 'not less than', '1 No.'
 _PURPOSE = re.compile(r"\bfor\s+(?:the\s+)?(?:(?:proper|timely|successful|smooth|satisfactory|efficient)\s+(?:and\s+)?)*(?:execution|implementation|completion|delivery|performance)\s+of\s+(?:the|this)\s+(?:proposed\s+)?(?:project|work|works|assignment|contract)\b|"
-                      r"\b(?:for|to|in|on)\s+(?:the|this)\s+(?:proposed\s+)?project\b", re.I)
-_PAPER_FORM = re.compile(r"\b(?:duly\s+)?(?:signed|certified|attested|countersigned)\s+by\s+(?:the\s+)?(?:authori[sz]ed\s+signatory|(?:head\s+of\s+)?(?:HR|human\s+resources?)(?:\s+(?:head|manager|department))?)(?:\s+of\s+the\s+(?:bidder|company|firm))?\b|"
-                         r"\b(?:in|as\s+per)\s+(?:the\s+)?(?:(?:prescribed|enclosed|given|attached)\s+)?(?:form(?:at)?|annexure|appendix|proforma|schedule)(?:\s*[-–]?\s*(?:[A-Z]{1,3}\s*[-–.]?\s*)?\d*[A-Z]?)?(?=\W|$)|"
-                         r"\brelevant\s+(?:certificates?|documents?|proofs?|papers?)\b|\bto\s+(?:this|that)\s+effect\b", re.I)
-PAPERS = set("""submit submits submitted enclose enclosed attach attached furnish furnished upload uploaded copy copies cv cvs resume resumes curriculum vitae hr human resources head certificate certificates self self-declaration declaration
-undertaking proof proofs supporting support document documents documentary evidence letter letters letterhead signed duly bid tender proposal along together annexure annexures form list lists listing details detail mentioning stating indicating
-giving appointment recent most latest provident fund pf epf esi esic return returns challan challans ecr names designation designations signature seal stamp""".split())  # what a sentence about papers may say; read by the check of the proof
-_PAPERS = re.compile(r"\b(?:submit\w*|enclos\w+|attach\w*|furnish\w*|upload\w*|cop(?:y|ies)\s+of|supporting\s+documents?|documentary\s+(?:evidence|proof)|undertaking|(?:self[\s-]*)?declaration)\b", re.I)
-_REPLACING = re.compile(r"\bsubstitut\w*|\breplac\w*", re.I)  # a rule for the time after the award
-REPLACING = set("""substitute substitutes substituted substitution replace replaced replacement replacements changed removed withdrawn award prior written approval consent permission authority client department purchaser employer owner equal equivalent
-better higher qualification qualifications without after contract period during except not no be""".split())
-# related companies: only the phrase is cut out, the rest of the sentence is read like any other
+                      r"\bfor\s+(?:the|this)\s+(?:proposed\s+)?project\b|(?<=\bdeployed)\s+(?:to|on|in)\s+(?:the|this)\s+project\b|(?<=\bassigned)\s+(?:to|on)\s+(?:the|this)\s+project\b", re.I)  # 'in the project' behind years is what they are tied to
+_ONE_PERSON = re.compile(r"\b(?:the\s+same|one|a\s+single|the\s+same\s+single)\s+(?:person|resource|individual)\s+(?:may|can|could|shall\s+not|cannot|may\s+not)\s+(?:not\s+)?(?:hold|fill|be\s+(?:proposed|named)\s+for|perform|combine)\s+(?:more\s+than\s+one|two|several|multiple|both)\s+(?:roles?|positions?|posts?)\b", re.I)
+# The next three hold only for one stretch of a sentence: it begins at words that say what it is about and ends before the first word that is about something else
+_LINK = set("a an the of for to this that its their his her in on with along together as per by or each all any from is are duly effect".split())
+PAPERS = set("""copy copies cv cvs resume resumes curriculum vitae hr human resources head certificate certificates self self-declaration declaration undertaking proof proofs supporting support document documents documentary evidence relevant letter
+letters letterhead signed attested countersigned authorised authorized signatory bid tender proposal annexure annexures appendix form forms format proforma schedule prescribed enclosed given attached list lists detail details name names
+designation designations appointment recent most latest provident fund pf epf esi esic return returns challan challans ecr signature seal stamp bidder company firm""".split())
+_SUBMIT = r"(?:submit(?:s|ting)?|enclos(?:e|es|ing)|attach(?:es|ing)?|furnish(?:es|ing)?|upload(?:s|ing)?)"
+_SUBMITTED = r"(?:submitted|enclosed|attached|furnished|uploaded|provided)"
+_GIVE = re.compile(rf"\b{_SUBMIT}\b", re.I)
+_GIVEN = re.compile(rf"\b(?:(?:shall|must|should|may|will|is|are)\s+(?:also\s+)?(?:to\s+)?be|to\s+be)\s+(?:duly\s+)?{_SUBMITTED}\b", re.I)
+_PAPER_NOUN = re.compile(r"(?:^|(?<=[,;])|(?<=\band\b))\s*(?:(?:the|a|an|relevant|supporting|signed)\s+)*(?:HR|human\s+resources?|cvs?|resumes?|copy|copies|certificates?|self[\s-]*declaration|declaration|undertaking|proofs?|documents?|documentary|supporting|(?:appointment\s+)?letters?|lists?|details)\b", re.I)
+REPLACING = set("""award prior written approval consent permission authority client department purchaser employer owner equal equivalent better higher qualification qualifications without after contract period during except not no be shall must""".split())
+_NOT_REPLACED = re.compile(r"\b(?:shall|must|will|may|should|can)\s*(?:not|never)\s+be\s+(?:substitut\w+|replac\w+|changed|withdrawn|removed)\b|\b(?:no|without(?:\s+any)?|any)\s+(?:substitut\w+|replacements?)\b", re.I)
 _RELATED = r"(?:(?:its|their|the|any|of|and|or|/|,|other)\s+)*(?:(?:group|sister|parent|subsidiary|associated?|affiliated?|holding)(?:\s*(?:,|/|and|or)\s*(?:group|sister|parent|subsidiary|associated?|affiliated?|holding))*\s+(?:compan(?:y|ies)|concerns?|firms?|entit(?:y|ies))|subsidiaries|affiliates|sister\s+concerns?)"
 _WHO_COUNTS = re.compile(rf"\b{_RELATED}\b", re.I)
-WHOSE = set("""considered counted count counts reckoned accepted acceptable allowed permitted eligible ineligible evaluated excluded excluding included including ignored disregarded only alone itself themselves employees employee staff manpower
-payroll rolls no not never cannot also but purpose this criterion""".split())
-_ONE_PERSON = re.compile(r"\b(?:the\s+same|one|a\s+single|the\s+same\s+single)\s+(?:person|resource|individual)\s+(?:may|can|could|shall\s+not|cannot|may\s+not)\s+(?:not\s+)?(?:hold|fill|be\s+(?:proposed|named)\s+for|perform|combine)\s+(?:more\s+than\s+one|two|several|multiple|both)\s+(?:roles?|positions?|posts?)\b", re.I)
+_LEAVING_OUT = re.compile(rf"\s*,?\s*\b(?:excluding|except|other\s+than|not\s+(?:including|counting|of|from|in))\s+(?:those\s+(?:of|from)\s+|(?:the\s+)?(?:staff|employees|manpower)\s+of\s+)?{_RELATED}\b", re.I)
+WHOSE = set("""considered counted count counts reckoned accepted acceptable allowed permitted eligible ineligible evaluated excluded excluding included including ignored disregarded employees employee staff manpower
+payroll rolls no not never cannot also experience""".split())
+_TOKEN = re.compile(r"[A-Za-z][A-Za-z'’]*|\d[\w.]*|\S")
+_CODE = re.compile(r"[A-Z]{1,3}|\d+[A-Z]?|[IVXLC]+")
+
+
+def _stretch(text: str, start: int, words: set[str]) -> int:
+    """Where the stretch that begins at ``start`` ends: at the end of the text, or at the last comma or 'and' before a word that is not in ``words``."""
+    cut, after_form = start, False
+    for m in _TOKEN.finditer(text, start):
+        t = m.group(0).rstrip(".") or "."
+        if t in ",;" or t.lower() == "and":
+            cut = m.start()
+        elif t[0].isalnum():
+            if t.lower() in ("form", "annexure", "appendix", "schedule", "proforma"):
+                after_form = True
+                continue
+            if not (t.lower() in words or t.lower() in _LINK or after_form and _CODE.fullmatch(t)):
+                return cut
+            after_form = after_form and bool(_CODE.fullmatch(t))
+        elif t not in "()/-–&.'’\"“”":
+            return cut
+    return len(text)
 
 
 def _harmless_out(text: str) -> str:
-    for rx in (_ONE_PERSON, _PURPOSE, _PAPER_FORM):
-        text = rx.sub(" ", text)
-    return text
-
-
-def _known_for(sentence: str) -> set[str]:
-    """What this sentence may say besides, by what it is about."""
-    return {*(PAPERS if _PAPERS.search(sentence) else ()), *(WHOSE if _WHO_COUNTS.search(sentence) else ()), *(REPLACING if _REPLACING.search(sentence) else ())}
+    """The text without the stretches that ask nothing of the people: which papers to give, no change of staff later, whose staff counts, for what the people are."""
+    text = re.sub(r"\b(?<=bidder )(?:shall|must|should|has\s+to)\s+(?:en)?list\b", " ", text, flags=re.I)  # 'the bidder shall list not fewer than 20 ...'
+    text = _LEAVING_OUT.sub(" ", _PURPOSE.sub(" ", _ONE_PERSON.sub(" ", text)))
+    for m in reversed(list(_GIVE.finditer(text))):
+        end = _stretch(text, m.end(), PAPERS)
+        text = text[:m.start()] + " " + text[end:] if end > m.end() else text
+    for m in reversed(list(_GIVEN.finditer(text))):
+        begin = next((n.start() for n in _PAPER_NOUN.finditer(text, 0, m.start()) if _stretch(text[:m.start()], n.start(), PAPERS) == m.start()), None)
+        text = text[:begin] + " " + text[_stretch(text, m.end(), PAPERS):] if begin is not None else text
+    for m in reversed(list(_NOT_REPLACED.finditer(text))):
+        text = text[:m.start()] + " " + text[max(m.end(), _stretch(text, m.end(), REPLACING)):]
+    parts = re.split(r"(,|;|\band\b)", text, flags=re.I)  # a clause about the staff of related companies and nothing else
+    return "".join(" " if _WHO_COUNTS.search(p) and not left(_WHO_COUNTS.sub(" ", p), WHOSE) and not re.search(r"[§¤\d]", p) else p for p in parts)
 
 
 def sentences(text: str) -> list[str]:
@@ -138,6 +166,15 @@ def _joined(said: str) -> str:
     return _JOINED.sub(one, said)
 
 
+def other_positions(sentence: str, role: str, others: list[str]) -> list[str]:
+    """The positions a list names beside the role that are no role of the row: '..., a GIS lead and a Test lead'. Nothing here checks them."""
+    said = re.sub(_phrase(role), " § ", sentence, flags=re.I)
+    for o in sorted(others, key=len, reverse=True):
+        said = re.sub(_phrase(o), " ¤ ", said, flags=re.I)
+    found = [" ".join(re.sub(r"^\W*(?:an?|one|two|three|\d+)\s+", "", m.group(0).strip(), flags=re.I).split()) for m in _OTHER_POSITION.finditer(said)]
+    return found if "§" in said and len(found) >= 2 else []
+
+
 def _own(sentence: str, role: str, others: list[str]) -> str | None:
     """The part of a sentence about this role: '§' stands for it, '¤' for another role. None when it speaks of another role only."""
     said = re.sub(_phrase(role), " § ", sentence, flags=re.I)
@@ -169,7 +206,8 @@ _CUT = re.compile(r"(?P<c>,|\s+and\s+|\s+with\s+|\s+who\s+|\s+having\s+|\bof\s+w
 _IN_ROLE = re.compile(r"\b(?:as|in)\s+(?:an?\s+|the\s+)?(?:§|(?:(?:same|this|that|said)\s+)?(?:role|position|capacity|post)\b(?:\s+of\s+(?:an?\s+|the\s+)?§)?)", re.I)
 _EXP = r"(?:(?:total|overall|cumulative|general|professional|work|working)\s+)*(?:experience|exp)\b\.?"
 _PLAIN_YEARS = (  # the wordings in which years are years of any work; '№' stands for the number and its unit. A preposition that is left ties the years to something
-    re.compile(rf"\b(?:(?:with|having|of|in)\s+)?(?:an?\s+|the\s+)?{_EXP}\s*(?:of|:|-|–|should\s+be|shall\s+be|must\s+be|is)?\s*(?=(?:an?\s+)?№|$)", re.I),
+    re.compile(rf"\b(?:(?:with|having|of|in)\s+)?(?:an?\s+|the\s+)?{_EXP}\s*(?:of|:|-|–|should\s+be|shall\s+be|must\s+be|is)?\s*(?=(?:an?\s+)?№)", re.I),
+    re.compile(rf"^\W*(?:(?:must|should|shall|who)\s+)*(?:(?:have|has|having|with|possess\w*)\s+)?(?:an?\s+|the\s+)?{_EXP}\W*$", re.I),  # experience and nothing else; 'bidder experience' is something else
     re.compile(rf"\b(?:with|having|of|for)\s+(?:an?\s+)?(?=№)", re.I), re.compile(rf"№\s*(?:of\s+)?(?:{_EXP}|(?:work|service)\b)?", re.I), re.compile(r"\bin\s+(?:total|all)\b", re.I),
     re.compile(r"\b(?:as\s+)?on\s+(?:the\s+)?(?:(?:last|due|closing|bid)\s+)?(?:submission\s+)?date(?:\s+of\s+(?:the\s+)?(?:bid\s+)?submission(?:\s+of\s+(?:the\s+)?bids?)?)?\b", re.I),
 )
@@ -178,9 +216,10 @@ _TIE = re.compile(r"\b(?:in|with|at|as|of|for|under|from|by|within|on|to|into|no
 
 def _of_any_work(clause: str, known: Iterable[str]) -> bool:
     """The years of a clause ('№') are tied to nothing: every wording in it is a known plain one and no other word is left."""
+    clause = clause.replace("§", " ").replace("¤", " ")
     for rx in _PLAIN_YEARS:
         clause = rx.sub(" ", clause)
-    return not _TIE.search(clause) and not left(clause.replace("§", " ").replace("¤", " "), known) and not re.search("[\ue000-\uf8ff]", clause)
+    return not _TIE.search(clause) and not re.search(r"\bexp(?:erienced?|eriences)?\b", clause, re.I) and not left(clause, known) and not re.search("[\ue000-\uf8ff]", clause)
 _AFTER = re.compile(r"\bpost[\s-]*(?:qualification|graduation|degree)|\bafter\s+(?:graduat|qualif|obtaining|passing|completing)", re.I)
 _TIED_ON = re.compile(r"^\W*(?:in|with|on|of|all|mostly|preferably|working|handling|managing|especially|within|out\s+of\s+which|at)\b", re.I)
 
@@ -189,7 +228,7 @@ def role(text: str, name: str, count: Any, years_field: Any, others: list[str], 
     """What the words of a row ask of one role: {total, in_role: years; field, projects: [{words, need}] (need None: not understood); unread: [words], qualified: the word stands right before the role}. ``used``: texts that have checks of
     their own (certificates, degrees); ``known``: further words that ask nothing here. ``years_field`` is the number the row gives beside its words: when the words do not
     print it, it is held against the role itself, the strictest reading."""
-    out: dict[str, Any] = {"total": 0.0, "in_role": 0.0, "field": [], "projects": [], "unread": [], "qualified": False}
+    out: dict[str, Any] = {"total": 0.0, "in_role": 0.0, "field": [], "projects": [], "unread": [], "qualified": False, "positions": []}
     printed, known = False, {*known, *_YEARS.split()}
     known_here, marks = known, set(marks)
     for sentence in sentences(text):
@@ -198,7 +237,8 @@ def role(text: str, name: str, count: Any, years_field: Any, others: list[str], 
             continue
         said, hits = re.subn(r"\bqualified\s+(?=§)", " ", said, flags=re.I)  # right before the role; whether it asks anything is for the caller to say
         out["qualified"] = out["qualified"] or bool(hits)
-        known = known_here | _known_for(sentence)
+        known = known_here
+        out["positions"] += [p for p in other_positions(sentence, name, others) if p not in out["positions"]]
         texts: dict[str, str] = {}  # names with a check of their own keep their place: beside years they are what the years are tied to
         for u in sorted((u for u in used if u.strip()), key=len, reverse=True):
             mark = chr(0xE000 + len(texts))
@@ -206,7 +246,7 @@ def role(text: str, name: str, count: Any, years_field: Any, others: list[str], 
             if hits:
                 texts[mark] = u.strip()
         said = re.sub(rf"({N})\s*\(\s*({N})\s*\)", lambda m: f"{max(number(m.group(1)), number(m.group(2))):g}", said, flags=re.I)  # 'five (5)'
-        said = _FEWEST.sub(" ", _WHO_COUNTS.sub(" ", _harmless_out(said)) if _known_for(sentence) & WHOSE and not SPAN.search(said) else _harmless_out(said))
+        said = _FEWEST.sub(" ", _harmless_out(said))
         if marks:  # the marks of the row have a check of their own: a number is taken as them only when it is one and no thing it could count stands before it
             said = re.sub(rf"\b({N})\s*(?:marks?|points?)\b(?:\s+each\b)?", lambda m: " " if number(m.group(1)) in marks else m.group(0), said, flags=re.I)
             m = re.search(r"\s*[:=–-]\s*(\d+(?:\.\d+)?)\W*$", said)
@@ -247,7 +287,7 @@ def role(text: str, name: str, count: Any, years_field: Any, others: list[str], 
                     continue
             if not spans:
                 apart = _IN_ROLE.sub(" ", clause)
-                if left(clause.replace("§", " ").replace("¤", " "), known) or re.search(r"\bexperience\b", clause, re.I) and not _WHO_COUNTS.search(sentence) and not _of_any_work(apart, known):
+                if left(clause.replace("§", " ").replace("¤", " "), known) or re.search(r"\bexperience\b", clause, re.I) and not _of_any_work(apart, known):
                     out["unread"].append(words)
                 continue
             if any(_WINDOW.search(clause[:m.start()]) or re.match(r"\s*(?:old|of\s+age)\b", clause[m.end():], re.I) for m in spans) or _AFTER.search(clause):
@@ -287,8 +327,7 @@ def left_of_headcount(text: str, kind: str, counts: Iterable[float], roles: list
     apart; ``counts``: the numbers of people asked; ``roles``: named roles of the row; ``used``: certificates with a part of their own."""
     out = []
     for sentence in sentences(text):
-        about = _known_for(sentence)
-        said = _FEWEST.sub(" ", _WHO_COUNTS.sub(" ", _harmless_out(sentence)))
+        said = _FEWEST.sub(" ", _harmless_out(sentence))
         for r in roles:  # from a named role on, its own check reads the sentence
             if at := re.search(rf"(?:\band\s+|,\s*)?(?:an?\s+|\d+\s+)?{_phrase(r)}", said, re.I):
                 said = said[:at.start()]
@@ -299,9 +338,9 @@ def left_of_headcount(text: str, kind: str, counts: Iterable[float], roles: list
             said = re.sub(rf"(?<!\w){re.escape(u.strip())}(?!\w)", " ", said, flags=re.I)
         wanted = set(counts)
         said = re.sub(rf"(?<![\w.]){N}(?:\s+hundred)?(?![\w]|\.\d)", lambda m: " " if number(re.sub(r"\s+hundred$", "", m.group(0), flags=re.I)) * (100 if re.search(r"hundred$", m.group(0), re.I) else 1) in wanted else m.group(0), said, flags=re.I)
-        if not about:  # 'at each position', 'for the post': a preposition that is left ties the people to something
-            out += re.findall(rf"\b(?:in|at|as|for|from|within|under|not|no|same|such|other)\b(?!\s*$)|\bwith\b(?!\s*(?:\d|$))", re.sub(r"\s+", " ", said).strip(" .,;:"), re.I)
-        out += left(said, {*PLAIN, *known, *about, *(("professional", "professionals", "expert", "experts") if kind else ())})
+        # 'at each position', 'for the post': a preposition that is left ties the people to something
+        out += re.findall(rf"\b(?:in|at|as|for|from|within|under|not|no|same|such|other)\b(?!\s*$)|\bwith\b(?!\s*(?:\d|$))", re.sub(r"\s+", " ", said).strip(" .,;:"), re.I)
+        out += left(said, {*PLAIN, *known, *(("professional", "professionals", "expert", "experts") if kind else ())})
     return " ".join(out)[:160]
 
 

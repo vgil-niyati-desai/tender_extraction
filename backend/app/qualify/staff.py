@@ -1008,6 +1008,8 @@ def _roles(ctx: Ctx, crit: dict[str, Any]) -> list[tuple[dict[str, Any], dict[st
             a = {**a, "projects": {"words": "; ".join(dict.fromkeys(f["words"] for f in words["projects"])), "need": max(f["need"] for f in words["projects"])}}
         if words["unread"]:
             a = {**a, "unread": words["unread"]}
+        if words["positions"]:
+            a = {**a, "positions": words["positions"]}
         out.append((p, a, ref, not cv_is_proof(crit)))
     return out
 
@@ -1067,6 +1069,7 @@ def _what_is_asked(role: dict[str, Any], asks: dict[str, Any], crit: dict[str, A
     if said["qualified"] and not own:  # 'a qualified DBA': for what, the tender does not say. With requirements of its own the word asks nothing beyond them (coordinator, 24 Dec)
         out["unread"].append(f"qualified {name}")
     out["unread"] = list(dict.fromkeys(out["unread"]))
+    out["positions"] = said["positions"]
     return out
 
 
@@ -1177,6 +1180,10 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
             parts.append(p)
         tested = {k for k in asks if k in ("degree", "years", "certificate", "certificate_any")}
         open_ = C._untested_part(name, asks, {"certificate" if k == "certificate_any" else k for k in tested})
+        checked = [_tokens(str(q["role"])) for r in [crit, *getattr(ctx, "staff_rows", [])] for q in named_roles(r)]  # a position with a row of its own is checked there
+        if apart := [p for p in asks.get("positions") or [] if _tokens(p) not in checked]:
+            open_ = open_ or part(f"{name}: conditions not checked", CHECK, UTV, "", gaps=[])
+            open_["gaps"] = [*open_.get("gaps", []), f"other positions named in this row are not checked: {'; '.join(apart)}"]
         only_words = not open_ and not education.more_asked(role.get("qualification"))
         for words in asks.get("unread") or []:
             open_ = open_ or part(f"{name}: conditions not checked", CHECK, UTV, "", gaps=[])

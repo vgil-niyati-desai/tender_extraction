@@ -1025,10 +1025,15 @@ def test_a_known_class_of_sentence_does_not_keep_a_headcount_from_meets(tmp_path
     assert ask(text + " All are engineers.", "c")["verdict"] != MEETS and ask(text.replace("overall", "with ITIL"), "d")["verdict"] != MEETS
 
 
-def test_a_list_of_other_positions_asks_nothing_of_this_one():
+def test_a_list_of_other_positions_asks_nothing_of_this_one_and_is_named_unless_another_row_checks_it():
     words = "The bidder must propose a Project Manager, a Technical Architect, a GIS lead and a Test lead, each with not less than five (5) years of total experience"
     assert (_reads(words)["total"], _reads(words)["unread"]) == (5, [])
     assert _reads("The bidder must propose a Project Manager, a qualified engineer")["unread"]  # one title beside it can be a condition
+    one = {**row(1, years=5), "requirement": words}
+    alone = judge([manager()], one)[0]
+    assert alone["verdict"] == PARTIAL and any("other positions named in this row are not checked: Technical Architect; GIS lead; Test lead" in g for g in alone["gaps"])
+    rest = [{**row(n, role=r, years=5), "requirement": words} for n, r in enumerate(("Technical Architect", "GIS lead", "Test lead"), 2)]
+    assert judge([manager()], one, *rest)[0]["verdict"] == MEETS
 
 
 def test_either_kind_named_with_a_slash_is_enough(tmp_path):
@@ -1066,3 +1071,35 @@ def test_a_role_whose_requirement_stands_only_in_its_field_is_not_held_by_the_wo
 def test_qualified_people_of_a_headcount_still_need_a_degree(tmp_path):  # DECISIONS 21.4
     asks = {"requirement": "The bidder must have at least 2 qualified professionals on its payroll", "personnel": [{"role": "qualified professionals", "count": 2}]}
     assert _educated(tmp_path, "BE(IT)", "MCA", **asks)["verdict"] == MEETS and _educated(tmp_path, "BE(IT)", "BCOM", **asks)["verdict"] == PARTIAL
+
+
+# ---------------------------------------------------------------- review of e6b4e56: a list holds for one stretch of a sentence, never for the sentence
+
+CLASS_WORDS = sorted((asked.PAPERS | asked.REPLACING | asked.WHOSE) - {"not", "no", "be", "shall", "must", "never", "cannot", "experience", "most", "also"})
+
+
+@pytest.mark.parametrize("text", ["must have 10 years {} experience, submit CV", "must have 10 years of {} experience and enclose copy of CV", "must have a {} certificate, enclose copy", "must have 10 years {} experience and shall not be replaced",
+                                  "must have a {} background and shall not be substituted", "must be a {} and submit CV", "must have 10 years {} experience, no replacement without approval", "submit CV and must have {} skills", "must have {}, staff of group companies shall not be counted"])
+def test_r40_no_word_of_a_class_is_dropped_outside_its_stretch(text):
+    read = {word: _reads(f"The Project Manager {text.format(word)}") for word in CLASS_WORDS if "experience" in text or "certificate" in text or word not in asked.NOTHING}  # 'must be a bidder' says nothing of a person
+    assert [w for w, got in read.items() if not (got["unread"] or got["field"])] == []
+
+
+@pytest.mark.parametrize("words", ["100 human resources support staff on its payroll, submit PF returns", "100 employees with certificates, enclose copies", "100 employees with higher qualification, no replacement", "100 employees of the client department without replacement",
+                                   "100 employees as per Annexure 5", "100 employees in the project", "100 employees holding certificates", "100 employees with approval of the authority and submit list"])
+def test_r40_nor_in_a_headcount(words):
+    assert staff.left_open({"requirement": f"The bidder must have at least {words}", "counted": [{"role": "employees", "count": 100}]}, staff.kind_asked({"requirement": f"The bidder must have at least {words}"}))
+
+
+@pytest.mark.parametrize("words", [
+    "The Project Manager, a civil engineer, a GIS specialist, must be proposed", "1 Project Manager, a graduate engineer, and a certified scientist", "The Project Manager must have experience as per Form T-7", "The Project Manager must work as per Annexure 5",
+    "The Project Manager must have relevant certificates", "The Project Manager must have a certificate, enclose copy", "The Project Manager must have a human resources certificate, enclose copy", "The Project Manager must be head of human resources and submit CV",
+    "The Project Manager must have 10 years of experience in the project", "The Project Manager must have 10 years of experience on the project", "The Project Manager must have a higher qualification and shall not be replaced"])
+def test_r42_to_r45_must_not_be_met(words):
+    assert judge([manager()], {**row(), "requirement": words})[0]["verdict"] != MEETS
+
+
+@pytest.mark.parametrize("sentence", ["Submit relevant certificates.", "Copies of relevant documents shall be submitted.", "Enclose CV and copy of appointment letter.", "The Project Manager shall not be replaced without prior written approval of the client.", "No replacement after award.",
+                                      "HR certificate, CV and undertaking to be submitted in Form PQ-4.", "Staff of group companies shall not be counted."])
+def test_the_stretches_themselves_ask_nothing(sentence):
+    assert judge([manager()], {**row(years=10), "requirement": f"The bidder must propose 1 Project Manager with 10 years of experience. {sentence}"})[0]["verdict"] == MEETS
