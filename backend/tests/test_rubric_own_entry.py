@@ -999,6 +999,8 @@ def test_a_sentence_that_runs_on_over_the_line_is_no_new_item():
 
 
 def test_another_word_is_no_misreading():
+    for listed in ("4.2.1 A depot in the State 4.2.2 a yearly turnover of INR 4 crore in all", "Sr. No. 1 A depot in the State Sr. No. 2 a yearly turnover of INR 4 crore in all"):
+        assert "turnover" not in H.cut_text(listed, "A depot in the State", "words nobody printed", ["the yearly turnover of INR 4 crore"]), listed  # behind its number
     assert H._same_words("the duration of the offer".split(), "the duratoin of the offer".split()) and H._same_words("has a depot".split(), "have a depot".split())
     for want, found in (("the validity of the bid", "the rejection of the bid"), ("validation of the bid", "rejection of the bid"), ("turnover of 25 crore", "turnover of 35 crore")):
         assert not H._same_words(want.split(), found.split())
@@ -1006,3 +1008,46 @@ def test_another_word_is_no_misreading():
     assert H.cut_text(text, "The firm must submit", "before the last day", ["The Earnest Money Deposit of"]) == text
     text = "The firm knows and agrees that the Board may ask for proof of each fact."
     assert H.cut_text(text, "The firm knows and", "proof of each fact", ["all the Board may ask for"]) == text
+
+
+# an item whose duty stands only in the introduction of its list ----------------------------------------------------------------------
+
+DUTIES = "6.1 The firm shall:\n(a) be a company registered in the State since 2011;\n(b) have a turnover of Rs 4 crore in each year;\n(c) have an office in the State of Goa for three years;\n(d) own a data hall in the State."
+
+
+def _items(monkeypatch, answer, text=DUTIES, second=None):
+    asked = []
+
+    def call(gw, cfg, purpose, system, user, *a, **k):
+        if "classify" in purpose or "second" in purpose:
+            asked.append(user)
+            return {"bid": [f"C{n}" for n in range(1, 12)]}
+        return {"pq_criteria": [dict(r) for r in answer]} if "extract" in purpose else {}
+    monkeypatch.setattr(H, "_call", call)
+    rows = H.harvest([{"file": "t.pdf", "page": 2, "doc_role": "rfp", "text": text}], None, settings).rows
+    return [" ".join(r["requirement"].split()) for r in rows if r["stage"] == "bid"], " ".join(asked)
+
+
+def test_an_item_whose_shall_stands_in_the_introduction_is_asked_about(monkeypatch):
+    rows, asked = _items(monkeypatch, [{"rfp_sl_no": "6.1(c)", "title": "Office", "start": "have an office in the", "end": "for three years", "stage": "bid", "category": "local_presence"}])
+    assert "have an office in the State of Goa" in asked and "own a data hall in the State" in asked
+    assert any("have an office in the State of Goa for three years" in r for r in rows)
+
+
+def test_an_item_the_reader_gives_no_row_for_still_gets_one_with_its_introduction(monkeypatch):
+    rows, _ = _items(monkeypatch, [])
+    for item in ("(c) have an office in the State of Goa for three years", "(d) own a data hall in the State"):
+        assert any(r.startswith("6.1 The firm shall: " + item) for r in rows), rows
+    one_clause = "The firm must meet the following:\n\u2022 have a turnover of Rs 4 crore in each year\n\u2022 have an office in the State of Goa for three years\n"
+    rows, _ = _items(monkeypatch, [{"rfp_sl_no": "1", "title": "Turnover", "start": "have a turnover of Rs", "end": "crore in each year", "stage": "bid", "category": "turnover"}], one_clause)
+    assert any("have an office in the State of Goa for three years" in r for r in rows), rows
+
+
+def test_what_the_winner_or_the_office_does_under_an_introduction_is_no_duty_of_the_bidder():
+    assert H.under_duty("6.1 The bidder shall:", "(c) have an office in the State of Goa") and H.under_duty("Every tenderer must meet the following conditions -", "own a depot in the State")
+    assert H.under_duty("6.1 Eligibility: the firm must", "(c) own a depot in the State")  # no colon at the end
+    for lead in ("6.1 Interested firms should:", "The lead member of the consortium must:", "Qualification requirements. The company shall", "Only such bidders are eligible who:", "The Bidder/OEM must:"):
+        assert H.under_duty(lead, "(c) have an office in the State of Goa"), lead
+    for lead in ("The vendor shall during the warranty:", "The bidder shall, within 30 days of the award:", "The successful bidder shall:", "The Board shall:", "The bidder may:", "Documents to be attached:", "The bidder shall have an office. The list of the Board:",
+                 "13.4 The score of the bidders for the bid shall be worked out as under:"):
+        assert not H.under_duty(lead, "(c) have an office in the State of Goa"), lead

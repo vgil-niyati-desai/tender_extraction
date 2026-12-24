@@ -296,10 +296,28 @@ _CERT_OR_STATUTORY = re.compile(
 )
 
 
+# 'The bidder shall:', 'Every tenderer must meet the following conditions -': the duty of every item under it
+_OPENS_DUTIES = re.compile(r"(?i)(?<!\bof )(?<!\bof the )(?<!\bby the )(?<!\bto the )(?<!\bfrom the )\b(?:bidders?|tenderers?|applicants?|vendors?|firms?|agenc(?:y|ies)|compan(?:y|ies)|participants?|consorti\w+|lead\s+(?:member|partner)|oems?|manufacturers?)\b"
+                           r"[^.;:]{0,80}\b(?:shall|must|should|has\s+to|have\s+to|needs?\s+to|(?:is|are)\s+required\s+to)\b(?:[^.;:]{0,120}(?:[:\-\u2013]|\bfollowing\b[^.;:]{0,60}:?))?\s*$")
+_ELIGIBLE_WHO = re.compile(r"(?i)\bonly\s+(?:(?:such|those)\s+)?(?:bidders?|tenderers?|applicants?|vendors?|firms?|agencies|companies|participants?)\b[^.;:]{0,60}\b(?:eligible|qualif\w+|participate|considered)\b"
+                           r"[^.;:]{0,40}\b(?:who|which|that|if)\s*:?\s*$")  # 'Only such bidders are eligible who:'
+_UNDER_CONTRACT = re.compile(r"(?i)\b(?:during|throughout|under|in)\s+(?:the\s+)?(?:\w+\s+){0,2}(?:contract|warranty|amc|maintenance|operations?|implementation|execution)\b")
+_ITEM_TEXT = re.compile(r"^\s*(?:\(?\w{1,4}[.)]|\d{1,2}(?:\.\d{1,2})+\.?|[-*\u2013\u2022\u25aa\u25cf\u25a0\u27a2\u2713\uf000-\uf0ff])\s*(?=\S)")
+
+
+def under_duty(lead: str, item: str) -> bool:
+    """'(c) have an office in the State of Goa' under 'The bidder shall:' - a condition without a word of obligation of its own. Not what
+    the winner has to do later."""
+    said = _ITEM_TEXT.sub("", _one_line(item))
+    return len(said) >= 12 and bool(re.search(r"[A-Za-z]{3}", said)) and bool(_OPENS_DUTIES.search(_one_line(lead)) or _ELIGIBLE_WHO.search(_one_line(lead))) \
+        and not _ONCE_CHOSEN.search(lead) and not _UNDER_CONTRACT.search(lead)
+
+
 def candidates(clauses: list[Clause]) -> list[Clause]:
     """Clauses that read like a requirement (code pre-filter): an obligation word is enough. The subject need not be the
     bidder - 'the solution must be capable of ...' inside an eligibility list is a condition too; the model decides."""
-    found = [c for c in clauses if len(c.text) >= 12 and refused_under(c.announced or c.heading, c.text) or len(c.text) >= 25 and (_OBLIGATION.search(c.text) or _DECLARED_FACT.search(c.text) or linked_to_consultant(c.text) or clean_record(c.text) or refused_under(c.announced or c.heading, c.text))
+    found = [c for c in clauses if len(c.text) >= 12 and refused_under(c.announced or c.heading, c.text) or under_duty(c.heading, c.text) and not is_template_clause(c.text)
+             or len(c.text) >= 25 and (_OBLIGATION.search(c.text) or _DECLARED_FACT.search(c.text) or linked_to_consultant(c.text) or clean_record(c.text) or refused_under(c.announced or c.heading, c.text))
             and (not is_template_clause(c.text) or _DECLARED_FACT.search(c.text)) and not is_employer_procedure_clause(c.text)]
     known = {id(c) for c in found}
     more = [c for k, c in enumerate(clauses) if id(c) not in known and 25 <= len(c.text) <= 600 and re.search(r"(?i)\d\s*(?:%|years?|months?|lakhs?|crores?|nos?\b)|\b(?:no|not|never|none)\b", c.text[len(c.id):])
@@ -1194,7 +1212,7 @@ def _inside_a_sentence(text: str, at: int) -> bool:
     before = text[max(0, at - 40):at]
     if _INTO_IT.search(before):
         return text[at:at + 1].islower() or not _SAYS_MUST.search(text[at:at + 60])
-    return bool(re.match(r"(?:an?|the|that|which|who|whose|to|of|in|for|by|with|on|at|from|as)\b", text[at:]) and re.search(r"\w $", before) and not re.search(r"(?i)\b(?:and|or) $", before))
+    return bool(re.match(r"(?:an?|the|that|which|who|whose|to|of|in|for|by|with|on|at|from|as)\b", text[at:]) and re.search(r"[^\W\d] $", before) and not re.search(r"(?i)\b(?:and|or) $", before))
 
 
 def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = None, strict: bool = False,
@@ -1306,6 +1324,7 @@ def left_out(text: str, passages: list[str], heading: str = "", letters: set[str
                 for a, b in zip([at, *[m for m in marks if at < m < at + len(piece)]], [*[m for m in marks if at < m < at + len(piece)], at + len(piece)])]
     lead = lead_in(text) or heading
     return [r.strip() for r in rest if len(_one_line(r)) >= 25 and lead and refused_for_record(f"{lead} {r}") or len(_one_line(r)) >= 60 and _STRONG.search(r) and _PARTY_OR_THING.search(r)
+            or len(_one_line(r)) >= 20 and _ITEM_TEXT.match(r) and under_duty(lead, r)
             or len(_one_line(r)) >= 25 and (bid_by_wording(r) or _WHO_MAY_NOT.search(r))]  # 'any attempt to influence ... may result in the rejection of the bid'
 
 
@@ -1414,7 +1433,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 and not re.search(r"(?i)\b(?:guarantor|surety|the\s+bank)\b", c.text)]
     clauses.extend(declared)
     cands.extend(declared)
-    cands = [u for c in cands for u in units(c) if len(u.text) >= 12 and refused_under(u.announced or u.heading, u.text) or len(u.text) >= 25 and (_OBLIGATION.search(u.text) or _DECLARED_FACT.search(u.text) or linked_to_consultant(u.text) or clean_record(u.text) or refused_under(u.announced or u.heading, u.text))]
+    cands = [u for c in cands for u in units(c) if len(u.text) >= 12 and refused_under(u.announced or u.heading, u.text) or u.heading == c.heading and under_duty(u.heading, u.text) or len(u.text) >= 25 and (_OBLIGATION.search(u.text) or _DECLARED_FACT.search(u.text) or linked_to_consultant(u.text) or clean_record(u.text) or refused_under(u.announced or u.heading, u.text))]
     h.candidates = len(cands)
     budget = [MAX_HARVEST_CALLS]
     budget_lock = threading.Lock()
@@ -1653,6 +1672,8 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 continue
             by_lead = not clean_record(c.text) and refused_under(c.announced or c.heading, c.text)
             announced = [re.sub(r"^\W*(?:and\s*/?\s*or|and|or)?[\s;,]*", "", c.text)] if by_lead or refused_for_record(c.text) else []
+            if not announced and _ITEM_TEXT.match(c.text) and under_duty(c.heading, c.text):
+                announced = [f"{c.heading} {c.text}"]  # its duty stands in the introduction: the two are the condition
             for fact in announced or [x for x in _SENTENCE.split(c.text) if len(_one_line(x)) >= 25 and (_DECLARED_FACT.search(x) or clean_record(x) or conduct_rule(x) or _DISQUALIFIES.search(x) or _WHO_MAY_NOT.search(x) or eligibility_rule(x, f"{c.heading} {c.announced}"))]:
                 if re.sub(r"\W+", " ", fact).lower().strip() in taken:
                     continue
@@ -1684,10 +1705,13 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             body = certified_text(c.text)
             whole_text, pgs = full_clause(c)
             record = clean_record(c.text) or refused_under(c.announced or c.heading, c.text)
+            duty = under_duty(c.heading, c.text)
+            if duty and not record:  # its duty stands in the introduction: the two are the condition
+                body = f"{c.heading} {body}"
             worded = [x for x in _SENTENCE.split(c.text) if _DISQUALIFIES.search(x) or _PARTY_REJECTED.search(x) or linked_to_consultant(x) or _WHO_MAY_NOT.search(x)]
             if worded and not record and not _CERTIFIES.search(c.text):
                 body = " ".join(worded)  # the sentence that decides who is refused, not the paragraph it stands in
-            if not (record or _CERTIFIES.search(c.text) or _KEY_SENTENCE.search(c.text) or _PARTY.search(c.text)) or \
+            if not (record or duty or _CERTIFIES.search(c.text) or _KEY_SENTENCE.search(c.text) or _PARTY.search(c.text)) or \
                     re.search(r"(?i)\bcompliance\s*\(?\s*(?:yes|y)\s*/\s*(?:no|n)\b|\bspecification\s+item\b", c.text):
                 continue  # a line of a product specification
             if not (record or bid_by_wording(c.text) or _CERTIFIES.search(c.text)) and re.search(r"(?i)\bdear\s+sir|\bletter\s*-?\s*head", c.text):
@@ -1695,7 +1719,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             if re.search(r"(?i)\bcover(?:ing)?\s+letter\b|\bbid\s+letter\b|\b(?:letter|form)\s+of\s+(?:bid|tender)\b", c.text.strip()[:160]) and \
                     not bid_by_wording(c.text):
                 continue  # the covering letter: a formality
-            if re.search(r"(?i)\bnot\s+applicable\b", c.text.strip()[:160]) or whole_text[:400] in got or len(_one_line(body)) < 40 and not record or not (record or worded or _STRONG.search(body) or _CERTIFIES.search(body) or _BID_CUE.search(body)):
+            if re.search(r"(?i)\bnot\s+applicable\b", c.text.strip()[:160]) or whole_text[:400] in got or len(_one_line(body)) < 40 and not record or not (record or duty or worded or _STRONG.search(body) or _CERTIFIES.search(body) or _BID_CUE.search(body)):
                 continue
             label = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
             row = {"rfp_sl_no": c.id, "title": first_sentences(c.heading if c.heading and _CERTIFIES.match(re.sub(r"^\W*\d*\W*", "", c.text)) else _one_line(body) if worded and not record else named_line(c.text), 80), "requirement": _one_line(body)[:1500],
