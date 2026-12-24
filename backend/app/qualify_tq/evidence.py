@@ -41,12 +41,30 @@ _SCORING_LEAD = re.compile(r"^\s*(?:slab[\s-]*(?:based|wise)\s+)?(?:scoring|mark
                            r"(?:number\s+of\s+)?", re.I)
 
 
+_COLUMN = (r"(?:subject|title|name|nature|details?|description|year|date|period|duration|start|end|completion|customer|client|clients|customers|organi[sz]ation|contact|person|persons|phone|telephone|mobile|fax|"
+           r"e-?mail|address|designation|number|no|numbers|numbers?|value|cost|amount|status|location|place|assignment|assignments|project|projects|work|works|order|contract|id|ids|sl|sr|serial|of|the|and|with|"
+           r"or|for|each|such|their|its|his|a|an|etc|along|in|on|as|per|format|prescribed|annexure|form)")
+_COLUMNS = re.compile(rf"\s*,?\s*\b(?:indicating|stating|showing|mentioning|giving|containing|specifying|with\s+(?:the\s+)?details\s+(?:of|like|such\s+as))\b(?:[\s,;:/&()\-]+{_COLUMN}\b)+[\s)]*(?=[.;]|$)", re.I)
+_HANDS_IN_A_LIST = re.compile(r"\b(?:attach|submit|furnish|enclose|provide|give|upload)\w*\b[^.;]{0,40}\b(?:list|statement|table|details|particulars)\b", re.I)
+_ON_PROOFS = re.compile(r"(?:^|(?<=[.;]))\s*(?:the\s+)?(?:scores?|marks|points)\s+(?:will|shall|would|may|to)\s+be\s+(?:given|awarded|allotted|assigned)\s+(?:only\s+)?(?:on\s+the\s+basis\s+of|based\s+(?:up)?on|"
+                        r"as\s+per|against)\s+(?:the\s+)?(?:submitted\s+)?(?:documentary\s+|supporting\s+)?(?:proofs?|evidences?|documents?)(?:\s+(?:submitted|enclosed|attached|provided|furnished))?\s*(?:[.;]|$)", re.I)
+
+
+def without_columns(text: str) -> str:
+    """The row's text without the column names of a list the bidder has to hand in ('attach list of main assignments ... indicating Subject, Year and Customer') and without 'score will be given on the
+    basis of documentary proofs': no project shows such a thing. A tail that names anything else (a figure, a period, a kind of client or work) stays whole."""
+    out = []
+    for s in re.split(r"(?<=[.;])(?=\s)", _ON_PROOFS.sub(" ", text)):
+        out.append(_COLUMNS.sub("", s) if _HANDS_IN_A_LIST.search(s) else s)
+    return " ".join("".join(out).split())
+
+
 def conditions(item: dict[str, Any]) -> str:
     """The row's conditions: its parent's (a heading row that carries conditions but no marks), its title when the text
     does not repeat it, and its text without marking clauses."""
     title = " ".join(str(item.get("title") or "").split()).strip(" .:")
     body = I.strip_marking(str(item.get("description") or item.get("source_quote") or ""))
-    body = _SCORING_LEAD.sub("", body)
+    body = without_columns(_SCORING_LEAD.sub("", body))
     words = {w for w in re.findall(r"[a-z]{4,}", title.lower())}
     same = words and len(words & set(re.findall(r"[a-z]{4,}", body.lower()))) >= 0.7 * len(words)
     out = body if same else f"{title}. {body}".strip(" .") if body else title

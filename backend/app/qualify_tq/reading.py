@@ -260,6 +260,30 @@ def limits_only(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return all(v in at for v in _probes([a, b]) if abs(S.marks_for(a, v) - S.marks_for(b, v)) >= 0.011)
 
 
+_NUMBERS = ("bands", "all_or_nothing", "per_unit", "base_increment", "proportional")
+
+
+def side_by_side(rules: dict[str, Any], models: list[dict[str, Any] | None]) -> dict[str, Any] | None:
+    """Readings that differ somewhere, but may give the same marks for the bidder's own number: all of them are kept, and S.marks_range takes the lowest as certain and the highest as possible. None
+    when a reading is missing, gives no numbers ('a person decides', separate things), or tests rupees where another tests a count: then nobody knows what the number is."""
+    every = [rules, *models]
+    if any(not s or s["kind"] not in _NUMBERS or not s.get("readable") or s.get("partial") or s.get("unprinted") for s in every):
+        return None
+    if len({s.get("measure") == "rupees" for s in every if s.get("measure")}) > 1 or not all(any(S.marks_for(s, v) for v in _probes(every)) for s in every):
+        return None
+    out: dict[str, Any] | None = None
+    for s in reversed(every):
+        chain, end = {k: v for k, v in s.items() if k not in ("flags", "wording", "condition", "source")}, None
+        end = chain
+        while end.get("also"):
+            end["also"] = dict(end["also"]); end = end["also"]
+        end["also"] = out
+        out = chain
+    measure = next((s["measure"] for s in every if s.get("measure")), None)
+    return {**rules, "also": out["also"], "measure": rules.get("measure") or measure,
+            "flags": [*rules["flags"], "the marking rule was not read the same way everywhere; the lowest marks any reading gives for the bidder's number are certain, the highest possible"]}
+
+
 def uses_every_mark(s: dict[str, Any], item: dict[str, Any]) -> bool:
     """A reading has a vote only when it uses every 'N marks' the row prints (its maximum apart). 'Full marks when met' for a
     row that also prints '3 marks' overlooks something, whoever reads it so."""
@@ -332,6 +356,8 @@ def read(item: dict[str, Any], llm=None) -> tuple[dict[str, Any], dict[str, Any]
         if rules_vote and rules["readable"] and limits_only(rules, chosen):
             chosen["also"] = {k: rules.get(k) for k in ("kind", "bands", "max_marks", "readable", "target", "rising", "full") if k in rules}
             chosen["flags"] = [*sb["flags"], "the readings differ exactly at a printed limit; the lower marks are used there"]
+    elif numbers := side_by_side(rules, [x["scheme"] if x else None for x in (a, b)]):
+        chosen, how = numbers, "compared at the value"
     else:
         chosen, how = S._person({**rules, "flags": list(rules["flags"])}, "the marking rule could not be read the same way twice"), None
     trace["agreed"] = how
