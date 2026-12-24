@@ -51,17 +51,21 @@ def _unreadable(p: dict) -> bool:
     return p.get("method") == "read_failed" or (p.get("method") not in (None, "digital") and not str(p.get("text") or "").strip())
 
 
-def chunks(pages: list[dict], size: int = CHUNK_CHARS) -> list[list[dict]]:
+def _length(page: dict) -> int:
+    return len(page["text"])
+
+
+def chunks(pages: list[dict], size: int = CHUNK_CHARS, cost: Callable[[dict], int] = _length) -> list[list[dict]]:
     """Pages of one file, in order, up to ``size`` characters. The last page of a chunk opens the next one too: a row may run over the page
-    break, and the heading above it may stand there."""
+    break, and the heading above it may stand there. ``cost``: what a page counts for, by default its characters."""
     out: list[list[dict]] = []
     for p in pages:
         last = out[-1] if out else None
         if last and last[-1].get("file") == p.get("file"):
-            if sum(len(x["text"]) for x in last) + len(p["text"]) <= size:
+            if sum(map(cost, last)) + cost(p) <= size:
                 last.append(p)
                 continue
-            if len(last[-1]["text"]) + len(p["text"]) <= size:
+            if cost(last[-1]) + cost(p) <= size:
                 out.append([last[-1], p])
                 continue
         out.append([p])
@@ -106,43 +110,47 @@ def _place(row: dict, text: str, pages: list[Page]) -> tuple[Page, int, str, int
     return pg, max(pg.text.find(first["text"]), 0), _flat(" ".join(s["text"] for s in got["spans"])), 1
 
 
-def _ask(chunk: list[dict], ask: Callable[[str], dict | None]) -> tuple[list[tuple[dict, list[dict]]], list[dict]]:
-    """([(row, the pages it was read from)], pages without an answer). A call that fails or runs out of room is asked again in halves."""
-    ans = ask("".join(page_block(p) for p in chunk))
+def _ask(chunk: list[dict], ask: Callable[[str], dict | None], too_long: Callable[[list[dict]], bool] = lambda _c: False) -> tuple[list[tuple[dict, list[dict]]], list[dict]]:
+    """([(row, the pages it was read from)], pages without an answer). A call that fails or runs out of room is asked again in halves; one
+    that is ``too_long`` for one answer from the start is not asked whole at all."""
+    whole = too_long(chunk) and (len(chunk) > 1 or chunk[0].get("_cuts", 0) < MAX_CUTS)
+    ans = None if whole else ask("".join(page_block(p) for p in chunk))
     rows = (ans or {}).get("rows")
     if isinstance(rows, list):
-        # a bare sentence is a row without its fields; anything else is a row without words, which read_rows counts as dropped
-        return [(r if isinstance(r, dict) else {"text": r if isinstance(r, str) else ""}, chunk) for r in rows], []
+        return [(r if isinstance(r, dict) else {}, chunk) for r in rows], []  # a row that is no object has no words: counted as dropped
     if len(chunk) > 1:
         half = len(chunk) // 2
         parts = [chunk[:half], chunk[half:]]
     else:
         page, lines = chunk[0], chunk[0]["text"].split("\n")
         half, cuts = len(lines) // 2, page.get("_cuts", 0)
-        if cuts >= MAX_CUTS or (cuts >= 2 and len(page["text"]) <= SMALL):  # a part this small does not fail for its length
+        if cuts >= MAX_CUTS or (not whole and cuts >= 2 and len(page["text"]) <= SMALL):  # a part this small does not fail for its length
             return [], [page]
         if half > 2 * SHARED_LINES:  # cut at a line end, some lines in both halves: a row at the cut is whole in one of them
             texts = ["\n".join(lines[:half + SHARED_LINES]), "\n".join(lines[half - SHARED_LINES:])]
         elif len(page["text"]) > SMALL:  # a table read into a few very long lines
             texts = _pieces(page["text"], len(page["text"]) // 2 + 1)
         else:
-            return [], [page]
+            return _ask(chunk, ask) if whole else ([], [page])  # cannot be cut: asked as it is
         parts = [[{**page, "text": t, "_cuts": cuts + 1}] for t in texts if t.strip()]
-    got = [_ask(part, ask) for part in parts]
+    got = [_ask(part, ask, too_long) for part in parts]
     return [r for rows_, _ in got for r in rows_], [p for _, missed in got for p in missed]
 
 
 def read_rows(pages: list[dict], gw: Gateway, cfg: Settings, *, purpose: str, system: str, fields: tuple[str, ...], size: int = CHUNK_CHARS,
-              distinct: tuple[str, ...] = ()) -> Reading:
+              distinct: Callable[[dict], tuple] = lambda row: (), cost: Callable[[dict], int] = _length, max_tokens: int = MAX_TOKENS) -> Reading:
     """Every row the pages state, in the order of the pages. ``system`` must ask for JSON {"rows": [{"text": words copied from the page, "page": n,
-    ...}]}; of the rest only ``fields`` are kept. Each row gets ``text``, ``file`` and ``page``.
-    ``distinct``: fields that make two rows of one sentence two rows (a sentence that sets a penalty and its cap)."""
+    ...}]}; of the rest only ``fields`` are kept. Each row gets ``text``, ``file`` and ``page``. The same words are one row, unless ``distinct`` tells two rows
+    apart: one sentence may state two rules.
+    ``cost`` and ``size``: how much of an answer a page needs, and how much one answer holds; a page above it is cut before it is asked."""
     index = {(p.get("file"), p.get("page")): n for n, p in enumerate(pages)}
     source = {(p.file, p.page): p for p in Sources(pages, []).base}
     out = Reading(not_read=[{"file": p.get("file"), "page": p.get("page")} for p in pages if _unreadable(p)])
-    parts = chunks([p for p in pages if str(p.get("text") or "").strip()], size)
+    parts = chunks([p for p in pages if str(p.get("text") or "").strip()], size, cost)
+    split = cost is not _length
     with cf.ThreadPoolExecutor(4) as ex:
-        answers = list(ex.map(lambda c: _ask(c, lambda text: _call(gw, cfg, purpose, system, text, MAX_TOKENS)), parts))
+        answers = list(ex.map(lambda c: _ask(c, lambda text: _call(gw, cfg, purpose, system, text, max_tokens),
+                                               (lambda part: sum(map(cost, part)) > size) if split else (lambda _part: False)), parts))
     used: Counter = Counter()
     placed: dict[tuple, dict] = {}
     for rows, missed in answers:
@@ -155,12 +163,12 @@ def read_rows(pages: list[dict], gw: Gateway, cfg: Settings, *, purpose: str, sy
                 out.dropped += 1
                 continue
             page, at, words, times = got
-            apart = tuple(str(row.get(f) or "").strip().lower() for f in distinct)
-            key = (page.file, page.page, words.lower(), apart)
+            mark = tuple(str(v if v is not None else "").strip().lower() for v in distinct(row))
+            key = (page.file, page.page, words.lower(), mark)
             here[key] += 1
             if used[key] >= times or here[key] <= used[key]:  # read twice (the page two chunks share), or a model repeating itself: once per time it is printed
                 continue
-            spot = (index[(page.file, page.page)], at, used[key], apart)
+            spot = (index[(page.file, page.page)], at, used[key], mark)
             used[key] += 1
             kept = placed.get(spot)
             if kept is None or len(words) > len(kept["text"]):  # the same place read half and whole

@@ -320,6 +320,15 @@ def test_c17_the_next_items_quantity_is_not_this_ones(page, no, kept):
     assert ("quantity" in got) is kept and got.get("unread", False) is not kept, got
 
 
+@pytest.mark.parametrize("page,kept", [
+    ("1 Core banking licence\n2 HRMS licence 26 Nos", False), ("1) Core banking licence\n2) HRMS licence 26 Nos", False), ("1.09 Core banking licence\n1.10 HRMS 26", False), ("a) Core banking licence\nb) HRMS 26 Nos", False),
+    ("Core banking licence\n2 HRMS licence 26 Nos", False), ("1\nCore banking licence\n2 HRMS licence 26 Nos", False),
+    ("1 Core banking licence 26 Nos\n2 HRMS licence 5 Nos", True), ("1 Core banking licence\n26\nNos\n2 HRMS licence 5", True), ("1 Core banking licence\n26 Nos\n2 HRMS licence 5", True), ("Core banking licence\n26 Branches", True)])
+def test_c27_without_a_number_from_the_model_the_next_row_is_still_another_row(page, kept):
+    got = _line(page, quantity=26)
+    assert ("quantity" in got) is kept and got.get("unread", False) is not kept, got
+
+
 def test_c18_a_cut_before_a_figure_or_a_capital():
     page = "LD of 0.5% of the contract value per week subject to a maximum of\n20% of the contract value. Payment within 30 days by the Bank after audit."
     row = {**LD, "per": "week"}

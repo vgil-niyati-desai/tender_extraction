@@ -166,12 +166,16 @@ def _around(text: str, page: str, no: str) -> list[str]:
     for m in re.finditer(r"\s+".join(map(re.escape, text.split())), flat, re.I):
         first, last = max(n for n, s in enumerate(starts) if s <= m.start()), max(n for n, s in enumerate(starts) if s < m.end())
         head = next((n for n in range(first - 1, max(-1, first - 4), -1) if own(lines[n])), None)
-        numbered = head is not None or bool(no and re.match(rf"\(?{re.escape(no)}[.)]*\s", lines[first], re.I))
-        after, coming = [], _next_no(no) if numbered else None
+        before = (lines[first] + " ")[:max(0, m.start() - starts[first])]
+        printed = no if no else (g.group(1) if (g := re.fullmatch(r"\(?(\d{1,3}(?:\.\d+)*|[a-z])[.)]*\s*", before, re.I)) else "")  # the model gave none: the one at the head of the line
+        numbered = head is not None or bool(printed and re.match(rf"\(?{re.escape(printed)}[.)]*\s", lines[first], re.I))
+        after, coming = [], _next_no(printed) if numbered else None
         for x in lines[last + 1:last + 7]:
             if coming and re.match(rf"\(?{re.escape(coming)}[.)]*\s+\S", x, re.I):  # the next number with words behind it
                 break
             if coming and after and re.fullmatch(rf"\(?{re.escape(coming)}[.)]*", x, re.I):  # alone on its line it may be the quantity, right after the item
+                break
+            if not numbered and re.match(r"\(?(?:\d{1,3}(?:\.\d+)*|[a-z])[.)]*\s+(?=.*[A-Za-z]{2}.*\d)", x, re.I):  # a number, words and a figure of its own: another item's row
                 break
             after.append(x)
             if not numbered and re.search(r"[A-Za-z]{2}", x):
@@ -303,7 +307,7 @@ def add(rubric: dict, pages: list[dict], amendments: list[tuple[str, list[dict]]
         again = [p for _, pgs in reissued or [] for p in pgs if _letters(p.get("text")) not in known or p.get("method") == "read_failed"]
         every, gw = pages + [p for _, pgs in amendments for p in pgs] + again, gateway()
         before = len(getattr(gw, "calls", []))
-        got = read_rows(every, gw, cfg, purpose=PURPOSE, system=SYSTEM, fields=FIELDS, distinct=DISTINCT)
+        got = read_rows(every, gw, cfg, purpose=PURPOSE, system=SYSTEM, fields=FIELDS, distinct=lambda row: tuple(row.get(f) for f in DISTINCT))
         calls = [c for c in list(getattr(gw, "calls", []))[before:] if c.get("purpose") == PURPOSE]
         rfp, names = " ".join(_letters(p.get("text")) for p in pages), {n for n, _ in reissued or []}
         got.rows = [r for r in got.rows if r["file"] not in names or _letters(r["text"]) not in rfp]  # the unchanged clauses of a reprint are the RFP's

@@ -151,5 +151,5 @@ def test_a_word_printed_twice_on_a_page_two_chunks_share_is_not_a_second_row():
 def test_one_sentence_with_two_topics_is_two_rows_when_asked_for():
     text = "Penalty of 1 % a week, at most 10 % of the order value"
     rows = [{"text": text, "page": 1, "number": "penalty"}, {"text": text, "page": 1, "number": "cap"}, {"text": text, "page": 1, "number": "cap"}]
-    assert [r["number"] for r in read([page(1, text)], lambda p: rows, distinct=("number",)).rows] == ["cap", "penalty"]
+    assert [r["number"] for r in read([page(1, text)], lambda p: rows, distinct=lambda r: (r.get("number"),)).rows] == ["cap", "penalty"]
     assert len(read([page(1, text)], lambda p: rows).rows) == 1
