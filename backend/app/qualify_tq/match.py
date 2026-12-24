@@ -664,13 +664,23 @@ def presence(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
 
 
 _SHORT = {"COI": "Certificate of Incorporation", "MOA": "Memorandum of Association", "AOA": "Articles of Association"}
-_WRITTEN_OUT = re.compile(r"\b(?:COI|MOA|AOA)\b(?!\s*\))")  # not where the row writes it out itself
+
+
+def _written_out(text: str) -> str:
+    """The papers of a registration row by their full names only: 'COI' and 'Certificate of Incorporation (COI)' ask for one paper, and a paper never prints its own abbreviation."""
+    for short, name in _SHORT.items():
+        text = re.sub(rf"({re.escape(name)})\s*\(\s*{short}\s*\)", r"\1", text, flags=re.I)
+        text = re.sub(rf"\b{short}\b", name, text)
+    return text
 
 
 def registration(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     """GST, PAN, incorporation ...: PQ checks each one the row names as a part of its own."""
-    return by_threshold(ctx, item, {**s, "kind": "all_or_nothing", "bands": [], "target": None} if s["kind"] != "person" else s,
-                        "tax_registration", lambda _: "The bidder should have: " + _WRITTEN_OUT.sub(lambda m: f"{_SHORT[m.group(0).upper()]} ({m.group(0)})", E.conditions(item)))
+    text = E.conditions(item)
+    r = by_threshold(ctx, item, {**s, "kind": "all_or_nothing", "bands": [], "target": None} if s["kind"] != "person" else s,
+                     "tax_registration", lambda _: "The bidder should have: " + _written_out(text))
+    r.measured += [short for short in _SHORT if re.search(rf"\b{short}\b", text)]  # asked under its full name
+    return r
 
 
 _MEASURED = {  # what a check looks at without a question to PQ, in words

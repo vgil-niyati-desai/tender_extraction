@@ -110,7 +110,7 @@ def test_an_abbreviated_paper_is_written_out_in_the_question(monkeypatch):
     ctx = SimpleNamespace(llm=SimpleNamespace(enabled=False, unguarded="test of the rules alone"), tender={}, bid_date=None, identity={}, ambiguities=[])
     for text in ("GST, PAN and COI: 5 marks", "GST, PAN and Certificate of Incorporation (COI): 5 marks"):
         M.evaluate_item(ctx, {"id": "T", "title": "Regulatory documentation (GST, PAN)", "description": text, "max_marks": 5, "evidence_required": ""})
-    assert "Certificate of Incorporation (COI)" in seen[0] and seen[1].count("Certificate of Incorporation") == 1
+    assert all(q.count("Certificate of Incorporation") == 1 and "COI" not in q for q in seen) and len(seen) == 2
 
 
 # ---------------------------------------------------------------- 'similar works' that the row does not define
