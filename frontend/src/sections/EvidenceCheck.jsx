@@ -85,8 +85,23 @@ export function EvidenceTag({ ev, row }) {
   )
 }
 
+/** Why a person decides this row: the app may not yet decide this kind of condition. The hint (off by default) sorts the work, never an answer. */
+export function PersonDecides({ kinds = [], hint = '' }) {
+  return (
+    <div className="ev-person">
+      <p className="ev-person-line">
+        <strong>A person decides.</strong>{' '}
+        {kinds.length > 0
+          ? <>The app may not yet decide this kind of condition ({kinds.join('; ')}). The papers it found are below, with what each shows and what is missing.</>
+          : <>The papers found do not settle everything. Read them below and decide.</>}
+      </p>
+      {hint && <p className="ev-person-hint">{hint}</p>}
+    </div>
+  )
+}
+
 /** One document page: its name, type, page and date once, then each quote (verbatim) with any extra fact. */
-function ProofGroup({ g }) {
+export function ProofGroup({ g }) {
   const where = [g.type, g.page ? `page ${g.page}` : '', g.date].filter(Boolean).join(' · ')
   return (
     <li className="ev-proof">
@@ -111,7 +126,7 @@ function ProofGroup({ g }) {
   )
 }
 
-function List({ label, items }) {
+export function List({ label, items }) {
   if (!items?.length) return null
   return (
     <div className="ev-block">
@@ -161,6 +176,7 @@ export function EvidenceDetail({ ev, row }) {
             <p className="ev-reason ev-not-checked"><strong>Not checked:</strong> {c.notChecked.map((w) => `“${w}”`).join(', ')}</p>
           )}
           {(declaration || (c.explanation && !multi)) && <p className="ev-reason">{declaration ? 'You provide this as a declaration or form with the bid.' : c.explanation}</p>}
+          {c.personDecides && !declaration && <PersonDecides kinds={c.kindsNotPassed} hint={c.hint} />}
           {needsCheck(c) && (
             <p className="verify-note ev-note"><strong>Check this.</strong> {checkCue(c, reasons)}</p>
           )}

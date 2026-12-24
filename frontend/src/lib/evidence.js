@@ -179,6 +179,8 @@ function normCriterion(raw) {
     similarWork: Boolean(c.similar_work),
     // the app may not decide this kind of condition yet: the documents are shown, a person decides
     personDecides: Boolean(c.person_decides),
+    kindsNotPassed: asArray(c.kinds_not_passed).map(str).filter(Boolean),
+    hint: str(c.hint), // only when the gate's show_hints setting is on (off by default)
     alsoRead: asArray(c.also_read).filter((d) => d && typeof d === 'object').map((d) => `${readableFile(d.file_name)}${d.page ? `, page ${d.page}` : ''}: ${str(d.shows)}`),
   }
 }
@@ -205,7 +207,7 @@ export function normaliseEvidence(raw) {
 }
 
 /** Load the evidence state for a job; poll while a check runs; start a check. */
-export function useEvidence(jobId, { enabled = true } = {}) {
+export function useEvidence(jobId, { enabled = true, path = 'evidence', normalise = normaliseEvidence } = {}) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [starting, setStarting] = useState(false)
@@ -214,15 +216,15 @@ export function useEvidence(jobId, { enabled = true } = {}) {
   const load = useCallback(async () => {
     if (!jobId || !enabled) return null
     try {
-      const r = await fetch(`/api/jobs/${jobId}/evidence`)
+      const r = await fetch(`/api/jobs/${jobId}/${path}`)
       if (!r.ok) return null
-      const next = normaliseEvidence(await r.json())
+      const next = normalise(await r.json())
       setData(next)
       return next
     } catch {
       return null
     }
-  }, [jobId, enabled])
+  }, [jobId, enabled, path, normalise])
 
   useEffect(() => {
     let live = true
@@ -239,7 +241,7 @@ export function useEvidence(jobId, { enabled = true } = {}) {
     setStarting(true)
     setError('')
     try {
-      const r = await fetch(`/api/jobs/${jobId}/evidence/check`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      const r = await fetch(`/api/jobs/${jobId}/${path}/check`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
       const body = await r.json().catch(() => ({}))
       if (!r.ok) setError(typeof body.detail === 'string' ? body.detail : 'The check could not start.')
       window.clearTimeout(timer.current)
@@ -251,7 +253,7 @@ export function useEvidence(jobId, { enabled = true } = {}) {
     } finally {
       setStarting(false)
     }
-  }, [jobId, load])
+  }, [jobId, load, path])
 
   return { data, error, starting, start, reload: load }
 }

@@ -1,0 +1,53 @@
+/* ==================== TECHNICAL EVIDENCE (suggested marks from company documents) ====================
+   Same quiet, dashed "suggestion" frame as the eligibility suggestions; kept apart from "Our score". */
+.te-summary { margin-top: var(--sp-6); }
+
+.te-marks { display: grid; gap: 10px; }
+.te-bar {
+  display: flex; height: 10px; border-radius: var(--r-pill); overflow: hidden;
+  background: var(--subtle); box-shadow: inset 0 0 0 1px var(--line);
+}
+.te-marks-small .te-bar { height: 8px; max-width: 520px; }
+.te-seg { display: block; height: 100%; }
+.te-proven { background: var(--ok-dot); }
+.te-possible { background: var(--warn-dot); opacity: 0.75; }
+.te-person { background: var(--info); opacity: 0.45; }
+.te-none { background: var(--line-strong); }
+
+.te-figures { margin: 0; display: flex; flex-wrap: wrap; gap: 8px 28px; }
+.te-fig { display: grid; gap: 2px; }
+.te-fig dt { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-meta); color: var(--muted); }
+.te-fig dd { margin: 0; font-size: var(--fs-section); font-weight: 700; color: var(--heading); }
+.te-marks-small .te-fig dd { font-size: var(--fs-row); }
+.te-fig-max dd { color: var(--muted); font-weight: 600; }
+.te-key { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+
+.te-minimums { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--fs-body); color: var(--body); max-width: var(--measure); }
+
+/* the table column */
+.tq-col-suggested { width: 148px; }
+.tq-suggested { text-align: right; line-height: 1.35; }
+.te-cell { display: inline-grid; justify-items: end; gap: 2px; }
+.te-cell strong { font-weight: 700; color: var(--heading); }
+.te-cell-more { font-size: var(--fs-caption); color: var(--muted); white-space: nowrap; }
+.te-cell-muted { font-size: var(--fs-meta); color: var(--muted); }
+
+/* inside an opened row */
+.te-detail-wrap { padding: 4px 0 16px; }
+.te-units { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
+.te-unit { display: grid; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.te-unit:last-child { border-bottom: 0; padding-bottom: 0; }
+.te-unit-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.te-unit-name { color: var(--heading); font-weight: 500; font-size: var(--fs-body); overflow-wrap: anywhere; flex: 1 1 280px; }
+.te-unit-why { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.55; max-width: var(--measure); }
+.te-unit-get { margin: 0; color: var(--body); font-size: var(--fs-body); max-width: var(--measure); }
+.te-unit-get strong { font-weight: 600; color: var(--heading); }
+.te-unit .ev-proofs { margin-top: 4px; }
+
+@media (max-width: 1100px) {
+  .tq-col-suggested { width: 124px; }
+}
+@media (max-width: 820px) {
+  .te-figures { gap: 8px 20px; }
+  .te-fig dd { font-size: var(--fs-card); }
+}

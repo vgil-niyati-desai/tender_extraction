@@ -5,6 +5,9 @@ import { parseRef } from '../lib/sources.js'
 import { refCode } from '../lib/docs.js'
 import { estimatedScore, groupName, placePoints, referencedSection, sectionRefs } from '../lib/bid.js'
 import { tqText } from '../lib/display.js'
+import { useEvidence } from '../lib/evidence.js'
+import { normaliseTechnical } from '../lib/techEvidence.js'
+import { TechnicalCell, TechnicalDetail, TechnicalSummary } from './TechnicalEvidence.jsx'
 import {
   AmendedChip, Card, Chip, Disclosure, Empty, Icon, Lead, Quote, SourceChips, useAnalysis, Value,
 } from '../components/ui.jsx'
@@ -337,7 +340,7 @@ function PerUnit({ p }) {
   )
 }
 
-function NodeRows({ node, depth, open, toggle, focus, showSelf, byRow }) {
+function NodeRows({ node, depth, open, toggle, focus, showSelf, byRow, te }) {
   const { desk, display, view } = useAnalysis()
   const points = node.id ? byRow[node.id] : null
   const isOpen = open.has(node.key)
@@ -361,7 +364,8 @@ function NodeRows({ node, depth, open, toggle, focus, showSelf, byRow }) {
     })
     if (any) groupSelf = Math.round(sum * 100) / 100
   }
-  const cols = showSelf ? 5 : 4
+  const showSuggested = Boolean(te?.data?.result)
+  const cols = 4 + (showSelf ? 1 : 0) + (showSuggested ? 1 : 0)
 
   return (
     <Fragment>
@@ -386,6 +390,7 @@ function NodeRows({ node, depth, open, toggle, focus, showSelf, byRow }) {
           {!isOpen && points?.length > 0 && <p className="tq-points"><PointsMarker n={points.length} /></p>}
         </td>
         <td className="tq-marks num">{node.qualitative ? '—' : fmtNum(node.effective)}</td>
+        {showSuggested && <td className="tq-suggested num"><TechnicalCell te={te} node={node} /></td>}
         {showSelf && (
           <td className="tq-self num">
             {hasKids
@@ -396,10 +401,15 @@ function NodeRows({ node, depth, open, toggle, focus, showSelf, byRow }) {
         <td className="tq-chev">{expandable && <Icon name="chevron" size={16} className="rot" />}</td>
       </tr>
       {isOpen && hasDetail && (
-        <tr className="tq-detail-row"><td colSpan={cols}><LeafDetail node={node} points={points} text={text} /></td></tr>
+        <tr className="tq-detail-row">
+          <td colSpan={cols}>
+            {showSuggested && !hasKids && <div className="te-detail-wrap"><TechnicalDetail te={te} node={node} /></div>}
+            <LeafDetail node={node} points={points} text={text} />
+          </td>
+        </tr>
       )}
       {isOpen && node.children.map((c) => (
-        <NodeRows key={c.key} node={c} depth={depth + 1} open={open} toggle={toggle} focus={focus} showSelf={showSelf} byRow={byRow} />
+        <NodeRows key={c.key} node={c} depth={depth + 1} open={open} toggle={toggle} focus={focus} showSelf={showSelf} byRow={byRow} te={te} />
       ))}
     </Fragment>
   )
@@ -471,8 +481,10 @@ function ScoreEstimate({ tree }) {
 }
 
 export default function Technical() {
-  const { view, deskActions, focus, printAll, desk } = useAnalysis()
+  const { view, deskActions, focus, printAll, desk, jobId } = useAnalysis()
   const { tree, totals, personnel, rows, categoryMinimums, qualitative } = view.technical
+  const te = useEvidence(jobId, { enabled: !printAll && Boolean(jobId) && Boolean(rows), path: 'technical-evidence', normalise: normaliseTechnical })
+  const showSuggested = Boolean(te.data?.result)
   const method = view.method
   const showSelf = Boolean(deskActions) && !printAll
   const allKeys = useMemo(() => { const k = []; walk(tree, (n) => k.push(n.key)); return k }, [tree])
@@ -543,6 +555,8 @@ export default function Technical() {
             {addUp.length > 0 && <p className="tq-quiet">{addUp.join(' ')}</p>}
           </section>
 
+          {!printAll && te.data && <TechnicalSummary te={te} />}
+
           <div className="tq-tools">
             <span className="tq-meta">{totals.leaves} scored items. Open a row for the evidence to submit, source pages and the full clause.</span>
             <span className="spacer" />
@@ -556,6 +570,7 @@ export default function Technical() {
                 <col className="tq-col-code" />
                 <col />
                 <col className="tq-col-marks" />
+                {showSuggested && <col className="tq-col-suggested" />}
                 {showSelf && <col className="tq-col-self" />}
                 <col className="tq-col-chev" />
               </colgroup>
@@ -564,13 +579,14 @@ export default function Technical() {
                   <th>Code</th>
                   <th>Criterion</th>
                   <th className="r">Marks</th>
+                  {showSuggested && <th className="r" title="Suggested from company documents: proven marks, then possible ones">Suggested</th>}
                   {showSelf && <th className="r">Our score</th>}
                   <th aria-label="Expand" />
                 </tr>
               </thead>
               <tbody>
                 {tree.map((n) => (
-                  <NodeRows key={n.key} node={n} depth={0} open={shown} toggle={toggle} focus={focus} showSelf={showSelf} byRow={byRow} />
+                  <NodeRows key={n.key} node={n} depth={0} open={shown} toggle={toggle} focus={focus} showSelf={showSelf} byRow={byRow} te={te} />
                 ))}
               </tbody>
               <tfoot>
@@ -578,6 +594,14 @@ export default function Technical() {
                   <td />
                   <td className="tq-title">Total</td>
                   <td className="tq-marks num">{fmtNum(totals.computed)}</td>
+                  {showSuggested && (
+                    <td className="tq-suggested num">
+                      {te.data.result.marksReliable
+                        ? <span className="te-cell"><strong>{fmtNum(te.data.result.totals.proven ?? 0)}</strong>
+                            {(te.data.result.totals.possible || 0) > 0 && <span className="te-cell-more">+{fmtNum(te.data.result.totals.possible)} possible</span>}</span>
+                        : <span className="muted">—</span>}
+                    </td>
+                  )}
                   {showSelf && (
                     <td className="tq-self num">
                       {est.scored > 0

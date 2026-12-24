@@ -80,3 +80,9 @@
 
 .ev-open { margin-left: auto; height: 28px; font-size: var(--fs-caption); }
 .ev-not-checked { font-weight: 500; color: var(--heading); }
+
+/* "A person decides": the gate's own line, calm, never a verdict colour */
+.ev-person { display: grid; gap: 6px; padding: 12px 14px; border-radius: var(--r-md); background: var(--subtle); max-width: var(--measure); }
+.ev-person-line { margin: 0; color: var(--body); line-height: 1.6; }
+.ev-person-line strong { color: var(--heading); font-weight: 600; }
+.ev-person-hint { margin: 0; color: var(--muted); font-size: var(--fs-body); line-height: 1.55; }
