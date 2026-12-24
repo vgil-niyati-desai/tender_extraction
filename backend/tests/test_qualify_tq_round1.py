@@ -168,3 +168,43 @@ def test_the_register_alone_settles_a_years_row_without_the_judge(monkeypatch):
 def test_past_work_is_still_read_when_the_register_is_not_enough(monkeypatch, since, text):
     row, asked = _years_row(monkeypatch, since, text)
     assert "experience_similar_works" in asked and row["proven_marks"] < 10.0
+
+
+# ---------------------------------------------------------------- words that stood in no question: do they ask for more?
+
+ROW = "ISO 9001 or ISO 14001 certificate\nBidder shall hold ISO 9001 or ISO 14001 certificate. Any one of the two is sufficient for 3 marks."
+CLEAR = {"more": [], "nothing_more": [{"words": "Any one of the two is sufficient for 3 marks", "why": "marks"}]}
+
+
+def _two(first, second):
+    answers = {"a": first, "b": second}
+    calls = []
+    return SimpleNamespace(enabled=True, fast_model="a", judge_model="b", json_call=lambda p, s, u, model=None, **k: calls.append(model) or answers[model]), calls
+
+
+def test_words_about_the_marking_are_cleared_when_both_models_say_so():
+    from backend.app.qualify_tq import asked as A
+    llm, calls = _two(CLEAR, CLEAR)
+    assert A.leftover_asks_nothing(llm, ROW, ["The bidder should have a valid ISO 9001 certificate."], ["sufficient"]) and calls == ["a", "b"]
+
+
+@pytest.mark.parametrize("answer", [
+    None, {}, [], {"more": [{"words": "sufficient", "asks": "x"}], "nothing_more": CLEAR["nothing_more"]}, {"more": [], "nothing_more": []}, {"nothing_more": CLEAR["nothing_more"]},
+    {"more": [], "nothing_more": [{"words": "Any one of the two", "why": "marks"}]},                               # the word itself is not accounted for
+    {"more": [], "nothing_more": [{"words": "One is sufficient for marks", "why": "marks"}]},                      # not the row's words
+    {"more": [], "nothing_more": [{"words": "Any one of the two is sufficient for 3 marks", "why": "unclear"}]},
+    {"more": [], "nothing_more": [{"words": "Any one of the two is sufficient for 3 marks", "why": "repeats", "question": 7}]}, {"more": [], "nothing_more": [{"words": "Any one of the two is sufficient for 3 marks", "why": "repeats"}]}])
+@pytest.mark.parametrize("order", [0, 1])
+def test_must_not_clear_a_word_without_two_full_answers(answer, order):
+    from backend.app.qualify_tq import asked as A
+    llm, _ = _two(*((answer, CLEAR) if order == 0 else (CLEAR, answer)))
+    assert not A.leftover_asks_nothing(llm, ROW, ["The bidder should have a valid ISO 9001 certificate."], ["sufficient"])
+
+
+def test_must_not_clear_a_figure_with_its_unit_whatever_the_models_say():
+    from backend.app.qualify_tq import asked as A
+    row = "Experience\nOne dairy project of Rs. 5 crore: 10 marks"
+    yes = {"more": [], "nothing_more": [{"words": "One dairy project of Rs. 5 crore: 10 marks", "why": "marks"}]}
+    llm, calls = _two(yes, yes)
+    assert not A.leftover_asks_nothing(llm, row, ["One dairy project"], ["5"]) and not calls
+    assert not A.leftover_asks_nothing(llm, row, [], ["project"]) and not calls                                  # nothing was asked at all

@@ -217,3 +217,45 @@ def _give_back(got: dict[str, Any]) -> None:
                 or a["why"] == "papers" and _A_NUMBER.search(a["words"]):  # 'go-live certificates from at least ten clients'
             got["not_asked"].remove(a)
             got["asked"].append({"n": max([x["n"] for x in got["asked"]], default=0) + 1, "words": a["words"], "kind": "unclear", "scope": "each project", "of": None, "either": None})
+
+
+_LEFT_SYSTEM = (
+    "One row of a tender's marking table was turned into questions about the bidder; papers answered them with yes. Some words of the row stood in no question. Decide for these words only: does the row ask "
+    "the bidder for ANYTHING MORE with them than the questions already asked?\n"
+    "They ask for more when they name, restrict or exclude something about what the bidder must be, have, show or have done: a kind of work, client, staff, product, paper or issuer, a place, a period, a date, a "
+    "size, a quality, an 'only', a 'not', an exception, a thing that is also required, or how much of something is needed. A sentence about marks asks for more when it says what does not count or what must "
+    "be true to earn them, unless a question says the same.\n"
+    "They ask for nothing more only when they\n"
+    "- 'marks': say how many marks are given, added, shared or capped, or that nothing is given to a bidder who does not meet what the questions ask;\n"
+    "- 'repeats': say again, in the same or other words, what a question asks (give its number);\n"
+    "- 'procedure': say what the committee or the bidder does with the bid, not what the bidder must have.\n"
+    "When a word could be meant both ways it asks for more. Copy the words of the row exactly, as whole phrases; every word of the list must stand in one of your phrases.\n"
+    'Reply with one JSON object: {"more": [{"words": "...", "asks": "..."}], "nothing_more": [{"words": "...", "why": "marks|repeats|procedure", "question": 1}]}')
+
+
+def leftover_asks_nothing(llm: Any, row: str, questions: list[str], left: list[str], *, section: str | None = None) -> bool:
+    """May the words that stood in no question be left alone? Only when both models, each on its own, say that they ask for nothing more and account for every one of them. Anything else (no answer, a
+    demand, a word missing, a question number that does not exist, a figure with its unit) is no: the row is held as before."""
+    if not left or not questions or any(n in _numbers(m.group(0)) for m in _LIMIT_FIGURE.finditer(row) for n in left if n[:1].isdigit()):
+        return False
+    listed = "\n".join(f"{n}. {q}" for n, q in enumerate(questions, 1))
+    user = f"Row:\n{row}\n\nQuestions already answered with yes:\n{listed}\n\nWords that stood in no question: {', '.join(left)}"
+    for model in dict.fromkeys((llm.fast_model, llm.judge_model)):
+        got = llm.json_call("asked_left", _LEFT_SYSTEM, user, model=model, max_tokens=900, section=section)
+        if not isinstance(got, dict) or not isinstance(got.get("nothing_more"), list) or got.get("more") != []:
+            return False
+        phrases = []
+        for x in got["nothing_more"]:
+            if not isinstance(x, dict) or flat(x.get("words")) not in flat(row) or x.get("why") not in ("marks", "repeats", "procedure"):
+                return False
+            if x["why"] == "repeats" and not (isinstance(x.get("question"), int) and not isinstance(x["question"], bool) and 1 <= x["question"] <= len(questions)):
+                return False
+            phrases.append(flat(x["words"]))
+        have = set(re.findall(r"[a-z]+|\d[\d,.]*\d|\d", " ".join(phrases)))
+        if any(not set(re.findall(r"[a-z]+|\d[\d,.]*\d|\d", flat(w))) <= have for w in left):
+            return False
+    return True
+
+
+def _numbers(text: str) -> set[str]:
+    return set(re.findall(r"\d[\d,.]*\d|\d", text))

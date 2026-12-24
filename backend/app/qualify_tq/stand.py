@@ -26,7 +26,7 @@ from backend.app.qualify.enclosed import bidders_own_paper
 
 from . import items as I
 from . import whole_row
-from .asked import checklist
+from .asked import checklist, leftover_asks_nothing, row_text
 
 
 def by_words(ctx: Ctx, row: dict[str, Any]) -> list[str]:
@@ -44,7 +44,20 @@ def by_words(ctx: Ctx, row: dict[str, Any]) -> list[str]:
             said = whole_row.limits(X.plain_numbers(" ".join(a["words"] for a in got["asked"] if (a["either"] or " ")[0] not in settled and
                                                              not (a["kind"] == "unclear" and kind != I.EXPERIENCE and whole_row.limits(a["words"]) <= title))))
             left = [w for w in left if whole_row.limits(w) & said]
+        if left:  # marking tables talk ('any one of the two is sufficient', 'part of a year will be ignored'): asked directly, of both models
+            text = row_text(str(item.get("title") or ""), whole_row.without_notes(str(item.get("description") or item.get("source_quote") or "")), str(item.get("_parent_text") or ""))
+            if leftover_asks_nothing(ctx.llm, text, answered(row), left, section=item["id"]):
+                left = []
     return [f"the row also says '{', '.join(left[:8])}', which no check has looked at"] if left else []
+
+
+def answered(row: dict[str, Any]) -> list[str]:
+    """What was asked and is shown, in words: the questions put to PQ that it answered with yes, and what is proven by a figure or a register."""
+    out = [str(q.get("requirement")) for q in row.get("pq") or [] if I.MEETS in (q.get("verdict"), q.get("before_last_word")) or row["kind"] == I.EXPERIENCE]
+    out += [f"shown and proven: {u['unit']}" for u in row.get("units") or [] if u.get("status") == "proven"]
+    if row["kind"] == I.TURNOVER:
+        out.append("the bidder's turnover of the asked years was read from the certificates, worked out as the row says (average, total or each year) and compared with every limit the row prints")
+    return list(dict.fromkeys(" ".join(x.split()) for x in out if x.strip()))
 
 
 def choices_asked(entries: list[dict[str, Any]], have: set[str]) -> set[str]:
