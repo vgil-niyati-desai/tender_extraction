@@ -24,7 +24,7 @@ def _stems(text: str) -> set[str]:
     return {re.sub(r"(?:ment|er|ing|s)$", "", w) for w in re.findall(r"[a-z]+", text.lower())}
 
 
-def _own_text(text: str, role: str, others: list[str]) -> str:
+def own_text(text: str, role: str, others: list[str]) -> str:
     """The sentences of a row that speak of this role: without those that name only another role of the row."""
     mine, rest = _stems(role), [_stems(o) for o in others if _stems(o) != _stems(role)]
     out = [s for s in re.split(r"(?<=[a-z)\]])[.;]\s+|\n", text) if mine <= _stems(s) or not any(o and o <= _stems(s) for o in rest)]
@@ -35,7 +35,7 @@ def years(text: str, role: str, years_field: Any, others: list[str] = ()) -> dic
     """{total: years of any work, in_role: years under this title, field: [{words, need}] for a person or the model to judge, unread: [words]}. ``years_field`` is the number the row
     gives apart from its words: when the words do not print it, it is held against the role itself, the strictest reading."""
     out: dict[str, Any] = {"total": 0.0, "in_role": 0.0, "field": [], "unread": []}
-    text, printed = _own_text(text, role, list(others)), False
+    text, printed = own_text(text, role, list(others)), False
     title = _stems(role)
     for m in YEARS.finditer(text):
         n = number(m.group("m") or m.group("n"))
@@ -65,7 +65,7 @@ def years(text: str, role: str, years_field: Any, others: list[str] = ()) -> dic
 
 def projects(text: str, role: str, others: list[str] = ()) -> list[str]:
     """The clauses that ask a number of projects of this role."""
-    text = _own_text(text, role, list(others))
+    text = own_text(text, role, list(others))
     out = []
     for m in PROJECTS.finditer(text):
         before = [c.end() for c in _CUT.finditer(text, 0, m.start())]

@@ -801,3 +801,31 @@ def test_r21_group_staff_with_prior_approval_warns():
 def test_r24_a_row_always_says_what_is_open(tmp_path):
     got = _scored(tmp_path, {"requirement": "Project staff as per the scope", "stage": "bid", "category": "personnel", "personnel": [{"role": "Project staff", "count": 20}]}, payroll=160)["criteria"][0]
     assert got["parts"] and got["gaps"] and got["verdict"] != MEETS
+
+
+# ---------------------------------------------------------------- decisions of 24 Dec on degrees: IT and technical staff, diplomas
+
+@pytest.mark.parametrize("who", ["IT staff", "IT professionals", "IT manpower", "IT personnel"])
+def test_it_people_are_shown_by_a_computing_degree_and_by_no_other_engineering_degree(tmp_path, who):
+    ask = lambda *e: _educated(tmp_path, *e, requirement=f"The bidder must have at least 2 {who} on its payroll", personnel=[{"role": "employees", "count": 2}])  # noqa: E731
+    assert ask("BE(IT)", "BSC(CS)")["verdict"] == ask("MCA", "BTECH(CSE)")["verdict"] == MEETS
+    got = ask("BE(IT)", "BE(CIVIL)")
+    assert got["verdict"] == PARTIAL and any("1 more have an engineering degree in another field: possible, a person decides" in g for g in got["gaps"])
+    assert ask("BE(IT)", "GNIIT")["verdict"] == PARTIAL  # the tender does not speak of diplomas
+
+
+@pytest.mark.parametrize("who", ["technical staff", "technical experts", "technically qualified persons"])
+def test_technical_people_are_shown_by_any_engineering_or_computing_degree(tmp_path, who):
+    ask = lambda *e: _educated(tmp_path, *e, requirement=f"The bidder must have at least 2 {who} on its payroll", personnel=[{"role": "employees", "count": 2}])  # noqa: E731
+    assert ask("BE(CIVIL)", "MCA")["verdict"] == MEETS and ask("BE(CIVIL)", "BCOM")["verdict"] == PARTIAL
+
+
+@pytest.mark.parametrize("words, second, meets", [
+    ("2 IT professionals on its payroll. Diploma holders are also accepted", "GNIIT", True), ("2 IT staff with a degree or diploma in computer science on its payroll", "DIPLOMA(IT)", True), ("2 IT staff with degree/diploma in IT on its payroll", "POLY(CS)", True),
+    ("2 IT staff with a degree in computer science on its payroll", "MCA", True), ("2 IT staff with a degree in computer science on its payroll", "DIPLOMA(IT)", False), ("2 IT staff with a degree or diploma in computer science on its payroll", "DIPLOMA(MECHANICAL)", False),
+    ("2 IT staff on its payroll. Diploma holders are not accepted", "GNIIT", False), ("2 IT staff with a degree and a diploma in computer science on its payroll", "DIPLOMA(IT)", False), ("2 IT staff with a degree or diploma in computer science on its payroll", "DIPLOMA(IT) PURSUING", False),
+    ("2 IT staff with MCA on its payroll", "BE(IT)", False), ("2 IT staff with a degree in marine science on its payroll", "BE(IT)", False), ("2 IT staff with a degree in computer science and 5 years of experience on its payroll", "BE(IT)", False),
+    ("2 IT staff with a degree or diploma in computer science on its payroll", "MS-CIT", False)])
+def test_a_diploma_counts_only_where_the_tender_takes_diplomas(tmp_path, words, second, meets):
+    got = _educated(tmp_path, "MCA", second, requirement=f"The bidder must have at least {words}", personnel=[{"role": "employees", "count": 2}])
+    assert (got["verdict"] == MEETS) is meets

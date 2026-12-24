@@ -259,3 +259,53 @@ def test_judge_names_the_person_behind_every_paper_and_every_recorded_degree(tmp
 def test_marks_of_a_headcount(tmp_path, monkeypatch, words, marks, want):
     got, _ = _judge(tmp_path, monkeypatch, [{"id": "a", "requirement": words, "stage": "scoring", "marks": marks, "personnel": [{"role": "employees", "count": 41 if "50" not in words else 51}]}])
     assert (got["a"]["verdict"], got["a"]["proven_marks"]) == want
+
+
+# ---------------------------------------------------------------- marks of one role in a row of several need the last check too
+
+def _two_roles(tmp_path, monkeypatch, winner, *, enabled=True, unguarded="", people=1):
+    from backend.app.qualify import pipeline as qualify, stand
+    from backend.app.qualify.llm import QualifyLLM
+    from test_qualify_relevance import Model
+    from test_qualify_staff_roles import PMS, cv_text
+
+    model, cases = Model(), []
+    model.enabled, model.unguarded, model.errors = enabled, unguarded, []
+    model.metrics, model.close, model.calls = QualifyLLM(enabled=False).metrics, (lambda: None), []
+    pms = PMS([{"designation": "PROJECT MANAGER", "cvs": [cv_text("Project Manager", "Jan 2012")]}, {"designation": "NETWORK ENGINEER", "cvs": [cv_text("Network Engineer", "Jan 2012")]}][:people])
+    monkeypatch.setattr(S, "snapshots", lambda: pms)
+    monkeypatch.setattr(qualify, "run", lambda *a, **k: RUN(*a, **k, llm=model))
+    monkeypatch.setattr(stand, "WINNER", lambda _ctx, case: (cases.append(case), winner(case) if callable(winner) else winner)[1])
+    rows = [{"id": "a", "title": "Team", "requirement": "Project manager with 8 years of experience. One network engineer.", "evidence_required": "CVs", "stage": "scoring", "status": "active", "who_counts_silent": True,
+             "marks": "Project manager 5 marks; network engineer 4 marks", "personnel": [{**MANAGER, "experience_years": 8}, {"role": "Network engineer", "count": 1}]}]
+    got = S.judge({"tender_meta": {"title": "Library", "final_submission_date": "14.10.2026"}, S.BLOCK: rows}, tmp_path / "out")["rows"][0]
+    return got, cases
+
+
+STANDS = {"stands": True, "not_shown": [], "error": None}
+
+
+def test_a_role_earns_its_marks_only_when_the_last_check_lets_it_stand(tmp_path, monkeypatch):
+    got, [case] = _two_roles(tmp_path, monkeypatch, STANDS)
+    assert (got["verdict"], got["proven_marks"], got["possible_marks"]) == (P, 5, 0)
+    assert "8 years" in case["condition"] and "network" not in case["condition"].lower() and case["evidence"] and case["pages"]  # this role alone, with its papers
+
+
+@pytest.mark.parametrize("winner, says", [
+    ({"stands": False, "not_shown": ["8 years of experience"], "error": None}, "does not confirm: 8 years of experience"), ({"stands": True, "not_shown": [], "error": "timeout"}, "could not be done (timeout)"), (None, "could not be done"), ({}, "could not be done"),
+    ({"stands": True, "not_shown": ["x"], "error": None}, "could not be done"), ({"stands": "yes", "not_shown": []}, "could not be done"), (lambda _case: 1 / 0, "could not be done")])
+def test_a_role_without_a_clear_yes_of_the_last_check_has_no_proven_marks(tmp_path, monkeypatch, winner, says):
+    got, cases = _two_roles(tmp_path, monkeypatch, winner)
+    assert cases and (got["verdict"], got["proven_marks"], got["possible_marks"]) == (U, 0, 5) and any(says in r for r in got["review_reasons"])
+
+
+def test_without_a_model_no_role_has_proven_marks(tmp_path, monkeypatch):
+    got, cases = _two_roles(tmp_path, monkeypatch, STANDS, enabled=False)
+    assert not cases and (got["verdict"], got["proven_marks"], got["possible_marks"]) == (U, 0, 5)
+
+
+def test_a_row_whose_every_role_stands_is_checked_once_as_a_whole(tmp_path, monkeypatch):
+    got, cases = _two_roles(tmp_path, monkeypatch, STANDS, people=2)
+    assert len(cases) == 1 and (got["verdict"], got["proven_marks"]) == (M, 9)
+    got, cases = _two_roles(tmp_path / "no", monkeypatch, {"stands": False, "not_shown": ["8 years"], "error": None}, people=2)
+    assert got["verdict"] == U and got["proven_marks"] == 0

@@ -376,26 +376,34 @@ def _on_the_return(ctx: Ctx, ecr: dict[str, Any], unsure: list[tuple[dict[str, A
     return [(p, n) for p, n, agree in alone if agree]
 
 
-def _shows_kind(ctx: Ctx, person: dict[str, Any], kind: str, by_cv: bool, ref: date) -> dict[str, Any] | None:
+def _shows_kind(ctx: Ctx, person: dict[str, Any], kind: str, by_cv: bool, ref: date, behind: list[dict[str, Any]] | None = None, diplomas: bool = False) -> dict[str, Any] | None:
     """What shows a person to be of the kind asked: a degree or professional certificate filed as theirs with their name on it (a course is none); a CV where the
-    tender takes CVs, if every CV of the person shows it; else a degree on the staff record (DECISIONS 22)."""
+    tender takes CVs, if every CV of the person shows it; else a degree on the staff record (DECISIONS 22). ``behind``: degrees the tender names besides, each must be held;
+    ``diplomas``: the tender takes a diploma for it."""
+    def enough(degrees: list[dict[str, Any]]) -> dict[str, Any] | None:
+        held = education.of_kind(degrees, kind)
+        named = [education.holds(degrees, a) for a in behind or []]
+        return (named[0] if named else held) if held and all(named) else None
+
     for type_ in ("Educational Certificate", "Certification") if not education.is_a_job(kind) else ():
         for meta, pages, n, text in _own_papers(ctx, person, type_):
             if _in_force(text, ref):
                 continue
-            if held := education.of_kind(education.on_paper(text, ref.year + 1), kind):
+            if held := enough(education.on_paper(text, ref.year + 1)):
                 return _shown((meta, pages), {"page": n, "quote": held["entry"]}, "degree certificate in the person's name", False)
             line = next((s.strip() for s in text.split("\n") if _PROFESSIONAL.search(s)), None)
-            if line and re.search(r"\btechnical|\bqualified\b|\b(?-i:IT|ICT)\b", kind, re.I) and not _ATTENDED.search(text) and not _DONE.search(text) and _is_award(text):
+            if line and not behind and re.search(r"\btechnical|\bqualified\b|\b(?-i:IT|ICT)\b", kind, re.I) and not _ATTENDED.search(text) and not _DONE.search(text) and _is_award(text):
                 return _shown((meta, pages), {"page": n, "quote": line}, "professional certificate in the person's name", False)
-    papers = _cvs(ctx, person) if by_cv else []
+    papers = _cvs(ctx, person) if by_cv and not behind else []
     titles = [re.sub(r"s$", "", kind)] if education.is_a_job(kind) else ["Software Developer", "Software Engineer", "Programmer"]
     trained = re.search(r"qualified|graduate|technical", kind, re.I) and not education.is_a_job(kind)
     seen = [next((d for d in cv.degrees(pages, ref) if d["degree"] in _DEGREES), None) if trained else
             cv.says_role(pages, lambda t: any(_is_role(x, t) for x in titles)) for _, pages in papers]
     if seen and all(seen):
         return _shown(papers[0], seen[0], "the CV shows it", False)
-    held = education.of_kind(education.recorded(person, ref.year), kind)
+    held = enough(education.recorded(person, ref.year))
+    if not held and diplomas and re.search(r"\b(?-i:IT|ICT)\b|\btechnical|\bqualified\b", kind, re.I) and not education.is_a_job(kind) and all(not a["fields"] or "computing" in a["fields"] for a in behind or []):
+        held = education.computing_diploma(person, ref.year)
     return _recorded(held) if held else None
 
 
@@ -430,8 +438,11 @@ def _of_the_kind(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, p: dict[str, 
     unsure: list[tuple[dict[str, Any], int]] = []
     listed, shown, ids, on_record, only_possible = _on_the_return(ctx, ecr, unsure), [], [], [], []
     wants_papers, certified = education.wants_papers(crit), bool(certified_asks(crit))
+    behind, diplomas = education.asked_behind(further_asked(crit)), education.takes_diplomas(crit)
+    if behind == [] and not diplomas:
+        behind = None  # a diploma is named in a way that is not understood
     for person, line in listed:
-        got = _shows_kind(ctx, person, kind, cv_is_proof(crit), ref)
+        got = _shows_kind(ctx, person, kind, cv_is_proof(crit), ref, behind, diplomas)
         if got and (kept := _cite(bag, person, got, f"{_label(person)}, line {line} of the payroll return: {got['says']}", kind)):
             ids.append(kept)
             if "record" in got and wants_papers:
@@ -440,8 +451,9 @@ def _of_the_kind(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, p: dict[str, 
             shown.append(_label(person))
             p.setdefault("people", []).append({**_named(person, shown=True), "payroll_line": line})
             on_record += [_label(person)] if "record" in got else []
-    no_field = sum(1 for person, _ in listed if not education.of_kind(rec := education.recorded(person, ref.year), kind) and any(d["degree"] in education.ENGINEER and not d["fields"] for d in rec))
-    busy = further_asked(crit) or ((m := _BUSY_WITH.search(str(crit.get("requirement") or ""))) and m.group(0)) or ""
+    engineers = [rec for person, _ in listed if not education.of_kind(rec := education.recorded(person, ref.year), kind) and any(d["degree"] in education.ENGINEER for d in rec)]
+    no_field = sum(1 for rec in engineers if not any(d["fields"] for d in rec if d["degree"] in education.ENGINEER))
+    busy = (further_asked(crit) if behind is None else "") or ((m := _BUSY_WITH.search(str(crit.get("requirement") or ""))) and m.group(0)) or ""
     proven = len(shown) >= need and not busy and not certified  # people with certificates are counted by those, in a part of their own
     p["qualified_shown"] = 0 if busy else len(shown)
     p["evidence_ids"] += ids
@@ -465,7 +477,8 @@ def _of_the_kind(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, p: dict[str, 
     gap = (f"'{kind}' shown for {len(shown)} of the {need} people asked" if len(shown) < need else f"{len(shown)} people are shown to be '{kind}' ({need} asked)") + \
         ("; the certificates the row asks for are counted in a part of their own" if certified else "") + (f"; what the tender asks of them besides ('{busy}') is for a person to confirm" if busy else "") + \
         (f"; {len(only_possible)} more have the degree on the PMS record, but the tender asks for the certificates" if only_possible else "") + \
-        (f"; {no_field} more have an engineering degree whose field is not recorded" if no_field and len(shown) < need else "")
+        (f"; {no_field} more have an engineering degree whose field is not recorded" if no_field and len(shown) < need else "") + \
+        (f"; {len(engineers) - no_field} more have an engineering degree in another field: possible, a person decides" if len(engineers) > no_field and len(shown) < need else "")
     p["gaps"] = [gap, *(p.get("gaps") or [])]
     p["fixable"] = [*(p.get("fixable") or []), "degree or professional certificates of staff who are on the payroll return"]
 
@@ -1103,6 +1116,33 @@ def _payroll(ctx: Ctx, parts: list[dict[str, Any]]) -> tuple[int | None, int]:
     return next((p["payroll_shown"] for p in parts if p.get("payroll_shown") is not None), None), dict((c, n) for c, n in ctx.pms.get("staff_stats").get("by_company") or []).get(OWN, 0)
 
 
+def _role_stands(ctx: Ctx, row: dict[str, Any], role: dict[str, Any], parts: list[dict[str, Any]], verdict: dict[str, Any]) -> tuple[bool, str]:
+    """(may this role earn its marks, why not). The row's own Meets has been through the last check (stand.last_word). Where the row is not met, a role whose every part is proven
+    goes through the same check alone, with its own sentences and papers; no model, no answer or a doubt: no marks."""
+    from . import stand
+    from .pipeline import _judge_row
+    from .policy import finalize
+
+    if verdict.get("verdict") == MEETS:
+        return True, ""
+    others = [str(p["role"]) for p in row.get("personnel") or [] if p is not role and str(p.get("role")) != str(role["role"])]
+    said = A.own_text(str(row.get("requirement") or ""), str(role["role"]), others)
+    for other in sorted(others, key=len, reverse=True):
+        said = re.sub(rf"\b{re.escape(other)}s?\b", "[another role, judged apart]", said, flags=re.I)
+    fields = "; ".join(str(role[k]) for k in ("qualification", "field_years", "projects") if role.get(k)) + "".join(f"; {role['experience_years']:g} years" if isinstance(role.get("experience_years"), (int, float)) else "") + \
+        "".join(f"; {c}" for c in role.get("certifications") or [])
+    alone = {**{k: v for k, v in row.items() if k not in ("role_marks", "marking", "max_marks", "marks")}, "title": str(role["role"]), "personnel": [role], "check_types": [CHECK], "_types": [CHECK],
+             "requirement": f"{_need(role)} {role['role']}: {said.strip()}" + (f" ({fields.strip('; ')})" if fields.strip("; ") else "")}
+    try:
+        got = stand.last_word(ctx, alone, finalize(alone, [dict(p) for p in parts], verdict.get("evidence") or []), _judge_row)
+    except Exception as failed:  # noqa: BLE001 - whatever stops the last check, the role was not checked
+        return False, f"the last check stopped ({type(failed).__name__}), run this row again"
+    if got.get("verdict") == MEETS:
+        return True, ""
+    trace = got.get("last_word") or {}
+    return False, "the last check does not confirm: " + "; ".join(map(str, trace["not_confirmed"])) if trace.get("not_confirmed") else f"the last check could not be done ({trace.get('error') or 'no clear answer'}), run this row again"
+
+
 _MARKS_SAID = re.compile(r"(\d+(?:\.\d+)?)\s*(?:marks?|points?)\b", re.I)
 
 
@@ -1116,7 +1156,7 @@ def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[
         return verdict
     item, note = _scale(row, tq), ""
     most, own = float(item.get("max_marks") or 0), [p for p in verdict["parts"] if not p.get("report") and not p.get("formality")]
-    proven = possible = 0.0
+    proven, possible, held = 0.0, 0.0, []
     roles = [p for p in own if p.get("check_type") == CHECK]
     certified = next((p for p in own if "people_shown" in p), None)
     rule = S.read(item) if most else {"kind": "person", "person_reason": "the marks of this row are not printed or were not read"}
@@ -1125,12 +1165,14 @@ def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[
     elif row.get("role_marks") is not None:  # marks printed per role: a role earns its marks when every part of it is proven
         for role, m in zip(row["personnel"], row["role_marks"]):
             mine = [p for p in own if str(p.get("part")).startswith(f"{role['role']}: ")]
-            if m and mine and all(p["verdict"] == MEETS for p in mine):
+            stands, why = _role_stands(ctx, row, role, mine, verdict) if m and mine and all(p["verdict"] == MEETS for p in mine) else (False, "")
+            held += [f"{role['role']}: no marks proven, {why}"] if why else []
+            if stands:
                 proven += m["earns"]
             elif m and any(p["verdict"] in (MEETS, PARTIAL) or p.get("possible") for p in mine):
                 possible += m["most"]
         possible = min(possible, most - proven)
-        note = "marks per role, as printed"
+        note = "marks per role, as printed" + "".join(f"; {h}" for h in held)
     elif row.get("marks_by_steps") is False and row.get("max_marks") and not named_roles(row) and {float(x) for x in _MARKS_SAID.findall(str(row.get("requirement") or ""))} <= {most}:
         rule = {"kind": "plain"}  # one number of marks for the headcount as it stands, and no step in its own words
         proven, possible = (most, 0.0) if verdict["verdict"] == MEETS else (0.0, most)
@@ -1158,5 +1200,7 @@ def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[
     person = most - proven - possible if rule["kind"] == "person" and not proven and not possible else 0.0
     answer = MEETS if most and proven >= most else PARTIAL if proven > 0 else UTV  # DECISIONS 15 for every scored row; 21.4 gives Partially Meets to pass/fail rows only
     line = f"Marks: {proven:g} of {most:g} proven, {possible:g} more possible" + (f", {person:g} given by a person" if person else "") + (f" ({note})" if note else "") + "."
+    if held:
+        verdict = {**verdict, "review_reasons": [*(verdict.get("review_reasons") or []), *held], "needs_review": True}
     return {**verdict, "verdict": answer, "evidence_verdict": verdict["verdict"], "max_marks": most, "proven_marks": round(proven, 2), "possible_marks": round(possible, 2),
             "needs_person_marks": round(person, 2), "explanation": f"{line}\n{verdict.get('explanation') or ''}"}

@@ -150,6 +150,40 @@ def of_kind(degrees: list[dict[str, Any]], kind: str) -> dict[str, Any] | None:
     return (degrees or [None])[0] if re.search(r"\bgraduates?\b", kind, re.I) else None
 
 
+_DIPLOMA = re.compile(r"\bG\s?NIIT\b|\bPG\s?-?\s?DCA\w*|\bPG\s?-?\s?DAC\b|\bC\s?-?\s?DAC\b|\bDOEACC\b|\bADCSS?AA?\b|\bAPTECH\b", re.I)
+
+
+def computing_diploma(person: dict[str, Any], year: int | None = None) -> dict[str, Any] | None:
+    """A finished diploma in computing on the staff record ('DIPLOMA(IT)', 'POLY(CS)', GNIIT). It counts only where the tender accepts diplomas."""
+    for entry in person.get("education") or []:
+        entry = " ".join(str(entry).split())
+        years = [int(y) for y in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", entry)]
+        diploma = _DIPLOMA.search(entry) or (_LOWER.search(entry) and not re.search(r"\bITI\b", entry, re.I) and "computing" in fields_of(entry))
+        if diploma and not _UNFINISHED.search(entry) and not _COURSE.search(entry) and not (year and years and max(years) >= year):
+            return {"degree": "DIPLOMA", "fields": {"computing"}, "entry": entry}
+    return None
+
+
+def takes_diplomas(crit: dict[str, Any]) -> bool:
+    """The tender itself says that a diploma is enough: 'degree or diploma', 'diploma holders are accepted'. Named beside 'and' or 'not' it is something else."""
+    text = f"{crit.get('requirement') or ''} . {crit.get('evidence_required') or ''}"
+    said = [s for s in re.split(r"(?<=[a-z)])[.;]\s+|\s\.\s|\n", text) if re.search(r"\bdiplomas?\b", s, re.I)]
+    return bool(said) and all(re.search(r"(?:/|\bor\b)\s*(?:an?\s+)?(?:\w+\s+)?diplomas?\b|\bdiplomas?\s*(?:/|\bor\b)|\bdiploma\s+holders?\s+(?:are|will\s+be|shall\s+be|may\s+be)\s+(?:also\s+)?(?:accepted|considered|eligible|allowed)\b|"
+                                        r"\b(?:with|having|holding)\s+an?\s+diploma\b", s, re.I) and not re.search(r"\bnot\b|\bno\b|\band\s+(?:an?\s+)?(?:\w+\s+)?diploma", s, re.I) for s in said)
+
+
+_ONLY_A_DEGREE = set("""with having holding possessing who hold have has a an any the degree degrees diploma diplomas bachelor bachelors master masters graduate graduates graduation graduated in of or computer computers
+science sciences it information technology engineering application applications software higher holder holders qualification qualifications s b e be tech btech m me mtech mca bca sc bsc msc""".split())
+
+
+def asked_behind(words: str) -> list[dict[str, Any]] | None:
+    """What stands behind the people counted, when it asks a degree and nothing else ('with a degree or diploma in computer science'): the degrees as in asked(), [] when a
+    diploma alone is named. None when any word asks something more."""
+    if not re.search(r"\b(?:degree|diploma|bachelor|master|graduat\w*|MCA|BCA|B\.?\s?E\b|[BM]\.?\s?Tech|[BM]\.?\s?Sc)", words, re.I) or not {w for w in re.findall(r"[a-z]+", words.lower())} <= _ONLY_A_DEGREE:
+        return None
+    return asked(re.sub(r"(?:/|\bor\b)?\s*(?:\ban?\s+)?\bdiplomas?\b\s*(?:/|\bor\b)?", " ", words, flags=re.I))
+
+
 def wants_papers(crit: dict[str, Any]) -> bool:
     """The tender asks for degree certificates, copies or mark sheets as the proof: the record alone is then only possible."""
     return bool(_WANTS_PAPERS.search(f"{crit.get('evidence_required') or ''} . {crit.get('requirement') or ''}"))
