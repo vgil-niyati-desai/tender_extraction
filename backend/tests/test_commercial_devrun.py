@@ -11,6 +11,7 @@ from backend.app.commercial import contradictions as con, flags  # noqa: E402
 from backend.app.financial.checks import findings  # noqa: E402
 from backend.app.rubric import commercial_financial as cf, term_words as w  # noqa: E402
 from backend.app.rubric.gateway import CallResult, GatewayError  # noqa: E402
+from backend.app.settings import settings  # noqa: E402
 from test_commercial_financial_reading import _add, _page  # noqa: E402
 from test_commercial_review import P, _one, _two  # noqa: E402
 
@@ -48,6 +49,68 @@ def test_a_clause_read_whole_and_in_part_is_one_row():
 def test_no_contradiction_between_different_things(topic, a, b, va, vb):
     found, rows = _two(topic, a, b, va, vb)
     assert len(rows) == 2 and not found, found
+
+
+Y, M, D = (lambda n: dict(number=n, unit="years")), (lambda n: dict(number=n, unit="months")), (lambda n: dict(number=n, unit="days"))
+PC = lambda n: dict(number=n, unit="%")  # noqa: E731
+
+
+@pytest.mark.parametrize("topic,a,b,va,vb", [
+    ("support_period", "The Bidder shall provide onsite support till the end of stabilization period of three (3) months post go-live.", "The Bidder shall provide remote support during the ATS period of four (4) years.", M(3), Y(4)),
+    ("support_period", "Helpdesk Support From Go-Live to 6 months", "Operations & Maintenance (O&M) From Go-Live to 3 years", M(6), Y(3)),
+    ("support_period", "Provide AMC Support for 24 months after warranty period.", "Provide Onsite Technical Support for 36 Months at SPFO, Mumbai.", M(24), M(36)),
+    ("sla_uptime", "Backup Services 98.0% Monthly", "Database Services 99.5% Monthly", PC(98), PC(99.5)), ("sla_uptime", "Security Services (WAF/IDS) 99.9% Monthly", "Ensure 99.5% availability of hosted applications.", PC(99.9), PC(99.5)),
+    ("sla_uptime", "99.95% calls should be resolved in given final resolution time.", "Availability of the solution 99.98%", PC(99.95), PC(99.98)),
+    ("contract_period", "Development & Go Live duration for the Mobile Application will be 2 Months", "Contract shall be for a period of 5.2 years.", M(2), Y(5.2)),
+    ("contract_period", "The project execution period shall be 3 months.", "The tender will be for 5 years. Hon'ble commissioner reserved the right to increase the period.", M(3), Y(5)),
+    ("contract_period", "Phase I: Onsite system study. Period - 2 Months from the Work order", "Phase III: Realtime customization. Period - 3 Months from the date of hosting", M(2), M(3)),
+    ("contract_period", "24 weeks implementation and 36 months Operations & Maintenance (42 months in total)", "The partner shall contribute over three (3) years.", dict(number=24, unit="weeks"), Y(3)),
+    ("contract_period", "The Starting Date for the commencement of Services is seven (7) days after contract signing.", "The project is for a period of 36 months.", D(7), M(36)),
+    ("contract_period", "Performance Bank Guarantee of 5% of the total project cost, valid for 66 months", "the contract period of 5 years from signing", M(66), Y(5)),
+    ("security_timing", "3% of contract value within 7 days from the notification of the award", "In the event of any contract amendment, the agency shall, within 21 days of receipt of such amendment, furnish the amendment to the security deposit.", D(7), D(21)),
+    ("extension", "The Authority may require migration to the State Data Centre on ninety (90) days' written notice.", "the Authority may extend the contract for up to six (6) months at the same rates.", D(90), M(6)),
+    ("termination_default", "Where a suspension not consequent on the default of the Bidder continues for more than three (3) months, the Bidder may request to terminate.", "The Authority may terminate by written notice of thirty (30) days.", M(3), D(30)),
+    ("firm_price", "Unless mutually agreed, the rates shall remain firm.", "The price quoted by Bidder should not change due to exchange rate fluctuations, inflation, increase in custom duty or excise tax.", {}, {}),
+    ("firm_price", "The price shall remain firm, however, any increase in statutory levies shall be paid.", "Tenders with price variation clause are liable to be summarily rejected.", {}, {}),
+    ("firm_price", "The Contract Price shall be a fixed lump-sum.", "If there is any unforeseen change in the levies or rate of levy with respect to indirect taxes, the price shall be increased.", {}, {}),
+    ("ip_ownership", "All software developed specifically for the Authority shall vest in GHMC.", "The Bidder shall retain ownership of its Background IP, and shall grant to GHMC a perpetual licence.", dict(who=["client_custom"]), dict(who=["licence"])),
+    ("ip_ownership", "The title in the Confidential Information and software shall remain with the Bank.", "All rights in the software shall remain a property of the Bidder.", dict(who=["client_all"]), dict(who=["bidder"]))])
+def test_no_contradiction_in_the_other_tenders(topic, a, b, va, vb):
+    found, rows = _two(topic, a, b, va, vb)
+    assert len(rows) == 2 and not [f for f in found if f["kind"] in ("conflict", "unclear")], found
+
+
+@pytest.mark.parametrize("topic,a,b,va,vb,kind", [
+    ("contract_period", "The project execution period shall be 6 months.", "The project execution period shall be 3 months.", M(6), M(3), "conflict"),
+    ("contract_period", "The contract is for 5 years.", "Implementation contract for 7 years.", Y(5), Y(7), "unclear"),
+    ("support_period", "Helpdesk support for 6 months", "Helpdesk support for 12 months", M(6), M(12), "conflict"), ("support_period", "AMC of 3 years", "AMC of 5 years", Y(3), Y(5), "conflict"),
+    ("sla_uptime", "Backup Services 98.0% Monthly", "Backup Services 99% Monthly", PC(98), PC(99), "conflict"), ("sla_uptime", "Uptime of 99.5% monthly", "Uptime of 99.9% monthly", PC(99.5), PC(99.9), "conflict"),
+    ("security_timing", "within 15 days of receipt of the LOA", "within 30 days from the receipt of Letter of Intent", D(15), D(30), "conflict"), ("extension", "extendable for 2 years", "extendable by 3 years", Y(2), Y(3), "conflict"),
+    ("firm_price", "Prices shall remain firm.", "Prices may be increased by 5% every year.", {}, {}, "conflict"),
+    ("ip_ownership", "The IPR of complete IT system shall lie with the Department.", "The intellectual property of the overall solution presented by the agency will remain with the agency. However, any customizations will become the property of the Department.", dict(who=["client_all"]), dict(who=["client_custom"]), "conflict"),
+    ("ip_ownership", "The vendor retains ownership of the base software product.", "All customizations done specifically for IIITG shall be the property of IIITG.", dict(who=["bidder"]), dict(who=["client_custom"]), "unclear")])
+def test_what_really_differs_is_still_said(topic, a, b, va, vb, kind):
+    found, rows = _two(topic, a, b, va, vb)
+    assert len(rows) == 2 and kind in [f["kind"] for f in found], found
+
+
+def test_empty_lines_are_not_sent_and_nothing_else_is_lost():
+    class Seen:
+        calls = []
+
+        def chat(self, **kw):
+            seen.append(kw["messages"][-1]["content"])
+            return CallResult('{"rows": [{"topic": "em", "text": "2.6. EMD : Rs. 50,000/-", "page": 1, "number": 50000, "unit": "INR"}]}', "", "stop", {}, {"response_model": "m"})
+
+    seen, page = [], _page(1, "2.6. EMD \n \n \u00a0\n\t\n : Rs. 50,000/-\nnext  line\n\nlast")
+    rubric = {}
+    cf.add(rubric, [page], [], Seen, settings)
+    assert "2.6. EMD\n : Rs. 50,000/-\nnext  line\nlast" in seen[0] and page["text"].count("\n") == 7
+    assert [(r["topic"], r["number"]) for r in rubric["commercial_terms"]] == [("emd", 50000)]
+
+
+def test_a_subject_the_model_cut_off_is_known_only_when_it_can_be_one():
+    assert [cf._topic(x) for x in ("em", "EMD", "emd_ex", "Bid Validity", "security_", "price_", "p", "", None, "banana")] == ["emd", "emd", "emd_exemption", "bid_validity", "security_", "price_", "p", "", "", "banana"]
 
 
 def test_prices_locked_for_five_years_and_rising_after_are_one_plan():

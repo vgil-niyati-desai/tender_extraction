@@ -30,7 +30,7 @@ TERMS = {  # topic: what the model is told
     "security_timing": "how soon after the award the performance guarantee is to be given: number and unit",
     "security_validity": "how long the performance guarantee must stay valid, also as time beyond the contract: number and unit",
     "retention": "money held back until later: number in %",
-    "payment_milestone": "one row per milestone: number in %, base",
+    "payment_milestone": "one row per milestone or cost head, also when it only says monthly or quarterly: number in %, base",
     "payment_period": "days or months until an invoice is paid",
     "advance_payment": "advance or mobilisation advance; who = allowed or not_allowed",
     "pay_when_paid": "the bidder is paid only after the buyer's own client has paid",
@@ -66,7 +66,7 @@ RULES = {
     "blank_price": "what an empty or zero price means",
     "arithmetic": "which figure wins when totals, rates or words differ",
     "price_envelope": "where prices may or may not be shown (technical bid, separate cover)",
-    "separate_price_file": "the price form is in another file or only on the portal",
+    "separate_price_file": "the price form or bill of material is in another file, attached separately, or only on the portal",
     "reverse_auction": "reverse auction",
     "stated_count": "a number of branches, users, sites, servers or licences the scope names; number, and unit = the thing counted",
 }
@@ -228,13 +228,20 @@ def _repeats(rows: list[dict], raw: list[tuple]) -> list[dict]:
     return [r for n, r in enumerate(rows) if not any(m != n and within(n, m) for m in range(len(rows)))]
 
 
+def _topic(value: Any) -> str:
+    """The subject the model names. It sometimes stops early ('em' for 'emd'): the shortest name that starts so, when every other one goes on from it."""
+    v = re.sub(r"[\s\-]+", "_", str(value or "").strip().lower())
+    known = sorted((k for k in (*TERMS, *RULES, "price_line") if len(v) > 1 and k.startswith(v)), key=len)
+    return known[0] if known and all(k.startswith(known[0]) for k in known) else v
+
+
 def sort_rows(rows: list[dict], page_text: dict[tuple[str, int], str]) -> tuple[dict[str, list[dict]], int]:
     """(the three blocks, rows that name no known subject)."""
     blocks: dict[str, list[dict]] = {"commercial_terms": [], "price_schedule": [], "price_rules": []}
     raw: dict[str, list[tuple]] = {"commercial_terms": [], "price_rules": []}
     unknown = 0
     for row in rows:
-        topic, page = str(row.get("topic") or "").strip().lower(), page_text.get((row["file"], row["page"]), "")
+        topic, page = _topic(row.get("topic")), page_text.get((row["file"], row["page"]), "")
         row = {**row, "topic": topic}
         if topic in TERMS or topic in RULES:
             name = "commercial_terms" if topic in TERMS else "price_rules"
@@ -263,6 +270,11 @@ def _letters(text: Any) -> str:
 def _places(pages: list[dict]) -> str:
     named = [f"{p['file']} p.{p['page']}" for p in pages]
     return ", ".join(named[:12]) + (f" and {len(named) - 12} more" if len(named) > 12 else "")
+
+
+def _lean(page: dict) -> dict:
+    """The page without its empty lines: a model that copies '2.6. EMD' and dozens of blank lines after it does not stop until its answer is cut off."""
+    return {**page, "text": re.sub(r"[^\S\n]*\n(?:[^\S\n]*\n)+", "\n", str(page.get("text") or ""))}
 
 
 def _left_out(pages: list[dict], reissued: list[tuple[str, list[dict]]]) -> list[str]:
@@ -324,7 +336,7 @@ def add(rubric: dict, pages: list[dict], amendments: list[tuple[str, list[dict]]
         again = [p for _, pgs in reissued or [] for p in pgs if _letters(p.get("text")) not in known or p.get("method") == "read_failed"]
         every, gw = pages + [p for _, pgs in amendments for p in pgs] + again, gateway()
         before = len(getattr(gw, "calls", []))
-        got = read_rows(every, gw, cfg, purpose=PURPOSE, system=SYSTEM, fields=FIELDS, distinct=lambda row: tuple(row.get(f) for f in DISTINCT))
+        got = read_rows([_lean(p) for p in every], gw, cfg, purpose=PURPOSE, system=SYSTEM, fields=FIELDS, distinct=lambda row: tuple(row.get(f) for f in DISTINCT))
         calls = [c for c in list(getattr(gw, "calls", []))[before:] if c.get("purpose") == PURPOSE]
         rfp, names = " ".join(_letters(p.get("text")) for p in pages), {n for n, _ in reissued or []}
         got.rows = [r for r in got.rows if r["file"] not in names or _letters(r["text"]) not in rfp]  # the unchanged clauses of a reprint are the RFP's
