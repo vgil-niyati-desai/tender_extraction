@@ -33,6 +33,7 @@ WHERE = {
     "evaluation_formula": ("price_formula",), "evaluated_total": ("evaluated_part",), "reverse_auction": ("reverse_auction",), "boq_file": ("separate_price_file",),
 }
 CAPS = {"ld_cap", "sla_cap"}
+COMMERCIAL = set(list(WHERE)[:29])
 PRESENT = {"contract_extension": "allowed", "termination_convenience": "allowed", "arbitration": "provided", "insurance": "required", "integrity_pact": "required", "local_content": "required", "reverse_auction": "used",
            "data_localisation": "in_india", "price_escalation": "firm"}  # a row of the topic is the app's 'yes'
 
@@ -152,6 +153,9 @@ def score_topic(entry: dict, rubric: dict, files: dict[str, str]) -> dict[str, A
     rows = rows_of(topic, rubric)
     spoken = bool(rows) or topic == "evaluation_method" and bool((rubric.get("evaluation_method") or {}).get("type")) \
         or topic == "boq_file" and ((rubric.get("block_status") or {}).get("price_schedule") or {}).get("state") in ("found", "separate_file")
+    block = "commercial_terms" if topic in COMMERCIAL else "price_rules"
+    if ((rubric.get("block_status") or {}).get(block) or {}).get("state") not in ("found", "none"):  # nothing was read: silence is no answer
+        return {"answered": False, "value": False, "page": False, "invented": False, "stray": 0, "wrong": ["nothing was read"]}
     if status == "not_stated":
         return {"answered": not spoken, "value": not spoken, "page": not spoken, "invented": spoken, "stray": 0}
     if status == "separate_file":  # the tender names a file that is not there: no figure may be shown for it
@@ -162,7 +166,8 @@ def score_topic(entry: dict, rubric: dict, files: dict[str, str]) -> dict[str, A
     check = entry.get("check") or []
     value = spoken and any(all(value_ok(topic, k, v.get(k), rows, rubric) for k in check) for v in versions)
     right = set().union(*(_pages(x.get("evidence"), files) for x in [entry, *unclear]))
-    page = any((_file(r.get("file")), r.get("page")) in right for r in rows) or not rows and spoken  # a value kept elsewhere in the rubric has no page of its own here
+    shown = rows + (rubric.get("price_schedule") or [] if topic == "boq_file" else [])  # the form's own lines show where it stands
+    page = any((_file(r.get("file")), r.get("page")) in right for r in shown)
     known = numbers([entry.get("value"), *[v.get("value") for v in entry.get("variants") or []]])
     figures = [r.get("cap") if topic in CAPS else r.get("number") for r in rows]
     stray = sum(1 for f in figures if f is not None and not any(same(f, k) for k in known)) if numbers([(entry.get("value") or {}).get(k) for k in check]) else 0
@@ -173,45 +178,33 @@ def _words(v: Any) -> set[str]:
     return set(re.findall(r"[a-z0-9]{2,}", norm(v)))
 
 
-def score_lines(key: list[dict], rows: list[dict], files: dict[str, str]) -> tuple[Counter, list[str]]:
-    """Lines are matched by their words on the same page first, then on any page; every app line answers one key line."""
-    n, misses, free = Counter(), [], list(range(len(rows)))
+def match_lines(key: list[dict], rows: list[dict], files: dict[str, str]) -> tuple[dict[int, dict[str, Any]], int]:
+    """({place of a line in the key: found, page, cells, why}, lines the tender does not print). Lines are matched by their words, on the same page
+    first; every app line answers one key line. A total, a tax row and a line only one reader saw are no miss and no invention."""
+    free = list(range(len(rows)))
 
-    def best(entry: dict) -> int | None:
-        want, where = _words(entry.get("description")), (files.get((entry.get("source") or {}).get("file"), ""), (entry.get("source") or {}).get("page"))
-        def rate(i):
-            have = _words(rows[i].get("text"))
-            return len(want & have) / max(1, len(want | have)), (_file(rows[i].get("file")), rows[i].get("page")) == where, norm(rows[i].get("item_no")) == norm(entry.get("line_no"))
-        ranked = sorted(free, key=lambda i: (rate(i)[1], rate(i)[0], rate(i)[2]), reverse=True)
-        got = next((i for i in ranked if rate(i)[0] >= 0.5 or len(want & _words(rows[i].get("text"))) >= 0.8 * min(len(want), len(_words(rows[i].get("text")))) > 0 and rate(i)[1]), None)
+    def rate(entry: dict, i: int) -> tuple[bool, float, bool]:
+        want, have = _words(entry.get("description")), _words(rows[i].get("text"))
+        where = (files.get((entry.get("source") or {}).get("file"), ""), (entry.get("source") or {}).get("page"))
+        near = (_file(rows[i].get("file")), rows[i].get("page")) == where
+        share, inside = len(want & have) / max(1, len(want | have)), len(want & have) / max(1, min(len(want), len(have)))
+        return near, share if share >= 0.5 or near and inside >= 0.8 else 0.0, norm(rows[i].get("item_no")) == norm(entry.get("line_no"))
+
+    out: dict[int, dict[str, Any]] = {}
+    for n, e in sorted(enumerate(key), key=lambda x: x[1].get("kind") != "line"):  # real lines choose first
+        ranked = sorted(((rate(e, i), -i) for i in free), reverse=True)
+        got = next((-i for r, i in ranked if r[1]), None)
         if got is not None:
             free.remove(got)
-        return got
-
-    for e in sorted(key, key=lambda x: x.get("kind") != "line"):  # real lines choose first
-        got = best(e)
         if e.get("kind") != "line":
-            continue  # a total, a tax row, a line only one reader saw: no miss, no invention
-        n["lines"] += 1
-        if got is None:
-            misses.append(f"line not found: {e.get('line_no')} {str(e.get('description'))[:80]}")
             continue
-        row, skip = rows[got], set(e.get("open_cells") or [])
-        n["found"] += 1
-        n["page"] += row.get("page") == (e.get("source") or {}).get("page")
-        good = True
-        for cell, field in (("line_no", "item_no"), ("quantity", "quantity"), ("unit", "quantity_unit")):
-            if cell in skip or e.get(cell) is None:
-                continue
-            ok = same(e[cell], row.get(field)) if cell == "quantity" else norm(e[cell]) == norm(row.get(field))
-            n[f"{cell}_asked"] += 1
-            n[f"{cell}_right"] += ok
-            good &= ok
-            if not ok:
-                misses.append(f"{cell}: {row.get(field)!r}, key {e[cell]!r}: {str(e.get('description'))[:60]}")
-        n["all_cells"] += good
-    n["invented"] = len(free)
-    return n, misses
+        cells: dict[str, bool] = {}
+        if got is not None:
+            for cell, field in (("line_no", "item_no"), ("quantity", "quantity"), ("unit", "quantity_unit")):
+                if cell not in (e.get("open_cells") or []) and e.get(cell) is not None:
+                    cells[cell] = same(e[cell], rows[got].get(field)) if cell == "quantity" else norm(e[cell]) == norm(rows[got].get(field))
+        out[n] = {"found": got is not None, "page": got is not None and rate(e, got)[0], "cells": cells}
+    return out, len(free)
 
 
 def score(key: dict, runs: dict[str, dict | None]) -> dict[str, Any]:
@@ -245,9 +238,14 @@ def score(key: dict, runs: dict[str, dict | None]) -> dict[str, Any]:
             if not row["all"] or row["stray"]:
                 misses.append({"tender": name, "topic": entry["topic"], "status": entry["status"], "sure": entry.get("sure") is not False, **got, "says": entry.get("says"),
                                "app": [{k: r.get(k) for k in ("page", "number", "unit", "per", "cap", "who", "text")} for r in rows_of(entry["topic"], rubric or {})][:4]})
-        n, bad = score_lines(tender.get("price_lines") or [], [r for r in (rubric or {}).get("price_schedule") or [] if isinstance(r, dict)], files)
-        lines.update(n)
-        misses += [{"tender": name, "topic": "price_line", "says": b} for b in bad]
+        found, invented = match_lines(tender.get("price_lines") or [], [r for r in (rubric or {}).get("price_schedule") or [] if isinstance(r, dict)], files)
+        lines["invented"] += invented
+        for n, x in found.items():
+            lines.update(lines=1, found=x["found"], page=x["page"], all_cells=x["found"] and all(x["cells"].values()))
+            for cell, ok in x["cells"].items():
+                lines.update({f"{cell}_asked": 1, f"{cell}_right": ok})
+            if not (x["page"] and all(x["cells"].values())):
+                misses.append({"tender": name, "topic": f"line {n}", **x, "says": tender["price_lines"][n].get("description")})
     total = sum(topics.values(), Counter())
     return {"total": total, "kinds": dict(kinds), "topics": dict(topics), "unsure": unsure, "lists": lists, "lines": lines, "state": state, "misses": misses}
 

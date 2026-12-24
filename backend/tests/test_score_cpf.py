@@ -27,7 +27,7 @@ KEY = {"format": "cpf_key/1", "tenders": {"k01": {
         _e("contract_period", "support_term", {"period": [{"n": 4, "unit": "months", "what": "build"}, {"n": 2, "unit": "years", "what": "support"}]}, ["period"], 4),
         _e("payment_milestones", "payment", {"milestones": [{"milestone": "a", "percent": 30}, {"milestone": "b", "percent": 30}, {"milestone": "c", "percent": 40}, {"milestone": "balance"}]}, ["milestones"], 5),
         _e("sla_uptime", "sla", {"percent": 99.5}, ["percent"], 6, conflict=True, variants=[{"value": {"percent": 99.9}, "evidence": [{"file": "main", "page": 7}], "governs": "unclear"}]),
-        _e("retention", "payment"), _e("indemnity_free", "x") if False else _e("insurance", "bid_papers")],
+        _e("retention", "payment"), _e("insurance", "bid_papers")],
     "price_rules": [_e("tax_basis", "tax_basis", {"gst": "exclusive"}, ["gst"], 8), _e("evaluation_method", "evaluation", {"method": "QCBS", "technical_weight": 70, "financial_weight": 30}, ["method", "technical_weight", "financial_weight"], 9),
                     _e("boq_file", "price_lines", {"where": "in_document"}, ["where"], 10)],
     "price_lines": [{"kind": "line", "line_no": "1", "description": "Meter reading app, support", "unit": "per meter per month", "quantity": 1200, "source": {"file": "main", "page": 10}, "open_cells": []},
@@ -37,7 +37,7 @@ B = ("commercial_terms", "price_rules", "price_schedule")
 APP = {"commercial_terms": [
     _r("emd", number=50000.0, unit="INR"), _r("tender_fee", 2), _r("delay_damages", 3, number=0.4, unit="%", per="week", cap=8.0), _r("delay_damages", 3, number=0.9, unit="%", per="week"),
     _r("contract_period", 4, number=4, unit="months"), _r("contract_period", 4, number=2, unit="years"), *[_r("payment_milestone", 5, number=n, unit="%") for n in (30, 30, 40)], _r("sla_uptime", 6, number=99.5, unit="%")],
-    "price_rules": [_r("tax_basis", 8, who=["excluded"])], "evaluation_method": {"type": "QCBS", "technical_weight": 0.7, "commercial_weight": 0.3},
+    "price_rules": [_r("tax_basis", 8, who=["excluded"]), _r("award_rule", 9, who=["QCBS"], number=70)], "evaluation_method": {"type": "QCBS", "technical_weight": 0.7, "commercial_weight": 0.3},
     "price_schedule": [{"text": "Meter reading app, support", "item_no": "1", "quantity": "1,200", "quantity_unit": "per meter per month", "file": "River RFP.pdf", "page": 10}, {"text": "Training of staff", "item_no": "2", "quantity": "7", "file": "River RFP.pdf", "page": 10},
                        {"text": "Total of all prices", "item_no": "3", "file": "River RFP.pdf", "page": 10}, {"text": "Extra work on request", "item_no": "4", "file": "River RFP.pdf", "page": 10}],
     "block_status": {b: {"state": "found", "complete": True} for b in B}}
@@ -117,7 +117,7 @@ def test_lines_lose_for_wrong_cells_misses_and_inventions():
 
 def test_a_file_that_is_not_there():
     key = {"format": "cpf_key/1", "tenders": {"k01": {"files": [], "commercial_terms": [_e("sla_uptime", "sla", status="separate_file")], "price_rules": [_e("boq_file", "price_lines", {"where": "separate_file"}, ["where"])]}}}
-    say = lambda state, rows=(): S.score(key, {"k01": {"commercial_terms": list(rows), "block_status": {"price_schedule": {"state": state}}}})["topics"]  # noqa: E731
+    say = lambda state, rows=(): S.score(key, {"k01": {"commercial_terms": list(rows), "block_status": {"price_schedule": {"state": state}, "commercial_terms": {"state": "none"}, "price_rules": {"state": "found"}}}})["topics"]  # noqa: E731
     assert say("separate_file")["boq_file"]["value"] == 1 and say("found")["boq_file"]["value"] == say("none")["boq_file"]["value"] == 0
     assert say("none")["sla_uptime"]["all"] == 1 and say("none", [_r("sla_uptime", number=99, unit="%")])["sla_uptime"]["invented"] == 1
 
