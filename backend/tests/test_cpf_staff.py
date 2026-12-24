@@ -204,6 +204,9 @@ def test_judge_answers_every_row_once_with_people_papers_and_marks(tmp_path, mon
     got, whole = _judge(tmp_path, monkeypatch, rows, [manager(), {"designation": "NETWORK ENGINEER", "cvs": [cv_text("Network Engineer", "Jan 2015")]}])
     assert [r["id"] for r in whole["rows"]] == ["a", "b", "c", "d"] and whole["bid_date"] == "2026-10-14"
     assert got["a"]["verdict"] == M and any(e["document"] == "e1" and e["page"] == 1 for p in got["a"]["parts"] for e in p["proof"])
+    for r in whole["rows"]:  # nothing without a page stands under the proof
+        assert all(e["document"] and e["page"] or e["degree_on_record"] for p in r["parts"] for e in p["proof"]) and all(p["proof"] for p in r["parts"] if p["verdict"] == M)
+    assert any(e["quote"].startswith("PMS staff register") for e in got["a"]["parts"][0]["also_seen"])
     assert (got["b"]["verdict"], got["b"]["proven_marks"], got["b"]["possible_marks"], got["b"]["max_marks"]) == (P, 5, 4, 9)
     assert {"staff_id": "p1", "for": "Project manager: work in the role", "shown": True, "papers": ["cv1-0"]} in got["b"]["people"]
     assert got["c"]["verdict"] == U and "not judged" in got["c"]["error"] and got["d"]["verdict"] != M

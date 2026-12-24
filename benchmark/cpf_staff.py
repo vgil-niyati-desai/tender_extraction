@@ -183,11 +183,15 @@ def _answer(id_: str, v: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def _parts(v: dict[str, Any]) -> list[dict[str, Any]]:
-    papers = {e["id"]: e for e in v.get("evidence") or []}
-    return [{"part": p.get("part"), "verdict": p.get("verdict"), "proof": [
-        {"document": e.get("pms_doc_id"), "file": e.get("file_name"), "date": e.get("document_date"), "page": e.get("page"), "quote": e.get("quote"), "shows": e.get("fact"),
-         "degree_on_record": bool((e.get("values") or {}).get("recorded_degree"))}
-        for i in p.get("evidence_ids") or [] if (e := papers.get(i))]} for p in v.get("parts") or []]
+    """The parts with their proof: a document with its page, or a degree on the PMS record. What else the app looked at (a count on the staff register, the entry of a
+    document) stands under ``also_seen``: it proves nothing (DECISIONS 13a)."""
+    papers, out = {e["id"]: e for e in v.get("evidence") or []}, []
+    for p in v.get("parts") or []:
+        seen = [{"document": e.get("pms_doc_id"), "file": e.get("file_name"), "date": e.get("document_date"), "page": e.get("page"), "quote": e.get("quote"), "shows": e.get("fact"),
+                 "degree_on_record": bool((e.get("values") or {}).get("recorded_degree"))} for i in p.get("evidence_ids") or [] if (e := papers.get(i))]
+        proof = [e for e in seen if e["document"] and e["page"] or e["degree_on_record"]]
+        out.append({"part": p.get("part"), "verdict": p.get("verdict"), "proof": proof, "also_seen": [e for e in seen if e not in proof]})
+    return out
 
 
 def shown(rubric: dict[str, Any], judged: dict[str, Any], warnings: list[str], ids: dict[str, str]) -> dict[str, Any]:
