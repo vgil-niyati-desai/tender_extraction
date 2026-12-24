@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     how.add_argument("--dry-run", action="store_true")
     how.add_argument("--gpu-released", action="store_true")
     a = ap.parse_args(argv)
-    cfg = replace(settings, rubric_max_inflight=3)
+    cfg = replace(settings, rubric_max_inflight=min(settings.rubric_max_inflight, 3))  # RUBRIC_MAX_INFLIGHT lowers it
     key: dict[str, list[dict]] = {}
     for r in json.loads(KEY.read_text(encoding="utf-8"))["rows"]:
         key.setdefault(r["tender"], []).append(r)

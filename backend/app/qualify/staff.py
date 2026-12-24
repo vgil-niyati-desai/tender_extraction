@@ -156,6 +156,21 @@ def _for_the_headcount(crit: dict[str, Any]) -> dict[str, Any]:
     return {**crit, "requirement": said, "personnel": [], "counted": odd}
 
 
+def as_checked(crit: dict[str, Any]) -> dict[str, Any]:
+    """The row as the last check reads it: without the marks it earns, words that only describe a total ('100 employees, including technical and support staff'), and of a headcount its day
+    and 'permanent'. The rules have read them all, and this check could see none of them in a paper."""
+    said = str(crit.get("requirement") or "")
+    marks = _marks_named(crit)
+    if marks:
+        said = re.sub(r"\s*[:=–-]?\s*\b(\d+(?:\.\d+)?)\s*(?:marks?|points?)\b", lambda m: "" if float(m.group(1)) in marks else m.group(0), said, flags=re.I)
+    if C._TOTAL_INCLUDING.search(said):
+        said = re.sub(r"[,\s]*\b(?:including|incl\.?|comprising|consisting\s+of|covering)\b[^.;]*", lambda m: m.group(0) if A.NUMBER.search(m.group(0)) else "", said, flags=re.I)
+    if crit.get("_types") == ["personnel"]:  # the day a headcount is asked for is held against the payroll return by code (DECISIONS 21)
+        said = re.sub(r"\b(?:permanent|regular)\s+(?=(?:employees|staff|personnel|manpower)\b)", "", said, flags=re.I)  # stays Meets with a note for a person (coordinator, 24 Dec)
+        said = re.sub(rf"\s*,?\s*\b(?:as\s+)?(?:on|of|at)\s+(?:{A._DATE}|(?:the\s+)?(?:last\s+|due\s+|closing\s+)?date\s+of\s+(?:the\s+)?(?:bid\s+|tender\s+)?submission(?:\s+of\s+(?:the\s+)?(?:bids?|tenders?|proposals?))?|(?:the\s+)?bid\s+(?:submission\s+)?date)", "", said, flags=re.I)
+    return {**crit, "requirement": said.strip()} if said.strip() and said != crit.get("requirement") else crit
+
+
 def rows(rubric: dict[str, Any]) -> list[dict[str, Any]]:
     """The staff rows a run judges: those that decide the bid or earn marks. What only the winner must bring is not judged. Rows about people say which check
     reads them: a headcount to be shown by an undertaking is still a headcount."""
@@ -527,7 +542,7 @@ def _of_the_kind(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, p: dict[str, 
     proven = len(shown) >= need and not busy and not certified  # people with certificates are counted by those, in a part of their own
     p["qualified_shown"] = 0 if busy else len(shown)
     p["evidence_ids"] += ids
-    p["explanation"] = f"{p['explanation']} The payroll return proves the number of people only. {len(listed)} of its {ecr['members']} members match one person on the staff register by name; " \
+    p["explanation"] = f"{p['explanation']} The payroll return proves the number of people only. {len(listed)} of its {ecr['members']} members were each matched by name to a person of their own on the staff register; " \
         f"{len(shown)} of these are shown to be '{kind}' ({need} asked), {len(on_record)} of them by a {education.FROM_RECORD}."
     if unsure:
         p["needs_review"] = [*(p.get("needs_review") or []), "not counted, the name on the return is not quite the same, a person confirms: " + ", ".join(f"{_label(q)} (line {n})" for q, n in unsure[:20])]

@@ -24,6 +24,7 @@ Reply with one JSON object and nothing else."""
 FIELD_SYSTEM = f"""You read the CV of one person for a tender. You are told the ROLE, the EXPERIENCE ASKED, and the dated JOBS of the CV with their numbered lines.
 For EVERY job say whether the person's own work in it is the experience asked.
 - "yes": lines of that job say what the person did there, and it is the experience asked. "Relevant experience" means work as the ROLE itself, or the same kind of work.
+The number of years is counted elsewhere, from the dates: judge only the kind of work.
 - "no": the job was other work. - "unclear": the lines do not say enough.
 "lines": the numbers of the lines of that job that say it; empty unless "yes".
 {_RULES}
@@ -31,22 +32,28 @@ For EVERY job say whether the person's own work in it is the experience asked.
 
 PROJECT_SYSTEM = f"""You read the CV of one person for a tender. You are told the ROLE, the PROJECTS ASKED, and the numbered LINES of the CV.
 List every project of the CV that is of the kind asked and in which the person worked in the way asked. Every detail of the condition counts: the kind of project, the client, the size, the person's part in it.
+- Where no kind is named ("2 projects"), every project the person worked in is of the kind asked.
 - One entry per project. The same project named twice is one entry with all its lines. A client, a product or a task alone is no project.
 - "answer": "yes" when its lines say all that is asked, else "unclear".
 "lines": the numbers of the lines that name the project and say it is of the kind asked.
 {_RULES}
 {{"projects": [{{"name": "short name as printed", "answer": "yes" | "unclear", "lines": [31, 32]}}]}}"""
 
-CONFIRM_SYSTEM = f"""Another reader says that each ITEM below shows what is asked. Check it strictly: you see all that the reader relied on.
-For EVERY item answer "yes" only if its own lines say it in so many words. Answer "no" if they say something else, less, or only a title, a client or a tool from which one would have to guess; "unclear" if you are not sure.
+CONFIRM_SYSTEM = f"""Another reader says that each ITEM below shows work, or a project, of the KIND asked. Check it strictly: you see all that the reader relied on.
+Only the KIND asked counts. The tender is named to explain its words: its own subject and client are no condition. Where no kind is named, any project counts.
+How many years it lasted and how many projects there are is counted elsewhere: a missing number is no reason for "no".
+For EVERY item answer "yes" only if its own lines say what the person did and it is the kind asked. Answer "no" if they say another kind of work or project, or only a title, a client or a tool from which one would have to guess; "unclear" if you are not sure.
 {_RULES}
-{{"items": [{{"item": 1, "answer": "yes" | "no" | "unclear"}}]}}"""
+{{"items": [{{"item": 1, "why": "at most 15 words", "answer": "yes" | "no" | "unclear"}}]}}"""
 
 
 SAME_SYSTEM = f"""You see ITEMS from the CV of one person. Each is said to name a project. Put the items that are, or may be, the same project under different words into one group.
 Two items are different projects only when their lines name different clients, places or works. When you are not sure, put them into the same group. Every item stands in exactly one group.
 {_RULES}
 {{"groups": [[1, 3], [2]]}}"""
+
+
+_GOVERNMENT = "IT work for a government department, board, municipal body, public authority or public university, named as the client, is e-governance and government work; a level that is asked (central, state) or a named client still counts"
 
 
 def years_asked(words: str, otherwise: Any = None) -> float | None:
@@ -74,6 +81,8 @@ def _blocks(lines: list[tuple[int, str]], jobs: list[dict[str, Any]]) -> list[ra
     """The lines (counted from 1) of each job: from two lines above its dates to the next job or the next section. Empty for a job outside the lines sent."""
     at = [next((n for n, (page, line) in enumerate(lines) if page == j["page"] and (line == j["quote"] or j["quote"].startswith(f"{line} "))), None) for j in jobs]
     starts = sorted({n for n in at if n is not None})
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    longest = max(20, 2 * max(gaps)) if gaps else None  # what stands far behind the last job of a list of jobs is another section, whatever its heading
     out = []
     for n in at:
         if n is None:
@@ -85,6 +94,8 @@ def _blocks(lines: list[tuple[int, str]], jobs: list[dict[str, Any]]) -> list[ra
         last = n
         while last + 1 < len(lines) and (after is None or last + 1 < after - (2 if after - n > 3 else 0)) and cv._heading(lines[last + 1][1]) in (None, "work"):
             last += 1
+        if after is None and longest:
+            last = min(last, n + longest)
         out.append(range(first + 1, last + 2))
     return out
 
@@ -112,7 +123,8 @@ def _lines_of(row: dict[str, Any], within: Any) -> list[int]:
 def _head(ctx: Any, role: str, what: str, words: str) -> str:
     tender = ctx.tender or {}
     about = "; ".join(str(tender[k])[:300] for k in ("title", "scope") if tender.get(k))
-    return f"TENDER: {about or 'not known'}\nROLE: {role}\n{what}: {words}"
+    note = f"\n({_GOVERNMENT})" if re.search(r"govern|\bgovt\b", words, re.I) else ""
+    return f"TENDER: {about or 'not known'}\nROLE: {role}\n{what}: {words}{note}"
 
 
 def _different(ctx: Any, head: str, items: list[tuple[list[int], str]], section: str) -> list[list[int]]:
@@ -125,9 +137,20 @@ def _different(ctx: Any, head: str, items: list[tuple[list[int], str]], section:
     return [items[g[0] - 1][0] for g in groups]
 
 
+_RELEVANT = re.compile(r"(?:the\s+)?(?:relevant|requisite)\s+(?:work(?:ing)?\s+|professional\s+|post[- ]qualification\s+)*(?:experience|field|work|area|domain)(?:\s+in\s+(?:the\s+)?(?:relevant|same)\s+(?:field|area|domain))?\W*", re.I)
+
+
+def _kind_only(words: str, role: str = "") -> str:
+    """The condition without its number of years or projects: '5 years of relevant experience' is 'relevant experience', and that is the work of the role."""
+    said = re.sub(r"^\W*(?:(?:with|having|of|in|for|and)\s+)+", "", " ".join(A.SPAN.sub(" ", words).split()), flags=re.I)
+    said = re.sub(rf"^(?:(?:at\s+least|min(?:imum)?\b\.?(?:\s+of)?|not\s+less\s+than|more\s+than|[≥>]=?)\s*)*{A.N}\s*(?:\+|or\s+more)?\s+(?=\D)", "", said, flags=re.I)
+    said = re.sub(r"^\W*(?:(?:at\s+least|min(?:imum)?\b\.?|not\s+less\s+than|more\s+than|of|in|as)\s+)+", "", said, flags=re.I).strip() or words
+    return f"work as a {role}, or the same kind of work" if role and _RELEVANT.fullmatch(said) else said
+
+
 def _confirmed(ctx: Any, head: str, items: list[str], section: str) -> list[bool] | None:
     body = "\n\n".join(f"ITEM {n}\n{text}" for n, text in enumerate(items, 1))
-    got = _answers(ctx.llm.json_call("staff_confirm", CONFIRM_SYSTEM, f"{head}\n\n{body}", model=ctx.llm.judge_model, max_tokens=400 + 60 * len(items), section=section), "items", "item", len(items))
+    got = _answers(ctx.llm.json_call("staff_confirm", CONFIRM_SYSTEM, f"{head}\n\n{body}", model=ctx.llm.judge_model, max_tokens=400 + 110 * len(items), section=section), "items", "item", len(items))
     return None if got is None else [got[n]["answer"] == "yes" for n in range(1, len(items) + 1)]
 
 
@@ -148,7 +171,7 @@ def in_field(ctx: Any, role: str, words: str, need: float, pages: dict[int, str]
               any((lines[x - 1][0], lines[x - 1][1]) not in titles for x in at)]  # a title and its dates alone do not say what the work was
     if not chosen:
         return None, f"no dated job of the CV says '{words}'"
-    sure = _confirmed(ctx, head, [_shown(lines, at) for _, at in chosen], section)
+    sure = _confirmed(ctx, _head(ctx, role, "KIND OF EXPERIENCE ASKED", _kind_only(words, role)), [_shown(lines, at) for _, at in chosen], section)
     if sure is None:
         return None, NOT_DONE
     chosen = [c for c, ok in zip(chosen, sure) if ok]
@@ -177,7 +200,7 @@ def projects(ctx: Any, role: str, words: str, need: int, pages: dict[int, str], 
             chosen.append(at)
     if not chosen:
         return None, f"no project of the CV says '{words}'"
-    sure = _confirmed(ctx, head, [_shown(lines, at) for at in chosen], section)
+    sure = _confirmed(ctx, _head(ctx, role, "KIND OF PROJECT ASKED", _kind_only(words, role)), [_shown(lines, at) for at in chosen], section)
     if sure is None:
         return None, NOT_DONE
     chosen = [c for c, ok in zip(chosen, sure) if ok]

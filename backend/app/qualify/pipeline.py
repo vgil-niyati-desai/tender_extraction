@@ -152,7 +152,7 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
 def _evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     """The verdict of a row; of a condition the tender states in two versions, that of the stricter one (versions.py)."""
     verdict = versions.judge_versions(ctx, crit, lambda c: _judge_row(ctx, c))
-    return stand.last_word(ctx, crit, single.could_not_run(ctx, verdict), _judge_row)  # the one place where a Meets is let through
+    return stand.last_word(ctx, staff.as_checked(crit) if getattr(ctx, "staff_rows", None) else crit, single.could_not_run(ctx, verdict), _judge_row)  # the one place where a Meets is let through
 
 
 def meets_stands(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], evidence: list[dict[str, Any]] | None = None) -> dict[str, Any]:

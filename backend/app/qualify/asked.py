@@ -66,7 +66,7 @@ def projects_in(words: str) -> int | None:
 
 _GRAMMAR = """a an the of and or to for by with who whose which that is are be been has have had having shall should must will would may can it its their his her he she they them this these those as at from on in into
 each every all both per any one also following above given least minimum min at-least atleast less than more over exceeding s eg ie viz etc nos number numbers namely i e"""
-_BIDDER = """bidder bidders agency company firm vendor applicant tenderer contractor propose proposes proposed proposing provide provides provided depute deploy deployed deploying deployment nominate nominated engage
+_BIDDER = """bidder bidders agency company firm vendor applicant tenderer contractor propose proposes proposed proposing provide provides provided depute deputed deputing deploy deployed deploying deployment nominate nominated engage
 appoint appointed identify name named names offer offered assign assigned submit needs need needed require requires required requirement requirements person persons candidate candidates resource resources personnel
 position positions post posts role roles profile key staff member members people manpower team dedicated full time fulltime full-time possess possesses possessing hold holds holding individual individuals"""
 _YEARS = "year years yr yrs experience experiences experienced exp work working worked total overall professional cumulative general completed months month decade"
@@ -169,6 +169,8 @@ def _kind_of_paper(alt: str, roles: Iterable[str]) -> tuple[str, str, str]:
         return "other", alt, ""
     if _PAYROLL_NOUN.search(bare) and not rest(bare, _PAYROLL_WORDS):
         return "payroll", alt, ""
+    if _HR.search(bare) and re.search(r"\b(?:experience|qualifications?)\s+(?:certificates?|letters?)\b", bare, re.I):
+        return "other", alt, ""  # an experience certificate is an earlier employer's, whoever hands it in; 'HR certificate confirming the experience' is the bidder's
     if _HR.search(bare) and re.search(r"\b(?:certificates?|letters?)\b", bare, re.I) and not _OWN_NOUN.search(bare):
         return ("own" if HR_CERTIFICATE_IS_OWN and not rest(bare, _OWN_WORDS | _HR_STATES) else "other"), alt, ""
     if _OWN_NOUN.search(bare) and not rest(_OWN_NOUN.sub(" ", bare), _OWN_WORDS):
@@ -372,7 +374,7 @@ def role(text: str, name: str, count: Any, years_field: Any, others: list[str], 
                 words = words.replace(mark, u)
             words = " ".join(words.split())
             spans = list(SPAN.finditer(clause))
-            if PROJECT.search(clause) and not (spans and re.search(r"\bprojects?\s+experience\b", clause, re.I)):
+            if PROJECT.search(clause) and not (spans and not NUMBER.search(SPAN.sub(" ", clause)) and not re.search(r"\b(?:several|multiple|many|various)\b", clause, re.I)):  # '5 years in e-governance projects' asks years, no number of projects
                 out["projects"].append({"words": words, "need": projects_in(clause.replace("§", " "))})
                 if not spans:
                     continue
