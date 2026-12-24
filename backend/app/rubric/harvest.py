@@ -913,6 +913,7 @@ def asks_plainly(introduction: str) -> bool:
     return not _TURNS.search(said) and (bool(_PLAINLY_ASKS.search(said)) or not _BARE_HEADING.search(said))
 
 
+_LISTED = re.compile(r"(?i)(?:(?:^|(?<=[\s;:|.]))(?:\(?(?:\d{1,3}(?:\.\d{1,2})*|[a-z]|[ivx]{1,5})[.)]|[-*|\u2013\u2022\u25aa\u25cf\u25a0\u27a2\u2713\uf000-\uf0ff]))\s*$")  # the row stands behind the mark of a list
 # The rule for doubt: may the introduction forbid, then it stands in front of the row; else the row stands alone.
 def introduction_needed(row: dict, lead: str, req: str) -> str:
     """The introduction that has to stand in front of an item of a list: every one that is not known to ask plainly. Without '... shall not:'
@@ -924,18 +925,18 @@ def introduction_needed(row: dict, lead: str, req: str) -> str:
         return ""
     lines = [ln.strip() for ln in str(row.get("clause_text") or "").splitlines() if ln.strip()]
     # a heading above ('Exclusion' + 'The Board may ... :') is a line of its own, not the beginning of the introduction
-    text = _one_line(" ".join(f"{ln}." if n + 1 < len(lines) and len(ln) < 70 and ln[-1:].isalnum() and lines[n + 1][:1].isupper() and not _BARE_HEADING.search(ln) and not _GOES_ON_BEFORE.search(ln)
+    text = _one_line(" ".join(f"{ln};" if n + 1 < len(lines) and len(ln) < 70 and ln[-1:].isalnum() and lines[n + 1][:1].isupper() and not _BARE_HEADING.search(ln) and not _GOES_ON_BEFORE.search(ln)
                                else ln for n, ln in enumerate(lines)))
     at = text.find(item[:50]) if len(item) >= 8 else -1
     near = [m for m in _INTRODUCES.finditer(text[:at])] if at > 0 else []
-    if near and not always and not _MARK_BEFORE.search(text[max(0, at - 40):at]) and re.search(r"[.]\s+[A-Z][^.;:]{5,250}\b(?:shall|must|should|will|may|is|are)\b", text[near[-1].end():at]):
+    if near and not always and not _LISTED.search(text[max(0, at - 40):at]) and re.search(r"[.]\s+[A-Z][^.;:]{5,250}\b(?:shall|must|should|will|may|is|are)\b", text[near[-1].end():at]):
         return ""  # whole sentences stand between the two and the row has no mark of a list: that list is over
     above = (near[-1].group(0) if near else re.split(r"(?<=[.;])\s+(?=[A-Z])|\s/\s", lead)[-1]).strip()
     if not above or not _AN_INTRODUCTION.search(above) or not always and asks_plainly(above):
         return ""
     if not always and not _TURNS.search(above) and _PHRASE_THEN_SUBJECT.match(item):
         return ""
-    if near and not always and not _TURNS.search(above) and not _MARK_BEFORE.search(text[max(0, at - 40):at]) and not _ITEM_TEXT.match(req) and at - near[-1].end() > 4:
+    if near and not always and not _TURNS.search(above) and not _LISTED.search(text[max(0, at - 40):at]) and not _ITEM_TEXT.match(req) and at - near[-1].end() > 4:
         return ""  # unclear, but nothing in it can turn a meaning round, and the row is neither its first words nor an item of a list
     above = re.sub(r"^\W*(?:\d{1,2}(?:\.\d{1,2})*[.)]?\s+)?", "", above)
     return "" if _one_line(above).lower() in req.lower() else above
