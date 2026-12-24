@@ -828,6 +828,8 @@ def test_own_conditions_leaves_marks_questions_and_the_contract_out():
     said = H.own_conditions("7 It should run at night.\n8 The OEM shall not be under any declaration of blacklisting in force on the last date.\n9 OEM must have a service office in the State.\n10 All parts are new.")
     assert said == ["The OEM shall not be under any declaration of blacklisting in force on the last date.", "OEM must have a service office in the State."]
     assert H.own_conditions("Years of work required: The bidder must have experience for the number of years given above, of similar supplies to any State body.")
+    assert H.own_conditions("\uf0b7 The bidder must have a valid trade licence of the State.\n\uf0b7 The bidder must have an office in the State for five years.") == \
+        ["The bidder must have a valid trade licence of the State.", "The bidder must have an office in the State for five years."]
     for other in ("The bidder should have experience of 5 depots: 5 Marks", "Whether the bidder should have a valid GST registration, copy enclosed",
                   "The successful bidder shall have an office in the State within 30 days.", "The bidder should have the following certifications valid on the bid date:",
                   "The turnover certificate. >25 to <50 crore 05 >=50 crore 10 The bidder should have experience of two depots."):

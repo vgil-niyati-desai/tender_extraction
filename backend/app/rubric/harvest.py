@@ -2062,7 +2062,7 @@ def own_conditions(text: str) -> list[str]:
     a checklist and the announcement of a list are no such sentences."""
     out = []
     for s in _SENTENCE.split(text):
-        for x in re.split(r"(?<=[.;:])\s*\n(?=\s*\(?\d{1,3}[.)]?\s+[A-Z])", s):
+        for x in re.split(r"(?<=[.;:])\s*\n(?=\s*\(?\d{1,3}[.)]?\s+[A-Z])|\s*[\uf000-\uf0ff\u2022\u25aa\u25cf\u27a2\u2713]\s*", s):
             x = re.sub(r"\n\s*[^\n.;]{0,25}\d\s*:\s*$", "", re.sub(r"^\s*\(?\d{1,3}(?:\.\d{1,2})*[.)]?\s+(?=[A-Z])", "", x)).strip()
             m = _MUST_HAVE.search(x) or _BARRED.search(x)
             if not m or _ONCE_CHOSEN.search(x) or x.endswith(":") or len(re.findall(r"[<>]\s?=?\s*\d", x)) > 1 or re.search(r"(?i)\bmark\s?s?\b|^\W*whether\b|\?|\byes\s*[:/]", x):
