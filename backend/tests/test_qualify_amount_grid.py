@@ -239,3 +239,51 @@ def test_papers_that_disagree_decide_only_what_both_would_decide(row, kind, way)
             got = row(kind, condition, first, second)
             assert got == one if one == two else got == "open", (condition, first, second, got)
         assert row(kind, condition, mix, (mix[0] * 1.001, None, None)) == one, (condition, mix)  # rounded, no contradiction
+
+
+# ------------------------------------------------------------------ a first demand with every second one, lots and 'or'
+FIRST = {"average": "an average {x} of at least Rs. 5 crore over the last three financial years", "total": "a total {x} of at least Rs. 5 crore over the last three financial years",
+         "each year": "a {x} of at least Rs. 5 crore in each of the last three financial years"}
+SECOND = {"in the last financial year": "latest year", "in the latest audited year": "latest year", "as on 31.03.2026": "latest year", "in FY 2025-26": "latest year", "in any one of these years": "any one year",
+          "in at least two of these years": "two of three", "in each of these years": "each year"}
+
+
+THREE = [m for m in product((9e7, 4e7, 1e7, None), repeat=3) if any(v is not None for v in m)]
+
+
+def answer(kind: str, way: str, need: float, mix: tuple) -> str:
+    """The right answer of one demand, by trying what the missing years could be."""
+    test = {"latest year": lambda m: m[-1] >= need, "any one year": lambda m: max(m) >= need, "two of three": lambda m: sum(v >= need for v in m) >= 2, "each year": lambda m: min(m) >= need,
+            "average": lambda m: sum(m) / 3 >= need, "total": lambda m: sum(m) >= need}[way]
+    could = {test(m) for m in product(*[(v,) if v is not None else (0.0 if kind == "turnover" else -1e12, 1e12) for v in mix])}
+    return "open" if len(could) == 2 else "Meets" if could == {True} else "Does Not Meet"
+
+
+@pytest.mark.parametrize("named_again", [True, False], ids=["the figure is named again", "not named again"])
+@pytest.mark.parametrize("need", ["3", "8"])
+@pytest.mark.parametrize("second", SECOND)
+@pytest.mark.parametrize("first", FIRST)
+@pytest.mark.parametrize("kind", CHECKS)
+def test_two_demands_each_counted_in_its_own_way(row, kind, first, second, need, named_again):
+    condition = f"{FIRST[first].format(x=kind)} and {f'a {kind} of ' if named_again else ''}at least Rs. {need} crore {second}"
+    for mix in THREE:
+        each = {answer(kind, first, 5e7, mix), answer(kind, SECOND[second], float(need) * 1e7, mix)}
+        both = "Does Not Meet" if "Does Not Meet" in each else "open" if "open" in each else "Meets"
+        got = row(kind, condition, mix)
+        assert got in (both, "open"), (condition, mix, got, both)  # not worked out is allowed, a wrong answer is not
+        if kind == "turnover" and second in ("in the last financial year", "in any one of these years", "in each of these years") and SECOND[second] != first and None not in mix:
+            assert got == both, (condition, mix, got, both)
+
+
+@pytest.mark.parametrize("words, one, other", [
+    ("an average {x} of at least Rs. 5 crore for Lot 1 or Rs. 10 crore for Lot 2 over the last three financial years", ("average", 5e7), ("average", 1e8)),
+    ("an average {x} over the last three financial years of at least Rs. 5 crore for Lot 1 and Rs. 10 crore for Lot 2", ("average", 5e7), ("average", 1e8)),
+    ("a {x} of at least Rs. 5 crore in each of the last three financial years or an average {x} of at least Rs. 8 crore over these years", ("each year", 5e7), ("average", 8e7)),
+    ("a {x} of at least Rs. 8 crore in the last financial year or an average {x} of at least Rs. 5 crore over the last three financial years", ("latest year", 8e7), ("average", 5e7))])
+@pytest.mark.parametrize("kind", CHECKS)
+def test_lots_and_alternatives_are_decided_only_when_all_agree(row, kind, words, one, other):
+    condition = words.format(x=kind)
+    for mix in product((1.2e8, 6e7, 3e7, None), repeat=3):
+        if any(v is not None for v in mix):
+            each, got = {answer(kind, *one, mix), answer(kind, *other, mix)}, row(kind, condition, mix)
+            assert got == "open" or each == {got}, (condition, mix, got, each)

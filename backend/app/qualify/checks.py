@@ -1281,9 +1281,10 @@ def _yearly_demands(req: str, thing: str, rule: dict | None, ask: amounts.Asked)
     said = amounts.clause(req, thing)
     own = amounts.asked(said, thing, rule)
     if {a.inr for a in own.values} != {a.inr for a in ask.values}:  # the clause does not hold the same amounts: the way of the whole text for all of them
-        return [yearly.Demand(a.inr, yearly.mode_of(req), a.limit == "max") for a in ask.values]
+        way = yearly.mode_of(req) if len(ask.values) == 1 else yearly.Mode("open")  # several amounts whose own words are not found: decided only when every year agrees
+        return [yearly.Demand(a.inr, way, a.limit == "max") for a in ask.values]
     out = yearly.demands(said, own)
-    return out if thing == "profit" else [yearly.Demand(d.need, yearly.Mode("plain"), d.most) if d.mode.way == "either" else d for d in out]  # 'total net worth': never added up over years
+    return out if thing == "profit" else [yearly.Demand(d.need, yearly.Mode("plain"), d.most, d.question) if d.mode.way == "either" else d for d in out]  # 'total net worth': never added up over years
 
 
 def _loss_fails(mode: yearly.Mode, years: int, losses: int) -> bool:
@@ -4568,6 +4569,7 @@ def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
     bid = ctx.bid_date or date.today()
     latest = fy_label_of(bid.year - 1 if bid.month < 4 else bid.year)  # the last financial year completed
     per = fy_period(ctx, amounts.clause(req, "credit") if not ask.ratio else req, None)
+    unplaced = per["problem"] if not per["fys"] else None
     years = per["fys"] or ([fy_label_of(per["ref"].year if (per["ref"].month, per["ref"].day) >= (3, 31) else per["ref"].year - 1)] if per["ref"] else [latest])
     what = (f"Current ratio ({ask.what})" if ask.what.startswith("current") else ask.what[0].upper() + ask.what[1:]) if ask.ratio else "Liquid assets (current assets less current liabilities)"
     label = what + (" above zero" if ask.positive else f" {'<=' if ask.most is not None else '>='} {need:g}" if ask.ratio and need is not None else f" >= ₹{need / 1e5:,.2f} lakh" if need else "")
@@ -4584,6 +4586,12 @@ def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
                      gaps=["liquid-asset amount not read"])
             p["needs_review"] = ["read the certificate amount"]
             return [p]
+    named = {P.fy_label(y) for y, *_ in periods.fy_mentions(req)}
+    over = periods.relative_match(periods.plain(req))
+    if not unplaced and over and over.group("unit").lower().startswith("year") and int(over.group("n")) > len(years) and named:
+        unplaced = f"'{' '.join(over.group(0).split())}' and FY {', '.join(sorted(named))} do not name the same years"
+    if unplaced:  # 'an average over the last three years and at least X in FY 2025-26': never judged on one of the two periods alone
+        return [part(label, "liquid_assets", UTV, f"the financial years could not be set: {unplaced}", gaps=["financial years for the balance-sheet position not determined"])]
     have = _positions(ctx)
     if not have:
         return [part(label, "liquid_assets", UTV, "current assets and current liabilities could not be read from the "
