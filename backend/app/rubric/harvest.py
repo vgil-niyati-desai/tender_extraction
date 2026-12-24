@@ -311,7 +311,9 @@ _ITEM_TEXT = re.compile(r"^\s*(?:\(?\w{1,4}[.)]|\d{1,2}(?:\.\d{1,2})+\.?|[-*\u20
 def under_duty(lead: str, item: str) -> bool:
     """'(c) have an office in the State of Goa' under 'The bidder shall:' - a condition without a word of obligation of its own. Not what
     the winner has to do later."""
-    said = _ITEM_TEXT.sub("", _one_line(item))
+    said, over = _ITEM_TEXT.sub("", _one_line(item)), _one_line(lead)
+    if said in over or over[-60:] in _one_line(item):
+        return False  # the introduction itself, or its heading: '9.2 Servers' + 'The bidder shall establish ...:'
     return len(said) >= 12 and not _PAGE_NO.fullmatch(said.strip()) and bool(re.search(r"[A-Za-z]{3}", said)) and bool(_OPENS_DUTIES.search(_one_line(lead)) or _ELIGIBLE_WHO.search(_one_line(lead)) or _BANS.search(_one_line(lead))) \
         and not _ONCE_CHOSEN.search(lead) and not _UNDER_CONTRACT.search(lead)
 
@@ -879,15 +881,16 @@ def with_list_lead(row: dict) -> dict:
 
 _PARTY_SAID = r"(?:bidders?|tenderers?|applicants?|vendors?|firms?|agenc(?:y|ies)|compan(?:y|ies)|participants?|consorti\w+|contractors?|service\s+providers?|lead\s+(?:member|partner)|members?|oems?|manufacturers?)"
 _MODAL = r"(?:shall|must|should|may|will|can|cannot|has\s+to|have\s+to)"
-_NO_RELATIVE = r"(?:(?!\b(?:who|whose|whom|which|that|where)\b)[^.;:])"
+_NO_RELATIVE = r"(?:(?!\b(?:who|whose|whom|which|that|where)\b)(?:[^.;:]|(?<=\d)\.(?=\d)|(?<=\bRs)\.|(?<=\bNo)\.))"
 _DETERMINER = r"(?:(?:the|an?|any|all|each|every|no|such|only|these|those)\s+)"
-_BARE_VERB = r"(?:be|have|own|hold|work|employ|engage|possess|maintain|submit|provide|give|get|take|make|keep|use|supply|offer|act|do|not|run|bid|sell|pay|share|join|enter|show|hide|send|sign)"
+_BARE_VERB = r"(?:be|have|own|hold|work|employ|engage|possess|maintain|submit|provide|give|get|take|make|keep|use|supply|offer|act|do|not|run|bid\s+(?:for|on|in|with)|sell|pay|share|join|enter|show|hide|send|sign)"
 # a sentence of its own begins with its subject: 'The bidder shall ...', 'Interested firms must ...', 'Turnover of the firm should ...', 'Any effort by a bidder ... may ...',
 # 'Only those bidders, who ..., shall ...'. Not 'be a firm whose director is ...', 'hold shares in an agency which must ...', 'bids that must be signed are sent unsigned'
 _STANDS_ALONE = re.compile(rf"(?i)^\W*(?:(?:i\s*/\s*we|we|i|our|this|must|should|shall)\b|"
                            rf"{_DETERMINER}{{1,2}}(?:[\w/-]+\s+){{0,3}}?{_PARTY_SAID}\b{_NO_RELATIVE}{{0,90}}?\b(?:{_MODAL}|is|are)\b|"
                            rf"(?!{_BARE_VERB}\b)(?:[\w-]+\s+)?{_PARTY_SAID}\b{_NO_RELATIVE}{{0,90}}?\b(?:{_MODAL}|is|are)\b|"
                            rf"{_DETERMINER}{{1,2}}{_NO_RELATIVE}{{2,260}}?\b{_MODAL}\b|{_DETERMINER}{{1,2}}[^.;:]{{2,260}}?,\s*{_MODAL}\b|"
+                           rf"(?!{_BARE_VERB}\b)[^;:]{{3,90}}?,\s*{_DETERMINER}?(?:[\w/-]+\s+){{0,1}}?{_PARTY_SAID}\b{_NO_RELATIVE}{{0,60}}?\b(?:{_MODAL}|is|are)\b|"
                            rf"(?:if|in\s+case|where|when)\b[^.;:]{{2,300}}?,\s*[^.;:]{{2,140}}?\b(?:{_MODAL}|is|are)\b)")
 _STARTS_WITH_ITS_SUBJECT = re.compile(rf"^\W*(?!(?i:{_BARE_VERB}|it|he|she|they)\b)[A-Z]{_NO_RELATIVE}{{2,110}}?\b(?:{_MODAL}|is|are)\b")
 _INTRODUCES = re.compile(r"(?i)[^.;:]{3,300}(?::(?=\s)|\b(?:shall|must|should|may|will|can)(?:\s+(?:not|never))?\b(?=\s*(?:\(?\w{1,4}[.)]|[-*\u2013\u2022\u25aa\u25cf\u25a0\u27a2\u2713\uf000-\uf0ff])\s))")
@@ -928,6 +931,8 @@ def introduction_needed(row: dict, lead: str, req: str) -> str:
     above = (near[-1].group(0) if near else re.split(r"(?<=[.;])\s+(?=[A-Z])|\s/\s", lead)[-1]).strip()
     if not above or not _AN_INTRODUCTION.search(above) or not always and asks_plainly(above):
         return ""
+    if near and not always and not _TURNS.search(above) and not _MARK_BEFORE.search(text[max(0, at - 40):at]) and not _ITEM_TEXT.match(req) and at - near[-1].end() > 4:
+        return ""  # unclear, but nothing in it can turn a meaning round, and the row is neither its first words nor an item of a list
     above = re.sub(r"^\W*(?:\d{1,2}(?:\.\d{1,2})*[.)]?\s+)?", "", above)
     return "" if _one_line(above).lower() in req.lower() else above
 

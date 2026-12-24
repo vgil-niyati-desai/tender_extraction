@@ -1130,3 +1130,24 @@ def test_a_sentence_with_its_own_subject_needs_no_introduction():
                  "Only those bidders, who meet every point of the list, shall be called", "We confirm that we own a depot", "Must have run a depot for a year",
                  "Bidders are required to study the sites", "The bidder is expected to name its partners", "Joint ventures are not allowed", "If any information is found false, then the Board shall reject the bid"):
         assert H.introduction_needed({"requirement": said, "clause_text": ""}, "The firm shall not:", said) == "", said
+
+
+def test_an_introduction_is_no_item_of_itself(monkeypatch):
+    over = "9.2 Pumping Stations\nThe bidder shall establish a set of pumping stations comprising:"
+    assert not H.under_duty(" ".join(over.split()), "9.2 Pumping Stations") and not H.under_duty(" ".join(over.split()), over)
+    answer = [{"rfp_sl_no": "9.2", "title": "Pumps", "start": "two pumps of 40 bar", "end": "with a gauge each", "stage": "bid", "category": "other"},
+              {"rfp_sl_no": "9.2", "title": "Hall", "start": "one hall for the staff", "end": "of the main station", "stage": "bid", "category": "other"}]
+    rows, _ = _items(monkeypatch, answer, over + "\n(i) two pumps of 40 bar with a gauge each;\n(ii) one hall for the staff of the main station.")
+    assert not any(r.count("Pumping Stations") > 1 or r.rstrip(" :").endswith("Pumping Stations") for r in rows), rows
+
+
+def test_rows_of_other_lists_get_no_introduction():
+    def led(req, clause):
+        return H.with_its_lead({"requirement": req, "stage": "bid", "title": "x", "_lead": "", "clause_text": clause})["requirement"]
+
+    kinds = "The firm shall be one of the following:\na) a company\nb) a partnership\n"
+    for req in ("In support of Sr. No. 1.1 (b), firm has to furnish its deed", "Bid validity is 180 days", "Rs. 1180/- shall be submitted online with the bid", "The form as per section 9.1 shall be filled in"):
+        assert led(req, kinds + req) == req
+    parts = "The set-up will be paid in two parts:\n1. half at the start\n2. half at the end\n"
+    assert led("Performance deposit 5% of the value", parts + "Performance deposit 5% of the value") == "Performance deposit 5% of the value"  # unclear, no item of the list
+    assert led("sent a late offer", "The Board may refuse a firm if it has:\nleft a sheet out\nsent a late offer").startswith("The Board may refuse")  # it may forbid: always
