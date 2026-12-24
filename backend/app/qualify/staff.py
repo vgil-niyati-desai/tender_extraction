@@ -190,11 +190,6 @@ def personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str
         at = next((n for n, p in enumerate(parts) if p["part"] == ask["role"]), None)
         if at is not None:
             parts[at] = _certified(ctx, ask, ref, bag)
-    if crit.get("stage") == "scoring":  # the lowest step reached is not full marks (DECISIONS 15); the steps are not read here yet
-        for p in parts:
-            if p["verdict"] == MEETS and not p.get("report"):
-                p["verdict"] = PARTIAL
-                p["gaps"] = [*(p.get("gaps") or []), "which step of the marks this number reaches is not worked out yet: a person reads it from the tender"]
     return parts
 
 
@@ -226,6 +221,7 @@ def _certified(ctx: Ctx, ask: dict[str, Any], ref: date | None, bag: EvidenceBag
     text = f"{len(held)} of {need} shown by the certificate itself" + (f": {', '.join(held)}" if held else "")
     out = part(role, "certified_people", MEETS if len(held) >= need else PARTIAL if held else UTV, text, ids,
                gaps=[f"{role}: {' / '.join(sorted(names))} shown for {len(held)} of {need}", *why[:6]] if len(held) < need else [], fixable=[f"certificates of the {role}"] if len(held) < need else [])
+    out["people_shown"] = len(held)
     out["needs_review"] = ([STILL_HERE] if held else []) + (["the tender also accepts another certification, which is not counted here"] if ask["any"] else [])
     return out
 
@@ -365,6 +361,9 @@ def assess(ctx: Ctx, person: dict[str, Any], role: str, asks: dict[str, Any], re
     if every or one:
         looked = [_certificate(ctx, person, {x}, ref) for x in sorted(every)] if every else [_certificate(ctx, person, one, ref)]
         put("certificate", {"lines": [paper for paper, _ in looked]} if all(paper for paper, _ in looked) else None, "; ".join(why for _, why in looked if why))
+    others = {got["position"]: p[0].get("file_name") for p in papers if (got := cv.proposed_position(p[1])) and not _names_role(role, got["position"])}
+    if others and len(papers) > 1 and "role" in out["shown"]:  # the buyer may see both
+        out["review"].append(f"another CV of {_label(person)} puts this person forward as " + "; ".join(f"'{what}'" for what in others) + f", not as {role}: settle it before the bid")
     if "role" in out["open"]:  # thirty years of something else fill no role: nothing else about this person counts
         out["open"] |= {k: "not counted, as the role itself is not shown" for k in out["shown"]}
         out["shown"] = {}
@@ -490,3 +489,61 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
         if open_:
             parts.append({**open_, "check_type": CHECK, "explanation": open_["explanation"] or "a person compares these with the CV"})
     return parts
+
+
+# ---------------------------------------------------------------- marks
+
+_KIND_OF_STAFF = re.compile(r"\b(?:technical\w*|qualified|certified|engineers?|professionals?|graduates?|software|developers?)\b|\bIT\b", re.I)
+
+
+def _scale(row: dict[str, Any], tq: list[dict[str, Any]]) -> dict[str, Any]:
+    """The row of the marks table this staff row was read from, with all its steps; else the staff row itself."""
+    named = next((q for q in tq if row.get("scored_by") and q.get("id") == row["scored_by"]), None)
+    if named:
+        return {**named, "max_marks": row.get("max_marks") or named.get("max_marks")}
+    return {"id": row["id"], "title": row.get("title"), "description": row.get("marking") or row.get("requirement"), "max_marks": row.get("max_marks") or 0, "slabs": row.get("slabs") or []}
+
+
+def _payroll(ctx: Ctx, row: dict[str, Any]) -> tuple[int | None, int]:
+    """(people on the payroll paper that speaks for the date asked, people on the staff register)."""
+    ecr = C.pick_ecr(ctx, f"{row.get('requirement') or ''} {row.get('evidence_required') or ''}")
+    return ecr and ecr["members"], dict((c, n) for c, n in ctx.pms.get("staff_stats").get("by_company") or []).get(OWN, 0)
+
+
+def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[dict[str, Any]]) -> dict[str, Any]:
+    """A scored staff row with its marks, and the one answer they give (DECISIONS 15): all proven Meets, some Partially Meets, none Unable to Verify. The
+    marks table is read by ``qualify_tq.scheme``. Full marks are proven only where the row itself came through every check as Meets. Without a printed rule a
+    person gives the marks."""
+    from ..qualify_tq import scheme as S
+
+    if row.get("stage") != "scoring" or verdict.get("error") or verdict.get("basis") == "deleted_by_corrigendum":
+        return verdict
+    item, note = _scale(row, tq), ""
+    most, own = float(item.get("max_marks") or 0), [p for p in verdict["parts"] if not p.get("report") and not p.get("formality")]
+    proven = possible = 0.0
+    roles = [p for p in own if p.get("check_type") == CHECK]
+    certified = next((p for p in own if "people_shown" in p), None)
+    rule = S.read(item) if most else {"kind": "person", "person_reason": "the marks of this row are not printed or were not read"}
+    if role_row(row) and len(row.get("personnel") or []) == 1 and row.get("max_marks") and not any(_BY_FIELD.search(str(p["role"])) for p in row["personnel"]):  # marks of one role
+        shown = any(p["verdict"] in (MEETS, PARTIAL) for p in roles if p["part"].endswith(_NAMES["role"]))
+        proven, possible = (most, 0.0) if verdict["verdict"] == MEETS else (0.0, most if shown else 0.0)
+    elif rule["kind"] == "person" or role_row(row):
+        note = rule.get("person_reason") or "the tender prints no rule that turns these people into marks"
+    elif certified:
+        proven = S.marks_range(rule, certified["people_shown"])[0]
+        note = f"{certified['people_shown']} people with the certificate itself"
+    else:
+        paid, listed = _payroll(ctx, row)
+        kind = _KIND_OF_STAFF.search(str(row.get("requirement") or ""))
+        reached, hoped = (S.marks_range(rule, n)[0] if n else 0.0 for n in (paid, listed))
+        proven = 0.0 if kind or paid is None else reached
+        possible = max(reached, hoped) - proven
+        note = f"{paid if paid is not None else 'no'} people on the payroll paper for the date asked, {listed} on the staff register" + \
+            (f"; the payroll paper does not say who is '{kind.group(0)}'" if kind else "")
+    if proven >= most > 0 and verdict["verdict"] != MEETS:  # a check held the row back: full marks are not proven past it
+        proven, possible = 0.0, most
+    person = most - proven - possible if rule["kind"] == "person" and not proven and not possible else 0.0
+    answer = MEETS if most and proven >= most else PARTIAL if proven > 0 else UTV
+    line = f"Marks: {proven:g} of {most:g} proven, {possible:g} more possible" + (f", {person:g} given by a person" if person else "") + (f" ({note})" if note else "") + "."
+    return {**verdict, "verdict": answer, "evidence_verdict": verdict["verdict"], "max_marks": most, "proven_marks": round(proven, 2), "possible_marks": round(possible, 2),
+            "needs_person_marks": round(person, 2), "explanation": f"{line}\n{verdict.get('explanation') or ''}"}

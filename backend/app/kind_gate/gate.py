@@ -112,6 +112,8 @@ def gate_pq_row(row: dict[str, Any], ok: set[str]) -> dict[str, Any]:
                     gaps=_missing(p.get("gaps")), notes=_told_all(p.get("notes")), policy_notes=[])
     why = f"{MARK}: the app may not yet decide this kind of condition ({names(closed)})."
     found = "; ".join(f"{p.get('part')}: {t.rstrip(' .;')}" for p in parts if (t := told(p.get("explanation"))))
+    if row.get("proven_marks"):  # a scored staff row: proven marks of a kind that has not passed are possible marks
+        _change(row, proven_marks=0.0, possible_marks=round(float(row["proven_marks"]) + float(row.get("possible_marks") or 0), 2), evidence_verdict=UTV)
     _change(row, verdict=UTV, explanation=f"{why}\nWhat was found: {found or 'nothing that shows it.'}", needs_review=True,
             review_reasons=[why, *_told_all(row.get("review_reasons"))], flags=_told_all(row.get("flags")),
             gaps=_missing(row.get("gaps")) + [f"not checked: '{w}'" for w in row.get("not_checked") or []], not_checked=[],

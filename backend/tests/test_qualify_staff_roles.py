@@ -276,15 +276,65 @@ def test_long_experience_in_something_else_fills_no_role():
     assert got["verdict"] == UTV and not got["evidence"]
 
 
-def test_a_scored_headcount_is_not_met_before_its_steps_are_read():
-    asked = lambda stage: {"id": "ST-1", "requirement": "At least 50 employees on its payroll", "category": "manpower_strength", "stage": stage}  # noqa: E731
-    payroll = {"id": "e1", "document_type": "PF Return (ECR)", "issue_date": "2026-01-10", "file_name": "EPF ECR return, wage month Dec 2025 (120 members).pdf"}
-    pms, got = PMS([]), {}
-    pms.docs["e1"] = (payroll, {"1": "120 members"})
+STEPS = "More than 100 and up to 150 employees on its payroll - 5 marks; more than 150 employees - 10 marks"
+
+
+def _scored(tmp_path, row_, *, payroll=None, people=(), papers=(), tq=(), guarded=False, register=100):
+    path = tmp_path / "rubric.json"
+    path.write_text(json.dumps({"tender_meta": {"final_submission_date": "01/02/2026"}, "tq_criteria": list(tq), "staff_requirements": [{"id": "ST-1", "stage": "scoring", **row_}]}))
+    pms = PMS(people, papers)
     ask_pms = pms.get
-    pms.get = lambda command, **a: {"company_documents": [dict(payroll)]} if command == "company" else ask_pms(command, **a)
-    for stage in ("bid", "scoring"):
-        ctx = Ctx(staff.OwnStaff(pms), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
-        ctx.staff_rows = [asked(stage)]
-        got[stage] = pipeline.evaluate(ctx, asked(stage))
-    assert got["bid"]["verdict"] == MEETS and got["scoring"]["verdict"] == PARTIAL and any("which step" in g for g in got["scoring"]["gaps"])
+    paper = {"id": "e1", "document_type": "PF Return (ECR)", "issue_date": "2026-01-10", "file_name": f"EPF ECR return, wage month Dec 2025 ({payroll} members).pdf"}
+    pms.docs["e1"] = (paper, {"1": f"{payroll} members"})
+    pms.get = lambda command, **a: {"company_documents": [dict(paper)] if payroll else []} if command == "company" else \
+        {"by_company": [["VGIL", register], ["Fintech", 5]]} if command == "staff_stats" else ask_pms(command, **a)
+    llm = QualifyLLM(enabled=False, **({} if guarded else {"unguarded": "test of the rules alone"}))
+    return pipeline.run(path, tmp_path / "run", pms=pms, llm=llm, block="staff_requirements")["verdicts"]
+
+
+HEADS = {"requirement": STEPS, "category": "manpower_strength", "max_marks": 10}
+
+
+@pytest.mark.parametrize("payroll, proven, possible, verdict", [(103, 5, 5, PARTIAL), (160, 10, 0, MEETS), (60, 0, 10, UTV), (None, 0, 10, UTV)])
+def test_a_scored_headcount_earns_the_step_its_payroll_paper_reaches(tmp_path, payroll, proven, possible, verdict):
+    got = _scored(tmp_path, HEADS, payroll=payroll, register=200)["criteria"][0]
+    assert (got["proven_marks"], got["possible_marks"], got["verdict"]) == (proven, possible, verdict)
+
+
+def test_full_marks_never_pass_a_check_that_held_the_row_back(tmp_path):
+    got = _scored(tmp_path, HEADS, payroll=160, register=200, guarded=True)["criteria"][0]
+    assert got["verdict"] == UTV and got["proven_marks"] == 0 and got["possible_marks"] == 10
+
+
+def test_a_payroll_paper_does_not_say_who_is_qualified(tmp_path):
+    got = _scored(tmp_path, {**HEADS, "requirement": STEPS.replace("employees on", "software professionals on")}, payroll=160)["criteria"][0]
+    assert got["proven_marks"] == 0 and got["possible_marks"] == 10 and "does not say who is 'software'" in got["explanation"]
+
+
+def test_the_steps_are_read_from_the_row_of_the_marks_table(tmp_path):
+    tq = [{"id": "TQ-6", "title": "Human resources", "description": STEPS, "max_marks": 10}]
+    got = _scored(tmp_path, {"requirement": "More than 100 employees on its payroll", "category": "manpower_strength", "scored_by": "TQ-6"}, payroll=103, tq=tq)["criteria"][0]
+    assert (got["proven_marks"], got["max_marks"]) == (5, 10)
+
+
+def test_marks_of_a_role_a_team_without_a_rule_and_the_closed_gate(tmp_path):
+    good = row(years=10, stage="scoring", max_marks=4)
+    out = _scored(tmp_path, good, people=[manager()])
+    got = out["criteria"][0]
+    assert (got["proven_marks"], got["verdict"]) == (4, MEETS)
+    shut = gate.gate_pq(out)["criteria"][0]
+    assert (shut["proven_marks"], shut["possible_marks"], shut["verdict"]) == (0, 4, UTV) and "Meets" not in shut["explanation"]
+    assert gate.app_view(gate.gate_pq(out))["criteria"][0]["proven_marks"] == 4
+    short = _scored(tmp_path, {**good, "personnel": [{"role": "Project Manager", "count": 1, "experience_years": 20}]}, people=[manager()])["criteria"][0]
+    assert (short["proven_marks"], short["possible_marks"], short["verdict"]) == (0, 4, UTV)
+    team = _scored(tmp_path, {"requirement": "Profiles of the proposed employees to be enclosed", "personnel": [{"role": "Team Leader"}, {"role": "Developer"}], "max_marks": 20}, people=[manager()])["criteria"][0]
+    assert team["verdict"] == UTV and team["needs_person_marks"] == 20 and team["proven_marks"] == 0
+
+
+def test_a_bid_cv_that_puts_the_person_forward_for_something_else_is_said():
+    other = "Proposed Position\nRisk & Compliance Lead\n" + cv_text("Manager", "Jan 2012")
+    [got] = judge([manager(cvs=[cv_text("Project Manager", "Jan 2012"), other])], row(years=10))
+    assert got["verdict"] == MEETS and any("puts this person forward as 'Risk & Compliance Lead', not as Project Manager" in r and "staff E1" in r for r in got["review_reasons"])
+    same = "Position Title: Senior Project Manager\n" + cv_text("Manager", "Jan 2012")
+    [got] = judge([manager(cvs=[cv_text("Project Manager", "Jan 2012"), same])], row(years=10))
+    assert not any("forward" in r for r in got["review_reasons"])

@@ -353,7 +353,8 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
             results.append(kinds.label(r))
             continue
         try:
-            results.append(evaluate(ctx, crit))
+            got = evaluate(ctx, crit)
+            results.append(staff.with_marks(ctx, crit, got, rubric.get("tq_criteria") or []) if block else got)
         except Exception as error:  # noqa: BLE001 - one criterion failing is reported, never turned into a verdict
             results.append(finalize(crit, [part(crit.get("title") or "Requirement", "other", UTV,
                                                 f"evaluation failed: {type(error).__name__}: {error}",

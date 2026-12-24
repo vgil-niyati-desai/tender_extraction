@@ -181,3 +181,18 @@ def says_role(pages: dict[int, str], fits: Any) -> dict[str, Any] | None:
         if len(line.split()) <= 16 and fits(line):
             return {"page": page, "quote": line}
     return None
+
+
+_PROPOSED = re.compile(r"^\W*(?:\d+\W+)?(?:proposed\s+position|position\s+title|job\s+title\s+of\s+(?:the\s+)?candidate)\b\s*[:\-–]?\s*(?P<what>.*)$", re.I)
+
+
+def proposed_position(pages: dict[int, str]) -> dict[str, Any] | None:
+    """The position a CV made for a bid puts the person forward for: {position, page, quote}; None in an ordinary CV."""
+    lines = _lines(pages)
+    for n, (page, line) in enumerate(lines):
+        if m := _PROPOSED.match(line):
+            beside = lines[n + 1][1] if n + 1 < len(lines) and lines[n + 1][0] == page else ""
+            what = (m.group("what") or beside).strip(" .:•")
+            if what and len(what.split()) <= 6 and not re.search(r"\d{4}|\bname\b|\bposition\b|\bpresent\b", what, re.I):
+                return {"position": what, "page": page, "quote": line if m.group("what") else f"{line} {beside}"}
+    return None
