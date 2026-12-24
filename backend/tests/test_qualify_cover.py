@@ -37,3 +37,46 @@ def test_bare_years_of_experience_only_where_the_check_says_how_it_read_them():
     said = "incorporated 1997: 28 years; the row names no field for the years of experience: read as the company's age"
     assert cover.settled("Having 15 years experience", _case(said=said)) and not cover.settled("Having 15 years experience", _case())
     assert not cover.settled("15 years experience in port software", _case(said=said))
+
+
+@pytest.mark.parametrize("words", [
+    "certificate from the Chartered Accountant that the bidder is not a sick company", "CA certificate showing turnover from software development only", "certificate from the statutory auditor confirming that no loans are overdue",
+    "copy of certificate of incorporation showing registration in Bihar", "CA certificate for turnover from Government clients"])
+def test_a_paper_that_must_say_something_more_is_a_demand_of_its_own(words):
+    assert not cover.settled(words, _case(["CA Certificate", "Financial Statement", "Incorporation Certificate"]))
+
+
+def test_the_model_saying_wider_is_never_overruled():
+    assert cover.settled("Copy of the CA certificate", _case(["CA Certificate"]), "no") and not cover.settled("Copy of the CA certificate", _case(["CA Certificate"]), "wider")
+
+
+GST = {"words": "The bidder should have valid GST registration", "by": [1], "covered": "yes"}
+
+
+@pytest.mark.parametrize("rest", ["Note: only bidders with their own office in Bihar are eligible.", "It must not be a subsidiary of a foreign company.", "It should have an office in Bihar.", "It needs 20 engineers."])
+def test_a_part_of_the_condition_the_model_passes_over_stays_open(rest):
+    text = f"The bidder should have valid GST registration. {rest}"
+    assert cover.uncovered(text, [GST], 1)
+    told = {"words": rest.rstrip("."), "by": [1], "covered": "yes"}
+    assert not cover.uncovered(text, [GST, told], 1)
+
+
+@pytest.mark.parametrize("text, words", [
+    ("Turnover: Minimum annual turnover of ₹25 Crore (Rupees Twenty-Five Crore only).", "Minimum annual turnover of ₹25 Crore"),
+    ("Bidder should have valid 1. PAN Registration 2. GST Registration.", "valid PAN Registration, GST Registration"),
+    ("Legal Entity: company registered in India. Certificate to be submitted.", "company registered in India"),
+    ("A company, LLP or proprietorship institution registered in India", "A company, LLP registered in India")])
+def test_must_not_hold_for_the_form_of_a_sentence(text, words):
+    assert not cover.uncovered(text, [{"words": words, "by": [1], "covered": "yes"}], 1)
+
+
+def test_a_single_number_before_a_sentence_is_no_list():
+    assert cover.uncovered("The bidder needs offices: 5. They must be open.", [{"words": "The bidder needs offices. They must be open", "by": [1], "covered": "yes"}], 1)
+
+
+def test_nothing_asked_needs_a_reason_the_code_sees_too():
+    says = lambda w: {"words": w, "by": [], "covered": "nothing asked"}  # noqa: E731
+    text = "The bidder should have valid GST registration and an ISO 27001 certification, copy of the GST certificate to be attached."
+    assert [w for w, _, _ in cover.uncovered(text, [GST, says("an ISO 27001 certification"), says("copy of the GST certificate to be attached")], 1)] == ["an ISO 27001 certification"]
+    choice = "The bidder should have valid GST registration or an ISO 27001 certification."
+    assert not cover.uncovered(choice, [GST, says("an ISO 27001 certification")], 1)

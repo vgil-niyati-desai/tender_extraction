@@ -22,14 +22,19 @@ _N_OF = re.compile(rf"(?:\b(?:at\s*-?\s*least|atleast|minimum(?:\s+of)?|min\.?|a
 _ANY_ONE = re.compile(r"\bany\s+(?:one|1|single|of\s+the)\b(?!\s+of\s+(?:the\s+following|these|them))[^.;]{0,25}?\b(?:years?|last|past|preceding|previous|FYs?)\b", re.I)
 
 
+# a prohibition ('not below', 'no loss') covers every year; 'not less than X' is only a way to say 'at least X'
+_NEVER = re.compile(r"\b(?:not|never|no)\b(?!\s+(?:be\s+)?(?:less|lower|lesser)\s+than)(?=[^.;]{0,60}?\b(?:below|under|fall\w*|drop\w*|loss(?:es)?|negative|erod\w*|incur\w*|declin\w*)\b)", re.I)
+_AT_LEAST_NOT = re.compile(r"\bnot\s+(?:be\s+)?(?:less|lower|lesser)\s+than\b", re.I)
+
+
 @dataclass(frozen=True)
 class Mode:
-    way: str            # 'average', 'each', 'total', 'some' (N of the years), or not said: 'annual' (each year or an average), 'plain' (or a total)
+    way: str            # 'average', 'each', 'total', 'some' (N of the years), 'open' (every year or any one of them), or not said: 'annual' (each year or an average), 'plain' (or a total)
     n: int = 0          # for 'some'
 
     @property
     def said(self) -> str:
-        return {"average": "average", "each": "in each year", "total": "total over the years", "some": f"in at least {self.n} of the years", "annual": "per year", "plain": "per year"}[self.way]
+        return {"average": "average", "each": "in each year", "total": "total over the years", "some": f"in at least {self.n} of the years", "annual": "per year", "plain": "per year", "open": "per year"}[self.way]
 
 
 def mode_of(text: str | None) -> Mode:
@@ -43,10 +48,14 @@ def mode_of(text: str | None) -> Mode:
         return Mode("total")
     if _AVERAGE.search(t):
         return Mode("average")
-    if (one := _ANY_ONE.search(t)) and not re.search(r"\b(?:not|never|no)\b", re.split(r"[.;]\s+(?=[A-Z])", t[max(0, one.start() - 120):one.start()])[-1], re.I):
+    if one := _ANY_ONE.search(t):
+        before = re.split(r"[.;]\s+(?=[A-Z])", t[max(0, one.start() - 120):one.start()])[-1]
+        single = re.match(r"any\s+(?:one|1|single)\b", one.group(0), re.I)
+        if not single and _NEVER.search(before):
+            return Mode("each")  # 'must not have been below Rs 30 crore at the end of any of the years': in every one of them
+        if not single and _AT_LEAST_NOT.search(before):
+            return Mode("open")  # 'not less than Rs 5 crore in any of the last three years': every year, or one is enough; the text does not say
         return Mode("some", 1)
-    if one:
-        return Mode("each")  # 'must not have been below Rs 30 crore at the end of any of the years': in every one of them
     if _EACH.search(t):
         return Mode("each")
     if _TOTAL_WEAK.search(t) and not _ANNUAL.search(t):
@@ -101,6 +110,16 @@ def one_test(window: list[str], need: Amount, mode: Mode, certs: list[dict[str, 
             out.update(verdict=DNM, explanation=f"at most {len(window) - len(bad)} of {len(window)} years can be {word} {_lakh(need.inr)}, {mode.n} needed ({shown})", noncompliance=all_ids)
         else:
             out.update(verdict=PARTIAL if good else UTV, explanation=f"{len(good)} of the {mode.n} years needed are {word} {_lakh(need.inr)} ({shown}); FY {', '.join(missing)} open")
+        return out
+    if mode.way == "open":
+        good = [fy for fy in window if fy in values and ok(values[fy])]
+        if len(good) == len(window):
+            out.update(verdict=MEETS, explanation=f"every year {word} {_lakh(need.inr)} ({shown})")
+        elif good or missing:
+            out.update(verdict=UTV, explanation=f"the condition does not say whether one year is enough: {word} {_lakh(need.inr)} in FY {', '.join(good) or 'none'} ({shown})" + (f"; FY {', '.join(missing)} open" if missing else ""))
+            out["ask"] = "ask the authority whether one of the years is enough"
+        else:
+            out.update(verdict=DNM, explanation=f"no year {word} {_lakh(need.inr)} ({shown})", noncompliance=all_ids)
         return out
     total = sum(values.values())
     if mode.way in ("plain", "annual") and need.limit == "min":

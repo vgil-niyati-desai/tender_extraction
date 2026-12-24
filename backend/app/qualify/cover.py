@@ -77,18 +77,102 @@ def _readable(answer: Any) -> bool:
         isinstance(x, dict) and str(x.get("words") or "").strip() and str(x.get("covered")).lower() in _ANSWERS for x in demands)
 
 
-def uncovered(condition: str, demands: list[dict[str, Any]], count: int) -> list[tuple[str, str]]:
-    """[(words, why)] of the demands no result answers, and the figures of the condition that stand in no demand."""
+_WORD = re.compile(r"[A-Za-z][A-Za-z'\u2019-]+|\d[\d.,/-]*")
+# words that ask nothing when the model leaves them out: who is addressed, the form of a sentence, an amount repeated in words, a paper to hand in
+_LIGHT = set("""a an the of in on to for and or by with as is are be been being was were shall should must will may can has have had having it its their his any all such that this these those which who whose from at under per into
+    upon than then also only if not bidder bidders tenderer tenderers agency firm firms company vendor service provider applicant interested participation open eligible eligibility consortium partner partners member lead main required requirement
+    essential mandatory necessary considered purpose arriving however time amended amendment amendments subsequent thereto till date support sr no sl serial number clause section point note rupees one two three four five six seven eight nine ten
+    eleven twelve fifteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand lakh lakhs crore crores submit submitted submission provide provided furnish furnished enclose enclosed attach attached upload uploaded copy copies valid self-attested
+    self attested certified certificate certificates certification certifications document documents documentary proof evidence technical bid bids tender along case following below above mentioned given shown i.e e.g ie eg etc viz posted achieved well so
+    please respective relevant concerned competent authorities authority issued duly signed stamped clearly mentions legible letter letterhead format""".split())
+_REASONED = re.compile(r"\b(?:cop(?:y|ies)|certificates?|certified|documents?|documentary|submit\w*|furnish\w*|enclos\w*|attach\w*|statement|filing|consortium|joint\s+venture|lead\s+(?:bidder|member)|partner|preferabl\w*|preference|if|in\s+case|"
+                       r"where(?:ver)?\s+applicable|considered|treated|for\s+example|MSMEs?|MSEs?|exempt\w*|last\s+date|date\s+of|note)\b", re.I)
+_CHOICE = re.compile(r"\b(?:or|either|any\s+(?:one|two|three|four|\d)|one\s+of)\b|/", re.I)
+_COUNTED = re.compile(r"\bshall\s+be\s+(?:treated|considered|counted|taken)\b", re.I)
+
+
+def _plain(word: str) -> str:
+    return word.lower().replace("\u2019", "'").strip(".,/-'")
+
+
+def _words(text: Any) -> list[str]:
+    return [_plain(w) for w in _WORD.findall(str(text))]
+
+
+def _light(word: str) -> bool:
+    return len(word) < 3 or word[0].isdigit() or word in _LIGHT or all(w in _LIGHT for w in word.split("-"))
+
+
+def _listed(condition: str) -> str:
+    """The condition without the numbers of its own list ('1. PAN 2. GST'): they are no figures of a demand."""
+    marks, want = [], 1
+    for m in re.finditer(r"(?:^|(?<=[\s(:]))(\d)[.)]\s+(?=[A-Z(])", condition):
+        if int(m.group(1)) == want:
+            marks.append(m)
+            want += 1
+    if len(marks) > 1:
+        for m in reversed(marks):
+            condition = condition[:m.start()] + " " * (m.end() - m.start()) + condition[m.end():]
+    return condition
+
+
+def skipped(condition: str, demands: list[dict[str, Any]]) -> list[str]:
+    """Pieces of the condition that stand in no demand although they say something: at least two words beyond the form of a sentence ('only bidders with
+    their OWN OFFICE IN BIHAR'), or a name. A single filler word the model passed over ('posted', 'well') says nothing."""
+    have, run, runs = {w for x in demands for w in _words(x["words"])}, [], []
+    for m in _WORD.finditer(condition):
+        if _plain(m.group(0)) in have:
+            runs.append(run)
+            run = []
+        else:
+            run.append(m)
+    out = []
+    for run in [*runs, run]:
+        if not run:
+            continue
+        before, after = condition[:run[0].start()], condition[run[-1].end():]
+        inside = condition[run[0].start():run[-1].end()]
+        if not re.search(r"\b(?:and|with|having)\b|[.;]\s", inside, re.I) and (re.search(r"(?:/|\bor)\s*$", before, re.I) or re.match(r"\s*(?:/|or\b)", after, re.I) or re.search(r"^or\b|\bor$|/$", inside, re.I)):
+            continue  # a branch of a choice whose other branch the model did take up
+        if re.match(r"\s*:", after) and (not before.strip() or before.rstrip(" \t").endswith("\n")):
+            continue  # a heading
+        full = [m for m in run if not _light(_plain(m.group(0)))]
+        name = [m for m in full if m.group(0)[0].isupper() and m.start() and not re.search(r"(?:[.;:\u2022]|\))\s*$", condition[:m.start()])]
+        if len(full) >= 2 or name:
+            text = " ".join(condition[run[0].start():run[-1].end()].split())
+            around = condition[max(0, run[0].start() - 60):run[-1].end() + 60]
+            if not _COUNTED.search(around):
+                out.append(text)
+    return out
+
+
+def _idle(words: str, condition: str) -> bool:
+    """Has code a reason, too, to believe that these words ask nothing? They are a paper to hand in, a branch of a choice, a rule for another kind of
+    bidder, a way of counting; or they name no thing a check knows and no figure."""
+    from .single import _TYPES
+
+    if not re.search(r"\d", _REFERENCE.sub("", words)) and not any(re.search(rx, words, re.I) for _, rx in _TYPES) or _REASONED.search(words):
+        return True
+    at = " ".join(condition.split()).lower().find(" ".join(words.split()).lower())
+    flat = " ".join(condition.split())
+    return at < 0 or bool(_CHOICE.search(flat[max(0, at - 40):at + len(words) + 25])) or bool(re.search(r"\bany\s+(?:one|two|three|four|\d)\b", flat[:at], re.I))
+
+
+def uncovered(condition: str, demands: list[dict[str, Any]], count: int) -> list[tuple[str, str, str]]:
+    """[(words, why, what the model said)] of the demands no result answers, and what the model left out of the condition."""
     out = []
     for x in demands:
-        said = str(x["covered"]).lower()
+        said, words = str(x["covered"]).lower(), " ".join(str(x["words"]).split())
         by = [int(b) for b in (x.get("by") if isinstance(x.get("by"), list) else []) if str(b).isdigit() and 1 <= int(b) <= count]
         if said in ("wider", "no") or said == "yes" and not by:
-            out.append((" ".join(str(x["words"]).split()), str(x.get("why") or "no result is named for it")))
+            out.append((words, str(x.get("why") or "no result is named for it"), said))
+        elif said == "nothing asked" and not _idle(words, condition):
+            out.append((words, "said to ask nothing, but it names something that can be checked", "no"))
     bare = lambda t: {re.sub(r"[,.]", "", m) for m in _FIGURE.findall(str(t))}  # noqa: E731
     have = bare(" ".join(str(x["words"]) for x in demands))
-    lost = [m for m in dict.fromkeys(_FIGURE.findall(_REFERENCE.sub("", condition))) if re.sub(r"[,.]", "", m) not in have]
-    return out + ([(", ".join(lost[:6]), "this figure of the condition was not accounted for")] if lost else [])
+    lost = [m for m in dict.fromkeys(_FIGURE.findall(_REFERENCE.sub("", _listed(condition)))) if re.sub(r"[,.]", "", m) not in have]
+    out += [(", ".join(lost[:6]), "this figure of the condition was not accounted for", "left out")] if lost else []
+    return out + [(w[:200], "this part of the condition was not accounted for", "left out") for w in skipped(condition, demands)]
 
 
 # ---------------------------------------------------------------- what code settles after the answer
@@ -102,7 +186,6 @@ _PROOFS = [
     (re.compile(r"\bPAN\s+card|copy\s+of\s+(?:the\s+)?PAN\b", re.I), ("PAN Card",)),
 ]
 _HANDED_IN = re.compile(r"\b(?:cop(?:y|ies)|certificates?|certified|submit\w*|furnish\w*|enclos\w*|attach\w*|supporting|documentary|proof|evidence)\b", re.I)
-_FOR_YEARS = re.compile(r"\b(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)\b[^.;]{0,20}\byears?\b|\byears?\b", re.I)
 _SPECIAL_FORM = re.compile(r"\b(?:notar\w+|stamp\s+paper|naming\s+this|specific\w*|UDIN|registration\s+number|prescribed|format|annexure)\b", re.I)
 # asks for whatever else a law may require and names nothing: 'and other statutory registrations'
 _NAMES_NOTHING = re.compile(r"\W*(?:(?:possess|have|hold|and|all|any|valid)\s+)*(?:the\s+)?other\s+(?:applicable\s+|relevant\s+|required\s+|necessary\s+)*(?:statutory\s+)?(?:registrations?|licen[cs]es?|approvals?|clearances?|compliances?)"
@@ -110,23 +193,34 @@ _NAMES_NOTHING = re.compile(r"\W*(?:(?:possess|have|hold|and|all|any|valid)\s+)*
 _BARE_YEARS = re.compile(r"\W*(?:having\s+|(?:should|must)\s+have\s+)?(?:at\s+least\s+|minimum\s+(?:of\s+)?)?\d{1,2}\+?\s+years?['\u2019]?\s+(?:of\s+)?experience\W*", re.I)
 
 
-def settled(words: str, case: dict[str, Any]) -> str | None:
-    """Why an open demand holds nothing back: the paper that proves a checked value is among the cited ones or on file, or the words name nothing
-    a paper could show. None: it stays open. A paper asked for a number of years, in a special form or from another body is a demand of its own."""
+# words a demand for a proof may hold besides the paper's own name; anything else is a demand of its own ('that the bidder is not a sick company')
+_OF_A_PROOF = set("""a an the of from by to for in on with and or as is are be its their same shall should must will has have copy copies certificate certificates certified certifying certify document documents documentary supporting proof evidence submit
+    submitted submission furnish furnished provide provided enclose enclosed attach attached upload uploaded produce produced duly signed sign seal stamp stamped issued bidder bidders tenderer company companies agency firm valid self attested self-attested
+    authorised authorized signatory chartered accountant accountants ca statutory auditor auditors auditor's secretary practicing practising audited balance sheet sheets annual accounts account report reports financial statement statements profit loss
+    incorporation registrar roc memorandum articles association moa aoa such gst registration pan card clearly mentions mentioning mention indicating showing stating value respective registration number numbers ca's last three two years year fy f.y along bid tender
+    technical immediately preceding also same relevant support llp agreement""".split())
+
+
+def settled(words: str, case: dict[str, Any], said: str = "no") -> str | None:
+    """Why an open demand holds nothing back: the paper that only proves a checked value is on file, or the words name nothing a paper could show.
+    None: it stays open. The model's 'wider' is never overruled; a demand that says anything beyond the paper's name and the checked thing is one of its own."""
     if _NAMES_NOTHING.fullmatch(words):
         return "names no further registration"
-    said = " ".join(str(p.get("explanation")) for p in case["row"]["parts"] if p.get("verdict") == "Meets")
-    if _BARE_YEARS.fullmatch(words) and "read as the company's age" in said:
+    parts = [p for p in case["row"]["parts"] if p.get("verdict") == "Meets"]
+    told = " ".join(f"{p.get('part')} {p.get('explanation')}" for p in parts)
+    if _BARE_YEARS.fullmatch(words) and "read as the company's age" in told:
         return "the check read it as the company's age and says so"
-    if not _HANDED_IN.search(words) or _SPECIAL_FORM.search(words):
+    if said in ("wider", "left out") or not _HANDED_IN.search(words) or _SPECIAL_FORM.search(words):
         return None
     named = [types for rx, types in _PROOFS if rx.search(words)]
-    if not named:
+    more = [w for w in _words(_REFERENCE.sub(" ", words)) if w not in _OF_A_PROOF and w.replace("'s", "") not in _OF_A_PROOF and w not in _words(told) and not re.fullmatch(r"\d+|20\d\d.*", w)]
+    if not named or more:
         return None
     on_file = {str(e.get("type")) for e in case.get("evidence") or []}
-    listed = next((str(p.get("explanation")) for p in case["row"]["parts"] if p.get("part") == "Papers the row names" and p.get("verdict") == "Meets"), "")
+    listed = next((str(p.get("explanation")) for p in parts if p.get("part") == "Papers the row names"), "")
     years = set(re.findall(r"20\d\d\s*-\s*\d{2,4}", words))
-    if _FOR_YEARS.search(words) and not (years and all(re.sub(r"\s", "", y)[:7] in re.sub(r"\s", "", said) for y in years)):
+    shown = {re.sub(r"\s", "", y)[:5] + re.sub(r"\s", "", y)[-2:] for y in re.findall(r"20\d\d\s*-\s*\d{2,4}", told)}
+    if years and not {re.sub(r"\s", "", y)[:5] + re.sub(r"\s", "", y)[-2:] for y in years} <= shown or not years and re.search(r"\b(?:all|\d{1,2}|four|five|six|seven|eight|nine|ten)\b[^.;]{0,20}\byears?\b", words, re.I):
         return None
     if any(on_file & set(types) for types in named) or listed and any(rx.search(listed) for rx, types in _PROOFS if types in named):
         return "the paper is on file"
@@ -139,7 +233,7 @@ def judge(case: dict[str, Any], llm: Any) -> dict[str, Any]:
     answer = llm.json_call("cover", SYSTEM, question(case, listed), model=llm.judge_model, max_tokens=2500, section=case.get("id"))
     if not _readable(answer):
         return {"stands": False, "not_shown": [], "why": [], "error": "no answer" if answer is None else "unreadable answer", "model_calls": 1}
-    left = [(w, y) for w, y in uncovered(case["condition"], answer["demands"], len(listed)) if not settled(w, case)]
+    left = [(w, y) for w, y, said in uncovered(case["condition"], answer["demands"], len(listed)) if not settled(w, case, said)]
     return {"stands": not left, "not_shown": [w for w, _ in left], "why": [y for _, y in left], "error": None, "model_calls": 1}
 
 

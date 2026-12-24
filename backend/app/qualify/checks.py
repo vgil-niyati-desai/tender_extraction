@@ -472,7 +472,7 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
         return ["declaration"], "rule"
     if information_duty(criterion):  # 'provide client contact details': a list the bidder attaches, not experience
         return ["declaration"], "rule"
-    if _ANOTHERS_LETTER.search(req) and not threshold:
+    if _ANOTHERS_LETTER.search(req) and not threshold and len(condition_sentences(req)) == 1:  # the row's other sentences have conditions of their own
         return ["letter_if_applicable"], "rule"
     base = _category_types(criterion, cat, req, text, threshold)
     keyword = _keyword_types(criterion, req, text, threshold)
@@ -1312,6 +1312,10 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
         low, missing, settled = [], [], True
     else:
         settled = False
+    if low and mode.way == "open" and len(low) < len(window) - len(missing):  # 'not less than X in any of the last three years': every year, or one of them
+        parts.append(part(label, "net_worth", UTV, f"the condition does not say whether one year is enough: net worth {shown}; not above the minimum in FY {', '.join(low)}", ids, gaps=["whether every year or one of them must reach the net worth"]))
+        parts[-1]["actions"] = ["ask the authority whether one of the years is enough"]
+        low, missing, settled = [], [], True
     lots = low and ask.lowest is not None and ask.lowest < minimum and all(found[fy][0] >= ask.lowest for fy in low)
     if settled:
         pass
@@ -1524,6 +1528,7 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
             p["explanation"] = f"Years {per['how']}. " + p["explanation"]
         return [p] + left
     need = mode.n if mode.way == "some" else None
+    unsaid_any = mode.way == "open"
     if need and need < len(window):  # 'profit in at least 2 of the last 3 years'
         good = [fy for fy in window if fy in chosen and not short(chosen[fy][1])]
         label = label.replace("in each of FY", f"in at least {need} of FY")
@@ -1542,7 +1547,9 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
         if per.get("assumed"):
             p["explanation"] = f"Years {per['how']}. " + p["explanation"]
         return [p] + left
-    if low:
+    if low and unsaid_any and len(low) < len(window) - len(missing):
+        p = part(label, "profit", UTV, f"the condition does not say whether one year is enough: {shown}", ids, gaps=["whether every year or one of them must show the profit"], notes=notes)
+    elif low:
         what = ", ".join(f"FY {fy} ₹{chosen[fy][1]:,.0f}" for fy in low)
         p = part(label, "profit", DNM, f"net profit after tax is {'a loss' if any(chosen[fy][1] < 0 for fy in low) else 'not above the minimum'}"
                  f" in {what} ({shown})", ids, noncompliance=[chosen[fy][2][0] for fy in low], notes=notes)
@@ -2926,6 +2933,10 @@ def office_not_shown(requirement: str) -> str | None:
     return None
 
 
+# 'its principal place of business or a branch office in Bihar': the GST paper says nothing about the branch
+_ANOTHER_OFFICE = re.compile(r"\b(?:or|and/or)\b|/|\b(?:branch|additional|other|any)\s+(?:offices?|places?)\b", re.I)
+
+
 def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
     reg = check_registered_office_place(ctx, crit, bag)
     if reg:
@@ -3015,7 +3026,7 @@ def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> di
         p["actions"] = [f"submit the undertaking the requirement allows ({' '.join(undertaking.group(0).split())[:160]})"]
         p["formality"] = True
         return p
-    given = next((a for a in own if a.kind != "registered" and a.towns), None) if re.search(r"principal\s+place\s+of\s+business", requirement, re.I) else None
+    given = next((a for a in own if a.kind != "registered" and a.towns), None) if re.search(r"principal\s+place\s+of\s+business", requirement, re.I) and not _ANOTHER_OFFICE.search(requirement) else None
     if given and not radius and all(p.level != "unknown" for p in ask.places) and ids:  # the GST paper names it: another town is a fact, not a gap
         p = part("Principal place of business in the required place", "local_presence", DNM, f"the GST certificate gives {where}, not {ask.label}", ids, noncompliance=ids)
         p["needs_review"] = [f"principal place of business outside {ask.label}: confirm that the registration has not been amended"]
@@ -4514,10 +4525,22 @@ def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
                  gaps=["liquid assets not certain from the scan"], fixable=["CA certificate of liquid assets"])
         p["needs_review"] = review
         return [p]
+    if ask.mode.way in ("average", "total") and not ask.ratio and not absent and len(value) == len(years) > 1:  # 'an average working capital of Rs 1 crore over the last three years'
+        whole = sum(value.values()) / (len(value) if ask.mode.way == "average" else 1)
+        ok, name = whole > 0 if ask.positive else whole >= need, ask.mode.way
+        refutes = not ok and not review and not credit_ok
+        p = part(label, "liquid_assets", MEETS if ok else DNM if refutes else UTV, f"{said}; {name} ₹{whole / 1e5:,.2f} lakh, {'' if ok else 'below '}₹{need / 1e5:,.2f} lakh asked", ids, noncompliance=ids if refutes else None)
+        if review:
+            p["needs_review"] = review
+        return [p]
+    if ask.mode.way in ("average", "total") and (ask.ratio and len(years) > 1 or absent):
+        return [part(label, "liquid_assets", UTV, f"{said}; an {ask.mode.way} over these years is not worked out" + (f"; FY {', '.join(absent)} not readable in PMS" if absent else ""), ids, gaps=[f"{ask.mode.way} over FY {', '.join(years)} not shown"])]
     good = [fy for fy, v in value.items() if (v > 0 if ask.positive else v <= need if ask.most is not None else v >= need)]
     low = [fy for fy in value if fy not in good]
     wanted = ask.mode.n if ask.mode.way == "some" else len(set(years) | set(absent))
     asked_for = f"₹{need / 1e5:,.2f} lakh" if not ask.ratio else f"{need:g}"
+    if ask.mode.way == "open" and good and low:
+        return [part(label, "liquid_assets", UTV, f"{said}; the condition does not say whether one year is enough", ids, gaps=["whether every year or one of them must reach it"])]
     if absent and len(good) >= wanted:
         absent = []
     if len(good) >= wanted and not absent:
