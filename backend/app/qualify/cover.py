@@ -313,6 +313,9 @@ _NAMES_NOTHING = re.compile(r"\W*(?:(?:possess|have|hold|and|all|any|valid)\s+)*
 # the accounts themselves and their years, nothing else: 'Audited balance sheet of last three FY 2023-24, 2022-23 is to be submitted', 'the schedules and other Financial Statements'
 _ACCOUNTS_ONLY = re.compile(r"\W*(?:(?:the|of|and|&|for|is|are|to|be|submitted|furnished|enclosed|attached|submit|furnish|cop(?:y|ies)|also|other|its|all|annual|audited|financial|statements?|accounts?|reports?|schedules?|balance|sheets?|"
                             r"profit\s+(?:and|&)\s+loss|P\s*&\s*L|last|two|three|years?|FYs?|20\d\d\s*-\s*\d{2,4})\W+)*(?:schedules?|statements?|sheets?|accounts?|reports?|submitted|furnished|enclosed|attached|years?|20\d\d\s*-\s*\d{2,4})\W*", re.I)
+# 'a certified copy of the board resolution': how the copy looks is no other demand than the paper itself, which must be on file
+_COPY_OF = re.compile(r"\W*(?:an?\s+|the\s+)?(?:(?:self|certified|attested|signed|stamped|true|photo|and|duly|valid|legible)[\s-]+)*cop(?:y|ies)\s+of\b", re.I)
+_OF_AN_AUDITOR = re.compile(r"\bCA\b|accountant|auditor|secretary|audited|statements?|accounts?|sheets?", re.I)
 _BARE_YEARS = re.compile(r"\W*(?:having\s+|(?:should|must)\s+have\s+)?(?:at\s+least\s+|minimum\s+(?:of\s+)?)?\d{1,2}\+?\s+years?['\u2019]?\s+(?:of\s+)?experience\W*", re.I)
 
 
@@ -331,7 +334,7 @@ def _core_name(text: Any) -> str:
 
 def settled(words: str, case: dict[str, Any], said: str = "no") -> str | None:
     """Why an open demand holds nothing back: the paper that only proves a checked value is on file, or the words name nothing a paper could show.
-    None: it stays open. The model's 'wider' is overruled only for the accounts themselves, whose years code counts; a demand that says anything beyond the
+    None: it stays open. The model's 'wider' is overruled only for the accounts themselves, whose years code counts, and for the look of a copy; a demand that says anything beyond the
     paper's name and the checked thing is one of its own."""
     if _NAMES_NOTHING.fullmatch(words):
         return "names no further registration"
@@ -345,7 +348,7 @@ def settled(words: str, case: dict[str, Any], said: str = "no") -> str | None:
         return "every paper named here carries the bidder's name"
     if _OPERATIONS_ONLY.fullmatch(words) and operating_revenue.SHOWN in told:
         return "the check compared the figures with the revenue from operations of the accounts"
-    if said == "left out" or said == "wider" and not _ACCOUNTS_ONLY.fullmatch(words) or _SPECIAL_FORM.search(words):
+    if said == "left out" or said == "wider" and not (_ACCOUNTS_ONLY.fullmatch(words) or _COPY_OF.match(words) and not _OF_AN_AUDITOR.search(words)) or _SPECIAL_FORM.search(words):
         return None
     named = [types for rx, types in _PROOFS if rx.search(words)]
     seen = set(_words(_shown(case)))

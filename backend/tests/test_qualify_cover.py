@@ -209,4 +209,9 @@ def test_a_paper_of_the_bidders_own_is_listed_not_lost():
     ("Board resolution naming a director in Goa", "Board Resolution", False)])
 def test_the_authority_to_sign_is_the_very_paper_asked(words, kind, settled):
     case = {"condition": "c", "row": {"parts": [{"part": "Power of attorney / board resolution for the authorised signatory", "verdict": "Meets", "explanation": "in PMS"}]}, "evidence": [{"type": kind}]}
-    assert bool(cover.settled(words, case)) is settled
+    assert bool(cover.settled(words, case)) is settled and (not settled or cover.settled(words, case, "wider"))
+
+
+@pytest.mark.parametrize("words", ["certified copy of the certificate of the statutory auditor", "copy of the GST registration certificate in Sikkim", "copy of the ISO 27001 certificate", "the board resolution naming two directors"])
+def test_the_look_of_a_copy_excuses_nothing_else(words):
+    assert not cover.settled(words, {**_gst(), "evidence": [{"type": t} for t in ("GST Registration Certificate", "CA Certificate", "Board Resolution")]}, "wider")
