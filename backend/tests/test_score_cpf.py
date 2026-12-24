@@ -223,3 +223,13 @@ def test_every_topic_looks_at_its_own_block():
     for topic, names in S.WHERE.items():
         assert all(n in (RULES if topic in S.PRICE_RULES else TERMS) for n in names), topic
     assert len(set(S.WHERE) - S.PRICE_RULES) == 30
+
+
+def test_c34_a_neighbouring_clause_does_not_turn_a_right_answer_wrong():
+    ok = lambda topic, key, want, *texts: S.value_ok(topic, key, want, [{"text": t} for t in texts], {})  # noqa: E731
+    gst, limit = "Any increase in GST is borne by the buyer.", "The contract may be extended by 2 years, but no extension beyond that is allowed."
+    assert ok("price_escalation", "firm", "yes", "Prices are firm.", gst) and not ok("price_escalation", "firm", "no", "Prices are firm.", gst)
+    assert not ok("price_escalation", "firm", "yes", gst) and not ok("price_escalation", "firm", "no", gst)
+    assert ok("price_escalation", "firm", "no", "Prices rise by an escalation of 5% a year.") and not ok("price_escalation", "firm", "yes", "Prices are firm.", "Escalation of 5% a year is allowed.")
+    assert ok("contract_extension", "allowed", "yes", limit) and not ok("contract_extension", "allowed", "no", limit)
+    assert ok("contract_extension", "allowed", "no", "No extension of the contract is allowed.") and not ok("contract_extension", "allowed", "yes", "No extension of the contract is allowed.")

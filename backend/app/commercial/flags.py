@@ -158,7 +158,10 @@ def flag(row: dict[str, Any], profile: Profile) -> dict[str, Any]:
     found = RULES[row["topic"]](row, profile) if row.get("topic") in RULES else [(INFO, "", None)]
     worst = min((f for f, _, _ in found), key=_ORDER.__getitem__)
     reasons = [why for f, why, _ in sorted(found, key=lambda x: _ORDER[x[0]]) if why]
-    if row.get("unread"):
+    if row.get("by_code"):
+        reasons.append("The figure was read from the words by a rule and may measure something else: please confirm it.")
+        worst = CHECK
+    if row.get("unread") and (row.get("cut") or not row.get("by_code")):
         reasons.append("The passage goes on after the copied words: read the rest on the page." if row.get("cut") else "Something read here does not stand in the copied words: look at the page.")
         worst = worst if worst == OUTSIDE else CHECK
     used = [profile.limits[k] for f, _, k in found if k in profile.limits and f != CHECK]

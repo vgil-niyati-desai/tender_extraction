@@ -43,20 +43,25 @@ PRESENT = {"contract_extension": "allowed", "termination_convenience": "allowed"
 _SUBJECT = {"contract_extension": r"exten\w*|renew\w*", "termination_convenience": r"terminat\w*|cancel\w*|end(?:ed)?", "arbitration": r"arbitrat\w*", "insurance": r"insur\w*", "integrity_pact": r"integrity\s+pact", "local_content": r"local\s+content|make\s+in\s+india|mii",
             "reverse_auction": r"reverse\s+auction|e-?ra", "source_code": r"source\s+code"}
 _NOT = r"\b(?:no|not|nor|neither)\b(?!\s+(?:less|later|more|exceed\w*|limited|only|earlier|beyond))"
+_LEVY = r"\b(?:increase|decrease|variation|change|revision)\w*\s+(?:in|of)\s+(?:the\s+)?(?:any\s+)?(?:rates?\s+of\s+)?(?:statutory|(?:indirect\s+)?tax\w*|GST|lev\w+|dut(?:y|ies)|custom\w*|excise)"
 _REFUSED = r"\b(?:is|are|be|shall|will|may|can)\s+not\s+(?:be\s+)?(?:\w+\s+)?(?:allowed|permitted|possible|granted|applicable|considered|required|available|provided|foreseen|needed|used|held|conducted|handed|given|shared|delivered)\b|\bnot\s+(?:applicable|required|allowed|permitted)\b"
 
 
-def says(topic: str, row: dict) -> str:
-    """'yes' or 'no' as the clause of one row says it: a clause that speaks of the thing says yes, unless its own words deny it."""
+def says(topic: str, row: dict) -> str | None:
+    """'yes' or 'no' as the clause of one row says it: a clause that speaks of the thing says yes, unless its own words deny it. None: it does not speak
+    of the question ('any increase in GST is borne by the buyer' says nothing about firm prices)."""
     text = str(row.get("text") or "")
     if topic == "price_escalation":
         denied = r"\b(?:no|not|without|nor)\b[^.;]{0,60}\b(?:escalat\w*|increase\w*|revis\w*|variation|enhance\w*)|\b(?:escalat\w*|increase\w*|revision|variation)\b[^.;]{0,40}\bnot\b"
         firm = re.search(r"\b(?:firm|fixed|locked|remain\s+(?:unchanged|constant))\b|" + denied, text, re.I)
-        return "yes" if firm and not re.search(r"\bnot\s+(?:be\s+)?(?:firm|fixed)\b", text, re.I) else "no"
+        if firm and not re.search(r"\bnot\s+(?:be\s+)?(?:firm|fixed)\b", text, re.I):
+            return "yes"
+        moves = re.search(r"\bnot\s+(?:be\s+)?(?:firm|fixed)\b|\b(?:escalat\w*|increment\w*|increase\w*|enhance\w*|revis\w*|variation|variable)\b", re.sub(_LEVY, " ", text, flags=re.I), re.I)
+        return "no" if moves else None
     if topic == "data_localisation":
         return "no" if re.search(r"\b(?:may|can|allowed|permitted)\b[^.;]{0,60}\boutside\s+(?:of\s+)?india\b", text, re.I) and not re.search(r"\bnot\b[^.;]{0,60}\boutside\b", text, re.I) else "yes"
     subject = _SUBJECT[topic]
-    return "no" if re.search(rf"{_NOT}(?:\s+\w+){{0,2}}\s+(?:{subject})\b|\b(?:{subject})\b[^.;]{{0,60}}?(?:{_REFUSED})", text, re.I) else "yes"
+    return "no" if re.search(rf"{_NOT}(?:\s+\w+){{0,2}}\s+(?:{subject})\b(?!\s+(?:beyond|after)\b)|\b(?:{subject})\b[^.;]{{0,60}}?(?:{_REFUSED})", text, re.I) else "yes"
 
 
 def norm(v: Any) -> str:
@@ -127,7 +132,7 @@ def value_ok(topic: str, key: str, want: Any, rows: list[dict], rubric: dict) ->
     if topic == "arbitration" and key == "appointed_by" and who:
         return want in who
     if key == PRESENT.get(topic):
-        return bool(rows) and {says(topic, r) for r in rows} == {want}
+        return bool(rows) and {x for r in rows if (x := says(topic, r))} == {want}
     if key in ("percent", "amount"):
         field, unit = ("cap", "%") if topic in CAPS else ("number", "%" if key == "percent" else "INR")
         have = [r[field] for r in rows if r.get(field) is not None and (field == "cap" or r.get("unit") == unit)]

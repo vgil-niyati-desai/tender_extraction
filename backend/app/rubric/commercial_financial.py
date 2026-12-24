@@ -118,12 +118,13 @@ _MINIMUM = re.compile(r"\bminimum\b|\bat\s+least\b|\bqualif\w*\s+(?:marks|score)
 
 def term(row: dict, page: str = "") -> dict:
     """A term or rule with its checked values. ``unread``: the model gave a value the copied words do not carry; it is dropped. ``cut``: the page's
-    sentence goes on after the copied words."""
+    sentence goes on after the copied words. ``by_code``: the model gave no figure and a rule took the only one of the sentence; it may measure
+    something else, so a person confirms it."""
     text, topic = row["text"], row["topic"]
     out = {"topic": topic, "text": text, "file": row["file"], "page": row["page"]}
     given = {k: row.get(k) for k in ("number", "cap") if row.get(k) not in (None, "")}
     number, cap, unit, per = _number(given.get("number")), _number(given.get("cap")), _choice(row.get("unit"), UNITS), _choice(row.get("per"), PERS)
-    bad = False
+    bad = by_code = False
     if topic == "stated_count":
         unit = re.sub(r"\s+", " ", str(row.get("unit") or "")).strip().lower() or None
         if number is not None and not (unit and words.count_ok(number, unit, text)):
@@ -134,6 +135,7 @@ def term(row: dict, page: str = "") -> dict:
         unit = unit if number is not None else None
     elif topic in _KIND and (one := words.only(_KIND[topic], text)):  # the model copied the words and left the figure out: the words show just one
         number, unit = one
+        by_code = not words.form_line(text)
     if topic == "award_rule" and number is not None and "QCBS" not in _who(topic, row.get("who")) and _MINIMUM.search(text):
         number = unit = None  # marks needed to qualify are no weight
         given.pop("number", None)
@@ -150,7 +152,9 @@ def term(row: dict, page: str = "") -> dict:
     bases = {k: b for k in ("base", "cap_base") if (b := _choice(row.get(k), BASES)) and words.base_ok(b, text)}
     out.update(number=number, cap=cap, unit=unit, per=per, who=who, **bases)
     short = words.cut_short(text, page)
-    out["unread"] = bad or short or any(out[k] is None for k in given)
+    out["unread"] = bad or short or by_code or any(out[k] is None for k in given)
+    if by_code:
+        out["by_code"] = True
     if short:
         out["cut"] = True
     return {k: v for k, v in out.items() if v not in (None, [])}
@@ -215,7 +219,7 @@ def _repeats(rows: list[dict], raw: list[tuple]) -> list[dict]:
     """A page two calls share can be read twice, once with fewer values, or a clause once whole and once in part: a row that says nothing more than its
     twin goes. ``raw``: the figures the
     model gave. A row that lost a figure in the checks goes only when its twin was given the very same one: else it is another rule, for a person."""
-    said = [{k: v for k, v in r.items() if k not in ("unread", "cut", "text")} for r in rows]
+    said = [{k: v for k, v in r.items() if k not in ("unread", "cut", "by_code", "text")} for r in rows]
     words_of = [_letters(r["text"]) for r in rows]
 
     def within(n: int, m: int) -> bool:
@@ -223,7 +227,7 @@ def _repeats(rows: list[dict], raw: list[tuple]) -> list[dict]:
             return False
         if not all(k in said[m] and said[m][k] == v for k, v in said[n].items()):
             return False
-        return (said[n] != said[m] or words_of[n] != words_of[m] or m < n) and (not rows[n].get("unread") or raw[n] == raw[m])
+        return (said[n] != said[m] or words_of[n] != words_of[m] or m < n) and (not rows[n].get("unread") or rows[n].get("by_code") or raw[n] == raw[m])
 
     return [r for n, r in enumerate(rows) if not any(m != n and within(n, m) for m in range(len(rows)))]
 

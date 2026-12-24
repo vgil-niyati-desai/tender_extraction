@@ -68,6 +68,17 @@ def only(units: tuple[str, ...], text: str) -> tuple[float, str] | None:
     return found.pop() if len(found) == 1 else None
 
 
+_SENTENCE = re.compile(r"\b(?:shall|will|is|are|be|was|must|may|can|if|within|not|for|from|by|in|at|after|before|until|per|and|or|which|when)\b", re.I)
+_LABEL_END = re.compile(r"(?:[\s.)]|/\s*-|%|only\b|\(?\s*(?:INR|days?|weeks?|months?|years?)\b)*$", re.I)
+
+
+def form_line(text: str) -> bool:
+    """A label and its value, nothing else: 'Bid Validity (in Days) 180', 'EMD: Rs. 10000/-'. In a sentence the only figure may measure something else."""
+    flat = _flat(text)
+    last = numbers(text)[-1:]
+    return bool(last and _LABEL_END.match(flat, last[0][2]) and not _SENTENCE.search(re.sub(r"\([^()]*\)", " ", flat[:last[0][1]])))
+
+
 def per_ok(per: str, value: float | None, text: str) -> bool:
     """The stretch of time the rate is counted in: the first one named after the number, else the last one before it."""
     flat = _flat(text)

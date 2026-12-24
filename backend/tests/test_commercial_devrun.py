@@ -59,12 +59,13 @@ PC = lambda n: dict(number=n, unit="%")  # noqa: E731
     ("support_period", "The Bidder shall provide onsite support till the end of stabilization period of three (3) months post go-live.", "The Bidder shall provide remote support during the ATS period of four (4) years.", M(3), Y(4)),
     ("support_period", "Helpdesk Support From Go-Live to 6 months", "Operations & Maintenance (O&M) From Go-Live to 3 years", M(6), Y(3)),
     ("support_period", "Provide AMC Support for 24 months after warranty period.", "Provide Onsite Technical Support for 36 Months at SPFO, Mumbai.", M(24), M(36)),
-    ("sla_uptime", "Backup Services 98.0% Monthly", "Database Services 99.5% Monthly", PC(98), PC(99.5)), ("sla_uptime", "Security Services (WAF/IDS) 99.9% Monthly", "Ensure 99.5% availability of hosted applications.", PC(99.9), PC(99.5)),
+    ("sla_uptime", "Backup Services 98.0% Monthly", "Database Services 99.5% Monthly", PC(98), PC(99.5)),
     ("sla_uptime", "99.95% calls should be resolved in given final resolution time.", "Availability of the solution 99.98%", PC(99.95), PC(99.98)),
     ("contract_period", "Development & Go Live duration for the Mobile Application will be 2 Months", "Contract shall be for a period of 5.2 years.", M(2), Y(5.2)),
     ("contract_period", "The project execution period shall be 3 months.", "The tender will be for 5 years. Hon'ble commissioner reserved the right to increase the period.", M(3), Y(5)),
     ("contract_period", "Phase I: Onsite system study. Period - 2 Months from the Work order", "Phase III: Realtime customization. Period - 3 Months from the date of hosting", M(2), M(3)),
-    ("contract_period", "24 weeks implementation and 36 months Operations & Maintenance (42 months in total)", "The partner shall contribute over three (3) years.", dict(number=24, unit="weeks"), Y(3)),
+    ("contract_period", "24 weeks implementation + 36 months O&M (42 months in total)", "Contract Duration: 24 weeks implementation followed by 36 months of O&M (42 months total).", dict(number=24, unit="weeks"), M(36)),
+    ("firm_price", "The quoted prices shall be locked and fixed for a period of five (5) years.", "From the 6th year to the 10th year, any increase in price shall be as per the percentage quoted.", {}, {}),
     ("contract_period", "The Starting Date for the commencement of Services is seven (7) days after contract signing.", "The project is for a period of 36 months.", D(7), M(36)),
     ("contract_period", "Performance Bank Guarantee of 5% of the total project cost, valid for 66 months", "the contract period of 5 years from signing", M(66), Y(5)),
     ("security_timing", "3% of contract value within 7 days from the notification of the award", "In the event of any contract amendment, the agency shall, within 21 days of receipt of such amendment, furnish the amendment to the security deposit.", D(7), D(21)),
@@ -74,7 +75,7 @@ PC = lambda n: dict(number=n, unit="%")  # noqa: E731
     ("firm_price", "The price shall remain firm, however, any increase in statutory levies shall be paid.", "Tenders with price variation clause are liable to be summarily rejected.", {}, {}),
     ("firm_price", "The Contract Price shall be a fixed lump-sum.", "If there is any unforeseen change in the levies or rate of levy with respect to indirect taxes, the price shall be increased.", {}, {}),
     ("ip_ownership", "All software developed specifically for the Authority shall vest in GHMC.", "The Bidder shall retain ownership of its Background IP, and shall grant to GHMC a perpetual licence.", dict(who=["client_custom"]), dict(who=["licence"])),
-    ("ip_ownership", "The title in the Confidential Information and software shall remain with the Bank.", "All rights in the software shall remain a property of the Bidder.", dict(who=["client_all"]), dict(who=["bidder"]))])
+    ("ip_ownership", "The title in the Confidential Information shall remain with the Bank.", "All rights in the software shall remain a property of the Bidder.", dict(who=["client_all"]), dict(who=["bidder"]))])
 def test_no_contradiction_in_the_other_tenders(topic, a, b, va, vb):
     found, rows = _two(topic, a, b, va, vb)
     assert len(rows) == 2 and not [f for f in found if f["kind"] in ("conflict", "unclear")], found
@@ -92,6 +93,68 @@ def test_no_contradiction_in_the_other_tenders(topic, a, b, va, vb):
 def test_what_really_differs_is_still_said(topic, a, b, va, vb, kind):
     found, rows = _two(topic, a, b, va, vb)
     assert len(rows) == 2 and kind in [f["kind"] for f in found], found
+
+
+W = lambda n: dict(number=n, unit="%", per="week")  # noqa: E731
+ALL, CUSTOM, BIDDER, SOME = dict(who=["client_all"]), dict(who=["client_custom"]), dict(who=["bidder"]), ("conflict", "unclear")
+
+
+@pytest.mark.parametrize("topic,a,b,va,vb,kinds", [
+    ("sla_uptime", "The application shall have 99% uptime.", "Uptime shall be 99.5%, excluding planned downtime.", PC(99), PC(99.5), SOME),
+    ("sla_uptime", "The system shall have 99% uptime.", "System uptime shall be 99.5%, failing which the security deposit is forfeited.", PC(99), PC(99.5), ("conflict",)),
+    ("sla_uptime", "The system shall have 99% uptime.", "System uptime including database shall be 99.5%.", PC(99), PC(99.5), SOME),
+    ("sla_uptime", "Security Services (WAF/IDS) 99.9% Monthly", "Ensure 99.5% availability of hosted applications.", PC(99.9), PC(99.5), ("unclear",)),
+    ("support_period", "AMC shall be for 3 years.", "AMC including helpdesk shall be for 5 years.", Y(3), Y(5), SOME),
+    ("support_period", "AMC shall be for 3 years after expiry of the warranty.", "AMC of the software shall be for 5 years.", Y(3), Y(5), SOME),
+    ("delay_damages", "LD of 0.5% per week for delay in go-live.", "LD of 1% per week for delay in implementation.", W(0.5), W(1), SOME),
+    ("delay_damages", "For delay in go-live LD of 0.5% per week.", "For delay in implementation LD of 1% per week.", W(0.5), W(1), SOME),
+    ("contract_period", "The contract period is 3 years, extendable by 2 years.", "The contract period is 2 years.", Y(3), Y(2), ("conflict",)),
+    ("contract_period", "The contract is for 3 years, extendable to 5 years.", "The contract is for 5 years.", Y(3), Y(5), SOME),
+    ("contract_period", "The contract for development and hosting is 3 years.", "The contract period is 5 years.", Y(3), Y(5), SOME),
+    ("contract_period", "The contract period is 12 months, in which all work is completed.", "The contract period is 18 months.", M(12), M(18), ("conflict",)),
+    ("contract_period", "The contract period is 3 years and the performance guarantee covers it.", "The contract period is 5 years.", Y(3), Y(5), ("conflict",)),
+    ("contract_period", "24 weeks implementation and 36 months Operations & Maintenance (42 months in total)", "The partner shall contribute over three (3) years.", dict(number=24, unit="weeks"), Y(3), SOME),
+    ("extension", "The contract may be extended by 1 year.", "The contract may be extended by 2 years by written notice.", Y(1), Y(2), ("conflict",)),
+    ("firm_price", "Prices are firm for the entire contract period of 5 years.", "An escalation of 5% applies from the 2nd year.", {}, {}, ("conflict",)),
+    ("firm_price", "Prices are firm; conditional offers will be rejected.", "Price escalation of 5% a year is allowed.", {}, {}, ("conflict",)),
+    ("firm_price", "Prices are firm.", "Escalation of 5% a year is allowed, besides any change in GST.", {}, {}, ("conflict",)),
+    ("ip_ownership", "The buyer owns the entire software.", "The software remains the property of the bidder.", ALL, BIDDER, ("conflict",)),
+    ("ip_ownership", "The IPR of the customised software shall vest in the buyer.", "The IPR of the customised software shall remain with the bidder.", CUSTOM, BIDDER, ("conflict",)),
+    ("ip_ownership", "All software developed under this contract is owned by the buyer.", "The bidder retains the ownership of all software developed under this contract.", ALL, BIDDER, ("conflict",)),
+    ("ip_ownership", "All software, source code and confidential information belong to the buyer.", "The software remains the property of the bidder.", ALL, BIDDER, ("conflict",)),
+    ("ip_ownership", "The title in the Confidential Information and software shall remain with the Bank.", "All rights in the software shall remain a property of the Bidder.", ALL, BIDDER, ("conflict",))])
+def test_c32_a_word_elsewhere_in_the_clause_never_hides_a_contradiction(topic, a, b, va, vb, kinds):
+    for one, two in (((a, va), (b, vb)), ((b, vb), (a, va))):
+        found, rows = _two(topic, one[0], two[0], one[1], two[1])
+        assert len(rows) == 2 and {f["kind"] for f in found} & set(kinds), found
+
+
+@pytest.mark.parametrize("topic,a,b,va,vb", [
+    ("firm_price", "The Contract Price shall be a fixed lump-sum.", "If there is any change in the levies payable by the bidder, i.e. service tax or any other tax, which increases the cost, the remuneration shall be increased accordingly.", {}, {}),
+    ("ip_ownership", "All source code and any other intellectual property created or customised by the System Integrator shall vest exclusively in the buyer.", "Reports prepared by the service provider shall remain the property of the buyer.", ALL, ALL)])
+def test_c32_who_made_it_or_a_tax_that_changes_is_no_contradiction(topic, a, b, va, vb):
+    assert not _two(topic, a, b, va, vb)[0]
+
+
+def test_c32_a_denied_right_is_not_kept():
+    found, _ = _two("ip_ownership", "The buyer owns the entire software.", "No right in the software remains with the bidder; the buyer owns it.", ALL, ALL)
+    assert not found
+
+
+@pytest.mark.parametrize("topic,text", [
+    ("warranty", "Defects reported under the warranty are rectified within 7 days."), ("payment_period", "Invoices are to be submitted within 7 days of the month end."), ("retention", "The remaining 90% is paid on acceptance and the balance is retained."),
+    ("performance_security", "The successful bidder gives a performance guarantee; 5% interest applies for late submission."), ("termination_convenience", "The buyer may terminate at will if work has not started in 60 days.")])
+def test_c33_a_figure_a_rule_took_from_a_sentence_is_for_a_person(topic, text):
+    row = _one(text, topic=topic)
+    got = flags.flag(row, P)
+    assert row["by_code"] and row["unread"] and got["flag"] == "check" and "please confirm" in " ".join(got["reasons"])
+
+
+def test_c33_a_form_line_is_no_guess_and_a_guess_is_no_conflict():
+    row = _one("Warranty (in months) 12", topic="warranty")
+    assert row["number"] == 12 and "by_code" not in row and not row["unread"]
+    found, _ = _two("warranty", "The warranty is 3 years.", "Defects reported under the warranty are rectified within 7 days.", Y(3), {})
+    assert [f["kind"] for f in found] == ["unclear"]
 
 
 def test_empty_lines_are_not_sent_and_nothing_else_is_lost():
