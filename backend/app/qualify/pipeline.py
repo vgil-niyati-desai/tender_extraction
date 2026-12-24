@@ -73,7 +73,8 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             main = checks.check_local_presence(ctx, crit, bag)
             return [main] + ([] if main.get("formality") else checks.presence_proof_parts(ctx, crit, bag)), None, [], {}
         if t == "personnel":
-            return checks.check_personnel(ctx, crit, bag), None, [], {}
+            got = checks.check_personnel(ctx, crit, bag)
+            return staff.say_who_counts(ctx, got) if ctx.staff_rows else got, None, [], {}
         if t == staff.CHECK:
             return staff.check_roles(ctx, crit, bag), None, [], {}
         if t == "liquid_assets":
@@ -325,6 +326,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     bid_text = meta.get("final_submission_date") or meta.get("original_submission_date") or ""
     bid_date = P.amended_bid_date(parse_bid_date(bid_text), rubric.get("corrigenda_changes"))  # latest extension wins
     pms = pms or ReadOnlyPMS(out_dir / "pms_cache", offline=offline, replay_dirs=replay_dirs)
+    pms = staff.OwnStaff(pms, staff.staff_of_others(rubric)) if block else pms  # DECISIONS 20
     llm = llm or QualifyLLM(enabled=use_llm)
     ctx = Ctx(pms, llm, bid_date, meta)
     criteria = load_criteria(rubric, only, block)

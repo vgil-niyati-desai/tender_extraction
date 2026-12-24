@@ -37,9 +37,11 @@ class PMS:
     def get(self, command, **a):
         self.reads.append((command, a))
         if command == "staff_stats":
-            return {"by_company": [["VGIL", 100], ["Fintech", 5]]}
+            return {"by_company": [["VGIL", 100], ["Fintech", 5], ["Unknown", 7]]}
         if command == "staff":
-            return {"staff": [dict(p) for p in self.people if a.get("designation", "") in str(p.get("designation") or "").upper()]}
+            got = [dict(p) for p in self.people if a.get("designation", "") in str(p.get("designation") or "").upper() and (p["company"] or "Unknown") == a.get("company", p["company"])
+                   and (not a.get("cert") or any(a["cert"].lower() in c.lower() for c in p.get("certifications") or []))]
+            return {"count": len(got), "staff": got}
         if command == "search":
             return {"results": [{"id": i} for i, (m, t) in self.docs.items() if m["document_type"] == a.get("type")]}
         if command == "doc":
@@ -58,7 +60,7 @@ def row(n=1, role="Project Manager", count=1, years=None, qualification=None, mo
 
 
 def judge(people, *rows, papers=(), pms=None):
-    ctx = Ctx(pms or PMS(people, papers), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
+    ctx = Ctx(staff.OwnStaff(pms or PMS(people, papers)), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     ctx.staff_rows = [r for r in rows if staff.role_row(r)]
     out = []
     for r in rows:
@@ -122,10 +124,43 @@ def test_a_count_is_filled_by_different_people_and_the_number_is_said():
     assert judge([manager(), manager("Jan 2013")], row(count=2, years=10))[0]["verdict"] == MEETS
 
 
-@pytest.mark.parametrize("change", [{"company": "Fintech"}, {"date_of_joining": "2026-03-01"}])
+@pytest.mark.parametrize("change", [{"company": "Another Ltd"}, {"date_of_joining": "2026-03-01"}, {"company": "Fintech", "date_of_joining": "2026-03-01"}])
 def test_people_of_another_company_and_people_who_joined_later_are_not_proposed(change):
     [got] = judge([manager(**change)], row(years=10))
     assert got["verdict"] == UTV and any("nobody" in g for g in got["gaps"])
+
+
+def test_fintech_staff_are_own_staff_and_the_row_says_where_they_work():  # DECISIONS 20
+    [got] = judge([manager(company="Fintech"), manager("Jan 2013")], row(count=2, years=10))
+    assert got["verdict"] == MEETS and "staff E1 (Fintech)" in got["explanation"] and "staff E2 (" not in got["explanation"]
+
+
+@pytest.mark.parametrize("employer", ["Unknown", None])
+def test_people_without_a_recorded_employer_are_shown_and_not_counted(employer):  # DECISIONS 20
+    [got] = judge([manager(company=employer)], row(years=10))
+    assert got["verdict"] == UTV and not got["evidence"]
+    [said] = [r for r in got["review_reasons"] if "employer not recorded" in r]
+    assert "staff E1" in said and "years of experience" in said and "Asha" not in said
+    [got] = judge([manager(company=employer), manager()], row(count=2, years=10))
+    assert got["verdict"] == PARTIAL and "1 of 2 shown" in got["explanation"]
+
+
+def _run(tmp_path, block, rows, people):
+    path = tmp_path / "rubric.json"
+    path.write_text(json.dumps({"tender_meta": {"final_submission_date": "01/02/2026"}, block: rows}))
+    out = pipeline.run(path, tmp_path / block, pms=PMS(people), llm=QualifyLLM(enabled=False, unguarded="test of the rules alone"),
+                       block=None if block == "pq_criteria" else block)
+    return out["verdicts"]["criteria"][0]
+
+
+def test_certified_people_and_headcounts_of_the_staff_rows_count_fintech_and_say_so(tmp_path):
+    people = [{"company": c, "certifications": ["Certified Ethical Hacker (CEH)"]} for c in ("VGIL", "Fintech", "Unknown")]
+    asked = [{"id": "ST-1", "requirement": "At least 2 IT resources having CEH certification", "category": "personnel", "stage": "bid",
+              "personnel": [{"role": "IT resources", "count": 2, "certifications": ["CEH"]}]}]
+    got = _run(tmp_path, "staff_requirements", asked, people)
+    assert "2 distinct people" in got["explanation"] and "100 VGIL and 5 Fintech" in got["explanation"]
+    assert any("7 people on the staff register have no recorded employer" in r for r in got["review_reasons"])
+    assert "1 distinct people" in _run(tmp_path, "pq_criteria", asked, people)["explanation"]  # the eligibility side stays as it was measured
 
 
 def test_too_few_years_is_said_and_never_refuses():
@@ -204,3 +239,36 @@ def test_without_a_model_the_app_never_says_meets(tmp_path):
     assert out["criteria"][0]["verdict"] == UTV
     with pytest.raises(ValueError):
         pipeline.load_criteria({}, None, "commercial_terms")
+
+
+@pytest.mark.parametrize("said, rule", [
+    ("Credentials, turnover and manpower of parent, subsidiary or group companies shall not be considered.", "out"),
+    ("Employees of sister concerns will not be counted.", "out"),
+    ("Turnover, net worth, experience and certifications shall be reckoned in respect of the bidding entity itself.", "ask"),
+    ("The experience of a subsidiary shall not be considered.", "ask"),
+    ("Turnover of the parent company shall not be considered.", ""),
+    ("The bidder and its subsidiaries must not be blacklisted.", ""),
+    ("A group of employees shall not be considered as a team.", ""),
+    ("The bidder shall have 100 employees.", ""),
+])
+def test_what_a_tender_says_about_the_staff_of_related_companies(said, rule):
+    assert staff.staff_of_others({"pq_criteria": [{"requirement": "The bidder is a company. " + said}]})[0] == rule
+    assert staff.staff_of_others({"pq_criteria": [{"requirement": said, "status": "deleted"}]})[0] == ""
+
+
+def test_the_tenders_own_words_come_before_the_rule_on_fintech(tmp_path):
+    def run(said, name):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps({"tender_meta": {"final_submission_date": "01/02/2026"}, "pq_criteria": [{"id": "PQ-9", "requirement": said}], "staff_requirements": [
+            row(1, years=10), {"id": "ST-2", "requirement": "At least 100 employees on its payroll", "stage": "bid", "category": "manpower_strength"}]}))
+        got = pipeline.run(path, tmp_path / name, pms=PMS([manager(company="Fintech")]), llm=QualifyLLM(enabled=False, unguarded="test of the rules alone"), block="staff_requirements")
+        return got["verdicts"]["criteria"]
+
+    out, count = run("Manpower of group companies shall not be considered.", "out")
+    assert out["verdict"] == UTV and not out["evidence"]
+    assert any("staff E1 (Fintech) not counted: the tender says 'Manpower of group" in r for r in out["review_reasons"])
+    assert any("5 Fintech staff are not counted" in r for r in count["review_reasons"])
+    ask, count = run("Experience shall be reckoned in respect of the bidding entity itself.", "ask")
+    assert ask["verdict"] == MEETS and all(any("counted as own staff, but the tender says" in r for r in x["review_reasons"]) for x in (ask, count))
+    plain, _ = run("The bidder must be registered.", "plain")
+    assert plain["verdict"] == MEETS and not any("the tender says" in r for r in plain["review_reasons"])

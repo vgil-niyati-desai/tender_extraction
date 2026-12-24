@@ -6,6 +6,10 @@ One person fills one role over all roles of the tender, and every condition of a
 that is not on file is missing evidence. People are named by their staff number, never by name.
 
 Headcounts and 'N certified people' stay with ``checks.check_personnel``.
+
+Whose staff counts (DECISIONS 20): people employed by Fintech are the bidder's own. People whose employer PMS does not record are shown and not counted
+until a person confirms them. ``OwnStaff`` puts this in front of PMS for a run over the staff rows, so that every check follows it. The tender's own
+words come first: where it leaves out the manpower of parent, subsidiary or group companies, Fintech's people are shown and not counted.
 """
 from __future__ import annotations
 
@@ -57,18 +61,91 @@ def cv_is_proof(crit: dict[str, Any]) -> bool:
 
 # ---------------------------------------------------------------- people
 
-def _company(ctx: Ctx) -> str | None:
-    return "VGIL" if "VGIL" in dict((c, n) for c, n in ctx.pms.get("staff_stats").get("by_company") or []) else None
+OWN, ALSO_OWN, UNRECORDED = "VGIL", ("Fintech",), "Unknown"  # employers as the staff register writes them
+MAX_UNRECORDED = 3  # people without a recorded employer named for one role
+
+
+_OTHER_COMPANIES = re.compile(r"\b(?:parent|subsidiar(?:y|ies)|sister|group|holding|affiliated?|associated?)\b(?:[\s,/&]|\band\b|\bor\b|\bits\b|\bthe\b|\bparent\b|\bsubsidiar(?:y|ies)\b|\bsister\b|\bgroup\b|"
+                              r"\bholding\b|\baffiliated?\b|\bassociated?\b)*\b(?:compan(?:y|ies)|concerns?|firms?|entit(?:y|ies))\b|\bsubsidiar(?:y|ies)\b", re.I)
+_LEFT_OUT = re.compile(r"\b(?:not|never)\s+(?:be\s+)?(?:\w+\s+)?(?:considered|counted|reckoned|accepted|taken|allowed|eligible|permitted)\b|\bcannot\b|\bexclud(?:ed|ing)\b", re.I)
+_BIDDER_ALONE = re.compile(r"\b(?:bidding\s+entity|bidder|bidding\s+company)\s+(?:itself|alone|only)\b", re.I)
+_STAFF_WORDS = re.compile(r"\b(?:man\s?power|staff|employees?|personnel|resources|professionals|payroll)\b", re.I)
+_ALIKE = re.compile(r"\b(?:experience|credentials?|certifications?)\b", re.I)
+
+
+def staff_of_others(rubric: dict[str, Any]) -> tuple[str, str]:
+    """What the tender says about the staff of the bidder's related companies: ('out', its words) when their staff does not count, ('ask', its words) when it
+    leaves out their experience or certificates, or counts the bidding entity alone, without naming staff; ('', '') when it says nothing."""
+    unclear = ""
+    for r in [*(rubric.get("pq_criteria") or []), *(rubric.get("tq_criteria") or []), *(rubric.get("staff_requirements") or [])]:
+        if (r.get("status") or "active") != "active":
+            continue
+        for said in re.split(r"(?<=[.;])\s+|\n", str(r.get("requirement") or r.get("description") or "")):
+            if (_OTHER_COMPANIES.search(said) and _LEFT_OUT.search(said)) or _BIDDER_ALONE.search(said):
+                if _STAFF_WORDS.search(said):
+                    return "out", said.strip()
+                unclear = unclear or (said.strip() if _ALIKE.search(said) else "")
+    return ("ask", unclear) if unclear else ("", "")
+
+
+class OwnStaff:
+    """PMS as it is, with the staff of ``ALSO_OWN`` counted under ``OWN``, unless the tender leaves them out (``rule``: see staff_of_others)."""
+
+    def __init__(self, pms: Any, rule: tuple[str, str] = ("", "")):
+        self._pms, self.rule = pms, rule
+        self.also = () if rule[0] == "out" else ALSO_OWN
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._pms, name)
+
+    def get(self, command: str, **args: Any) -> Any:
+        if command == "staff_stats":
+            got = self._pms.get(command, **args)
+            counts = {c: n for c, n in got.get("by_company") or []}
+            more = {c: counts.pop(c) for c in self.also if c in counts and OWN in counts}
+            if more:
+                counts[OWN] += sum(more.values())
+            return {**got, "by_company": [[c, n] for c, n in counts.items()], "left_out": {c: counts[c] for c in ALSO_OWN if c in counts}, "own_by_company": {OWN: counts.get(OWN, 0) - sum(more.values()), **more}}
+        if command == "staff" and args.get("company") == OWN:
+            answers = [self._pms.get(command, **{**args, "company": c}) for c in (OWN, *self.also)]
+            people = {str(p.get("id") or p.get("employee_code") or id(p)): p for a in answers for p in a.get("staff") or []}
+            # what PMS counts beyond the rows it returned stays visible: the checks say when a list was cut
+            cut = sum(max(0, int(a.get("count") or 0) - len(a.get("staff") or [])) for a in answers)
+            return {**answers[0], "staff": list(people.values()), "count": len(people) + cut}
+        return self._pms.get(command, **args)
+
+
+def say_who_counts(ctx: Ctx, parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The parts of a headcount or a count of certified people, each with whose staff it counts."""
+    stats = ctx.pms.get("staff_stats")
+    own, unrecorded = stats.get("own_by_company") or {}, dict((c, n) for c, n in stats.get("by_company") or []).get(UNRECORDED)
+    who = "Counted as own staff: " + " and ".join(f"{n} {c}" for c, n in own.items()) + " on the staff register." if len(own) > 1 else ""
+    left = " and ".join(f"{n} {c}" for c, n in (stats.get("left_out") or {}).items())
+    for p in parts:
+        if left:
+            p["needs_review"] = [*(p.get("needs_review") or []), f"{left} staff are not counted: the tender says '{ctx.pms.rule[1][:200]}'"]
+        elif who and ctx.pms.rule[0] == "ask":
+            p["needs_review"] = [*(p.get("needs_review") or []), _ask_note(ctx)]
+        if who:
+            p["explanation"] = f"{p.get('explanation') or ''} {who}".strip()
+        if unrecorded:
+            p["needs_review"] = [*(p.get("needs_review") or []), f"{unrecorded} people on the staff register have no recorded employer; they count only after a person confirms them"]
+    return parts
+
+
+def _ask_note(ctx: Ctx) -> str:
+    return f"{' and '.join(ALSO_OWN)} staff are counted as own staff, but the tender says '{ctx.pms.rule[1][:200]}': ask the authority or propose VGIL staff"
 
 
 def _label(person: dict[str, Any]) -> str:
-    return f"staff {person.get('employee_code') or person.get('id')}"
+    other = f" ({person['company']})" if person.get("company") in ALSO_OWN else ""
+    return f"staff {person.get('employee_code') or person.get('id')}{other}"
 
 
-def _people(ctx: Ctx, role: str, ref: date | None) -> list[dict[str, Any]]:
-    """The bidder's own people for a role, those whose title says it first, then those whose CV names it, then the longest experience. Nobody who joined
-    after the date asked, and nobody of another company."""
-    company = _company(ctx)
+def _people(ctx: Ctx, role: str, ref: date | None, company: str = OWN) -> list[dict[str, Any]]:
+    """The people of an employer for a role, those whose title says it first, then those whose CV names it, then the longest experience. Nobody who joined
+    after the date asked. A record without an employer is never one of the bidder's own."""
+    allowed = {OWN: (OWN, *getattr(ctx.pms, "also", ALSO_OWN)), UNRECORDED: (UNRECORDED, None, "")}.get(company, (company,))
     words = next((k for rx, k in C.ROLE_KEYWORDS if re.search(rx, role, re.I)), None) or [w.upper() for w in sorted(C._role_words(role))]
     found: dict[str, dict[str, Any]] = {}
     for ask in [{}, *({"designation": w} for w in words)]:
@@ -78,7 +155,7 @@ def _people(ctx: Ctx, role: str, ref: date | None) -> list[dict[str, Any]]:
     out = []
     for p in found.values():
         joined = P.parse_tender_date(str(p.get("date_of_joining") or "")) if p.get("date_of_joining") else None
-        if (company and p.get("company") not in (None, company)) or (ref and joined and joined > ref):
+        if p.get("company") not in allowed or (ref and joined and joined > ref):
             continue
         fits, named = C._holds_role(role, str(p.get("designation") or "")), bool(names_it & {str(i) for i in p.get("cv_document_ids") or []})
         if p.get("designation") and fits or named:
@@ -259,6 +336,15 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
                 open_ = part(f"{name}: conditions not checked", CHECK, UTV, "", gaps=[])
             if role.get(extra):
                 open_["gaps"] = [*open_.get("gaps", []), f"{name}: {extra.replace('_', ' ')} not checked: {role[extra]}"]
+        first = next(p for p in parts if p["part"] == f"{name}: {_NAMES['role']}")
+        rule, words = getattr(ctx.pms, "rule", ("", ""))
+        if rule == "out" and (left := [p for c in ALSO_OWN for p in _people(ctx, name, ref, c)]):
+            first["needs_review"] = [*(first.get("needs_review") or []), f"{name}: {', '.join(_label(p) for p in left[:MAX_UNRECORDED])} not counted: the tender says '{words[:200]}'"]
+        if rule == "ask" and any(a["person"].get("company") in ALSO_OWN for a in people):
+            first["needs_review"] = [*(first.get("needs_review") or []), _ask_note(ctx)]
+        if unrecorded := [assess(ctx, p, name, asks, ref, False) for p in _people(ctx, name, ref, UNRECORDED)[:MAX_UNRECORDED]]:
+            shown = "; ".join(f"{_label(a['person'])} (the papers show: {', '.join(_NAMES[k] for k in a['shown']) or 'nothing yet'})" for a in unrecorded)
+            first["needs_review"] = [*(first.get("needs_review") or []), f"{name}: employer not recorded, counted only after a person confirms: {shown}"]
         if open_:
             parts.append({**open_, "check_type": CHECK, "explanation": open_["explanation"] or "a person compares these with the CV"})
     return parts
