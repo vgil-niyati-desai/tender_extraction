@@ -17,7 +17,7 @@ from backend.app.qualify import amounts as A
 from backend.app.qualify import checks as C
 from backend.app.qualify import patterns as P
 from backend.app.qualify import periods as R
-from backend.app.qualify import kinds, pipeline, single, versions
+from backend.app.qualify import kinds, pipeline, single, unread, versions
 from backend.app.qualify.context import PROOF_RANK, Ctx
 from backend.app.qualify.experience import (AWARD_DOCS, award_amounts, by_client, client_identity, completion_proof, distinct_projects, lookback,
                                             needs_completion_proof, required_counts, status_date)
@@ -63,7 +63,7 @@ def conditions(item: dict[str, Any]) -> str:
     """The row's conditions: its parent's (a heading row that carries conditions but no marks), its title when the text
     does not repeat it, and its text without marking clauses."""
     title = " ".join(str(item.get("title") or "").split()).strip(" .:")
-    body = I.strip_marking(str(item.get("description") or item.get("source_quote") or ""))
+    body = I.strip_marking(whole_row.without_notes(str(item.get("description") or item.get("source_quote") or "")))
     body = without_columns(_SCORING_LEAD.sub("", body))
     words = {w for w in re.findall(r"[a-z]{4,}", title.lower())}
     same = words and len(words & set(re.findall(r"[a-z]{4,}", body.lower()))) >= 0.7 * len(words)
@@ -75,18 +75,27 @@ def conditions(item: dict[str, Any]) -> str:
 
 
 def ask_pq(ctx: Ctx, item: dict[str, Any], requirement: str, category: str, *, part: str = "",
-           proof: str | None = None) -> dict[str, Any]:
-    """PQ's full verdict on one requirement of the row (its evidence ids carry the row id and the part)."""
+           proof: str | None = None, ours: bool = False) -> dict[str, Any]:
+    """PQ's full verdict on one requirement of the row (its evidence ids carry the row id and the part). ``ours``: the question is our own fixed wording, of which the check reads every word. Such a
+    question, and one about past work (two judge readings answer every attribute of it), needs no last word of PQ's; the row's free text does (stand.sub_question_needs_one)."""
     crit = {"id": f"{item['id']}{part}", "title": item.get("title"), "requirement": requirement, "category": category,
             "evidence_required": item.get("evidence_required") if proof is None else proof, "stage": "bid",
             "search_keywords": item.get("search_keywords") or [], "rfp_page": item.get("rfp_page")}
-    return pipeline.evaluate(ctx, crit) if not stand.whole_row_decides() else before_last_word(ctx, crit)
+    return pipeline.evaluate(ctx, crit) if stand.sub_question_needs_one(ours or category.startswith("experience")) else before_last_word(ctx, crit)
 
 
 def before_last_word(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     """PQ's answer as pipeline.evaluate gives it, without its last step (qualify/stand.last_word: taking the sentence apart, the winner). Only for a sub-question of a row that has a last word of its
-    own: a Meets from here proves nothing until qualify_tq/stand.last_word let the row stand. A check that could not run still takes the Meets away here."""
-    verdict = versions.judge_versions(ctx, crit, lambda c: pipeline._judge_row(ctx, c))
+    own: a Meets from here proves nothing until qualify_tq/stand.last_word let the row stand. A check that could not run still takes the Meets away here, and so does a time or an amount in the question
+    that no check reads (PQ asks for these inside its last word)."""
+    def judged(c: dict[str, Any]) -> dict[str, Any]:
+        v = pipeline._judge_row(ctx, c)
+        more = unread.unread_parts(c, list(v.get("check_types") or []), v.get("parts") or []) if v.get("basis") != "declaration" else []
+        if not more:
+            return v
+        return {**v, "parts": [*v["parts"], *more], "verdict": I.UTV if v["verdict"] == I.MEETS else v["verdict"], "needs_review": True,
+                "gaps": [*(v.get("gaps") or []), *(g for p in more for g in p.get("gaps") or [])]}
+    verdict = versions.judge_versions(ctx, crit, judged)
     return {**kinds.label(single.could_not_run(ctx, verdict)), "without_last_word": True}
 
 
@@ -978,6 +987,12 @@ _CERT_TOKEN = re.compile(r"ISO\s*(?:/\s*IEC\s*)?[-:]?\s*\d{4,5}(?:-\d)?(?:\s*:\s
                          r"\bSA\s*8000\b|\bOHSAS\s*18001\b|\bHACCP\b|\bFSSAI\b|\bNAB[LH]\b|\bGMP\b|\bPCI[\s-]?DSS\b|\bSOC\s*[123]\b|\bTier\s*(?:-\s*)?(?:III|IV|3|4)\b", re.I)
 
 
+def only_a_name(label: str) -> bool:
+    """The label is the name of a known certificate and nothing else: 'ISO/IEC 27001:2022', not 'ISO 9001 certificate for the Pune office'."""
+    rest = _CERT_TOKEN.sub(" ", label)
+    return bool(_CERT_TOKEN.search(label)) and not re.sub(r"\b(?:a|an|the|only|valid|having|holding|bidder|is|has|certificates?|certification|certified|appraisal|level|lev|leve|or|and|above|up|higher|IEC|ISO|BIS|IS|CMMI?|\d)\b|[\W_]+", "", rest, flags=re.I)
+
+
 def cert_requirement(label: str) -> str:
     m = _CMM.search(label)
     if m:
@@ -1009,7 +1024,7 @@ def cert_unit(ctx: Ctx, item: dict[str, Any], label: str, n: int, marks: float |
     best = None
     for k, opt in enumerate(options):
         v = ask_pq(ctx, item, cert_requirement(opt), "certification", part=f".c{n}{'abcdefgh'[k] if len(options) > 1 else ''}",
-                   proof="")
+                   proof="", ours=only_a_name(opt))
         ids = list(dict.fromkeys(i for p in v["parts"] for i in p.get("evidence_ids") or []))
         by_id = evidence_of(v)
         ev = [by_id[i] for i in ids if i in by_id]
@@ -1132,7 +1147,7 @@ def turnover(ctx: Ctx, item: dict[str, Any], scheme: dict[str, Any], text: str) 
     if not fys:
         out["open"].append(f"the financial years could not be set: {out['period_how']}")
         return out
-    v = ask_pq(ctx, item, req, "turnover", part=".t")
+    v = ask_pq(ctx, item, req, "turnover", part=".t", ours=True)
     by_id = evidence_of(v)
     main = next((p for p in v["parts"] if p.get("check_type") == "turnover"), None)
     if held := held_back(v):
@@ -1154,7 +1169,7 @@ def turnover(ctx: Ctx, item: dict[str, Any], scheme: dict[str, Any], text: str) 
             out["open"].append(f"the certificates give total turnover; turnover from {segment} is not separated")
     if re.search(r"net[\s-]*worth", text, re.I):  # 'turnover ... with positive net worth': a condition of its own
         nw = ask_pq(ctx, item, f"The bidder should have a positive net worth in each of FY {', '.join(fys)}.", "net_worth",
-                    part=".n")
+                    part=".n", ours=True)
         nw_ids = evidence_of(nw)
         out["_evidence"] += [nw_ids[i] for p in nw["parts"] for i in p.get("evidence_ids") or [] if i in nw_ids]
         out["net_worth"] = nw["verdict"]

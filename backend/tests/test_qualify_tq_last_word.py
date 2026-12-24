@@ -244,7 +244,47 @@ def test_a_sub_question_whose_check_could_not_run_is_possible_not_proven(monkeyp
 def test_the_second_judge_is_put_in_and_without_a_model_nothing_stands(monkeypatch):
     from backend.app.qualify import proof_check
     source = Path(stand.__file__).read_text()
-    assert stand.WINNER is proof_check.winner and re.search(r'^MODE = "(?:replace|behind)"', source, re.M)
+    assert stand.WINNER is proof_check.winner and re.search(r'^MODE = "own"', source, re.M)                  # chosen on the 60 technical cases, 24 Dec
     for mode in ("replace", "behind"):
         monkeypatch.setattr(stand, "GUARD", lambda ctx, x: [])
         assert [t for t, r in _kinds(monkeypatch, mode) if "Meets" in (r["verdict"], r["evidence_verdict"]) or r["proven_marks"]] == []
+
+
+# ---------------------------------------------------------------- with our own guard: whose words are in the question
+
+
+@pytest.mark.parametrize("kind, title, text, asks", [
+    ("certification", "Quality certification", "Valid ISO 27001 certificate: 10 marks.", 0), ("years_in_business", "Age of the company", "The company should be in existence for at least 5 years: 10 marks.", 0),
+    ("net_worth", "Net worth", "Positive net worth in the last financial year: 10 marks.", 0), ("personnel", "Employees on payroll", "At least 50 employees on its payroll: 10 marks.", 0),
+    ("similar_experience", "Dairy projects", "One completed dairy project: 10 marks, else nil.", 0),
+    ("tax_registration", "GST registration", "GST registration certificate: 10 marks.", 1), ("local_presence", "Office", "The bidder should have its office in Nagpur: 10 marks.", 1)])
+def test_only_the_rows_free_text_needs_pqs_last_word(monkeypatch, kind, title, text, asks):
+    from datetime import date
+    asked = []
+    monkeypatch.setattr(stand, "MODE", "own")
+    monkeypatch.setattr(E.C, "fy_period", lambda ctx, t, d=None: E.R.read(t, ctx.bid_date, financial=True))
+    monkeypatch.setattr(pq_stand, "last_word", lambda ctx, crit, v, judge: asked.append(crit["requirement"]) or v)
+    monkeypatch.setattr(pipeline, "_judge_row", lambda c, crit: pq_answer(kind, "met")(c, None, crit["requirement"], None))
+    ctx = SimpleNamespace(llm=SimpleNamespace(enabled=False, unguarded="test of the rules alone"), tender={}, bid_date=date(2026, 6, 1), identity={"incorporated": date(2000, 1, 1)}, ambiguities=[], doc=lambda *a, **k: ({}, {1: "x"}))
+    M.evaluate_item(ctx, item(title, text))
+    assert len(asked) == asks, asked
+
+
+def test_an_unread_word_of_the_rows_free_text_is_still_held_with_our_own_guard(run):
+    row, _, last, split = run(SIKKIM, "own")
+    assert last == 1 and split == 1 and row["proven_marks"] == 0.0 and row["verdict"] == "Unable to Verify" and "in the State of Sikkim" in row["summary"]
+
+
+@pytest.mark.parametrize("label, plain", [("ISO 27001", True), ("ISO/IEC 27001:2022", True), ("ISO 27001 or ISO 20000", True), ("CMM Lev. 3 & up", True), ("ISO 9001 certificate", True), ("CMMI Level 3 or above", True),
+                                          ("ISO 9001 certificate for the Pune office", False), ("ISO 27001 issued by a NABCB body", False), ("ISO 9001 since 2015", False), ("BIS licence for the lights offered", False), ("Accreditation of the hospital", False)])
+def test_a_certificate_with_other_words_beside_its_name_is_no_fixed_wording(label, plain):
+    assert E.only_a_name(label) is plain
+
+
+def test_money_in_a_question_that_no_check_reads_is_held_without_pqs_last_word(monkeypatch):
+    monkeypatch.setattr(pipeline, "_judge_row", lambda c, crit: pq_answer("similar_experience", "met")(c, None, crit["requirement"], None))
+    ctx = SimpleNamespace(llm=SimpleNamespace(enabled=True, errors=[], json_call=lambda *a, **k: None), tender={}, bid_date=None, identity={}, ambiguities=[])
+    v = E.before_last_word(ctx, {"id": "T", "title": "", "requirement": "One completed dairy project and an average annual turnover of Rs. 100 crore", "category": "experience_similar_works"})
+    assert v["verdict"] == "Unable to Verify" and "100 crore" in str(E.open_conditions(v, E._EXP)) and E.held_back(v)
+    v = E.before_last_word(ctx, {"id": "T", "title": "", "requirement": "One completed dairy project", "category": "experience_similar_works"})
+    assert v["verdict"] == "Meets"

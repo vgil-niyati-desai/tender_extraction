@@ -5,7 +5,8 @@
 with ``not_confirmed``: words the winner could not confirm in the cited papers, mostly because it could not read or place something; they are never said as missing or not met. It FAILS CLOSED: an error, no model, no winner where one is set, an unclear answer or no complete list never lets a row pass. ``match`` lowers the row, names the reasons and flags it.
 
 ONE SETTING, ``MODE``, decides who is asked (coordinator, 23 Dec 2026; the winner comes from the comparison in issue_board/FALSE_MEETS_BAKEOFF.md):
-  "own"      our own guard by words alone: until there is a winner. Every sub-question keeps PQ's last word
+  "own"      our own guard by words alone: chosen on the 60 technical cases (24 Dec: the second judge alone keeps 1 right one of 28). A sub-question that carries the
+             row's free text keeps PQ's last word (sub_question_needs_one)
   "replace"  the winner alone: when it leaves no false Meets on the 60 technical cases of the arena
   "behind"   our guard first, then the winner on what our guard lets stand: when it leaves even one. It can then only take a Meets away
 With "replace" and "behind" the winner is asked ONCE per row, for the whole row with the step reached, and the sub-questions to PQ run without PQ's last word (``whole_row_decides``, evidence.ask_pq): asking it for
@@ -31,7 +32,7 @@ from .asked import checklist
 def by_words(ctx: Ctx, row: dict[str, Any]) -> list[str]:
     """The words and figures of the row that restrict something and stood in no question. The checklist says which of them ask something; without a whole list all of them do."""
     item, kind = row["item"], row["kind"]
-    figures = {**item, **{k: X.plain_numbers(str(item[k])) for k in ("title", "description", "source_quote", "_parent_text") if item.get(k)}}  # 'five hundred employees' is 500
+    figures = {**item, **{k: X.plain_numbers(whole_row.without_notes(str(item[k]))) for k in ("title", "description", "source_quote", "_parent_text") if item.get(k)}}  # 'five hundred employees' is 500
     asked = [X.plain_numbers(q) for q in row["asked"]]
     left = whole_row.unasked(figures, asked, row["tested"])
     if left and ctx.llm.enabled:
@@ -57,7 +58,7 @@ def choices_asked(entries: list[dict[str, Any]], have: set[str]) -> set[str]:
 
 GUARD: Callable[[Any, dict[str, Any]], list[str]] = by_words
 WINNER: Callable[[Any, dict[str, Any]], dict[str, Any]] | None = second_judge  # approach B: the best net, no proof; it left 1 of 45 false Meets on the locked cases
-MODE = "behind"  # "own" | "replace" | "behind"
+MODE = "own"  # "own" | "replace" | "behind"
 
 
 def whole_row_decides() -> bool:
@@ -68,6 +69,12 @@ def whole_row_decides() -> bool:
 # the arena's (PQ's) names for our kinds of row
 _CHECK = {I.EXPERIENCE: "similar_experience", I.YEARS: "years_in_business", I.TURNOVER: "turnover", I.OTHER_FIN: "net_worth", I.CERT: "certification", I.OWNERSHIP: "product_ownership", I.PRESENCE: "local_presence",
           I.HEADCOUNT: "personnel", I.REGISTRATION: "tax_registration"}
+
+
+def sub_question_needs_one(read_whole: bool) -> bool:
+    """Does a sub-question keep PQ's own last word? With "own" the row's free text does; past work and our own fixed wording (``read_whole``: every word of the question is read by its check) do not.
+    With a winner behind or in place of our guard none does (whole_row_decides). An unknown setting keeps it for all."""
+    return not whole_row_decides() and not (read_whole and MODE == "own")
 
 
 def step_condition(item: dict[str, Any], scheme: dict[str, Any], proven: float | None) -> str | None:

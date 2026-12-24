@@ -336,7 +336,7 @@ def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         r.questions.append("net_worth")
         clause = A.clause(S.normalise(text), "net_worth")
         least = A.asked(clause, "net_worth").highest if clause != S.normalise(text) else None  # the amounts of a row that is about turnover are the turnover's
-        v = r.take(r.ask(ctx, item, f"The bidder should have a net worth of not less than Rs. {least / CR:g} Crore{E.period_asked(ctx, text, 'net_worth')[0]}.", "net_worth", part=".w")) if least else None
+        v = r.take(r.ask(ctx, item, f"The bidder should have a net worth of not less than Rs. {least / CR:g} Crore{E.period_asked(ctx, text, 'net_worth')[0]}.", "net_worth", part=".w", ours=True)) if least else None
         if v and v["verdict"] != I.MEETS:
             t["open"].append(f"net worth of ₹{least / CR:g} Cr: {v['explanation'][:200]}")
             r.open.append(t["open"][-1])
@@ -388,7 +388,7 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     field = E.field_of_work(text)
     r.field = bool(field)
     age_v = r.take(r.ask(ctx, item, f"The company should be in business for at least {int(top)} years.", "years_in_business",
-                            part=".a", proof=""))
+                            part=".a", proof="", ours=True))
     inc = ctx.identity.get("incorporated")
     ref = P.reference_date(text, ctx.bid_date)[0]
     age = round((ref - inc).days / 365.25, 1) if inc and ref else None
@@ -472,7 +472,7 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     return r
 
 
-def by_threshold(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], category: str, ask, *, cap: str | None = None, need: float | None = None) -> Result:
+def by_threshold(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], category: str, ask, *, cap: str | None = None, need: float | None = None, ours: bool = False) -> Result:
     """A figure PQ tests against a minimum (net worth, solvency, headcount): each slab's minimum is asked in turn, from
     the highest; the first PQ accepts is proven, the first it accepts in part is possible."""
     r = Result()
@@ -482,7 +482,7 @@ def by_threshold(ctx: Ctx, item: dict[str, Any], s: dict[str, Any], category: st
         steps = [S.top_need(s) or need]  # ``need``: the number the row prints when the scheme names none
     proven = possible = 0.0
     for n, step in enumerate(steps, 1):
-        v = r.take(r.ask(ctx, item, ask(step), category, part=f".s{n}"))
+        v = r.take(r.ask(ctx, item, ask(step), category, part=f".s{n}", ours=ours))
         ids = list(dict.fromkeys(i for p in v["parts"] for i in p.get("evidence_ids") or []))
         by_id = E.evidence_of(v)
         full = v["verdict"] == I.MEETS and not E.open_conditions(v, tuple(v.get("check_types") or []))
@@ -516,7 +516,7 @@ def other_financial(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result
     as_on, mode = R.as_on_date(A.clause(text, thing))[1], mode_of(A.clause(text, thing))
     if re.search(r"solvency", text, re.I):
         return by_threshold(ctx, item, s, "solvency", lambda v: "The bidder should submit a bank solvency certificate"
-                            + (f" of Rs. {v / CR:g} Crore." if v and v >= 1e5 else "."))
+                            + (f" of Rs. {v / CR:g} Crore." if v and v >= 1e5 else "."), ours=True)
     if re.search(r"profit", text, re.I) and not re.search(r"net[\s-]*worth", text, re.I):
         def ask(v):
             # how many of the years are enough: said by the row ('in any 2 of the last 3 years'), or by its slabs ('in 3 years: 10 marks; in 2 years: 5'); else every year asked
@@ -524,10 +524,10 @@ def other_financial(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result
             if some and n and some < n:
                 return f"The bidder should have net profit after tax in at least {int(some)} of the last {n} financial years{f' {as_on}' if as_on else ''}."
             return f"The bidder should have net profit after tax{tail or ' in the last three financial years'}."
-        return by_threshold(ctx, item, s, "profit", ask)
+        return by_threshold(ctx, item, s, "profit", ask, ours=True)
     if re.search(r"net[\s-]*worth", text, re.I):
         return by_threshold(ctx, item, s, "net_worth", lambda v: "The bidder should have a "
-                            + (f"net worth of not less than Rs. {v / CR:g} Crore" if v and v >= 1e5 else "positive net worth") + f"{tail}.")
+                            + (f"net worth of not less than Rs. {v / CR:g} Crore" if v and v >= 1e5 else "positive net worth") + f"{tail}.", ours=True)
     return by_threshold(ctx, item, s, "", lambda _: text)
 
 
@@ -558,7 +558,7 @@ def headcount(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     def ask(v: float | None) -> str:
         asked.append(int(v or 1))
         return f"The bidder should have at least {int(v or 1)} employees on its payroll."
-    r = by_threshold(ctx, item, s, "personnel", ask, cap=cap, need=float(max(printed)) if printed else None)  # 'at least 20 certified welders, else 0'
+    r = by_threshold(ctx, item, s, "personnel", ask, cap=cap, need=float(max(printed)) if printed else None, ours=True)  # 'at least 20 certified welders, else 0'
     r.measured += [n for n in re.findall(r"(?<![\d.,])\d{1,5}\b(?!\s*(?:years?|yrs?|months?|%))", text) if int(n) <= max(asked, default=0)] if printed else []  # the lower slab limits too
     return r
 
@@ -579,6 +579,9 @@ def _beyond_ownership(ctx: Ctx, item: dict[str, Any], text: str, r: Result) -> N
         r.units.append({"unit": "fits this tender's requirements", "marks": 0.0, "status": "not shown", "evidence_ids": [],
                         "why": ["no past paper can show it: it is the bidder's own statement for this tender"],
                         "to_get": "the filled compliance statement (matrix) for this tender's requirements"})
+
+
+_OWNER = "The bidder should be the owner of the proposed software."
 
 
 def ownership(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
@@ -606,12 +609,12 @@ def ownership(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         req = text if label is None else f"The bidder should be the {re.sub(r'^bidder is (?:the |an? )?', '', label, flags=re.I)}."
         if E.names_no_product(req):  # PQ then takes the product from the tender's own title
             r.notes.append(f"the row names no product: the software this tender buys is meant ('{req[:160]}')")
-            req = "The bidder should be the owner of the proposed software."
+            req = _OWNER
         types, _ = C.classify({"id": item["id"], "title": item.get("title"), "requirement": req, "category": "",
                                "evidence_required": item.get("evidence_required")})
         if not set(types) & {"product_ownership", "own_or_oem", "oem_authorisation"}:
             req = f"The bidder should be the owner of the proposed software. {req}"
-        v = r.take(r.ask(ctx, item, req, "", part=f".o{n}"))
+        v = r.take(r.ask(ctx, item, req, "", part=f".o{n}", ours=req == _OWNER))
         by_id = E.evidence_of(v)
         ids = list(dict.fromkeys(i for p in v["parts"] for i in p.get("evidence_ids") or [] if i in by_id))
         open_ = E.open_conditions(v, ("product_ownership", "own_or_oem", "oem_authorisation"))
@@ -644,10 +647,14 @@ def presence(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     return r
 
 
+_SHORT = {"COI": "Certificate of Incorporation", "MOA": "Memorandum of Association", "AOA": "Articles of Association"}
+_WRITTEN_OUT = re.compile(r"\b(?:COI|MOA|AOA)\b(?!\s*\))")  # not where the row writes it out itself
+
+
 def registration(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     """GST, PAN, incorporation ...: PQ checks each one the row names as a part of its own."""
     return by_threshold(ctx, item, {**s, "kind": "all_or_nothing", "bands": [], "target": None} if s["kind"] != "person" else s,
-                        "tax_registration", lambda _: "The bidder should have: " + E.conditions(item))
+                        "tax_registration", lambda _: "The bidder should have: " + _WRITTEN_OUT.sub(lambda m: f"{_SHORT[m.group(0).upper()]} ({m.group(0)})", E.conditions(item)))
 
 
 _MEASURED = {  # what a check looks at without a question to PQ, in words

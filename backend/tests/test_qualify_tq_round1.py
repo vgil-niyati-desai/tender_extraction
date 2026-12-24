@@ -87,3 +87,27 @@ def test_certificates_that_stand_only_in_the_marks_table_are_looked_for(monkeypa
     _apart("Experience. 1 project: 4 marks", [("1 project", 5)], "Experience 1 project 5"), _apart("Basis of Marking: 1 project: 8; 2 or more projects: 10", [("1 project", 5)], "1 project 5")])
 def test_must_not_use_a_slab_the_tender_does_not_print_so(row):
     assert I.with_printed_slabs(row) is row
+
+
+@pytest.mark.parametrize("text, left", [
+    ("Marks for GST, PAN and COI. No slab table or sub-criteria are provided in the RFP; the 5 marks are allocated to this single criterion.", "Marks for GST, PAN and COI."),
+    ("5 marks per project, maximum 25. (Note: Column indicates 20 marks allocated, but text says max 25).", "5 marks per project, maximum 25. .")])
+def test_what_the_reading_wrote_about_the_row_is_not_asked(text, left):
+    from backend.app.qualify_tq import whole_row as W
+    assert " ".join(W.without_notes(text).split()) == left
+
+
+@pytest.mark.parametrize("text", ["(Note: projects below Rs. 5 crore are not counted.)", "No marks for projects outside Goa.", "No marks shall be given for incomplete projects.", "(Note: the tenderer states the number of users.)",
+                                  "(Note: RFP cost is to be paid online.)", "No slab above 100 mm thickness."])
+def test_must_not_take_a_condition_for_a_note_of_the_reading(text):
+    from backend.app.qualify_tq import whole_row as W
+    assert W.without_notes(text) == text
+
+
+def test_an_abbreviated_paper_is_written_out_in_the_question(monkeypatch):
+    seen = []
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: seen.append(req) or {"id": "x", "requirement": req, "check_types": [cat], "verdict": "Unable to Verify", "explanation": "", "parts": [], "evidence": [], "review_reasons": []})
+    ctx = SimpleNamespace(llm=SimpleNamespace(enabled=False, unguarded="test of the rules alone"), tender={}, bid_date=None, identity={}, ambiguities=[])
+    for text in ("GST, PAN and COI: 5 marks", "GST, PAN and Certificate of Incorporation (COI): 5 marks"):
+        M.evaluate_item(ctx, {"id": "T", "title": "Regulatory documentation (GST, PAN)", "description": text, "max_marks": 5, "evidence_required": ""})
+    assert "Certificate of Incorporation (COI)" in seen[0] and seen[1].count("Certificate of Incorporation") == 1

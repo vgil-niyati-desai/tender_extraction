@@ -86,6 +86,16 @@ def asks_company_age_only(text: str) -> bool:
     return not words - _AGE_WORDS and bool(re.search(r"\b(?:exist\w*|incorporat\w+|inception|establish\w*|found\w+|formed|register\w*|business|operat\w+|function\w*|standing|age|old|running|working)\b", text, re.I))
 
 
+_NOTE_OF_THE_READING = re.compile(r"\bNo\s+(?:slab\s+tables?|slabs|sub-?\s?criteria|(?:marking|scoring)\s+(?:scheme|table|rule)|marks?\s+(?:table|break-?\s?up|split))\b[^.;()]{0,70}\b(?:provided|given|printed|stated|specified)\b[^.;()]*(?:;[^.;()]*\bmarks\s+are\s+allocated\b[^.;()]*)?[.;]?|"
+                                  r"\(\s*Note\s*:\s*(?:the\s+)?(?:RFP|NIT|tender|column|marks\s+column)(?:\s+text)?\s+(?:states?|says?|indicates?|shows?|gives?|prints?)\b[^()]*\)", re.I)
+
+
+def without_notes(text: str) -> str:
+    """The row without what the reading of the tender wrote about it ('No slab table or sub-criteria are provided in the RFP; the 5 marks are allocated to this single criterion.'): the tender asks no
+    bidder for that."""
+    return _NOTE_OF_THE_READING.sub(" ", text)
+
+
 def marks_out(item: dict[str, Any]) -> str:
     """The row's title and text without its words about marks."""
     return " . ".join([str(item.get("title") or ""), *[_bare(x) for x in _lines(item)]])
