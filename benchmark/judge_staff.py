@@ -44,6 +44,12 @@ def rubrics(key: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return out
 
 
+def held_by_words(row: dict[str, Any]) -> list[str]:
+    """The words that alone keep a row from Meets: every other part of it is met. [] when something else is open too."""
+    held = [p for p in row["parts"] if p.get("open_words")]
+    return [w for p in held for w in p["open_words"]] if held and all(p["verdict"] == S.MEETS for p in row["parts"] if p not in held) else []
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, required=True)
@@ -78,6 +84,9 @@ def main(argv: list[str] | None = None) -> int:
                 good = "same" if r["verdict"] == k["verdict"] else "accepted" if r["verdict"] in k["also_acceptable"] else "FALSE MEETS" if r["verdict"] == S.MEETS else "MISSED MEETS" if k["verdict"] == S.MEETS else "other"
                 total.update({"rows": 1, good: 1})
                 print(f"  {good:12} {r['id'].split('/')[1]} app {r['verdict']}, key {k['verdict']}")
+                if words := held_by_words(r):
+                    total["kept open only by words"] += 1
+                    print(f"     ONLY WORDS: {words}")
                 for p in r["parts"]:
                     if str(p["part"]).endswith(READ_BY_THE_MODEL):
                         print(f"     {p['part']}: {p['verdict']}", *(f"\n        p.{e['page']} {str(e['quote'])[:150]}" for e in p["proof"]))

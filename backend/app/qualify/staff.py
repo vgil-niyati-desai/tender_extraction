@@ -356,10 +356,14 @@ def left_open(crit: dict[str, Any], kind: str | None, behind: list[dict[str, Any
         said = re.sub(r"(?i)[,\s]*\b(?:including|incl\.?|comprising|consisting\s+of|covering)\b[^.;]*", " ", said)
     counts = {float(p["count"]) for p in crit.get("counted") or crit.get("personnel") or [] if isinstance(p, dict) and p.get("count")}
     counts = counts | {c - 1 for c in counts} or {float(m.group(1).replace(",", "")) for m in [*C._headcounts(said), *C._ON_PAYROLL.finditer(said)]}  # 'more than 100' is 101 in a row
-    counts |= {float(x.replace(",", "")) for m in re.finditer(r"(\d[\d,]*)\s*(?:to|-|–|and\s+up\s*to|up\s*to)\s*(\d[\d,]*)|(?:more|less|not\s+less)\s+than\s+(\d[\d,]*)", said, re.I) for x in m.groups() if x} if crit.get("stage") == "scoring" else set()
+    counts |= {float(x.replace(",", "")) for m in re.finditer(r"(\d[\d,]*)\s*(?:to|-|–|and\s+up\s*to|up\s*to)\s*(\d[\d,]*)|(?:more|less|not\s+less)\s+than\s+(\d[\d,]*)|up\s*to\s+(\d[\d,]*)", said, re.I) for x in m.groups() if x} if crit.get("stage") == "scoring" else set()
     used = [m.group(0) for m in C._CERT_NAMED.finditer(said)] + (sorted(A.CERTIFICATE) if certified_asks(crit) else [])
+    if certified_asks(crit):
+        said = re.sub(r"\b(?:certifi\w+|certificates?)\s+(?:in|as|for|of|from)\b(?=\W*(?:the\s+)?(?:[A-Z]{3,}|Certified))", " ", said)  # 'certification in CISA'
     if education.takes_diplomas(crit):
         said = re.sub(r"[^.;]*\bdiploma\s+holders?\b[^.;]*", " ", said, flags=re.I)
+    for phrase in A.degree_phrases(said, True) if behind is not None else ():
+        said = re.sub(rf"(?:\b(?:with|having|holding|possessing|who\s+hold)\s+(?:an?\s+)?)?{re.escape(phrase)}", " ", said, flags=re.I)
     known = [x for w in further_asked(crit).split() for x in re.split(r"[/&-]", w)] if behind is not None else []
     return A.left_of_headcount(said, kind or "", counts, crit.get("also") or [], used, known)
 
@@ -505,6 +509,8 @@ def _of_the_kind(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, p: dict[str, 
             p["verdict"] = MEETS
         p["needs_review"] = [*p["needs_review"], STILL_HERE, "people were matched to the payroll return by name: check for namesakes"]
         return
+    if busy and len(shown) >= need and not certified and p["verdict"] in (MEETS, PARTIAL) and not p["gaps"]:
+        p["open_words"] = [busy]
     if p["verdict"] == MEETS:
         p["verdict"] = PARTIAL
     gap = (f"'{kind}' shown for {len(shown)} of the {need} people asked" if len(shown) < need else f"{len(shown)} people are shown to be '{kind}' ({need} asked)") + \
@@ -587,7 +593,8 @@ def _payroll_rule(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, parts: list[
             if (kind := kind_asked(crit)) and ref:
                 _of_the_kind(ctx, crit, bag, p, ecr, kind, ref)
             elif (more := left_open(crit, None)) and not p.get("place"):  # '100 employees with 5 years of experience'
-                p["verdict"] = PARTIAL if p["verdict"] == MEETS else p["verdict"]
+                if p["verdict"] == MEETS:
+                    p["verdict"], p["open_words"] = PARTIAL, [more]
                 p["gaps"] = [*(p.get("gaps") or []), f"what the tender asks of these people besides ('{more}') is not shown"]
             continue
         why = "the date the number is asked for is not known" if not dated else "the number of members could not be confirmed on the pages of the payroll return" if ecr else \
@@ -1023,6 +1030,13 @@ def _from_the_words(role: dict[str, Any], crit: dict[str, Any]) -> dict[str, Any
     return out
 
 
+def _marks_named(crit: dict[str, Any]) -> set[float]:
+    """The numbers of marks a scored row names in its marks rule."""
+    if crit.get("stage") != "scoring":
+        return set()
+    return {float(x) for x in re.findall(r"\d+(?:\.\d+)?", f"{crit.get('marking') or crit.get('marks') or ''} {crit.get('max_marks') or ''}")}
+
+
 def _what_is_asked(role: dict[str, Any], asks: dict[str, Any], crit: dict[str, Any]) -> dict[str, Any]:
     """{years, in_role, field, projects, unread} of a role from its fields and from all the words of the row. A number that is not understood leaves the condition unread."""
     name, others = str(role["role"]), _others(role, crit)
@@ -1030,7 +1044,7 @@ def _what_is_asked(role: dict[str, Any], asks: dict[str, Any], crit: dict[str, A
     known = {*(A.CERTIFICATE if names else ()), *(w.lower() for c in names for w in re.findall(r"\w+", c))}
     if "degrees_asked" in asks:  # the degree has a check of its own; its words are used where they speak of it, and nowhere else
         names += [d for t in (crit.get("requirement"), role.get("qualification")) for d in A.degree_phrases(str(t or ""))]
-    said = A.role(str(crit.get("requirement") or ""), name, role.get("count") or 1, role.get("experience_years"), others, names, known, scored=crit.get("stage") == "scoring")
+    said = A.role(str(crit.get("requirement") or ""), name, role.get("count") or 1, role.get("experience_years"), others, names, known, marks=_marks_named(crit))
     out = {"years": said["total"], "in_role": said["in_role"], "field": list(said["field"]), "projects": list(said["projects"]), "unread": list(said["unread"])}
     if role.get("qualification") and not role.get("qualification_from_words"):  # the field of the row can say more than the sentence
         more = A.role(str(role["qualification"]), name, role.get("count") or 1, None, others, names, known)
@@ -1160,6 +1174,7 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
             parts.append(p)
         tested = {k for k in asks if k in ("degree", "years", "certificate", "certificate_any")}
         open_ = C._untested_part(name, asks, {"certificate" if k == "certificate_any" else k for k in tested})
+        only_words = not open_ and not education.more_asked(role.get("qualification"))
         for words in asks.get("unread") or []:
             open_ = open_ or part(f"{name}: conditions not checked", CHECK, UTV, "", gaps=[])
             open_["gaps"] = [*open_.get("gaps", []), f"{name}: not checked automatically: {words}"]
@@ -1175,6 +1190,8 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
         if unrecorded := [assess(ctx, p, name, asks, ref, False) for p in _people(ctx, name, ref, UNRECORDED)[:MAX_UNRECORDED]]:
             shown = "; ".join(f"{_label(a['person'])} (the papers show: {', '.join(_NAMES[k] for k in a['shown']) or 'nothing yet'})" for a in unrecorded)
             first["needs_review"] = [*(first.get("needs_review") or []), f"{name}: employer not recorded, counted only after a person confirms: {shown}"]
+        if open_ and only_words:
+            open_["open_words"] = list(asks["unread"])  # nothing else keeps this part open: material for asked.py
         if open_:
             parts.append({**open_, "check_type": CHECK, "explanation": open_["explanation"] or "a person compares these with the CV"})
     return parts or [part(str(crit.get("title") or "People"), CHECK, UTV, "no position is named here that a CV could be held against", gaps=["not checked automatically: " + str(crit.get("requirement") or "")[:160]])]

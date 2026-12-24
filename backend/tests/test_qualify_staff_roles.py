@@ -8,7 +8,7 @@ from datetime import date
 import pytest
 
 from backend.app.kind_gate import gate, kinds as gate_kinds
-from backend.app.qualify import link, pipeline, staff
+from backend.app.qualify import asked, link, pipeline, staff
 from backend.app.qualify.context import Ctx, EvidenceBag
 from backend.app.qualify.llm import QualifyLLM
 from backend.app.qualify.policy import MEETS, PARTIAL, UTV, finalize
@@ -919,3 +919,123 @@ def test_a_step_of_a_headcount_earns_marks_only_as_a_row_that_is_met(tmp_path):
 def test_a_degree_only_the_sentence_names_is_asked_and_be_is_a_word(words):
     asks = {**row(), "requirement": words}
     assert judge([_graduate("BE(IT)")], asks)[0]["verdict"] != MEETS and judge([_graduate("MCA")], asks)[0]["verdict"] == MEETS
+
+
+@pytest.mark.parametrize("words, meets", [
+    ("The bidder must have at least 100 employees on its payroll. Staff of group companies shall not be considered.", True), ("The bidder must have at least 100 employees on its payroll, excluding subsidiaries", True),
+    ("The bidder must have at least 100 employees on its payroll, not of group companies and all of them engineers", False), ("The bidder must have at least 100 employees on its payroll. Staff of group companies shall not be considered and each must speak Marathi.", False),
+    ("The bidder must have at least 100 employees on its payroll. Employees of the parent company shall not be counted unless on site in Nagpur.", False)])
+def test_another_condition_in_a_sentence_about_group_companies_is_kept(tmp_path, words, meets):
+    got = _scored(tmp_path, {"requirement": words, "stage": "bid", "category": "manpower_strength", "personnel": [{"role": "employees", "count": 100}]}, payroll=160, register=200)["criteria"][0]
+    assert (got["verdict"] == MEETS) is meets, got["gaps"]
+
+
+@pytest.mark.parametrize("tail, meets", [(". One person may hold more than one role.", True), (". The same person may hold more than one role and must speak Marathi.", False), (". Experience in group companies shall not be counted", True), (". Experience in group companies in banking shall be counted", False)])
+def test_another_condition_in_a_sentence_about_one_person_or_group_experience_is_kept(tail, meets):
+    asks = {**row(years=10), "requirement": f"The bidder must propose 1 Project Manager with 10 years of experience{tail}"}
+    assert (judge([manager()], asks)[0]["verdict"] == MEETS) is meets
+
+
+# ---------------------------------------------------------------- review of 55e9b7e: the words ON the lists of asked.py must do no harm either
+
+def _reads(text, role="Project Manager", others=(), **kw):
+    return asked.role(text, role, 1, None, list(others), [], **kw)
+
+
+HARMLESS_TIES = {"minimum", "min", "least", "total", "overall", "years", "year", "yrs", "yr", "experience", "experiences", "exp", "work", "working", "total"}
+
+
+@pytest.mark.parametrize("tie", ["in", "with", "as", "at", "for", "of", "under", "from", "not in", "in the same", "in such a", "in a", "with the"])
+def test_no_word_of_the_lists_behind_years_and_a_preposition_is_read_as_nothing(tie):
+    for word in sorted((asked.NOTHING | asked.PLAIN | set(asked._YEARS.split())) - HARMLESS_TIES):
+        got = _reads(f"The bidder must propose 1 Project Manager with 10 years of experience {tie} {word} zone")
+        assert got["field"] or got["unread"] or got["projects"], (tie, word)
+        if word in {"role", "roles", "position", "positions", "post", "posts"} or word in asked._GRAMMAR.split():
+            continue  # 'in the role' ties the years to the title; a word of grammar alone is no thing they could be tied to
+        got = _reads(f"The bidder must propose 1 Project Manager with 10 years of experience {tie} {word}")
+        assert got["field"] or got["unread"] or got["in_role"] or got["projects"], (tie, word)
+
+
+@pytest.mark.parametrize("word", ["group", "holding", "associate", "associates", "affiliate", "parent", "sister", "one person", "same person", "subsidiary", "group companies", "parent company", "holding company", "substitute", "replacement", "submit", "enclose", "undertaking",
+                                  "annexure", "form", "project", "signed by the authorised signatory", "in Form T-7", "for the execution of the project", "to this effect"])
+def test_a_condition_in_a_sentence_with_a_word_of_a_class_is_kept(tmp_path, word):
+    for text in (f"The Project Manager must speak Marathi, {word}", f"The {word} Project Manager must speak Marathi", f"The Project Manager {word} must speak Marathi and hold a licence"):
+        assert _reads(text)["unread"] or _reads(text)["projects"], text
+    for text in (f"The bidder must have at least 100 employees on its payroll, {word}, who speak Marathi", f"The bidder must have at least 100 employees on its payroll. The {word} must speak Marathi"):
+        assert "Marathi" in staff.left_open({"requirement": text, "counted": [{"role": "employees", "count": 100}]}, None), text
+
+
+@pytest.mark.parametrize("words", [
+    "The bidder must propose 1 Project Manager holding a valid driving licence", "The Project Manager holding 10 years of experience in banking must be proposed", "One person speaking Marathi must be proposed as Project Manager",
+    "The Project Manager must have handled a group of 50 engineers", "The Project Manager must speak Marathi and be from the bidder or its parent company", "The Project Manager must have 10 years of experience in banking, in the bidder or its group companies",
+    "The Project Manager must have relevant experience, enclose CV", "The Project Manager must be a member of a professional body", "The Project Manager must not be named in another tender"])
+def test_r33_no_sentence_is_skipped(words):
+    assert judge([manager()], {**row(), "requirement": words})[0]["verdict"] != MEETS
+
+
+@pytest.mark.parametrize("words", ["a Project Manager and a Team Lead with 20 years of experience", "a Team Lead and a Project Manager with 20 years of experience", "a Project Manager, a Team Lead with 20 years of experience", "a Project Manager / Team Lead with 20 years of experience",
+                                   "1 Project Manager (1 No.) & 2 Team Leads having 20 years of experience", "a Project Manager and a Team Lead, each with 20 years of experience", "with 20 years of experience a Project Manager and a Team Lead"])
+def test_r34_a_condition_behind_roles_that_are_joined_belongs_to_each(words):
+    for role, other in (("Project Manager", "Team Lead"), ("Team Lead", "Project Manager")):
+        assert _reads(f"The bidder must propose {words}", role, [other])["total"] == 20, (words, role)
+    assert _reads("a Project Manager with 5 years of experience and a Team Lead with 20 years of experience", "Project Manager", ["Team Lead"])["total"] == 5
+
+
+@pytest.mark.parametrize("words", ["CISA certified, with 10 years of experience in CISA", "with 10 years as CISA holder", "CISA certified for 10 years", "with CISA since 10 years"])
+def test_r36_years_beside_a_certificate_are_not_years_of_any_work(words):
+    got = asked.role(f"The bidder must propose 1 Project Manager, {words}", "Project Manager", 1, None, [], ["CISA"], asked.CERTIFICATE)
+    assert got["field"] and not got["total"]
+
+
+@pytest.mark.parametrize("words, marks, years, unread", [("Project Manager - years of experience: 20", {20.0}, 0, True), ("Project Manager with 10 years of experience: 4", {4.0}, 10, False), ("Project Manager with 10 years of experience: 4", {5.0}, 10, True),
+                                                         ("Project Manager with 10 years of experience - 4 marks", {4.0}, 10, False), ("Project Manager, minimum age: 4", {4.0}, 0, True),
+                                                         ("Project Manager (≥10 yrs, ≥2 eGovernance projects): 4", {4.0}, 10, False)])
+def test_r37_a_number_is_taken_as_marks_only_when_it_is_the_marks(words, marks, years, unread):
+    got = _reads(words, marks=marks)
+    assert got["total"] == years and bool(got["unread"]) is unread
+
+
+@pytest.mark.parametrize("words, marks, need", [("Project Manager, projects: 5", {5.0}, 5), ("Project Manager with 2 projects: 5", {5.0}, 2), ("Project Manager, 10 years, projects handled: 5", {5.0}, 5)])
+def test_r37_the_number_of_projects_is_not_taken_as_marks(words, marks, need):
+    assert [p["need"] for p in _reads(words, marks=marks)["projects"]] == [need]
+
+
+# classes of wordings that ask nothing more, found on real rows of the development tenders (benchmark/open_words.py); each beside a condition that stays
+
+ROLE_CLASSES = ["CV signed by the authorised signatory to be enclosed.", "Submit CV in Form T-7.", "CV to be submitted in the prescribed format.", "CVs duly attested by the HR head shall be attached as per Annexure XIII.",
+                "Key personnel shall not be substituted after award without the prior written approval of the Authority.", "Any substitute shall be of equal or better qualification.", "The same person may not hold more than one role."]
+HEAD_CLASSES = ["The bidder should submit an undertaking to this effect on its letterhead.", "Self-declaration duly signed by the authorised signatory to be enclosed.", "A certificate of the Human Resources head together with the most recent Provident Fund or ESI return shall be attached.",
+                "Appointment letters shall be furnished in support."]
+
+
+@pytest.mark.parametrize("sentence", ROLE_CLASSES)
+def test_a_known_class_of_sentence_does_not_keep_a_role_from_meets(sentence):
+    asks = {**row(years=10), "requirement": f"The bidder must propose 1 Project Manager with 10 years of experience for the timely execution of the project. {sentence}"}
+    got = judge([manager()], asks)[0]
+    assert got["verdict"] == MEETS, got["gaps"]
+    assert judge([manager()], {**asks, "requirement": asks["requirement"] + " He must speak Marathi."})[0]["verdict"] != MEETS
+    assert judge([manager()], {**asks, "requirement": asks["requirement"][:-1] + " and Marathi."})[0]["verdict"] != MEETS
+
+
+@pytest.mark.parametrize("sentence", HEAD_CLASSES)
+def test_a_known_class_of_sentence_does_not_keep_a_headcount_from_meets(tmp_path, sentence):
+    ask = lambda t, d: (lambda p: (p.mkdir(), _scored(p, {"requirement": t, "stage": "bid", "category": "manpower_strength", "personnel": [{"role": "employees", "count": 100}]}, payroll=160, register=200)["criteria"][0])[1])(tmp_path / d)  # noqa: E731
+    text = f"The bidder should have on its payroll not fewer than 100 employees overall for the proper execution of the Project. {sentence}"
+    assert ask(text, "a")["verdict"] == MEETS, ask(text, "b")["gaps"]
+    assert ask(text + " All are engineers.", "c")["verdict"] != MEETS and ask(text.replace("overall", "with ITIL"), "d")["verdict"] != MEETS
+
+
+def test_a_list_of_other_positions_asks_nothing_of_this_one():
+    words = "The bidder must propose a Project Manager, a Technical Architect, a GIS lead and a Test lead, each with not less than five (5) years of total experience"
+    assert (_reads(words)["total"], _reads(words)["unread"]) == (5, [])
+    assert _reads("The bidder must propose a Project Manager, a qualified engineer")["unread"]  # one title beside it can be a condition
+
+
+def test_either_kind_named_with_a_slash_is_enough(tmp_path):
+    asks = {"requirement": "The bidder must have on its payroll at least 2 IT professionals/software developers", "personnel": [{"role": "IT professionals/software developers", "count": 2}]}
+    assert _educated(tmp_path, "MCA", "BE(IT)", **asks)["verdict"] == MEETS and _educated(tmp_path, "MCA", "BA", **asks)["verdict"] != MEETS
+
+
+@pytest.mark.parametrize("words", ["at each position", "required for the post", "in three shifts", "from the bidder company", "as key staff", "not on contract", "under the bidder"])
+def test_a_preposition_that_is_left_ties_a_headcount(words):
+    assert staff.left_open({"requirement": f"The bidder must have at least 100 employees on its payroll {words}", "counted": [{"role": "employees", "count": 100}]}, None)

@@ -198,7 +198,7 @@ def _parts(v: dict[str, Any]) -> list[dict[str, Any]]:
         seen = [{"document": e.get("pms_doc_id"), "file": e.get("file_name"), "date": e.get("document_date"), "page": e.get("page"), "quote": e.get("quote"), "shows": e.get("fact"),
                  "degree_on_record": bool((e.get("values") or {}).get("recorded_degree")), "staff_id": (e.get("values") or {}).get("staff_id")} for i in p.get("evidence_ids") or [] if (e := papers.get(i))]
         proof = [e for e in seen if e["document"] and e["page"] or e["degree_on_record"]]
-        out.append({"part": p.get("part"), "verdict": p.get("verdict"), "proof": proof, "also_seen": [e for e in seen if e not in proof]})
+        out.append({"part": p.get("part"), "verdict": p.get("verdict"), "proof": proof, "also_seen": [e for e in seen if e not in proof], **({"open_words": p["open_words"]} if p.get("open_words") else {})})
     return out
 
 
