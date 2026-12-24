@@ -102,6 +102,9 @@ def pms_configured() -> bool:
 PMS_CHECK: Callable[[], bool] = pms_configured
 # The hint beside "A person decides" (kind_gate.gate.hint): off unless the gate's settings say "show_hints": true. Vansh decides.
 HINTS: Callable[[], bool] = hints_on
+# A run stored before the gate existed (fa6284e on the live server) has no last check behind its "Meets": its rows never get the
+# hint of a new run ("All parts found, please confirm." would claim a confirmation nobody made), only this line.
+OLD_RUN_HINT = "Checked by an earlier version of the app. Check again for an up-to-date result."
 
 # The one check running in this process (app-wide): {job_id, run_id, started_at, by, title}, else None.
 _ACTIVE: dict[str, Any] | None = None
@@ -320,7 +323,15 @@ def _strs(value: Any) -> list[str]:
     return [str(x) for x in value if x is not None] if isinstance(value, list) else []
 
 
-def _shape_criterion(c: dict[str, Any]) -> dict[str, Any]:
+def _hint_of(c: dict[str, Any], old_run: bool) -> str:
+    if not HINTS() or c.get("basis") == "declaration" or c.get("error"):
+        return ""
+    if old_run:
+        return OLD_RUN_HINT
+    return hint(c)[1]
+
+
+def _shape_criterion(c: dict[str, Any], old_run: bool = False) -> dict[str, Any]:
     if c.get("error"):  # the raw exception lives in explanation/parts: never sent
         return {"verdict": c.get("verdict") or "Unable to Verify", "basis": c.get("basis") or "no_evidence",
                 "needs_review": True, "review_reasons": [], "explanation": ERROR_EXPLANATION, "parts": [],
@@ -348,7 +359,7 @@ def _shape_criterion(c: dict[str, Any]) -> dict[str, Any]:
             "parts": parts, "evidence": evidence, "gaps": _strs(c.get("gaps")), "fixable": _strs(c.get("fixable")),
             "actions": _strs(c.get("actions")), "error": False, "not_checked": [_scrub(w) for w in _strs(c.get("not_checked"))],
             **({"person_decides": True, "kinds_not_passed": [GATE_KINDS.get(k, k) for k in _strs(c.get("kinds_not_passed"))],
-                **({"hint": h} if HINTS() and (h := hint(c)[1]) else {}), "also_read": [{k: d.get(k) for k in ("file_name", "page", "shows")} for d in c.get("documents_found") or []
+                **({"hint": h} if (h := _hint_of(c, old_run)) else {}), "also_read": [{k: d.get(k) for k in ("file_name", "page", "shows")} for d in c.get("documents_found") or []
                                                          if d.get("use") == "also read"]} if c.get("person_decides") else {}),
             "not_done": [_scrub(w) for w in _strs(c.get("not_done"))],  # a technical fault: the row is to be run again
             "similar_work": bool((set(_strs(c.get("check_types"))) | {str(p.get("check_type")) for p in c.get("parts") or []
@@ -369,6 +380,7 @@ def shape_result(directory: Path, state: dict[str, Any]) -> dict[str, Any] | Non
         verdicts = json.loads((run_dir / VERDICTS).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         verdicts = {}
+    old_run = bool(verdicts.get("criteria")) and "kind_gate" not in verdicts  # made before the gate: never measured, nothing confirmed
     verdicts = at_reading(verdicts)
     out = {"run_id": run_id, "checked_at": attempt.get("finished_at") or verdicts.get("generated_at"),
            "by": attempt.get("by"), "freshness": "unknown", "counts": _empty_counts(), "criteria": {}, "new_ids": []}
@@ -388,7 +400,7 @@ def shape_result(directory: Path, state: dict[str, Any]) -> dict[str, Any] | Non
         shown = status == "unchanged" and freshness != "unknown"
         entry: dict[str, Any] = {"link": status, "shown": shown}
         if shown:
-            entry.update(_shape_criterion(c))
+            entry.update(_shape_criterion(c, old_run))
             bucket = "declaration" if c.get("basis") == "declaration" else "person" if c.get("person_decides") else VERDICT_COUNT.get(c.get("verdict"))
             if bucket:
                 out["counts"][bucket] = out["counts"].get(bucket, 0) + 1

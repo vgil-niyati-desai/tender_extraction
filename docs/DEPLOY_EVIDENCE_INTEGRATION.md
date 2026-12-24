@@ -7,7 +7,9 @@ Branch `feature/evidence-integration` (from tag `round1-frozen`, the measured ma
 
 - **Eligibility:** suggestions now pass through the kind gate. Stored runs are gated again when shown (`at_reading`). A run made before the
   gate existed counts as never measured, so **every existing suggestion on the live server will read "A person decides"** (with its papers)
-  until a kind is opened. No Meets / Does Not Meet appears for a closed kind.
+  until a kind is opened. No Meets / Does Not Meet appears for a closed kind. Hints are on (Vansh, 24 Dec 2026): a row of a NEW check
+  carries one of the four hints beside "A person decides"; a row of an OLD run (no `kind_gate` mark, i.e. stored by fa6284e) carries only
+  "Checked by an earlier version of the app. Check again for an up-to-date result." Declarations and rows that errored carry no hint.
 - **Technical:** new "Suggested marks from company documents" block, a "Suggested" column (proven, then "+N possible") and, per opened row,
   marks (proven / possible / for a person to score / not found), what was found with the papers ("View document", same button as Eligibility)
   and what to enclose. "Our score" (the team's marking) is never written by the app.
@@ -18,8 +20,8 @@ Branch `feature/evidence-integration` (from tag `round1-frozen`, the measured ma
 
 ## The gate setting (the one config file)
 
-`backend/app/kind_gate/settings.json`: per kind `"eligibility"` / `"technical"`: only `"passed"` opens it. All closed now. `"show_hints": false`
-(the hint beside "A person decides"; Vansh decides). To open kinds after the measurement: edit this file on the branch, commit, deploy. The
+`backend/app/kind_gate/settings.json`: per kind `"eligibility"` / `"technical"`: only `"passed"` opens it. All closed now (measurement 2: no kind
+passed). `"show_hints": true` (the hint beside "A person decides"; Vansh, 24 Dec 2026). To open kinds after the measurement: edit this file on the branch, commit, deploy. The
 deploy script replaces `app/backend/` with `--delete`, so a change made only on the New Pi would be lost: change it in git. (`KIND_GATE_SETTINGS`
 can point elsewhere, but is not set on the New Pi.)
 
@@ -72,8 +74,10 @@ worker's live run as interrupted.
    ssh newpi '~/apps/tender-analysis/bin/tactl status; cat ~/apps/tender-analysis/app/DEPLOYED_REVISION; tail -20 ~/apps/tender-analysis/logs/app.log'
    ssh -N -L 18990:127.0.0.1:18280 newpi     # then http://127.0.0.1:18990
    ```
-   Open one tender: Eligibility shows earlier suggestions as "A person decides" with papers; Technical shows "Not checked yet" and the
-   "Check documents" button; tabs on one row; "View document" opens PMS. Only when the GPU is free: one technical check on one tender, then
+   Open one tender: Eligibility shows earlier suggestions as "A person decides" with papers and the line "Checked by an earlier version
+   of the app. Check again for an up-to-date result." (never "All parts found" on an old run); Technical shows "Not checked yet" and the
+   "Check documents" button; tabs on one row; "View document" opens PMS. After a NEW eligibility check (GPU free): its rows show a hint
+   such as "All parts found, please confirm." or "Not found: …", and still no Meets / Does Not Meet. Only when the GPU is free: one technical check on one tender, then
    confirm no row shows Meets or proven marks.
 
 ## Rollback

@@ -1,6 +1,6 @@
 {
- "_note": "DECISIONS 13. Only 'passed' lets the app decide a kind; every other word means a person decides. Changed only after the measurement, on Vansh's word.",
- "show_hints": false,
+ "_note": "DECISIONS 13. Only 'passed' lets the app decide a kind; every other word means a person decides. Changed only after the measurement, on Vansh's word. show_hints true: Vansh, 24 Dec 2026 (measurement 2: no kind passed, all stay closed).",
+ "show_hints": true,
  "kinds": {
   "turnover": {
    "name": "Turnover",

@@ -141,6 +141,8 @@ def test_the_hint_says_missing_only_where_it_is_known(change, group, says):
 
 def test_the_hint_is_off_until_it_is_switched_on(monkeypatch, tmp_path):
     rubric, run = _closed()
+    (tmp_path / "none.json").write_text(json.dumps({"kinds": {}}))  # without the key it stays off (settings.json itself has it on since 24 Dec 2026, Vansh)
+    monkeypatch.setenv("KIND_GATE_SETTINGS", str(tmp_path / "none.json"))
     assert "All parts found" not in P.page(rubric, run, None) and "it can be wrong" not in P.page(rubric, run, None)
     for value, shown in ((True, True), ("true", False), (1, False), (False, False)):
         (tmp_path / "s.json").write_text(json.dumps({"show_hints": value, "kinds": {}}))

@@ -535,3 +535,137 @@ def test_no_real_warning_is_lost_beside_another(tmp_path):
     (tmp_path / "status.json").write_text(json.dumps({"issues": [forty, four]}))
     (tmp_path / "rubric.json").write_text(json.dumps({"tender_meta": {"extraction_warning": f"{forty}; {four}; text cut at page 40"}}))
     assert extraction_warnings(tmp_path) == [forty, four, "Text cut at page 40"]
+
+
+# ------------------------------------------------------------------ the settings as deployed (Vansh, 24 Dec 2026)
+
+def test_the_deployed_settings_show_hints_with_every_kind_closed_and_no_answer(client, monkeypatch):
+    """settings.json itself (no override): hints on, no kind open; every closed eligibility row carries a hint and none names an answer."""
+    monkeypatch.delenv("KIND_GATE_SETTINGS", raising=False)
+    assert K.hints_on() and K.passed("eligibility") == set() and K.passed("technical") == set()
+    ev = [{"id": "E1", "file_name": "CA.pdf", "page": 2, "quote": "Turnover 12 Cr", "fact": "average turnover 12 Cr"}]
+    rows = [  # what the matcher may say, for several kinds
+        {"id": "PQ-1", "verdict": "Meets", "basis": "evidence", "evidence": ev,
+         "parts": [{"part": "Average turnover", "check_type": "turnover", "verdict": "Meets", "explanation": "average 12 Cr against 10 Cr", "evidence_ids": ["E1"]}]},
+        {"id": "PQ-2", "verdict": "Does Not Meet", "basis": "evidence", "evidence": ev,
+         "parts": [{"part": "Net worth", "check_type": "net_worth", "verdict": "Does Not Meet", "explanation": "net worth 6 Cr is below 10 Cr", "evidence_ids": ["E1"]}]},
+        {"id": "PQ-3", "verdict": "Partially Meets", "basis": "evidence", "evidence": ev, "gaps": ["completion certificate not found in PMS"],
+         "parts": [{"part": "Similar projects", "check_type": "similar_experience", "verdict": "Partially Meets", "explanation": "one of two projects shown",
+                    "gaps": ["completion certificate not found in PMS"], "evidence_ids": ["E1"]}]},
+        {"id": "PQ-4", "verdict": "Unable to Verify", "basis": "no_evidence", "evidence": [], "gaps": ["ISO 9001 not found in PMS"],
+         "parts": [{"part": "ISO 9001", "check_type": "certification", "verdict": "Unable to Verify", "explanation": "no certificate", "gaps": ["ISO 9001 not found in PMS"]}]},
+    ]
+
+    def gated(rubric_path, out_dir, *, tender_id=None):
+        from backend.app.qualify import link
+
+        raw, rubric = link.read_rubric(rubric_path)
+        by_id = {r["id"]: r for r in rubric["pq_criteria"]}
+        crit = [{**r, "criterion_fingerprint": link.criterion_fingerprint(by_id[r["id"]])} for r in copy.deepcopy(rows)]
+        v = G.gate_pq({"schema_version": "qualify/2", "extraction": link.extraction_block(raw, rubric, Path(rubric_path), tender_id=tender_id, tender_id_source="flag"),
+                       "criteria": crit})
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        (Path(out_dir) / "verdicts.json").write_text(json.dumps(v))
+        (Path(out_dir) / "metrics.json").write_text(json.dumps({"pms": {"network_calls": 1, "errors": 0}, "llm": {"calls": 0}}))
+        return {"verdicts": v}
+    monkeypatch.setattr(evidence_check, "RUNNER", gated)
+    monkeypatch.setattr(evidence_check, "at_reading", G.at_reading)
+    rubric = {**RUBRIC, "pq_criteria": [{"id": r["id"], "stage": "bid", "title": r["parts"][0]["part"], "requirement": r["parts"][0]["part"]} for r in rows]}
+    job = _job(client, rubric)
+    assert client.post(f"/api/jobs/{job}/evidence/check").status_code == 202 and evidence_check.wait_idle(10)
+    result = client.get(f"/api/jobs/{job}/evidence").json()["result"]
+    shown = [c for c in result["criteria"].values() if c["shown"]]
+    assert len(shown) == 4 and all(c["verdict"] == G.UTV and c["person_decides"] for c in shown)
+    hints = {cid: c.get("hint") for cid, c in result["criteria"].items()}
+    assert all(hints.values()), hints
+    assert hints["PQ-1"] == "All parts found, please confirm."
+    assert hints["PQ-4"].startswith("Not found:")
+    text = json.dumps([{k: v for k, v in c.items() if k != "parts"} | {"parts": [{k: p[k] for k in p if k != "part"} for p in c["parts"]]} for c in shown])
+    assert not VERDICT_WORDS.search(text)
+    assert result["counts"]["meets"] == result["counts"]["partial"] == result["counts"]["not_met"] == 0
+
+
+def test_the_shipped_settings_file_has_hints_on_and_no_kind_passed():
+    """Review of c117765, test 1: the file itself, not a copy."""
+    data = json.loads(K.SETTINGS.read_text(encoding="utf-8"))
+    assert data["show_hints"] is True
+    assert not [k for k, v in data["kinds"].items() for side in K.SIDES if v.get(side) == "passed"]
+
+
+def test_the_shipped_settings_technical_side_and_report_name_no_answer(client, monkeypatch):
+    """Test 2, technical: with settings.json itself, a new run shows no answer on screen or in tq_report.md."""
+    monkeypatch.delenv("KIND_GATE_SETTINGS", raising=False)
+    job = _job(client)
+    _check(client, job)
+    body = client.get(f"/api/jobs/{job}/technical-evidence").json()
+    assert not ANSWER_WORDS.search(_words_on_screen(body)) and body["result"]["totals"]["proven_marks"] == 0
+    report = "\n".join(l for l in _report(job).split("\n") if not l.startswith(("## ", "| Row", "|---")))
+    assert not ANSWER_WORDS.search(report.replace("*Evidence:* Unable to Verify", ""))
+
+
+def _pq_job_with(client, monkeypatch, rows, *, gate: bool):
+    """An eligibility job whose stored run holds ``rows``; ``gate`` False: a run as fa6284e stored it (no kind_gate key)."""
+    from backend.app.kind_gate.run import run_pq  # noqa: F401
+    from backend.app.qualify import link
+    from backend.app.qualify.report import write_outputs
+
+    def run(rubric_path, out_dir, *, tender_id=None):
+        raw, rubric = link.read_rubric(rubric_path)
+        by_id = {r["id"]: r for r in rubric["pq_criteria"]}
+        crit = [{"title": r["id"], "confidence": "high", "decided_by": "rule+llm", **r, "criterion_fingerprint": link.criterion_fingerprint(by_id[r["id"]])}
+                for r in copy.deepcopy(rows)]
+        v = {"schema_version": "qualify/2", "mode": "hybrid", "generated_at": "2026-12-24T10:00:00", "summary": {},
+             "tender": {"title": "Cloud ERP", "bid_date": "2026-12-18", "bid_date_source": "18/12/2026"}, "extraction": link.extraction_block(raw, rubric, Path(rubric_path), tender_id=tender_id, tender_id_source="flag"), "criteria": crit}
+        v = G.gate_pq(v) if gate else v
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        (Path(out_dir) / "verdicts.json").write_text(json.dumps(v))
+        metrics = {"pms": {"network_calls": 1, "errors": 0, "cache_hits": 0, "replayed": 0}, "llm": {"calls": 0, "errors": []}, "total_seconds": 1}
+        (Path(out_dir) / "metrics.json").write_text(json.dumps(metrics))
+        if gate:
+            write_outputs(Path(out_dir), v, json.loads((Path(out_dir) / "metrics.json").read_text()))
+        return {"verdicts": v}
+    monkeypatch.setattr(evidence_check, "RUNNER", run)
+    monkeypatch.setattr(evidence_check, "at_reading", G.at_reading)
+    rubric = {**RUBRIC, "pq_criteria": [{"id": r["id"], "stage": "bid", "title": r["id"], "requirement": f"condition {r['id']}"} for r in rows]}
+    job = _job(client, rubric)
+    assert client.post(f"/api/jobs/{job}/evidence/check").status_code == 202 and evidence_check.wait_idle(10)
+    return job, client.get(f"/api/jobs/{job}/evidence").json()["result"]
+
+
+EV = [{"id": "E1", "file_name": "CA.pdf", "page": 2, "quote": "Turnover 12 Cr", "fact": "average turnover 12 Cr"}]
+MEETS_ROW = {"id": "PQ-1", "verdict": "Meets", "basis": "evidence", "evidence": EV,
+             "parts": [{"part": "Average turnover", "check_type": "turnover", "verdict": "Meets", "explanation": "average 12 Cr", "evidence_ids": ["E1"]}]}
+DECLARATION = {"id": "PQ-2", "verdict": "Unable to Verify", "basis": "declaration", "evidence": [],
+               "parts": [{"part": "Not blacklisted", "check_type": "declaration", "verdict": "Unable to Verify", "explanation": "the bidder declares it"}]}
+ERROR_ROW = {"id": "PQ-3", "verdict": "Unable to Verify", "basis": "no_evidence", "error": "TypeError: x", "evidence": [],
+             "parts": [{"part": "Turnover", "check_type": "turnover", "verdict": "Unable to Verify", "explanation": "evaluation failed"}]}
+
+
+def test_the_shipped_settings_eligibility_report_names_no_answer(client, monkeypatch):
+    """Test 2, eligibility: a new run shows its hint; no answer in verdict, parts, counts or report.md."""
+    monkeypatch.delenv("KIND_GATE_SETTINGS", raising=False)
+    job, result = _pq_job_with(client, monkeypatch, [MEETS_ROW], gate=True)
+    c = result["criteria"]["PQ-1"]
+    assert c["hint"] == "All parts found, please confirm." and c["verdict"] == G.UTV and result["counts"]["meets"] == 0
+    assert not VERDICT_WORDS.search(json.dumps([{k: p[k] for k in p if k != "part"} for p in c["parts"]]))
+    report = (next((jobs.job_dir(job) / "evidence" / "runs").iterdir()) / "report.md").read_text()
+    assert "PQ-1" in report and not re.search(r"\*\*(?:Meets|Partially Meets|Does Not Meet)\*\*|\| (?:Meets|Partially Meets|Does Not Meet) \|", report)
+
+
+def test_a_run_from_before_the_gate_is_closed_and_never_gets_a_new_runs_hint(client, monkeypatch):
+    """Test 3: runs stored by fa6284e (no kind_gate key) have no last check behind their Meets."""
+    monkeypatch.delenv("KIND_GATE_SETTINGS", raising=False)
+    _, result = _pq_job_with(client, monkeypatch, [MEETS_ROW, DECLARATION, ERROR_ROW], gate=False)
+    c = result["criteria"]["PQ-1"]
+    assert c["verdict"] == G.UTV and c["person_decides"] and c["hint"] == evidence_check.OLD_RUN_HINT
+    text = json.dumps(result)
+    assert "All parts found" not in text and "not confirmed by the second check" not in text
+    assert "hint" not in result["criteria"]["PQ-2"] and "hint" not in result["criteria"]["PQ-3"]  # test 4, old run
+
+
+def test_no_hint_on_a_declaration_or_an_error_row(client, monkeypatch):
+    """Test 4, new run."""
+    monkeypatch.delenv("KIND_GATE_SETTINGS", raising=False)
+    _, result = _pq_job_with(client, monkeypatch, [MEETS_ROW, DECLARATION, ERROR_ROW], gate=True)
+    assert result["criteria"]["PQ-1"]["hint"] == "All parts found, please confirm."
+    assert "hint" not in result["criteria"]["PQ-2"] and "hint" not in result["criteria"]["PQ-3"]
