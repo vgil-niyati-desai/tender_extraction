@@ -242,10 +242,24 @@ def test_past_work_whose_every_word_is_a_point_of_the_judge_stands(monkeypatch):
 
 
 @pytest.mark.parametrize("text, word", [
-    ("One completed dairy project, not as a sub-contractor: 10 marks.", "contractor"), ("One completed dairy project with a team resident in Goa: 10 marks.", "Goa"), ("One completed dairy project for a private client only: 10 marks.", "private")])
+    ("One completed dairy project, not as a sub-contractor: 10 marks.", "contractor"), ("One completed dairy project with a team resident in Goa: 10 marks.", "Goa"), ("One completed dairy project for a private client only: 10 marks.", "private"),
+    ("One completed dairy project, not as a consortium partner: 10 marks.", "consortium"), ("One completed dairy project, not for a contractor: 10 marks.", "contractor"), ("One completed dairy project as a consultant: 10 marks.", "consultant"),
+    ("One completed dairy project other than as an agent: 10 marks.", "agent"), ("One completed dairy project without consultants: 10 marks.", "consultants")])
 def test_a_condition_the_judge_left_out_of_its_points_holds_the_row(monkeypatch, text, word):
     row = _past(monkeypatch, ["dairy project"], text)
     assert (row["verdict"], row["proven_marks"], row["possible_marks"]) == ("Unable to Verify", 0.0, 10.0) and word in " ".join(row["to_confirm"])
+
+
+@pytest.mark.parametrize("text", [
+    "The contractor should enclose the certificate.", "10 marks, not exceeding 10 marks in total.", "Marks will not be added for further projects.", "No marks for incomplete bids.", "It is a yes/no criterion.", "Bidders not submitting the paper get nil.",
+    "The bidder or its consortium partner should have done the work.", "No extra credit for more centres.", "Decision of the committee shall be final and not open to claim."])
+def test_a_not_about_marks_or_the_bid_is_no_condition(text):
+    from backend.app.qualify_tq import whole_row as W
+    assert W.negated(text, []) == []
+
+
+def test_a_party_the_judge_did_look_at_holds_nothing(monkeypatch):
+    assert _past(monkeypatch, ["dairy project", "not as a consortium partner"], "One completed dairy project, not as a consortium partner: 10 marks.")["verdict"] == "Meets"
 
 
 def test_the_name_of_a_project_answers_no_condition(monkeypatch):
@@ -277,7 +291,8 @@ def test_what_a_note_asks_is_a_condition(monkeypatch, text):
 
 @pytest.mark.parametrize("text, amount", [
     ("Average annual turnover of Rs. 5 crore and a positive net worth not below Rs. 10 crore: 10 marks.", "10"), ("Average annual turnover of Rs. 5 crore and a positive net worth (minimum Rs. 7 crore): 10 marks.", "7"),
-    ("Average annual turnover of Rs. 5 crore and a positive net worth in excess of Rs. 8 crore: 10 marks.", "8"), ("Average annual turnover of Rs. 5 crore and positive net worth as on 31.03.2025 amounting to Rs. 9 crore: 10 marks.", "9")])
+    ("Average annual turnover of Rs. 5 crore and a positive net worth in excess of Rs. 8 crore: 10 marks.", "8"), ("Average annual turnover of Rs. 5 crore and positive net worth as on 31.03.2025 amounting to Rs. 9 crore: 10 marks.", "9"),
+    ("Average annual turnover with positive net worth of Rs. 10 crore. Slabs: 5 crore = 5 marks; 10 crore = 10 marks.", "10"), ("Average annual turnover with positive net worth of not less than Rs. 10 crore. Slabs: 5 crore = 5 marks; 10 crore = 10 marks.", "10")])
 def test_an_amount_asked_of_the_net_worth_is_always_asked(monkeypatch, text, amount):
     from datetime import date
     from backend.tests.test_qualify_tq_whole_row import turnover_of

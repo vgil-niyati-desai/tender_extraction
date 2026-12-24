@@ -329,11 +329,11 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
 
 
 def _without_slabs(text: str, s: dict[str, Any]) -> str:
-    """The row without the printed labels of its marks slabs ('5 to 15 Crores')."""
+    """The row without the printed labels of its marks slabs ('5 to 15 Crores - 3 points'): only where the label's own marks follow it. The same amount beside the words net worth stays."""
     for b in s.get("bands") or []:
         words = re.findall(r"[A-Za-z]+|\d+(?:\.\d+)?|[<>=\u2265\u2264]+", str(b.get("label") or ""))
         if words:
-            text = re.sub(r"(?<![\w.])" + r"[\s.,]*".join(map(re.escape, words)) + r"(?!\w)", " ", text, flags=re.I)
+            text = re.sub(r"(?<![\w.])" + r"[\s.,]*".join(map(re.escape, words)) + r"(?!\w)(?=[\s.:=)\u2013\u2014-]*\d+(?:\.\d+)?\s*(?:marks?|points?|pts)\b)", " ", text, flags=re.I)
     return text
 
 
