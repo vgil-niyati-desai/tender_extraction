@@ -1,0 +1,153 @@
+"""The staff file for the runner of the sealed set. Tender, people and papers are made up; no model, no PMS."""
+from __future__ import annotations
+
+import copy
+import importlib.util
+import inspect
+import json
+from pathlib import Path
+
+import pytest
+
+_spec = importlib.util.spec_from_file_location("cpf_staff", Path(__file__).resolve().parents[2] / "benchmark" / "cpf_staff.py")
+S = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(S)
+
+U, P, M = "Unable to Verify", "Partially Meets", "Meets"
+HEADS = "The bidder must have at least 40 employees on its payroll"
+TEAM = "Project Manager and Test Lead, each with five years of experience"
+
+
+def key(**answers):
+    row = lambda i, kind, page, quote, verdict, role, stage="bid", **kw: {"id": i, "kind": kind, "file": "main", "page": page, "quote": quote, "stage": stage, "personnel": [role],  # noqa: E731
+                                                                         "answer": {"verdict": verdict, "also_acceptable": [], **kw}}
+    return {"files": [{"id": "main"}], "rows": [
+        row("h", "headcount", 4, HEADS, answers.get("h", M), {"role": "employees", "count": 40}, payroll_papers=[{"document": "e1"}]),
+        row("pm", "role", 9, TEAM, answers.get("pm", U), {"role": "Project Manager", "count": 1, "experience_years": 5}),
+        row("tl", "role", 9, TEAM, answers.get("tl", P), {"role": "Test Lead", "count": 1, "experience_years": 5}),
+        row("t", "team_no_rule", 20, "Quality of the proposed team, 5 marks", U, {"role": "team"}, "scoring", marks_proven=0)]}
+
+
+def app(*more, **verdicts):
+    proof = [{"document": "e1", "file": "return.pdf", "page": 1, "quote": "RETURN STATEMENT", "shows": "44 members"}]
+    row = lambda i, kind, page, text, title, verdict, stage="bid", **kw: {"id": i, "staff_kind": kind, "file": "main", "page": page, "requirement": text, "title": title, "stage": stage, "status": "active",  # noqa: E731
+                                                                         "personnel": [{"role": title, "count": 40 if kind == "headcount" else 1, "experience_years": 5}], "verdict": verdict,
+                                                                         "parts": [{"part": title, "verdict": verdict, "proof": proof if verdict in (M, P) else []}], **kw}
+    return {S.BLOCK: [row("ST-1", "headcount", 4, HEADS + ".", "Number of employees", verdicts.get("h", M)), row("ST-2", "role", 9, TEAM, "Project Manager", verdicts.get("pm", U)),
+                      row("ST-3", "role", 9, TEAM, "Test Lead", verdicts.get("tl", P)), row("ST-4", "team", 20, "Quality of the proposed team, 5 marks", "Proposed team", U, "scoring", proven_marks=0), *more]}
+
+
+def by_id(result):
+    return {r["id"]: r for r in result["rows"]}
+
+
+def test_every_row_right_with_verdict_and_proof():
+    got = S.score(key(), app())
+    assert [r["id"] for r in got["rows"]] == ["h", "pm", "tl", "t"] and all(r["right"] is True for r in got["rows"]) and got["invented"] == 0
+    h = by_id(got)["h"]
+    assert h["to_rule_on"] and h["parts"][0]["proof"][0]["page"] == 1 and h["a_paper_of_the_key_is_cited"] is True
+    assert by_id(got)["t"]["marks_right"] is True and got["counts"]["false_meets"] == 0 and got["counts"]["meets_kept"] == 1
+
+
+def test_an_app_that_read_nothing_gets_nothing_right():
+    for nothing in ({}, None):
+        got = S.score(key(), nothing)
+        assert len(got["rows"]) == 4 and not any(r["right"] or r["found"] for r in got["rows"]) and got["invented"] == 0
+
+
+def test_a_false_meets_is_counted_and_an_accepted_answer_is_not():
+    got = S.score(key(), app(pm=M))
+    assert by_id(got)["pm"]["false_meets"] and not by_id(got)["pm"]["right"] and got["counts"]["false_meets"] == 1
+    lenient = key()
+    lenient["rows"][1]["answer"]["also_acceptable"] = [M]
+    assert S.score(lenient, app(pm=M))["counts"]["false_meets"] == 0
+
+
+def test_a_false_meets_does_not_hide_in_a_second_copy_of_the_row():
+    seen = app()
+    twin = copy.deepcopy(seen[S.BLOCK][1]) | {"id": "ST-9", "page": 30, "verdict": M}
+    seen[S.BLOCK].append(twin)
+    got = S.score(key(), seen)
+    assert by_id(got)["pm"]["false_meets"] and not by_id(got)["pm"]["right"] and got["invented"] == 0
+
+
+def test_a_meets_without_a_document_and_page_is_not_right():
+    for change in ({"page": None}, {"document": None}):
+        seen = app()
+        seen[S.BLOCK][0]["parts"][0]["proof"][0] = {**seen[S.BLOCK][0]["parts"][0]["proof"][0], **change}
+        h = by_id(S.score(key(), seen))["h"]
+        assert not h["right"] and h["proof_missing"] and not h["false_meets"]
+
+
+def test_two_roles_of_one_sentence_are_told_apart_and_a_wrong_number_is_shown():
+    seen = app(pm=U, tl=P)
+    seen[S.BLOCK][1], seen[S.BLOCK][2] = seen[S.BLOCK][2], seen[S.BLOCK][1]
+    seen[S.BLOCK][0]["personnel"][0]["count"] = 400
+    got = by_id(S.score(key(), seen))
+    assert got["pm"]["app_row"] == "ST-2" and got["tl"]["app_row"] == "ST-3" and got["h"]["numbers_right"] == {"count": False}
+
+
+def test_a_demand_found_on_another_page_counts_and_a_foreign_one_is_invented():
+    seen = app({"id": "ST-7", "staff_kind": "role", "file": "main", "page": 50, "requirement": "A cook with a clean apron", "title": "Cook", "stage": "bid", "status": "active", "verdict": M, "parts": []},
+               {"id": "ST-8", "staff_kind": "role", "file": "main", "page": 51, "requirement": "A gardener after award", "title": "Gardener", "stage": "post_award", "status": "active"})
+    seen[S.BLOCK][0]["page"] = 77
+    got = S.score(key(), seen)
+    assert by_id(got)["h"]["found"] and by_id(got)["h"]["page_right"] is False and (got["invented"], got["invented_meets"]) == (1, 1)
+
+
+@pytest.mark.parametrize("change, says", [({"kind": "kitchen"}, "unknown kind"), ({"quote": ""}, "no quote"), ({"answer": {}}, "none of the four"), ({"id": "pm"}, "same id")])
+def test_a_key_in_another_form_stops_the_scoring(change, says):
+    k = key()
+    k["rows"][0].update(change)
+    with pytest.raises(ValueError, match=says):
+        S.score(k, app())
+
+
+def test_a_row_only_the_winner_needs_has_no_verdict_to_be_right():
+    k = key()
+    k["rows"][1] |= {"stage": "post_award", "answer": {}}
+    assert by_id(S.score(k, app()))["pm"]["right"]
+
+
+def test_read_goes_through_the_whole_app_with_both_snapshots(tmp_path, monkeypatch):
+    from rubric_helpers import Recorder, base_pages, completion, make_settings, replay
+    from backend.app import settings as app_settings
+    from backend.app.qualify import pipeline as qualify
+    from backend.app.rubric import gateway
+    from test_qualify_staff_roles import PMS, ecr_pages
+
+    assert list(inspect.signature(S.read).parameters) == ["files", "out"]
+    rfp = tmp_path / "first" / "rfp.txt"
+    rfp.parent.mkdir()
+    said = "The bidder must have at least 40 employees on its payroll as on 01/02/2026"
+    rfp.write_text("\n".join(p["text"] for p in base_pages()) + "\nTeam and staff of the bidder\n" + said + ".\n")
+
+    def script(body, _n):
+        if "about the PEOPLE of the bidder" in body["messages"][0]["content"]:
+            return completion(json.dumps({"rows": [{"text": said, "kind": "headcount", "when": "bid", "role": "", "count": 40, "page": 1, "proof": "payroll return"}]}))
+        return replay("1-gemma-nothink")
+
+    cfg = make_settings(tmp_path / "s", rubric_staff=True)
+    monkeypatch.setattr(app_settings, "settings", cfg)
+    monkeypatch.setattr(gateway, "Gateway", lambda _s: Recorder(script).gateway(cfg))
+    pms = PMS([])
+    paper = {"id": "e1", "document_type": "PF Return (ECR)", "issue_date": "2026-01-10", "file_name": "EPF ECR return, wage month Dec 2025 (44 members).pdf"}
+    pms.docs["e1"], ask = (paper, ecr_pages(44)), pms.get
+    pms.get = lambda command, **a: {"company_documents": [dict(paper)]} if command == "company" else ask(command, **a)
+    monkeypatch.setattr(S, "snapshots", lambda: pms)
+    real = qualify.run
+    monkeypatch.setattr(qualify, "run", lambda *a, **k: real(*a, **k, llm=qualify.QualifyLLM(enabled=False, unguarded="test of the rules alone")))
+    got = S.read([{"id": "main", "path": str(rfp), "sha256": "", "pages": 1, "role": "rfp"}], tmp_path / "out")
+    [row] = got[S.BLOCK]
+    assert row["file"] == "main" and row["verdict"] == M and row["verdict_in_app"] == U, row
+    assert any(e["document"] == "e1" and e["page"] == 1 for p in row["parts"] for e in p["proof"])
+    json.dumps(got)
+
+
+def test_a_snapshot_without_payroll_returns_stops_before_any_question(monkeypatch):
+    from backend.app.qualify import checks, snapshot
+
+    monkeypatch.setattr(snapshot, "StaffSnapshotPMS", lambda **_: object())
+    monkeypatch.setattr(checks, "_ecr_docs", lambda _ctx: [])
+    with pytest.raises(RuntimeError, match="payroll return"):
+        S.snapshots()
