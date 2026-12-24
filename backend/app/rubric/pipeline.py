@@ -30,6 +30,7 @@ from .derive import derive_thresholds
 from .amend import apply_changes
 from .second import second_opinion
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
+from . import staff_rows
 from .list_reader import add_blocks
 from .repair import find_gaps, marks_conflict, recheck_marks, scale_groups, validation_gaps
 from .gateway import Gateway
@@ -51,6 +52,7 @@ class PipelineResult:
     complete: bool
     calls: list[dict[str, Any]] = field(default_factory=list)
     metrics: Metrics | None = None
+    block_gaps: list[str] = field(default_factory=list)  # what the extra blocks miss: the rubric may be complete, the job is not
 
     def metrics_summary(self, telemetry_calls: list[dict] | None = None) -> dict:
         pages = self.base_pages + [p for _, pgs in self.amendment_pages for p in pgs]
@@ -420,7 +422,12 @@ def run_pipeline(
     # Last step, after validation / confidence / second opinion: OCR table markup out of the quotes reviewers read
     clean_rubric_text(rubric)
     add_blocks(rubric, base_pages, amendments, gateway, cfg)  # extra blocks of the new categories; no field above is touched
+    block_gaps: list[str] = []
+    if cfg.rubric_staff:  # what the tender asks about the bidder's people, in calls of its own
+        stage("reading staff requirements")
+        with m.stage("staff_requirements"):
+            block_gaps += staff_rows.add(rubric, base_pages, amendments, gateway, cfg)
     validation = rubric["validation"]
     return PipelineResult(rubric, raw_used, base, ordered, base_pages, amendments, issues,
                           duplicates, ctx, validation["status"] == "complete",
-                          ex.session.calls if ex.session else ex.calls, m)
+                          ex.session.calls if ex.session else ex.calls, m, block_gaps)
