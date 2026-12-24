@@ -21,8 +21,10 @@ still count as passed now. Marks of a kind that has not passed are possible, nev
 """
 from __future__ import annotations
 
+import copy
 import json
 import logging
+import re
 import shutil
 import threading
 from pathlib import Path
@@ -33,7 +35,7 @@ from fastapi.responses import JSONResponse
 
 from . import evidence_check as ec
 from .kind_gate import kinds as gate_kinds
-from .kind_gate.gate import UTV, gate_tq
+from .kind_gate.gate import UTV, gate_tq, told
 from .kind_gate.run import run_tq
 from .qualify import link
 from .storage import utc_now, write_json_atomic
@@ -49,6 +51,7 @@ SUPPORTED_SCHEMAS = ("qualify_tq/2",)
 
 MSG_NO_ROWS = "This tender has no technical marks table to check."
 MSG_PARTIAL_LLM = "The checking service did not answer for some rows. Check again. The previous result is kept."
+REPORT = "tq_report.md"
 
 
 def _run_matcher(rubric_path: Path, out_dir: Path) -> Any:
@@ -115,6 +118,8 @@ def _reconcile(job_id: str, directory: Path) -> dict[str, Any]:
         for attempt in state["attempts"]:
             if attempt.get("status") == "running" and (live is None or live["run_id"] != attempt.get("run_id")):
                 attempt.update(status="interrupted", finished_at=utc_now(), message=ec.MSG_INTERRUPTED)
+                if attempt.get("run_id"):
+                    drop_unshown(directory / TQ_DIR / "runs" / str(attempt["run_id"]))
                 ec._audit(state, attempt.get("by") or "system", "check_interrupted", attempt.get("run_id") or "",
                           "the app restarted while the check was running")
                 changed = True
@@ -174,11 +179,25 @@ def _judge_output(out_dir: Path) -> tuple[str, str, str]:
     metrics = out.get("metrics") if isinstance(out.get("metrics"), dict) else {}
     llm = metrics.get("llm") if isinstance(metrics.get("llm"), dict) else {}
     pms = metrics.get("pms") if isinstance(metrics.get("pms"), dict) else {}
+    if "kind_gate" not in out:  # the gate did not finish: nothing of this run may be shown
+        return "failed", ec.MSG_GENERIC, "tq_verdicts.json was not written through the kind gate"
     if llm.get("errors"):
         return "failed", MSG_PARTIAL_LLM, f"{len(llm['errors'])} LLMThing call(s) failed"
-    if pms.get("errors") and not (pms.get("network_calls") or pms.get("cache_hits") or pms.get("replayed")):
-        return "failed", ec.MSG_PMS, "no PMS read succeeded"
+    if pms.get("errors"):  # counted only when the client's own retries failed: those rows would read "nothing found", which is untrue
+        no_read = not (pms.get("network_calls") or pms.get("cache_hits") or pms.get("replayed"))
+        return "failed", ec.MSG_PMS if no_read else ec.MSG_PMS_PARTIAL, f"{pms['errors']} PMS read(s) failed"
     return "done", "", ""
+
+
+def drop_unshown(run_dir: Path) -> None:
+    """A run that did not end 'done' keeps no report, and no verdicts the gate did not write (finding 4 of the review)."""
+    (run_dir / REPORT).unlink(missing_ok=True)
+    try:
+        gated = "kind_gate" in json.loads((run_dir / VERDICTS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        gated = False
+    if not gated:
+        (run_dir / VERDICTS).unlink(missing_ok=True)
 
 
 def _worker(job_id: str, directory: Path, run_id: str, by: str) -> None:
@@ -192,14 +211,26 @@ def _worker(job_id: str, directory: Path, run_id: str, by: str) -> None:
         write_json_atomic(out_dir / FINGERPRINTS, fingerprints(rubric))
         _run_matcher(snapshot, out_dir)
         status, message, note = _judge_output(out_dir)
-        if status == "failed":
+        if status == "done":  # the report is written again from what the screen shows
+            from .qualify_tq import match
+
+            stored = json.loads((out_dir / VERDICTS).read_text(encoding="utf-8"))
+            (out_dir / REPORT).write_text(match.report(at_reading(stored)), encoding="utf-8")
+        else:
             logger.warning("Technical check %s/%s failed: %s", job_id, run_id, note)
     except BaseException as error:  # noqa: BLE001 - every failure is recorded; details stay in the server log
         logger.exception("Technical check %s/%s failed", job_id, run_id)
         status, message, note = "failed", ec._classify(error), type(error).__name__
     finally:
+        if status != "done":
+            try:
+                drop_unshown(out_dir)
+            except OSError:
+                logger.exception("Technical check %s/%s: unshown files could not be removed", job_id, run_id)
         with _LOCK:
             try:
+                if not (directory / "status.json").is_file():  # the job was removed during the run: nothing is written back
+                    return
                 state = read_state(directory)
                 for attempt in state["attempts"]:
                     if attempt.get("run_id") == run_id:
@@ -230,7 +261,59 @@ def at_reading(out: dict[str, Any]) -> dict[str, Any]:
     if not out.get("items"):
         return out
     then = set((out.get("kind_gate") or {}).get("passed") or [])
-    return gate_tq(out, then & gate_kinds.passed("technical"))
+    return close_rows(gate_tq(out, then & gate_kinds.passed("technical")))
+
+
+_VERDICT_TAG = re.compile(r"\s*\b(?:Meets|Partially\s+Meets|Does\s+Not\s+Meet|Unable\s+to\s+Verify)\s*:\s*")
+
+
+def neutral(text: Any) -> Any:
+    """Free text of a closed row without the app's verdict: a tag like 'Does Not Meet:' goes, the fact stays; a clause that still
+    names a verdict is left out (gate.told)."""
+    if not isinstance(text, str) or not text:
+        return text
+    return told(re.sub(r"\bProven:", "Found:", _VERDICT_TAG.sub(" ", text)))
+
+
+def _neutral_all(value: Any) -> Any:
+    if isinstance(value, str):
+        return neutral(value)
+    if isinstance(value, list):
+        return [x for x in (_neutral_all(v) for v in value) if x not in ("", None)]
+    if isinstance(value, dict):
+        return {k: _neutral_all(v) for k, v in value.items()}
+    return value
+
+
+TEXT_FIELDS = ("summary", "basis", "person_reason", "to_get", "to_confirm", "needs_review", "notes", "not_counted", "step")
+TOTAL_KEYS = ("proven_marks", "possible_marks", "needs_person_marks", "not_available_marks")
+
+
+def close_rows(out: dict[str, Any]) -> dict[str, Any]:
+    """What the gate leaves in a closed technical row, made safe for the screen and the report (review findings 1 and 2):
+    every free text loses the app's verdict, and marks the app called 'not available' go to a person (a paper may be there
+    and only its figure too low: that is the app's answer, which a closed kind may not give). Totals follow."""
+    out = copy.deepcopy(out)
+    for r in out.get("items") or []:
+        if not isinstance(r, dict) or r.get("error") or not r.get("kinds_not_passed"):
+            continue
+        for key in TEXT_FIELDS:
+            if r.get(key) is not None:
+                r[key] = _neutral_all(r[key])
+        for u in r.get("units") or []:
+            if isinstance(u, dict):
+                for key in ("unit", "why", "to_get"):
+                    if u.get(key) is not None:
+                        u[key] = _neutral_all(u[key])
+        gone = float(r.get("not_available_marks") or 0)
+        if gone and r.get("needs_person_marks") is not None:
+            r["needs_person_marks"] = round(float(r.get("needs_person_marks") or 0) + gone, 2)
+            r["not_available_marks"] = 0.0
+    totals = out.get("totals")
+    if isinstance(totals, dict) and totals.get("max_marks") is not None:
+        rows = [r for r in out.get("items") or [] if isinstance(r, dict)]
+        totals.update({k: round(sum(float(r.get(k) or 0) for r in rows), 2) for k in TOTAL_KEYS})
+    return out
 
 
 def _num(x: Any) -> float | None:
@@ -330,10 +413,17 @@ def shape_result(directory: Path, state: dict[str, Any]) -> dict[str, Any] | Non
     rows_out: dict[str, Any] = {}
     shown_raw: list[dict[str, Any]] = []
     counts = _empty_counts()
+    seen_ids: dict[str, int] = {}
+    for r in out.get("items") or []:
+        if isinstance(r, dict) and r.get("id"):
+            seen_ids[str(r["id"])] = seen_ids.get(str(r["id"]), 0) + 1
     for r in out.get("items") or []:
         if not isinstance(r, dict) or not r.get("id"):
             continue
         rid = str(r["id"])
+        if seen_ids[rid] > 1:  # two rows with one id cannot be told apart on screen: neither is shown or added up
+            rows_out[rid] = {"link": "duplicate", "shown": False}
+            continue
         status = link_rows.get(rid)
         parent = str(r.get("parent") or "")
         if parent and link_rows.get(parent) != "unchanged":  # a heading row passes its conditions to this one

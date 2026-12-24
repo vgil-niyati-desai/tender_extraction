@@ -53,17 +53,24 @@ def extraction_warnings(directory: Path) -> list[str]:
         failed = 0
     if failed:
         found.append(f"{failed} page{'s' if failed != 1 else ''} could not be read.")
+    extraction = rubric.get("extraction") if isinstance(rubric.get("extraction"), dict) else {}
     found += [str(i) for i in status.get("issues") or [] if isinstance(i, str)]
-    found += [w for w in re.split(r";\s+(?=[a-z A-Z])", str(meta.get("extraction_warning") or "")) if w.strip()]
+    found += [str(u.get("message") if isinstance(u, dict) else u) for u in extraction.get("unanswered") or [] if u]  # the reading fixes' notes
     found += [str(w.get("message")) for w in validation.get("warnings") or [] if isinstance(w, dict) and w.get("check") == "reading"]
+    if meta.get("extraction_warning"):  # several messages joined with "; ": only what no whole message above already says
+        found.append(str(meta["extraction_warning"]))
+    texts = [t for w in found if not _BENIGN.search(w) and (t := _clean(w))]
+    keys = [re.sub(r"[^a-z0-9]+", "", t.lower()) for t in texts]
     out: list[str] = []
-    seen: set[str] = set()
-    for w in found:
-        if _BENIGN.search(w):
+    kept: list[str] = []
+    for text, key in zip(texts, keys):
+        if not key or any(key in k for k in kept):  # the same, or standing inside a line already kept
             continue
-        text = _clean(w)
-        key = re.sub(r"[^a-z0-9]+", "", text.lower())
-        if text and key not in seen:
-            seen.add(key)
-            out.append(text)
-    return out[:MAX_WARNINGS]
+        joined = [k for k in kept if k in key]
+        if joined and len(key) - sum(len(k) for k in joined) < 40:  # a join of lines already kept says nothing new
+            continue
+        kept.append(key)
+        out.append(text)
+    if len(out) > MAX_WARNINGS:
+        return out[:MAX_WARNINGS - 1] + [f"And {len(out) - MAX_WARNINGS + 1} more warnings in the job's reading log."]
+    return out

@@ -188,6 +188,8 @@ def _reconcile(job_id: str, directory: Path) -> dict[str, Any]:
         for attempt in state["attempts"]:
             if attempt.get("status") == "running" and (live is None or live["run_id"] != attempt.get("run_id")):
                 attempt.update(status="interrupted", finished_at=utc_now(), message=MSG_INTERRUPTED)
+                if attempt.get("run_id"):
+                    drop_unshown(directory / EVIDENCE_DIR / "runs" / str(attempt["run_id"]))
                 _audit(state, attempt.get("by") or "system", "check_interrupted", attempt.get("run_id") or "",
                        "the app restarted while the check was running")
                 changed = True
@@ -232,6 +234,18 @@ def _judge_output(out_dir: Path) -> tuple[str, str, str]:
     return "done", "", ""
 
 
+def drop_unshown(run_dir: Path) -> None:
+    """A run that did not end 'done' keeps no report.md, and no verdicts.json the gate did not write: pipeline.run writes the
+    app's own answer first and run_pq overwrites it with the gated one, so a stop in between would leave it on disk."""
+    (run_dir / "report.md").unlink(missing_ok=True)
+    try:
+        gated = "kind_gate" in json.loads((run_dir / VERDICTS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        gated = False
+    if not gated:
+        (run_dir / VERDICTS).unlink(missing_ok=True)
+
+
 def _worker(job_id: str, directory: Path, run_id: str, by: str) -> None:
     global _ACTIVE
     out_dir = directory / EVIDENCE_DIR / "runs" / run_id
@@ -245,6 +259,11 @@ def _worker(job_id: str, directory: Path, run_id: str, by: str) -> None:
         logger.exception("Evidence check %s/%s failed", job_id, run_id)
         status, message, note = "failed", _classify(error), type(error).__name__
     finally:
+        if status != "done":
+            try:
+                drop_unshown(out_dir)
+            except OSError:
+                logger.exception("Evidence check %s/%s: unshown files could not be removed", job_id, run_id)
         with _LOCK:
             try:
                 state = read_state(directory)

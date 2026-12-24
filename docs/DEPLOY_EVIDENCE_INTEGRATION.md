@@ -23,6 +23,12 @@ Branch `feature/evidence-integration` (from tag `round1-frozen`, the measured ma
 deploy script replaces `app/backend/` with `--delete`, so a change made only on the New Pi would be lost: change it in git. (`KIND_GATE_SETTINGS`
 can point elsewhere, but is not set on the New Pi.)
 
+## One server worker
+
+The rule "one check at a time" (and the run threads) live in one Python process. `deploy/newpi/bin/run.sh` starts uvicorn without
+`--workers`, so there is one; keep it so. With several workers two checks could run at once and a restart reconcile could mark another
+worker's live run as interrupted.
+
 ## Needs from Vansh / coordinator
 
 1. The go after the measurement, and the list of kinds that passed (if any) for `settings.json`.

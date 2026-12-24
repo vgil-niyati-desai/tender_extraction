@@ -118,7 +118,7 @@ export function TechnicalCell({ te, node }) {
   }
   const r = node.id ? result.rows[node.id] : null
   if (!r) return <span className="muted">{result.newIds.includes(node.id) ? 'Not checked' : '—'}</span>
-  if (!r.shown) return <span className="te-cell-muted">Check again</span>
+  if (!r.shown) return <span className="te-cell-muted">{r.link === 'duplicate' ? 'Listed twice' : 'Check again'}</span>
   if (r.error) return <span className="te-cell-muted">Not checked</span>
   if (!r.covered) return <span className="te-cell-muted">{r.maxMarks ? 'Person scores' : '—'}</span>
   if (!result.marksReliable) return <span className="te-cell-muted">{r.personDecides ? 'Person decides' : '—'}</span>
@@ -142,7 +142,8 @@ export function TechnicalDetail({ te, node }) {
     return (
       <div className="ev-detail ev-muted te-detail">
         <span className="field-label">Suggested from company documents</span>
-        <p>{r && !r.shown ? 'The tender changed for this row after the last check. Check again to see a suggestion.' : 'Not checked yet.'}</p>
+        <p>{r?.link === 'duplicate' ? 'The extraction lists two rows with this code, so no suggestion is shown for either. Check the marks table.'
+          : r && !r.shown ? 'The tender changed for this row after the last check. Check again to see a suggestion.' : 'Not checked yet.'}</p>
       </div>
     )
   }

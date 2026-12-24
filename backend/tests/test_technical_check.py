@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import sys
 import threading
 from pathlib import Path
 
@@ -353,3 +354,168 @@ def test_both_sections_get_the_warnings_and_every_result_the_note(client, monkey
     assert tq["extraction_warnings"] == pq["extraction_warnings"] == ["RFP pages could not be read from the image: rfp.pdf p.4"]
     assert all(r["read_note"] == READ_NOTE for r in tq["result"]["rows"].values() if r["shown"])
     assert all(c["read_note"] == READ_NOTE for c in pq["result"]["criteria"].values() if c["shown"])
+
+
+# ------------------------------------------------------------------ independent review of 955ad8d: findings 1 to 6
+
+ANSWER_WORDS = re.compile(r"\b(?:Meets|Partially Meets|Does Not Meet)\b|\bProven:")
+
+
+def _report(job) -> str:
+    run_dir = next((jobs.job_dir(job) / "technical" / "runs").iterdir())
+    return (run_dir / "tq_report.md").read_text()
+
+
+def test_no_free_text_of_a_closed_row_names_an_answer(client, monkeypatch):
+    """Finding 1: the matcher copies eligibility answers into open points and other texts; none may reach a screen or the report."""
+    saved = copy.deepcopy(SAVED)
+    said = "net worth of ₹10 Cr: [Net worth FY 2025-26] Does Not Meet: net worth 6 Cr is below 10 Cr"
+    for i in saved["items"]:
+        if not i.get("covered"):
+            continue
+        for key in ("to_confirm", "to_get", "needs_review", "notes", "not_counted"):
+            i[key] = list(i.get(key) or []) + [said, "positive net worth: Partially Meets (one year missing)"]
+        i.update(person_reason=f"the marks could not be calculated; {said}", basis=f"Proven: {said}", summary=f"Proven: ISO 9001. {said}",
+                 step={"reached": None, "next": None, "text": "Meets the top step"})
+        for u in i.get("units") or []:
+            u.update(why=list(u.get("why") or []) + [said], to_get=f"proof that settles: [ISO 45001] Partially Meets: validity on the bid date")
+    monkeypatch.setattr(sys.modules[__name__], "SAVED", saved)
+    job = _job(client)
+    _check(client, job)
+    body = client.get(f"/api/jobs/{job}/technical-evidence").json()
+    assert not ANSWER_WORDS.search(_words_on_screen(body))
+    assert "net worth 6 Cr is below 10 Cr" in _words_on_screen(body)  # the fact stays, only the verdict goes
+    report = "\n".join(l for l in _report(job).split("\n") if not l.startswith(("## ", "| Row", "|---")))
+    assert not ANSWER_WORDS.search(report.replace("*Evidence:* Unable to Verify", ""))
+
+
+def test_open_points_of_the_real_matcher_carry_no_answer(monkeypatch):
+    """Finding 1 with the matcher's own code (the reviewer's scenario): net worth answered Does Not Meet, all kinds closed."""
+    from datetime import date
+    from types import SimpleNamespace as NS
+
+    from backend.app.qualify import pipeline
+    from backend.app.qualify_tq import evidence as E
+    from test_qualify_tq_whole_row import item, pq_answer, turnover_of
+
+    monkeypatch.setattr(E.C, "fy_period", lambda c, t, d=None: E.R.read(t, c.bid_date, financial=True))
+    monkeypatch.setattr(E, "turnover", lambda *a: {**turnover_of(20)(*a), "net_worth": "Meets"})
+    monkeypatch.setattr(pipeline, "_judge_row", lambda c, crit: {**pq_answer("net_worth", "nothing")(c, None, crit["requirement"], None),
+                                                                 "verdict": "Does Not Meet", "explanation": "[Net worth FY 2025-26] Does Not Meet: net worth 6 Cr is below 10 Cr"})
+    ctx = NS(llm=NS(enabled=False, unguarded="test of the rules alone"), tender={}, bid_date=date(2026, 6, 1), identity={"incorporated": date(1997, 1, 1), "legal_name": "X"},
+             ambiguities=[], doc=lambda *a, **k: ({}, {1: "x"}), company_docs=lambda: [])
+    row = match.evaluate_item(ctx, item("Annual turnover", "Average annual turnover of Rs. 5 crore and a positive net worth not below Rs. 10 crore: 10 marks."))
+    out = technical_check.at_reading({"items": [row], "totals": match.totals([row], 10.0), "tender": {"title": "t", "bid_date": None, "bid_date_source": ""}})
+    shaped = technical_check.shape_row(out["items"][0])
+    assert shaped["person_decides"] and not ANSWER_WORDS.search(json.dumps({k: v for k, v in shaped.items() if k != "title"}))
+    assert not [l for l in match.report(out).split("\n") if ANSWER_WORDS.search(l) and not l.startswith(("## ", "|"))]
+
+
+def test_a_closed_row_that_fails_on_a_fact_decides_no_minimum_and_no_total(client, monkeypatch):
+    """Finding 2: 'not available' marks of a closed row go to a person; the heading minimum stays open."""
+    saved = copy.deepcopy(SAVED)
+    it = next(i for i in saved["items"] if i["covered"])
+    it.update(verdict="Does Not Meet", evidence_verdict="Does Not Meet", proven_marks=0.0, possible_marks=0.0, needs_person_marks=0.0,
+              not_available_marks=it["max_marks"], basis="average turnover 3 Cr, below the lowest slab of 5 Cr", step=None)
+    monkeypatch.setattr(sys.modules[__name__], "SAVED", saved)
+    rubric = copy.deepcopy(RUBRIC)
+    rubric["evaluation_method"]["category_minimums"] = [{"name": "Financial strength", "min_percent": 60, "criterion_ids": [it["id"]]}]
+    job = _job(client, rubric)
+    _check(client, job)
+    result = client.get(f"/api/jobs/{job}/technical-evidence").json()["result"]
+    row = result["rows"][it["id"]]
+    assert row["verdict"] == G.UTV and row["not_available_marks"] == 0 and row["needs_person_marks"] == it["max_marks"]
+    assert [m["state"] for m in result["heading_minimums"]] == ["open"]
+    total = result["totals"]
+    assert total["proven_marks"] + total["possible_marks"] + total["needs_person_marks"] + total["not_available_marks"] == pytest.approx(total["max_marks"])
+
+
+def test_a_run_with_failed_pms_reads_fails_and_keeps_the_previous_result(client, monkeypatch):
+    """Finding 3: rows would read 'Nothing found in PMS', which is untrue."""
+    job = _job(client)
+    _check(client, job)
+    first = client.get(f"/api/jobs/{job}/technical-evidence").json()["result"]["run_id"]
+    inner = fake_match()
+
+    def run(rubric_path, out_dir, **kw):
+        out = inner(rubric_path, out_dir, **kw)
+        out["metrics"] = {"llm": {"calls": 3, "errors": []}, "pms": {"network_calls": 40, "errors": 25}}
+        (Path(out_dir) / "tq_verdicts.json").write_text(json.dumps(out))
+        return out
+    monkeypatch.setattr(match, "run", run)
+    _check(client, job)
+    body = client.get(f"/api/jobs/{job}/technical-evidence").json()
+    assert body["state"] == "failed" and body["last_attempt"]["message"] == evidence_check.MSG_PMS_PARTIAL and body["result"]["run_id"] == first
+
+
+def test_a_run_stopped_before_the_gate_leaves_no_answer_on_disk(client, monkeypatch):
+    """Finding 4: match.run writes the app's own answer first; a stop before the gate must not leave it."""
+    from backend.app.kind_gate import run as gate_run
+
+    inner = fake_match()
+
+    def run(rubric_path, out_dir, **kw):
+        out = inner(rubric_path, out_dir, **kw)
+        (Path(out_dir) / "tq_report.md").write_text(match.report(out))
+        return out
+    monkeypatch.setattr(match, "run", run)
+    monkeypatch.setattr(gate_run, "gate_tq", lambda *a: (_ for _ in ()).throw(SystemExit("killed")))
+    job = _job(client)
+    _check(client, job)
+    run_dir = next((jobs.job_dir(job) / "technical" / "runs").iterdir())
+    assert client.get(f"/api/jobs/{job}/technical-evidence").json()["state"] == "failed"
+    assert not (run_dir / "tq_report.md").exists() and not (run_dir / "tq_verdicts.json").exists()
+
+
+def test_an_interrupted_run_leaves_no_ungated_files(client):
+    job = _job(client)
+    run_dir = jobs.job_dir(job) / "technical" / "runs" / "20261224-100000"
+    run_dir.mkdir(parents=True)
+    (run_dir / "tq_verdicts.json").write_text(json.dumps(SAVED))  # the matcher's own answer, no gate
+    (run_dir / "tq_report.md").write_text("Proven: x")
+    (jobs.job_dir(job) / "technical" / "state.json").write_text(json.dumps({"attempts": [{"run_id": "20261224-100000", "status": "running"}], "latest_done": None, "audit": []}))
+    assert client.get(f"/api/jobs/{job}/technical-evidence").json()["state"] == "interrupted"
+    assert not (run_dir / "tq_verdicts.json").exists() and not (run_dir / "tq_report.md").exists()
+
+
+def test_eligibility_runs_that_fail_leave_no_ungated_files(client, monkeypatch):
+    def run(rubric_path, out_dir, *, tender_id=None):
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        (Path(out_dir) / "verdicts.json").write_text(json.dumps({"criteria": [{"id": "PQ-1", "verdict": "Meets"}]}))
+        (Path(out_dir) / "report.md").write_text("Meets")
+        raise RuntimeError("stopped before the gate")
+    monkeypatch.setattr(evidence_check, "RUNNER", run)
+    job = _job(client)
+    assert client.post(f"/api/jobs/{job}/evidence/check").status_code == 202 and evidence_check.wait_idle(10)
+    run_dir = next((jobs.job_dir(job) / "evidence" / "runs").iterdir())
+    assert not (run_dir / "verdicts.json").exists() and not (run_dir / "report.md").exists()
+
+
+def test_one_unread_corrigendum_is_one_line_and_the_limit_says_so(tmp_path):
+    """Finding 5."""
+    from backend.app.read_warnings import MAX_WARNINGS, extraction_warnings
+
+    m = ("MODEL GAP: reading the corrigenda got no answer for 1 item(s) (the model server failed (HTTP 500)); conditions, amounts and dates "
+         "may be the old ones; do not rely on them before the corrigendum is read")
+    (tmp_path / "status.json").write_text(json.dumps({"status": "incomplete", "completeness_problem": m, "issues": [m]}))
+    (tmp_path / "rubric.json").write_text(json.dumps({"tender_meta": {"extraction_warning": m}, "extraction": {"unanswered": [{"message": m}]},
+                                                      "validation": {"completeness_problem": m, "warnings": [{"check": "reading", "message": m}]}}))
+    assert len(extraction_warnings(tmp_path)) == 1
+    many = [f"RFP page {n} could not be read from the image" for n in range(20)]
+    (tmp_path / "status.json").write_text(json.dumps({"issues": many}))
+    (tmp_path / "rubric.json").write_text("{}")
+    w = extraction_warnings(tmp_path)
+    assert len(w) == MAX_WARNINGS and w[-1] == f"And {20 - MAX_WARNINGS + 1} more warnings in the job's reading log."
+
+
+def test_two_rows_with_one_id_are_neither_shown_nor_added(client, monkeypatch):
+    """Finding 6."""
+    saved = copy.deepcopy(SAVED)
+    twin = copy.deepcopy(saved["items"][0])
+    saved["items"].append(twin)
+    monkeypatch.setattr(sys.modules[__name__], "SAVED", saved)
+    job = _job(client)
+    _check(client, job)
+    result = client.get(f"/api/jobs/{job}/technical-evidence").json()["result"]
+    assert result["rows"][twin["id"]] == {"link": "duplicate", "shown": False} and not result["totals_complete"]
+    assert result["totals"]["max_marks"] == sum(i["max_marks"] for i in SAVED["items"][1:-1])
