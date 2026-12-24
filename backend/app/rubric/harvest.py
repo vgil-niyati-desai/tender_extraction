@@ -299,6 +299,9 @@ _CERT_OR_STATUTORY = re.compile(
 # 'The bidder shall:', 'Every tenderer must meet the following conditions -': the duty of every item under it
 _OPENS_DUTIES = re.compile(r"(?i)(?:\bmandatory\s+for\s+(?:the|every|each|all)\s+\w+\s+to\s*:?\s*$|(?<!\bof )(?<!\bof a )(?<!\bof the )(?<!\bby the )(?<!\bto the )(?<!\bfrom the )\b(?:members?\s+of\s+(?:the\s+|a\s+)?consorti\w+|contractors?|service\s+providers?|bidders?|tenderers?|applicants?|vendors?|firms?|agenc(?:y|ies)|compan(?:y|ies)|participants?|consorti\w+|lead\s+(?:member|partner)|oems?|manufacturers?)\b(?!['\u2019])"
                            r"[^.;:]{0,80}\b(?:shall|must|should|has\s+to|have\s+to|needs?\s+to|(?:is|are)\s+(?:(?:required|expected)\s+)?to)\b(?:[^.;:]{0,120}(?:[:\-\u2013]|\bfollowing\b[^.;:]{0,60}:?))?\s*$)")
+_BANS = re.compile(r"(?i)\b(?:bidders?|tenderers?|applicants?|vendors?|firms?|agenc(?:y|ies)|compan(?:y|ies)|participants?|contractors?)\b(?!['\u2019])[^.;:]{0,60}\b(?:may\s+not|cannot|(?:is|are)\s+(?:not\s+(?:allowed|permitted)|prohibited|barred|forbidden))\b"
+                   r"(?:[^.;:]{0,80}(?:[:\-\u2013]|\bfollowing\b[^.;:]{0,60}))?\s*$|\bnot\s+(?:allowed|permitted)\s+for\s+(?:the|an?|any)\s+(?:bidder|tenderer|applicant|vendor|firm|agency|company)\b[^.;:]{0,60}:?\s*$|"
+                   r"(?:\bcircumstances?|\bcase)\s+(?:shall|must|may|can)\s+(?:the|an?|any)\s+(?:bidder|tenderer|applicant|vendor|firm|agency|company)\b[^.;:]{0,40}:?\s*$")
 _ELIGIBLE_WHO = re.compile(r"(?i)\bonly\s+(?:(?:such|those)\s+)?(?:bidders?|tenderers?|applicants?|vendors?|firms?|agencies|companies|participants?)\b[^.;:]{0,60}\b(?:eligible|qualif\w+|participate|considered)\b"
                            r"[^.;:]{0,40}\b(?:who|which|that|if)\s*:?\s*$")  # 'Only such bidders are eligible who:'
 _UNDER_CONTRACT = re.compile(r"(?i)\b(?:on|upon|after)\s+(?:being\s+)?(?:selected|selection|appointed|appointment)\b|\bappointed\s+for\b|\b(?:during|throughout|under|in)\s+(?:the\s+)?(?:\w+\s+){0,2}(?:contract|warranty|amc|maintenance|operations?|implementation|execution)\b")
@@ -309,14 +312,19 @@ def under_duty(lead: str, item: str) -> bool:
     """'(c) have an office in the State of Goa' under 'The bidder shall:' - a condition without a word of obligation of its own. Not what
     the winner has to do later."""
     said = _ITEM_TEXT.sub("", _one_line(item))
-    return len(said) >= 12 and not _PAGE_NO.fullmatch(said.strip()) and bool(re.search(r"[A-Za-z]{3}", said)) and bool(_OPENS_DUTIES.search(_one_line(lead)) or _ELIGIBLE_WHO.search(_one_line(lead))) \
+    return len(said) >= 12 and not _PAGE_NO.fullmatch(said.strip()) and bool(re.search(r"[A-Za-z]{3}", said)) and bool(_OPENS_DUTIES.search(_one_line(lead)) or _ELIGIBLE_WHO.search(_one_line(lead)) or _BANS.search(_one_line(lead))) \
         and not _ONCE_CHOSEN.search(lead) and not _UNDER_CONTRACT.search(lead)
+
+
+def only_by_its_lead(c: Clause) -> bool:
+    """The clause has no word of obligation of its own: it is a condition only because of its introduction."""
+    return under_duty(c.heading, c.text) and not _OBLIGATION.search(c.text) and not _DECLARED_FACT.search(c.text)
 
 
 def candidates(clauses: list[Clause]) -> list[Clause]:
     """Clauses that read like a requirement (code pre-filter): an obligation word is enough. The subject need not be the
     bidder - 'the solution must be capable of ...' inside an eligibility list is a condition too; the model decides."""
-    found = [c for c in clauses if len(c.text) >= 12 and refused_under(c.announced or c.heading, c.text) or under_duty(c.heading, c.text) and not is_template_clause(c.text)
+    found = [c for c in clauses if len(c.text) >= 12 and refused_under(c.announced or c.heading, c.text) or (under_duty(c.heading, c.text) or _BANS.search(lead_in(c.text))) and not is_template_clause(c.text)
              or len(c.text) >= 25 and (_OBLIGATION.search(c.text) or _DECLARED_FACT.search(c.text) or linked_to_consultant(c.text) or clean_record(c.text) or refused_under(c.announced or c.heading, c.text))
             and (not is_template_clause(c.text) or _DECLARED_FACT.search(c.text)) and not is_employer_procedure_clause(c.text)]
     known = {id(c) for c in found}
@@ -870,39 +878,57 @@ def with_list_lead(row: dict) -> dict:
 
 
 _PARTY_SAID = r"(?:bidders?|tenderers?|applicants?|vendors?|firms?|agenc(?:y|ies)|compan(?:y|ies)|participants?|consorti\w+|contractors?|service\s+providers?|lead\s+(?:member|partner)|members?|oems?|manufacturers?)"
-_SAYS_NOT = re.compile(rf"(?i)\b(?:shall|must|should|may|will|can|(?:is|are)\s+(?:to|required\s+to)|(?:has|have)\s+to)\s+(?:not|never|neither)\b|\b(?:cannot|never|neither|nor)\b|\bnot\s+(?:be\s+)?(?:allowed|permitted)\b|"
-                       rf"\b(?:no|none\s+of\s+the)\s+(?:\w+\s+)?{_PARTY_SAID}\b")
-_WHOLE_SENTENCE = re.compile(rf"(?i)\b{_PARTY_SAID}\b[^.;:]{{0,80}}\b(?:shall|must|should|may|will|can|cannot|has\s+to|have\s+to|is|are)\b")
-_INTRODUCES = re.compile(r"(?i)[^.;:]{3,300}(?::(?=\s)|\b(?:shall|must|should|may|will|can)\s+(?:not|never)\b(?=\s*(?:\(?\w{1,4}[.)]|[-*\u2013\u2022\u25aa\u25cf\u25a0\u27a2\u2713\uf000-\uf0ff])\s))")
+_WHOLE_SENTENCE = re.compile(rf"(?i)\b{_PARTY_SAID}\b[^.;:]{{0,80}}\b(?:shall|must|should|may|will|can|cannot|has\s+to|have\s+to|is|are)\b|"
+                             r"^\W*(?:(?:the|an?|all|any|each|every|no|such|this|these)\s+)?(?!(?:have|be|own|hold|employ|possess|maintain|submit|provide|give|not)\b)\w[^.;:]{2,110}?\b(?:shall|must|should|has\s+to|have\s+to|will)\b")
+_INTRODUCES = re.compile(r"(?i)[^.;:]{3,300}(?::(?=\s)|\b(?:shall|must|should|may|will|can)(?:\s+(?:not|never))?\b(?=\s*(?:\(?\w{1,4}[.)]|[-*\u2013\u2022\u25aa\u25cf\u25a0\u27a2\u2713\uf000-\uf0ff])\s))")
+_AN_INTRODUCTION = re.compile(r"(?i)(?::|[\-\u2013]|\b(?:not|never|shall|must|should|may|will|can|to|from|who|which|if)|\bfollowing\b[^.;:]{0,60})\s*$")
+# what can turn the meaning of an introduction round: with any of these it is not plain
+_TURNS = re.compile(r"(?i)\bno\b(?!\s*[:.\d])|\b(?:not|nor|never|neither|none|cannot|without|except\w*|exempt\w*|unless|refrain\w*|abstain\w*|avoid\w*|desist\w*|free|clear|prohibit\w*|forbid\w*|forbidden|bann?(?:ed)?|barr?(?:ed)?|"
+                    r"debar\w*|black-?\s?list\w*|reject\w*|disqualif\w*|exclu\w*|ineligib\w*|disallow\w*|invalid\w*|cancel\w*|terminat\w*|forfeit\w*|penal\w*|breach\w*|default\w*|false|wrong\w*|any\s+(?:one\s+)?of|either|if|who|which)\b")
+_PLAINLY_ASKS = re.compile(rf"(?i)\b{_PARTY_SAID}\b(?:\s*/\s*\w+|\s*\([^)]*\)|\s+(?:of\s+(?:the|a)\s+)?consorti\w+)*,?\s+(?:shall|must|should|has\s+to|have\s+to|needs?\s+to|(?:is|are)\s+(?:(?:required|expected)\s+)?to)"
+                           r"(?:\s+(?:also|necessarily|mandatorily|compulsorily))?(?:\s+(?:have|be|possess|meet|fulfil?l?|satisfy|comply\s+with|submit|provide|furnish|enclose|attach|upload))?"
+                           r"(?:\s+(?:with\s+)?(?:(?:all|each)\s+(?:of\s+)?)?(?:the\s+|these\s+)?(?:(?:following|below)\b)?(?:\s*(?:mentioned|given|listed|minimum|mandatory|basic|eligibility|qualif\w+|pre-?\s?qualif\w+|technical|financial|and|&|"
+                           r"conditions?|criteri\w+|requirements?|documents?|points?|items?|details|certificat\w+|below|above))*)?\s*[:\-\u2013]*\s*$")
+_BARE_HEADING = re.compile(r"(?i)\b(?:shall|must|should|may|will|can|has|have|had|is|are|was|were|does|do|did|ensure\w*|considered|allowed|permitted)\b")
 
 
-def said_not_above(row: dict, lead: str, req: str) -> str:
-    """The introduction of a list when it forbids: 'The bidder shall not:' over '(a) have an office in the premises of the Bank'. Without it
-    the item asks for what the tender forbids. The nearest introduction in the row's own clause counts, else the heading of the item. ''
-    when it forbids nothing or the row is a sentence of its own."""
+def asks_plainly(introduction: str) -> bool:
+    """'The bidder shall have the following:', 'Eligibility criteria:' - an item under it can be read alone. Everything else ('... ensure that
+    it does not:', '... refrain from:', 'Bidders which do any of the following shall be rejected:') may turn the meaning round."""
+    said = _one_line(introduction)
+    return not _TURNS.search(said) and (bool(_PLAINLY_ASKS.search(said)) or not _BARE_HEADING.search(said))
+
+
+def introduction_needed(row: dict, lead: str, req: str) -> str:
+    """The introduction that has to stand in front of an item of a list: every one that is not known to ask plainly. Without '... shall not:'
+    the item '(a) have an office in the premises of the Bank' asks for what the tender forbids; one too many only makes a row longer. The
+    nearest introduction in the row's own clause counts, else the heading of the item. '' for a row that is a sentence of its own."""
     item = _ITEM_TEXT.sub("", req)
-    if _WHOLE_SENTENCE.search(req[:200]) or _SAYS_NOT.match(item):
+    always = bool(row.pop("_by_lead", False))  # the item was only taken for a condition because of its introduction
+    if re.match(r"(?i)\W*(?:i\s*/\s*we|we|i|our|this|must|should|shall)\b", item) or re.match(rf"(?i)\W*(?:any|all|only|each|every|no)\b[^.;:]{{0,300}}\b(?:shall|must|may|will)\b", item) \
+            or re.search(rf"(?i)\b{_PARTY_SAID}\b[^.;:]{{0,80}}\b(?:shall|must|should|may|will|can|cannot|has\s+to|have\s+to)\b", req[:200]) or not always and _WHOLE_SENTENCE.search(req[:200]):
         return ""
-    text = _one_line(str(row.get("clause_text") or ""))
+    lines = [ln.strip() for ln in str(row.get("clause_text") or "").splitlines() if ln.strip()]
+    # a heading above ('Exclusion' + 'The Board may ... :') is a line of its own, not the beginning of the introduction
+    text = _one_line(" ".join(f"{ln}." if n + 1 < len(lines) and len(ln) < 70 and ln[-1:].isalnum() and lines[n + 1][:1].isupper() and not _BARE_HEADING.search(ln) and not _GOES_ON_BEFORE.search(ln)
+                               else ln for n, ln in enumerate(lines)))
     at = text.find(item[:50]) if len(item) >= 8 else -1
-    near = [m.group(0) for m in _INTRODUCES.finditer(text[:at])] if at > 0 else []
-    above = near[-1] if near else re.split(r"(?<=[.;])\s+(?=[A-Z])|\s/\s", lead)[-1]
-    above = above.strip()
-    if not _SAYS_NOT.search(above) or not re.search(r"(?i)(?:[:\-\u2013]|\b(?:not|never|shall|must|should|may|will|can|to)|\bfollowing\b[^.;:]{0,60})\s*$", above):
+    near = [m for m in _INTRODUCES.finditer(text[:at])] if at > 0 else []
+    if near and not always and not _MARK_BEFORE.search(text[max(0, at - 40):at]) and re.search(r"[.]\s+[A-Z][^.;:]{5,250}\b(?:shall|must|should|will|may|is|are)\b", text[near[-1].end():at]):
+        return ""  # whole sentences stand between the two and the row has no mark of a list: that list is over
+    above = (near[-1].group(0) if near else re.split(r"(?<=[.;])\s+(?=[A-Z])|\s/\s", lead)[-1]).strip()
+    if not above or not _AN_INTRODUCTION.search(above) or not always and asks_plainly(above):
         return ""
-    return re.sub(r"^\W*(?:\d{1,2}(?:\.\d{1,2})*[.)]?\s+)?", "", above)
+    above = re.sub(r"^\W*(?:\d{1,2}(?:\.\d{1,2})*[.)]?\s+)?", "", above)
+    return "" if _one_line(above).lower() in req.lower() else above
 
 
 def with_its_lead(row: dict) -> dict:
     """'(b) record of poor performance such as abandoning the works ...' says the opposite of what is asked when it is read without
     'they are subject to be disqualified if they have:': the sentence that announces the list goes before the item."""
-    lead = _one_line(row.pop("_lead", "") or "").strip()
+    lead = own = _one_line(row.pop("_lead", "") or "").strip()
     req = _one_line(str(row.get("requirement") or ""))
     announced = str(row.pop("_announced", "") or "")
-    forbids = said_not_above(row, lead, req)
-    if forbids:  # always: without it the row says the opposite of the tender
-        row["requirement"] = f"{forbids} {req}"
-        return row
     if re.search(rf"(?i){_REFUSED}|\bdisqualif", req) and not _BULLET.search(req):
         return row  # says itself that a bid is refused for it
     if not refused_under(lead, req):
@@ -919,6 +945,11 @@ def with_its_lead(row: dict) -> dict:
         row["stage"] = "bid"
     elif lead and lead.endswith(":") and (_DISQUALIFIES.search(f"{lead} {req}") or refused_under(lead, req)) and not _DISQUALIFIES.search(req) and lead.lower() not in req.lower():
         row["requirement"], row["stage"] = f"{lead} {req}", "bid"  # '(a) made misleading or false representations ...'
+    else:
+        above = introduction_needed(row, _one_line(own), req)
+        if above:
+            row["requirement"] = f"{above} {req}"
+    row.pop("_by_lead", None)
     return row
 
 
@@ -1461,7 +1492,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 and not re.search(r"(?i)\b(?:guarantor|surety|the\s+bank)\b", c.text)]
     clauses.extend(declared)
     cands.extend(declared)
-    cands = [u for c in cands for u in units(c) if len(u.text) >= 12 and refused_under(u.announced or u.heading, u.text) or u.heading == c.heading and under_duty(u.heading, u.text) or len(u.text) >= 25 and (_OBLIGATION.search(u.text) or _DECLARED_FACT.search(u.text) or linked_to_consultant(u.text) or clean_record(u.text) or refused_under(u.announced or u.heading, u.text))]
+    cands = [u for c in cands for u in units(c) if len(u.text) >= 12 and refused_under(u.announced or u.heading, u.text) or u.heading == c.heading and (under_duty(u.heading, u.text) or _BANS.search(lead_in(u.text))) or len(u.text) >= 25 and (_OBLIGATION.search(u.text) or _DECLARED_FACT.search(u.text) or linked_to_consultant(u.text) or clean_record(u.text) or refused_under(u.announced or u.heading, u.text))]
     h.candidates = len(cands)
     budget = [MAX_HARVEST_CALLS]
     budget_lock = threading.Lock()
@@ -1643,6 +1674,8 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                 if src.heading:
                     r["section_heading"] = src.heading[:110]
                     r["_lead"] = src.heading
+                    if only_by_its_lead(src):
+                        r["_by_lead"] = True
                 r["clause_text"], pgs = full_clause(src)
                 # W3-C: cite pgs[0] alone if the clause spans 2 pages only because a short tail wrapped
                 if len(pgs) == 2 and len(src.pages) == 1:

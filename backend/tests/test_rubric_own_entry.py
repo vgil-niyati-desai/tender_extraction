@@ -99,7 +99,7 @@ def test_a_ground_gets_the_sentence_of_its_own_clause():
     r = with_its_lead(row("PQ-1", "Record of poor performance in earlier contracts", clause_text=clause, stage="submission"))
     assert r["requirement"].startswith("The Board may disqualify a tenderer in any of these situations:") and r["stage"] == "bid"
     late = with_its_lead(row("PQ-2", "Late delivery of the bid", clause_text=clause, stage="submission"))
-    assert late["requirement"] == "Late delivery of the bid" and late["stage"] == "submission"
+    assert late["requirement"] == "The Board may disqualify a tenderer in any of these situations: Late delivery of the bid" and late["stage"] == "submission"  # still a formality
 
 
 def test_the_footer_between_two_halves_of_a_passage_is_left_out():
@@ -1083,3 +1083,31 @@ def test_a_forbidding_introduction_is_said_once_and_only_where_it_belongs():
     both = "The firm shall not:\n- have an office of the Board\nThe firm shall:\n- own a depot in the State"
     assert led("own a depot in the State", "", both) == "own a depot in the State"  # the nearest introduction counts
     assert led("have an office of the Board", "", both).startswith("The firm shall not:")
+
+
+@pytest.mark.parametrize("over", ["The firm shall ensure that it does not:", "Firms are prohibited from the following:", "The firm shall refrain from:", "The firm shall avoid:", "Neither the firm nor its partners shall:",
+                                  "Under no circumstances shall the firm:", "The following is not allowed for a firm:", "The firm is not permitted to:", "A firm may not:", "The firm must be free of the following:",
+                                  "The firm is barred from:", "Firms which do any of the following shall be rejected:", "The firm shall desist from:", "The firm must stay clear of:"])
+@pytest.mark.parametrize("layout", ["6.1 {}\n(a) {};\n(b) {}.", "6.1 {}\n\u2022 {}\n\u2022 {}"])
+def test_an_introduction_that_is_not_known_to_ask_plainly_stays_with_its_item(monkeypatch, over, layout):
+    answer = [{"rfp_sl_no": "6.1", "title": t[:14], "start": " ".join(t.split()[:5]), "end": " ".join(t.split()[-3:]), "stage": "bid", "category": "other"} for t in FORBIDDEN[:2]]
+    rows, _ = _items(monkeypatch, answer, layout.format(over, *FORBIDDEN[:2]))
+    assert all(" ".join(over.rstrip(":").split()[-2:]).lower() in r.lower() for r in rows if any(i in r for i in FORBIDDEN[:2])), rows
+
+
+def test_which_introductions_ask_plainly():
+    for said in ("6.1 The bidder shall:", "The bidder must have the following:", "Bidders should meet the following eligibility criteria:", "The bidder is required to submit the following documents:", "Eligibility criteria:", "Tender No:",
+                 "The bidder shall comply with all the conditions given below:"):
+        assert H.asks_plainly(said), said
+    for said in ("The bidder shall not:", "The bidder shall ensure that it does not:", "The bidder must be free of the following:", "Grounds for rejection:", "The bidder shall meet any one of the following:", "Bidders who have:"):
+        assert not H.asks_plainly(said), said
+
+
+def test_an_introduction_does_not_reach_over_the_end_of_its_list():
+    def led(req, clause):
+        return H.with_its_lead({"requirement": req, "stage": "bid", "title": "x", "_lead": "", "clause_text": clause})["requirement"]
+
+    clause = "The Board may refuse a firm if it has:\n(a) sent a late offer;\n(b) left a sheet out.\nThe offer is opened in public. The Board will read the sums aloud.\nPositive net worth in two years."
+    assert led("left a sheet out", clause).startswith("The Board may refuse a firm if it has:")
+    assert led("Positive net worth in two years", clause) == "Positive net worth in two years"
+    assert led("We confirm that we own a depot", "Subject:\nWe confirm that we own a depot") == "We confirm that we own a depot"
