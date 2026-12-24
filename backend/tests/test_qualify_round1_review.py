@@ -91,3 +91,17 @@ def test_the_cut_off_beginning_of_a_text_is_no_other_version():
     own = "The bidder should be a proprietorship firm duly registered under the Shops Act, 1958 or any other Act, or a company with a certificate of incorporation."
     row = lambda text: {"id": "A", "requirement": own, "variants": [{"text": text}]}  # noqa: E731
     assert not versions.stated_versions(row(own[:95])) and versions.stated_versions(row(own.replace("1958", "1948").replace("company", "society")))
+
+
+def test_the_company_number_is_known_before_the_first_row(tmp_path):
+    ctx = _ctx(tmp_path, IDENTITY_DOCS, IDENTITY_PAGES)
+    checks.id_crosscheck(ctx)
+    before = dict(ctx.identity)
+    checks.check_legal_entity(ctx, {"id": "A", "requirement": "The bidder should be a company registered in India."}, _Bag())
+    assert before.get("incorporated") and {k: ctx.identity.get(k) for k in ("cin", "incorporated")} == {k: before.get(k) for k in ("cin", "incorporated")}
+
+
+@pytest.mark.parametrize("text, own", [("The audited balance sheet is to be submitted with summary as cover page on company's letterhead.", True), ("The bidder should have run a hospital with summary as cover page on company's letterhead.", False)])
+def test_a_bare_cover_page_is_a_paper_of_the_bidders_own(text, own):
+    from backend.app.qualify.enclosed import bidders_own_paper
+    assert bidders_own_paper("with summary as cover page on company\u2019s letterhead", text) is own

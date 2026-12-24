@@ -93,13 +93,15 @@ _LIGHT = set("""a an the of in on to for and or by with as is are be been being 
 _LIMITS = re.compile(r"\b(?:not|no|never|only|without|except|excluding|consortium|partners?|members?|solely|exclusively)\b", re.I)
 _NUMBER_WORD = re.compile(rf"(?:{amounts.NUMBER_WORDS})", re.I)
 _IN_WORDS = re.compile(r"(?:\b(?:rupees|crores?|lakhs?|lacs?|thousand|hundred|paise)\b)", re.I)
-# a rule for another kind of bidder, or for a case: the words begin with it
-_FOR_OTHERS = re.compile(r"\W*(?:note\W+)?(?:(?:if|in\s+case(?:\s+of)?|where(?:ver)?\s+applicable|for\s+example|preferabl[ey]|e\.g\.?)\b|(?:for|in\s+case\s+of)\s+(?:MSMEs?|MSEs?|start-?ups?|foreign|consorti\w+|joint\s+ventures?)\b)", re.I)
+# a rule for another kind of bidder: 'if' alone is not enough, 'If the bidder has no office in Bihar, it must open one' is about this one
+_ANOTHER_KIND = r"(?:consorti\w+|joint\s+ventures?|\bJVs?\b|MSMEs?|\bMSEs?\b|start-?ups?|foreign|manufacturers?|dealers?|distributors?)"
+_FOR_OTHERS = re.compile(rf"\W*(?:note\W+)?(?:(?:if\s+(?:any|applicable)|where(?:ver)?\s+applicable|for\s+example|preferabl[ey]|e\.g\.?)\b|(?:if|in\s+case(?:\s+of)?|where)\b[^,.;]{{0,60}}?{_ANOTHER_KIND}|for\s+(?:the\s+)?{_ANOTHER_KIND})", re.I)
 # the form of a sentence: 'Participation is open only to', 'The bidder / consortium partner must', 'subject to Clause 2.2', 'all subsidiaries shall be treated as one entity'
 _FORM = re.compile(r"\bparticipation\s+is\s+open\s+(?:only\s+)?to\b|(?<=bidder)\s*(?:/|or)\s*(?:the\s+)?(?:lead\s+)?consortium\s+(?:partner|member)\b|\bsubject\s+to\s+(?:clause|section)\s+[\d.]+|"
                    r"\ball\s+(?:\w+[\s/,]+){1,8}(?:shall|will)\s+be\s+(?:treated|considered)\s+as\s+(?:one|a\s+single)\s+entity\b", re.I)
 _OF_CONSORTIUM = re.compile(r"\W*(?:and\s+)?(?:the\s+|each\s+|every\s+|other\s+)?consortium\s+(?:partner|member)s?\s*,?\s*if\s+any\b", re.I)  # this bidder bids alone
 _CONTRACT_DUTY = re.compile(r"\b(?:will|shall)\s+be\s+responsible\s+for\b", re.I)  # after the award; no condition for bidding
+_AT_THE_BID = re.compile(r"\b(?:at\s+the\s+time\s+of|on\s+the\s+(?:last\s+)?(?:date|day)\s+of|before|prior\s+to)\s+(?:the\s+)?(?:bid\w*|tender|submi\w+)|\balready\b|\bon\s+(?:its|their|the)\s+(?:pay)?rolls?\b|\bhaving\b|\bas\s+on\b", re.I)
 _AVERAGED = re.compile(r"\b(?:shall|will|would)\s+(?:also\s+)?be\s+(?:considered|counted|taken)\s+(?:for|in)\s+(?:working\s+out|calculating|computing|arriving\s+at|determining)\s+(?:the\s+)?average\W*$", re.I)
 # the papers and names of a legal form the bidder does not have; the entity check has compared the forms the condition allows
 _ENTITY_PART = "Legal entity registered in India"
@@ -215,9 +217,19 @@ def skipped(condition: str, demands: list[dict[str, Any]]) -> list[str]:
 _HANDED = re.compile(r"\b(?:cop(?:y|ies)|submit\w*|furnish\w*|enclos\w*|attach\w*|upload\w*|provid\w*)\b", re.I)
 
 
-def _idle(words: str, condition: str, case: dict[str, Any] | None) -> bool:
+def _spans(words: str, text: str) -> list[tuple[int, int]]:
+    """Where a demand stands in the condition; when the model shortened it, where its beginning and its end stand (three words at least)."""
+    if (k := text.find(words)) >= 0:
+        return [(k, k + len(words))]
+    w = words.split()
+    heads = (" ".join(w[:n]) for n in range(len(w) - 1, 2, -1))
+    tails = (" ".join(w[-n:]) for n in range(len(w) - 1, 2, -1))
+    return [(text.find(x), text.find(x) + len(x)) for part in (heads, tails) if (x := next((x for x in part if x in text), None))]
+
+
+def _idle(words: str, condition: str, case: dict[str, Any] | None, shown: list[str]) -> bool:
     """The model says these words ask nothing. Code agrees only when it sees why: nothing is left in them beside the form of a sentence and what was
-    checked; the paper they name only proves that and is on file (``settled``); a rule for another kind of bidder; a branch of a choice; what somebody
+    checked; the paper they name only proves that and is on file (``settled``); a rule for another kind of bidder; a branch of a choice whose other branch is shown; what somebody
     else gains from it. A name, a place, a standard, a figure or a negation is never idle, and a word no check knows is a reason to hold."""
     if _FOR_OTHERS.match(words) or _PURPOSE.fullmatch(words):
         return True
@@ -238,27 +250,37 @@ def _idle(words: str, condition: str, case: dict[str, Any] | None) -> bool:
     at = flat.lower().find(" ".join(words.split()).lower())
     if at < 0:
         return False
-    if _CONTRACT_DUTY.search(words):
-        return True
-    if _LIMITS.search(words) and not _CONTRACT_DUTY.search(re.split(r"[.;]\s", flat[:at])[-1]):
-        return False
     before, after = flat[:at], flat[at + len(words):]
-    sentence = before if re.match(r"\W*\(?(?:\d{1,2}|[a-z])[.)]", words) else re.split(r"[.;]\s", before)[-1]
-    if _CONTRACT_DUTY.search(sentence):
+    said = re.split(r"[.;]\s", before)[-1] + words + re.split(r"[.;]\s", after)[0]
+    if _CONTRACT_DUTY.search(said) and not _AT_THE_BID.search(said):
         return True
-    return bool(re.search(r"(?:/|\bor|\beither)\s*$", before, re.I) or re.match(r"\s*(?:/|,?\s*or\b)", after, re.I) or re.match(r"(?:or|either)\b", words, re.I)
-                or re.search(r"\b(?:any\s+(?:one|two|three|four|\d)|one\s+of)\b", sentence, re.I))
+    if _LIMITS.search(words):
+        return False
+    # a branch of a choice, but only beside a branch a result was named for: 'ISO 27001 or CMMI Level 5' with neither shown is an open demand
+    met = [span for w in shown for span in _spans(w, flat.lower())]
+    if (m := re.search(r"\W*(?:/|\bor)\W*(?:an?\s+|the\s+)?$", before, re.I)) and any(a < m.start() <= b + 2 for a, b in met):
+        return True
+    end = at + len(words)
+    if (m := re.match(r"\W*(?:/|\bor\b)\W*(?:an?\s+|the\s+)?", after, re.I)) and any(a <= end + m.end() < b for a, b in met):
+        return True
+    if (m := re.match(r"(?:or|either)\b", words, re.I)) and any(a < at <= b + 3 for a, b in met):
+        return True
+    listing = list(re.finditer(r"\b(?:any\s+(one|two|three|four|\d)|(one)\s+of)\b", before, re.I))
+    return bool(listing) and sum(a >= listing[-1].end() for a, _ in met) >= int(amounts.number(listing[-1].group(1) or listing[-1].group(2)) or 99)
 
 
 def uncovered(condition: str, demands: list[dict[str, Any]], count: int, case: dict[str, Any] | None = None) -> list[tuple[str, str, str]]:
     """[(words, why, what the model said)] of the demands no result answers, and what the model left out of the condition."""
+    results_of = lambda x: [int(b) for b in (x.get("by") if isinstance(x.get("by"), list) else []) if str(b).isdigit() and 1 <= int(b) <= count]  # noqa: E731
+    met = [" ".join(str(x["words"]).split()).strip(" .,;").lower() for x in demands if str(x["covered"]).lower() == "yes" and results_of(x) or
+           case and str(x["covered"]).lower() != "wider" and settled(" ".join(str(x["words"]).split()), case, str(x["covered"]).lower())]
     out = []
     for x in demands:
         said, words = str(x["covered"]).lower(), " ".join(str(x["words"]).split())
-        by = [int(b) for b in (x.get("by") if isinstance(x.get("by"), list) else []) if str(b).isdigit() and 1 <= int(b) <= count]
+        by = results_of(x)
         if said in ("wider", "no") or said == "yes" and not by:
             out.append((words, str(x.get("why") or "no result is named for it"), said))
-        elif said == "nothing asked" and not _idle(words, condition, case):
+        elif said == "nothing asked" and not _idle(words, condition, case, met):
             out.append((words, "said to ask nothing, but it names something that can be checked", "no"))
     bare = lambda t: {re.sub(r"[,.]", "", m) for m in _FIGURE.findall(str(t))}  # noqa: E731
     have = bare(" ".join(str(x["words"]) for x in demands))

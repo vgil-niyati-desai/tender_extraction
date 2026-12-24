@@ -42,7 +42,7 @@ def _asked_for(condition: str, start: int, end: int) -> bool:
         return False
     if not _ENDS.match(behind) and not _ENDS.match(behind.strip() + "."):
         return False
-    return bool(_VERB.search(before) or _VERB.match(condition[start:end].lstrip()) or _HANDED_IN.search(condition[start:end] + behind))
+    return bool(_VERB.search(before) or _VERB.match(condition[start:end].lstrip()) or _HANDED_IN.search(condition[start:end] + behind) or re.search(rf"\bbe\s+{_HANDED}\s*$", before, re.I))
 
 
 def bidders_own_paper(words: str, condition: str, every: bool = True) -> bool:

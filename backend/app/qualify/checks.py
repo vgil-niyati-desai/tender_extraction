@@ -3069,6 +3069,13 @@ def id_crosscheck(ctx: Ctx) -> list[str]:
                 p = P.pan_from_card(text)
                 if p:
                     ctx.identity["pan"] = p["pan"]
+    if "cin" not in ctx.identity or "incorporated" not in ctx.identity:  # before the first row, so no row's question depends on the rows judged before it
+        for meta, pages in _identity_docs(ctx)["incorporation"]:
+            for text in pages.values():
+                if m := re.search(r"Corporate Identity Number\s*:?\s*([LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6})", text):
+                    ctx.identity.setdefault("cin", m.group(1))
+                for inc in P.incorporation_dates(text)[:1]:
+                    ctx.identity.setdefault("incorporated", inc["date"])
     company_ids = {d["id"] for d in ctx.company_docs()}
     gst_mentions, cin_mentions = [], []
     for (doc_id, _, _), (meta, pages) in list(ctx._docs.items()):
