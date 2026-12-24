@@ -1,0 +1,1101 @@
+{
+ "schema_version": "qualify_tq/2",
+ "mode": "hybrid",
+ "generated_at": "2026-12-23T09:51:29",
+ "tender": {
+  "title": "Selection of Implementation Agency for Design, development/ customization, configuration, installation and implementation of Cloud-based ‘Commercial Off-the-Shelf’ ERP System (‘COTS ERP’) with integrated mobile app function in Bengal Chemicals & Pharmaceuticals Limited (BCPL)",
+  "rubric": "rubric.json",
+  "bid_date": "2026-12-18",
+  "bid_date_source": "18th December, 2026 14:00 Hrs."
+ },
+ "extraction": {
+  "note": "trimmed copy of a saved run (profile_test tq_fix r1), ungated"
+ },
+ "totals": {
+  "max_marks": 100.0,
+  "proven_marks": 15.0,
+  "possible_marks": 22.0,
+  "needs_person_marks": 25.0,
+  "not_available_marks": 38.0,
+  "covered_items": 10,
+  "uncovered_items": 2,
+  "tender_total": 100.0,
+  "warnings": []
+ },
+ "items": [
+  {
+   "id": "TQ-1",
+   "title": "Presence of the bidder in Software Development (Year of operations)",
+   "requirement": "Presence of the bidder in Software Development. (Year of operations). Relevant Supporting document must be attached. Slabs: 5 to 10 yrs = 5 marks; > 10yrs = 10 marks.",
+   "source_quote": "Presence of the bidder in Software Development. (Year of operations). Relevant Supporting document must be attached.",
+   "rfp_page": "p.14",
+   "max_marks": 10.0,
+   "type": "years",
+   "type_reason": "years the firm has worked",
+   "type_llm": null,
+   "covered": true,
+   "verdict": "Meets",
+   "evidence_verdict": "Meets",
+   "marks_calculated": true,
+   "proven_marks": 10.0,
+   "possible_marks": 0.0,
+   "needs_person_marks": 0.0,
+   "not_available_marks": 0.0,
+   "person_reason": null,
+   "basis": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC | client: Maharashtra State Agricultural Marketing Board (MSAMB) (from 2015-01-01): 12 years",
+   "to_get": [
+    "its earliest work order in Software Development"
+   ],
+   "to_confirm": [],
+   "needs_review": [],
+   "notes": [],
+   "units": [
+    {
+     "unit": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC | client: Maharashtra State Agricultural Marketing Board (MSAMB) (from 2015-01-01): 12 years",
+     "years": 12.0,
+     "status": "proven",
+     "evidence_ids": [
+      "TQ-1.b/E62",
+      "TQ-1.b/E16"
+     ],
+     "why": [],
+     "to_get": null
+    },
+    {
+     "unit": "incorporated 1997-09-12: 29.3 years",
+     "years": 29.3,
+     "evidence_ids": [
+      "TQ-1.a/E1"
+     ],
+     "status": "possible",
+     "why": [
+      "the firm's age, not its years in Software Development"
+     ],
+     "to_get": "its earliest work order in Software Development"
+    }
+   ],
+   "evidence": [
+    {
+     "id": "TQ-1.b/E62",
+     "pms_doc_id": "6a954a67e1fa19e1090eb968",
+     "file_name": "Work_Completion_Certificate_2018-12-14.pdf",
+     "document_type": "Completion Certificate",
+     "page": 1,
+     "quote": "Work Order/ Purchase |Date\n:01/01/2015",
+     "fact": "award date 2015-01-01",
+     "supports_part": "dates",
+     "extracted_by": "pattern",
+     "values": {
+      "project_id": "6a954a67e1fa19e1090eb96d",
+      "date": "2015-01-01",
+      "role": "award",
+      "document_type": "Completion Certificate"
+     },
+     "fact_check": null,
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC",
+     "client": "Maharashtra State Agricultural Marketing Board (MSAMB)"
+    },
+    {
+     "id": "TQ-1.b/E16",
+     "pms_doc_id": "6a954a67e1fa19e1090eb969",
+     "file_name": "LOI_2015-01-01_REF-MSAMB-IT-ERP-LoI-08-15.pdf",
+     "document_type": "LOI",
+     "page": 1,
+     "quote": "(ISO 9001\n: 2008 Certified) … Maharashtra State Agricultural Marketing Board",
+     "fact": "The client is the Maharashtra State Agricultural Marketing Board (MSAMB), a government body based in Pune.",
+     "supports_part": "Client identity and type",
+     "extracted_by": "llm",
+     "values": {
+      "project_id": "6a954a67e1fa19e1090eb96d"
+     },
+     "fact_check": {
+      "status": "supported",
+      "method": "terms",
+      "missing_terms": [],
+      "missing_numbers": [],
+      "coverage": 0.7
+     },
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC",
+     "client": "Maharashtra State Agricultural Marketing Board (MSAMB)"
+    },
+    {
+     "id": "TQ-1.a/E1",
+     "pms_doc_id": "6ae82658dda165d0ad804678",
+     "file_name": "Incorporation VGIL.pdf",
+     "document_type": "Incorporation Certificate",
+     "page": 1,
+     "quote": "incorporated on, TWELFTH day\nof SEPTEMBER NINETEEN NINETY SEVEN under",
+     "fact": "incorporated 1997-09-12",
+     "supports_part": "years in business",
+     "extracted_by": "pattern",
+     "values": {},
+     "fact_check": null,
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": null,
+     "client": null
+    }
+   ],
+   "not_counted": [],
+   "parent": null,
+   "seconds": 202.82
+  },
+  {
+   "id": "TQ-2",
+   "title": "HQ set up in Kolkata having development team",
+   "requirement": "HQ set up in Kolkata having development team. Yes: 5 marks; No: 0 marks.",
+   "source_quote": "HQ set up in Kolkata having development team",
+   "rfp_page": "p.14",
+   "max_marks": 5.0,
+   "type": "presence",
+   "type_reason": "an office or support centre at a place",
+   "type_llm": null,
+   "covered": true,
+   "verdict": "Unable to Verify",
+   "evidence_verdict": "Unable to Verify",
+   "marks_calculated": true,
+   "proven_marks": 0.0,
+   "possible_marks": 0.0,
+   "needs_person_marks": 0.0,
+   "not_available_marks": 5.0,
+   "person_reason": null,
+   "basis": null,
+   "to_get": [],
+   "to_confirm": [],
+   "needs_review": [],
+   "notes": [
+    "[Office within the required area] Unable to Verify: office found in Maharashtra, not in the required area [Trade License (named as proof of the office)] Unable to Verify: no Trade License in PMS"
+   ],
+   "units": [],
+   "evidence": [],
+   "not_counted": [],
+   "parent": null,
+   "seconds": 0.02
+  },
+  {
+   "id": "TQ-3",
+   "title": "Experience in successful ERP implementation in Manufacturing / Processing / Chemical industry",
+   "requirement": "Experience in successful ERP implementation in Manufacturing /Processing / Chemical industry (with client/company turnover of minimum Rs.20 cr.) covering all major modules of Finance / PPC/ Production / QA & QC / Proc. & Inv. / Sales & Dist. (enclose WDC copy from client). 5 marks per Project / Implementation.",
+   "source_quote": "Experience in successful ERP implementation in Manufacturing /Processing / Chemical industry (with client/company turnover of minimum Rs.20 cr.) covering all major modules of Finance / PPC/ Production / QA & QC / Proc. & Inv. / Sales & Dist. (enclose WDC copy from client.",
+   "rfp_page": "p.14",
+   "max_marks": 10.0,
+   "type": "experience",
+   "type_reason": "past work of the firm (its proof is work orders / completion certificates)",
+   "type_llm": null,
+   "covered": true,
+   "verdict": "Unable to Verify",
+   "evidence_verdict": "Unable to Verify",
+   "marks_calculated": true,
+   "proven_marks": 0.0,
+   "possible_marks": 0.0,
+   "needs_person_marks": 0.0,
+   "not_available_marks": 10.0,
+   "person_reason": null,
+   "basis": null,
+   "to_get": [],
+   "to_confirm": [],
+   "needs_review": [],
+   "notes": [
+    "No project counts. Closest: ERP software for Chandrapur soya unit (Sneha Foods & Feeds Pvt Ltd) shows ERP implementation; Manufacturing / Processing / Chemical industry; it lacks: not shown: Client/company turnover of minimum Rs.20 cr.; Covering all major modules of Finance / PPC / Production / QA & QC / Proc. & Inv. / Sales & Dist.. No assessed project shows: Client/company turnover of minimum Rs"
+   ],
+   "units": [],
+   "evidence": [],
+   "not_counted": [
+    "ERP software for Chandrapur soya unit (Sneha Foods & Feeds Pvt Ltd): Soya processing is manufacturing. Modules include Finance, Sales, QA, Inventory, Production. Turnover not quoted.",
+    "ERP software for Dhanki soya unit (Sneha Gold Proteins Pvt Ltd): Soya processing is manufacturing. Modules include Finance, Sales, QA, Inventory. Turnover not quoted.",
+    "ERP system (Loknete Marutrao Ghule Patil Dnyaneshwar Sahakari Sakhar Karkhana Ltd): Sugar factory is processing/manufacturing. Modules cover Finance, Production, QA, Inventory, Sales. Turnover not quoted.",
+    "ERP with Android mobile apps (Sitaram Maharaj Sakhar Karkhana (Khardi) Ltd): Sugar factory is processing. Modules listed are partial (Sales, Production). Turnover not quoted.",
+    "IBS Sugar ERP software (Twenty One Sugars Ltd): Sugar factory is processing. Modules cover Finance, Production, QA, Inventory, Sales. Turnover not quoted.",
+    "FinFlow ERP Software (Panchal Switchgears Pvt. Ltd.): Switchgear manufacturing. Modules not detailed in quotes. Turnover not quoted.",
+    "Web-based ERP software (Shalimar Nutrients Pvt Ltd): Nutrients/Chemical processing. Modules cover Finance, Sales, Inventory. Turnover not quoted."
+   ],
+   "parent": null,
+   "seconds": 146.9
+  },
+  {
+   "id": "TQ-4",
+   "title": "Experience in successful ERP implementation in Public Sector Companies / Govt Bodies / Institutions",
+   "requirement": "Experience in successful ERP implementation (any 3 modules/areas out of those mentioned in the scope of works under serial 1.1 [FRS]) in Public Sector Companies /Govt Bodies/Institutions in last 5 years (enclose WDC from the concerned client/company). Order value < 5cr : 5 marks; Order value> 5cr : 10 marks.",
+   "source_quote": "Experience in successful ERP implementation (any 3 modules/areas out of those mentioned in the scope of works under serial 1.1 [FRS]) in Public Sector Companies /Govt Bodies/Institutions in last 5 years (enclose WDC from the concerned client/company)",
+   "rfp_page": "p.14",
+   "max_marks": 10.0,
+   "type": "experience",
+   "type_reason": "past work of the firm (its proof is work orders / completion certificates)",
+   "type_llm": null,
+   "covered": true,
+   "verdict": "Unable to Verify",
+   "evidence_verdict": "Unable to Verify",
+   "marks_calculated": true,
+   "proven_marks": 0.0,
+   "possible_marks": 0.0,
+   "needs_person_marks": 0.0,
+   "not_available_marks": 10.0,
+   "person_reason": null,
+   "basis": null,
+   "to_get": [],
+   "to_confirm": [],
+   "needs_review": [],
+   "notes": [
+    "No project counts. Closest: Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC shows ERP implementation; Public Sector Companies / Govt Bodies / Institutions; it lacks: not shown: 3 modules/areas out of scope 1.1 [FRS]; latest quote-backed date 2018-12-14 is before the look-back start 2021-12-18. Other projects read, not counted: ERP Soft"
+   ],
+   "units": [],
+   "evidence": [],
+   "not_counted": [
+    "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC: latest quote-backed date 2018-12-14 is before the look-back start 2021-12-18",
+    "ERP Software / e-Autopsy for P.M. Department: latest quote-backed date 2016-02-26 is before the look-back start 2021-12-18",
+    "Implementation, customization & support of ERP software: date not shown in the documents (no quote-backed date to place it in the look-back period)",
+    "AMC for ERP & MIS Software (1 year: 01.10.2025-30.09.2026): Work is Annual Maintenance Contract (AMC), not implementation. Client is a government body. [only one reading listed this project]",
+    "AMC for ERP & MIS Software (2 years: 15.04.2022-14.04.2024): Work is Annual Maintenance Contract (AMC), not implementation. Client is a government body. [only one reading listed this project]",
+    "Comprehensive AMC (CMC) of ERP Autopsy Software: Work is Comprehensive Annual Maintenance Contract (CMC), not implementation. Client is a government body. [only one reading listed this project]",
+    "ERP software for Chandrapur soya unit: Quotes confirm ERP implementation with multiple modules (Financial, Sales, HR). Client is a private company, not public sector/govt.",
+    "ERP software for Dhanki soya unit: Quotes confirm ERP implementation with multiple modules (Financial, Sales, Inventory). Client is a private company, not public sector/govt.",
+    "ERP with Android mobile apps: Quotes confirm ERP design/development. Client is a sugar factory (likely private/cooperative). Modules not explicitly listed as 3 distinct FRS areas.",
+    "Integrated Management Information System for MAIIC: System is an IMIS with banking/procurement modules, not explicitly labeled 'ERP' in quotes. Client is a public sector corporation.",
+    "Annual Maintenance Contract for ERP Computer Software (extension 2026-27): Work is AMC, not implementation. Client is a private sugar factory. [only one reading listed this project]",
+    "Inventory Management Software for Lucknow Municipal Corporation central workshop: Work is Inventory Management Software, not ERP implementation. Client is a government company. [only one reading listed this project]"
+   ],
+   "parent": null,
+   "seconds": 193.1
+  },
+  {
+   "id": "TQ-5a",
+   "title": "Experience in Cloud based ERP implementation",
+   "requirement": "Experience in Cloud based ERP implementation. 2 Marks / project.",
+   "source_quote": "a) Experience in Cloud based ERP implementation",
+   "rfp_page": "p.14",
+   "max_marks": 5.0,
+   "type": "experience",
+   "type_reason": "past work of the firm (its proof is work orders / completion certificates)",
+   "type_llm": null,
+   "covered": true,
+   "verdict": "Partially Meets",
+   "evidence_verdict": "Partially Meets",
+   "marks_calculated": true,
+   "proven_marks": 0.0,
+   "possible_marks": 2.0,
+   "needs_person_marks": 0.0,
+   "not_available_marks": 3.0,
+   "person_reason": null,
+   "basis": null,
+   "to_get": [
+    "the buyer's acceptance that IBS Sugar ERP software (ASP mode) (Twenty One Sugars Ltd), a related kind of work, counts"
+   ],
+   "to_confirm": [],
+   "needs_review": [],
+   "notes": [],
+   "units": [
+    {
+     "unit": "IBS Sugar ERP software (ASP mode)",
+     "client": "Twenty One Sugars Ltd",
+     "project_id": "6af9a553fb38f2b28498420c",
+     "status": "possible",
+     "evidence_ids": [
+      "TQ-5a/E45",
+      "TQ-5a/E46"
+     ],
+     "why": [
+      "related but different kind of system (work type close): counts at most as Partially Meets"
+     ],
+     "value_without_tax": 2000000.0,
+     "value_any": 2000000.0,
+     "states": [],
+     "dates": [],
+     "judge_reason": "ASP mode ERP implementation is close to cloud-based, but quotes do not explicitly state 'cloud' hosting or infrastructure.",
+     "shown_items": [],
+     "to_get": "the buyer's acceptance that IBS Sugar ERP software (ASP mode) (Twenty One Sugars Ltd), a related kind of work, counts"
+    }
+   ],
+   "evidence": [
+    {
+     "id": "TQ-5a/E45",
+     "pms_doc_id": "6af9a553fb38f2b28498422a",
+     "file_name": "B4-024 Purchase Order - Twenty One Sugars Ltd.pdf",
+     "document_type": "Purchase Order",
+     "page": 1,
+     "quote": "we are pleased to issue purchaser order for IBS - Sugar ERP\nSoftware for our “Twenty One Sugars Ltd.”",
+     "fact": "The client is Twenty One Sugars Ltd, a sugar industry organization.",
+     "supports_part": "Client identity",
+     "extracted_by": "llm",
+     "values": {
+      "project_id": "6af9a553fb38f2b28498420c"
+     },
+     "fact_check": {
+      "status": "supported",
+      "method": "terms",
+      "missing_terms": [],
+      "missing_numbers": [],
+      "coverage": 0.6
+     },
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": "IBS Sugar ERP software (ASP mode)",
+     "client": "Twenty One Sugars Ltd"
+    },
+    {
+     "id": "TQ-5a/E46",
+     "pms_doc_id": "6af9a553fb38f2b28498422a",
+     "file_name": "B4-024 Purchase Order - Twenty One Sugars Ltd.pdf",
+     "document_type": "Purchase Order",
+     "page": 1,
+     "quote": "IBS ERP (Sugar): Design, Develop & Implementation of ERP software\nfor whole sugar factory working process",
+     "fact": "The project involves the design, development, and implementation of an IBS Sugar ERP software in ASP mode.",
+     "supports_part": "Work type",
+     "extracted_by": "llm",
+     "values": {
+      "project_id": "6af9a553fb38f2b28498420c"
+     },
+     "fact_check": {
+      "status": "supported",
+      "method": "terms",
+      "missing_terms": [],
+      "missing_numbers": [],
+      "coverage": 1.0
+     },
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": "IBS Sugar ERP software (ASP mode)",
+     "client": "Twenty One Sugars Ltd"
+    }
+   ],
+   "not_counted": [
+    "Study, design, development, testing, implementation, training & support of web-based ERP for MSAMB & NIPHT-HTC: Web-based ERP implementation is close to cloud-based, but quotes do not explicitly state 'cloud' hosting or infrastructure.",
+    "ERP software for Chandrapur soya unit: Web-based ERP implementation is close to cloud-based, but quotes do not explicitly state 'cloud' hosting or infrastructure.",
+    "ERP software for Dhanki soya unit: Web-based ERP implementation is close to cloud-based, but quotes do not explicitly state 'cloud' hosting or infrastructure.",
+    "ERP system (job work): ERP implementation is close to cloud-based, but quotes do not explicitly state 'cloud' hosting or infrastructure.",
+    "ERP with Android mobile apps: ERP implementation is close to cloud-based, but quotes do not explicitly state 'cloud' hosting or infrastructure.",
+    "Implementation, customization & support of ERP software: ERP implementation is close to cloud-based, but quotes do not explicitly state 'cloud' hosting or infrastructure.",
+    "ERP Software / e-Autopsy for P.M. Department: ERP implementation is close to cloud-based, but quotes do not explicitly state 'cloud' hosting or infrastructure.",
+    "Supply of Web-based ERP Software (Forensic Medicine Dept.): Web-based ERP implementation is close to cloud-based, but quotes do not explicitly state 'cloud' hosting or infrastructure.",
+    "AMC for ERP & MIS Software (1 year: 01.10.2025-30.09.2026): AMC/maintenance is not implementation; requirement asks for implementation experience. [only one reading listed this project]",
+    "AMC for ERP & MIS Software (1 year: 15.04.2021-14.04.2022): AMC/maintenance is not implementation; requirement asks for implementation experience. [only one reading listed this project]",
+    "Annual Maintenance Contract for ERP Computer Software (extension 2026-27): AMC/maintenance is not implementation; requirement asks for implementation experience. [only one reading listed this project]",
+    "Comprehensive AMC (CMC) of ERP Autopsy Software: AMC/maintenance is not implementation; requirement asks for implementation experience. [only one reading listed this project]"
+   ],
+   "parent": null,
+   "seconds": 261.06
+  },
+  {
+   "id": "TQ-5b",
+   "title": "Experience in Mobile App Based Add-on integrated with COTS ERP",
+   "requirement": "Experience in Mobile App Based Add-on integrated with COTS ERP. 2 Marks / project.",
+   "source_quote": "b) Experience in Mobile App Based Add-on integrated with COTS ERP",
+   "rfp_page": "p.14",
+   "max_marks": 5.0,
+   "type": "experience",
+   "type_reason": "past work of the firm (its proof is work orders / completion certificates)",
+   "type_llm": null,
+   "covered": true,
+   "verdict": "Partially Meets",
+   "evidence_verdict": "Partially Meets",
+   "marks_calculated": true,
+   "proven_marks": 0.0,
+   "possible_marks": 5.0,
+   "needs_person_marks": 0.0,
+   "not_available_marks": 0.0,
+   "person_reason": null,
+   "basis": null,
+   "to_get": [
+    "completion / go-live certificate of ERP system (job work) for Loknete Marutrao Ghule Patil Dnyaneshwar Sahakari Sakhar Karkhana Ltd (Loknete Marutrao Ghule Patil Dnyaneshwar Sahakari Sakhar Karkhana Ltd, Bhende, Ahmednagar)",
+    "completion / go-live certificate of IBS Sugar ERP software (ASP mode) for Twenty One Sugars Ltd",
+    "completion / go-live certificate of ERP with Android mobile apps for Sitaram Maharaj Sakhar Karkhana (Khardi) Ltd"
+   ],
+   "to_confirm": [],
+   "needs_review": [],
+   "notes": [],
+   "units": [
+    {
+     "unit": "ERP system (job work) for Loknete Marutrao Ghule Patil Dnyaneshwar Sahakari Sakhar Karkhana Ltd",
+     "client": "Loknete Marutrao Ghule Patil Dnyaneshwar Sahakari Sakhar Karkhana Ltd, Bhende, Ahmednagar",
+     "project_id": "6af9a552fb38f2b2849841f0",
+     "status": "possible",
+     "evidence_ids": [
+      "TQ-5b/E33",
+      "TQ-5b/E34"
+     ],
+     "why": [
+      "only award documents (LoI / work order / contract): award is shown, completed work is not"
+     ],
+     "value_without_tax": 0.0,
+     "value_any": 0.0,
+     "states": [],
+     "dates": [],
+     "judge_reason": "Quotes confirm design, development, and implementation of ERP software with a suitable Android mobile application.",
+     "shown_items": [],
+     "to_get": "completion / go-live certificate of ERP system (job work) for Loknete Marutrao Ghule Patil Dnyaneshwar Sahakari Sakhar Karkhana Ltd (Loknete Marutrao Ghule Patil Dnyaneshwar Sahakari Sakhar Karkhana Ltd, Bhende, Ahmednagar)"
+    },
+    {
+     "unit": "IBS Sugar ERP software (ASP mode) for Twenty One Sugars Ltd",
+     "client": "Twenty One Sugars Ltd",
+     "project_id": "6af9a553fb38f2b28498420c",
+     "status": "possible",
+     "evidence_ids": [
+      "TQ-5b/E39",
+      "TQ-5b/E40"
+     ],
+     "why": [
+      "only award documents (LoI / work order / contract): award is shown, completed work is not"
+     ],
+     "value_without_tax": 2000000.0,
+     "value_any": 2000000.0,
+     "states": [],
+     "dates": [],
+     "judge_reason": "Quotes confirm design, development, and implementation of ERP software with Android mobile applications for specific modules.",
+     "shown_items": [],
+     "to_get": "completion / go-live certificate of IBS Sugar ERP software (ASP mode) for Twenty One Sugars Ltd"
+    },
+    {
+     "unit": "ERP with Android mobile apps for Sitaram Maharaj Sakhar Karkhana (Khardi) Ltd",
+     "client": "Sitaram Maharaj Sakhar Karkhana (Khardi) Ltd",
+     "project_id": "6af9a553fb38f2b284984203",
+     "status": "possible",
+     "evidence_ids": [
+      "TQ-5b/E15",
+      "TQ-5b/E16"
+     ],
+     "why": [
+      "only award documents (LoI / work order / contract): award is shown, completed work is not"
+     ],
+     "value_without_tax": 0.0,
+     "value_any": 0.0,
+     "states": [],
+     "dates": [],
+     "judge_reason": "Project title and quotes confirm ERP design/development and Java MIS, implying mobile integration per title, though quote is sparse.",
+     "shown_items": [],
+     "to_get": "completion / go-live certificate of ERP with Android mobile apps for Sitaram Maharaj Sakhar Karkhana (Khardi) Ltd"
+    }
+   ],
+   "evidence": [
+    {
+     "id": "TQ-5b/E33",
+     "pms_doc_id": "6af9a553fb38f2b284984228",
+     "file_name": "B4-022 Purchase Order - Loknete Marutrao Ghule Patil Dnyaneshwar Saha.pdf",
+     "document_type": "Purchase Order",
+     "page": 1,
+     "quote": "Design, Develop & Implementation of … ERP software for whole sugar factory\nNos\nworking process with suitable Android\nApplication",
+     "fact": "The client is Loknete Marutrao Ghule Patil Dnyaneshwar Sahakari Sakhar Karkhana Ltd, a sugar factory.",
+     "supports_part": "Experience in Mobile App Based Add-on integrated with COTS ERP",
+     "extracted_by": "llm",
+     "values": {
+      "project_id": "6af9a552fb38f2b2849841f0"
+     },
+     "fact_check": {
+      "status": "supported",
+      "method": "terms",
+      "missing_terms": [],
+      "missing_numbers": [],
+      "coverage": 1.0
+     },
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": "ERP system (job work)",
+     "client": "Loknete Marutrao Ghule Patil Dnyaneshwar Sahakari Sakhar Karkhana Ltd, Bhende, Ahmednagar"
+    },
+    {
+     "id": "TQ-5b/E34",
+     "pms_doc_id": "6af9a553fb38f2b284984228",
+     "file_name": "B4-022 Purchase Order - Loknete Marutrao Ghule Patil Dnyaneshwar Saha.pdf",
+     "document_type": "Purchase Order",
+     "page": 1,
+     "quote": "Design, Develop & Implementation of … ERP software for whole sugar factory\nNos\nworking process with suitable Android\nApplication",
+     "fact": "The project involves the design, development, and implementation of an ERP software system.",
+     "supports_part": "Experience in Mobile App Based Add-on integrated with COTS ERP",
+     "extracted_by": "llm",
+     "values": {
+      "project_id": "6af9a552fb38f2b2849841f0"
+     },
+     "fact_check": {
+      "status": "supported",
+      "method": "terms",
+      "missing_terms": [],
+      "missing_numbers": [],
+      "coverage": 1.0
+     },
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": "ERP system (job work)",
+     "client": "Loknete Marutrao Ghule Patil Dnyaneshwar Sahakari Sakhar Karkhana Ltd, Bhende, Ahmednagar"
+    },
+    {
+     "id": "TQ-5b/E39",
+     "pms_doc_id": "6af9a553fb38f2b28498422a",
+     "file_name": "B4-024 Purchase Order - Twenty One Sugars Ltd.pdf",
+     "document_type": "Purchase Order",
+     "page": 1,
+     "quote": "IBS ERP (Sugar): Design, Develop & Implementation of ERP software\nfor whole sugar factory working process",
+     "fact": "The project involves the design, development, and implementation of IBS - Sugar ERP software for Twenty One Sugars Ltd.",
+     "supports_part": "Work type (ERP)",
+     "extracted_by": "llm",
+     "values": {
+      "project_id": "6af9a553fb38f2b28498420c"
+     },
+     "fact_check": {
+      "status": "supported",
+      "method": "terms",
+      "missing_terms": [],
+      "missing_numbers": [],
+      "coverage": 1.0
+     },
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": "IBS Sugar ERP software (ASP mode)",
+     "client": "Twenty One Sugars Ltd"
+    },
+    {
+     "id": "TQ-5b/E40",
+     "pms_doc_id": "6af9a553fb38f2b28498422a",
+     "file_name": "B4-024 Purchase Order - Twenty One Sugars Ltd.pdf",
+     "document_type": "Purchase Order",
+     "page": 1,
+     "quote": "with suitable Android mobile | 94\nApplication 1) Plantation & Field Slip 2) Company MIS.",
+     "fact": "The solution includes a suitable Android mobile application for 1) Plantation & Field Slip and 2) Company MIS.",
+     "supports_part": "Mobile App Based Add-on",
+     "extracted_by": "llm",
+     "values": {
+      "project_id": "6af9a553fb38f2b28498420c"
+     },
+     "fact_check": {
+      "status": "rewritten",
+      "method": "terms+llm",
+      "missing_terms": [
+       "erp"
+      ],
+      "missing_numbers": [],
+      "coverage": 0.5,
+      "original_fact": "The ERP solution includes a suitable Android mobile application for various factory processes."
+     },
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": "IBS Sugar ERP software (ASP mode)",
+     "client": "Twenty One Sugars Ltd"
+    },
+    {
+     "id": "TQ-5b/E15",
+     "pms_doc_id": "6af9a553fb38f2b284984229",
+     "file_name": "B4-023 Work Order - Sitaram Maharaj Sakhar Karkhana (Khardi) Ltd.pdf",
+     "document_type": "Work Order",
+     "page": 1,
+     "quote": "Design, Develop & Implementation\nof\nERP",
+     "fact": "The project involves the design, development, and implementation of an ERP system.",
+     "supports_part": "Work type",
+     "extracted_by": "llm",
+     "values": {
+      "project_id": "6af9a553fb38f2b284984203"
+     },
+     "fact_check": {
+      "status": "supported",
+      "method": "terms",
+      "missing_terms": [],
+      "missing_numbers": [],
+      "coverage": 0.75
+     },
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": "ERP with Android mobile apps",
+     "client": "Sitaram Maharaj Sakhar Karkhana (Khardi) Ltd"
+    },
+    {
+     "id": "TQ-5b/E16",
+     "pms_doc_id": "6af9a553fb38f2b284984229",
+     "file_name": "B4-023 Work Order - Sitaram Maharaj Sakhar Karkhana (Khardi) Ltd.pdf",
+     "document_type": "Work Order",
+     "page": 2,
+     "quote": "JAVA BASE Mis Applicat",
+     "fact": "The project includes a Java based MIS application.",
+     "supports_part": "Technologies",
+     "extracted_by": "llm",
+     "values": {
+      "project_id": "6af9a553fb38f2b284984203"
+     },
+     "fact_check": {
+      "status": "supported",
+      "method": "terms",
+      "missing_terms": [],
+      "missing_numbers": [],
+      "coverage": 0.67
+     },
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": "ERP with Android mobile apps",
+     "client": "Sitaram Maharaj Sakhar Karkhana (Khardi) Ltd"
+    }
+   ],
+   "not_counted": [
+    "Computerized Auction System (CAS) at 25 APMCs: Quotes confirm ERP implementation and design/development of Android/iOS mobile apps integrated with the system. [only one reading listed this project]",
+    "AMC for ERP & MIS Software (MSAMB): Work is Annual Maintenance Contract (AMC), not development of a mobile app add-on. [only one reading listed this project]",
+    "ERP software for Chandrapur soya unit (Sneha Foods & Feeds Pvt Ltd): Quotes describe web-based ERP and API integrations but do not explicitly mention a mobile app add-on. [only one reading listed this project]",
+    "ERP software for Dhanki soya unit (Sneha Gold Proteins Pvt Ltd): Quotes describe web-based ERP and API integrations but do not explicitly mention a mobile app add-on. [only one reading listed this project]",
+    "ERP Software / e-Autopsy for P.M. Department (GMC Nagpur): Quotes describe web-based ERP implementation but do not mention a mobile app add-on. [only one reading listed this project]",
+    "Study, design, development... of web-based ERP for MSAMB & NIPHT-HTC: Quotes describe web-based ERP development and MIS integration but do not mention a mobile app add-on. [only one reading listed this project]",
+    "Integrated Management Information System for MAIIC: Work is an Integrated Management Information System (Core Banking/LOS/CRM), not a mobile app add-on to COTS ERP. [only one reading listed this project]",
+    "E-Banker SACCOS Management System and Mobile Application (Arusha Women in Business SACCOS): Work is a SACCOS Management System (Core Banking) with a mobile app, not an add-on to a COTS ERP. [only one reading listed this project]",
+    "E-Banker Saccos Management System and Mobile Application (TPDC SACCOS): Work is a SACCOS Management System (Core Banking) with a mobile app, not an add-on to a COTS ERP. [only one reading listed this project]",
+    "E-Banker SACCOS Management System and Mobile Application (Wazalendo SACCOS): Work is a SACCOS Management System (Core Banking) with a mobile app, not an add-on to a COTS ERP. [only one reading listed this project]",
+    "PayNext ATM Switch with E-Banker CBS interface (Nagpur Mahanagarpalika Karmachari Sahakari Bank): Work is an ATM Switch implementation and interface, not a mobile app add-on to ERP. [only one reading listed this project]",
+    "Pigmy Agent Collection Mobile Apps with CBS interface (Shrikrishna Co-operative Bank): Work is a mobile app for agent collection integrated with CBS, not an add-on to a COTS ERP. [only one reading listed this project]"
+   ],
+   "parent": null,
+   "seconds": 166.28
+  },
+  {
+   "id": "TQ-6",
+   "title": "Implementation experience in Industries/ Companies falling under Drugs & Cosmetics Act, 1940",
+   "requirement": "Implementation experience in Industries/ Companies falling under Drugs & Cosmetics Act, 1940 (& Rules thereunder) in last 5 years. 5 marks per Project / Implementation.",
+   "source_quote": "Implementation experience in Industries/ Companies falling under Drugs & Cosmetics Act, 1940 (& Rules thereunder) in last 5 years",
+   "rfp_page": "p.14",
+   "max_marks": 10.0,
+   "type": "experience",
+   "type_reason": "past work of the firm (its proof is work orders / completion certificates)",
+   "type_llm": null,
+   "covered": true,
+   "verdict": "Unable to Verify",
+   "evidence_verdict": "Unable to Verify",
+   "marks_calculated": true,
+   "proven_marks": 0.0,
+   "possible_marks": 0.0,
+   "needs_person_marks": 0.0,
+   "not_available_marks": 10.0,
+   "person_reason": null,
+   "basis": null,
+   "to_get": [],
+   "to_confirm": [],
+   "needs_review": [],
+   "notes": [
+    "No past work in PMS shows Client type: Industries/Companies falling under Drugs & Cosmetics Act, 1940."
+   ],
+   "units": [],
+   "evidence": [],
+   "not_counted": [
+    "Indira Gandhi Govt. Medical College (IGGMC), Nagpur: Client is a government medical college, not a Drugs & Cosmetics Act industry. Work is ERP/AMC, not specified implementation type.",
+    "Government Medical College, Nagpur (Forensic Medicine Dept.): Client is a government medical college, not a Drugs & Cosmetics Act industry. Work is ERP software supply/implementation.",
+    "Sneha Foods & Feeds Pvt Ltd, Chandrapur: Client is a food/soya company, not explicitly stated to fall under Drugs & Cosmetics Act. Work is ERP software.",
+    "Sneha Gold Proteins Pvt Ltd, Dhanki, Yavatmal: Client is a food/soya company, not explicitly stated to fall under Drugs & Cosmetics Act. Work is ERP software."
+   ],
+   "parent": null,
+   "seconds": 59.73
+  },
+  {
+   "id": "TQ-7a",
+   "title": "Quality Certifications - ISO 27001 or ISO 20000",
+   "requirement": "Quality Certifications (Attach Copy of Certificates). ISO 27001 or ISO 20000 = 5 marks.",
+   "source_quote": "ISO 27001 or ISO 20000",
+   "rfp_page": "p.14",
+   "max_marks": 5.0,
+   "type": "certification",
+   "type_reason": "certificates held by the bidder",
+   "type_llm": null,
+   "covered": true,
+   "verdict": "Meets",
+   "evidence_verdict": "Meets",
+   "marks_calculated": true,
+   "proven_marks": 5.0,
+   "possible_marks": 0.0,
+   "needs_person_marks": 0.0,
+   "not_available_marks": 0.0,
+   "person_reason": null,
+   "basis": "1 certificate(s) in force on the bid date",
+   "to_get": [],
+   "to_confirm": [],
+   "needs_review": [],
+   "notes": [],
+   "units": [
+    {
+     "unit": "ISO 27001",
+     "marks": null,
+     "status": "proven",
+     "evidence_ids": [
+      "TQ-7a.c1a/E1",
+      "TQ-7a.c1a/E2"
+     ],
+     "why": [
+      "[ISO 27001] Meets: 27001:2022 valid until 2027-10-25 (bid date 2026-12-18)"
+     ],
+     "to_get": null
+    }
+   ],
+   "evidence": [
+    {
+     "id": "TQ-7a.c1a/E1",
+     "pms_doc_id": "6b17d7b130c4a568f314a56f",
+     "file_name": "9. ISOIEC 270012022.pdf",
+     "document_type": "ISO Certificate",
+     "page": 1,
+     "quote": "ISO/IEC 27001:2022",
+     "fact": "certificate to ISO/IEC 27001:2022",
+     "supports_part": "ISO 27001",
+     "extracted_by": "pattern",
+     "values": {},
+     "fact_check": null,
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": null,
+     "client": null
+    },
+    {
+     "id": "TQ-7a.c1a/E2",
+     "pms_doc_id": "6b17d7b130c4a568f314a56f",
+     "file_name": "9. ISOIEC 270012022.pdf",
+     "document_type": "ISO Certificate",
+     "page": 1,
+     "quote": "Certificate No :: IN58347E",
+     "fact": "certificate number IN58347E",
+     "supports_part": "ISO 27001",
+     "extracted_by": "pattern",
+     "values": {},
+     "fact_check": null,
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": null,
+     "client": null
+    }
+   ],
+   "not_counted": [],
+   "parent": null,
+   "seconds": 0.01
+  },
+  {
+   "id": "TQ-7b",
+   "title": "Quality Certifications - CMM Lev. 3 & up",
+   "requirement": "Quality Certifications (Attach Copy of Certificates). CMM Lev. 3 & up = 5 marks.",
+   "source_quote": "CMM Lev. 3 & up",
+   "rfp_page": "p.14",
+   "max_marks": 5.0,
+   "type": "certification",
+   "type_reason": "certificates held by the bidder",
+   "type_llm": null,
+   "covered": true,
+   "verdict": "Partially Meets",
+   "evidence_verdict": "Partially Meets",
+   "marks_calculated": true,
+   "proven_marks": 0.0,
+   "possible_marks": 5.0,
+   "needs_person_marks": 0.0,
+   "not_available_marks": 0.0,
+   "person_reason": null,
+   "basis": null,
+   "to_get": [
+    "the CMMI Institute appraisal record (or the listing on its site) for the level"
+   ],
+   "to_confirm": [],
+   "needs_review": [],
+   "notes": [],
+   "units": [
+    {
+     "unit": "CMM Lev. 3 & up",
+     "marks": null,
+     "status": "possible",
+     "evidence_ids": [
+      "TQ-7b.c1/E1",
+      "TQ-7b.c1/E2"
+     ],
+     "why": [
+      "[CMMI level 3 or above] Meets: CMMI level 5 (>= 3), valid until 2029-09-16 (bid date 2026-12-18)",
+      "the certificate does not name the CMMI Institute or a lead appraiser (it names 'www.ukcertifications.org.uk')"
+     ],
+     "to_get": "the CMMI Institute appraisal record (or the listing on its site) for the level"
+    }
+   ],
+   "evidence": [
+    {
+     "id": "TQ-7b.c1/E1",
+     "pms_doc_id": "6b17c67407de0fb4d2140914",
+     "file_name": "5. CMMI Maturity Level 5.pdf",
+     "document_type": "CMMI Certificate",
+     "page": 1,
+     "quote": "CMMI Maturity Level 5",
+     "fact": "CMMI level 5",
+     "supports_part": "CMMI level 3 or above",
+     "extracted_by": "pattern",
+     "values": {},
+     "fact_check": null,
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": null,
+     "client": null
+    },
+    {
+     "id": "TQ-7b.c1/E2",
+     "pms_doc_id": "6b17c67407de0fb4d2140914",
+     "file_name": "5. CMMI Maturity Level 5.pdf",
+     "document_type": "CMMI Certificate",
+     "page": 1,
+     "quote": "16th September 2029",
+     "fact": "'Certificate Expiry' = 2029-09-16",
+     "supports_part": "CMMI level 3 or above",
+     "extracted_by": "pattern",
+     "values": {},
+     "fact_check": null,
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": null,
+     "client": null
+    }
+   ],
+   "not_counted": [],
+   "parent": null,
+   "seconds": 0.01
+  },
+  {
+   "id": "TQ-8",
+   "title": "Functional Consultants Team - dedicated certified resources for core modules",
+   "requirement": "Functional Consultants Team - dedicated certified resources for core modules: Finance Procurement- Logistics, Mfg. & Quality Mgmt. etc. 3 Mark per OEM certification or resource person.",
+   "source_quote": "Functional Consultants Team - dedicated certified resources for core modules: Finance Procurement- Logistics, Mfg. & Quality Mgmt. etc",
+   "rfp_page": "p.14",
+   "max_marks": 10.0,
+   "type": "person",
+   "type_reason": "key people / proposed team: scored from CVs",
+   "type_llm": null,
+   "covered": false,
+   "verdict": null,
+   "evidence_verdict": null,
+   "marks_calculated": false,
+   "proven_marks": null,
+   "possible_marks": null,
+   "needs_person_marks": 10.0,
+   "not_available_marks": 0.0,
+   "person_reason": "key people / proposed team: scored from CVs",
+   "basis": null,
+   "to_get": [],
+   "to_confirm": [],
+   "needs_review": [],
+   "notes": [],
+   "units": [],
+   "evidence": [],
+   "not_counted": [],
+   "parent": null,
+   "seconds": 0.0
+  },
+  {
+   "id": "TQ-9",
+   "title": "Turnover (from Software Development/ implementation & related services) of the company since last three Years",
+   "requirement": "Turnover (from Software Development/ implementation & related services) of the company since last three Years (till 2025-26) [As per Audited Financial Statement or Certificate from Statutory Auditor stating year wise turnover from software development &implementation]. Rs. 2 to 5 Crore = 5 marks; > Rs. 5 Crore = 10 marks.",
+   "source_quote": "Turnover (from Software Development/ implementation & related services) of the company since last three Years (till 2025-26) [As per Audited Financial Statement or Certificate from Statutory Auditor stating year wise turnover from software development &implementation].",
+   "rfp_page": "p.14",
+   "max_marks": 10.0,
+   "type": "turnover",
+   "type_reason": "turnover from CA certificates / audited statements",
+   "type_llm": null,
+   "covered": true,
+   "verdict": "Partially Meets",
+   "evidence_verdict": "Partially Meets",
+   "marks_calculated": true,
+   "proven_marks": 0.0,
+   "possible_marks": 10.0,
+   "needs_person_marks": 0.0,
+   "not_available_marks": 0.0,
+   "person_reason": null,
+   "basis": "lowest turnover ₹61.46 Cr over FY 2023-24, 2024-25, 2025-26",
+   "to_get": [
+    "a statutory auditor / CA certificate that states turnover from software development &implementation"
+   ],
+   "to_confirm": [
+    "the certificates give total turnover; turnover from software development &implementation is not separated"
+   ],
+   "needs_review": [],
+   "notes": [
+    "financial years: the last 3 financial years up to 2025-26, as the row says",
+    "lowest turnover ₹61.46 Cr over FY 2023-24, 2024-25, 2025-26"
+   ],
+   "units": [
+    {
+     "unit": "FY 2023-24",
+     "status": "possible",
+     "turnover_inr": 614639455.0,
+     "evidence_ids": [
+      "TQ-9.t/E7"
+     ],
+     "why": [
+      "the certificates give total turnover; turnover from software development &implementation is not separated"
+     ],
+     "to_get": "a statutory auditor / CA certificate that states turnover from software development &implementation"
+    },
+    {
+     "unit": "FY 2024-25",
+     "status": "possible",
+     "turnover_inr": 1201435081.0,
+     "evidence_ids": [
+      "TQ-9.t/E8"
+     ],
+     "why": [
+      "the certificates give total turnover; turnover from software development &implementation is not separated"
+     ],
+     "to_get": null
+    },
+    {
+     "unit": "FY 2025-26",
+     "status": "possible",
+     "turnover_inr": 1820564291.0,
+     "evidence_ids": [
+      "TQ-9.t/E9"
+     ],
+     "why": [
+      "the certificates give total turnover; turnover from software development &implementation is not separated"
+     ],
+     "to_get": null
+    }
+   ],
+   "evidence": [
+    {
+     "id": "TQ-9.t/E7",
+     "pms_doc_id": "6af99ecba4f132fc20c82002",
+     "file_name": "B3-24 CA turnover certificate FY 2023-24 to FY 2025-26.pdf",
+     "document_type": "CA Certificate",
+     "page": 1,
+     "quote": "2023-2024\n61,46,39,455",
+     "fact": "turnover FY 2023-24: ₹614,639,455",
+     "supports_part": "turnover FY 2023-24",
+     "extracted_by": "pattern",
+     "values": {
+      "fy": "2023-24",
+      "amount_inr": 614639455.0
+     },
+     "fact_check": null,
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": null,
+     "client": null
+    },
+    {
+     "id": "TQ-9.t/E8",
+     "pms_doc_id": "6af99ecba4f132fc20c82002",
+     "file_name": "B3-24 CA turnover certificate FY 2023-24 to FY 2025-26.pdf",
+     "document_type": "CA Certificate",
+     "page": 1,
+     "quote": "2024-2025\n1,20,14,35,081",
+     "fact": "turnover FY 2024-25: ₹1,201,435,081",
+     "supports_part": "turnover FY 2024-25",
+     "extracted_by": "pattern",
+     "values": {
+      "fy": "2024-25",
+      "amount_inr": 1201435081.0
+     },
+     "fact_check": null,
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": null,
+     "client": null
+    },
+    {
+     "id": "TQ-9.t/E9",
+     "pms_doc_id": "6af99ecba4f132fc20c82002",
+     "file_name": "B3-24 CA turnover certificate FY 2023-24 to FY 2025-26.pdf",
+     "document_type": "CA Certificate",
+     "page": 1,
+     "quote": "2025-2026\n1,82,05,64,291",
+     "fact": "turnover FY 2025-26: ₹1,820,564,291",
+     "supports_part": "turnover FY 2025-26",
+     "extracted_by": "pattern",
+     "values": {
+      "fy": "2025-26",
+      "amount_inr": 1820564291.0
+     },
+     "fact_check": null,
+     "template": {
+      "level": "clean",
+      "note": "",
+      "signals": []
+     },
+     "project_title": null,
+     "client": null
+    }
+   ],
+   "not_counted": [],
+   "parent": null,
+   "seconds": 0.04
+  },
+  {
+   "id": "TQ-10",
+   "title": "Presentation & software demonstration (Proof of Concept)",
+   "requirement": "Presentation & software demonstration (Proof of Concept) with P2P, M2FG (M2S/M2O) P2P, Production Planning (w.r.t. Customer Order/Market Demand), O2C, with effects in inventory, Drs/Crs, & Finance modules (with relevant GL Entry reflections). For this BCPL will provide simulated data post Pre-bid meeting/ Tech-bid opening. (This presentation/demonstration will be evaluated by a special committee consisting of Technical & Functional experts).",
+   "source_quote": "Presentation & software demonstration (Proof of Concept) with P2P, M2FG (M2S/M2O) P2P, Production Planning (w.r.t. Customer Order/Market Demand), O2C, with effects in inventory, Drs/Crs, & Finance modules (with relevant GL Entry reflections).",
+   "rfp_page": "p.14",
+   "max_marks": 15.0,
+   "type": "person",
+   "type_reason": "presentation / demonstration / proof of concept: scored by the committee",
+   "type_llm": null,
+   "covered": false,
+   "verdict": null,
+   "evidence_verdict": null,
+   "marks_calculated": false,
+   "proven_marks": null,
+   "possible_marks": null,
+   "needs_person_marks": 15.0,
+   "not_available_marks": 0.0,
+   "person_reason": "presentation / demonstration / proof of concept: scored by the committee",
+   "basis": null,
+   "to_get": [],
+   "to_confirm": [],
+   "needs_review": [],
+   "notes": [],
+   "units": [],
+   "evidence": [],
+   "not_counted": [],
+   "parent": null,
+   "seconds": 0.01
+  }
+ ],
+ "metrics": {
+  "llm": {
+   "calls": 0,
+   "errors": []
+  },
+  "pms": {
+   "network_calls": 1,
+   "errors": 0
+  }
+ }
+}
