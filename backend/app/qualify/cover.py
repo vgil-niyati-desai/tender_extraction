@@ -91,13 +91,55 @@ def uncovered(condition: str, demands: list[dict[str, Any]], count: int) -> list
     return out + ([(", ".join(lost[:6]), "this figure of the condition was not accounted for")] if lost else [])
 
 
+# ---------------------------------------------------------------- what code settles after the answer
+
+# a paper that is asked only as the proof of something: (words that name it, document types that are it)
+_PROOFS = [
+    (re.compile(r"chartered\s+accountant|\bCA\b|statutory\s+auditor|\bauditor'?s?\s+certificate|company\s+secretary", re.I), ("CA Certificate", "Financial Statement")),
+    (re.compile(r"audited|balance\s+sheets?|annual\s+(?:accounts|reports?)|financial\s+statements?|profit\s*(?:and|&)\s*loss|\bP\s*&\s*L\b", re.I), ("Financial Statement",)),
+    (re.compile(r"certificates?\s+of\s+incorporation|incorporation\s+certificate|memorandum|articles\s+of\s+association", re.I), ("Incorporation Certificate", "Memorandum of Association", "Articles of Association")),
+    (re.compile(r"\bGST\b[^.;]{0,30}certificate|certificate[^.;]{0,30}\bGST\b", re.I), ("GST Registration Certificate",)),
+    (re.compile(r"\bPAN\s+card|copy\s+of\s+(?:the\s+)?PAN\b", re.I), ("PAN Card",)),
+]
+_HANDED_IN = re.compile(r"\b(?:cop(?:y|ies)|certificates?|certified|submit\w*|furnish\w*|enclos\w*|attach\w*|supporting|documentary|proof|evidence)\b", re.I)
+_FOR_YEARS = re.compile(r"\b(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)\b[^.;]{0,20}\byears?\b|\byears?\b", re.I)
+_SPECIAL_FORM = re.compile(r"\b(?:notar\w+|stamp\s+paper|naming\s+this|specific\w*|UDIN|registration\s+number|prescribed|format|annexure)\b", re.I)
+# asks for whatever else a law may require and names nothing: 'and other statutory registrations'
+_NAMES_NOTHING = re.compile(r"\W*(?:(?:possess|have|hold|and|all|any|valid)\s+)*(?:the\s+)?other\s+(?:applicable\s+|relevant\s+|required\s+|necessary\s+)*(?:statutory\s+)?(?:registrations?|licen[cs]es?|approvals?|clearances?|compliances?)"
+                            r"(?:\s+(?:as\s+)?(?:required|applicable)(?:\s+(?:by|under)\s+(?:the\s+)?law)?)?\W*", re.I)
+_BARE_YEARS = re.compile(r"\W*(?:having\s+|(?:should|must)\s+have\s+)?(?:at\s+least\s+|minimum\s+(?:of\s+)?)?\d{1,2}\+?\s+years?['\u2019]?\s+(?:of\s+)?experience\W*", re.I)
+
+
+def settled(words: str, case: dict[str, Any]) -> str | None:
+    """Why an open demand holds nothing back: the paper that proves a checked value is among the cited ones or on file, or the words name nothing
+    a paper could show. None: it stays open. A paper asked for a number of years, in a special form or from another body is a demand of its own."""
+    if _NAMES_NOTHING.fullmatch(words):
+        return "names no further registration"
+    said = " ".join(str(p.get("explanation")) for p in case["row"]["parts"] if p.get("verdict") == "Meets")
+    if _BARE_YEARS.fullmatch(words) and "read as the company's age" in said:
+        return "the check read it as the company's age and says so"
+    if not _HANDED_IN.search(words) or _SPECIAL_FORM.search(words):
+        return None
+    named = [types for rx, types in _PROOFS if rx.search(words)]
+    if not named:
+        return None
+    on_file = {str(e.get("type")) for e in case.get("evidence") or []}
+    listed = next((str(p.get("explanation")) for p in case["row"]["parts"] if p.get("part") == "Papers the row names" and p.get("verdict") == "Meets"), "")
+    years = set(re.findall(r"20\d\d\s*-\s*\d{2,4}", words))
+    if _FOR_YEARS.search(words) and not (years and all(re.sub(r"\s", "", y)[:7] in re.sub(r"\s", "", said) for y in years)):
+        return None
+    if any(on_file & set(types) for types in named) or listed and any(rx.search(listed) for rx, types in _PROOFS if types in named):
+        return "the paper is on file"
+    return None
+
+
 def judge(case: dict[str, Any], llm: Any) -> dict[str, Any]:
     """{"stands", "not_shown", "why", "error", "model_calls"}. Fails closed: no answer or an unreadable one is an error, never a yes."""
     listed = results(case)
     answer = llm.json_call("cover", SYSTEM, question(case, listed), model=llm.judge_model, max_tokens=2500, section=case.get("id"))
     if not _readable(answer):
         return {"stands": False, "not_shown": [], "why": [], "error": "no answer" if answer is None else "unreadable answer", "model_calls": 1}
-    left = uncovered(case["condition"], answer["demands"], len(listed))
+    left = [(w, y) for w, y in uncovered(case["condition"], answer["demands"], len(listed)) if not settled(w, case)]
     return {"stands": not left, "not_shown": [w for w, _ in left], "why": [y for _, y in left], "error": None, "model_calls": 1}
 
 
