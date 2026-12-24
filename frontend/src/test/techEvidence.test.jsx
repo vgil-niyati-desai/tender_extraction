@@ -124,6 +124,20 @@ describe('eligibility: a closed kind on every part of the screen', () => {
     for (const zero of ['meets', 'partly meets', 'does not meet']) expect(summary).not.toContain(`<strong>0</strong> ${zero}`) // no zero answers while a person decides
   })
 
+  it('the summary never lists zero answers: all rows hidden after a changed date, or only declarations judged', () => {
+    const summaryOf = (counts, criteria = {}) => renderToStaticMarkup(<EvidenceSummary ev={{ data: normaliseEvidence({ state: 'done',
+      result: { run_id: 'r', checked_at: '', freshness: 'outdated', counts, criteria, new_ids: [] } }), error: '', starting: false, start: () => {} }} />)
+    const zeroAnswers = /<strong>0<\/strong> (?:meets|partly meets|does not meet)/
+    const hidden = summaryOf({}, { 'PQ-1': { link: 'changed', shown: false } })
+    expect(hidden).not.toMatch(zeroAnswers)
+    expect(hidden).not.toContain('ev-counts') // nothing left to count: no list
+    expect(hidden).toContain('The tender changed after this check')
+    const declarations = summaryOf({ declaration: 9 })
+    expect(declarations).not.toMatch(zeroAnswers)
+    expect(declarations).toContain('<strong>9</strong> you declare this')
+    expect(summaryOf({ meets: 2, person: 1 })).toContain('<strong>2</strong> meets') // a kind that opens later shows its count
+  })
+
   it('the hint shows only when the server sends it (its setting is off by default), and is never an answer', () => {
     const row = { id: 'PQ-1', stage: 'bid' }
     expect(renderToStaticMarkup(<EvidenceDetail ev={pq(crit('Meets'))} row={row} />)).not.toContain('please confirm')

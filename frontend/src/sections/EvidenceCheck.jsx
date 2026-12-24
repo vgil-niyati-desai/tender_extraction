@@ -12,8 +12,13 @@ const COUNT_ORDER = [
   ['person', SUGGESTION.person],
 ]
 
-// While rows are decided by a person (a kind the app may not decide yet), "0 meets / 0 does not meet" would read like an answer: left out.
+// "0 meets / 0 does not meet" reads like an answer: the three answers show only when their count is above 0 (a kind that opens later
+// shows its count as soon as there is one). With nothing left to count, there is no list.
 const ANSWER_COUNTS = new Set(['meets', 'partial', 'not_met'])
+const shownCounts = (counts) => {
+  const left = COUNT_ORDER.filter(([k]) => !(ANSWER_COUNTS.has(k) && !counts[k]))
+  return left.some(([k]) => counts[k] > 0) ? left : []
+}
 
 function Dot({ tone }) {
   return <span className={`ev-dot tone-${tone}`} aria-hidden="true" />
@@ -47,9 +52,9 @@ export function EvidenceSummary({ ev }) {
         </button>
       </div>
 
-      {result && !isRunning && (
+      {result && !isRunning && shownCounts(result.counts).length > 0 && (
         <ul className="ev-counts">
-          {COUNT_ORDER.filter(([k]) => !(ANSWER_COUNTS.has(k) && !result.counts[k] && result.counts.person > 0)).map(([k, meta]) => (
+          {shownCounts(result.counts).map(([k, meta]) => (
             <li key={k}><Dot tone={meta.tone} /><strong>{result.counts[k] || 0}</strong> {meta.label.toLowerCase()}</li>
           ))}
         </ul>
