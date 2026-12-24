@@ -674,12 +674,36 @@ def _written_out(text: str) -> str:
     return text
 
 
+# the three papers PQ's check reads each as a part of its own, and the words that say nothing beside them
+_THREE = (("GST registration", re.compile(r"\b(?:GST(?:IN)?|goods\s+and\s+services?\s+tax)\b(?:\s+(?:registration|number|no\.?|certificates?))*", re.I)),
+          ("PAN", re.compile(r"\b(?:PAN|permanent\s+account\s+number)\b(?:\s+(?:card|number|no\.?))*", re.I)),
+          ("Certificate of Incorporation", re.compile(r"\b(?:certificates?\s+of\s+incorporation|incorporation\s+certificates?|COI)\b", re.I)))
+_ABOUT_PAPERS = re.compile(r"\b(?:award|awarded|marks?|points?|full|for|of|the|a|an|and|or|to|be|is|are|will|shall|should|must|have|has|on|in|submission|submitted|submit|submitting|furnish|furnished|provide|provided|attach|"
+                           r"attached|enclose|enclosed|regulatory|statutory|legal|documentation|documents?|registrations?|certificates?|cop(?:y|ies)|valid|including|include|includes|such|as|like|viz|namely|bidder|bidders|"
+                           r"company|firm|agency|its|their|etc|e\.?g|i\.?e)\b|[\W\d_]+", re.I)
+
+
+def only_three_papers(text: str) -> str | None:
+    """Our own question for a row that names GST, PAN or incorporation papers and nothing else; None when any other word stands there ('in the State of Goa', 'Class-I contractor', 'for five years')."""
+    named, rest = [], text
+    for name, rx in _THREE:
+        if rx.search(rest):
+            named.append(name)
+            rest = rx.sub(" ", rest)
+    if not named or _ABOUT_PAPERS.sub("", rest) or re.search(r"\d|\bor\b|\betc\b", rest, re.I):
+        return None
+    return f"The bidder should have {named[0] if len(named) == 1 else ', '.join(named[:-1]) + ' and ' + named[-1]}."
+
+
 def registration(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     """GST, PAN, incorporation ...: PQ checks each one the row names as a part of its own."""
     text = E.conditions(item)
+    ours = only_three_papers(text)
     r = by_threshold(ctx, item, {**s, "kind": "all_or_nothing", "bands": [], "target": None} if s["kind"] != "person" else s,
-                     "tax_registration", lambda _: "The bidder should have: " + _written_out(text))
+                     "tax_registration", lambda _: ours or "The bidder should have: " + _written_out(text), ours=bool(ours))
     r.measured += [short for short in _SHORT if re.search(rf"\b{short}\b", text)]  # asked under its full name
+    if ours:  # every other word of the row was looked at: it only speaks of papers and marks (_ABOUT_PAPERS)
+        r.measured.append(text)
     return r
 
 

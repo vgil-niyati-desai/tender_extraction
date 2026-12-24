@@ -224,3 +224,12 @@ def test_a_slab_of_the_turnover_is_no_least_net_worth(monkeypatch, text, asked):
     ctx = SimpleNamespace(llm=SimpleNamespace(enabled=False, unguarded="test of the rules alone"), tender={}, bid_date=date(2026, 6, 1), identity={}, ambiguities=[], doc=lambda *a, **k: ({}, {}))
     M.evaluate_item(ctx, {"id": "T", "title": "Annual turnover", "description": text, "max_marks": 6, "evidence_required": ""})
     assert [q for q in said if "not less than" in q] == ([] if asked is None else [q for q in said if f"Rs. {asked} Crore" in q]) and bool(asked) == any("not less than" in q for q in said)
+
+
+@pytest.mark.parametrize("text, asked", [
+    ("Award of marks for submission of regulatory documentation including GST, PAN, and COI.", "The bidder should have GST registration, PAN and Certificate of Incorporation."),
+    ("Regulatory documentation (GST, PAN). Copies of GST registration certificate and PAN card shall be attached", "The bidder should have GST registration and PAN."), ("GST registration certificate", "The bidder should have GST registration."),
+    ("GST registration in the State of Goa", None), ("GST, PAN and MSME certificate", None), ("GST registration valid for five years", None), ("GST or PAN", None), ("GST, PAN etc.", None), ("Class-I contractor registration and GST", None),
+    ("GST registration of the consortium partner", None), ("PAN and GST with no pending returns", None), ("GST registration for at least 3 years", None), ("Udyam registration", None), ("GST active since 2018", None)])
+def test_only_the_three_papers_the_check_reads_are_asked_in_our_own_words(text, asked):
+    assert M.only_three_papers(text) == asked

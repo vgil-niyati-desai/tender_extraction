@@ -60,9 +60,11 @@ def test_the_winner_is_asked_once_and_pqs_last_word_never(run, mode):
     assert row["last_word"]["stands"] and row["pq"][0]["without_last_word"]
 
 
-def test_our_own_guard_leaves_pqs_last_word_on_every_question(run):
-    row, cases, last, split = run(GST, "own")
+def test_our_own_guard_leaves_pqs_last_word_on_the_rows_free_text(run):
+    row, cases, last, split = run(SIKKIM, "own")
     assert not cases and last == len(row["pq"]) == 1 and split == 1 and "without_last_word" not in row["pq"][0]
+    row, cases, last, split = run(GST, "own")                                                             # the check reads every word of our own question
+    assert not cases and last == split == 0 and (row["verdict"], row["proven_marks"]) == ("Meets", 10.0)
 
 
 @pytest.mark.parametrize("mode", ["replace", "behind"])
@@ -257,7 +259,7 @@ def test_the_second_judge_is_put_in_and_without_a_model_nothing_stands(monkeypat
     ("certification", "Quality certification", "Valid ISO 27001 certificate: 10 marks.", 0), ("years_in_business", "Age of the company", "The company should be in existence for at least 5 years: 10 marks.", 0),
     ("net_worth", "Net worth", "Positive net worth in the last financial year: 10 marks.", 0), ("personnel", "Employees on payroll", "At least 50 employees on its payroll: 10 marks.", 0),
     ("similar_experience", "Dairy projects", "One completed dairy project: 10 marks, else nil.", 0),
-    ("tax_registration", "GST registration", "GST registration certificate: 10 marks.", 1), ("local_presence", "Office", "The bidder should have its office in Nagpur: 10 marks.", 1)])
+    ("tax_registration", "GST registration", "GST registration certificate: 10 marks.", 0), ("tax_registration", "GST registration", "GST registration of the head office: 10 marks.", 1), ("local_presence", "Office", "The bidder should have its office in Nagpur: 10 marks.", 1)])
 def test_only_the_rows_free_text_needs_pqs_last_word(monkeypatch, kind, title, text, asks):
     from datetime import date
     asked = []
