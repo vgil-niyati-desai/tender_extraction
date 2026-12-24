@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import read_terms  # noqa: E402
-from backend.app.rubric import commercial_financial as reading, list_reader  # noqa: E402
+from backend.app.rubric import commercial_financial as reading, list_reader, term_words  # noqa: E402
 from backend.app.rubric.gateway import CallResult, Gateway  # noqa: E402
 from backend.app.settings import settings  # noqa: E402
 
@@ -27,6 +27,7 @@ SETS = ("train_pool/batch1", "train_pool/batch2", "train_pool/batch3", "train_po
 RUNS = ("system_v2", "system", "extract")
 REQUESTS = 3
 SCAN = "could not be read from the scan"
+READING = (reading, list_reader, term_words)  # a change in any of them makes older answers void
 
 
 class DryGateway:
@@ -55,8 +56,8 @@ def tenders(root: Path = ROOT) -> dict[str, Path | None]:
 
 
 def code_key() -> str:
-    """Changes with the prompt, the reading code or the shared reader: older answers are then asked again."""
-    return hashlib.sha256(b"".join(Path(m.__file__).read_bytes() for m in (reading, list_reader))).hexdigest()[:16]
+    """Changes with the prompt, the reading code, the word checks or the shared reader: older answers are then asked again."""
+    return hashlib.sha256(b"".join(Path(m.__file__).read_bytes() for m in READING)).hexdigest()[:16]
 
 
 def one(name: str, run: Path, out: Path, gateway, key: str) -> dict:

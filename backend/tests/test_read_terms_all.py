@@ -87,3 +87,11 @@ def test_one_tender_that_fails_does_not_stop_the_others(root, monkeypatch):
     run.main(["--out", str(root / "out"), "--dry-run"])
     got = _summary(root, "dry")
     assert "the run failed" in got["a"]["gaps"][0] and set(got) == {"a", "b", "c"}
+
+
+def test_a_change_in_any_part_of_the_reading_voids_older_answers(monkeypatch):
+    names = {m.__name__.rsplit(".", 1)[-1] for m in run.READING}
+    assert names == {"commercial_financial", "list_reader", "term_words"}
+    before = run.code_key()
+    monkeypatch.setattr(run, "READING", run.READING[:2])
+    assert run.code_key() != before
