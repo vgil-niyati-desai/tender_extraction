@@ -28,9 +28,6 @@ from .policy import MEETS, PARTIAL, UTV
 CHECK = "staff_roles"
 MAX_READ, MOST_READ = 40, 60  # people whose CVs are read for one role; more when more are asked
 MAX_CVS = 3  # of one person
-_CV_IS_PROOF = re.compile(r"\bCVs?\b|curriculum\s+vitae|\bresumes?\b|bio-?\s?data", re.I)
-_OTHER_PROOF = re.compile(r"(?:degree|educational?|qualification|experience|relieving)\s+(?:\w+\s+){0,2}(?:certificates?|letters?)|certificates?\s+of\s+(?:qualification|education|experience)|"
-                          r"documentary\s+proofs?|supporting\s+documents?", re.I)
 _NAMES = {"role": "work in the role", "degree": "degree", "years": "years of experience", "certificate": "certificate", "in_role": "years in this role", "field": "years in the work asked", "projects": "projects asked"}
 JUDGED = ("field", "projects")  # what only the model can read (relevance.py)
 SPARE, MOST_ASKED = 2, 6  # people beyond the number asked who are put before the model for one role, and at most
@@ -166,10 +163,21 @@ def rows(rubric: dict[str, Any]) -> list[dict[str, Any]]:
             if (r.get("stage") or "bid") in ("bid", "scoring") and (r.get("status") or "active") == "active"]
 
 
-def cv_is_proof(crit: dict[str, Any]) -> bool:
-    """The tender takes a CV as the proof, and asks for no certificate of degree or experience beside it."""
-    text = f"{crit.get('evidence_required') or ''} {crit.get('requirement') or ''}"
-    return bool(_CV_IS_PROOF.search(text)) and not _OTHER_PROOF.search(text)
+def proofs_asked(crit: dict[str, Any], covered: bool = False) -> dict[str, list[str]]:
+    """asked.proofs of a row: its proof field and the papers its own words ask for. ``covered``: a certificate asked of the role has a part of its own, which 'certificates' then means."""
+    got = A.proofs([crit.get("evidence_required") or "", *A.paper_stretches(str(crit.get("requirement") or ""))], [str(p["role"]) for p in crit.get("personnel") or [] if isinstance(p, dict) and p.get("role")])
+    field = A.proofs([crit.get("evidence_required") or ""])["other"]  # 'submit relevant certificates' in the row's words names no paper; in its proof field it is one
+    got["other"] = [x for x in got["other"] if x in field or not re.fullmatch(r"(?:(?:copies|copy|of|the|all)\s+)*relevant\s+(?:certificates?|documents?|papers?|proofs?)", x, re.I)]
+    if covered:
+        got["other"] = [x for x in got["other"] if not re.fullmatch(r"(?:(?:relevant|valid|professional|copies|copy|of|the)\s+)*certific(?:ates?|ations?)", x, re.I)]
+    return got
+
+
+def cv_is_proof(crit: dict[str, Any], covered: bool = False) -> bool:
+    """The tender takes a CV as the proof and asks for no other paper beside it: a second paper that is not on file is a proof that is missing (DECISIONS 13a). Papers the bidder
+    writes himself are his to enclose (DECISIONS 16)."""
+    got = proofs_asked(crit, covered)
+    return bool(got["cv"]) and not got["other"]
 
 
 # ---------------------------------------------------------------- people
@@ -301,6 +309,11 @@ def personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str
     parts = say_who_counts(ctx, C.check_personnel(ctx, crit, bag))
     ref = P.reference_date(crit.get("requirement") or "", ctx.bid_date)[0]
     parts = _payroll_rule(ctx, crit, bag, parts)
+    asked_for = proofs_asked(crit)
+    missing = [x for x in [*asked_for["own"], *asked_for["other"]] if not re.search(r"\bE?PFO?\b|\bprovident\b|\bESIC?\b|\bECR\b|\bpay\s?roll\b|\bchallans?\b", x, re.I)]
+    if head := next((p for p in parts if p.get("payroll_shown") is not None), None):  # the return shows the number; what else the tender wants beside it is named
+        head["actions"] = [*(head.get("actions") or []), *(f"{C.TO_ENCLOSE}{x}" for x in missing)]
+        head["needs_review"] = [*(head.get("needs_review") or []), *([f"asked beside the payroll return and not shown here: {'; '.join(missing)}"] if missing else [])]
     if (certified := {a["count"] for a in certified_asks(crit)}) and not _PAID.search(str(crit.get("requirement") or "")):  # '10 staff with CISA' is no headcount of 10 beside it
         parts = [p for p in parts if not ((m := re.match(r"At least (\d+) employees", str(p["part"]))) and int(m.group(1)) in certified)]
     for ask in certified_asks(crit):
@@ -1010,7 +1023,7 @@ def _roles(ctx: Ctx, crit: dict[str, Any]) -> list[tuple[dict[str, Any], dict[st
             a = {**a, "unread": words["unread"]}
         if words["positions"]:
             a = {**a, "positions": words["positions"]}
-        out.append((p, a, ref, not cv_is_proof(crit)))
+        out.append((p, a, ref, not cv_is_proof(crit, bool(a.get("certificate") or a.get("certificate_any")))))
     return out
 
 
@@ -1130,6 +1143,7 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
             parts.append(part(f"{name}: for a person to judge", CHECK, UTV, "the tender names no position, degree or years here that a CV could be held against", gaps=[f"{name}: the tender names no position; a person proposes and judges the team"]))
             continue
         people = [plan[(n, k)] for k in range(need) if (n, k) in plan]
+        papers = proofs_asked(crit, bool(asks.get("certificate") or asks.get("certificate_any")))
         for cond in ["role", *(k for k in ("degree", "years", "in_role", "certificate", *JUDGED) if k in asks or k == "certificate" and "certificate_any" in asks)]:
             ids, says, why, stated, full, possible, who = [], [], [], False, 0, 0, {id(a): _named(a["person"], shown=False) for a in people}
             for a in people:
@@ -1160,7 +1174,7 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
             if loose and full:
                 gaps.append(f"{name}: described by a field and not by a title; a person decides who belongs to it")
             if stated and full:
-                gaps.append(f"{name}: the {_NAMES[cond]} stands in the CV only; the tender's own proof is still to be added")
+                gaps.append(f"{name}: the {_NAMES[cond]} stands in the CV only; the tender's own proof is still to be added" + (f": {'; '.join(papers['other'])}" if papers["other"] else ""))
                 fix.append(f"certificate for the {_NAMES[cond]} of the proposed {name}")
             p = part(f"{name}: {_NAMES[cond]}", CHECK, verdict, text, ids, gaps=gaps, fixable=fix)
             p["people"] = list(who.values())
@@ -1192,6 +1206,10 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
             open_ = open_ or part(f"{name}: conditions not checked", CHECK, UTV, "", gaps=[])
             open_["gaps"] = [*open_.get("gaps", []), f"{name}: '{beside}' in the qualification not checked"]
         first = next(p for p in parts if p["part"] == f"{name}: {_NAMES['role']}")
+        enclose = [*papers["own"], *(f"CV {x}" for x in papers["signed"])]  # the bidder's own to write or sign: named, no reason against the row (DECISIONS 16)
+        if enclose:
+            first["actions"] = [f"{C.TO_ENCLOSE}{x}" for x in enclose]
+            first["needs_review"] = [*(first.get("needs_review") or []), *(f"not seen on the CV on file: {x}" for x in papers["signed"])]
         rule, words = getattr(ctx.pms, "rule", ("", ""))
         if rule == "out" and (left := [p for c in ALSO_OWN for p in _people(ctx, name, ref, c)]):
             first["needs_review"] = [*(first.get("needs_review") or []), f"{name}: {', '.join(_label(p) for p in left[:MAX_UNRECORDED])} not counted: the tender says '{words[:200]}'"]

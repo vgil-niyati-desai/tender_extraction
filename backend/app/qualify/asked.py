@@ -116,6 +116,54 @@ def _stretch(text: str, start: int, words: set[str]) -> int:
     return len(text)
 
 
+def paper_stretches(text: str) -> list[str]:
+    """The stretches of a row's own words that say which papers to give ('enclose CV and copy of appointment letter'), as _harmless_out takes them out."""
+    out = []
+    for sentence in sentences(text):
+        for m in _GIVE.finditer(sentence):
+            if (end := _stretch(sentence, m.end(), PAPERS)) > m.end():
+                out.append(sentence[m.end():end])
+        for m in _GIVEN.finditer(sentence):
+            begin = next((n.start() for n in _PAPER_NOUN.finditer(sentence, 0, m.start()) if _stretch(sentence[:m.start()], n.start(), PAPERS) == m.start()), None)
+            if begin is not None:
+                out.append(sentence[begin:m.start()] + " " + sentence[m.end():_stretch(sentence, m.end(), PAPERS)])
+    return [" ".join(x.split()).strip(" ,.;") for x in out if x.strip(" ,.;")]
+
+
+_FORM_NAME = re.compile(r"\(?\s*\b(?:(?:in|as\s+per|on)\s+)?(?:the\s+)?(?:(?:prescribed|enclosed|given|attached)\s+)?(?:[A-Z]{1,3}\s+)?(?:form(?:at)?|annexure|appendix|proforma|schedule)\b(?:\s*[-–]?\s*(?:[A-Z]{1,3}\s*[-–.]?\s*)?(?:\d+[A-Z]?|[IVXLC]+|[A-Z])(?![a-z]))?(?:\s+part\s+\w{1,3}\b)?\s*\)?", re.I)
+_CV = re.compile(r"\bcvs?\b|\bcurriculum\s+vitae\b|\bresumes?\b|\bbio-?\s?data\b", re.I)
+_CV_WORDS = set("""a an the of for each every all any key proposed personnel person persons staff team member members expert experts professional professionals resource resources candidate candidates employee employees detailed detail details updated latest
+recent complete copy copies submit enclose individual concerned such these their along""".split())
+_SIGNED = re.compile(r"\b(?:duly\s+)?(?:signed|attested|certified|countersigned|verified)\b(?:\s+(?:and\s+(?:stamped|sealed)\s+)?by\s+(?:the\s+)?[\w\s]{2,40})?", re.I)
+_BIDDERS_OWN = re.compile(r"\bundertaking\b|\b(?:self[\s-]*)?declaration\b|\bself[\s-]*(?:attested\s+)?certificate\b|\bcover(?:ing)?\s+letter\b|\b(?:list|details|names?)\s+of\b|^\W*(?:list|details)\W*$", re.I)  # written by the bidder (DECISIONS 16)
+
+
+def proofs(texts: Iterable[str], roles: Iterable[str] = ()) -> dict[str, list[str]]:
+    """The papers a row asks as proof, each piece by what it is: {cv, signed: a CV signed by somebody, own: papers the bidder writes himself (DECISIONS 16), other: every other
+    paper, by name}. Only what is known to be a CV or the bidder's own paper is taken as that; 'CV or appointment letter' is met by the CV."""
+    out: dict[str, list[str]] = {"cv": [], "signed": [], "own": [], "other": []}
+    for text in texts:
+        text = _FORM_NAME.sub(" ", str(text or ""))
+        signed = [m.group(0) for m in _SIGNED.finditer(text)]
+        for piece in re.split(r"[;,&+\n]|(?<!\w)[-•](?!\w)|\b(?:and|with|along\s+with|together\s+with|as\s+well\s+as|plus)\b|/|\.\s", _SIGNED.sub(" ", text)):
+            found = []
+            for alt in re.split(r"\bor\b", piece, flags=re.I):
+                alt = " ".join(alt.split()).strip(" .()[]:")
+                if not alt or all(w.lower() in _CV_WORDS for w in _words(alt)):
+                    continue
+                about = _CV.sub(" ", alt)
+                for r in roles:  # 'CV of the Project Manager'
+                    about = re.sub(_phrase(r), " ", about, flags=re.I)
+                rest = [w for w in _words(about) if w.lower() not in _CV_WORDS]
+                found.append(("cv" if _CV.search(alt) and not rest else "own" if _BIDDERS_OWN.search(alt) and not re.search(r"\b(?:HR|human\s+resources?)\b.*\bcertificate\b", alt, re.I) else "other", alt))
+            best = next((f for kind in ("cv", "own", "other") for f in found if f[0] == kind), None)
+            if best:
+                out[best[0]].append(best[1])
+        if out["cv"]:
+            out["signed"] += signed
+    return {k: list(dict.fromkeys(v)) for k, v in out.items()}
+
+
 def _harmless_out(text: str) -> str:
     """The text without the stretches that ask nothing of the people: which papers to give, no change of staff later, whose staff counts, for what the people are."""
     text = re.sub(r"\b(?<=bidder )(?:shall|must|should|has\s+to)\s+(?:en)?list\b", " ", text, flags=re.I)  # 'the bidder shall list not fewer than 20 ...'
