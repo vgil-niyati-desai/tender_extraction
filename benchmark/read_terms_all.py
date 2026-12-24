@@ -3,7 +3,7 @@
     python benchmark/read_terms_all.py --out DIR --dry-run         no request: counts tenders, pages and calls
     python benchmark/read_terms_all.py --out DIR --gpu-released    the real run, only after the coordinator has released the GPU
 
-At most 3 requests are open at once, over all tenders together (the model is shared). A second start goes on where the first one stopped: a tender
+At most 2 requests are open at once, over all tenders together (the model is shared). A second start goes on where the first one stopped: a tender
 that is complete with this prompt and this code is not asked again. summary.json and summary.txt name every tender, also those that failed or have
 neither saved pages nor a PDF. Exit code 2 when any tender is missing something.
 """
@@ -25,7 +25,7 @@ from backend.app.settings import settings  # noqa: E402
 ROOT = Path("/home/ubuntu/work")
 SETS = ("train_pool/batch1", "train_pool/batch2", "train_pool/batch3", "train_pool/setB", "train_pool/setC", "profile_test")  # development tenders only
 RUNS = ("system_v2", "system", "extract")
-REQUESTS = 3
+REQUESTS = 2
 SCAN = "could not be read from the scan"
 READING = (reading, list_reader, term_words)  # a change in any of them makes older answers void
 
@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
     out, key = a.out / ("dry" if a.dry_run else "run"), "dry" if a.dry_run else code_key()
     todo = {n: r for n, r in tenders().items() if not a.only or a.only in n}
     rows = [{"tender": n, "gaps": ["no saved pages and no PDF: this tender is not read"]} for n, r in todo.items() if r is None]
-    with cf.ThreadPoolExecutor(REQUESTS) as ex:  # tenders side by side keep the 3 places busy; the gateway holds the limit
+    with cf.ThreadPoolExecutor(REQUESTS) as ex:  # tenders side by side keep the places busy; the gateway holds the limit
         jobs = [ex.submit(one, n, r, out, DryGateway if a.dry_run else lambda: Gateway(cfg), key) for n, r in todo.items() if r is not None]
         for job in cf.as_completed(jobs):
             rows.append(job.result())

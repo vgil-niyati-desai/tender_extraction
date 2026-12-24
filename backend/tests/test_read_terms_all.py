@@ -66,8 +66,8 @@ def test_a_second_start_asks_only_what_is_missing(root, monkeypatch):
     assert len(made) == 5
 
 
-def test_no_more_than_three_requests_at_once():
-    assert run.REQUESTS == 3
+def test_no_more_than_two_requests_at_once():
+    assert run.REQUESTS == 2
 
 
 def test_a_typed_pdf_without_a_run_is_read_from_its_text(root):
