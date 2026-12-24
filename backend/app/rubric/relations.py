@@ -23,6 +23,7 @@ from typing import Any
 
 from ..settings import RUBRIC_STRONG_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
+from .unanswered import note_gap
 
 RELATE_BATCH = 12
 ROW_CHARS = 420
@@ -248,6 +249,7 @@ def ask_relations(rows: list[dict], ask: list[int], gw: Gateway, model: str = RU
             ans = {}
         if not isinstance(ans.get("rows"), list):  # cut off (a rambling difference) or not JSON: once more in two halves
             if not retry:
+                note_gap(gw, "rubric_relate", len(batch))
                 return {}
             half = (len(batch) + 1) // 2
             return {**run(batch[:half], False), **(run(batch[half:], False) if batch[half:] else {})}

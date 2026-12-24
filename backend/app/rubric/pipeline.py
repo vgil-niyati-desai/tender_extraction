@@ -31,7 +31,8 @@ from .amend import apply_changes
 from .second import second_opinion
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
 from .repair import find_gaps, marks_conflict, recheck_marks, scale_groups, validation_gaps
-from .gateway import Gateway
+from .gateway import Gateway, GatewayError
+from .unanswered import note_gap, say_gaps, why_not
 from .html_clean import clean_rubric_text
 from .validate import Sources, validate
 
@@ -210,6 +211,13 @@ def run_pipeline(
 
     document_errors: list[dict] = []
     issues: list[str] = []
+    make_gateway, asked = gateway, []
+
+    def gateway() -> Gateway:
+        gw = make_gateway()
+        if not any(gw is g for g, _ in asked):
+            asked.append((gw, len(getattr(gw, "gaps", []))))
+        return gw
 
     def read(f: TenderFile) -> list[dict]:
         with m.stage("text_extraction", file=f.name) as entry:
@@ -377,7 +385,11 @@ def run_pipeline(
     if problem and cfg.rubric_mode == "sectioned" and ex.session is not None and "tq" in ctxs:
         stage("rechecking marks")  # a conflict, not a gap: one re-read, kept only if code finds it consistent
         with m.stage("marks_recheck"):
-            fixed, entry = recheck_marks(ex.session, raw_used, ctxs["tq"], problem, (rubric.get("evaluation_method") or {}).get("marks_check"))
+            try:
+                fixed, entry = recheck_marks(ex.session, raw_used, ctxs["tq"], problem, (rubric.get("evaluation_method") or {}).get("marks_check"))
+            except GatewayError as error:  # the first answer stays, flagged: a finished rubric is not thrown away for a second look
+                fixed, entry = None, {"section": "tq", "purpose": "rubric_marks_recheck", "conflict": problem, "outcome": f"no answer: {error}"}
+                note_gap(ex.session.gw, "rubric_marks_recheck", why=why_not(error))
         repairs.append(entry)
         if fixed is not None:
             raw_used = fixed
@@ -424,6 +436,8 @@ def run_pipeline(
             for p in base_pages + [pg for _, pgs in amendments for pg in pgs] if p.get("method") != "digital"],
     }
     # Last step, after validation / confidence / second opinion: OCR table markup out of the quotes reviewers read
+    gaps = [g for gw, n in asked for g in getattr(gw, "gaps", [])[n:]]
+    rubric["extraction"]["unanswered"] = say_gaps(rubric, gaps, issues)
     whole_scored_text(rubric, base_pages + [pg for _, pgs in amendments for pg in pgs])
     clean_rubric_text(rubric)
     validation = rubric["validation"]

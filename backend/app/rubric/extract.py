@@ -30,6 +30,7 @@ from typing import Any
 
 from ..settings import RUBRIC_MODEL, RUBRIC_STRONG_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
+from .unanswered import FOUND_NOTHING, note_gap, why_not
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
 from .page_filter import non_rule_page_keys
 from .page_reader import bad_reading
@@ -507,8 +508,9 @@ class Session:
         try:
             parsed = self.call("rubric_extract", section, self.cfg.rubric_first_think, sec_max, user,
                                images)
-        except GatewayError:  # the server failed for longer than the retries last: the second call, on the other model, decides
-            parsed = None
+            why = why_not()
+        except GatewayError as error:  # the server failed for longer than the retries last: the second call, on the other model, decides
+            parsed, why = None, why_not(error)
         empty_pq = (section == "pq" and isinstance(parsed, dict) and not (parsed.get("pq_criteria") or []))
         if parsed is None or empty_pq:
             fb_model = RUBRIC_MODEL if section in ("pq", "tq", "amendments") and RUBRIC_STRONG_MODEL != RUBRIC_MODEL else None
@@ -516,6 +518,10 @@ class Session:
                             images, model_override=fb_model)
             if alt is not None and (not empty_pq or (alt.get("pq_criteria") or [])):
                 parsed = alt
+                if fb_model:
+                    note_gap(self.gw, "rubric_extract", section=section, why=FOUND_NOTHING if empty_pq else why, stand_in=fb_model)
+            elif parsed is None:
+                note_gap(self.gw, "rubric_extract", section=section, why=why)
         return parsed
 
 
@@ -603,14 +609,23 @@ def run_amendment_section(session: Session, amend_ctxs: list[tuple[str, Context]
             continue
         # the three sections always keep their first calls; amendment calls (fallbacks included) stay <= 6
         if session.remaining <= len(SECTIONS) or used >= MAX_AMENDMENT_CALLS:
-            break
-        answer = session.call("rubric_extract", "amendments", session.cfg.rubric_first_think,
-                              session.cfg.rubric_max_tokens, ctx.user, detail=ctx.mode)
-        used += 1
-        if answer is None and used < MAX_AMENDMENT_CALLS and session.remaining > len(SECTIONS):
-            answer = session.call("rubric_retry_thinking_off", "amendments", False, session.cfg.rubric_retry_max_tokens,
-                                  ctx.user, detail=ctx.mode)
+            note_gap(session.gw, "rubric_extract", section="amendments", why="the limit of questions was reached")
+            continue
+        answer, why = None, ""
+        for purpose, think, room in (("rubric_extract", session.cfg.rubric_first_think, session.cfg.rubric_max_tokens),
+                                     ("rubric_retry_thinking_off", False, session.cfg.rubric_retry_max_tokens)):
+            if used and purpose != "rubric_extract" and (used >= MAX_AMENDMENT_CALLS or session.remaining <= len(SECTIONS)):
+                break
             used += 1
+            try:
+                answer = session.call(purpose, "amendments", think, room, ctx.user, detail=ctx.mode)
+                why = why_not()
+            except GatewayError as error:
+                why = why_not(error)
+            if answer is not None:
+                break
+        if answer is None:
+            note_gap(session.gw, "rubric_extract", section="amendments", why=why)
         if not answer:
             continue
         covered.add(name)

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from .authority import row_verdict
 from ..settings import RUBRIC_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
+from .unanswered import note_gap, why_not
 
 ROW_BATCH = 25
 MAX_QA_CALLS = 12
@@ -87,7 +88,10 @@ def classify_rows(name: str, rows: list[dict], gw: Gateway, cfg: Settings) -> QA
                           messages=[{"role": "system", "content": "You read tender pre-bid reply tables. Return strict JSON only."},
                                     {"role": "user", "content": RULES.format(name=name) + listing}])
             data = parse_json_lenient(ans.content) if ans.finish_reason != "length" else {}
-        except (GatewayError, ValueError):
+            if not data:
+                note_gap(gw, "rubric_qa_rows", len(batch), why=why_not(finish_reason=ans.finish_reason))
+        except (GatewayError, ValueError) as error:
+            note_gap(gw, "rubric_qa_rows", len(batch), why=why_not(error))
             data = {}
         out = []
         for x in data.get("rows") or []:

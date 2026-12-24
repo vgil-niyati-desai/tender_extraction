@@ -14,6 +14,7 @@ from typing import Any
 
 from ..settings import RUBRIC_STRONG_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
+from .unanswered import note_gap, why_not
 from .relations import ask_relations, fold_version, in_eligibility_list, restates, settle, signatory_authority
 
 OTHER_FILTER_SYSTEM = "You filter harvested tender clauses categorized as 'other'. Return STRICT JSON only."
@@ -139,15 +140,18 @@ def filter_other_noise(
                 {"role": "user", "content": OTHER_FILTER_RULES + "\n".join(lines)},
             ],
         )
-    except GatewayError:
+    except GatewayError as error:
+        note_gap(gw, "rubric_other_gate", len(cands), why=why_not(error))
         return out, {"checked": len(cands), "retagged": 0, "error": "gateway"}
 
     if res.finish_reason == "length" or not (res.content or "").strip():
+        note_gap(gw, "rubric_other_gate", len(cands), why=why_not(finish_reason=res.finish_reason))
         return out, {"checked": len(cands), "retagged": 0, "error": "empty_or_length"}
 
     try:
         ans = parse_json_lenient(res.content)
     except ValueError:
+        note_gap(gw, "rubric_other_gate", len(cands), why=why_not())
         return out, {"checked": len(cands), "retagged": 0, "error": "not_json"}
 
     by_id = {str(r["id"]): r for r in cands}
@@ -206,15 +210,18 @@ def consolidate_bid_rows(
                 {"role": "user", "content": CONSOL_RULES + "\n".join(lines)},
             ],
         )
-    except GatewayError:
+    except GatewayError as error:
+        note_gap(gw, "rubric_consolidate", len(bid_rows), why=why_not(error))
         return out, {"checked": len(bid_rows), "merged": 0, "retagged": 0, "error": "gateway"}
 
     if res.finish_reason == "length" or not (res.content or "").strip():
+        note_gap(gw, "rubric_consolidate", len(bid_rows), why=why_not(finish_reason=res.finish_reason))
         return out, {"checked": len(bid_rows), "merged": 0, "retagged": 0, "error": "empty_or_length"}
 
     try:
         ans = parse_json_lenient(res.content)
     except ValueError:
+        note_gap(gw, "rubric_consolidate", len(bid_rows), why=why_not())
         return out, {"checked": len(bid_rows), "merged": 0, "retagged": 0, "error": "not_json"}
 
     by_id = {str(r.get("id")): r for r in out if isinstance(r, dict) and r.get("id")}

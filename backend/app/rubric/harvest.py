@@ -24,6 +24,7 @@ from typing import Any
 from ..settings import RUBRIC_MODEL, RUBRIC_STRONG_MODEL, Settings
 from .bds_join import enrich_clauses, extract_bds_entries
 from .gateway import Gateway, GatewayError, parse_json_lenient
+from .unanswered import note_gap
 from .page_filter import (is_employer_procedure_clause, is_template_clause,
                           non_rule_page_keys)
 from .prompt import SYSTEM
@@ -1273,6 +1274,7 @@ def _one_line(text: Any) -> str:
 
 
 def _call(gw: Gateway, cfg: Settings, purpose: str, system: str, user: str, max_tokens: int, think: bool = False) -> dict | None:
+    """The answer, or None (server error, cut off, no JSON): the caller asks again or says so with ``note_gap``."""
     try:
         model_name = RUBRIC_STRONG_MODEL
         res = gw.chat(purpose=purpose, section="harvest", model=model_name, max_tokens=max_tokens, temperature=0.0,
@@ -1399,6 +1401,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     # once more among themselves; the stage check that follows still removes what is no bid condition
     look = [c for c in cands if needs_second_look(c)]
     first = {id(c): c.stage for c in look}
+    again_unanswered = 0
     for c in look:
         c.stage = ""
     with cf.ThreadPoolExecutor(4) as ex:
@@ -1407,7 +1410,10 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         if c.stage == "bid":
             h.second_look += 1
         else:
+            again_unanswered += not c.stage
             c.stage = first[id(c)] or c.stage
+    note_gap(gw, "rubric_harvest_second_look", again_unanswered)
+    note_gap(gw, "rubric_harvest_classify", sum(not c.stage for c in cands))
     for c in cands:  # wording that by the stage definition is a bid condition (a wrong declaration / such conduct rejects the bid)
         if c.stage in ("submission", "none", "later_stage", "") and (bid_by_wording(c.text) or refused_under(c.heading, c.text) or refused_under(announced.get(c.group_id, ""), c.text)):
             c.stage = "bid"
@@ -1469,6 +1475,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     groups = grouped(chosen if short else [c for c in chosen if c.stage == "bid"])
     rules = [] if short else [c for c in chosen if c.stage != "bid"]
     read_from: set[int] = set()  # clauses a row came from
+    unread: dict[int, Clause] = {}  # clauses whose question got no answer; asked again and answered, they are none
     covered: dict[int, list[str]] = {}  # the passages taken from each clause
 
     base_files = {p["file"] for p in pages if p.get("doc_role") != "notice"}
@@ -1488,6 +1495,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     def extract(group: list[Clause], retry: bool = True) -> list[dict]:
         if not take():
             h.skipped_for_budget += len(group)
+            unread.update({id(c): c for c in group})
             return []
         listing = "\n\n".join(f"[{c.id} | {c.file} p.{c.pages[0]} | stage: {c.stage}]"
                               f"{(' (' + c.heading + ')') if c.heading else ''}\n{c.text.strip()}" for c in group)
@@ -1497,7 +1505,10 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             if retry and len(group) > 1:
                 half = len(group) // 2
                 return extract(group[:half], retry=False) + extract(group[half:], retry=False)
+            unread.update({id(c): c for c in group})
             return []
+        for c in group:
+            unread.pop(id(c), None)
         rows = [r for r in ans.get("pq_criteria") or [] if isinstance(r, dict)]
         rows = one_row_per_choice(one_row_per_list(rows, group), group)
         ids = {c.id for c in group}
@@ -1552,6 +1563,8 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         model only names it (or says that it holds no rule for bidders)."""
         listing = "\n".join(f"{k + 1}. {('(' + c.heading[:80] + ') ') if c.heading else ''}{_one_line(c.text)[:400]}" for k, c in enumerate(batch))
         ans = (_call(gw, cfg, "rubric_harvest_name", CLASSIFY_SYSTEM, NAME_RULES + listing, 1500) or {}) if take() else {}
+        if not ans:
+            note_gap(gw, "rubric_harvest_name", len(batch))
         names = ans.get("titles") if isinstance(ans.get("titles"), dict) else {}
         out = []
         for k, c in enumerate(batch):
@@ -1643,6 +1656,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             h.from_text += 1
         for rows in ex.map(name_rules, [rules[i:i + CLASSIFY_BATCH] for i in range(0, len(rules), CLASSIFY_BATCH)]):
             h.rows.extend(rows)
+    note_gap(gw, "rubric_harvest_extract", len(unread), why="the limit of questions was reached" if h.skipped_for_budget else "")
     everywhere = set().union(*furniture.values()) if furniture else set()
     for r in h.rows:  # also the rows whose text is the clause itself, which runs over the page break
         lines = furniture.get(str(r.get("source_file") or ""), everywhere)
@@ -2136,6 +2150,7 @@ def verify_new_rows(rows: list[dict], gw: Gateway, cfg: Settings) -> tuple[list[
 
     with cf.ThreadPoolExecutor(4) as ex:
         list(ex.map(run, batches))
+    note_gap(gw, "rubric_harvest_verify", sum(not r.get("verified_stage") for r in ask))
     keep_with_list(ask)
     for r in ask:  # a prohibition, a threshold or a stated commitment is no matter of how the bid is handed in
         req, st = str(r.get("requirement") or ""), r.get("verified_stage")
@@ -2183,4 +2198,5 @@ def file_roles(files: list[tuple[str, list[dict]]], base_names: list[str], gw: G
     for x in ans.get("files") or []:
         if isinstance(x, dict) and str(x.get("role")) in ROLES:
             out[str(x.get("name"))] = str(x["role"])
+    note_gap(gw, "rubric_file_roles", sum(n not in out for n, _ in files))
     return out

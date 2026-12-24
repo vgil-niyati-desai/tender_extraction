@@ -14,6 +14,7 @@ from typing import Any
 
 from ..settings import RUBRIC_STRONG_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
+from .unanswered import note_gap, why_not
 
 FACT_AUDIT_SYSTEM = (
     "You are a senior Indian public-procurement auditor checking each extracted eligibility row "
@@ -253,9 +254,11 @@ def enrich_missing_facts(
                 messages=[{"role": "system", "content": FACT_AUDIT_SYSTEM}, {"role": "user", "content": user}],
             )
             if not (res.content or "").strip() or res.finish_reason == "length":
+                note_gap(gw, "rubric_fact_enrich", len(batch), why=why_not(finish_reason=res.finish_reason))
                 return []
             ans = parse_json_lenient(res.content)
-        except (GatewayError, ValueError):
+        except (GatewayError, ValueError) as error:
+            note_gap(gw, "rubric_fact_enrich", len(batch), why=why_not(error))
             return []
         by_id = {str(r["id"]): r for r in batch}
         text_of = {str(r["id"]): b for r, b in zip(batch, blocks)}
