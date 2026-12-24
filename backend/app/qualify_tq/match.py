@@ -331,7 +331,8 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
 def _without_slabs(text: str, s: dict[str, Any]) -> str:
     """The row without the printed labels of its marks slabs ('5 to 15 Crores - 3 points'): only where the label's own marks follow it. The same amount beside the words net worth stays."""
     for b in s.get("bands") or []:
-        words = re.findall(r"[A-Za-z]+|\d+(?:\.\d+)?|[<>=\u2265\u2264]+", str(b.get("label") or ""))
+        label = re.sub(r"^.*[A-Za-z]\s*[:\u2013\u2014-]\s*(?=(?:Rs\.?\s*|INR\s*|[<>=\u2265\u2264]\s*)*\d)", "", str(b.get("label") or ""), flags=re.S)  # 'with positive net worth: 5 crore' is the slab '5 crore'
+        words = re.findall(r"[A-Za-z]+|\d+(?:\.\d+)?|[<>=\u2265\u2264]+", label)
         if words:
             text = re.sub(r"(?<![\w.])" + r"[\s.,]*".join(map(re.escape, words)) + r"(?!\w)(?=[\s.:=)\u2013\u2014-]*\d+(?:\.\d+)?\s*(?:marks?|points?|pts)\b)", " ", text, flags=re.I)
     return text
@@ -752,7 +753,7 @@ def _may_stand(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any], r: 
         r.measured += E.read_of_past_work(v, r.units)
     # of a certificate row only the certificate is asked; the name of a project ('ERP for the Goa board') says nothing about what was asked
     asked = [_MEASURED.get(kind, "")] + [" ".join(m.group(0) for m in E._CERT_TOKEN.finditer(str(u["unit"]))) if kind == I.CERT else str(u["unit"]) for u in r.units if not r.past or kind not in (I.EXPERIENCE, I.YEARS)] + r.measured
-    r.word = stand.last_word(ctx, {"item": item, "kind": kind, "asked": asked, "tested": tested, "units": r.units, "pq": r.pq, "scheme": s, "proven_marks": r.proven_marks, "basis": r.basis, "past": r.past,
+    r.word = stand.last_word(ctx, {"item": item, "kind": kind, "asked": asked, "tested": tested, "units": r.units, "pq": r.pq, "scheme": s, "proven_marks": r.proven_marks,
                               "unanswered": unanswered})
     r.stood = r.word.get("stands") is True
     r.notes += [f"{C.TO_ENCLOSE}{w}" for w in r.word.get("enclose") or []]

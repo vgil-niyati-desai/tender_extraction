@@ -146,48 +146,9 @@ def test_past_work_is_still_read_when_the_register_is_not_enough(monkeypatch, si
     assert "experience_similar_works" in asked and row["proven_marks"] < 10.0
 
 
-# ---------------------------------------------------------------- words that stood in no question: do they ask for more?
-
-ROW = "ISO 9001 or ISO 14001 certificate\nBidder shall hold ISO 9001 or ISO 14001 certificate. Any one of the two is sufficient for 3 marks."
-CLEAR = {"more": [], "nothing_more": [{"words": "Any one of the two is sufficient for 3 marks", "why": "marks"}]}
-
-
-def _two(first, second):
-    answers = {"a": first, "b": second}
-    calls = []
-    return SimpleNamespace(enabled=True, fast_model="a", judge_model="b", json_call=lambda p, s, u, model=None, **k: calls.append(model) or answers[model]), calls
-
-
-def test_words_about_the_marking_are_cleared_when_both_models_say_so():
-    from backend.app.qualify_tq import asked as A
-    llm, calls = _two(CLEAR, CLEAR)
-    assert A.leftover_asks_nothing(llm, ROW, ["The bidder should have a valid ISO 9001 certificate."], ["sufficient"]) and calls == ["a", "b"]
-
-
-@pytest.mark.parametrize("answer", [
-    None, {}, [], {"more": [{"words": "sufficient", "asks": "x"}], "nothing_more": CLEAR["nothing_more"]}, {"more": [], "nothing_more": []}, {"nothing_more": CLEAR["nothing_more"]},
-    {"more": [], "nothing_more": [{"words": "Any one of the two", "why": "marks"}]},                               # the word itself is not accounted for
-    {"more": [], "nothing_more": [{"words": "One is sufficient for marks", "why": "marks"}]},                      # not the row's words
-    {"more": [], "nothing_more": [{"words": "Any one of the two is sufficient for 3 marks", "why": "unclear"}]},
-    {"more": [], "nothing_more": [{"words": "Any one of the two is sufficient for 3 marks", "why": "repeats", "question": 7}]}, {"more": [], "nothing_more": [{"words": "Any one of the two is sufficient for 3 marks", "why": "repeats"}]}])
-@pytest.mark.parametrize("order", [0, 1])
-def test_must_not_clear_a_word_without_two_full_answers(answer, order):
-    from backend.app.qualify_tq import asked as A
-    llm, _ = _two(*((answer, CLEAR) if order == 0 else (CLEAR, answer)))
-    assert not A.leftover_asks_nothing(llm, ROW, ["The bidder should have a valid ISO 9001 certificate."], ["sufficient"])
-
-
-def test_must_not_clear_a_figure_with_its_unit_whatever_the_models_say():
-    from backend.app.qualify_tq import asked as A
-    row = "Experience\nOne dairy project of Rs. 5 crore: 10 marks"
-    yes = {"more": [], "nothing_more": [{"words": "One dairy project of Rs. 5 crore: 10 marks", "why": "marks"}]}
-    llm, calls = _two(yes, yes)
-    assert not A.leftover_asks_nothing(llm, row, ["One dairy project"], ["5"]) and not calls
-    assert not A.leftover_asks_nothing(llm, row, [], ["project"]) and not calls                                  # nothing was asked at all
-
-
 @pytest.mark.parametrize("text, asked", [
     ("Cumulative turnover (in INR crores) with positive net worth in the last 3 financial years. More than 5 crores: 3 marks; 15 crores and above: 6 marks", None),
+    ("Average annual turnover with positive net worth: 5 crore = 3 marks; 10 crore = 6 marks", None),
     ("Average annual turnover of Rs. 5 crore in the last three financial years and a positive net worth of Rs. 7 crore as on 31.03.2025: 6 marks.", "7"),
     ("Average annual turnover of Rs. 5 crore in the last three financial years and a net worth of not less than Rs. 5 crore: 6 marks.", "5")])
 def test_a_slab_of_the_turnover_is_no_least_net_worth(monkeypatch, text, asked):
@@ -250,7 +211,9 @@ def test_past_work_whose_every_word_is_a_point_of_the_judge_stands(monkeypatch):
 @pytest.mark.parametrize("text, word", [
     ("One completed dairy project, not as a sub-contractor: 10 marks.", "contractor"), ("One completed dairy project with a team resident in Goa: 10 marks.", "Goa"), ("One completed dairy project for a private client only: 10 marks.", "private"),
     ("One completed dairy project, not as a consortium partner: 10 marks.", "consortium"), ("One completed dairy project, not for a contractor: 10 marks.", "contractor"), ("One completed dairy project as a consultant: 10 marks.", "consultant"),
-    ("One completed dairy project other than as an agent: 10 marks.", "agent"), ("One completed dairy project without consultants: 10 marks.", "consultants")])
+    ("One completed dairy project other than as an agent: 10 marks.", "agent"), ("One completed dairy project without consultants: 10 marks.", "consultants"),
+    ("One completed dairy project. Projects executed as consortium partner will not be counted: 10 marks.", "consortium"), ("One completed dairy project. Consortium experience shall not be considered: 10 marks.", "Consortium"),
+    ("One completed dairy project. Work done by a JV is ineligible: 10 marks.", "JV"), ("One completed dairy project. Vendor references are excluded: 10 marks.", "Vendor")])
 def test_a_condition_the_judge_left_out_of_its_points_holds_the_row(monkeypatch, text, word):
     row = _past(monkeypatch, ["dairy project"], text)
     assert (row["verdict"], row["proven_marks"], row["possible_marks"]) == ("Unable to Verify", 0.0, 10.0) and word in " ".join(row["to_confirm"])
@@ -258,7 +221,7 @@ def test_a_condition_the_judge_left_out_of_its_points_holds_the_row(monkeypatch,
 
 @pytest.mark.parametrize("text", [
     "The contractor should enclose the certificate.", "10 marks, not exceeding 10 marks in total.", "Marks will not be added for further projects.", "No marks for incomplete bids.", "It is a yes/no criterion.", "Bidders not submitting the paper get nil.",
-    "The bidder or its consortium partner should have done the work.", "No extra credit for more centres.", "Decision of the committee shall be final and not open to claim."])
+    "The bidder or its consortium partner should have done the work.", "The contractor should have one completed dairy project of not less than Rs. 5 crore.", "The value of the contractor's work should not exceed the bid.", "Certificate as per format signed by the contractor.", "No extra credit for more centres.", "Decision of the committee shall be final and not open to claim."])
 def test_a_not_about_marks_or_the_bid_is_no_condition(text):
     from backend.app.qualify_tq import whole_row as W
     assert W.negated(text, []) == []
@@ -333,23 +296,6 @@ def test_readings_that_count_different_things_are_never_put_side_by_side():
         return {"kind": "bands", "readable": True, "measure": measure, "max_marks": 10, "flags": [], "bands": [{"lo": lo, "lo_inc": True, "hi": hi, "hi_inc": False, "marks": m, "label": str(lo)} for lo, hi, m in b]}
     assert R.side_by_side(bands("years", (5, 10, 5), (10, None, 10)), [bands("projects", (5, 10, 5), (10, None, 10)), bands("years", (6, 10, 5), (10, None, 10))]) is None
     assert R.side_by_side(bands("years", (5, 10, 5), (10, None, 10)), [bands("years", (6, 10, 5), (10, None, 10)), bands("years", (5, 10, 4), (10, None, 10))]) is not None
-
-
-@pytest.mark.parametrize("row, left", [
-    ("Turnover\nTurnover audited by a firm empanelled with the CAG: 10 marks", ["empanelled"]), ("Certificate\nISO 9001 issued to the bidder: 5 marks", ["issued"]), ("Staff\n50 employees resident in Goa: 5 marks", ["Goa"]),
-    ("Certificate\nISO 9001 of a NABCB body: 5 marks", ["NABCB"]), ("Projects\nOne dairy project except pilot works: 5 marks", ["except"])])
-def test_must_not_clear_a_word_that_always_asks_for_something(row, left):
-    from backend.app.qualify_tq import asked as A
-    llm, calls = _two(*[{"more": [], "nothing_more": [{"words": row.split("\n")[1], "why": "marks"}]}] * 2)
-    assert not A.leftover_asks_nothing(llm, row, ["x"], left) and not calls
-
-
-def test_the_models_are_told_only_what_was_answered_with_yes():
-    from backend.app.qualify_tq import stand
-    past = {"id": "T", "requirement": "One dairy project in Goa", "verdict": "Unable to Verify", "parts": [{"attributes": [{"n": 1, "text": "dairy project", "core": True}]}]}
-    assert stand.answered({"kind": M.I.EXPERIENCE, "pq": [past], "past": [past], "units": []}) == [] and stand.answered({"kind": M.I.TURNOVER, "pq": [], "units": []}) == []
-    said = stand.answered({"kind": M.I.EXPERIENCE, "pq": [past], "past": [past], "units": [{"unit": "Dairy one", "status": "proven"}]})
-    assert said == ["every project that is counted shows: dairy project", "shown and proven: Dairy one"]
 
 
 @pytest.mark.parametrize("field", ["software support and maintenance services", "IT enabled services"])

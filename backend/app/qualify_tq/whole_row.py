@@ -187,12 +187,16 @@ _SIZE = re.compile(r"(?<![\d.,])(\d[\d,.]*)\s*(?:(?:lakhs?|crores?|thousand|mill
 
 # who somebody is towards the buyer: filler in 'the contractor should have ...', a condition in 'not as a consortium partner'
 _PARTY = re.compile(r"(?:sub-?)?(?:contractors?|consultants?|consorti(?:um|a)|partners?|integrators?|vendors?|suppliers?|agents?|dealers?|resellers?|members?|associates?|agenc(?:y|ies)|jv|joint|venture)$", re.I)
-_OPENS = re.compile(r"\b(not|no|nor|neither|without|except(?:ing|ed)?|excluding|other\s+than|only|as\s+an?)\s+((?:[A-Za-z][A-Za-z'\u2019/-]*[\s,]*){1,6})", re.I)
+_OPENS = re.compile(r"\b(not|no|nor|neither|without|except(?:ing|ed)?|excluding|other\s+than|only|as(?:\s+an?)?)\s+((?:[A-Za-z][A-Za-z'\u2019/-]*[\s,]*){1,6})", re.I)
 # a 'not' about the marks, the bid or a figure, never about the bidder: 'not exceeding 9', 'will not be added', 'not less than', 'no extra credit'
 _NOT_OF_MARKS = set("more less later earlier exceed exceeds exceeding exceeded beyond above below be been is are was were will shall may can to add added count counted consider considered entertain entertained accept accepted allow "
                     "allowed award awarded give given get gets carry carries earn earns score scored applicable require required necessary mandatory limited mark marks point points credit credits extra additional weightage claim claimed "
                     "increase increased partial proportionate change changed responsible available submitted enclosed furnished found legible complete completed incomplete met meeting meet comply complying received any other such the a an of for "
-                    "in on at by from than and or it its their this that these those so also only if then case bid bids tender tenders bidder bidders proposal evaluation evaluated opening date time number nos no not as with per criterion criteria marking otherwise else yes".split())
+                    "in on at by from than and or it its their this that these those so also only if then case bid bids tender tenders bidder bidders proposal evaluation evaluated opening date time number nos no not as with per criterion criteria marking otherwise else yes rs inr cr crore crores lakh lakhs year years month months".split())
+
+
+# a clause that leaves something out, on whichever side of it the party stands: 'projects executed as consortium partner will not be counted', 'consortium experience shall not be considered'
+_LEAVES_OUT = re.compile(r"\b(?:not|no|nor|neither|without|cannot|never|except(?:ing|ed)?|exclu\w*|ineligible|disqualif\w*|disallow\w*|reject\w*|ignored|barred|debarred)\b(?!\s+(?:be\s+)?(?:less|more|later|earlier|exceed\w*|added|below|above|older)\b)", re.I)
 
 
 def negated(whole: str, asked: list[str]) -> list[str]:
@@ -203,8 +207,13 @@ def negated(whole: str, asked: list[str]) -> list[str]:
     for m in _OPENS.finditer(whole):
         words = re.findall(r"[A-Za-z]+", m.group(2))
         party = [w for w in words if _PARTY.match(w)]
-        plain = [] if re.match(r"only|as\s", m.group(1), re.I) else [w for w in words[:4] if w.lower() not in _NOT_OF_MARKS]
+        if re.match(r"as\b", m.group(1), re.I):  # 'as consortium partner', not 'as per ... of the contractor'
+            party = [w for w in words[:2] if _PARTY.match(w)]
+        plain = [] if re.match(r"only|as\b", m.group(1), re.I) else [w for w in words[:4] if w.lower() not in _NOT_OF_MARKS]
         out += [w for w in party or (plain if not any(limits(w) for w in words[:4]) else []) if w.lower().rstrip("s") not in said]
+    for clause in re.split(r"[.;\n|()\[\]]+", whole):
+        if _LEAVES_OUT.search(clause):
+            out += [w for w in re.findall(r"[A-Za-z]+", clause) if _PARTY.match(w) and w.lower().rstrip("s") not in said]
     return out
 
 
