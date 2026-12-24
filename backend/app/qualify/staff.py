@@ -81,19 +81,33 @@ _BY_FIELD = re.compile(rf"\b(?:{_PEOPLE}|{_EXPERTS})\b", re.I)  # 'professionals
 def role_row(crit: dict[str, Any]) -> bool:
     """The row names a role to be filled by a person, and is no plain headcount or count of certified people."""
     roles = [p for p in crit.get("personnel") or [] if isinstance(p, dict) and p.get("role")]
-    return bool(roles) and not any(C._GENERIC_ROLE.search(str(p["role"])) or _PLAIN_COUNT.search(str(p["role"])) for p in roles)
+    return bool(roles) and not any(C._GENERIC_ROLE.search(str(p["role"])) or _counted(p, crit) for p in roles)
+
+
+_PAID = re.compile(r"\bpay\s?roll|\bon[\s-]?rolls?\b|\bon\s+(?:its|the|their)\s+rolls?\b", re.I)
+
+
+def _counted(role: dict[str, Any], crit: dict[str, Any]) -> bool:
+    """A number of people and no role: 'employees in India', or a group described by a field that must be on the payroll."""
+    return bool(_PLAIN_COUNT.search(str(role["role"])) or _BY_FIELD.search(str(role["role"])) and _PAID.search(str(crit.get("requirement") or "")))
 
 
 def _for_the_headcount(crit: dict[str, Any]) -> dict[str, Any]:
     """'employees in India' is a headcount, but checks.py knows only the bare word as one: such a row is read from its own sentence."""
     roles = [p for p in crit.get("personnel") or [] if isinstance(p, dict) and p.get("role")]
-    odd = [p for p in roles if _PLAIN_COUNT.search(str(p["role"])) and not C._GENERIC_ROLE.search(str(p["role"])) and not C._cert_count_ask(p)]
-    return {**crit, "personnel": []} if odd and len(odd) == len(roles) else crit
+    odd = [p for p in roles if _counted(p, crit) and not C._GENERIC_ROLE.search(str(p["role"])) and not C._cert_count_ask(p)]
+    if not odd or len(odd) != len(roles):
+        return crit
+    said, one = str(crit.get("requirement") or ""), odd[0]
+    if len(odd) == 1 and one.get("count") and not re.search(r"\d", said):  # the number stands in another cell of the table
+        said = f"{said} (at least {int(one['count'])} {one['role']} on its payroll)"
+    return {**crit, "requirement": said, "personnel": []}
 
 
 def rows(rubric: dict[str, Any]) -> list[dict[str, Any]]:
-    """The staff rows a run judges: those that decide the bid or earn marks. What only the winner must bring is not judged. Role rows say which check reads them."""
-    return [{**r, "_types": [CHECK]} if role_row(r) else _for_the_headcount(r) for r in rubric.get("staff_requirements") or []
+    """The staff rows a run judges: those that decide the bid or earn marks. What only the winner must bring is not judged. Rows about people say which check
+    reads them: a headcount to be shown by an undertaking is still a headcount."""
+    return [{**r, "_types": [CHECK]} if role_row(r) else {**_for_the_headcount(r), "_types": ["personnel"]} if any(p.get("role") for p in r.get("personnel") or [] if isinstance(p, dict)) else r for r in rubric.get("staff_requirements") or []
             if (r.get("stage") or "bid") in ("bid", "scoring") and (r.get("status") or "active") == "active"]
 
 
@@ -194,6 +208,94 @@ def personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str
     return parts
 
 
+_KIND_OF_STAFF = re.compile(r"\b(?:technically\s+qualified|technical\w*|qualified|certified|skilled|experts?|specialists?|engineers?|professionals?|graduates?|software|developers?)\b|\b(?-i:IT)\b", re.I)
+_BUSY_WITH = re.compile(r"\b(?:working|engaged|deployed|experienced?|speciali[sz]\w+)\s+(?:on|in|with)\b", re.I)
+_TECHNICAL = re.compile(r"\bcomputer|\bsoftware\b|\binformation\s+technology\b|\bengineering\b|\btechnology\b|\boracle\b|\baws\b|\bazure\b|\bmicrosoft\b|\bcisco\b|\bred\s?hat\b", re.I)
+_DONE = re.compile(r"\bhas\s+(?:successfully\s+)?completed\b", re.I)
+_DEGREES = {"BE", "BTECH", "ME", "MTECH", "BCA", "MCA"}
+
+
+def kind_asked(crit: dict[str, Any]) -> str | None:
+    """What the counted people must be beyond being employed ('technical experts'); None for a plain headcount."""
+    said = str(crit.get("requirement") or "")
+    if C._TOTAL_INCLUDING.search(said):
+        return None
+    about = " ".join(s for s in re.split(r"(?<=[.;])\s+|\n", said) if _STAFF_WORDS.search(s) or _BY_FIELD.search(s) or _PAID.search(s))
+    kind = C.staff_kind(said) or ((m := _KIND_OF_STAFF.search(about)) and m.group(0))
+    return kind or ((m := _BUSY_WITH.search(about)) and m.group(0)) or None
+
+
+def _on_the_return(ctx: Ctx, ecr: dict[str, Any]) -> list[tuple[dict[str, Any], int]]:
+    """[(person of the staff register, line of the return)]: the first and last name of one person in the line of one member. A name that fits two is left out."""
+    words = lambda s: [w for w in re.findall(r"[a-z]+", str(s or "").lower()) if len(w) > 1]  # noqa: E731
+    lines: dict[int, set[str]] = {}
+    for text in ctx.doc(str(ecr["doc"]["id"]), None, 400000)[1].values():
+        found = list(re.finditer(r"(?<!\S)(\d{1,5})\s+\d{12}(?!\d)", text))
+        for m, after in zip(found, [*(x.start() for x in found[1:]), len(text)]):
+            lines[int(m.group(1))] = set(words(re.match(r"\D*", text[m.end():after]).group(0)))
+    fits = [(p, n) for p in ctx.pms.get("staff", company=OWN).get("staff") or [] if len(who := words(p.get("full_name"))) > 1 for n, name in lines.items() if {who[0], who[-1]} <= name]
+    return [(p, n) for p, n in fits if sum(q is p for q, _ in fits) == 1 and sum(k == n for _, k in fits) == 1]
+
+
+def _shows_kind(ctx: Ctx, person: dict[str, Any], kind: str, by_cv: bool, ref: date) -> dict[str, Any] | None:
+    """The paper that shows a person to be of the kind asked: a degree or professional certificate filed as theirs with their name on it (a course is none); a CV
+    where the tender takes CVs, if every CV of the person shows it."""
+    who = re.findall(r"[a-z]+", str(person.get("full_name") or "").lower())
+    for type_ in ("Educational Certificate", "Certification"):
+        for hit in ctx.pms.get("search", q=str(person["full_name"]), type=type_, limit=50).get("results") or []:
+            meta, pages = ctx.doc(str(hit["id"]))
+            for n, text in pages.items() if meta.get("employee_id") == person.get("id") else ():
+                line = next((s.strip() for s in text.split("\n") if _TECHNICAL.search(s)), None)
+                if line and {who[0], who[-1]} <= set(re.findall(r"[a-z]+", text.lower())) and not _ATTENDED.search(text) and not _DONE.search(text) and not _in_force(text, ref):
+                    return _shown((meta, pages), {"page": n, "quote": line}, f"{type_.lower()} in the person's name", False)
+    papers = _cvs(ctx, person) if by_cv else []
+    trained = re.search(r"qualified|graduate|technical", kind, re.I)
+    seen = [next((d for d in cv.degrees(pages, ref) if d["degree"] in _DEGREES), None) if trained else
+            cv.says_role(pages, lambda t: any(_names_role(x, t) for x in ("Software Developer", "Software Engineer", "Programmer"))) for _, pages in papers]
+    return _shown(papers[0], seen[0], "the CV shows it", False) if seen and all(seen) else None
+
+
+def _of_the_kind(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, p: dict[str, Any], ecr: dict[str, Any], kind: str, ref: date) -> None:
+    """DECISIONS 21.4: the total of a payroll return proves the number of people only. What they must be counts for those on the return, matched by name, whose
+    own paper shows it."""
+    need = int(re.match(r"At least (\d+)", p["part"]).group(1))
+    listed, shown, ids = _on_the_return(ctx, ecr), [], []
+    for person, line in listed:
+        got = _shows_kind(ctx, person, kind, cv_is_proof(crit), ref)
+        if got and (kept := bag.add_quote(got["meta"], got["pages"], got["quote"], fact=f"{_label(person)}, line {line} of the payroll return: {got['says']}", supports=f"{kind}",
+                                          extracted_by="pattern", page=got["page"])):
+            shown.append(_label(person))
+            ids.append(kept)
+    busy = _BUSY_WITH.search(str(crit.get("requirement") or ""))
+    proven = len(shown) >= need and not busy
+    p["qualified_shown"] = 0 if busy else len(shown)
+    p["evidence_ids"] += ids
+    p["explanation"] = f"{p['explanation']} The payroll return proves the number of people only. {len(listed)} of its {ecr['members']} members match one person on the staff register by name; " \
+        f"{len(shown)} of these have a paper that shows '{kind}' ({need} asked)."
+    p["explanation"] = re.sub(r"; not checked: whether \d+ of them are [^(]*\([^)]*\)", "", p["explanation"])  # checked here
+    p["gaps"] = [g for g in p.get("gaps") or [] if not re.fullmatch(r"\d+ .* staff not shown", g)]
+    p["needs_review"] = [x for x in p.get("needs_review") or [] if not x.startswith("not checked: that ")]
+    if proven:
+        if p["verdict"] == PARTIAL and ecr["members"] >= need and not p["gaps"]:  # only the kind was open
+            p["verdict"] = MEETS
+        p["needs_review"] = [*p["needs_review"], STILL_HERE, "people were matched to the payroll return by name: check for namesakes"]
+        return
+    if p["verdict"] == MEETS:
+        p["verdict"] = PARTIAL
+    gap = f"'{kind}' shown for {len(shown)} of the {need} people asked" + (f"; that they are '{busy.group(0)}' the work named is for a person to confirm" if busy else "")
+    p["gaps"] = [gap, *(p.get("gaps") or [])]
+    p["fixable"] = [*(p.get("fixable") or []), "degree or professional certificates of staff who are on the payroll return"]
+
+
+_COUNT_SENTENCE = re.compile(r"\bpay\s?roll|\brolls?\b|\bexperts?\b|\bspecialists?\b|\bdevelopers?\b", re.I)
+
+
+def still_unchecked(parts: list[dict[str, Any]], unchecked: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The conditions no check read, without the sentence of the headcount itself: '100 on its payroll' and '20 experts' are words checks.py does not know as staff."""
+    counted = any(str(p.get("part")).startswith("At least ") for p in parts)
+    return [u for u in unchecked if not (counted and str(u.get("part")).startswith("Condition not checked") and re.search(r"\d", u["part"]) and _COUNT_SENTENCE.search(str(u["explanation"])))]
+
+
 _AND_ESI = re.compile(r"\bE?PF\b\W+(?:and|&)\W+\bESIC?\b|\bESIC?\b\W+(?:and|&)\W+\bE?PF\b", re.I)
 
 
@@ -236,6 +338,8 @@ def _payroll_rule(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, parts: list[
         if page:
             p["evidence_ids"].append(page)
             p["payroll_shown"] = ecr["members"]
+            if (kind := kind_asked(crit)) and ref:
+                _of_the_kind(ctx, crit, bag, p, ecr, kind, ref)
             continue
         why = "the date the number is asked for is not known" if not dated else "the number of members could not be confirmed on the pages of the payroll return" if ecr else \
             "no payroll paper dated on or before the date asked is on file; a later one does not prove the number"
@@ -580,9 +684,6 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
 
 # ---------------------------------------------------------------- marks
 
-_KIND_OF_STAFF = re.compile(r"\b(?:technical\w*|qualified|certified|engineers?|professionals?|graduates?|software|developers?)\b|\bIT\b", re.I)
-
-
 def _scale(row: dict[str, Any], tq: list[dict[str, Any]]) -> dict[str, Any]:
     """The row of the marks table this staff row was read from, with all its steps; else the staff row itself."""
     named = next((q for q in tq if row.get("scored_by") and q.get("id") == row["scored_by"]), None)
@@ -606,7 +707,7 @@ def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[
         return verdict
     item, note = _scale(row, tq), ""
     most, own = float(item.get("max_marks") or 0), [p for p in verdict["parts"] if not p.get("report") and not p.get("formality")]
-    proven = possible = 0.0
+    proven, possible, half = 0.0, 0.0, False
     roles = [p for p in own if p.get("check_type") == CHECK]
     certified = next((p for p in own if "people_shown" in p), None)
     rule = S.read(item) if most else {"kind": "person", "person_reason": "the marks of this row are not printed or were not read"}
@@ -620,16 +721,17 @@ def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[
         note = f"{certified['people_shown']} people with the certificate itself"
     else:
         paid, listed = _payroll(ctx, own)
-        kind = _KIND_OF_STAFF.search(str(row.get("requirement") or ""))
+        kind, known = kind_asked(row), next((p["qualified_shown"] for p in own if "qualified_shown" in p), 0)
         reached, hoped = (S.marks_range(rule, n)[0] if n else 0.0 for n in (paid, listed))
-        proven = 0.0 if kind or paid is None else reached
+        proven = 0.0 if paid is None else reached if not kind else S.marks_range(rule, known)[0] if known else 0.0
+        half = bool(kind and reached)  # the number of people is proven, what they are is not
         possible = max(reached, hoped) - proven
         note = f"{paid if paid is not None else 'no'} people on the payroll paper for the date asked, {listed} on the staff register" + \
-            (f"; the payroll paper does not say who is '{kind.group(0)}'" if kind else "")
+            (f"; the payroll paper does not say who is '{kind}', shown for {known} by their own papers" if kind else "")
     if proven >= most > 0 and verdict["verdict"] != MEETS:  # a check held the row back: full marks are not proven past it
         proven, possible = 0.0, most
     person = most - proven - possible if rule["kind"] == "person" and not proven and not possible else 0.0
-    answer = MEETS if most and proven >= most else PARTIAL if proven > 0 else UTV
+    answer = MEETS if most and proven >= most else PARTIAL if proven > 0 or half and verdict["verdict"] == PARTIAL else UTV  # DECISIONS 21.4 for the second
     line = f"Marks: {proven:g} of {most:g} proven, {possible:g} more possible" + (f", {person:g} given by a person" if person else "") + (f" ({note})" if note else "") + "."
     return {**verdict, "verdict": answer, "evidence_verdict": verdict["verdict"], "max_marks": most, "proven_marks": round(proven, 2), "possible_marks": round(possible, 2),
             "needs_person_marks": round(person, 2), "explanation": f"{line}\n{verdict.get('explanation') or ''}"}

@@ -216,7 +216,8 @@ def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     # done for the whole sentence it would stop a Meets before its second condition was looked at
     if basis != "declaration" and (crit.get("_only") or not ctx.llm.enabled or getattr(ctx.llm, "unguarded", "")):
         parts += unread.unread_parts(crit, types, parts)
-    parts += checks.unchecked_parts(crit, types)  # conditions with no automatic check are shown, never skipped
+    unchecked = checks.unchecked_parts(crit, types)  # conditions with no automatic check are shown, never skipped
+    parts += staff.still_unchecked(parts, unchecked) if ctx.staff_rows else unchecked
     review = checks.classification_notes(crit, types)  # wording and category disagree: say so
     if review and parts:
         target = next((p for p in parts if not p.get("formality")), parts[0])

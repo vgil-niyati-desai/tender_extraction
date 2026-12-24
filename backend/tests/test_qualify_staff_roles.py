@@ -279,19 +279,19 @@ def test_long_experience_in_something_else_fills_no_role():
 STEPS = "More than 100 and up to 150 employees on its payroll - 5 marks; more than 150 employees - 10 marks"
 
 
-def ecr_pages(members, listed=None):
+def ecr_pages(members, listed=None, names=()):
     """A payroll return with one line per member: a made-up 12-digit number each."""
-    lines = [f"{n} {100000000000 + n} MEMBER {n} 15000" for n in range(1, (members if listed is None else listed) + 1)]
+    lines = [f"{n} {100000000000 + n} {names[n - 1] if n <= len(names) else 'MEMBER'} {n} 15000" for n in range(1, (members if listed is None else listed) + 1)]
     return {"1": "\n".join(["EMPLOYEE'S PROVIDENT FUND", "ELECTRONIC CHALLAN CUM RETURN STATEMENT", "Return File Id", "999999999999", *lines[:50]]), "2": "\n".join(lines[50:])}
 
 
-def _scored(tmp_path, row_, *, wage="Dec 2025", filed="2026-01-10", listed=None, bid="01/02/2026", payroll=None, people=(), papers=(), tq=(), guarded=False, register=100):
+def _scored(tmp_path, row_, *, wage="Dec 2025", filed="2026-01-10", listed=None, bid="01/02/2026", payroll=None, on_return=(), people=(), papers=(), tq=(), guarded=False, register=100):
     path = tmp_path / "rubric.json"
     path.write_text(json.dumps({"tender_meta": {"final_submission_date": bid} if bid else {}, "tq_criteria": list(tq), "staff_requirements": [{"id": "ST-1", "stage": "scoring", **row_}]}))
     pms = PMS(people, papers)
     ask_pms = pms.get
     paper = {"id": "e1", "document_type": "PF Return (ECR)", "issue_date": filed, "file_name": f"EPF ECR return, wage month {wage} ({payroll} members).pdf"}
-    pms.docs["e1"] = (paper, ecr_pages(payroll or 0, listed))
+    pms.docs["e1"] = (paper, ecr_pages(payroll or 0, listed, on_return))
     pms.get = lambda command, **a: {"company_documents": [dict(paper)] if payroll else []} if command == "company" else \
         {"by_company": [["VGIL", register], ["Fintech", 5]]} if command == "staff_stats" else ask_pms(command, **a)
     llm = QualifyLLM(enabled=False, **({} if guarded else {"unguarded": "test of the rules alone"}))
@@ -314,7 +314,7 @@ def test_full_marks_never_pass_a_check_that_held_the_row_back(tmp_path):
 
 def test_a_payroll_paper_does_not_say_who_is_qualified(tmp_path):
     got = _scored(tmp_path, {**HEADS, "requirement": STEPS.replace("employees on", "software professionals on")}, payroll=160)["criteria"][0]
-    assert got["proven_marks"] == 0 and got["possible_marks"] == 10 and "does not say who is 'software'" in got["explanation"]
+    assert got["proven_marks"] == 0 and got["possible_marks"] == 10 and "does not say who is 'software professionals'" in got["explanation"]
 
 
 def test_the_steps_are_read_from_the_row_of_the_marks_table(tmp_path):
@@ -383,3 +383,75 @@ def test_a_headcount_that_is_met_cites_the_page_of_the_return_and_nobodys_data(t
 def test_pf_and_esi_are_two_things_to_show(tmp_path):
     got = _scored(tmp_path, {"requirement": "At least 100 employees registered under PF and ESI", "category": "manpower_strength", "stage": "bid"}, payroll=160, register=200)["criteria"][0]
     assert got["verdict"] == PARTIAL and any(p["part"].endswith("under ESI") and p["verdict"] == UTV for p in got["parts"])
+
+
+EXPERTS = {"title": "Technical experts", "requirement": "The bidder must have at least 3 technical experts on its payroll", "category": "manpower_strength", "stage": "bid",
+           "personnel": [{"role": "technical experts", "count": 3}]}
+NAMES = ("ASHA KUMAR", "RAVI SHAH", "MEENA RAO", "ASHA B KUMAR")
+
+
+def _experts(tmp_path, row_=EXPERTS, *, papers=(0, 1, 2), on_return=NAMES[:3], text="B.Tech Computer Engineering, passed on 12.06.2012", cvs=None, payroll=160):
+    """People 0 to 2 of the register, each with a paper filed as theirs, against a payroll return."""
+    people = [{"full_name": n.title(), "cvs": [cvs] if cvs else []} for n in NAMES[:3]]
+    make = PMS.__init__
+
+    def filed(self, *a, **kw):
+        make(self, *a, **kw)
+        for k in papers:
+            self.docs[f"d{k}"] = ({"id": f"d{k}", "file_name": f"d{k}.pdf", "document_type": "Educational Certificate", "employee_id": f"p{k + 1}"}, {"1": f"{NAMES[k].title()}\n{text}"})
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(PMS, "__init__", filed)
+        return _scored(tmp_path, row_, payroll=payroll, people=people, on_return=on_return)["criteria"][0]
+
+
+def test_a_payroll_total_alone_never_meets_a_headcount_of_experts(tmp_path):  # DECISIONS 21.4
+    got = _experts(tmp_path, papers=())
+    assert got["verdict"] == PARTIAL and any("'technical experts' shown for 0 of the 3" in g for g in got["gaps"])
+
+
+def test_enough_people_of_the_return_with_a_paper_of_their_own_meet_it(tmp_path):  # DECISIONS 21.4
+    got = _experts(tmp_path)
+    assert got["verdict"] == MEETS and any("line 2 of the payroll return" in e["fact"] for e in got["evidence"]) and any("namesakes" in r for r in got["review_reasons"])
+    assert _experts(tmp_path, papers=(0, 1))["verdict"] == PARTIAL
+
+
+@pytest.mark.parametrize("case", [
+    {"on_return": NAMES[:2]},  # the third is not on the return
+    {"on_return": (*NAMES[:3], NAMES[3])},  # two members could be the same person
+    {"text": "has completed Software Basics 101, 12.06.2012"}, {"text": "Certificate of Participation, Software workshop, 12.06.2012"},  # courses
+    {"text": "B.Tech Computer Engineering, passed on 12.05.2026"},  # after the bid
+    {"papers": (), "cvs": cv_text("Software Developer", "Jan 2012")}])  # the tender does not take CVs
+def test_who_does_not_count_as_an_expert_of_the_return(tmp_path, case):  # DECISIONS 21.4
+    assert _experts(tmp_path, **case)["verdict"] == PARTIAL
+
+
+def test_a_cv_shows_the_kind_only_where_the_tender_takes_cvs_and_every_cv_says_it(tmp_path):
+    asks = {**EXPERTS, "requirement": "The bidder must have at least 3 software developers on its payroll", "evidence_required": "CVs of the staff"}
+    assert _experts(tmp_path, asks, papers=(), cvs=cv_text("Software Developer", "Jan 2012"))["verdict"] == MEETS
+    assert _experts(tmp_path, asks, papers=(), cvs=cv_text("Sales Officer", "Jan 2012"))["verdict"] == PARTIAL
+
+
+def test_work_the_people_must_do_is_for_a_person_to_confirm(tmp_path):
+    got = _experts(tmp_path, {**EXPERTS, "requirement": EXPERTS["requirement"] + " working on mobile applications"})
+    assert got["verdict"] == PARTIAL and any("for a person to confirm" in g for g in got["gaps"])
+
+
+def test_a_scored_headcount_of_experts_is_partial_with_no_marks_when_only_the_total_is_shown(tmp_path):  # DECISIONS 21.4
+    steps = {"requirement": "Technically qualified professionals on payroll", "marking": "50 to 100 - 5 marks; more than 100 - 10 marks", "category": "manpower_strength", "max_marks": 10,
+             "stage": "scoring", "personnel": [{"role": "technically qualified professionals", "count": 50}]}
+    got = _experts(tmp_path, steps)
+    assert (got["proven_marks"], got["possible_marks"], got["verdict"]) == (0, 10, PARTIAL)
+    assert _experts(tmp_path, steps, payroll=30)["verdict"] == UTV  # the number of people is not proven either
+
+
+def test_a_group_on_the_payroll_is_a_headcount_and_a_total_with_examples_is_a_plain_one():
+    group = {"requirement": "on its payroll minimum 20 IT professionals/software developers", "personnel": [{"role": "IT professionals/software developers", "count": 20}]}
+    assert not staff.role_row(group) and staff.kind_asked(group)
+    assert staff.kind_asked({"requirement": "minimum of 100 employees, including technical and support staff"}) is None
+    assert staff.kind_asked({"requirement": "The firm must know software. It must have 100 employees on its payroll"}) is None
+
+
+def test_other_conditions_beside_the_headcount_stay_unchecked(tmp_path):
+    got = _experts(tmp_path, {**EXPERTS, "requirement": EXPERTS["requirement"] + ". The bidder must have run a call desk for 24 hours"})
+    assert got["verdict"] != MEETS and any("call desk" in g for g in got["gaps"])
