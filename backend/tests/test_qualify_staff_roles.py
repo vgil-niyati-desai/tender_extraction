@@ -1004,8 +1004,7 @@ def test_r37_the_number_of_projects_is_not_taken_as_marks(words, marks, need):
 
 ROLE_CLASSES = ["CV signed by the authorised signatory to be enclosed.", "Submit CV in Form T-7.", "CV to be submitted in the prescribed format.", "CVs duly attested by the HR head shall be attached as per Annexure XIII.",
                 "Key personnel shall not be substituted after award without the prior written approval of the Authority.", "Any substitute shall be of equal or better qualification.", "The same person may not hold more than one role."]
-HEAD_CLASSES = ["The bidder should submit an undertaking to this effect on its letterhead.", "Self-declaration duly signed by the authorised signatory to be enclosed.", "A certificate of the Human Resources head together with the most recent Provident Fund or ESI return shall be attached.",
-                "Appointment letters shall be furnished in support."]
+HEAD_CLASSES = ["The bidder should submit an undertaking to this effect on its letterhead.", "Self-declaration duly signed by the authorised signatory to be enclosed.", "The most recent Provident Fund or ESI return shall be attached."]
 
 
 @pytest.mark.parametrize("sentence", ROLE_CLASSES)
@@ -1023,6 +1022,11 @@ def test_a_known_class_of_sentence_does_not_keep_a_headcount_from_meets(tmp_path
     text = f"The bidder should have on its payroll not fewer than 100 employees overall for the proper execution of the Project. {sentence}"
     assert ask(text, "a")["verdict"] == MEETS, ask(text, "b")["gaps"]
     assert ask(text + " All are engineers.", "c")["verdict"] != MEETS and ask(text.replace("overall", "with ITIL"), "d")["verdict"] != MEETS
+
+
+@pytest.mark.parametrize("sentence", ["A certificate of the Human Resources head together with the most recent Provident Fund or ESI return shall be attached.", "Appointment letters shall be furnished in support."])
+def test_a_sentence_about_papers_leaves_no_word_unread(sentence):  # whether the paper is there is for the check of the proof
+    assert staff.left_open({"requirement": f"The bidder must have at least 100 employees on its payroll. {sentence}", "counted": [{"role": "employees", "count": 100}]}, None) == ""
 
 
 def test_a_list_of_other_positions_asks_nothing_of_this_one_and_is_named_unless_another_row_checks_it():
@@ -1136,9 +1140,68 @@ def test_r46_certificates_are_the_certificate_part_where_one_is_asked():
     assert staff.cv_is_proof(crit, True) and not staff.cv_is_proof(crit, False) and not staff.cv_is_proof({**crit, "evidence_required": "CVs and experience certificates"}, True)
 
 
-@pytest.mark.parametrize("proof, words, named", [("EPF return", ". HR certificate to be submitted", "HR certificate"), ("EPF return", ". Submit self declaration", "self declaration"), ("HR certificate", "", "HR certificate"), ("EPF return and list of employees", "", "list of employees"),
-                                                 ("EPF return", "", None), ("PF challan or ESI return", "", None), (None, "", None)])
-def test_r47_a_headcount_names_the_other_papers_asked(tmp_path, proof, words, named):
-    got = _scored(tmp_path, {"requirement": f"The bidder must have at least 100 employees on its payroll{words}", "stage": "bid", "category": "manpower_strength", "evidence_required": proof, "personnel": [{"role": "employees", "count": 100}]}, payroll=160, register=200)["criteria"][0]
-    assert got["verdict"] == MEETS
-    assert [a for a in got["actions"] if a.startswith("to enclose")] == ([f"to enclose with the bid: {named}"] if named else []) and any("asked beside the payroll return" in r for r in got["review_reasons"]) is bool(named)
+@pytest.mark.parametrize("proof, words, own", [("EPF return", ". Submit self declaration", "self declaration"), ("EPF return and list of employees", "", "list of employees"), ("EPF return", "", None), ("PF challan or ESI return", "", None), ("latest EPF ECR for March 2026", "", None), (None, "", None),
+                                               ("declaration by HR, CA or auditor", "", "declaration by HR"), ("undertaking on the bidder's letterhead", "", "undertaking on the bidder's letterhead"), ("latest PF or ESI return or appointment letters (p76)", "", None)])
+def test_r47_a_headcount_names_the_papers_the_bidder_writes(tmp_path, proof, words, own):
+    got = _heads(tmp_path, proof, words)
+    assert got["verdict"] == MEETS and [a for a in got["actions"] if a.startswith("to enclose")] == ([f"to enclose with the bid: {own}"] if own else []), got["gaps"]
+
+
+def _heads(tmp_path, proof, words=""):
+    tmp_path.mkdir(exist_ok=True)
+    return _scored(tmp_path, {"requirement": f"The bidder must have at least 100 employees on its payroll{words}", "stage": "bid", "category": "manpower_strength", "evidence_required": proof, "personnel": [{"role": "employees", "count": 100}]}, payroll=160, register=200)["criteria"][0]
+
+
+JOINERS = [" and ", " with ", " along with ", ", ", "; ", " & ", "/", "\n", " + ", " together with ", " as well as ", " besides ", " (including "]
+OTHERS = ["appointment letters", "salary slips", "relieving letter", "experience certificates", "ID proof", "Form 16", "Form 26AS", "declaration from the previous employer", "undertaking of the client", "list of projects certified by the client", "certificate of the labour department",
+          "bank statement of salaries", "certificate from the statutory auditor", "letter issued by the department", "photograph", "self declaration attested by a notary"]
+
+
+@pytest.mark.parametrize("cv_", ["CV", "CVs of the key personnel", "CV signed by the candidate", "CVs in Form F-7", "Detailed CV certified by the HR head"])
+def test_r48_no_other_paper_beside_a_cv_is_lost(cv_):
+    assert staff.cv_is_proof({**row(), "evidence_required": cv_})
+    assert not [(j, o) for j in JOINERS for o in OTHERS for text in (f"{cv_}{j}{o}", f"{o}{j}{cv_}") if staff.cv_is_proof({**row(), "evidence_required": text})]
+
+
+def test_r48_the_case_is_not_met(tmp_path):
+    for proof in ("CV signed by the candidate and salary slips", "CV and declaration from the previous employer", "CV and Form 16"):
+        assert judge([manager()], {**row(years=10), "requirement": PLAIN_ASK, "evidence_required": proof})[0]["verdict"] == PARTIAL
+
+
+def test_r49_no_paper_of_somebody_else_beside_the_payroll_return_is_lost():
+    crit = {"requirement": "at least 100 employees", "personnel": [], "also": True}
+    for own in ("EPF return", "PF challan and undertaking", "latest ESI return"):
+        assert not staff.proofs_asked({**crit, "evidence_required": own})["other"]
+        assert not [(j, o) for j in JOINERS for o in OTHERS if not staff.proofs_asked({**crit, "evidence_required": f"{own}{j}{o}"})["other"]]
+
+
+@pytest.mark.parametrize("proof", ["EPF return and certificate of the labour department", "EPF return with bank statement of salaries", "Certificate from the statutory auditor", "EPF return countersigned by the auditor"])
+def test_r49_a_headcount_without_the_paper_of_somebody_else_is_not_met(tmp_path, proof):
+    got = _heads(tmp_path, proof)
+    assert got["verdict"] == PARTIAL and any("asked as proof and not shown" in g for g in got["gaps"])
+
+
+@pytest.mark.parametrize("own", [True, False])
+def test_an_hr_certificate_is_treated_alike_beside_a_cv_and_a_payroll_return(tmp_path, monkeypatch, own):
+    monkeypatch.setattr(asked, "HR_CERTIFICATE_IS_OWN", own)
+    role_ = judge([manager()], {**row(years=10), "requirement": PLAIN_ASK, "evidence_required": "HR certificate; CVs (PQ Form 4 Part B)"})[0]
+    for n, got in enumerate((role_, _heads(tmp_path / "a", "HR certificate"), _heads(tmp_path / "b", "EPF return", ". HR certificate to be submitted"))):
+        assert got["verdict"] == (MEETS if own else PARTIAL), n
+        assert any("to enclose with the bid: HR certificate" in a for a in got["actions"]) is own
+    assert not staff.cv_is_proof({**row(), "evidence_required": "CV and HR certificate of the previous employer"}) and not staff.cv_is_proof({**row(), "evidence_required": "CV and HR certificate countersigned by the auditor"})
+
+
+def test_r50_the_payroll_return_of_a_mixed_row_is_the_headcounts_paper(tmp_path):
+    both = {"requirement": "The bidder must have at least 100 employees on its payroll and a Project Manager", "stage": "bid", "category": "personnel", "evidence_required": "CVs and payroll return", "personnel": [{"role": "employee", "count": 100}, {"role": "Project Manager", "count": 1}]}
+    assert _scored(tmp_path, both, payroll=160, register=200, people=[manager()])["criteria"][0]["verdict"] == MEETS
+    assert not staff.cv_is_proof({**row(), "evidence_required": "CVs and payroll return"})
+
+
+@pytest.mark.parametrize("proof", ["CVs to be submitted", "Submit CVs", "CVs shall be enclosed in the prescribed format", "CV duly signed and stamped by the authorised signatory", "CVs of the proposed team members, signed", "Copy of CV", "Curriculum Vitae (CV) of each expert", "CV in Annexure V format"])
+def test_r51_plain_ways_to_ask_for_a_cv(proof):
+    assert staff.cv_is_proof({**row(), "evidence_required": proof})
+
+
+@pytest.mark.parametrize("proof", ["CV with copies", "CV (with certificates)", "CV supported by documents", "CV or experience letters, and PAN", "CVs, signed by the auditor"])
+def test_r48_a_paper_that_is_not_named_clearly_holds_too(proof):
+    assert not staff.cv_is_proof({**row(), "evidence_required": proof})

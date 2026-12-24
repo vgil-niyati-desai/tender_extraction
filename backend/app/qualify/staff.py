@@ -168,6 +168,8 @@ def proofs_asked(crit: dict[str, Any], covered: bool = False) -> dict[str, list[
     got = A.proofs([crit.get("evidence_required") or "", *A.paper_stretches(str(crit.get("requirement") or ""))], [str(p["role"]) for p in crit.get("personnel") or [] if isinstance(p, dict) and p.get("role")])
     field = A.proofs([crit.get("evidence_required") or ""])["other"]  # 'submit relevant certificates' in the row's words names no paper; in its proof field it is one
     got["other"] = [x for x in got["other"] if x in field or not re.fullmatch(r"(?:(?:copies|copy|of|the|all)\s+)*relevant\s+(?:certificates?|documents?|papers?|proofs?)", x, re.I)]
+    if len(named_roles(crit)) == len(crit.get("personnel") or []) and not crit.get("also"):  # beside a CV alone; in a row with a headcount the return is the headcount's
+        got["other"] += got["payroll"]
     if covered:
         got["other"] = [x for x in got["other"] if not re.fullmatch(r"(?:(?:relevant|valid|professional|copies|copy|of|the)\s+)*certific(?:ates?|ations?)", x, re.I)]
     return got
@@ -309,13 +311,12 @@ def personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str
     parts = say_who_counts(ctx, C.check_personnel(ctx, crit, bag))
     ref = P.reference_date(crit.get("requirement") or "", ctx.bid_date)[0]
     parts = _payroll_rule(ctx, crit, bag, parts)
-    asked_for = proofs_asked(crit)
-    missing = [x for x in [*asked_for["own"], *asked_for["other"]] if not re.search(r"\bE?PFO?\b|\bprovident\b|\bESIC?\b|\bECR\b|\bpay\s?roll\b|\bchallans?\b", x, re.I)]
+    papers = proofs_asked({**crit, "also": True})
     if head := next((p for p in parts if p.get("payroll_shown") is not None), None):  # the return shows the number; what else the tender wants beside it is named
-        head["actions"] = [*(head.get("actions") or []), *(f"{C.TO_ENCLOSE}{x}" for x in missing)]
-        head["needs_review"] = [*(head.get("needs_review") or []), *([f"asked beside the payroll return and not shown here: {'; '.join(missing)}"] if missing else [])]
-    if (certified := {a["count"] for a in certified_asks(crit)}) and not _PAID.search(str(crit.get("requirement") or "")):  # '10 staff with CISA' is no headcount of 10 beside it
-        parts = [p for p in parts if not ((m := re.match(r"At least (\d+) employees", str(p["part"]))) and int(m.group(1)) in certified)]
+        head["actions"] = [*(head.get("actions") or []), *(f"{C.TO_ENCLOSE}{x}" for x in papers["own"])]
+        if papers["other"]:  # a paper of somebody else that is asked as proof and is not shown (DECISIONS 13a, 16)
+            head["verdict"] = PARTIAL if head["verdict"] == MEETS else head["verdict"]
+            head["gaps"] = [*(head.get("gaps") or []), f"asked as proof and not shown: {'; '.join(papers['other'])}"]
     for ask in certified_asks(crit):
         at = next((n for n, p in enumerate(parts) if p["part"] == ask["role"]), None)
         got = _certified(ctx, ask, ref, bag)

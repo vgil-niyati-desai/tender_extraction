@@ -85,7 +85,7 @@ _SUBMIT = r"(?:submit(?:s|ting)?|enclos(?:e|es|ing)|attach(?:es|ing)?|furnish(?:
 _SUBMITTED = r"(?:submitted|enclosed|attached|furnished|uploaded|provided)"
 _GIVE = re.compile(rf"\b{_SUBMIT}\b", re.I)
 _GIVEN = re.compile(rf"\b(?:(?:shall|must|should|may|will|is|are)\s+(?:also\s+)?(?:to\s+)?be|to\s+be)\s+(?:duly\s+)?{_SUBMITTED}\b", re.I)
-_PAPER_NOUN = re.compile(r"(?:^|(?<=[,;])|(?<=\band\b))\s*(?:(?:the|a|an|relevant|supporting|signed)\s+)*(?:HR|human\s+resources?|cvs?|resumes?|copy|copies|certificates?|self[\s-]*declaration|declaration|undertaking|proofs?|documents?|documentary|supporting|(?:appointment\s+)?letters?|lists?|details)\b", re.I)
+_PAPER_NOUN = re.compile(r"(?:^|(?<=[,;])|(?<=\band\b))\s*(?:(?:the|a|an|relevant|supporting|signed|most|recent|latest)\s+)*(?:E?PF|ESIC?|provident\s+fund|HR|human\s+resources?|cvs?|resumes?|copy|copies|certificates?|self[\s-]*declaration|declaration|undertaking|proofs?|documents?|documentary|supporting|(?:appointment\s+)?letters?|lists?|details)\b", re.I)
 REPLACING = set("""award prior written approval consent permission authority client department purchaser employer owner equal equivalent better higher qualification qualifications without after contract period during except not no be shall must""".split())
 _NOT_REPLACED = re.compile(r"\b(?:shall|must|will|may|should|can)\s*(?:not|never)\s+be\s+(?:substitut\w+|replac\w+|changed|withdrawn|removed)\b|\b(?:no|without(?:\s+any)?|any)\s+(?:substitut\w+|replacements?)\b", re.I)
 _RELATED = r"(?:(?:its|their|the|any|of|and|or|/|,|other)\s+)*(?:(?:group|sister|parent|subsidiary|associated?|affiliated?|holding)(?:\s*(?:,|/|and|or)\s*(?:group|sister|parent|subsidiary|associated?|affiliated?|holding))*\s+(?:compan(?:y|ies)|concerns?|firms?|entit(?:y|ies))|subsidiaries|affiliates|sister\s+concerns?)"
@@ -134,33 +134,69 @@ _FORM_NAME = re.compile(r"\(?\s*\b(?:(?:in|as\s+per|on)\s+)?(?:the\s+)?(?:(?:pre
 _CV = re.compile(r"\bcvs?\b|\bcurriculum\s+vitae\b|\bresumes?\b|\bbio-?\s?data\b", re.I)
 _CV_WORDS = set("""a an the of for each every all any key proposed personnel person persons staff team member members expert experts professional professionals resource resources candidate candidates employee employees detailed detail details updated latest
 recent complete copy copies submit enclose individual concerned such these their along""".split())
-_SIGNED = re.compile(r"\b(?:duly\s+)?(?:signed|attested|certified|countersigned|verified)\b(?:\s+(?:and\s+(?:stamped|sealed)\s+)?by\s+(?:the\s+)?[\w\s]{2,40})?", re.I)
-_BIDDERS_OWN = re.compile(r"\bundertaking\b|\b(?:self[\s-]*)?declaration\b|\bself[\s-]*(?:attested\s+)?certificate\b|\bcover(?:ing)?\s+letter\b|\b(?:list|details|names?)\s+of\b|^\W*(?:list|details)\W*$", re.I)  # written by the bidder (DECISIONS 16)
+HR_CERTIFICATE_IS_OWN = False  # is a certificate of the bidder's own HR a paper he writes himself (DECISIONS 16)? Open with the coordinator; until then it is a paper that is missing
+
+_TAX_FORM = re.compile(r"\bform\s*(?:no\.?\s*)?[-–]?\s*(16\s?[AB]?|26\s?AS|3C[A-D]|15C[AB]|24Q|12BA)\b", re.I)  # papers of the tax office, no form of the tender
+_JOIN = re.compile(r"[;,&+\n]|(?<!\w)[-•](?!\w)|\b(?:and|with|along\s*with|together\s+with|as\s+well\s+as|plus)\b|/|\.\s", re.I)
+_BY_ONE_OF = re.compile(r"\bby\s+(?:[\w ]{1,25},\s*)+[\w ]{1,25}\bor\s+[\w ]{1,25}", re.I)  # 'declaration by HR, CA or auditor': any of them may sign
+_SIGNED = re.compile(r"\b(?:duly\s+)?(?:signed|attested|certified|countersigned|verified)\b(?:\s+by\s+.*)?$", re.I)
+_OWN_NOUN = re.compile(r"\bundertaking\b|\b(?:self[\s-]*)?declaration\b|\bself[\s-]*(?:attested\s+)?certificate\b|\bcover(?:ing)?\s+letter\b", re.I)
+_LIST = re.compile(r"\b(?:list|details|names?)\b", re.I)
+_HR = re.compile(r"\b(?:HR|human\s+resources?)\b", re.I)
+_OWN_WORDS = _CV_WORDS | set("""bidder bidders bidder's company company's firm agency hr human head department manager resources authorised authorized signatory managing director md ceo its own our letterhead letter non judicial stamp stamped paper on to this effect
+duly in by from certificate certificates""".split())
+_PAYROLL_NOUN = re.compile(r"\b(?:E?PFO?|ESIC?|ECR|provident\s+fund|pay\s?roll|state\s+insurance)\b", re.I)
+_PAYROLL_WORDS = _CV_WORDS | set("""epf epfo pf esi esic ecr provident fund payroll pay roll return returns challan challans statement statements record records register month months monthly last most three six proof paid contribution contributions as on dated date
+january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec state insurance""".split())
+
+
+def _kind_of_paper(alt: str, roles: Iterable[str]) -> tuple[str, str, str]:
+    """(kind, the paper, who signed it) of one paper named as proof: 'cv', 'payroll', 'own' (the bidder writes it himself, DECISIONS 16) or 'other'. A paper is one of the first
+    three only when every word of it says so; whatever comes from, or is certified by, somebody else is 'other'."""
+    signed = m.group(0) if (m := _SIGNED.search(alt)) and m.start() else ""
+    bare = alt[:len(alt) - len(signed)].strip() if signed else alt
+    signers = {w.lower() for w in _words(signed)} - {"signed", "attested", "certified", "countersigned", "verified"}
+    ours = signers <= _OWN_WORDS
+    rest = lambda text, known: [w for w in _words(text) if w.lower() not in known and not re.fullmatch(r"p?\d+[.\d]*", w)]  # noqa: E731
+    if _CV.search(bare):
+        about = _CV.sub(" ", bare)
+        for r in roles:  # 'CV of the Project Manager'
+            about = re.sub(_phrase(r), " ", about, flags=re.I)
+        return ("cv" if not rest(about, _CV_WORDS) and signers <= _OWN_WORDS | {"candidate", "employer", "client", "himself", "herself", "themselves", "previous", "present", "current"} else "other"), alt, signed
+    if not ours:
+        return "other", alt, ""
+    if _PAYROLL_NOUN.search(bare) and not rest(bare, _PAYROLL_WORDS):
+        return "payroll", alt, ""
+    if _HR.search(bare) and re.search(r"\b(?:certificates?|letters?)\b", bare, re.I) and not _OWN_NOUN.search(bare):
+        return ("own" if HR_CERTIFICATE_IS_OWN and not rest(bare, _OWN_WORDS) else "other"), alt, ""
+    if _OWN_NOUN.search(bare) and not rest(_OWN_NOUN.sub(" ", bare), _OWN_WORDS):
+        return "own", alt, ""
+    if _LIST.search(bare) and not re.search(r"\b(?:from|by|issued|certified|certificate|letters?|slips?|approved)\b", bare, re.I):  # 'list of on-roll employees'
+        return "own", alt, ""
+    return "other", alt, ""
 
 
 def proofs(texts: Iterable[str], roles: Iterable[str] = ()) -> dict[str, list[str]]:
-    """The papers a row asks as proof, each piece by what it is: {cv, signed: a CV signed by somebody, own: papers the bidder writes himself (DECISIONS 16), other: every other
-    paper, by name}. Only what is known to be a CV or the bidder's own paper is taken as that; 'CV or appointment letter' is met by the CV."""
-    out: dict[str, list[str]] = {"cv": [], "signed": [], "own": [], "other": []}
+    """The papers a row asks as proof, by what each is (_kind_of_paper), and ``signed``: who is to sign the CV. 'CV or appointment letter' is met by the first kind that can be."""
+    out: dict[str, list[str]] = {"cv": [], "payroll": [], "own": [], "other": [], "signed": []}
+    roles = list(roles)
     for text in texts:
-        text = _FORM_NAME.sub(" ", str(text or ""))
-        signed = [m.group(0) for m in _SIGNED.finditer(text)]
-        for piece in re.split(r"[;,&+\n]|(?<!\w)[-•](?!\w)|\b(?:and|with|along\s+with|together\s+with|as\s+well\s+as|plus)\b|/|\.\s", _SIGNED.sub(" ", text)):
+        text = _TAX_FORM.sub(r"tax-paper-\1", str(text or ""))
+        text = _GIVE.sub(" ", _GIVEN.sub(" ", re.sub(r"\b(signed|attested)\s+and\s+(?:stamped|sealed)\b", r"\1", _FORM_NAME.sub(" ", text), flags=re.I)))
+        text = _BY_ONE_OF.sub(lambda m: m.group(0).replace(",", " or "), text)
+        for piece in _JOIN.split(text):
             found = []
             for alt in re.split(r"\bor\b", piece, flags=re.I):
-                alt = " ".join(alt.split()).strip(" .()[]:")
-                if not alt or all(w.lower() in _CV_WORDS for w in _words(alt)):
+                alt = re.sub(r"tax-paper-", "Form ", " ".join(alt.split()).strip(" .()[]:"))
+                if (m := _SIGNED.match(alt)) and m.end() == len(alt) and {w.lower() for w in _words(alt)} <= _OWN_WORDS | {"signed", "attested", "certified", "countersigned", "verified", "candidate"}:
+                    out["signed"].append(alt)  # 'CVs of the team, signed'
                     continue
-                about = _CV.sub(" ", alt)
-                for r in roles:  # 'CV of the Project Manager'
-                    about = re.sub(_phrase(r), " ", about, flags=re.I)
-                rest = [w for w in _words(about) if w.lower() not in _CV_WORDS]
-                found.append(("cv" if _CV.search(alt) and not rest else "own" if _BIDDERS_OWN.search(alt) and not re.search(r"\b(?:HR|human\s+resources?)\b.*\bcertificate\b", alt, re.I) else "other", alt))
-            best = next((f for kind in ("cv", "own", "other") for f in found if f[0] == kind), None)
+                if alt and re.search(r"\bcop(?:y|ies)\b", alt, re.I) and not _CV.search(alt) or alt and not all(w.lower() in _CV_WORDS or re.fullmatch(r"p?\d+[.\d]*", w) for w in _words(alt)):
+                    found.append(_kind_of_paper(alt, roles))
+            best = next((f for kind in ("cv", "payroll", "own", "other") for f in found if f[0] == kind), None)
             if best:
-                out[best[0]].append(best[1])
-        if out["cv"]:
-            out["signed"] += signed
+                out[best[0]].append(best[1][:len(best[1]) - len(best[2])].strip() if best[2] else best[1])
+                out["signed"] += [best[2]] if best[2] else []
     return {k: list(dict.fromkeys(v)) for k, v in out.items()}
 
 
