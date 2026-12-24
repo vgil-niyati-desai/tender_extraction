@@ -387,6 +387,16 @@ def _without_answer(out: dict[str, Any], title: Any) -> dict[str, Any]:
         row.update(gaps=wording.missing(row["gaps"]), fixable=[t for t in row["fixable"] if t in keep], actions=[t for t in row["actions"] if t in keep])
     if todo and not keep & set(todo):
         out["fixable"] = sorted(keep)  # the one plain request
+    if out["basis"] != "declaration":
+        out["explanation"] = wording.found_line(out["explanation"], out["parts"])
+    for p in out["parts"]:
+        p.update(explanation=wording.found(p["explanation"]) or wording.SEE_PAPERS if p["explanation"] else p["explanation"], needs_review=[t for r in p["needs_review"] if (t := wording.found(r))])
+    first, *rest = out["review_reasons"] or [""]  # the first one is the gate's own sentence
+    out["review_reasons"] = [r for r in (first, *(wording.found(x) for x in rest)) if r]
+    for e in out["evidence"]:
+        e["fact"] = wording.found(e["fact"]) or None
+    for d in out.get("also_read") or []:
+        d["shows"] = wording.found(d["shows"]) or None
     return out
 
 

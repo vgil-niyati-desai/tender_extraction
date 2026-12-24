@@ -25,7 +25,7 @@ OPEN_HINT = "Open point: see the papers below. Please check."
 
 
 def judges(text: Any) -> bool:
-    return bool(_JUDGES.search(str(text or "")))
+    return bool(_JUDGES.search(str(text or "")) or re.search(r">=|<=|\u2265|\u2264", str(text or "")))
 
 
 def to_do(texts: list[str], title: Any) -> list[str]:
@@ -43,3 +43,34 @@ def missing(texts: list[str]) -> list[str]:
 def hint_line(line: str) -> str:
     """One of the approved hints; when what it names judges, the hint for an open point without the detail."""
     return OPEN_HINT if judges(_HINT_FRAME.sub("", line)) else line
+
+
+# --------------------------------------------------------------------------- what was found: the figure, never the comparison with the tender's limit
+
+_AMOUNT = r"(?:\u20b9|rs\.?|inr)?\s*:?\d[\d,.]*(?:\s*(?:crores?|cr|lakhs?|%|years?|months?|marks?|people|employees|branches|projects))?"
+_LIMIT = re.compile(
+    rf"\s*\((?:>=|<=|>|<|\u2265|\u2264)\s*{_AMOUNT}\)|\s*(?:>=|<=|\u2265|\u2264|(?<=\s)[<>](?=\s))\s*{_AMOUNT}|\s*\((?:allowed|required|asked|accepted|minimum|needed)\b[^()]*\)|"
+    rf",?\s*(?:against|of\s+the|versus|vs\.?)\s+{_AMOUNT}\s+(?:required|asked|needed)(?:\s*\([^()]*\))?|,\s*{_AMOUNT}\s+(?:asked|required|needed)|,?\s*(?:but\s+)?not\s+(?:in|at)\s+(?:the\s+)?(?:required|asked)\s+\w+", re.I)
+_COMPARES = re.compile(
+    r">=|<=|\u2265|\u2264|(?:^|\s)[<>](?:\s|$)|\b(?:above|below|at\s+least|at\s+most|minimum|maximum|threshold|short(?:fall|s)?|reach(?:es|ed)?|exceeds?|lower|less\s+than|more\s+than|fewer|enough|(?:in)?sufficient\w*|within\s+the\s+limit|"
+    r"required|asked|needed|allowed|meets?|met|fail\w*|(?:dis)?qualif(?:y|ies|ying)|(?:in)?eligible|satisf\w+|fulfil\w*|compl(?:y|ies|iant)|proven|partially|older|newer|not\s+in\s+(?:the\s+)?(?:list|area)|too\s+\w+|\d+\s+(?:of|out\s+of)\s+\d+)\b", re.I)
+SEE_PAPERS = "See the papers found."
+
+
+def found(text: Any) -> str:
+    """What the papers show, without the tender's limit beside it: 'average \u20b912,122.13 lakh >= \u20b9500.00 lakh (2023-24: ...)' -> 'average \u20b912,122.13 lakh (2023-24: ...)'.
+    A clause that still compares or judges is left out; '' when nothing is left."""
+    kept = []
+    for line in str(text or "").split("\n"):
+        for clause in re.split(r"(?<=[;.])\s+(?=\S)", line):
+            plain = re.sub(r"\s+([;.,])", r"\1", _LIMIT.sub("", clause)).strip()
+            if plain.strip(" ;.,:") and not _COMPARES.search(plain):
+                kept.append(plain)
+    return " ".join(kept).rstrip(" ;,:")
+
+
+def found_line(row_explanation: Any, parts: list[dict[str, Any]]) -> str:
+    """The line 'A person decides ... What was found: ...' of a closed row, built again from its parts."""
+    first = str(row_explanation or "").split("\n", 1)[0]
+    shown = "; ".join(f"{name}: {t.rstrip(' .;')}" for p in parts if (t := found(p.get("explanation"))) and (name := _LIMIT.sub("", str(p.get("part") or "")).strip(" :,")))
+    return f"{first}\nWhat was found: {shown or SEE_PAPERS[0].lower() + SEE_PAPERS[1:]}"

@@ -156,3 +156,78 @@ def test_real_stored_runs(path, stored, monkeypatch, tmp_path):
         assert bool(said) == bool(s["fixable"] + s["actions"]), c["id"]  # what to do never disappears
         assert s["evidence"] or not c.get("evidence")
     assert path.read_bytes() == bytes_before
+
+
+# ---------------------------------------------------------------- what was found: the figure, never the comparison
+
+COMPARED = re.compile(r">=|<=|≥|≤|\b(?:above|below|minimum|required|asked|allowed|shortfall|reaches|enough|meets)\b|\bagainst\s+(?:₹\s*)?\d", re.I)
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("average ₹12,122.13 lakh >= ₹500.00 lakh (2023-24: ₹6,146.39 lakh, 2024-25: ₹12,014.35 lakh); one CA certificate covers the exact window", "average ₹12,122.13 lakh (2023-24: ₹6,146.39 lakh, 2024-25: ₹12,014.35 lakh); one CA certificate covers the exact window"),
+    ("incorporated 1997-09-12: 29.3 years on the reference date (bid date) 2027-01-11 (>= 3)", "incorporated 1997-09-12: 29.3 years on the reference date (bid date) 2027-01-11"),
+    ("Public Limited Company, registered under the Companies Act (allowed: Company)", "Public Limited Company, registered under the Companies Act"),
+    ("office found in Maharashtra, not in the required area", "office found in Maharashtra"),
+    ("total net profit after tax ₹12.30 Cr, ₹5.00 Cr asked: FY 2024-25", "total net profit after tax ₹12.30 Cr: FY 2024-25"),
+    ("payroll proof shows 102 against 250 required (tender p.8)", "payroll proof shows 102"),
+    ("CMMI level 5 (>= 3), valid until 2029-09-16", "CMMI level 5, valid until 2029-09-16"),
+    ("no year reaches ₹500 lakh (2023-24: ₹400 lakh)", ""), ("net worth not above the minimum in FY 2023-24; one certificate dated 2026-08-07", "one certificate dated 2026-08-07"),
+    ("registered under GST, GSTIN 27AAACV5098G1Z1, valid from 01/07/2017", "registered under GST, GSTIN 27AAACV5098G1Z1, valid from 01/07/2017"),
+])
+def test_only_the_figure_found_stays(text, shown):
+    assert wording.found(text) == shown
+
+
+def test_the_line_and_the_parts_of_a_closed_row_hold_the_figure_and_not_the_limit():
+    r = row("Meets", review_reasons=["payroll proof shows 102 against 250 required"])
+    r["parts"][0].update(part="Average turnover >= ₹500 lakh, FY 2023-24", explanation="average ₹12,122.13 lakh >= ₹500.00 lakh")
+    r["evidence"][0]["fact"] = "average 12,122 lakh, above the minimum"
+    s = shape(r)
+    assert s["explanation"].endswith("What was found: Average turnover, FY 2023-24: average ₹12,122.13 lakh") and s["explanation"].startswith("A person decides")
+    assert s["parts"][0]["explanation"] == "average ₹12,122.13 lakh" and s["evidence"][0]["fact"] is None and s["evidence"][0]["quote"] == "8 Cr"
+    assert "250" not in " ".join(s["review_reasons"])
+    assert ">=" in shape(r, {"turnover"})["parts"][0]["explanation"]  # an open kind
+
+
+def test_a_row_of_which_nothing_is_left_points_to_the_papers():
+    r = row()
+    r["parts"][0]["explanation"] = "no year reaches the minimum"
+    s = shape(r)
+    assert s["explanation"].endswith("What was found: see the papers found.") and s["parts"][0]["explanation"] == wording.SEE_PAPERS
+
+
+def test_technical_rows_hold_no_comparison():
+    r = {"id": "TQ-1", "title": "Turnover", "covered": True, "verdict": "Unable to Verify", "person_decides": True, "kinds_not_passed": ["turnover"], "max_marks": 10, "summary": "average ₹12 Cr >= ₹5 Cr", "basis": "12 years (>= 5)",
+         "needs_review": ["A person decides: the app may not yet decide this kind of condition.", "3 of 5 projects shown"], "units": [{"unit": "A", "status": "possible", "why": ["value ₹3 Cr is below ₹5 Cr", "order of 2024"]}], "evidence": [{"id": "E", "fact": "₹12 Cr, above the minimum"}]}
+    s = technical_check.shape_row(r)
+    assert (s["summary"], s["basis"], s["units"][0]["why"], s["evidence"][0]["fact"]) == ("average ₹12 Cr", "12 years", ["order of 2024"], None) and len(s["needs_review"]) == 1
+    assert technical_check.shape_row({**r, "kinds_not_passed": [], "person_decides": False})["summary"] == "average ₹12 Cr >= ₹5 Cr"
+
+
+def test_no_explanation_the_matcher_can_write_keeps_a_comparison():
+    texts = set()
+    for name in ("rules.py", "checks.py", "experience.py", "services.py", "own_paper.py"):
+        for node in ast.walk(ast.parse((APP / "qualify" / name).read_text(encoding="utf-8"))):
+            if isinstance(node, ast.JoinedStr):
+                texts.add("".join(v.value if isinstance(v, ast.Constant) else "12" for v in node.values))
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str) and 3 <= len(node.value.split()) <= 60:
+                texts.add(node.value)
+    assert len(texts) > 500
+    for t in texts:
+        assert not COMPARED.search(wording.found(t)), t
+
+
+@pytest.mark.skipif(not RUNS, reason="the stored live runs are on the build machine only")
+@pytest.mark.parametrize("path", RUNS, ids=lambda p: p.parts[-5][:8])
+def test_real_stored_runs_show_figures_and_no_comparison(path):
+    rows = {c["id"]: evidence_check._shape_criterion(c, True) for c in gate.at_reading(json.loads(path.read_text(encoding="utf-8")))["criteria"]}
+    for cid, s in rows.items():
+        if s["basis"] == "declaration":
+            continue
+        line = s["explanation"].split("What was found:", 1)[-1]
+        for p in s["parts"]:  # the name of a part is the tender's own condition
+            line = line.replace(str(p["part"]), "")
+        texts = [line, *(p["explanation"] for p in s["parts"]), *(e["fact"] or "" for e in s["evidence"])]
+        assert not any(COMPARED.search(t) for t in texts), (cid, texts)
+    assert "₹12,122.13 lakh" in rows["PQ-5"]["explanation"] and "500.00" not in rows["PQ-5"]["explanation"]
+    assert "29.3 years" in rows["PQ-1"]["explanation"] and "Maharashtra" in " ".join(s["explanation"] for s in rows.values()) or "PQ-H32" not in rows

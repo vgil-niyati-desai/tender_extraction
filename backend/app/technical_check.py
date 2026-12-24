@@ -353,24 +353,28 @@ def shape_row(r: dict[str, Any]) -> dict[str, Any]:
               "evidence_ids": ec._strs(u.get("evidence_ids")), "marks": _num(u.get("marks"))}
              for u in r.get("units") or [] if isinstance(u, dict)]
     verdict = r.get("verdict") or r.get("evidence_verdict") or (UTV if r.get("covered") else None)
+    plain = wording.found if r.get("kinds_not_passed") else lambda t: t
     get, points = [ec._scrub(t) for t in ec._strs(r.get("to_get"))], [ec._scrub(t) for t in ec._strs(r.get("to_confirm"))]
     if r.get("kinds_not_passed"):  # no word of the app's answer beside a kind that has not passed
         points = wording.missing(points)
         get = wording.to_do(get, r.get("title"))
         for u in units:
             u["to_get"] = wording.to_do([u["to_get"]], u["unit"])[0] if u["to_get"] else None
+            u["why"] = [t for w in u["why"] if (t := wording.found(w))]
+        for e in evidence:
+            e["fact"] = wording.found(e["fact"]) or None
     return {**base, "error": False, "covered": bool(r.get("covered")), "verdict": verdict,
             "person_decides": bool(r.get("person_decides")),
             "kinds_not_passed": [gate_kinds.KINDS.get(k, k) for k in ec._strs(r.get("kinds_not_passed"))],
-            "summary": ec._scrub(r.get("summary")), "basis": ec._scrub(r.get("basis")) if r.get("basis") else None,
+            "summary": plain(ec._scrub(r.get("summary"))) or (wording.SEE_PAPERS if r.get("summary") else ""), "basis": plain(ec._scrub(r.get("basis"))) or None if r.get("basis") else None,
             "marks_calculated": bool(r.get("marks_calculated")),
             **{k: _num(r.get(k)) for k in ("proven_marks", "possible_marks", "needs_person_marks", "not_available_marks")},
-            "person_reason": ec._scrub(r.get("person_reason")) if r.get("person_reason") else None,
+            "person_reason": plain(ec._scrub(r.get("person_reason"))) or None if r.get("person_reason") else None,
             "step": (r.get("step") or {}).get("text") if isinstance(r.get("step"), dict) else None,
             "units": units, "evidence": evidence,
             "to_get": get, "to_confirm": points,
-            "needs_review": [ec._scrub(t) for t in ec._strs(r.get("needs_review"))],
-            "also_read": [{k: d.get(k) for k in ("file_name", "page", "shows")} for d in r.get("documents_found") or []
+            "needs_review": [x for n, t in enumerate(ec._strs(r.get("needs_review"))) if (x := ec._scrub(t) if n == 0 else plain(ec._scrub(t)))],
+            "also_read": [{"file_name": d.get("file_name"), "page": d.get("page"), "shows": plain(d.get("shows")) or None} for d in r.get("documents_found") or []
                           if isinstance(d, dict) and d.get("use") == "also read"]}
 
 
