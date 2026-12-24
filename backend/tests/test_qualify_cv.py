@@ -106,3 +106,9 @@ def test_the_role_is_named_by_a_job_or_the_head_of_the_cv_not_by_a_project_line(
     fits = lambda line: "project manager" in line.lower()  # noqa: E731
     assert cv.says_role(CV, fits)["quote"].startswith("Project Manager, Example Soft")
     assert cv.says_role({1: "Projects\nReported to the project manager"}, fits) is None
+
+
+def test_an_area_of_expertise_is_no_job():  # DECISIONS 21: a title under a list of skills is a claim, not work done
+    fits = lambda line: "project manager" in line.lower()  # noqa: E731
+    for head in ("Areas of Expertise", "Key expertise", "Skills summary", "Career summary"):
+        assert cv.says_role({1: f"{head}\nProject Manager\nWork Experience\nDeveloper, Example Soft (Jan 2015 - Present)"}, fits) is None, head

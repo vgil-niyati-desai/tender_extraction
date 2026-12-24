@@ -38,7 +38,7 @@ _HEADINGS = (  # the heading of a section says what its lines are about
     ("projects", re.compile(r"(?:(?:key|major|main|academic|personal|professional|recent|selected|technical|relevant)\s+)*(?:projects?(?:\s+(?:details|handled|undertaken|experience|profile|summary))?|internships?)", re.I)),
     ("other", re.compile(r"(?:(?:key|major|academic|personal|professional|recent|selected|technical|core|soft|it)\s+)*(?:skills?(?:\s+set)?|"
                          r"competenc(?:y|ies)|details|information|profile|summary|objective|hobbies|interests|languages?(?:\s+known)?|declaration|achievements?|awards|strengths|"
-                         r"references?|responsibilities|career\s+objective)", re.I)),
+                         r"references?|responsibilities|career\s+objective)|(?:key\s+)?areas?\s+of\s+(?:expertise|interest)|(?:key\s+)?expertise|(?:skills?|career)\s+summary", re.I)),
 )
 _DEGREES = (  # as a tender names it (checks._norm_degree): how a CV writes it. Short forms only with capitals: 'be' and 'me' are words
     ("BE", re.compile(r"\bB\.\s?E\b\.?|\bBE\b|\bBachelor(?:['’]?s)?\s+(?:of|in)\s+Engineering\b", 0)),

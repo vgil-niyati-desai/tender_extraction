@@ -186,10 +186,66 @@ def personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str
     certificate itself (DECISIONS 13a), where that check goes by the staff register."""
     parts = say_who_counts(ctx, C.check_personnel(ctx, crit, bag))
     ref = P.reference_date(crit.get("requirement") or "", ctx.bid_date)[0]
+    parts = _payroll_rule(ctx, crit, bag, parts)
     for ask in C._certified_counts(crit)[0]:
         at = next((n for n, p in enumerate(parts) if p["part"] == ask["role"]), None)
         if at is not None:
             parts[at] = _certified(ctx, ask, ref, bag)
+    return parts
+
+
+_AND_ESI = re.compile(r"\bE?PF\b\W+(?:and|&)\W+\bESIC?\b|\bESIC?\b\W+(?:and|&)\W+\bE?PF\b", re.I)
+
+
+def _payroll_page(ctx: Ctx, bag: EvidenceBag, ecr: dict[str, Any]) -> str | None:
+    """The evidence of a payroll return as a page: its heading line, when the member lines on its pages (serial number, then a 12-digit member number)
+    run from 1 to the number it is said to have. No line with a person's data is quoted."""
+    meta, pages = ctx.doc(str(ecr["doc"]["id"]), None, 400000)
+    lines = [m for t in pages.values() for m in re.findall(r"(?<!\S)(\d{1,5})\s+(\d{12})(?!\d)", t)]
+    head = next(((n, line.strip()) for n, t in sorted(pages.items()) for line in t.split("\n") if re.search(r"return\s+statement", line, re.I)), None)
+    if {int(serial) for serial, _ in lines} != set(range(1, ecr["members"] + 1)) or len({number for _, number in lines}) != ecr["members"] or not head:
+        return None
+    return bag.add_quote(meta, pages, head[1], fact=f"EPF return, {ecr['period']}: {ecr['members']} members, lines 1 to {ecr['members']} on its {len(pages)} pages", supports="headcount",
+                         extracted_by="pattern", page=head[0], values={"epf_members": ecr["members"], "period": ecr["period"]})
+
+
+def _payroll_rule(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """DECISIONS 21 on headcounts: only a payroll paper dated on or before the date asked proves the number, and it is cited with its page. A later one is
+    shown and proves nothing."""
+    text = f"{crit.get('requirement') or ''} {crit.get('evidence_required') or ''}"
+    heads = [p for p in parts if p.get("check_type") == "personnel" and re.match(r"At least \d+ employees", str(p.get("part")))]
+    if not heads:
+        return parts
+    ecr, (month, cutoff, _) = C.pick_ecr(ctx, text), C._payroll_cutoff(ctx, text)
+    dated, ref = cutoff is not None, P.reference_date(text, ctx.bid_date)[0]
+    if ecr and not month and dated:  # the return for the month of the bid is filed after that month
+        spoken = next((C._ecr_month(d, w) for d, _, w in C._ecr_docs(ctx) if d["id"] == ecr["doc"]["id"]), None)
+        filed = P.parse_tender_date(str(ecr["doc"].get("issue_date") or ""))
+        if not spoken or spoken >= cutoff or filed and ref and filed > ref:
+            late, ecr = ecr, None
+        else:
+            late = None
+    else:
+        late = None
+    if not ecr and dated and not late and (later := C._ecr_docs(ctx)):
+        d, members, period = min(later, key=lambda x: C._ecr_month(x[0], x[2]) or (9999, 12))
+        late = {"doc": d, "members": members, "period": C._ecr_label(period)}
+    page = _payroll_page(ctx, bag, ecr) if ecr and dated else None
+    shown = late and (next((e["id"] for e in bag.items if e.get("pms_doc_id") == str(late["doc"]["id"])), None) or C._record_ecr(bag, late, "headcount"))  # information, with its date
+    for p in heads:
+        if page:
+            p["evidence_ids"].append(page)
+            p["payroll_shown"] = ecr["members"]
+            continue
+        why = "the date the number is asked for is not known" if not dated else "the number of members could not be confirmed on the pages of the payroll return" if ecr else \
+            "no payroll paper dated on or before the date asked is on file; a later one does not prove the number"
+        if p["verdict"] in (MEETS, PARTIAL):
+            p["verdict"] = UTV
+        p["gaps"] = [why, *(p.get("gaps") or [])]
+        p["evidence_ids"] = list(dict.fromkeys([*p["evidence_ids"], *([shown] if shown else [])]))
+    if _AND_ESI.search(str(crit.get("requirement") or "")):
+        parts.append(part("The same people under ESI", "personnel", UTV, "the tender asks for PF and ESI; the EPF return says nothing of ESI, and the ESI registration names no people",
+                          gaps=["ESI return that lists the employees"], fixable=["ESIC contribution return for the date asked"]))
     return parts
 
 
@@ -336,6 +392,25 @@ def _certificate(ctx: Ctx, person: dict[str, Any], names: set[str], ref: date | 
     return None, why
 
 
+def _other_job(papers: list, role: str) -> str:
+    """What another CV of the person says instead of the role; '' when every readable CV names it."""
+    for meta, pages in papers:
+        put = cv.proposed_position(pages)
+        if put and not _names_role(role, put["position"]):
+            return f"puts this person forward as '{put['position']}', not as {role} ({meta.get('file_name') if not meta.get('_id') else 'document ' + str(meta['_id'])})"
+        if not put and not cv.says_role(pages, lambda t: _names_role(role, t)):
+            return f"does not name the role {role}" + (f" (document {meta['_id']})" if meta.get("_id") else "")
+    return ""
+
+
+def _before_joining(papers: list, person: dict[str, Any]) -> date | None:
+    """The start of a running job at the bidder that a CV puts a year or more before the day the person joined."""
+    joined = P.parse_tender_date(str(person.get("date_of_joining") or "")) if person.get("date_of_joining") else None
+    starts = [j["start"] for _, pages in papers for j in cv.jobs(pages) if j["end"] is None and re.search(r"virtual\s+galaxy|\bVGIL\b|\bVGIPL\b", j["quote"], re.I)]
+    early = min(starts, default=None)
+    return early if joined and early and (joined.year - early.year) * 12 + joined.month - early.month >= 12 else None
+
+
 def assess(ctx: Ctx, person: dict[str, Any], role: str, asks: dict[str, Any], ref: date | None, stated: bool) -> dict[str, Any]:
     """{person, shown: {condition: what shows it}, open: {condition: why not}, review}. ``stated``: a CV is the person's word here, not the proof asked."""
     out: dict[str, Any] = {"person": person, "shown": {}, "open": {}, "review": []}
@@ -361,11 +436,14 @@ def assess(ctx: Ctx, person: dict[str, Any], role: str, asks: dict[str, Any], re
     if every or one:
         looked = [_certificate(ctx, person, {x}, ref) for x in sorted(every)] if every else [_certificate(ctx, person, one, ref)]
         put("certificate", {"lines": [paper for paper, _ in looked]} if all(paper for paper, _ in looked) else None, "; ".join(why for _, why in looked if why))
-    others = {got["position"]: p[0].get("file_name") for p in papers if (got := cv.proposed_position(p[1])) and not _names_role(role, got["position"])}
-    if others and len(papers) > 1 and "role" in out["shown"]:  # the buyer may see both
-        out["review"].append(f"another CV of {_label(person)} puts this person forward as " + "; ".join(f"'{what}'" for what in others) + f", not as {role}: settle it before the bid")
+    if "role" in out["shown"] and (against := _other_job(papers, role)):  # DECISIONS 21: papers that disagree prove only what each of them shows
+        out["disputed"] = f"possible, not proven: another CV of {_label(person)} {against}"
+        out["possible"], out["open"]["role"] = out["shown"].pop("role"), out["disputed"]
+    elif "years" in out["shown"] and (early := _before_joining(papers, person)):
+        out["disputed"] = f"possible, not proven: a CV of {_label(person)} has them at the company since {early:%m.%Y}, the staff register since {person['date_of_joining']}"
+        out["possible"], out["open"]["years"] = out["shown"].pop("years"), out["disputed"]
     if "role" in out["open"]:  # thirty years of something else fill no role: nothing else about this person counts
-        out["open"] |= {k: "not counted, as the role itself is not shown" for k in out["shown"]}
+        out["open"] |= {k: "not counted, as the role itself is not " + ("settled" if out.get("disputed") else "shown") for k in out["shown"]}
         out["shown"] = {}
     return out
 
@@ -395,7 +473,7 @@ def assign(slots: list[tuple[Any, list[dict[str, Any]]]]) -> dict[Any, dict[str,
     for slot, found in slots:
         free = [a for a in found if who(a) not in holder] if slot not in chosen else []
         if free:
-            best = max(free, key=lambda a: len(a["shown"]))
+            best = max(free, key=lambda a: (len(a["shown"]), bool(a.get("possible"))))
             holder[who(best)], chosen[slot] = slot, best
     return chosen
 
@@ -440,11 +518,17 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
         name, need = str(role["role"]), _need(role)
         people = [plan[(n, k)] for k in range(need) if (n, k) in plan]
         for cond in ["role", *(k for k in ("degree", "years", "certificate") if k in asks or k == "certificate" and "certificate_any" in asks)]:
-            ids, says, why, stated, full = [], [], [], False, 0
+            ids, says, why, stated, full, possible = [], [], [], False, 0, 0
             for a in people:
                 got = a["shown"].get(cond)
                 if not got:
                     why.append(f"{_label(a['person'])}: {a['open'].get(cond)}")
+                    maybe = a.get("possible") if cond == ("role" if "role" in a["open"] else "years") else None
+                    for x in (maybe.get("lines") or [maybe]) if maybe else []:  # shown to the person who decides, proves nothing
+                        seen = bag.add_quote(x["meta"], x["pages"], x["quote"], fact=f"{_label(a['person'])}: {x['says']} (disputed)", supports=f"{name}: {_NAMES[cond]}",
+                                             extracted_by="pattern", page=x["page"])
+                        ids += [seen] if seen else []
+                        possible += 1
                     continue
                 lines = got.get("lines") or [got]
                 kept = [i for x in lines if (i := bag.add_quote(x["meta"], x["pages"], x["quote"], fact=f"{_label(a['person'])}: {x['says']}", supports=f"{name}: {_NAMES[cond]}",
@@ -467,7 +551,10 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
                 gaps.append(f"{name}: the {_NAMES[cond]} stands in the CV only; the tender's own proof is still to be added")
                 fix.append(f"certificate for the {_NAMES[cond]} of the proposed {name}")
             p = part(f"{name}: {_NAMES[cond]}", CHECK, verdict, text, ids, gaps=gaps, fixable=fix)
-            if ids:
+            if possible:
+                p["possible"] = True
+                p["needs_review"] = [w for w in why if "possible, not proven" in w]
+            if ids and full:
                 p["needs_review"] = list(dict.fromkeys([STILL_HERE, *(r for a in people for r in a["review"])]))
             parts.append(p)
         tested = {k for k in asks if k in ("degree", "years", "certificate", "certificate_any")}
@@ -504,10 +591,9 @@ def _scale(row: dict[str, Any], tq: list[dict[str, Any]]) -> dict[str, Any]:
     return {"id": row["id"], "title": row.get("title"), "description": row.get("marking") or row.get("requirement"), "max_marks": row.get("max_marks") or 0, "slabs": row.get("slabs") or []}
 
 
-def _payroll(ctx: Ctx, row: dict[str, Any]) -> tuple[int | None, int]:
-    """(people on the payroll paper that speaks for the date asked, people on the staff register)."""
-    ecr = C.pick_ecr(ctx, f"{row.get('requirement') or ''} {row.get('evidence_required') or ''}")
-    return ecr and ecr["members"], dict((c, n) for c, n in ctx.pms.get("staff_stats").get("by_company") or []).get(OWN, 0)
+def _payroll(ctx: Ctx, parts: list[dict[str, Any]]) -> tuple[int | None, int]:
+    """(people the cited payroll paper shows for the date asked, people on the staff register)."""
+    return next((p["payroll_shown"] for p in parts if p.get("payroll_shown") is not None), None), dict((c, n) for c, n in ctx.pms.get("staff_stats").get("by_company") or []).get(OWN, 0)
 
 
 def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[dict[str, Any]]) -> dict[str, Any]:
@@ -525,7 +611,7 @@ def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[
     certified = next((p for p in own if "people_shown" in p), None)
     rule = S.read(item) if most else {"kind": "person", "person_reason": "the marks of this row are not printed or were not read"}
     if role_row(row) and len(row.get("personnel") or []) == 1 and row.get("max_marks") and not any(_BY_FIELD.search(str(p["role"])) for p in row["personnel"]):  # marks of one role
-        shown = any(p["verdict"] in (MEETS, PARTIAL) for p in roles if p["part"].endswith(_NAMES["role"]))
+        shown = any(p["verdict"] in (MEETS, PARTIAL) or p.get("possible") for p in roles)
         proven, possible = (most, 0.0) if verdict["verdict"] == MEETS else (0.0, most if shown else 0.0)
     elif rule["kind"] == "person" or role_row(row):
         note = rule.get("person_reason") or "the tender prints no rule that turns these people into marks"
@@ -533,7 +619,7 @@ def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[
         proven = S.marks_range(rule, certified["people_shown"])[0]
         note = f"{certified['people_shown']} people with the certificate itself"
     else:
-        paid, listed = _payroll(ctx, row)
+        paid, listed = _payroll(ctx, own)
         kind = _KIND_OF_STAFF.search(str(row.get("requirement") or ""))
         reached, hoped = (S.marks_range(rule, n)[0] if n else 0.0 for n in (paid, listed))
         proven = 0.0 if kind or paid is None else reached

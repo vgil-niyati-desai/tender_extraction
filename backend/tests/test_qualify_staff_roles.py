@@ -279,13 +279,19 @@ def test_long_experience_in_something_else_fills_no_role():
 STEPS = "More than 100 and up to 150 employees on its payroll - 5 marks; more than 150 employees - 10 marks"
 
 
-def _scored(tmp_path, row_, *, payroll=None, people=(), papers=(), tq=(), guarded=False, register=100):
+def ecr_pages(members, listed=None):
+    """A payroll return with one line per member: a made-up 12-digit number each."""
+    lines = [f"{n} {100000000000 + n} MEMBER {n} 15000" for n in range(1, (members if listed is None else listed) + 1)]
+    return {"1": "\n".join(["EMPLOYEE'S PROVIDENT FUND", "ELECTRONIC CHALLAN CUM RETURN STATEMENT", "Return File Id", "999999999999", *lines[:50]]), "2": "\n".join(lines[50:])}
+
+
+def _scored(tmp_path, row_, *, wage="Dec 2025", filed="2026-01-10", listed=None, bid="01/02/2026", payroll=None, people=(), papers=(), tq=(), guarded=False, register=100):
     path = tmp_path / "rubric.json"
-    path.write_text(json.dumps({"tender_meta": {"final_submission_date": "01/02/2026"}, "tq_criteria": list(tq), "staff_requirements": [{"id": "ST-1", "stage": "scoring", **row_}]}))
+    path.write_text(json.dumps({"tender_meta": {"final_submission_date": bid} if bid else {}, "tq_criteria": list(tq), "staff_requirements": [{"id": "ST-1", "stage": "scoring", **row_}]}))
     pms = PMS(people, papers)
     ask_pms = pms.get
-    paper = {"id": "e1", "document_type": "PF Return (ECR)", "issue_date": "2026-01-10", "file_name": f"EPF ECR return, wage month Dec 2025 ({payroll} members).pdf"}
-    pms.docs["e1"] = (paper, {"1": f"{payroll} members"})
+    paper = {"id": "e1", "document_type": "PF Return (ECR)", "issue_date": filed, "file_name": f"EPF ECR return, wage month {wage} ({payroll} members).pdf"}
+    pms.docs["e1"] = (paper, ecr_pages(payroll or 0, listed))
     pms.get = lambda command, **a: {"company_documents": [dict(paper)] if payroll else []} if command == "company" else \
         {"by_company": [["VGIL", register], ["Fintech", 5]]} if command == "staff_stats" else ask_pms(command, **a)
     llm = QualifyLLM(enabled=False, **({} if guarded else {"unguarded": "test of the rules alone"}))
@@ -334,7 +340,46 @@ def test_marks_of_a_role_a_team_without_a_rule_and_the_closed_gate(tmp_path):
 def test_a_bid_cv_that_puts_the_person_forward_for_something_else_is_said():
     other = "Proposed Position\nRisk & Compliance Lead\n" + cv_text("Manager", "Jan 2012")
     [got] = judge([manager(cvs=[cv_text("Project Manager", "Jan 2012"), other])], row(years=10))
-    assert got["verdict"] == MEETS and any("puts this person forward as 'Risk & Compliance Lead', not as Project Manager" in r and "staff E1" in r for r in got["review_reasons"])
+    assert got["verdict"] == UTV and any("puts this person forward as 'Risk & Compliance Lead', not as Project Manager" in r and "staff E1" in r for r in got["review_reasons"])
     same = "Position Title: Senior Project Manager\n" + cv_text("Manager", "Jan 2012")
     [got] = judge([manager(cvs=[cv_text("Project Manager", "Jan 2012"), same])], row(years=10))
     assert not any("forward" in r for r in got["review_reasons"])
+
+
+def test_a_role_only_one_of_two_cvs_gives_is_possible_and_not_proven(tmp_path):  # DECISIONS 21
+    split = manager(cvs=[cv_text("Project Manager", "Jan 2012"), cv_text("Senior Developer", "Jan 2012")])
+    [got] = judge([split], row(years=10))
+    assert got["verdict"] == UTV and verdicts(got) == {"work in the role": UTV, "years of experience": UTV}
+    assert got["evidence"] and all("(disputed)" in e["fact"] for e in got["evidence"]) and any("does not name the role Project Manager" in r for r in got["review_reasons"])
+    [other] = judge([split, manager()], row(years=10))  # somebody whose papers agree comes first
+    assert other["verdict"] == MEETS and "staff E2" in other["explanation"]
+    marks = _scored(tmp_path, row(years=10, stage="scoring", max_marks=4), people=[split])["criteria"][0]
+    assert (marks["proven_marks"], marks["possible_marks"], marks["verdict"]) == (0, 4, UTV)
+
+
+def test_a_cv_that_starts_at_the_company_long_before_the_register_does_not_prove_the_years():
+    here = "Curriculum Vitae\nProject Manager\nWork Experience\nProject Manager, Virtual Galaxy Infotech Ltd (Jan 2012 - Present)\nEducation\nB.E. (Computer), Example University, 2006 - 2010\n"
+    [got] = judge([manager(cvs=[here], date_of_joining="2025-09-02")], row(years=10))
+    assert verdicts(got)["years of experience"] == UTV and got["verdict"] != MEETS and any("the staff register since 2025-09-02" in r for r in got["review_reasons"])
+    assert judge([manager(cvs=[here], date_of_joining="2012-01-02")], row(years=10))[0]["verdict"] == MEETS
+
+
+@pytest.mark.parametrize("more, says", [
+    ({"wage": "Mar 2026", "filed": "2026-04-10"}, "a later one does not prove"),  # after the bid
+    ({"wage": "Feb 2026", "filed": "2026-03-10"}, "a later one does not prove"),  # the month of the bid: filed after it
+    ({"listed": 150}, "could not be confirmed on the pages"), ({"bid": None}, "is not known")])
+def test_a_payroll_return_proves_a_headcount_only_when_dated_by_the_bid_and_countable(tmp_path, more, says):  # DECISIONS 21
+    got = _scored(tmp_path, HEADS, payroll=160, register=200, **more)["criteria"][0]
+    assert (got["proven_marks"], got["possible_marks"], got["verdict"]) == (0, 10, UTV) and any(says in g for g in got["gaps"])
+    if "wage" in more:
+        assert any(e["document_date"] == more["filed"] and e["id"] in got["parts"][0]["evidence_ids"] for e in got["evidence"])
+
+
+def test_a_headcount_that_is_met_cites_the_page_of_the_return_and_nobodys_data(tmp_path):  # DECISIONS 21
+    got = _scored(tmp_path, HEADS, payroll=160, register=200)["criteria"][0]
+    assert any(e.get("page") == 1 and "RETURN STATEMENT" in str(e.get("quote")) for e in got["evidence"]) and "MEMBER" not in json.dumps(got["evidence"])
+
+
+def test_pf_and_esi_are_two_things_to_show(tmp_path):
+    got = _scored(tmp_path, {"requirement": "At least 100 employees registered under PF and ESI", "category": "manpower_strength", "stage": "bid"}, payroll=160, register=200)["criteria"][0]
+    assert got["verdict"] == PARTIAL and any(p["part"].endswith("under ESI") and p["verdict"] == UTV for p in got["parts"])
