@@ -1046,8 +1046,40 @@ def test_an_item_the_reader_gives_no_row_for_still_gets_one_with_its_introductio
 def test_what_the_winner_or_the_office_does_under_an_introduction_is_no_duty_of_the_bidder():
     assert H.under_duty("6.1 The bidder shall:", "(c) have an office in the State of Goa") and H.under_duty("Every tenderer must meet the following conditions -", "own a depot in the State")
     assert H.under_duty("6.1 Eligibility: the firm must", "(c) own a depot in the State")  # no colon at the end
+    for lead in ("Each member of the consortium shall", "The participating firm is expected to:", "Bidders are to:", "It is mandatory for the bidder to:", "The service provider must:", "The contractor must:"):
+        assert H.under_duty(lead, "(c) have an office in the State of Goa"), lead
+    assert not H.under_duty("The bidder shall:", "Page 12 of 90")
+    for lead in ("The bidder's bank shall:", "The complaint of a bidder must:", "On being selected, the bidder shall:", "The agency appointed for the audit shall:"):
+        assert not H.under_duty(lead, "(c) have an office in the State of Goa"), lead
     for lead in ("6.1 Interested firms should:", "The lead member of the consortium must:", "Qualification requirements. The company shall", "Only such bidders are eligible who:", "The Bidder/OEM must:"):
         assert H.under_duty(lead, "(c) have an office in the State of Goa"), lead
     for lead in ("The vendor shall during the warranty:", "The bidder shall, within 30 days of the award:", "The successful bidder shall:", "The Board shall:", "The bidder may:", "Documents to be attached:", "The bidder shall have an office. The list of the Board:",
                  "13.4 The score of the bidders for the bid shall be worked out as under:"):
         assert not H.under_duty(lead, "(c) have an office in the State of Goa"), lead
+
+
+FORBIDDEN = ("have an office in the premises of the Board", "own shares in the adviser of the Board", "employ staff of the Board at present")
+
+
+@pytest.mark.parametrize("text", ["6.1 The firm shall not:\n(a) {0};\n(b) {1};\n(c) {2}.", "6.1 The firm shall not:\n\u2022 {0}\n\u2022 {1}\n\u2022 {2}", "6.1 No firm shall:\n(a) {0};\n(b) {1};\n(c) {2}.",
+                                  "6.1 The firm must never:\n- {0}\n- {1}\n- {2}", "6.1 The firm shall not: a) {0}; b) {1}; c) {2}."])
+@pytest.mark.parametrize("read", [True, False])
+def test_under_an_introduction_that_forbids_no_row_asks_for_what_is_forbidden(monkeypatch, text, read):
+    answer = [{"rfp_sl_no": "6.1", "title": t[:14], "start": " ".join(t.split()[:5]), "end": " ".join(t.split()[-3:]), "stage": "bid", "category": "other"} for t in FORBIDDEN] if read else []
+    rows, _ = _items(monkeypatch, answer, text.format(*FORBIDDEN))
+    for item in FORBIDDEN:
+        saying = [r for r in rows if item in r]
+        assert saying and all(r.lower().find("not") >= 0 or "never" in r.lower() or "no firm" in r.lower() for r in saying), rows
+
+
+def test_a_forbidding_introduction_is_said_once_and_only_where_it_belongs():
+    def led(req, lead, clause=""):
+        return H.with_its_lead({"requirement": req, "stage": "bid", "title": "x", "_lead": lead, "clause_text": clause or req})["requirement"]
+
+    assert led("(a) have an office of the Board", "6.1 The firm shall not:") == "The firm shall not: (a) have an office of the Board"
+    for whole in ("The firm shall not: (a) have an office of the Board", "The firm must have an office in the State"):
+        assert led(whole, "6.1 The firm shall not:") == whole  # says it itself, or is a sentence of its own
+    assert led("(f) not be blacklisted", "6.1 The firm shall:") == "(f) not be blacklisted"
+    both = "The firm shall not:\n- have an office of the Board\nThe firm shall:\n- own a depot in the State"
+    assert led("own a depot in the State", "", both) == "own a depot in the State"  # the nearest introduction counts
+    assert led("have an office of the Board", "", both).startswith("The firm shall not:")
