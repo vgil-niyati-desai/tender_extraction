@@ -50,13 +50,19 @@ _ON_PROOFS = re.compile(r"(?:^|(?<=[.;]))\s*(?:the\s+)?(?:scores?|marks|points)\
                         r"as\s+per|against)\s+(?:the\s+)?(?:submitted\s+)?(?:documentary\s+|supporting\s+)?(?:proofs?|evidences?|documents?)(?:\s+(?:submitted|enclosed|attached|provided|furnished))?\s*(?:[.;]|$)", re.I)
 
 
+# 'Bidder must attach list of' main assignments performed during last 3 years: the list is the bidder's own paper (DECISIONS 16), what it lists is asked of the projects
+_HAND_IN_A_LIST_OF = re.compile(r"(?:(?<=^)|(?<=[.;]\s))\s*(?:(?:the\s+)?(?:bidders?|tenderers?|agency|firm|company)\s+)?(?:(?:must|should|shall|has\s+to|have\s+to|is\s+to|are\s+to|will|may)\s+)?(?:also\s+)?"
+                                r"(?:attach|submit|furnish|enclose|provide|upload)\s+(?:an?\s+|the\s+|its\s+|their\s+)?(?:list|statement|details|particulars)\s+of\s+(?=(?:[A-Za-z]+\s+){0,4}?(?:assignments?|projects?|works?|contracts?|orders?)\b)", re.I)
+
+
 def without_columns(text: str) -> str:
     """The row's text without the column names of a list the bidder has to hand in ('attach list of main assignments ... indicating Subject, Year and Customer') and without 'score will be given on the
     basis of documentary proofs': no project shows such a thing. A tail that names anything else (a figure, a period, a kind of client or work) stays whole."""
     out = []
     for s in re.split(r"(?<=[.;])(?=\s)", _ON_PROOFS.sub(" ", text)):
         out.append(_COLUMNS.sub("", s) if _HANDS_IN_A_LIST.search(s) else s)
-    return " ".join("".join(out).split())
+    text = " ".join("".join(out).split())
+    return " ".join(_HAND_IN_A_LIST_OF.sub(" ", text).split())
 
 
 def conditions(item: dict[str, Any]) -> str:

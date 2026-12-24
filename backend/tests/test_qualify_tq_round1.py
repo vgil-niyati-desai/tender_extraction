@@ -12,8 +12,8 @@ from backend.app.qualify_tq import scheme as S
 
 @pytest.mark.parametrize("text, asked", [
     ("Score will be given on the basis of documentary proofs. Bidder must attach list of main projects performed during last 3 years indicating Subject of work, Year, and Customer with contact details (fax, phone, e-mail).",
-     "Bidder must attach list of main projects performed during last 3 years."),
-    ("Furnish details of similar works stating client name, value and date.", "Furnish details of similar works."),
+     "main projects performed during last 3 years."),
+    ("Furnish details of similar works stating client name, value and date.", "similar works."),
     ("Marks will be awarded based on the documents submitted. Three dairies computerised.", "Three dairies computerised.")])
 def test_the_columns_of_a_list_to_hand_in_are_no_condition_of_a_project(text, asked):
     assert E.without_columns(text) == asked
@@ -25,13 +25,17 @@ def test_the_question_itself_is_free_of_such_columns():
     assert "last 3 years" in asked and asked.count("last 3 years") == 1 and not any(w in asked for w in ("Subject", "Customer", "phone", "documentary"))
 
 
-@pytest.mark.parametrize("text", [
-    "Attach list of works indicating client name, value and year of completion for a State Government.",       # a kind of client
-    "Submit a list of projects showing completion in the last 3 years.", "Furnish details of similar works stating client name and date of completion.", "Submit a list of works showing details for each location.", "Attach list indicating projects above Rs. 5 crore.",
-    "Provide details of installations indicating number of users and modules in use.", "A dairy ERP showing stock, date and location of each batch.",  # no list to hand in
-    "Score will be given on the basis of completed projects."])
-def test_must_not_drop_a_condition_that_stands_in_such_a_tail(text):
-    assert E.without_columns(text) == text
+@pytest.mark.parametrize("text, stays", [
+    ("Attach list of works indicating client name, value and year of completion for a State Government.", "works indicating client name, value and year of completion for a State Government."),       # a kind of client
+    ("Submit a list of projects showing completion in the last 3 years.", "projects showing completion in the last 3 years."),
+    ("Furnish details of similar works stating client name and date of completion.", "similar works stating client name and date of completion."),
+    ("Submit a list of works showing details for each location.", "works showing details for each location."), ("Attach list indicating projects above Rs. 5 crore.", "Attach list indicating projects above Rs. 5 crore."),
+    ("Provide details of installations indicating number of users and modules in use.", "Provide details of installations indicating number of users and modules in use."),
+    ("A dairy ERP showing stock, date and location of each batch.", "A dairy ERP showing stock, date and location of each batch."), ("Score will be given on the basis of completed projects.", "Score will be given on the basis of completed projects."),
+    ("The bidder shall submit list of at least three completed projects in Goa.", "at least three completed projects in Goa."), ("Attach list of employees with degrees.", "Attach list of employees with degrees."),
+    ("The bidder shall submit work orders of three projects.", "The bidder shall submit work orders of three projects."), ("The client must submit list of projects.", "The client must submit list of projects.")])
+def test_must_not_drop_a_condition_that_stands_in_such_a_tail(text, stays):
+    assert E.without_columns(text) == stays
 
 
 def _row(text, marks=20):
