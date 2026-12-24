@@ -495,13 +495,29 @@ def _everybody(ctx: Ctx) -> list[dict[str, Any]]:
     return ctx._everybody
 
 
+_FORMS = {"mr", "mrs", "ms", "miss", "dr", "shri", "sri", "smt", "er", "kum", "kumari", "prof", "ca", "adv"}
+
+
 def _same_person(one: dict[str, Any], other: dict[str, Any]) -> bool:
-    """Two records of the register that could be one person: the same first and last name and no middle name or date of birth that disagrees. They count once until a person says otherwise."""
-    if str(one.get("id")) == str(other.get("id")):
+    """Two records of the register that could be one person: the same CV, or the same first and last name (an initial stands for the name) with no middle name or date of birth that
+    disagrees. They count once until a person says otherwise."""
+    if str(one.get("id")) == str(other.get("id")) or {str(i) for i in one.get("cv_document_ids") or []} & {str(i) for i in other.get("cv_document_ids") or []}:
         return True
-    a, b = (re.findall(r"\w+", str(p.get("full_name") or "").lower()) for p in (one, other))
+    a, b = ([w for w in re.findall(r"\w+", str(p.get("full_name") or "").lower()) if w not in _FORMS] for p in (one, other))
     born = {str(p.get("date_of_birth")) for p in (one, other) if p.get("date_of_birth")}
-    return len(a) > 1 and len(b) > 1 and {a[0], a[-1]} == {b[0], b[-1]} and _middles_agree(a[1:-1], b[1:-1]) and len(born) < 2
+    if not a or not b or len(born) > 1:
+        return False
+    if len(a) == 1 or len(b) == 1:
+        return a == b
+    alike = lambda x, y: x == y or min(len(x), len(y)) == 1 and x[0] == y[0]  # noqa: E731
+    return any(alike(a[0], x) and alike(a[-1], y) and (len(a[0]) > 1 and a[0] == x or len(a[-1]) > 1 and a[-1] == y) for x, y in ((b[0], b[-1]), (b[-1], b[0]))) and _middles_agree(a[1:-1], b[1:-1])
+
+
+def _cv_text(ctx: Ctx, person: dict[str, Any]) -> set[str]:
+    """The person's CVs as bare words, without the name: the same text under two records is one person, however the name is spelled."""
+    name = set(re.findall(r"\w+", str(person.get("full_name") or "").lower()))
+    texts = [" ".join(w for _, line in cv._lines(pages)[2:] for w in re.findall(r"\w+", line.lower()) if w not in name) for _, pages in _cvs(ctx, person)]
+    return {t for t in texts if len(t) > 60}
 
 
 def _namesakes(ctx: Ctx, person: dict[str, Any]) -> list[dict[str, Any]]:
@@ -745,8 +761,8 @@ def _certified(ctx: Ctx, ask: dict[str, Any], ref: date | None, bag: EvidenceBag
                 why.append(f"{_label(p)}: {'; '.join(reason for _, reason in looked if reason)}")
             continue
         kept = [_cite(bag, p, x, f"{_label(p)}: {x['says']}", role) for x, _ in looked]
-        if all(kept) and any(_same_person(p, q) for q in counted):
-            why.append(f"{_label(p)}: has the same name as somebody counted already, a person confirms that they are two people")
+        if all(kept) and any(_same_person(p, q) or _cv_text(ctx, p) & _cv_text(ctx, q) for q in counted):
+            why.append(f"{_label(p)}: has the same name or CV as somebody counted already, a person confirms that they are two people")
         elif all(kept):
             counted.append(p)
             held.append(_label(p))
@@ -929,15 +945,17 @@ _LASTS = re.compile(r"\bexpir\w+|\bvalid\s+(?:for|until|till|through|up\s*to|thr
 
 _NO_AWARD = re.compile(r"\bmock\b|\bpractice\s+(?:test|exam|paper|question)|\bscore\s+(?:report|card)\b|\bapplication\b|\bregist(?:ration|ered)\s+(?:for|confirm|no|number|is|has)|\badmit\s+card\b|\bhall\s+ticket\b|\binvoice\b|\breceipt\b|"
                        r"\bprep(?:aration|aratory|aring)?\b|\bvoucher\b|\bexam(?:ination)?\s+(?:schedule|appointment|confirmation)\b|\bsample\b|\bnot\s+(?:passed|certified|awarded)\b|\beligib\w+|\bPDUs?\b|\bcontact\s+hours\b|"
-                       r"\bbooked\b|\bbooking\b|\bappointment\b|\bconfirmation\b|\bbring\b|\btest(?:ing)?\s+cent(?:re|er)\b|\battend(?:ed|ance|ing)?\b|\byour\s+exam\w*|\breschedul\w+|\bto\s+be\s+held\b|\bsuspended\b|\brevoked\b|\bcancelled\b|\bwithdrawn\b|\bfail(?:ed|s)?\b|\bintend\w*|\bcandidate\s+for\b", re.I)
-_AWARD = re.compile(  # the words of a certificate that has been granted; 'this is to certify that' alone opens every paper
-    r"\b(?:certi\w*cation|certificate|credential|validation|license)\s+(?:number|no|id)\b|\bvalid\s+(?:until|till|through|thru|up\s*to|for)\b|\bexpir(?:y|es|ation)\b|\b(?:awarded|bestowed|granted|holds?|earned)\s+the\s+(?:\w+\s+){0,3}(?:designation|credential|certification|title|\w+)\b|"
-    r"\bis\s+certified\s+as\b|\bpassed\s+all\s+requirements\b|\bcompleted\s+all\b|\brecogni[sz]ed\s+(?:by|as)\b", re.I)
+                       r"\bmembership\b|\bmember\s+of\b|\bstudent\b|\bprovisional\w*|\bawaited\b|\bbooked\b|\bbooking\b|\bappointment\b|\bconfirmation\b|\bbring\b|\btest(?:ing)?\s+cent(?:re|er)\b|\battend(?:ed|ance|ing)?\b|\byour\s+exam\w*|\breschedul\w+|\bto\s+be\s+held\b|\bsuspended\b|\brevoked\b|\bcancelled\b|\bwithdrawn\b|\bfail(?:ed|s)?\b|\bintend\w*|\bcandidate\s+for\b", re.I)
+_AWARD = re.compile(  # the page says that the person has it; a number, a date of validity or 'this is to certify that' alone says nothing
+    r"\b(?:awarded|bestowed|granted|conferred|holds?|earned|achieved|attained|obtained)\b(?:\s+(?:up)?on\b[^.]{0,60})?\s+(?:the\s+|an?\s+)?(?:[\w-]+\s+){0,6}?(?:designation|credential|certification|certificate|title|status)\b|"
+    r"\bis\s+(?:hereby\s+|now\s+)?(?:an?\s+)?(?:\w+\s+)?certified\b|\bhas\s+been\s+(?:certified|awarded|granted|conferred|recogni[sz]ed)\b|\b(?:passed|completed|met|fulfilled|satisfied)\s+(?:all\s+)?(?:the\s+)?(?:\w+\s+){0,5}?(?:requirements?|exam(?:ination)?s?|certification|criteria)\b|"
+    r"\bpassing\s+the\s+(?:\w+\s+){0,3}?exam\w*|\bhas\s+(?:achieved|earned|attained)\s+(?:the\s+)?(?:[\w-]+\s+){0,2}?certified\b|\bcompleted\s+all\b|\brecogni[sz]ed\s+(?:by|as)\b", re.I)
+_VERIFIED = (re.compile(r"\b(?:validat|verif)\w*\b[^\n]{0,40}\b(?:at|authenticity|https?|www)\b", re.I), re.compile(r"\b(?:validation|certification|credential|verification)\s+(?:number|id|no)\b", re.I), re.compile(r"\bexpir\w+|\bvalid\s+(?:until|till|through)\b", re.I), _PROFESSIONAL)  # the layout of makers who print no sentence: all four
 
 
 def _is_award(text: str) -> bool:
     """The page grants the certificate; it is no mock test, application, registration, receipt or preparation course that names it."""
-    return bool(_AWARD.search(text)) and not _NO_AWARD.search(text)
+    return (bool(_AWARD.search(text)) or all(rx.search(text) for rx in _VERIFIED)) and not _NO_AWARD.search(text)
 
 
 def _in_force(text: str, ref: date | None) -> str:
@@ -1037,6 +1055,7 @@ def assess(ctx: Ctx, person: dict[str, Any], role: str, asks: dict[str, Any], re
     """{person, shown: {condition: what shows it}, open: {condition: why not}, review}. ``stated``: a CV is the person's word here, not the proof asked."""
     out: dict[str, Any] = {"person": person, "shown": {}, "open": {}, "review": []}
     papers = _cvs(ctx, person)
+    out["cv_text"] = _cv_text(ctx, person)
 
     def put(key: str, got: Any, why: str) -> None:
         if got:
@@ -1084,9 +1103,9 @@ def assign(slots: list[tuple[Any, list[dict[str, Any]]]]) -> dict[Any, dict[str,
     """{slot: assessment}: as many slots as can be filled by people who show every condition, each person once; the slots left get the free person who shows
     most. ``slots``: [(slot, its assessments, best first)]."""
     first: dict[str, str] = {}  # record -> the record it counts as: two of one name fill one place
-    people = {str(a["person"].get("id") or a["person"].get("employee_code")): a["person"] for _, found in slots for a in found}
-    for i, p in people.items():
-        first[i] = next((first[k] for k in first if _same_person(people[k], p)), i)
+    people = {str(a["person"].get("id") or a["person"].get("employee_code")): a for _, found in slots for a in found}
+    for i, a in people.items():
+        first[i] = next((first[k] for k in first if _same_person(people[k]["person"], a["person"]) or people[k].get("cv_text", set()) & a.get("cv_text", set())), i)
     who = lambda a: first[str(a["person"].get("id") or a["person"].get("employee_code"))]  # noqa: E731
     full = {s: [a for a in found if not a["open"]] for s, found in slots}
     rest = {s: [a for a in found if a["open"] and set(a["open"]) <= a.get("unasked", set())] for s, found in slots}  # only the model's conditions are open

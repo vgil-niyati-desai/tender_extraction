@@ -69,6 +69,25 @@ def test_one_doubt_is_enough_and_is_named(word):
     assert not got["stands"] and got["not_shown"] == ["speaks Marathi"]
 
 
+def test_the_lines_around_a_job_are_shown_also_over_the_page_break_and_without_a_phone_number():
+    pages = {"1": "Work Experience\nPhone 98765 43210, a@example.org\nExample Soft\nProject Manager (Jan 2012 - Present)", "2": "First ten years as Clerk\nClerk (Jan 2012 - Dec 2020)\nMore\nTester, Other Ltd (Jan 2005 - Dec 2010)\nNot of this job"}
+    case = {**CASE, "row": {"checks": [], "parts": [CASE["row"]["parts"][2]]}, "evidence": [{"id": "a", "paper": "cv.pdf", "page": 1, "quote": "Project Manager (Jan 2012 - Present)", "fact": "14.8 years in jobs with this title"}], "pages": {"cv.pdf": pages}}
+    text = staff_last.question(case)[0]
+    assert "First ten years as Clerk" in text and "Clerk (Jan 2012 - Dec 2020)" in text and "Example Soft" in text and "98765" not in text and "a@example" not in text and "Not of this job" not in text
+    more = {"1": "x"}
+    ctx = SimpleNamespace(doc=lambda i, pages=None, max_chars=0: ({}, {1: "x", 2: "y", 3: "z"}))
+    evidence = {"evidence": [{"pms_doc_id": "d", "page": 1, "file_name": "cv.pdf", "fact": "a dated job in the CV"}]}
+    staff_last.pages_beside(ctx, evidence, found := {"cv.pdf": more})
+    assert found == {"cv.pdf": {"1": "x", "2": "y"}}
+
+
+def test_a_finding_without_a_paper_is_refused_without_asking():
+    case = copy.deepcopy(CASE)
+    case["row"]["parts"][1]["evidence"] = []
+    got, model = ask(yes(), case)
+    assert not got["stands"] and got["not_shown"] == ["Project Manager: years of experience"] and not model.asked
+
+
 def test_every_paper_is_looked_at_also_where_there_are_many():
     many = lambda n: {**CASE, "row": {"checks": [], "parts": [CASE["row"]["parts"][0], {"part": "staff", "explanation": "shown", "evidence": [f"c{i}" for i in range(n)]}]},  # noqa: E731
                       "evidence": [CASE["evidence"][0], *({"id": f"c{i}", "paper": f"paper{i}.pdf", "page": 1, "quote": f"line {i}.", "fact": "x"} for i in range(n))], "pages": {}}

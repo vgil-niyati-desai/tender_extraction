@@ -157,7 +157,7 @@ def _run(tmp_path, block, rows, people):
     return out["verdicts"]["criteria"][0]
 
 
-CEH = "Certificate\nAsha{n} Example\nCertified Ethical\nHacker\nIssued on 5 May 2024, valid until 4 May 2027"
+CEH = "Certificate\nAsha{n} Example\nhas passed all requirements\nCertified Ethical\nHacker\nIssued on 5 May 2024, valid until 4 May 2027"
 
 
 def _certified_run(tmp_path, block, people, papers, names=("CEH",), count=2):
@@ -610,7 +610,7 @@ def test_r5_a_technical_word_on_a_paper_makes_nobody_qualified(tmp_path, text):
 
 
 def test_r5_a_professional_certificate_with_a_known_name_does(tmp_path):
-    assert _experts(tmp_path, text="AWS Certified Solutions Architect - Associate\nIssue Date: 12.06.2025, valid until 12.06.2028")["verdict"] == MEETS
+    assert _experts(tmp_path, text="AWS Certified Solutions Architect - Associate\nVALIDATION NUMBER: b39be94\nVALIDATE AT: https://example.org/verification\nIssue Date: 12.06.2025, valid until 12.06.2028")["verdict"] == MEETS
 
 
 @pytest.mark.parametrize("text", ["PMP Mock Test Score Report\n05.05.2024", "Your application for PMP has been received\n05.05.2024", "PMP examination admit card\n05.05.2024", "Invoice: PMP certified training voucher\n05.05.2024",
@@ -853,7 +853,7 @@ def test_no_word_put_into_a_role_row_is_dropped(text):
     person = {"designation": "PROJECT MANAGER", "education": ["BE(IT)"], "cvs": [cv_text("Project Manager", "Jan 2012")]}
     pms = PMS([person])
     pms.people[0]["full_name"] = "Asha Example"
-    pms.docs["c"] = ({"id": "c", "file_name": "c.pdf", "document_type": "Certification", "employee_id": "p1"}, {"1": "Asha Example\nProject Management Professional PMP\nCertification number 12\n05.05.2024, valid until 04.05.2027"})
+    pms.docs["c"] = ({"id": "c", "file_name": "c.pdf", "document_type": "Certification", "employee_id": "p1"}, {"1": "Asha Example\nhas passed all requirements\nProject Management Professional PMP\nCertification number 12\n05.05.2024, valid until 04.05.2027"})
     asks = {**row(years=10, more={"certifications": ["PMP"]} if "PMP" in text else {}), "requirement": text}
     assert judge(None, asks, pms=pms)[0]["verdict"] == MEETS, text
     lost = [t for word in SOMETHING if not ("PMP" in text and word in ("certified", "IT")) for t in _with(text, word) if judge(None, {**asks, "requirement": t}, pms=pms)[0]["verdict"] == MEETS]
@@ -1233,7 +1233,7 @@ def _with_cisa(tmp_path, ask, holders, payroll):
         make(self, *a, **kw)
         for k in range(holders):
             self.docs[f"d{k}"] = ({"id": f"d{k}", "file_name": f"d{k}.pdf", "document_type": "Certification", "employee_id": f"p{k + 1}"},
-                                  {"1": f"{NAMES[k].title()}\nCertified Information Systems Auditor\nCISA\nCertification number 12\n05.05.2024, valid until 04.05.2027"})
+                                  {"1": f"{NAMES[k].title()}\nhas passed all requirements\nCertified Information Systems Auditor\nCISA\nCertification number 12\n05.05.2024, valid until 04.05.2027"})
 
     with pytest.MonkeyPatch.context() as m:
         m.setattr(PMS, "__init__", filed)

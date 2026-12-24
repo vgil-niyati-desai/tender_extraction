@@ -10,7 +10,10 @@ import json
 import re
 from typing import Any
 
+from . import cv
+
 MOST_TURNS = 5
+_PRIVATE = re.compile(r"[\w.+-]+@[\w.-]+|(?<!\w)\+?\d[\d\s-]{8,}\d(?!\w)")
 MOST_LINES, MOST_CHARS, PAGE_CHARS = 40, 260, 1500  # of one finding; of a certificate, which is shown whole: the name and the last day stand on other lines than its title
 
 SYSTEM = """A program says that ONE row of an Indian tender about the bidder's staff is met. You are the last check: find what it overlooked.
@@ -22,6 +25,7 @@ What code worked out needs no line of its own: a number of years added up from t
 - "no": they show something else, another person's title or paper, a paper that is no certificate or that ran out before the last day for bids, or work of another kind. A title that a line gives to somebody else (a reporting officer, a referee, a client) is not the person's own.
 - "unclear": you are not sure.
 Years: the adding up is right, but look at each line it rests on. Answer "no" when a line shows no work of the person: a break, a time without work, studies, a membership, a sentence that sums up a career; and, for years in a role, when a line gives another title for all or part of the time.
+Where the CV around a job is shown, read it all: it can give another title for a part of the time, or show that the period is no work or that the employer belongs to the next job. Then "no". Its last lines may already speak of the next job, and titles of other people in the duties say nothing.
 Two staff numbers with the same papers are one person.
 IT work for a government department, board, municipal body, public authority or public university is e-governance work.
 2. Go through the ROW from its first word to its last. "open": every demand on the people that NO finding covers or that is covered only in part, in the row's own words: a kind of experience, a client, a place, a language, an age, a certificate, a degree, a number, a period.
@@ -57,9 +61,29 @@ def _told(part: dict[str, Any]) -> tuple[str, str]:
     claim = re.sub(r"\s*Counted as own staff: [^.]*\.", ".", claim)
     if (kind := re.search(r"are shown to be '([^']+)' \((\d+) asked\)", claim)) and re.fullmatch(r"At least \d+ employees", demand):
         demand = f"At least {kind.group(2)} {kind.group(1)} on the payroll"
-        claim = re.sub(r" The payroll return proves the number of people only\.", "", claim)
+        members = re.search(r"lists (\d+) members|of its (\d+) members", claim)
+        shown = re.search(r"(\d+) of these are shown to be", claim)
+        claim = f"{shown.group(1) if shown else 'Enough'} people on the payroll return{f' of {next(filter(None, members.groups()))} members' if members else ''} are '{kind.group(1)}' ({kind.group(2)} asked): each line below is one person, with the line of the " \
+            "return that carries the name (compared by code) and the degree or paper that shows the kind. Settled: a computing or engineering degree makes a person technical or technically qualified, a computing degree an IT person; the PMS staff record is enough for it"
     demand = re.sub(r": years of experience$", ": years of experience in all, whatever the work", demand)
     return demand, claim
+
+
+def pages_beside(ctx: Any, verdict: dict[str, Any], pages: dict[str, dict[str, str]]) -> None:
+    """Puts the page before and the page after each cited page of a CV beside it."""
+    for e in verdict.get("evidence") or []:
+        if e.get("pms_doc_id") and e.get("page") is not None and re.search(r"years in |dated job", str(e.get("fact"))):
+            whole = ctx.doc(e["pms_doc_id"], None, 60000)[1]
+            for n in (e["page"] - 1, e["page"] + 1):
+                if whole.get(n):
+                    pages[str(e.get("file_name") or e.get("pms_doc_id") or "record")].setdefault(str(n), str(whole[n]))
+
+
+def _around(case: dict[str, Any], e: dict[str, Any]) -> list[str]:
+    if e.get("page") is None or not re.search(r"years in |dated job", str(e.get("fact"))):
+        return []
+    pages = {int(n): text for n, text in ((case.get("pages") or {}).get(e["paper"]) or {}).items()}
+    return [" ".join(_PRIVATE.sub("(left out)", x).split())[:160] for x in cv.around(pages, int(e["page"]), str(e.get("quote") or ""))]
 
 
 def question(case: dict[str, Any], turn: int = 0) -> tuple[str, list[dict[str, Any]]]:
@@ -68,7 +92,7 @@ def question(case: dict[str, Any], turn: int = 0) -> tuple[str, list[dict[str, A
     parts = _without_implied([p for p in case["row"]["parts"] if not p.get("formality")])
     told, asked = [], []
     for p in parts:
-        lines = []
+        lines, shown_blocks = [], []
         seen = [papers[i] for i in p.get("evidence") or [] if i in papers and (papers[i].get("page") is not None or "education" in str(papers[i].get("quote")))]  # a count on the staff register proves nothing
         part_of = seen[turn * MOST_LINES:(turn + 1) * MOST_LINES]
         if turn and not part_of:
@@ -78,9 +102,12 @@ def question(case: dict[str, Any], turn: int = 0) -> tuple[str, list[dict[str, A
             page = str((case.get("pages") or {}).get(e["paper"], {}).get(str(e.get("page"))) or "") if "certificate for" in str(e.get("fact")) else ""
             whole = f" The page: \"{' '.join(page.split())[:PAGE_CHARS]}\"" if page else ""
             lines.append(f"- {where}: \"{' '.join(str(e.get('quote') or '').split())[:MOST_CHARS]}\" (taken as: {str(e.get('fact') or '')[:MOST_CHARS]}){whole}")
+            if (block := _around(case, e)) and block not in shown_blocks:
+                shown_blocks.append(block)
+                lines.append("  the CV around this job: " + " / ".join(block))
         demand, claim = _told(p)
         asked.append(p)
-        some = f" (papers {turn * MOST_LINES + 1} to {turn * MOST_LINES + len(lines)} of {len(seen)}; the others are shown in another question)" if len(seen) > MOST_LINES else ""
+        some = f" (papers {turn * MOST_LINES + 1} to {turn * MOST_LINES + len(part_of)} of {len(seen)}; the others are shown in another question)" if len(seen) > MOST_LINES else ""
         told.append(f"FINDING {len(asked)}. Demand: {demand}. Claim: {claim[:700]}\nLines{some}:\n" + ("\n".join(lines) or "- none"))
     return f"ROW: {case.get('condition')}\nLAST DAY FOR BIDS: {case.get('bid_date') or 'not known'}\n\n" + "\n\n".join(told), asked
 
@@ -96,8 +123,16 @@ def read(got: Any, parts: list[dict[str, Any]]) -> dict[str, Any]:
     return {"stands": not doubts, "not_shown": [w for w, _ in doubts], "why": [y for _, y in doubts], "error": None}
 
 
+def _without_paper(case: dict[str, Any]) -> str | None:
+    """A finding that rests on no line of any paper or record: nothing to look at, so nothing to ask."""
+    papers = {e["id"]: e for e in case.get("evidence") or []}
+    return next((str(p["part"]) for p in case["row"]["parts"] if not p.get("formality") and not any(i in papers for i in p.get("evidence") or [])), None)
+
+
 def winner(ctx: Any, case: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
+    if bare := _without_paper(case):
+        return {"stands": False, "not_shown": [bare], "why": ["no paper is cited for it"], "error": None, "model_calls": 0}
     for turn in range(MOST_TURNS + 1):
         text, parts = question(case, turn)
         if turn and not parts:

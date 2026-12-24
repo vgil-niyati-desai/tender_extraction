@@ -18,7 +18,7 @@ _NOW = r"(?:present(?:ly(?:\s+working)?)?|still(?:\s+now)?|current(?:ly)?|now|to
 _SPAN = re.compile(rf"(?<![\w/.-])(?P<a>{_WHEN})[\s.]*(?:-|–|—|\bto\b|\btill\b|\buntil\b|\bupto\b|\bup\s+to\b)\s*:?(?:\s*(?:-|–|—|\bto\b))?\s*(?:the\s+)?(?P<b>{_WHEN}|{_NOW})(?![\w/]|-\d)", re.I)
 _SINCE = re.compile(rf"\bsince\s+(?P<a>{_WHEN})(?!\s*(?:-|–|—|\bto\b|\btill\b|(?!(?:as|in|at|with)\b)\w))", re.I)  # 'from Jan 2000' without an end says nothing of the end
 _SUMMARY = re.compile(r"\b\d+(?:\.\d+)?\s*\+?\s*(?:years?|yrs?)\b|\b(?:career|experience[ds]?|expertise)\b[^,;|]*\bsince\b|\b(?:field|industry|domain|sector|area)\b", re.I)  # '20 years since 2000', 'in the IT field since 2005': a career summed up, no job
-_NOT_WORK = re.compile(r"\b(?:career\s+(?:break|gap)|break|sabbatical|gap\s+(?:year|period)|not\s+(?:working|employed)|un-?employ\w*|maternity|paternity|on\s+leave|long\s+leave|illness|medical\s+reasons?|(?:family|personal|health)\s+reasons?|preparation|preparing|volunteer\w*|"
+_NOT_WORK = re.compile(r"\b(?:career\s+(?:break|gap)|break|study\s+leave|travel(?:l?ing|s)?\s+(?:abroad|overseas)|sabbatical|gap\s+(?:year|period)|not\s+(?:working|employed)|un-?employ\w*|maternity|paternity|on\s+leave|long\s+leave|illness|medical\s+reasons?|(?:family|personal|health)\s+reasons?|preparation|preparing|volunteer\w*|"
                        r"(?:member(?:ship)?|secretary|president|treasurer)\b.{0,30}\b(?:society|association|club|committee|trust|temple)|bar\s+association|charitable\s+trust|job\s+search\w*|seeking|retired|retirement|household|home\s?maker)\b", re.I)  # a period with one of these words and no employer of its own is no work
 _EMPLOYER = re.compile(r"\b(?:pvt|ltd|limited|inc|llp|llc|corp(?:oration)?|company|co|technologies|solutions|softwares?|soft|infotech|systems|services|labs?|bank|industries|enterprises|consultanc(?:y|ies)|department|ministry|municipal|government|VGIL|VGIPL|galaxy|employer|organi[sz]ation)\b", re.I)
 _OPEN_END = re.compile(rf"(?:{_WHEN})\W*(?:to\b|till\b)?\W*$", re.I)  # a period whose end stands on the next line
@@ -161,18 +161,41 @@ def _named(lines: list[tuple[str | None, int, str]], n: int | None, quote: str) 
     """The period has an employer or a title of its own, on its line or within two lines that carry no other period, and is no break, membership or time without work."""
     says = lambda x: bool(_EMPLOYER.search(x) or _TITLE_NOUN.search(re.sub(r"(?<!team )\bmember\b(?!\s+(?:of\s+)?(?:technical|staff|the\s+team))", " ", x, flags=re.I)))  # noqa: E731
     if _NOT_WORK.search(quote):
-        return bool(re.search(r"\b(?:pvt|ltd|limited|inc|llp|corporation|bank)\b", quote, re.I))
+        return False  # also when it names the employer that was left
     if says(quote):
         return True
-    near = []
-    for step in (-1, 1) if n is not None else ():
-        cell = int(step > 0 and n + 1 < len(lines) and lines[n][2] != quote)  # a period that runs over two cells of a table
-        for k in (1 + cell, 2 + cell):
-            m = n + k * step
-            if not 0 <= m < len(lines) or lines[m][:2] != lines[n][:2] or _SPAN.search(lines[m][2]):
-                break
-            near.append(lines[m][2])
+    near = [lines[m][2] for m in _beside(lines, n, quote)] if n is not None else []
     return not any(_NOT_WORK.search(x) for x in near) and (any(says(x) for x in near) or bool(_WORK_LABEL.search(quote)))
+
+
+def _dated(line: str) -> bool:
+    return bool(_SPAN.search(line) or _SINCE.search(line))
+
+
+def _beside(lines: list[tuple[str | None, int, str]], n: int, quote: str) -> list[int]:
+    """The lines, up to two on a side, that speak of the period on line ``n`` and of no other. Between two periods it is the layout of the list that says to which a line belongs:
+    where lines stand above its first period, those above each period are its own and those below only where no other period follows; where none do, the other way round."""
+    first = n
+    while first > 0 and lines[first - 1][0] == lines[n][0]:
+        first -= 1
+    last = n
+    while last + 1 < len(lines) and lines[last + 1][0] == lines[n][0]:
+        last += 1
+    cell = int(n < last and lines[n][2] != quote)  # a period that runs over two cells of a table
+    head = 0  # lines above the first period of the section
+    while first + head < n and not _dated(lines[first + head][2]) and not (first + head + 1 <= n and _OPEN_END.search(lines[first + head][2]) and _NEXT_DATE.search(lines[first + head + 1][2])):
+        head += 1
+    before = next((m for m in range(n - 1, first - 1, -1) if _dated(lines[m][2])), None)
+    after = next((m for m in range(n + 1 + cell, last + 1) if _dated(lines[m][2])), None)
+    up = [m for m in (n - 1, n - 2) if m >= first and (before is None or m > before)]
+    down = [m for m in (n + 1 + cell, n + 2 + cell) if m <= last and (after is None or m < after)]
+    if head:
+        up = up if before is None else up[:min(2, head)]
+        down = [] if after is not None else down
+    elif before is not None:
+        own = up and len(lines[up[0]][2].split()) <= 4 and not _EMPLOYER.search(lines[up[0]][2]) and not _TITLE_NOUN.search(lines[up[0]][2])  # a short line of its own above it: what stands below is the next job's
+        up, down = [], [] if own and after is not None else down
+    return [*up, *down]
 
 
 def months_worked(found: list[dict[str, Any]], ref: date) -> int:
@@ -206,7 +229,7 @@ _AS = re.compile(r"^\W*(?:currently\s+)?(?:work(?:ed|ing)|employed|associated)\s
 _PIECE = re.compile(r"\s*([|,;:()•–—\t]|\s-\s|\bat\b|\bwith\b|\bin\b|\bfor\b|\bfrom\b|\bsince\b)\s*", re.I)
 _TITLE_NOUN = re.compile(r"\b(?:manager|engineer|developer|programmer|lead|leader|head|principal|architect|analyst|administrator|admin|dba|consultant|designer|tester|scientist|specialist|expert|trainer|director|"
                          r"co-?ordinator|officer|clerk|executive|assistant|trainee|intern|apprentice|president|operator|technician|accountant|supervisor|superintendent|representative|salesperson|faculty|teacher|"
-                         r"lecturer|professor|associate|in-?charge|advis[eo]r|secretary|cashier|partner|founder|owner|member)s?\b", re.I)
+                         r"lecturer|professor|associate|in-?charge|advis[eo]r|secretary|cashier|partner|founder|owner|member|auditor|surveyor|agent|planner|writer|editor|researcher|draftsman|draughtsman|draftsperson|geologist|statistician|economist|cartographer|scrum\s+master|inspector|strategist|evaluator)s?\b", re.I)
 _COMPANY = re.compile(r"\b(?:pvt|ltd|limited|inc|llp|llc|corp(?:oration)?|company|co|technologies|solutions|softwares?|soft|infotech|systems|services|labs?|bank|university|institute|college|group|industries|enterprises|"
                       r"consultanc(?:y|ies)|department|ministry|municipal|government|VGIL|VGIPL|galaxy)\b", re.I)
 _ENDS_AS_TITLE = re.compile(rf"(?:{_TITLE_NOUN.pattern})(?:\s+(?:[IVX]+|\d))?$", re.I)  # 'Software Developer', but not 'Example Consultants Pvt Ltd'
@@ -239,6 +262,84 @@ _CHANGED = re.compile(r"\b(?:promot(?:ed|ion)|re-?designat\w+|elevated|joined\s+
 _UNTIL = re.compile(r"\b(?:until|till|upto|up\s+to|then|later|thereafter|from|w\.?e\.?f)\b|\b(?:19|20)\d{2}\b", re.I)
 
 
+_POST = re.compile(r"\b(?:designations?|posts?|positions?|rank|grade|cadre|titles?)\b", re.I)
+_LONG = re.compile(rf"\b(?:19|20)\d{{2}}\b|\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|first|last|initial|few|many|some|several)\s+(?:\w+\s+)?(?:years?|yrs?|months?)\b", re.I)
+_ABOUT_OTHERS = re.compile(rf"\b(?:to|with|for|of|by|under|between|among)\s+(?:[\w&/-]+\s+){{0,3}}?{_TITLE_NOUN.pattern}", re.I)
+_BEFORE = re.compile(r"\b(?:before|prior\s+to|earlier|history|present|current)\b", re.I)
+
+
+def _another_title(line: str, title: str) -> bool:
+    """A line beside a job that gives the person another title for a part of it, or a length or a date to the title. Somebody else's title in a duty ('reports to the director') is none."""
+    if _CHANGED.search(line):
+        return True
+    rest = re.sub(rf"(?<!\w){re.escape(title)}(?!\w)", " ", line, flags=re.I) if title else line
+    noun = _TITLE_NOUN.search(rest)
+    if (noun or rest != line or _POST.search(line)) and (_LONG.search(line) or _POST.search(line) and _BEFORE.search(line)):
+        return True
+    if not noun or noun.group(0).lower().endswith("s") or _COMPANY.search(rest):
+        return bool(noun and re.search(r"\bas\s+(?:an?\s+|the\s+)?(?:[\w&/-]+\s+){0,3}?" + _TITLE_NOUN.pattern, rest, re.I))
+    return bool(re.search(r"\bas\b", rest, re.I) or _POST.search(line) or not _ABOUT_OTHERS.search(rest) and len(rest.split()) <= 6)
+
+
+def _one_title(lines: list[tuple[str | None, int, str]], n: int | None, job: dict[str, Any], others: set[int]) -> bool:
+    """One title for one period: neither the line of the job nor those around it, up to the next job, name a second title, a second period or a change."""
+    quote, title = job["quote"], job["title"]
+    bare = _SINCE.sub(" ", _SPAN.sub(" ", quote))
+    titles = {" ".join(x.lower().split()) for x in _PIECE.split(bare)[::2] if _ENDS_AS_TITLE.search(x.strip(" ."))}
+    if len(titles) > 1 or len(_SPAN.findall(quote)) + len(_SINCE.findall(quote)) > 1 or _CHANGED.search(quote) or _UNTIL.search(bare):
+        return False
+    for m in _block(lines, n) if n is not None else ():
+        if m == n or m in others or lines[m][2] in (job["title_quote"], quote) or _heading(lines[m][2]) or _dated(lines[m][2]) and not _POST.search(lines[m][2]):
+            continue
+        if m < n and any(_dated(lines[x][2]) for x in range(max(0, m - 2), m)):  # could be the end of the job above; the last check sees it
+            continue
+        if _another_title(lines[m][2], title):
+            return False
+    return True
+
+
+def _block(lines: list[tuple[str | None, int, str]], n: int, most: int = 40) -> range:
+    """The lines around the dates of a job: from two above them to the next period."""
+    first = n
+    while first > 0 and n - first < 2 and lines[first - 1][0] == lines[n][0] and not _dated(lines[first - 1][2]):
+        first -= 1
+    last = n
+    while last + 1 < len(lines) and last + 1 - first < most and lines[last + 1][0] == lines[n][0] and not (_dated(lines[last + 1][2]) and not re.search(rf"{_POST.pattern}", lines[last + 1][2], re.I)):
+        last += 1
+    return range(first, last + 1)
+
+
+def _months(job: dict[str, Any]) -> tuple[int, int]:
+    end = job["end"]
+    return job["start"].year * 12 + job["start"].month, end.year * 12 + end.month if end else 10 ** 6
+
+
+def _history(job: dict[str, Any], other: dict[str, Any]) -> bool:
+    """The other period lies inside this one, under another title and with no employer of its own: posts held one after the other. The long period then has no one title."""
+    (a, b), (c, d) = _months(job), _months(other)
+    if min(b, d) - max(a, c) < 2 or d - c > b - a or not (other["title"] or _TITLE_NOUN.search(other["quote"])) or other["title"].lower() == job["title"].lower():
+        return False
+    named = lambda x: {w for w in re.findall(r"[a-z]{3,}", _SPAN.sub(" ", x["quote"]).lower()) if not _TITLE_NOUN.fullmatch(w) and not _EMPLOYER.fullmatch(w)} - set(re.findall(r"[a-z]+", x["title"].lower()))  # noqa: E731
+    return not _EMPLOYER.search(other["quote"]) or bool(named(job) & named(other))
+
+
+def around(pages: dict[int, str], page: int, quote: str, most: int = 12) -> list[str]:
+    """The lines around the dates of a job, for a reader: from two above them to the next job; a period inside the job's own is shown, as it can be a history of posts."""
+    lines, found = [(None, *x) for x in _lines(pages)], jobs(pages)
+    n = next((k for k, x in enumerate(lines) if x[1] == page and (x[2] == quote or quote.startswith(f"{x[2]} "))), None)
+    job = next((j for j in found if j["page"] == page and j["quote"] == quote), None)
+    if n is None or job is None:
+        return []
+    inside = {j["quote"] for j in found if j is not job and _months(j)[0] >= _months(job)[0] and _months(j)[1] <= _months(job)[1]}
+    first = n
+    while first > 0 and n - first < 2 and not _dated(lines[first - 1][2]):
+        first -= 1
+    last = n
+    while last + 1 < len(lines) and last + 1 - first < most and (not _SPAN.search(lines[last + 1][2]) or lines[last + 1][2] in inside or lines[last + 1][2] in quote):
+        last += 1
+    return [x[2] for x in lines[first:last + 1]]
+
+
 def _between(line: int, dated: list[int | None]) -> bool:
     """The line stands within reach of the dates of a job above it and of one below it."""
     return any(d is not None and 0 < line - d <= 2 for d in dated) and any(d is not None and 0 < d - line <= 2 for d in dated)
@@ -260,20 +361,6 @@ def titled_jobs(pages: dict[int, str]) -> list[dict[str, Any]]:
                 return (said, m) if said else None  # the nearest line that speaks of a title decides, also when it is not sure
         return None
 
-    def one_title(n: int | None, quote: str) -> bool:
-        """One title for one period: the job's own lines name no second title, no second period and no change ('promoted', 'joined as')."""
-        titles = {" ".join(x.lower().split()) for x in _PIECE.split(_SINCE.sub(" ", _SPAN.sub(" ", quote)))[::2] if _ENDS_AS_TITLE.search(x.strip(" ."))}
-        if len(titles) > 1 or len(_SPAN.findall(quote)) + len(_SINCE.findall(quote)) > 1 or _CHANGED.search(quote) or _UNTIL.search(_SINCE.sub(" ", _SPAN.sub(" ", quote))):
-            return False
-        for step in (-1, 1) if n is not None else ():
-            for k in range(1, 3 if step < 0 else 40):
-                m = n + k * step
-                if not 0 <= m < len(lines) or lines[m][0] != lines[n][0] or _SPAN.search(lines[m][2]) or _SINCE.search(lines[m][2]):
-                    break
-                if _CHANGED.search(lines[m][2]) or re.search(_WHEN, lines[m][2], re.I) and _TITLE_NOUN.search(lines[m][2]):
-                    return False
-        return True
-
     own = [_title(j["quote"], dated=True) for j in found]
     open_ = [k for k, said in enumerate(own) if said == ""]
     above, below = ({k: x for k in open_ if (x := beside(at[k], step))} for step in (-1, 1))
@@ -284,7 +371,10 @@ def titled_jobs(pages: dict[int, str]) -> list[dict[str, Any]]:
     for k, j in enumerate(found):
         title, where = (own[k], None) if own[k] != "" else side.get(k) or ("", None)
         page, quote = (lines[where][1], _quote(lines, where)) if where is not None else (j["page"], j["quote"])
-        out.append({**j, "title": title or "", "title_page": page, "title_quote": quote, "sure": (where is None or not (tie and _between(where, at)) and lines_used.count(where) == 1) and one_title(at[k], j["quote"])})
+        out.append({**j, "title": title or "", "title_page": page, "title_quote": quote, "sure": where is None or not (tie and _between(where, at)) and lines_used.count(where) == 1})
+    for k, j in enumerate(out):
+        others = {m for x, (_, m) in side.items() if x != k}  # lines that give another job its title
+        j["sure"] = j["sure"] and _one_title(lines, at[k], j, others) and not any(_history(j, x) for x in out if x is not j)
     return out
 
 

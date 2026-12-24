@@ -98,6 +98,8 @@ def as_case(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any]) -> dict[str
             if not text:
                 raise LookupError("the text of a cited page is not available")
             pages.setdefault(name, {})[str(e["page"])] = str(text)
+    if getattr(ctx, "staff_rows", None):  # the lines around a job can run over to the next page
+        staff_last.pages_beside(ctx, verdict, pages)
     tender, who = ctx.tender or {}, ctx.identity or {}
     return {"id": str(crit.get("id")), "condition": str(verdict.get("judged_version") or crit.get("requirement") or ""), "proof_asked": str(crit.get("evidence_required") or ""),
             "bid_date": ctx.bid_date.isoformat() if ctx.bid_date else None,

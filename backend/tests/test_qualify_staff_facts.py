@@ -2,9 +2,11 @@
 Every person and paper is made up; the last day for bids is 1 February 2026."""
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
-from backend.app.qualify import asked, staff
+from backend.app.qualify import asked, cv, staff
 from backend.app.qualify.policy import MEETS, PARTIAL
 from test_qualify_staff_roles import PMS, _scored, cv_text, judge, row
 
@@ -59,6 +61,43 @@ def test_a_period_left_out_never_moves_a_title_to_another_job(dropped):
     assert years(dropped, "", job("Jan 2010", "Dec 2024", "Trial Mills Ltd"), words=TITLED)
 
 
+BESIDE = ["Clerk: 2010 to 2020, Project Manager: 2021 to date", "Clerk (Jan 2010 - Dec 2020)\nProject Manager (Jan 2021 - Present)", "First ten years as Clerk", "Current designation since 2023", "Served as Clerk before the present post",
+          "Designation history: Clerk, Senior Clerk, Project Manager", "Clerk", "Manages web portals\nWas Clerk for 8 years", "Post held earlier: Clerk", "Project Manager for the last three years"]
+
+
+@pytest.mark.parametrize("line", BESIDE)
+def test_a_line_beside_a_job_that_gives_another_title_or_time_makes_the_years_in_the_role_unsure(line):
+    assert not years(job("Jan 2010", "Present"), *line.split("\n"), words=TITLED)
+    assert not years(f"{HERE} (Jan 2010 - Present)", "Project Manager", *line.split("\n"), words=TITLED)
+
+
+@pytest.mark.parametrize("line", ["Reports to the Project Director", "Coordinates with the client's Technical Officer and a team of developers", "Managing developers and testers", "Senior stakeholders from three departments", "Project Manager for web portals"])
+def test_other_peoples_titles_in_the_duties_do_not(line):
+    assert years(job("Jan 2010", "Present"), line, words=TITLED)
+
+
+ALPHA = [job("Jan 2010", "Jan 2014", "Alpha Soft Pvt Ltd"), "Plans and budget of web portals"]
+
+
+@pytest.mark.parametrize("lines", [["Travel abroad", "Jan 2014 - Jan 2022", "Beta Mills Pvt Ltd", "Clerk", "Feb 2022 - Mar 2022"], ["Own studies", "Jan 2014 - Jan 2022", "Beta Mills Pvt Ltd", "Clerk", "Feb 2022 - Mar 2022"],
+                                   ["Career break after Alpha Soft Pvt Ltd closed down (Jan 2014 - Jan 2022)"], ["Study leave from Alpha Soft Pvt Ltd (Jan 2014 - Jan 2022)"]])
+def test_a_period_takes_no_employer_from_another_job(lines):
+    assert not years(*ALPHA, *lines)
+
+
+@pytest.mark.parametrize("lines", [["Alpha Soft Pvt Ltd", "Clerk", "Jan 2010 - Jan 2014", "Beta Mills Pvt Ltd", "Clerk", "Jan 2014 - Jan 2022"], ["Jan 2010 - Jan 2014", "Alpha Soft Pvt Ltd", "Clerk", "Jan 2014 - Jan 2022", "Beta Mills Pvt Ltd", "Clerk"],
+                                   ["Clerk", "Jan 2010 - Jan 2014", "Alpha Soft Pvt Ltd", "Clerk", "Jan 2014 - Jan 2022", "Beta Mills Pvt Ltd"]])
+def test_the_usual_lists_of_jobs_still_count(lines):
+    text = "Curriculum Vitae\nAsha\nWork Experience\n" + "\n".join(lines) + "\nEducation\nB.E."
+    assert cv.months_worked([j for j in cv.jobs({1: text}) if j["named"]], date(2026, 2, 1)) == 144
+
+
+@pytest.mark.parametrize("role", ["Information Security Auditor", "Surveyor", "Scrum Master", "Technical Writer"])
+def test_a_role_with_a_less_common_title_can_be_met(role):
+    text = f"Curriculum Vitae\nAsha\nWork Experience\n{role}, {HERE} (Jan 2012 - Present)\nEducation\nB.E."
+    assert judge([{"designation": role.upper(), "cvs": [text], "date_of_joining": "2012-01-01"}], row(role=role, years=10))[0]["verdict"] == MEETS
+
+
 def test_what_is_not_counted_in_a_cv_is_said():
     text = f"Curriculum Vitae\n{{}}\nWork Experience\n{job('Jan 2012', 'Present')}\n\n{job('Jan 2016', 'Present', 'Alpha Soft Pvt Ltd')}\nEducation\nB.E. (Computer), Example University, 2004 - 2008\n"
     ask = lambda head: judge([{"designation": "PROJECT MANAGER", "cvs": [text.format(head)], "date_of_joining": "2012-01-01"}], row(years=10))[0]  # noqa: E731
@@ -89,14 +128,14 @@ def test_a_line_of_the_payroll_return_belongs_to_one_known_person(tmp_path, peop
 CISA = "{}\nThis is to certify that the above has passed all requirements\nCertified Information Systems Auditor\nCISA\nCertification number 4411\nIssued 05.05.2024, valid until 04.05.2027"
 
 
-def _certified(tmp_path, people, papers, need):
+def _certified(tmp_path, people, papers, need, page=CISA):
     """papers: (name printed, staff id it is filed under or None)."""
     make = PMS.__init__
 
     def filed(self, *a, **kw):
         make(self, *a, **kw)
         for n, (name, whose) in enumerate(papers):
-            self.docs[f"d{n}"] = ({"id": f"d{n}", "file_name": f"d{n}.pdf", "document_type": "Certification", **({"employee_id": whose} if whose else {})}, {"1": CISA.format(name)})
+            self.docs[f"d{n}"] = ({"id": f"d{n}", "file_name": f"d{n}.pdf", "document_type": "Certification", **({"employee_id": whose} if whose else {})}, {"1": page.format(name)})
 
     with pytest.MonkeyPatch.context() as m:
         m.setattr(PMS, "__init__", filed)
@@ -119,18 +158,33 @@ def test_a_certificate_counts_for_one_person_whose_it_is(tmp_path, people, paper
     assert (_certified(tmp_path, people, papers, need)["verdict"] == MEETS) is meets
 
 
-@pytest.mark.parametrize("text", ["Your examination is booked. Bring this confirmation to the test centre", "has attended a five day preparatory course", "Appointment confirmation", "The examination is to be held in May"])
+@pytest.mark.parametrize("text", ["Your examination is booked. Bring this confirmation to the test centre", "has attended a five day preparatory course", "Appointment confirmation", "The examination is to be held in May",
+                                  "Membership card. The above is a member of the student chapter", "This is to certify the above", "Card holder"])
 def test_a_page_about_an_examination_awards_nothing(text):
-    assert staff._is_award("Certified Information Systems Auditor\nCertification number 4411\nvalid until 04.05.2027") and not staff._is_award(f"{text}\nCertification number 4411\nvalid until 04.05.2027")
+    assert staff._is_award("has passed all requirements\nCertified Information Systems Auditor\nCertification number 4411\nvalid until 04.05.2027") and not staff._is_award(f"{text}\nCertification number 4411\nvalid until 04.05.2027")
+
+
+PASSED = "This is to certify that the above has passed all requirements"
+
+
+@pytest.mark.parametrize("old, new, meets", [
+    (PASSED, PASSED, True), ("04.05.2027", "31.01.2026", False), ("04.05.2027", "01.02.2026", True), ("Issued 05.05.2024", "Issued 02.02.2026", False),  # the last day for bids is 1 February 2026
+    (PASSED, "Your examination is booked. Bring this confirmation to the test centre", False), (PASSED, "has attended a five day preparatory course", False),
+    (PASSED, "Membership card. The above is a member of the student chapter", False), (PASSED, "has provisionally registered; the result is awaited", False), (PASSED, "", False)])
+def test_a_page_that_the_last_check_might_take_for_a_certificate_is_stopped_before_it(tmp_path, old, new, meets):
+    assert (_certified(tmp_path, [ASHA], [("Asha Kumar", "p1")], 1, CISA.replace(old, new))["verdict"] == MEETS) is meets
 
 
 MANAGER = {"designation": "PROJECT MANAGER", "cvs": [cv_text("Project Manager", "Jan 2012")]}
+SECOND = {"designation": "PROJECT MANAGER", "cvs": [cv_text("Project Manager", "Mar 2013")]}
 
 
 @pytest.mark.parametrize("people, count, meets", [
-    ([{**MANAGER, **ASHA}, {**MANAGER, **RAVI}], 2, True), ([{**MANAGER, **ASHA}, {**MANAGER, **ASHA, "company": "Fintech"}], 2, False),
-    ([{**MANAGER, "full_name": "Asha D Kumar"}, {**MANAGER, **ASHA}], 2, False), ([{**MANAGER, "full_name": "Asha Dinesh Kumar"}, {**MANAGER, "full_name": "Asha Bharat Kumar"}], 2, True),
-    ([{**MANAGER, **ASHA, "date_of_birth": "1980-01-01"}, {**MANAGER, **ASHA, "date_of_birth": "1985-05-05"}], 2, True),
+    ([{**MANAGER, **ASHA}, {**SECOND, **RAVI}], 2, True), ([{**MANAGER, **ASHA}, {**MANAGER, **ASHA, "company": "Fintech"}], 2, False),
+    ([{**MANAGER, "full_name": "Asha D Kumar"}, {**MANAGER, **ASHA}], 2, False), ([{**MANAGER, "full_name": "Asha Dinesh Kumar"}, {**SECOND, "full_name": "Asha Bharat Kumar"}], 2, True),
+    ([{**MANAGER, **ASHA, "date_of_birth": "1980-01-01"}, {**SECOND, **ASHA, "date_of_birth": "1985-05-05"}], 2, True),
+    ([{**MANAGER, **ASHA}, {**SECOND, "full_name": "Mr Asha Kumar"}], 2, False), ([{**MANAGER, **ASHA}, {**SECOND, "full_name": "A. Kumar"}], 2, False),
+    ([{**MANAGER, **ASHA}, {**MANAGER, "full_name": "Asha Kumaar"}], 2, False), ([{**MANAGER, **ASHA}, {**MANAGER, "full_name": "Asha"}], 2, False),  # one CV under two spellings
     ([{**MANAGER, "company": "Unknown"}], 1, False), ([{**MANAGER, "company": "Fintech"}], 1, True), ([{**MANAGER, "company": "Other Ltd"}], 1, False), ([{**MANAGER, "date_of_joining": "2026-03-01"}], 1, False)])
 def test_a_role_is_filled_by_known_people_and_a_name_fills_one_place(people, count, meets):
     assert (judge(people, row(years=10, count=count))[0]["verdict"] == MEETS) is meets
