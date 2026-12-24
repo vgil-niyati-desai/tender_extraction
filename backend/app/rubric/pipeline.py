@@ -29,7 +29,7 @@ from .fact_enrich import enrich_missing_facts
 from .derive import derive_thresholds
 from .amend import apply_changes
 from .second import second_opinion
-from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
+from .normalise import FATAL_PROBLEMS, REFUSED, normalise, rubric_problem
 from .list_reader import add_blocks
 from .repair import find_gaps, marks_conflict, recheck_marks, scale_groups, validation_gaps
 from .gateway import Gateway
@@ -324,7 +324,7 @@ def run_pipeline(
             ex.raw_first["pq_criteria"] = copy.deepcopy(merged_rows)
         ex.rubric = normalise(ex.rubric)
         post_prob = rubric_problem(ex.rubric)
-        if post_prob and any(f in post_prob for f in FATAL_PROBLEMS):
+        if post_prob and any(f in post_prob for f in REFUSED):
             raise RubricError(f"The tender's evaluation tables could not be read ({post_prob}) after harvest.")
         if ex.rubric.get("tender_meta", {}).get("extraction_warning") == "no eligibility criteria found" and not post_prob:
             ex.rubric["tender_meta"]["extraction_warning"] = None

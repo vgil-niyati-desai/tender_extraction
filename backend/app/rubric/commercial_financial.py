@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 from ..settings import Settings
 from .gateway import Gateway
-from . import term_pages, term_words as words
+from . import price_form, term_pages, term_words as words
 from .list_reader import FAILED, FOUND, NONE, SEPARATE_FILE, Reading, read_rows
 
 logger = logging.getLogger(__name__)
@@ -401,6 +401,7 @@ def add(rubric: dict, pages: list[dict], amendments: list[tuple[str, list[dict]]
         failed = counts["pages_asked"] == 0 or counts["pages_answered"] == 0
         if failed and not warnings:
             warnings.append("no page with text was there to read")
+        blocks["price_schedule"], aside = price_form.split(blocks["price_schedule"], every)
         look = term_pages.missed(every, blocks, got.not_read)
         state = {n: FAILED if failed else FOUND if rows else NONE for n, rows in blocks.items()}
         if state["price_schedule"] == NONE and any(r["topic"] == "separate_price_file" for r in blocks["price_rules"]):
@@ -408,8 +409,9 @@ def add(rubric: dict, pages: list[dict], amendments: list[tuple[str, list[dict]]
     except Exception as error:  # noqa: BLE001 - the extra pass never costs the tender its rubric
         logger.error("Commercial and financial terms could not be read: %s", type(error).__name__)
         blocks, state, counts, warnings, got = dict.fromkeys(BLOCKS, []), dict.fromkeys(BLOCKS, FAILED), {}, ["the step failed"], Reading()
-        look = {}
+        look, aside = {}, []
     for name in BLOCKS:
         rubric[name] = blocks[name]
         rubric.setdefault("block_status", {})[name] = {"state": state[name], "complete": not warnings, "warnings": warnings, "not_read": got.not_read, "dropped": got.dropped, "counts": counts, "look": look.get(name, [])}
+    rubric["block_status"]["price_schedule"]["set_aside"] = aside  # printed, but in no table that asks for a price: shown apart, never as a line to quote
     return gaps_of(rubric)

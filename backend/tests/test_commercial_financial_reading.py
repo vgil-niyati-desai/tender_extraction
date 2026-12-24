@@ -85,7 +85,7 @@ def test_every_page_is_asked_and_counted():
 def test_a_long_page_and_a_long_table_reach_the_model_whole():
     lines = [f"{n} Module number {n} Lot 1" for n in range(1, 801)]
     rows = [{"topic": "price_line", "page": 1, "text": f"Module number {n}", "item_no": n, "quantity": 1} for n in range(1, 801)]
-    rubric, gw = _add(rows, [_page(1, "\n".join(lines))])
+    rubric, gw = _add(rows, [_page(1, "Price bid\n" + "\n".join(lines))])
     sent = "\n".join(kw["messages"][-1]["content"] for kw in gw.asked)
     assert all(x in sent for x in lines)
     assert [int(x["item_no"]) for x in rubric["price_schedule"]] == list(range(1, 801)) and _status(rubric)["complete"]

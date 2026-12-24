@@ -30,7 +30,7 @@ from typing import Any
 
 from ..settings import RUBRIC_MODEL, RUBRIC_STRONG_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
-from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
+from .normalise import REFUSED, normalise, rubric_problem
 from .page_filter import non_rule_page_keys
 from .page_reader import bad_reading
 from .prompt import SCHEMA_HINT, SYSTEM, build_user
@@ -550,7 +550,7 @@ def section_for_problem(problem: str) -> str:
 
 
 def _finish(rubric: dict | None, problem: str, session: Session, allow_empty_pq: bool = False) -> None:
-    fatal = tuple(f for f in FATAL_PROBLEMS if not (allow_empty_pq and f == "no eligibility"))
+    fatal = tuple(f for f in REFUSED if not (allow_empty_pq and f == "no eligibility"))
     if rubric is None or (problem and any(f in problem for f in fatal)):
         raise RubricError(
             f"The tender's evaluation tables could not be read ({problem}) after {len(session.calls)} extraction "

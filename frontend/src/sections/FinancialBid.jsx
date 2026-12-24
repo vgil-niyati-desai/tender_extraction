@@ -6,6 +6,7 @@ export function PriceSheet({ data, error }) {
   const { view } = useAnalysis()
   const lines = data?.price_lines || []
   const rules = data?.price_rules || []
+  const aside = data?.status?.price_schedule?.set_aside || []
   const byId = Object.fromEntries([...lines, ...rules].map((r) => [r.id, r]))
   return (
     <TermsRead data={data} error={error} block="price_rules">
@@ -28,6 +29,12 @@ export function PriceSheet({ data, error }) {
               </tr>
             ))}</tbody>
           </table></div>
+        )}
+        {aside.length > 0 && (
+          <details className="verify-note" data-aside={aside.length}>
+            <summary>{aside.length === 1 ? '1 line is' : `${aside.length} lines are`} not listed here: they stand in a table that asks for no price. Look at the pages if one of them has to be quoted.</summary>
+            <ul className="plain">{aside.map((x) => <li key={x.id}>{x.text} <SourceChips refs={[refOf(x)]} /></li>)}</ul>
+          </details>
         )}
       </Card>
       <Card title="Rules for the price" count={rules.length || undefined}>

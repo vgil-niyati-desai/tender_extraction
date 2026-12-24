@@ -331,3 +331,5 @@ def rubric_problem(r: dict) -> str:
 
 
 FATAL_PROBLEMS = ("no eligibility", "no technical scoring", "no tender details", "not valid JSON", "cut off")
+# A tender without a marks table is still read: it comes out 'incomplete' and says so, and eligibility, terms and prices are there to work with
+REFUSED = tuple(f for f in FATAL_PROBLEMS if f != "no technical scoring")

@@ -188,7 +188,7 @@ def test_c6_the_older_term_points_to_the_later_one():
 # ---------------------------------------------------------------- C7: the quantity of the item's own row
 
 def _line(page, text="Core banking licence", **row):
-    return _one(text, page, topic="price_line", **row)
+    return _one(text, "Price bid\n" + page, topic="price_line", **row)
 
 
 def test_c7_a_figure_from_elsewhere_on_the_page_is_no_quantity():

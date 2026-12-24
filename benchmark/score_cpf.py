@@ -118,6 +118,9 @@ def value_ok(topic: str, key: str, want: Any, rows: list[dict], rubric: dict) ->
     if topic == "boq_file" and key == "where":
         state = ((rubric.get("block_status") or {}).get("price_schedule") or {}).get("state")
         return want == {"found": "in_document", "separate_file": "separate_file"}.get(state) or want == "portal_form" and state == "separate_file"
+    if topic == "boq_file" and key == "pages":  # as for every page in the key: one of the form's pages is a right page; no words to compare
+        right = {int(n) for n in numbers([p.get("page") if isinstance(p, dict) else p for p in _entries(want)])}
+        return bool(right & {r.get("page") for r in [*rows, *(rubric.get("price_schedule") or [])]})
     if topic == "tax_basis" and key == "gst":
         return who == {{"inclusive": "included", "exclusive": "excluded"}.get(want, want)}
     if topic == "tender_fee" and key == "gst":

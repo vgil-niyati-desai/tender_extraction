@@ -139,3 +139,11 @@ it('names the pages that speak of a subject and gave no row, each on its own tab
   expect(prices).not.toContain('p.37')
   expect(html(<CommercialTerms data={DATA} />)).not.toContain('Pages to read yourself')
 })
+
+it('lists lines of a table without prices apart, never as lines to quote', () => {
+  const st = { ...status(), price_schedule: block({ set_aside: [{ id: 'PL-9', text: 'Database Server VM', file: 'rfp.pdf', page: 55 }] }) }
+  const page = html(<PriceSheet data={{ ...DATA, status: st }} />)
+  expect(page).toMatch(/1 line is not listed here[\s\S]*Database Server VM[\s\S]*p\.55/)
+  expect(page).not.toContain('pl:PL-9')
+  expect(html(<PriceSheet data={DATA} />)).not.toContain('not listed here')
+})

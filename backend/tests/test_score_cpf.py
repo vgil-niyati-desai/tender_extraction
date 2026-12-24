@@ -235,3 +235,11 @@ def test_c34_a_neighbouring_clause_does_not_turn_a_right_answer_wrong():
     after = "No extension after the contract period is allowed."
     assert ok("contract_extension", "allowed", "no", after) and not ok("contract_extension", "allowed", "yes", after)
     assert ok("contract_extension", "allowed", "no", "No extension of the contract is allowed.") and not ok("contract_extension", "allowed", "yes", "No extension of the contract is allowed.")
+
+
+def test_where_the_price_form_stands_is_right_on_one_of_its_pages():
+    form = {"block_status": {"price_schedule": {"state": "found"}}, "price_schedule": [{"text": "Core banking", "page": 57}]}
+    ok = lambda want, got=form, rows=(): S.value_ok("boq_file", "pages", want, list(rows), got)  # noqa: E731
+    assert ok([57, 58]) and ok(57) and ok(["57"]) and ok([{"file": "main", "page": 57}])
+    assert not ok([5]) and not ok([58]) and not ok([]) and not ok([57], {})
+    assert ok([12], {}, [{"text": "The price form is a separate file", "page": 12}])

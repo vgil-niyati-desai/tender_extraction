@@ -177,7 +177,7 @@ def revalidate(out: Path) -> int:
     import copy
 
     from .rubric.html_clean import clean_rubric_text
-    from .rubric.normalise import FATAL_PROBLEMS, normalise, rubric_problem
+    from .rubric.normalise import REFUSED, normalise, rubric_problem
     from .rubric.pipeline import finalise_rubric
     from .rubric.report import write_rubric_report
     from .storage import read_json
@@ -198,7 +198,7 @@ def revalidate(out: Path) -> int:
             p.setdefault("typed", p.get("text", "") if p.get("method") == "digital" else "")
     rubric = normalise(copy.deepcopy(raw))
     problem = rubric_problem(rubric)
-    if problem and any(f in problem for f in FATAL_PROBLEMS):
+    if problem and any(f in problem for f in REFUSED):
         print(f"[rubric] the saved answer is not usable: {problem}", file=sys.stderr)
         return 1
     if problem:
