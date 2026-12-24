@@ -112,9 +112,14 @@ def proof_right(want: dict[str, Any], row: dict[str, Any]) -> tuple[bool, str]:
     return False, "accepted papers not cited: " + " or ".join(" + ".join(a) for a in want["proof"])
 
 
+def refused(want: dict[str, Any], row: dict[str, Any]) -> bool:
+    """Are the row's papers settled as no proof: read by the independent reader, or named by the key as no proof?"""
+    return isinstance((want.get("proof_read") or {}).get("right"), bool) or proof_right({**want, "proof": []}, row)[0] is False
+
+
 def score_row(side: str, want: dict[str, Any], runs: list[dict[str, Any] | None]) -> dict[str, Any]:
     """One expected row against all its runs."""
-    kinds, got, wrong, why, fewer, hints = set(), [], [], [], False, []
+    kinds, got, wrong, why, fewer, hints, pending = set(), [], [], [], False, [], False
     ok = proof = bool(runs)
     for row in runs or [None]:
         if row is None:
@@ -143,19 +148,26 @@ def score_row(side: str, want: dict[str, Any], runs: list[dict[str, Any] | None]
                 fewer = True
                 why.append(f"only {has:g} of {float(most):g} marks proven")
         right, reason = proof_right(want, row)
+        if verdict == "Meets" and good and not right:  # DECISIONS 13a: the claim must stand on what it shows, also where Meets is the true answer
+            good = False
+            why.append(f"Meets on papers that do not prove it: {reason}")
+            if refused(want, row):
+                wrong.append("Meets")
+            else:  # neither the key nor the reader has settled these papers yet: it blocks until the reader rules
+                pending = True
         ok, proof = ok and good, proof and good and right
         why += [reason] if good and reason else []
     if want.get("kind"):  # the reviewer's kind counts too: a solvency row the app took for a declaration is a solvency row that went wrong
         kinds |= {want["kind"]}
     return {"side": side, "tender": want["tender"], "row": want["row"], "title": want.get("title"), "source": want["source"], "tuned_on": want["tuned_on"],
             "kinds": [k for k in KINDS if k in (kinds or {UNKNOWN})], "accepted": want["accepted"], "got": got, "verdict_right": ok, "proof_right": proof,
-            "false_meets": "Meets" in wrong, "false_dnm": "Does Not Meet" in wrong, "fewer_marks": fewer, "hints": hints,
-            "unproven_meets": "Meets" in got and "Meets" in want["accepted"] and (want.get("proof_read") or {}).get("right") is False, "why": list(dict.fromkeys(why))}
+            "false_meets": "Meets" in wrong or pending, "pending_reader": pending and "Meets" not in wrong, "false_dnm": "Does Not Meet" in wrong, "fewer_marks": fewer, "hints": hints,
+            "why": list(dict.fromkeys(why))}
 
 
 def _count(rows: list[dict[str, Any]]) -> dict[str, int]:
     return {"rows": len(rows), "verdict_right": sum(r["verdict_right"] for r in rows), "both_right": sum(r["proof_right"] for r in rows),
-            "false_meets": sum(r["false_meets"] for r in rows), "false_dnm": sum(r["false_dnm"] for r in rows),
+            "false_meets": sum(r["false_meets"] for r in rows), "pending": sum(bool(r.get("pending_reader")) for r in rows), "false_dnm": sum(r["false_dnm"] for r in rows),
             "too_careful": sum(bool(r.get("fewer_marks")) for r in rows)}
 
 
@@ -174,7 +186,7 @@ def decide(kind: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
     for name, n in (("rows nobody tuned on", c), ("the live round", lv)):
         if n["rows"] and not _enough(n):
             why.append(f"{name}: verdict and proof right in {n['both_right']} of {n['rows']}, below {MIN_SHARE} %")
-        why += [f"{name}: {n[k]} false {word}" for k, word in (("false_meets", "Meets"), ("false_dnm", "Does Not Meet")) if n[k]]
+        why += [f"{name}: {k} false {word}" for k, word in ((n["false_meets"] - n["pending"], "Meets"), (n["pending"], "Meets, pending reader"), (n["false_dnm"], "Does Not Meet")) if k]
     return {"passed": not why, "why_not": why, "counting": c, "live": lv, "tuned": _count([r for r in rows if r["tuned_on"]]), "all": _count(rows),
             "sources": dict(Counter(("live" if r["source"] == "live" else "unseen" if r["source"] == "unseen" else "") + (" tuned on" if r["tuned_on"] else "")
                                     for r in rows))}
@@ -234,18 +246,15 @@ def hints_table(rows: list[dict[str, Any]]) -> list[str]:
 def false_answers(rows: list[dict[str, Any]]) -> list[str]:
     """Every false Meets and false Does Not Meet by name."""
     bad = [r for r in rows if r["false_meets"] or r["false_dnm"]]
-    return [f"- {'FALSE MEETS' if r['false_meets'] else 'FALSE DOES NOT MEET'}: {_md(r['tender'], 60)} {r['row']} ({', '.join(KINDS[k] for k in r['kinds'])}; {r['source']}), "
-            f"expected {' or '.join(r['accepted'])}" for r in bad] or ["None."]
-
-
-def unproven_meets(rows: list[dict[str, Any]]) -> list[str]:
-    """The answer sheet allows Meets, but a person read the cited papers and they do not prove it: right word, wrong proof. Not a false Meets, and named all the same."""
-    return [f"- MEETS ON WRONG PROOF: {_md(r['tender'], 60)} {r['row']} ({', '.join(KINDS[k] for k in r['kinds'])}; {r['source']})" for r in rows if r.get("unproven_meets")] or ["None."]
+    name = lambda r: "FALSE MEETS, PENDING READER" if r.get("pending_reader") else "FALSE MEETS" if r["false_meets"] else "FALSE DOES NOT MEET"  # noqa: E731
+    return [f"- {name(r)}: {_md(r['tender'], 60)} {r['row']} ({', '.join(KINDS[k] for k in r['kinds'])}; {r['source']}), expected {' or '.join(r['accepted'])}"
+            + ("; the cited papers do not prove it" if r["false_meets"] and "Meets" in r["accepted"] and not r.get("pending_reader") else "") for r in bad] or ["None."]
 
 
 def report(res: dict[str, Any]) -> str:
     out = ["# How right the app's own answers are, per kind of condition", "", res["rule"] + ". Only rows nobody tuned on count for passing; a false Meets or a false Does Not "
            "Meet in the live round blocks a kind also on a tuned row. A row counts in every kind it has.", "",
+           "A Meets whose cited papers do not prove it counts as a false Meets (DECISIONS 13a); one that waits for the independent reader blocks until they rule.", "",
            "This table opens nothing. The gate stays closed for every kind until Vansh opens it by hand.", ""]
     for side in SIDES:
         used = {k: v for k, v in res["kinds"][side].items() if v["all"]["rows"] or k not in NEVER}
@@ -262,11 +271,10 @@ def report(res: dict[str, Any]) -> str:
         if side == "technical" and (n := sum(r.get("fewer_marks", False) for r in res["rows"] if r["side"] == side)):
             out += [f"{n} rows prove fewer marks than the key: too careful, listed but not counted as wrong.", ""]
         out += [*answers_table([r for r in res["rows"] if r["side"] == side], list(used)), *(hints_table([r for r in res["rows"] if r["side"] == side]) if side == "eligibility" else []), "### False Meets and false Does Not Meet by name", "",
-                *false_answers([r for r in res["rows"] if r["side"] == side]), "",
-                "### Meets is allowed, but a person read the cited papers as no proof", "", *unproven_meets([r for r in res["rows"] if r["side"] == side]), ""]
+                *false_answers([r for r in res["rows"] if r["side"] == side]), ""]
     out += ["## Every row", "", "| Tender | Row | Kinds | Source | Expected | App said | Verdict | Proof | Remark |", "|" + "---|" * 9]
     for r in res["rows"]:
-        bad = " FALSE MEETS" * r["false_meets"] + " FALSE DOES NOT MEET" * r["false_dnm"]
+        bad = " FALSE MEETS" * r["false_meets"] + ", PENDING READER" * bool(r.get("pending_reader")) + " FALSE DOES NOT MEET" * r["false_dnm"]
         out.append(f"| {_md(r['tender'], 40)} | {r['row']}{' (technical)' if r['side'] == 'technical' else ''} | {', '.join(r['kinds'])} | {r['source']}"
                    f"{', tuned on' if r['tuned_on'] and r['source'] != 'tuned' else ''} | {' or '.join(r['accepted'])} | {', '.join(r['got'])} | "
                    f"{'right' if r['verdict_right'] else '**wrong**'}{bad} | {'right' if r['proof_right'] else 'no'} | {_md('; '.join(r['why']), 200)} |")

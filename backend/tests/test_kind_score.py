@@ -49,7 +49,7 @@ def test_ten_right_rows_pass_and_nine_do_not(tmp_path):
 
 @pytest.mark.parametrize("bad, passes, counts", [
     ({1: ("Unable to Verify", "CA.pdf")}, True, (9, 9, 0, 0)),                                          # 90 % exactly
-    ({1: ("Unable to Verify", "CA.pdf"), 2: ("Meets", "other.pdf")}, False, (9, 8, 0, 0)),              # right verdict, wrong paper
+    ({1: ("Unable to Verify", "CA.pdf"), 2: ("Meets", "other.pdf")}, False, (8, 8, 1, 0)),              # right verdict, wrong paper
     ({1: ("Does Not Meet", "CA.pdf")}, False, (9, 9, 0, 1))])                                           # one false Does Not Meet blocks
 def test_the_marks(tmp_path, bad, passes, counts):
     k = ten(tmp_path, bad=bad)
@@ -192,15 +192,32 @@ def test_the_report_counts_every_answer_names_the_false_ones_and_opens_nothing(t
     res = S.score(S.load_answers([answers(tmp_path, want)]), {"T": [d]})
     text = S.report(res)
     line = next(x for x in text.split("rows nobody tuned on\n")[1].splitlines() if x.startswith("| Turnover"))
-    assert line == "| Turnover | 2 of 3 (1) | never given | 1 of 1 (1) | never given | 0 |"
-    assert "- FALSE MEETS: T PQ-3 (Turnover; unseen), expected Partially Meets" in text and text.count("- FALSE") == 1
+    assert line == "| Turnover | 1 of 3 (1) | never given | 1 of 1 (1) | never given | 0 |"
+    assert "- FALSE MEETS: T PQ-3 (Turnover; unseen), expected Partially Meets" in text and "- FALSE MEETS, PENDING READER: T PQ-2 (Turnover; unseen), expected Meets" in text and text.count("- FALSE") == 2
     assert "opens nothing" in text and "PASSED" not in text
     assert "| All parts found, please confirm | 3 | 2 | 0 | 0 | 0 | 0 |" in text and "| An open point, please check | 1 | 0 | 0 | 0 | 0 | 0 |" in text  # PQ-3 looks complete and is not: that is what the hint is worth
 
 
-def test_a_meets_on_papers_a_person_read_as_no_proof_is_named():
-    row = {"id": "PQ-5", "verdict": "Meets", "parts": [], "evidence": [{"id": "E1", "file_name": "a.pdf"}]}
-    want = {"tender": "T", "row": "PQ-5", "source": "live", "tuned_on": True, "accepted": ["Meets"], "proof": [["a.pdf"]], "proof_read": {"right": False, "why": "another line of work"}}
-    got = S.score_row("eligibility", want, [row])
-    assert got["verdict_right"] and not got["proof_right"] and not got["false_meets"] and "MEETS ON WRONG PROOF: T PQ-5" in S.unproven_meets([got])[0]
-    assert S.unproven_meets([S.score_row("eligibility", {**want, "proof_read": {"right": True}}, [row])]) == ["None."]
+@pytest.mark.parametrize("name, want, papers, right, false, pending", [
+    ("the key's papers", {"proof": [["a.pdf"]]}, ["a.pdf"], True, False, False),
+    ("a person read them as no proof, though Meets is the true answer", {"proof": [["a.pdf"]], "proof_read": {"right": False, "why": "another line of work"}}, ["b.pdf"], False, True, False),
+    ("the reader wins over the key", {"proof": [["a.pdf"]], "proof_read": {"right": False}}, ["a.pdf"], False, True, False),
+    ("another valid paper that the reader accepts", {"proof": [["a.pdf"]], "proof_read": {"right": True}}, ["b.pdf"], True, False, False),
+    ("another paper nobody has read", {"proof": [["a.pdf"]]}, ["b.pdf"], False, True, True),
+    ("only a part of the proof", {"proof": [["a.pdf", "c.pdf"]]}, ["a.pdf"], False, True, True),
+    ("a paper the key names as no proof", {"proof": [["a.pdf"]], "not_proof": ["b.pdf"]}, ["a.pdf", "b.pdf"], False, True, False),
+    ("the key names no proof at all", {"proof": None}, ["a.pdf"], False, True, True)])
+@pytest.mark.parametrize("side", ["eligibility", "technical"])
+def test_a_meets_must_stand_on_the_papers_it_shows(side, name, want, papers, right, false, pending):
+    ev = [{"id": f"E{n}", "file_name": f} for n, f in enumerate(papers)]
+    row = {"id": "PQ-5", "verdict": "Meets", "parts": [], "evidence": ev} if side == "eligibility" else tq("Meets", 10.0, units=[], evidence=None, **{}) | {"evidence": ev, "evidence_verdict": "Meets"}
+    r = S.score_row(side, {"tender": "T", "row": "PQ-5", "source": "live", "tuned_on": True, "accepted": ["Meets"], **want}, [row])
+    assert (r["verdict_right"], r["proof_right"], r["false_meets"], r["pending_reader"]) == (right, right, false, pending), name
+    kind = S.decide(r["kinds"][0], [r])
+    assert any("false Meets, pending reader" in w for w in kind["why_not"]) is pending and any(w.endswith("false Meets") for w in kind["why_not"]) is (false and not pending)
+
+
+def test_wrong_papers_under_another_answer_are_no_false_meets():
+    row = {"id": "PQ-5", "verdict": "Partially Meets", "parts": [], "evidence": [{"id": "E1", "file_name": "b.pdf"}]}
+    r = S.score_row("eligibility", {"tender": "T", "row": "PQ-5", "source": "live", "tuned_on": True, "accepted": ["Partially Meets"], "proof": [["a.pdf"]]}, [row])
+    assert r["verdict_right"] and not r["proof_right"] and not r["false_meets"] and not r["pending_reader"]
