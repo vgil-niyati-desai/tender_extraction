@@ -93,6 +93,12 @@ def one_test(window: list[str], need: Amount, mode: Mode, certs: list[dict[str, 
     """The verdict on one amount. Same shape as rules.turnover_verdict, which finds the figures and does 'average', 'each' and 'one year'."""
     base = turnover_verdict(window, need.inr, mode.way == "average", certs, any_year=mode.way == "some" and mode.n == 1)
     values = {fy: v for fy, v in (base.get("values") or {}).items() if fy != "average"}
+    if need.limit == "min" and values and (open_ := [fy for fy in window if fy not in values]):  # the years on file may decide it whatever the others show
+        below, said = [fy for fy in window if values.get(fy, need.inr) < need.inr], ", ".join(f"{fy}: {_lakh(values[fy])}" for fy in window if fy in values)
+        if mode.way == "each" and below:
+            return {**base, "verdict": DNM, "explanation": f"FY {', '.join(below)} below {_lakh(need.inr)} ({said}); FY {', '.join(open_)} not evidenced", "noncompliance": list(base["evidence_ids"])}
+        if mode.way == "average" and sum(values.values()) / len(window) >= need.inr:  # a turnover is never below zero
+            return {**base, "verdict": MEETS, "explanation": f"the years shown ({said}) already bring the average of all {len(window)} years to {_lakh(need.inr)}; FY {', '.join(open_)} not evidenced"}
     if need.limit == "min" and mode.way in ("average", "each") or need.limit == "min" and mode.way == "some" and mode.n == 1 or not values:
         return base
     shown, missing = ", ".join(f"{fy}: {_lakh(values[fy])}" for fy in window if fy in values), [fy for fy in window if fy not in values]

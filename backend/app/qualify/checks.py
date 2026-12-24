@@ -1270,6 +1270,29 @@ def _fy_docs(ctx: Ctx, types: tuple[str, ...]) -> list[tuple[dict, dict, dict[in
     return sorted(out, key=lambda x: bool(own_paper.dated_after(x[0], ctx.bid_date, x[2])))  # papers that existed on the bid date first
 
 
+def _loss_fails(mode: yearly.Mode, years: int, losses: int) -> bool:
+    """Do these years with a loss fail every positive amount, whatever it is and whatever the other years show?"""
+    return losses > (years - mode.n if mode.way == "some" else years - 1 if mode.way in ("open", "average", "total") else 0)
+
+
+def _net_worth_over_the_years(ask: amounts.Asked, mode: yearly.Mode, window: list[str], found: dict[str, tuple[float, str]], summed: dict[str, list[str]],
+                              missing: list[str], label: str, shown: str, ids: list[str], unsaid_period: bool) -> dict[str, Any]:
+    """'an average net worth of Rs 5 crore over the last three years': one figure of all the years; a year PMS does not hold leaves it open."""
+    label = label.replace("Net worth", f"{mode.way.capitalize()} net worth", 1)
+    if missing:
+        return part(label, "net_worth", UTV, f"net worth {shown}; the {mode.way} is not worked out without FY {', '.join(missing)}, not in PMS", ids,
+                    gaps=[f"net worth for FY {', '.join(missing)} not in PMS"], fixable=[f"CA net-worth certificate for FY {', '.join(missing)}"])
+    whole = sum(v for v, _ in found.values()) / (len(window) if mode.way == "average" else 1)
+    says = f"{mode.way} net worth \u20b9{whole / 1e7:,.2f} Cr ({shown})"
+    if whole >= ask.highest if ask.highest else whole > 0:
+        return part(label, "net_worth", MEETS, says, ids)
+    why = f"the condition names several amounts ({', '.join(a.text for a in ask.values)}) and which one applies is open" if ask.lowest and whole >= ask.lowest else \
+        "the condition names no years" if unsaid_period else "a year is added up from the balance sheet; no certified figure is in PMS" if summed else ""
+    if why:
+        return part(label, "net_worth", UTV, f"{says}; {why}", ids, gaps=[why])
+    return part(label, "net_worth", DNM, f"{says}: not above the minimum", ids, noncompliance=[e for _, e in found.values()])
+
+
 def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """Positive (or minimum) net worth for the named years / as on a date, from CA net-worth certificates and
     certificate tables; 'not under insolvency / liquidation' is a declaration, i.e. an action."""
@@ -1312,11 +1335,17 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
     if summed:
         shown += f"; FY {', '.join(sorted(summed))} added up as share capital plus reserves and surplus of the audited balance sheet"
     mode = yearly.mode_of(amounts.clause(req, "net_worth"))
-    if (low or missing) and found and mode.way == "some" and len(window) - len(low) - len(missing) >= mode.n:  # 'positive in two years out of the last three'
+    unread = bool(ask.open) and not minimum
+    settled = False
+    if unread and found and not _loss_fails(mode, len(window), len(low)):  # an amount nobody could read is never 'above zero', in whichever year
+        parts.append(part(label, "net_worth", UTV, f"net worth {shown}; not checked against the amount asked: {'; '.join(ask.open)}", ids, gaps=[f"not checked: {x}" for x in ask.open]))
+        low, missing, settled = [], [], True
+    elif mode.way in ("average", "total") and found and not unread:
+        parts.append(_net_worth_over_the_years(ask, mode, window, found, summed, missing, label, shown, ids, str(how).startswith("no period stated")))
+        low, missing, settled = [], [], True
+    elif (low or missing) and found and mode.way == "some" and len(window) - len(low) - len(missing) >= mode.n:  # 'positive in two years out of the last three'
         parts.append(part(label.replace(" for FY", f" {mode.said}, FY", 1), "net_worth", MEETS, f"net worth {shown}: {len(window) - len(low) - len(missing)} of {len(window)} years, {mode.n} needed", ids))
         low, missing, settled = [], [], True
-    else:
-        settled = False
     good = len(window) - len(low) - len(missing)
     if low and missing and mode.way == "some" and good < mode.n <= good + len(missing):  # a year PMS does not hold may be the one that is needed: missing proof, no refusal
         parts.append(part(label.replace(" for FY", f" {mode.said}, FY", 1), "net_worth", PARTIAL if good else UTV, f"net worth {shown}: {good} of the {mode.n} years needed; FY {', '.join(missing)} not in PMS", ids,
@@ -1329,8 +1358,6 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
     lots = low and ask.lowest is not None and ask.lowest < minimum and all(found[fy][0] >= ask.lowest for fy in low)
     if settled:
         pass
-    elif ask.open and not minimum and found and not low:  # an amount nobody could read is never 'above zero'
-        parts.append(part(label, "net_worth", UTV, f"net worth {shown}; not checked against the amount asked: {'; '.join(ask.open)}", ids, gaps=[f"not checked: {x}" for x in ask.open]))
     elif lots:
         parts.append(part(label, "net_worth", UTV, f"the condition names several amounts ({', '.join(a.text for a in ask.values)}) and which one applies is open; net worth {shown}", ids))
     elif low and minimum and set(low) <= set(summed):  # a sum of two lines is near the net worth, not the certified figure: no refusal on it
@@ -1537,6 +1564,11 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
         if per.get("assumed"):
             p["explanation"] = f"Years {per['how']}. " + p["explanation"]
         return [p] + left
+    if ask.open and not minimum and chosen and not _loss_fails(mode, len(window), len(low)):  # an amount nobody could read is never 'above zero'
+        p = part(label.replace(cond, f"({ask.open[0]})"), "profit", UTV, f"net profit after tax {shown}; not checked against the amount asked: {'; '.join(ask.open)}", ids, gaps=[f"not checked: {x}" for x in ask.open], notes=notes)
+        if per.get("assumed"):
+            p["explanation"] = f"Years {per['how']}. " + p["explanation"]
+        return [p] + left
     need = mode.n if mode.way == "some" else None
     unsaid_any = mode.way == "open"
     if need and need < len(window):  # 'profit in at least 2 of the last 3 years'
@@ -1642,7 +1674,7 @@ def check_solvency(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
     best = max(found, key=lambda f: (f[4] is None, f[0] or 0))
     amount, ids, meta, dated, misfit = best
     when = f", dated {dated}" if dated else ""
-    if misfit and (required is None or amount is None or amount >= required):
+    if misfit:  # a paper that does not count for this bid proves nothing and refuses nobody
         p = part(label, "solvency", UTV, f"the bank solvency certificate in PMS ({meta.get('file_name')}{f', ₹{amount / 1e7:,.2f} Cr' if amount else ''}) is dated {dated}: {misfit}", ids,
                  gaps=[f"no bank solvency certificate whose date fits the bid: {misfit}"], fixable=[f"get a fresh bank solvency certificate for {need}"])
     elif required and amount is not None and amount >= required:

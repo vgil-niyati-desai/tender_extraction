@@ -308,11 +308,30 @@ def asked(text: str | None, thing: str, rule: dict | None = None, *, small: floa
         v = float(rule["min_value"]) * mult if mult else None
         if v is not None and v >= small:
             values.append(Amount(0, 0, f"Rs {v / 1e5:,.2f} lakh (extracted figure)", v, "INR", "lakh", "min", thing))
+    if not values and not unread and thing != "solvency":  # some may be asked without an amount ('positive'); an amount nobody could read is not that
+        unread += unread_bound(text, thing)
     uniq: list[Amount] = []
     for a in values:
         if not any(u.inr == a.inr and u.limit == a.limit for u in uniq) or re.search(r"\baverage\b", text, re.I) and re.search(r"\beach\b", text, re.I):
             uniq.append(a)  # 'average Rs 60 crore, with a minimum of Rs 60 crore in each year' asks twice
     return Asked(tuple(uniq), tuple(dict.fromkeys(unread)))
+
+
+_BLANK = re.compile(r"(?:Rs\.?|INR|\u20b9)\s*(?:[_.\u2026*-]{2,}|\[[^\]\d]*\]|X{1,4}\b)(?:\s*(?:crores?|lakhs?|lacs?))?|_{2,}\s*(?:crores?|lakhs?|lacs?)", re.I)
+# a least amount, and behind it no number of years, no zero: 'not less than the amount stated in Annexure 4', 'equal to its paid-up capital'
+_BOUND = re.compile(rf"\b(?:at\s*least|(?:not|never)\s+(?:be\s+|have\s+been\s+)?(?:(?:less|lower|below)\s+than|below)|equal\s+to|equivalent\s+to|(?:more|higher|greater)\s+than|in\s+excess\s+of|exceed(?:s|ing)?)\s+"
+                    rf"(?!(?:(?:in|for|during|of|any|each|the|last|preceding|previous)\s+)*(?:\d|(?:{NUMBER_WORDS})\b|zero\b|nil\b|(?:financial\s+)?years?\b))(?:[A-Za-z][\w'/-]*\s*){{1,8}}", re.I)
+_MINIMUM_ELSEWHERE = re.compile(r"\bminimum\s+(?:\w+[\s-]+){0,4}?(?:as\s+)?(?:specified|stated|mentioned|prescribed|indicated|given|required)\s+(?:in|at|under|by)\s+(?:the\s+)?\w+(?:\s+\d+)?", re.I)
+
+
+def unread_bound(text: str, thing: str) -> list[str]:
+    """Words that ask at least some amount of ``thing`` although no figure stands there."""
+    for rx in (_BLANK, _BOUND, _MINIMUM_ELSEWHERE):
+        for m in rx.finditer(text):
+            sentence = re.split(r"(?<!Rs)\.\s+(?=[A-Z])|;", text[:m.start()])[-1] + text[m.start():m.end()]
+            if re.search(dict(ABOUT)[thing], sentence, re.I) and _belongs_share(text, {"start": m.start()}, thing):
+                return [f"{_clean(m.group(0))} (no figure stands there)"]
+    return []
 
 
 def _rule_is_about(rule: dict | None, thing: str) -> bool:

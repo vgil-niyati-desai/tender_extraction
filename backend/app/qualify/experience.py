@@ -1503,8 +1503,10 @@ def unread_figures(text: str, attrs: list[dict] | None = None, window_years: int
             if not digits or not re.search(rf"(?<![\d.]){digits}(?![\d])", held):
                 out.append(a.text)
     for x in amounts.shares(text):
-        if not x["known"] and not re.search(r"\bturnover|net\s*-?worth|solvency|EMD|guarantee|security\b", (text or "")[max(0, x["start"] - 90):x["start"]], re.I) and x["text"].lower() not in held.lower():
-            out.append(f"{x['text']} (the {x['base']} is not known)")
+        if not x["known"] and not re.search(r"\bturnover|net\s*-?worth|solvency|EMD|guarantee|security\b", (text or "")[max(0, x["start"] - 90):x["start"]], re.I):
+            out.append(f"{x['text']} (the {x['base']} is not known)")  # also when the judge holds it: nobody can compare with a sum that is not known
+    if not amounts.shares(text) and value_threshold(text) is None and total_value(text) is None:
+        out += amounts.unread_bound(text or "", "value")  # 'of value not less than the amount stated in Annexure 4'
     return list(dict.fromkeys(out))
 
 

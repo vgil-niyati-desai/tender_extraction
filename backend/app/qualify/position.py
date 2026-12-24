@@ -17,6 +17,7 @@ OTHER_RATIOS = [
 CAPITAL = re.compile(r"liquid\s+assets?|working\s+capital(?!\s+(?:limits?|loans?|facilit\w+|finance|demand|term))|"
                      r"current\s+assets?\s+(?:less|minus|exceed\w*|over|in\s+excess\s+of)\s+(?:the\s+|its\s+)?current\s+liabilit", re.I)
 _DAY = re.compile(periods._DAY, re.I)
+_PLACE = re.compile(r"\b(?:annexures?|appendix|clause|section|schedule|form|table|para(?:graph)?|page|s(?:r|l)\.?\s*no\.?)\s*[-:]?\s*\(?\d+(?:\.\d+)*\)?", re.I)  # the 4 of 'Annexure 4' is no ratio
 _MOST = re.compile(r"\b(?:not\s+(?:be\s+)?(?:more|higher|greater|above)(?:\s+than)?|not\s+(?:to\s+)?exceed\w*|at\s+most|maximum|max\.?|up\s*to|(?<!not )(?<!not be )(?:less|below|under)(?:\s+than)?)\s*$", re.I)
 _POSITIVE = re.compile(r"\bpositive\b|\bnot\s+(?:be\s+)?(?:negative|below\s+zero)\b|\bgreater\s+than\s+zero\b", re.I)
 
@@ -38,7 +39,7 @@ def asked(text: str | None, rule: dict | None = None) -> Asked | None:
     name, rx = next(((n, r) for n, r in [*OTHER_RATIOS, (Asked.what, RATIO)] if r.search(text)), (None, None))
     if rx:
         part = _around(text, rx)
-        bare = periods.FY.sub(" ", _DAY.sub(" ", part))
+        bare = _PLACE.sub(" ", periods.FY.sub(" ", _DAY.sub(" ", part)))
         found = [m for m in re.finditer(r"(?<![\d.,/])(\d{1,2}(?:\.\d{1,3})?)(?:\s*:\s*(\d(?:\.\d+)?))?(?![\d,/%]|\.\d|\s*(?:years?|crores?|lakhs?|months?|financial|days?|out\s+of|of\s+the))", bare) if float(m.group(1)) < 20]
         named = [m for m in found if m.group(2) or "." in m.group(1)] or found
         if len({(m.group(1), m.group(2)) for m in named}) != 1:
