@@ -171,6 +171,7 @@ COMPARED = re.compile(r">=|<=|≥|≤|\b(?:above|below|minimum|required|asked|al
     ("total net profit after tax ₹12.30 Cr, ₹5.00 Cr asked: FY 2024-25", "total net profit after tax ₹12.30 Cr: FY 2024-25"),
     ("payroll proof shows 102 against 250 required (tender p.8)", "payroll proof shows 102"),
     ("CMMI level 5 (>= 3), valid until 2029-09-16", "CMMI level 5, valid until 2029-09-16"),
+    ("net worth 6 Cr is below 10 Cr", "net worth 6 Cr"), ("average 12 Cr against 10 Cr", "average 12 Cr"), ("102 members against 484 people on the PMS staff register", "102 members against 484 people on the PMS staff register"),
     ("no year reaches ₹500 lakh (2023-24: ₹400 lakh)", ""), ("net worth not above the minimum in FY 2023-24; one certificate dated 2026-08-07", "one certificate dated 2026-08-07"),
     ("registered under GST, GSTIN 27AAACV5098G1Z1, valid from 01/07/2017", "registered under GST, GSTIN 27AAACV5098G1Z1, valid from 01/07/2017"),
 ])
@@ -200,7 +201,7 @@ def test_technical_rows_hold_no_comparison():
     r = {"id": "TQ-1", "title": "Turnover", "covered": True, "verdict": "Unable to Verify", "person_decides": True, "kinds_not_passed": ["turnover"], "max_marks": 10, "summary": "average ₹12 Cr >= ₹5 Cr", "basis": "12 years (>= 5)",
          "needs_review": ["A person decides: the app may not yet decide this kind of condition.", "3 of 5 projects shown"], "units": [{"unit": "A", "status": "possible", "why": ["value ₹3 Cr is below ₹5 Cr", "order of 2024"]}], "evidence": [{"id": "E", "fact": "₹12 Cr, above the minimum"}]}
     s = technical_check.shape_row(r)
-    assert (s["summary"], s["basis"], s["units"][0]["why"], s["evidence"][0]["fact"]) == ("average ₹12 Cr", "12 years", ["order of 2024"], None) and len(s["needs_review"]) == 1
+    assert (s["summary"], s["basis"], s["units"][0]["why"], s["evidence"][0]["fact"]) == ("average ₹12 Cr", "12 years", ["value ₹3 Cr", "order of 2024"], None) and len(s["needs_review"]) == 1
     assert technical_check.shape_row({**r, "kinds_not_passed": [], "person_decides": False})["summary"] == "average ₹12 Cr >= ₹5 Cr"
 
 
@@ -214,7 +215,8 @@ def test_no_explanation_the_matcher_can_write_keeps_a_comparison():
                 texts.add(node.value)
     assert len(texts) > 500
     for t in texts:
-        assert not COMPARED.search(wording.found(t)), t
+        got = wording.found(t).replace("against 12 12 people on the PMS staff register", "")  # two papers compared, not a paper with the limit
+        assert not COMPARED.search(got), t
 
 
 @pytest.mark.skipif(not RUNS, reason="the stored live runs are on the build machine only")

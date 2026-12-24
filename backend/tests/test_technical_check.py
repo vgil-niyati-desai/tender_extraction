@@ -384,7 +384,7 @@ def test_no_free_text_of_a_closed_row_names_an_answer(client, monkeypatch):
     _check(client, job)
     body = client.get(f"/api/jobs/{job}/technical-evidence").json()
     assert not ANSWER_WORDS.search(_words_on_screen(body))
-    assert "net worth 6 Cr is below 10 Cr" in _words_on_screen(body)  # the fact stays, only the verdict goes
+    assert "net worth 6 Cr" in _words_on_screen(body) and "below" not in _words_on_screen(body)  # the figure stays, the verdict and the comparison with the limit go
     report = "\n".join(l for l in _report(job).split("\n") if not l.startswith(("## ", "| Row", "|---")))
     assert not ANSWER_WORDS.search(report.replace("*Evidence:* Unable to Verify", ""))
 

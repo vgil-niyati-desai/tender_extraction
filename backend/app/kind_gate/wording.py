@@ -50,6 +50,7 @@ def hint_line(line: str) -> str:
 _AMOUNT = r"(?:\u20b9|rs\.?|inr)?\s*:?\d[\d,.]*(?:\s*(?:crores?|cr|lakhs?|%|years?|months?|marks?|people|employees|branches|projects))?"
 _LIMIT = re.compile(
     rf"\s*\((?:>=|<=|>|<|\u2265|\u2264)\s*{_AMOUNT}\)|\s*(?:>=|<=|\u2265|\u2264|(?<=\s)[<>](?=\s))\s*{_AMOUNT}|\s*\((?:allowed|required|asked|accepted|minimum|needed)\b[^()]*\)|"
+    rf"\s+(?:is|are|was)\s+(?:not\s+)?(?:above|below|at\s+least|under|over|less\s+than|more\s+than)\s+{_AMOUNT}|,?\s*(?:against|versus|vs\.?)\s+{_AMOUNT}(?=\s*(?:$|[;.,)]))|"
     rf",?\s*(?:against|of\s+the|versus|vs\.?)\s+{_AMOUNT}\s+(?:required|asked|needed)(?:\s*\([^()]*\))?|,\s*{_AMOUNT}\s+(?:asked|required|needed)|,?\s*(?:but\s+)?not\s+(?:in|at)\s+(?:the\s+)?(?:required|asked)\s+\w+", re.I)
 _COMPARES = re.compile(
     r">=|<=|\u2265|\u2264|(?:^|\s)[<>](?:\s|$)|\b(?:above|below|at\s+least|at\s+most|minimum|maximum|threshold|short(?:fall|s)?|reach(?:es|ed)?|exceeds?|lower|less\s+than|more\s+than|fewer|enough|(?:in)?sufficient\w*|within\s+the\s+limit|"
