@@ -6,6 +6,8 @@ import copy
 import json
 import os
 import re
+import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -164,19 +166,59 @@ COMPARED = re.compile(r">=|<=|≥|≤|\b(?:above|below|minimum|required|asked|al
 
 
 @pytest.mark.parametrize("text, shown", [
-    ("average ₹12,122.13 lakh >= ₹500.00 lakh (2023-24: ₹6,146.39 lakh, 2024-25: ₹12,014.35 lakh); one CA certificate covers the exact window", "average ₹12,122.13 lakh (2023-24: ₹6,146.39 lakh, 2024-25: ₹12,014.35 lakh); one CA certificate covers the exact window"),
+    ("average ₹12,122.13 lakh >= ₹500.00 lakh (2023-24: ₹6,146.39 lakh, 2024-25: ₹12,014.35 lakh); one CA certificate covers the exact window", "average ₹12,122.13 lakh (2023-24: ₹6,146.39 lakh, 2024-25: ₹12,014.35 lakh); one CA certificate"),
     ("incorporated 1997-09-12: 29.3 years on the reference date (bid date) 2027-01-11 (>= 3)", "incorporated 1997-09-12: 29.3 years on the reference date (bid date) 2027-01-11"),
     ("Public Limited Company, registered under the Companies Act (allowed: Company)", "Public Limited Company, registered under the Companies Act"),
     ("office found in Maharashtra, not in the required area", "office found in Maharashtra"),
     ("total net profit after tax ₹12.30 Cr, ₹5.00 Cr asked: FY 2024-25", "total net profit after tax ₹12.30 Cr: FY 2024-25"),
     ("payroll proof shows 102 against 250 required (tender p.8)", "payroll proof shows 102"),
     ("CMMI level 5 (>= 3), valid until 2029-09-16", "CMMI level 5, valid until 2029-09-16"),
-    ("net worth 6 Cr is below 10 Cr", "net worth 6 Cr"), ("average 12 Cr against 10 Cr", "average 12 Cr"), ("102 members against 484 people on the PMS staff register", "102 members against 484 people on the PMS staff register"),
+    ("net worth 6 Cr is below 10 Cr", "net worth 6 Cr"), ("average 12 Cr against 10 Cr", "average 12 Cr"), ("102 members against 484 people on the PMS staff register", "102 members"),
     ("no year reaches ₹500 lakh (2023-24: ₹400 lakh)", ""), ("net worth not above the minimum in FY 2023-24; one certificate dated 2026-08-07", "one certificate dated 2026-08-07"),
+    # review of 5737959, W2: the tender's figure must never stand in the place of ours
+    ("average Rs. 12,122 lakh >= Rs. 500 lakh", "average Rs. 12,122 lakh"), ("audited balance sheet shows profit of ₹3.1 Cr against ₹2.9 Cr in FY 2023-24", "audited balance sheet shows profit of ₹3.1 Cr"),
+    ("Turnover for FY 2023-24 is Rs. 61.46 crore. Turnover for FY 2024-25 is Rs. 120.14 crore.", "Turnover for FY 2023-24 is Rs. 61.46 crore. Turnover for FY 2024-25 is Rs. 120.14 crore."),
+    # W3: comparisons without a figure
+    ("office found in Nagpur, not in Tamil Nadu", "office found in Nagpur"), ("the registered office is at '12 MG Road, Nagpur', not in Tamil Nadu", "the registered office is at '12 MG Road, Nagpur'"),
+    ("the GST certificate gives Nagpur, not Chennai", "the GST certificate gives Nagpur"), ("registered in Maharashtra (CIN state code MH), not in Kerala", "registered in Maharashtra (CIN state code MH)"),
+    ("Public Limited Company is not among the permitted entity types (LLP, Trust)", "Public Limited Company"), ("ISO 27001 certificate expired on 2026-02-01, before the bid date 2027-01-11", "ISO 27001 certificate expired on 2026-02-01"),
+    ("CMMI level 5 certificate in PMS is dated 2027-02-01, after the bid date 2027-01-11", "CMMI level 5 certificate in PMS is dated 2027-02-01"), ("latest quote-backed date 2015-03-01 is before the look-back start 2020-01-11", "latest quote-backed date 2015-03-01"),
+    # other wordings
+    ("₹121 Cr, limit ₹5 Cr", "₹121 Cr"), ("₹121 Cr (tender asks ₹5 Cr)", "₹121 Cr"), ("₹6 Cr higher than ₹5 Cr", "₹6 Cr"), ("₹6 Cr>₹5 Cr", "₹6 Cr"), ("average ₹121 Cr => ₹5 Cr", "average ₹121 Cr"), ("turnover ₹3 Cr = 60% of ₹5 Cr", "turnover ₹3 Cr"),
+    ("3/5 projects", ""), ("CMMI Level 3 instead of Level 5", "CMMI Level 3"), ("all three years are profitable, so the condition holds", ""), ("₹121 Cr, ₹116 Cr over the limit", "₹121 Cr"), ("3 projects, 2 needed", "3 projects"),
+    # facts of a paper that only sound like a comparison
+    ("page 3 of 12 shows ₹61.46 Cr", "page 3 of 12 shows ₹61.46 Cr"), ("work order for the Required Services module, ₹2 Cr", "work order for the Required Services module, ₹2 Cr"), ("Minimum Wages registration no. 123", "Minimum Wages registration no. 123"),
+    ("work order of ₹4.2 Cr for Dept. of IT, completed 2023", "work order of ₹4.2 Cr for Dept. of IT, completed 2023"), ("'Valid until' = 2027-05-12", "'Valid until' = 2027-05-12"),
     ("registered under GST, GSTIN 27AAACV5098G1Z1, valid from 01/07/2017", "registered under GST, GSTIN 27AAACV5098G1Z1, valid from 01/07/2017"),
 ])
 def test_only_the_figure_found_stays(text, shown):
     assert wording.found(text) == shown
+
+
+_NUMBER = re.compile(r"\d(?:[\d,]*\d)?(?:\.\d+)?")
+_LIMITS = re.compile(r"(?:>=|<=|=>|≥|≤|>|<|\bagainst|\bthan|\binstead\s+of|\blimit|\basks|\bat\s+least)\s*(?:₹|Rs\.?)?\s*(\d(?:[\d,]*\d)?(?:\.\d+)?)")
+
+
+def assert_figures(text):
+    """Every figure that stays is a whole figure of the text, at most as often as there, and never the one that followed the comparison."""
+    before, after = Counter(_NUMBER.findall(text)), Counter(_NUMBER.findall(wording.found(text)))
+    assert not after - before, (text, wording.found(text))
+    assert not after - (before - Counter(_LIMITS.findall(text))), (text, wording.found(text))
+
+
+@pytest.mark.parametrize("sign", [">=", "<=", "=>", "≥", ">", "<", "against", "is higher than", "is below", "vs", "instead of", ", limit", "versus the"])
+@pytest.mark.parametrize("ours, limit", [("₹3.1 Cr", "₹2.9 Cr"), ("Rs. 12,122.13 lakh", "Rs. 500.00 lakh"), ("Rs 61.46 crore", "Rs 12.5 crore"), ("INR 4,20,000", "INR 9,99,999"), ("29.3 years", "7.5 years"), ("412 employees", "250 employees")])
+def test_the_figure_that_stays_is_ours_whatever_the_comparison(sign, ours, limit):
+    for text in (f"average {ours} {sign} {limit}", f"average {ours} {sign} {limit} in FY 2023-24.", f"Shown by M/s. Rao & Co. {ours} {sign} {limit}; order no. 77"):
+        got = wording.found(text)
+        assert ours in got and _NUMBER.search(limit).group() not in _NUMBER.findall(got), (text, got)
+
+
+def test_a_long_text_is_quick():
+    started = time.monotonic()
+    for t in ("Rs. " * 4000, "a, " * 6000, "((" * 3000, "\u20b91," * 4000, "3 of 5 " * 3000):
+        wording.found(t)
+    assert time.monotonic() - started < 2
 
 
 def test_the_line_and_the_parts_of_a_closed_row_hold_the_figure_and_not_the_limit():
@@ -185,7 +227,7 @@ def test_the_line_and_the_parts_of_a_closed_row_hold_the_figure_and_not_the_limi
     r["evidence"][0]["fact"] = "average 12,122 lakh, above the minimum"
     s = shape(r)
     assert s["explanation"].endswith("What was found: Average turnover, FY 2023-24: average ₹12,122.13 lakh") and s["explanation"].startswith("A person decides")
-    assert s["parts"][0]["explanation"] == "average ₹12,122.13 lakh" and s["evidence"][0]["fact"] is None and s["evidence"][0]["quote"] == "8 Cr"
+    assert s["parts"][0]["explanation"] == "average ₹12,122.13 lakh" and s["evidence"][0]["fact"] == "average 12,122 lakh" and s["evidence"][0]["quote"] == "8 Cr"
     assert "250" not in " ".join(s["review_reasons"])
     assert ">=" in shape(r, {"turnover"})["parts"][0]["explanation"]  # an open kind
 
@@ -201,7 +243,7 @@ def test_technical_rows_hold_no_comparison():
     r = {"id": "TQ-1", "title": "Turnover", "covered": True, "verdict": "Unable to Verify", "person_decides": True, "kinds_not_passed": ["turnover"], "max_marks": 10, "summary": "average ₹12 Cr >= ₹5 Cr", "basis": "12 years (>= 5)",
          "needs_review": ["A person decides: the app may not yet decide this kind of condition.", "3 of 5 projects shown"], "units": [{"unit": "A", "status": "possible", "why": ["value ₹3 Cr is below ₹5 Cr", "order of 2024"]}], "evidence": [{"id": "E", "fact": "₹12 Cr, above the minimum"}]}
     s = technical_check.shape_row(r)
-    assert (s["summary"], s["basis"], s["units"][0]["why"], s["evidence"][0]["fact"]) == ("average ₹12 Cr", "12 years", ["value ₹3 Cr", "order of 2024"], None) and len(s["needs_review"]) == 1
+    assert (s["summary"], s["basis"], s["units"][0]["why"], s["evidence"][0]["fact"]) == ("average ₹12 Cr", "12 years", ["value ₹3 Cr", "order of 2024"], "₹12 Cr") and len(s["needs_review"]) == 1
     assert technical_check.shape_row({**r, "kinds_not_passed": [], "person_decides": False})["summary"] == "average ₹12 Cr >= ₹5 Cr"
 
 
@@ -215,8 +257,9 @@ def test_no_explanation_the_matcher_can_write_keeps_a_comparison():
                 texts.add(node.value)
     assert len(texts) > 500
     for t in texts:
-        got = wording.found(t).replace("against 12 12 people on the PMS staff register", "")  # two papers compared, not a paper with the limit
+        got = wording.found(t)
         assert not COMPARED.search(got), t
+        assert_figures(t)
 
 
 @pytest.mark.skipif(not RUNS, reason="the stored live runs are on the build machine only")
@@ -231,5 +274,8 @@ def test_real_stored_runs_show_figures_and_no_comparison(path):
             line = line.replace(str(p["part"]), "")
         texts = [line, *(p["explanation"] for p in s["parts"]), *(e["fact"] or "" for e in s["evidence"])]
         assert not any(COMPARED.search(t) for t in texts), (cid, texts)
+    for c in json.loads(path.read_text(encoding="utf-8"))["criteria"]:
+        for t in [*(p.get("explanation") for p in c.get("parts") or []), *(e.get("fact") for e in c.get("evidence") or [])]:
+            assert_figures(str(t or ""))
     assert "₹12,122.13 lakh" in rows["PQ-5"]["explanation"] and "500.00" not in rows["PQ-5"]["explanation"]
     assert "29.3 years" in rows["PQ-1"]["explanation"] and "Maharashtra" in " ".join(s["explanation"] for s in rows.values()) or "PQ-H32" not in rows

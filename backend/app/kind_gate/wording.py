@@ -47,31 +47,82 @@ def hint_line(line: str) -> str:
 
 # --------------------------------------------------------------------------- what was found: the figure, never the comparison with the tender's limit
 
-_AMOUNT = r"(?:\u20b9|rs\.?|inr)?\s*:?\d[\d,.]*(?:\s*(?:crores?|cr|lakhs?|%|years?|months?|marks?|people|employees|branches|projects))?"
-_LIMIT = re.compile(
-    rf"\s*\((?:>=|<=|>|<|\u2265|\u2264)\s*{_AMOUNT}\)|\s*(?:>=|<=|\u2265|\u2264|(?<=\s)[<>](?=\s))\s*{_AMOUNT}|\s*\((?:allowed|required|asked|accepted|minimum|needed)\b[^()]*\)|"
-    rf"\s+(?:is|are|was)\s+(?:not\s+)?(?:above|below|at\s+least|under|over|less\s+than|more\s+than)\s+{_AMOUNT}|,?\s*(?:against|versus|vs\.?)\s+{_AMOUNT}(?=\s*(?:$|[;.,)]))|"
-    rf",?\s*(?:against|of\s+the|versus|vs\.?)\s+{_AMOUNT}\s+(?:required|asked|needed)(?:\s*\([^()]*\))?|,\s*{_AMOUNT}\s+(?:asked|required|needed)|,?\s*(?:but\s+)?not\s+(?:in|at)\s+(?:the\s+)?(?:required|asked)\s+\w+", re.I)
-_COMPARES = re.compile(
-    r">=|<=|\u2265|\u2264|(?:^|\s)[<>](?:\s|$)|\b(?:above|below|at\s+least|at\s+most|minimum|maximum|threshold|short(?:fall|s)?|reach(?:es|ed)?|exceeds?|lower|less\s+than|more\s+than|fewer|enough|(?:in)?sufficient\w*|within\s+the\s+limit|"
-    r"required|asked|needed|allowed|meets?|met|fail\w*|(?:dis)?qualif(?:y|ies|ying)|(?:in)?eligible|satisf\w+|fulfil\w*|compl(?:y|ies|iant)|proven|partially|older|newer|not\s+in\s+(?:the\s+)?(?:list|area)|too\s+\w+|\d+\s+(?:of|out\s+of)\s+\d+)\b", re.I)
+# One place where a clause starts to compare is enough: what was found stands before it, and from there on the clause is dropped. Whatever the comparison
+# is worded like, the tender's figure then never stays in the place of ours.
+_UNIT = r"(?:crores?|cr|lakhs?|%|per\s+cent|years?|months?|marks?|people|employees|branches|projects|users)\b"
+_FIGURE = rf"(?:(?:\u20b9|\brs\.?|\binr)\s*)?\d[\d,]*(?:\.\d+)?(?![\d,.]*\d)(?:\s*{_UNIT})?%?"  # a whole number: never '2' of '2.9'
+_SYMBOL = re.compile(rf"\s*(?:>=|<=|=>|=<|\u2265|\u2264|>|<)\s*{_FIGURE}", re.I)
+_ABBREVIATED = re.compile(r"(?:\b(?:rs|no|nos|dept|govt|ltd|pvt|co|corp|inc|sl|sr|dr|mr|mrs|ms|st|viz|approx|dt|dtd|ref|reg|regn|fig|vol|vs|etc|i\.e|e\.g|m/s|art|sec|cl|p|pp|max|min)|(?:^|[\s(.])[a-z])\.$", re.I)
+_STARTS = re.compile(  # small letters: 'Fulfil Ltd', 'Minimum Wages' and 'Required Services module' are names
+    r">=|<=|=>|=<|\u2265|\u2264|[<>]|=\s*\d[\d.]*\s*%|"
+    rf"\b(?:against|versus|vs\.?|v/s)\s+(?:the\s+|a\s+|an\s+)?(?:required|asked|needed|limit|minimum|tender|(?i:{_FIGURE}))|"
+    r"\b(?:is|are|was|were|does|do|did|has|have)\s+not\b(?!\s+(?:blacklisted|debarred|insolvent|under))|\bno\s+longer\b|(?:,|\()\s*(?:but\s+)?not\b|\bnot\s+(?:in|among|at|within|inside|a|an|the)\b|^not\b|"
+    r"\b(?:above|below|beyond|outside|inside|at\s+least|at\s+most|minimum|maximum|threshold|short(?:fall|s)?|short\s+of|reach(?:es|ed)?|exceeds?|beats?|lower|higher|greater|bigger|larger|smaller|less|more|fewer|enough|(?:in)?sufficient\w*|within\s+the\s+(?:limit|period|required|asked|last|area)|equal(?:s|\s+to)?|"
+    r"meets?|met|fail\w*|(?:dis)?qualif(?:y|ies|ying)|(?:in)?eligible|satisf\w+|fulfil\w*|compl(?:y|ies|iant)|proven|partially|older|newer|too|instead|rather\s+than|only|so\s+the|therefore|hence|covers?|the\s+condition|condition\s+is|"
+    r"i\.e\.|\d+\s+times\s+(?:the|\u20b9|rs|\d)|this\s+is\s+ok|positive|negative|profitable|(?:in)?valid\s+(?:on|for)\s+the|in\s+force\s+on|"
+    r"(?:after|before|by|on|until)\s+the\s+(?:bid|tender|closing|submission)\s*(?:date|deadline|day)?|"
+    r"(?:is|are|was|were|dated|ends?|ended)\s+(?:after|before)|(?:after|before)\s+(?:the\s+)?(?:last|period|look-?back|start|date|it\b)|,\s*(?:after|before)\s+\d|already|not\s+counted|"
+    r"the\s+(?:requirement|role|row|condition)\s+(?:asks?|states?|gives|wants?)|\d+(?:\.\d+)?\s*%\s+of\s+(?:rs|\u20b9|the)|(?:Does|Do)\s+Not|Meets?|Unable\s+to|"
+    r"(?:the\s+|\()?tender(?:'s|\s*:|\s+(?:asks?|wants?|needs?|says?|requires?|limit|figure|also|allows?|accepts?|states?))|of\s+the\s+tender)\b|\btender\s*:|"
+    rf"(?<!page\s)(?<!pages\s)(?<!p\.\s)(?<![\d.,/-])\b\d+\s+(?:of|out\s+of)\s+(?:the\s+)?\d+\b|\b(?:one|two|three|four|five)\s+(?:of|out\s+of)\s+(?:the\s+)?(?:\d+|two|three|four|five|six|seven)\b|(?<![\d.,/-])\b\d+/\d+\s+(?:{_UNIT}|orders|certificates)")
+# the figure stands BEFORE these words: '3 projects, 2 needed', '₹116 Cr over the limit', '₹2 Cr missing'
+_ENDS_WITH = re.compile(r"\b(?:required|asked|needed|wanted|allowed|permitted|accepted|missing|lacking|limit|to\s+be\s+shown|over|under\s+the\s+(?:limit|minimum|threshold)|are\s+needed|is\s+needed)\b")
+_JUDGED = re.compile(r"\b(?:the\s+(?:amount|figure|condition)\s+is|right|correct|(?i:okay|ok)|holds?|counts?)\b")
+_LOOSE_END = re.compile(r"(?:[\s,;:(\u2013-]|\b(?:a|an|the|is|are|was|were|has|have|of|for|with|and|but|which|that|this|to|at|in|on|by|i\.e\.?|does|do|being|be|not|no|its))+$", re.I)
+_YEARS = re.compile(r"\(\s*(?:FY\s*)?(?:19|20)\d\d-\d\d\s*:[^()]*\)|:\s*FY\s*(?:19|20)\d\d-\d\d(?=\s*$)")
 SEE_PAPERS = "See the papers found."
+
+
+def _clauses(line: str) -> list[str]:
+    """Cut after ';' and after the end of a sentence, never after 'Rs.', 'No.' or 'Dept.'."""
+    out, start = [], 0
+    for m in re.finditer(r"[;.](?=\s+\S)", line):
+        if m.group() == "." and _ABBREVIATED.search(line[max(start, m.end() - 12):m.end()]):
+            continue
+        out.append(line[start:m.end()].strip())
+        start = m.end()
+    return [*out, line[start:].strip()]
+
+
+def _first(rx: re.Pattern, text: str) -> re.Match | None:
+    """The first hit; a clause may begin with a capital, but 'Minimum Wages registration' is a name."""
+    first = text.split(" ", 1)[0]
+    lower = first.lower() + text[len(first):] if len(first) > 4 and first.isupper() else text if re.match(r"[A-Z]\w*\s+[A-Z]", text) else text[:1].lower() + text[1:]
+    return rx.search(lower)
+
+
+def _found_in(clause: str) -> str:
+    end = clause[-1] if clause[-1:] in ";." else ""
+    text = clause.rstrip(" ;.")
+    groups = re.compile(r"\s*\([^()]*\)")
+    while m := next((g for g in groups.finditer(text) if _first(_STARTS, g.group().strip()) or _ENDS_WITH.search(g.group())), None):  # '(>= 3)', '(allowed: any positive value)'
+        text = text[:m.start()] + text[m.end():]
+    years = [y for y in _YEARS.findall(text)]
+    text = _SYMBOL.sub("", text)
+    cut = _first(_STARTS, text)
+    if cut:
+        text = text[:cut.start()]
+    if last := _first(_ENDS_WITH, text):  # its own piece goes with it, and all that follows
+        text = text[:max(text.rfind(",", 0, last.start()), text.rfind(";", 0, last.start()), 0)] if not re.match(r"over\s+(?:the\s+)?(?:last|past|\d+\s+(?:years|months))", text[last.start():]) else text
+    while (short := _LOOSE_END.sub("", text)) != text:
+        text = short
+    if text.count("(") > text.count(")"):
+        text = text[:text.rfind("(")].rstrip(" ,;:")
+    whole = text == clause.rstrip(" ;.")
+    if _JUDGED.search(text) or not whole and not re.search(r"\d", text) and (len(text.split()) < 3 or re.match(r"(?:all|no|none|every|each)\b", text, re.I)):  # half a sentence without a figure says nothing, or gives the answer
+        return ""
+    text += "".join(y if y[0] == ":" else f" {y}" for y in years if y not in text)
+    return (text + end).strip() if text.strip(" ;.,:") else ""
 
 
 def found(text: Any) -> str:
     """What the papers show, without the tender's limit beside it: 'average \u20b912,122.13 lakh >= \u20b9500.00 lakh (2023-24: ...)' -> 'average \u20b912,122.13 lakh (2023-24: ...)'.
-    A clause that still compares or judges is left out; '' when nothing is left."""
-    kept = []
-    for line in str(text or "").split("\n"):
-        for clause in re.split(r"(?<=[;.])\s+(?=\S)", line):
-            plain = re.sub(r"\s+([;.,])", r"\1", _LIMIT.sub("", clause)).strip()
-            if plain.strip(" ;.,:") and not _COMPARES.search(plain):
-                kept.append(plain)
-    return " ".join(kept).rstrip(" ;,:")
+    From the word that starts to compare the clause is dropped; '' when nothing is left."""
+    return " ".join(got for line in str(text or "").split("\n") for clause in _clauses(line.strip()) if clause and (got := _found_in(clause))).rstrip(" ;,:")
 
 
 def found_line(row_explanation: Any, parts: list[dict[str, Any]]) -> str:
     """The line 'A person decides ... What was found: ...' of a closed row, built again from its parts."""
     first = str(row_explanation or "").split("\n", 1)[0]
-    shown = "; ".join(f"{name}: {t.rstrip(' .;')}" for p in parts if (t := found(p.get("explanation"))) and (name := _LIMIT.sub("", str(p.get("part") or "")).strip(" :,")))
+    shown = "; ".join(f"{name}: {t.rstrip(' .;')}" for p in parts if (t := found(p.get("explanation"))) and (name := (_found_in(str(p.get("part") or "")) or _SYMBOL.sub("", str(p.get("part") or ""))).strip(" :,")))
     return f"{first}\nWhat was found: {shown or SEE_PAPERS[0].lower() + SEE_PAPERS[1:]}"
