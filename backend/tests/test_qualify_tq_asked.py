@@ -3,6 +3,13 @@ import pytest
 
 from backend.app.qualify_tq import asked as A
 
+@pytest.fixture(autouse=True)
+def _own_guard(monkeypatch):
+    """These tests are about the rows, not about who has the last word: our own guard, whatever the setting in the code."""
+    from backend.app.qualify_tq import stand as last
+    monkeypatch.setattr(last, "MODE", "own"), monkeypatch.setattr(last, "WINNER", None)
+
+
 ROW = "The bidder should have been awarded three contracts for hospital laundry services during the past 5 years. Copies of letter of award to be enclosed."
 
 

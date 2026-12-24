@@ -14,6 +14,13 @@ from backend.app.qualify_tq import reading as R
 from backend.app.qualify_tq import scheme as S
 from backend.app.qualify_tq import verify as V
 
+@pytest.fixture(autouse=True)
+def _own_guard(monkeypatch):
+    """These tests are about the rows, not about who has the last word: our own guard, whatever the setting in the code."""
+    from backend.app.qualify_tq import stand as last
+    monkeypatch.setattr(last, "MODE", "own"), monkeypatch.setattr(last, "WINNER", None)
+
+
 RULES = json.loads((Path(__file__).parent / "data" / "tq_marks_rules.json").read_text(encoding="utf-8"))
 CR = 1e7
 
