@@ -149,6 +149,16 @@ def test_c32_two_values_are_at_least_an_open_question(topic, a, b, va, vb):
 
 
 @pytest.mark.parametrize("topic,a,b,va,vb", [
+    ("contract_period", "The project shall be completed within 12 months from the LoA.", "The project shall be completed within 18 months from the LoA.", M(12), M(18)), ("contract_period", "The work shall be completed within 6 months.", "The completion period is 9 months.", M(6), M(9)),
+    ("contract_period", "The contract starts on signing and ends 36 months after go-live.", "The contract is for 5 years.", M(36), Y(5)), ("contract_period", "The agreement is signed on receipt of the security deposit and is valid for 3 years.", "The agreement is valid for 5 years.", Y(3), Y(5)),
+    ("support_period", "After stabilisation, support is given for 3 years.", "The AMC period is 5 years.", Y(3), Y(5)), ("firm_price", "Bids with a price escalation clause will be rejected.", "Price escalation of 5% a year is allowed.", {}, {})])
+def test_c32_plain_wording(topic, a, b, va, vb):
+    for one, two in (((a, va), (b, vb)), ((b, vb), (a, va))):
+        found, rows = _two(topic, one[0], two[0], one[1], two[1])
+        assert len(rows) == 2 and {f["kind"] for f in found} & set(SOME), found
+
+
+@pytest.mark.parametrize("topic,a,b,va,vb", [
     ("contract_period", "24 weeks to build and 36 months to run.", "36 months to run after 24 weeks to build.", dict(number=24, unit="weeks"), M(36)), ("firm_price", "Prices are firm for five (5) years.", "An increase of 5% applies after the 5th year.", {}, {}),
     ("firm_price", "The Contract Price shall be a fixed lump-sum.", "If there is any change in the levies payable by the bidder, i.e. service tax or any other tax, which increases the cost, the remuneration shall be increased accordingly.", {}, {}),
     ("ip_ownership", "All source code and any other intellectual property created or customised by the System Integrator shall vest exclusively in the buyer.", "Reports prepared by the service provider shall remain the property of the buyer.", ALL, ALL)])
@@ -278,3 +288,26 @@ def test_other_words_or_a_part_of_a_number_are_never_made_to_fit():
         assert cf._respaced(text, page) == text
     rubric = _add([dict(topic="retention", page=1, text="15%(5%of the value)", number=15, unit="%")], [_page(1, page)])[0]
     assert not rubric["commercial_terms"] and rubric["block_status"]["commercial_terms"]["dropped"] == 1
+
+
+def test_c37_a_cut_name_is_known_by_the_other_words_for_its_subject():
+    assert [cf._topic(*x) for x in (("ip", "All IPR vests in the buyer"), ("termination_conv", "The buyer may terminate"), ("delay_dam", "LD of 0.5% per week"), ("ip", "a turnover of 40 crore"))] == ["ip_ownership", "termination_convenience", "delay_damages", "ip"]
+
+
+def _look(text, rows=()):
+    status = _add(list(rows), [_page(1, text)])[0]["block_status"]
+    assert all(status[b]["complete"] for b in cf.BLOCKS)  # a hint is no gap
+    return [x["topic"] for b in cf.BLOCKS for x in status[b]["look"]]
+
+
+@pytest.mark.parametrize("topic,text", [
+    ("warranty", "Including warranty Period of 1 year starts from the date of Go- Live."), ("ip_ownership", "The intellectual property (IP) of the overall solution will remain with the agency."), ("bid_validity", "The bid shall be valid for 90 days."),
+    ("liability", "The liability for its obligations shall not exceed the contract value."), ("performance_security", "Performance Bank Guarantee for 5% of the value"), ("sla_uptime", "The system has 99.5% uptime")])
+def test_c36_a_page_that_speaks_of_a_subject_and_gave_no_row_is_named(topic, text):
+    assert _look(text) == [topic]
+    assert _look(text, [dict(topic=topic, page=1, text=text)]) == []
+
+
+def test_c36_no_hint_without_a_figure_or_a_choice():
+    for text in ("The warranty terms are given below.", "liability under applicable laws, including but not limited to the IT Act", "Module for warranty of assets", "The liability of Bank under this guarantee shall be limited to Rs 5"):
+        assert _look(text) == [], text

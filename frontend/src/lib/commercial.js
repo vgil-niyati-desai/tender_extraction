@@ -57,6 +57,14 @@ export function gapsOf(status) {
   return [...new Set(blocks.flatMap((b) => (b.complete === false ? (asArray(b.warnings).length ? b.warnings : ['not complete']) : [])))]
 }
 
+/** Pages that speak of a subject and gave no row of it, by subject: [{topic, name, pages: [ref]}]. A hint for a person, no gap. */
+export function lookAt(block) {
+  const names = { ...Object.assign({}, ...TERM_GROUPS.map((g) => g.topics)), ...RULE_LABELS, termination: 'Ending the contract' }
+  const by = {}
+  for (const x of asArray(asObject(block).look)) (by[x.topic] ||= []).push(refOf({ ...x, text: x.words }))
+  return Object.entries(by).map(([topic, pages]) => ({ topic, name: names[topic] || topic, pages }))
+}
+
 export function pagesRead(status) {
   const c = asObject(Object.values(asObject(status)).find((b) => b?.counts)?.counts)
   return c.pages ? `${c.pages_answered} of ${c.pages} pages read${c.pages_blank ? `, ${c.pages_blank} of them without text` : ''}` : ''

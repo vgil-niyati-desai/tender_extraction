@@ -8,7 +8,7 @@ export function PriceSheet({ data, error }) {
   const rules = data?.price_rules || []
   const byId = Object.fromEntries([...lines, ...rules].map((r) => [r.id, r]))
   return (
-    <TermsRead data={data} error={error}>
+    <TermsRead data={data} error={error} block="price_rules">
       {view?.overview.methodLine && <p>Evaluation: <strong>{view.overview.methodLine}</strong></p>}
       <Card title="Look at these first" count={data?.findings.length || undefined}>
         {data?.findings.length ? (

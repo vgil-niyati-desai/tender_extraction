@@ -100,17 +100,28 @@ def _amended_only(r):
     return None if re.search(r"\bin\s+(?:the\s+)?(?:event|case)\s+of\b.*\bamendment", left, re.I) and re.search(r"\bsuch\s+amendment", right, re.I) else _months(r)
 
 
+def _is_deadline(r) -> bool:
+    m = _WITHIN.search(_around(r)[0])
+    return bool(m and not re.search(_MAIN + r"|\btender\b", _around(r)[0][:m.start()], re.I))
+
+
+def _deadline(r):
+    """'Completed within 12 months', 'the completion period is 9 months': compared with each other, not with the contract's length."""
+    return _months(r) if _is_deadline(r) or re.search(r"\b(?:completion|delivery)\s+(?:period|time)\b|\b(?:period|time)\s+(?:of|for)\s+(?:completion|delivery)\b", _around(r)[0], re.I) else None
+
+
 def _whole_contract(r):
     """Not a contract's length: a guarantee 'valid for 66 months', a start 'seven days after signing', 'live within four months'. The words between
     the trigger and the figure must not name the contract or a period of its own."""
     long, (left, right) = _months(r), _around(r)
     if long is None:
         return None
-    if (m := _VALID.search(left)) and not re.search(r"\b(?:contract|agreement|period)\b[^,]*\b(?:is|be|remains?)\s*$", m.group("mid"), re.I):
+    if (m := _VALID.search(left)) and not re.search(r"\b(?:contract|agreement|period)\b[^,]*\b(?:is|be|remains?)\s*$", m.group("mid"), re.I) \
+            and not (re.search(_MAIN, left[:m.start()], re.I) and re.search(r"\band\s+(?:is|are|shall|will|remains?)\b", m.group("mid"), re.I)):
         return None
-    if (m := _START.search(left)) and _AFTER_THAT.match(right) and not re.search(_MAIN + r"|\bfor\s*(?:\w+\s*\(\s*)?$", m.group("mid"), re.I):
+    if (m := _START.search(left)) and _AFTER_THAT.match(right) and not re.search(_MAIN + r"|\b(?:ends?|runs?|continues?|expires?|lasts?)\b|\bfor\s*(?:\w+\s*\(\s*)?$", m.group("mid"), re.I):
         return None
-    if long < 24 and (m := _WITHIN.search(left)) and not re.search(_MAIN + r"|\btender\b", left[:m.start()], re.I):
+    if long < 24 and _is_deadline(r):
         return None
     return long
 
@@ -185,6 +196,7 @@ def firm_side(r: dict[str, Any]) -> str | None:
     firm = rise = False
     for x in _sentences(r.get("text") or ""):
         if _RISE.search(x) and re.search(r"\breject\w*", x, re.I) and not re.search(r"\b(?:is|are|be)\s+(?:allowed|permitted|payable)\b|\bappl(?:y|ies)\b", x, re.I):
+            firm = True  # a bid that varies its price is rejected
             continue
         levy, bare = _LEVY.search(x), _LEVY.sub(" ", x)
         up = _RISE.search(_NO_RISE.sub(" ", bare))
@@ -233,7 +245,7 @@ TERMS: tuple[tuple[str, str, Callable, Callable, float, str | None], ...] = (
     ("retention", "rate", _pct, _p, 0.001, "base"), ("payment_period", "period", _months, _length, 0.02, None), ("advance_payment", "who", _one("allowed", "not_allowed"), _named({"allowed": "an advance is paid", "not_allowed": "no advance"}), 0, None),
     ("advance_payment", "rate", _pct, _p, 0.001, None), ("delay_damages", "rate", _rate, lambda v: f"{v:g} % a week", 0.02, "base"), ("delay_damages", "amount", _rate_rupees, lambda v: f"{_rs(v)} a week", 0.02, None),
     ("delay_damages", "cap", lambda r: r.get("cap"), lambda v: f"at most {v:g} %", 0.001, "cap_base"), ("sla_uptime", "rate", _uptime, _p, 0, None), ("sla_penalty", "cap", lambda r: r.get("cap"), lambda v: f"at most {v:g} %", 0.001, "cap_base"),
-    ("warranty", "period", _months, _length, 0.02, None), ("support_period", "period", _months, _length, 0.02, None), ("contract_period", "period", _whole_contract, _length, 0.02, None), ("extension", "period", _unless(r"\bnotice\s+of\s*$", _NOTICE), _length, 0.02, None), ("extension", "who", _extended, _named({"yes": "it may be extended", "no": "it is not extended"}), 0, None),
+    ("warranty", "period", _months, _length, 0.02, None), ("support_period", "period", _months, _length, 0.02, None), ("contract_period", "period", _whole_contract, _length, 0.02, None), ("contract_period", "deadline", _deadline, _length, 0.02, None), ("extension", "period", _unless(r"\bnotice\s+of\s*$", _NOTICE), _length, 0.02, None), ("extension", "who", _extended, _named({"yes": "it may be extended", "no": "it is not extended"}), 0, None),
     ("liability", "rate", _pct, _p, 0.001, "base"), ("liability", "who", _one("unlimited", "capped"), _named({"unlimited": "no limit", "capped": "a limit"}), 0, None),
     ("termination_convenience", "period", _months, _length, 0.02, None), ("termination_default", "period", _unless(r"(?:force\s+majeure|\bFM\b|\bsuspen\w+)(?!.*\b(?:or|and)\s+(?:any\s+)?(?:default|breach)).*\b(?:exceed\w*|more\s+than|beyond|longer\s+than)\s+(?:an?\s+)?(?:period\s+of\s+)?" + _NUMBER_WORD), _length, 0.02, None), ("ip_ownership", "who", owner, _named({"all": "the buyer owns everything", "made": "the buyer owns what is made for it", "part": "the bidder keeps software"}), 0, None),
     ("arbitration", "who", _one("client", "mutual"), _named({"client": "the buyer names the arbitrator", "mutual": "both sides name the arbitrator"}), 0, None))
@@ -258,9 +270,12 @@ _RUN = re.compile(r"\b(?:operations?|maintenance|support|run(?:ning)?|O\s*&\s*M|
 _LENGTH = re.compile(r"\b(?:period|duration|time|takes)\b", re.I)
 
 
+_POINT = re.compile(r"\b(?:after|post|following|from|since|upon)\b.*?(?=,|\b(?:till|until|up\s*to|to|shall|will|is|are|for|of)\b|$)", re.I)  # 'after stabilisation' is a point in time
+
+
 def _own(r: dict[str, Any]) -> set[str]:
     """The listed things named before the figure in its own sentence ('Backup services 98 %'). None when it speaks of one thing 'including' another."""
-    left = _around(r)[0]
+    left = _POINT.sub(" ", _around(r)[0])
     known = set().union(*_NEVER_ONE.get(r.get("topic"), [set()]))
     return set() if re.search(r"\b(?:includ\w*|incl\b|along\s+with|as\s+well\s+as)", left, re.I) else known & _things(r["topic"], left)
 
@@ -334,6 +349,8 @@ def compare(rows: list[dict[str, Any]], plan=TERMS) -> list[dict[str, Any]]:
                     if "part" not in (value(a), value(b)):
                         continue
                     k = CONFLICT if _same_software(*((a, b) if value(a) == "part" else (b, a))) else UNCLEAR  # it may keep its product and hand over what it adds
+                if side == "deadline" and not all(re.search(r"\bcomplet", r["text"], re.I) for r in (a, b)):
+                    k = UNCLEAR  # going live and delivering may have their own days
                 if side == "who" and isinstance(value(a), tuple) and "none" not in value(a) + value(b) and (set(value(a)) <= set(value(b)) or set(value(b)) <= set(value(a))):
                     k = UNCLEAR  # one passage names a group more: it may only be the fuller list
                 kinds[k] += [r for r in (a, b) if r not in kinds[k]]

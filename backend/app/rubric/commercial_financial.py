@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 from ..settings import Settings
 from .gateway import Gateway
-from . import term_words as words
+from . import term_pages, term_words as words
 from .list_reader import FAILED, FOUND, NONE, SEPARATE_FILE, Reading, read_rows
 
 logger = logging.getLogger(__name__)
@@ -234,7 +234,8 @@ def _repeats(rows: list[dict], raw: list[tuple]) -> list[dict]:
     return [r for n, r in enumerate(rows) if not any(m != n and within(n, m) for m in range(len(rows)))]
 
 
-_ALSO = {"emd": r"\bearnest\b|\bbid\s+security\b", "emd_exemption": r"\bearnest\b|\bexempt"}
+_ALSO = {"emd": r"\bearnest\b|\bbid\s+security\b", "emd_exemption": r"\bearnest\b|\bexempt", "ip_ownership": r"\bIPRs?\b|\bintellectual\b", "delay_damages": r"\bliquidated\b|\bLDs?\b|\bpenalt",
+         "termination_convenience": r"\bterminat", "termination_default": r"\bterminat"}  # other words for a subject than its own name
 
 
 def _topic(value: Any, text: str = "") -> str:
@@ -400,13 +401,15 @@ def add(rubric: dict, pages: list[dict], amendments: list[tuple[str, list[dict]]
         failed = counts["pages_asked"] == 0 or counts["pages_answered"] == 0
         if failed and not warnings:
             warnings.append("no page with text was there to read")
+        look = term_pages.missed(every, blocks, got.not_read)
         state = {n: FAILED if failed else FOUND if rows else NONE for n, rows in blocks.items()}
         if state["price_schedule"] == NONE and any(r["topic"] == "separate_price_file" for r in blocks["price_rules"]):
             state["price_schedule"] = SEPARATE_FILE
     except Exception as error:  # noqa: BLE001 - the extra pass never costs the tender its rubric
         logger.error("Commercial and financial terms could not be read: %s", type(error).__name__)
         blocks, state, counts, warnings, got = dict.fromkeys(BLOCKS, []), dict.fromkeys(BLOCKS, FAILED), {}, ["the step failed"], Reading()
+        look = {}
     for name in BLOCKS:
         rubric[name] = blocks[name]
-        rubric.setdefault("block_status", {})[name] = {"state": state[name], "complete": not warnings, "warnings": warnings, "not_read": got.not_read, "dropped": got.dropped, "counts": counts}
+        rubric.setdefault("block_status", {})[name] = {"state": state[name], "complete": not warnings, "warnings": warnings, "not_read": got.not_read, "dropped": got.dropped, "counts": counts, "look": look.get(name, [])}
     return gaps_of(rubric)

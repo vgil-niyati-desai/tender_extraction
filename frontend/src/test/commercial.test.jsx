@@ -127,3 +127,15 @@ it('shows a contradiction once at the top with both passages, and on both rows (
   const rules = html(<PriceSheet data={{ ...DATA, price_rules: [{ ...DATA.price_rules[0], ...against('PR-2') }, { ...DATA.price_rules[1], ...against('PR-1') }] }} />)
   expect(rules.split('data-against="conflict"')).toHaveLength(3)
 })
+
+it('names the pages that speak of a subject and gave no row, each on its own tab, and not as a gap', () => {
+  const look = (topic, page) => [{ topic, file: 'rfp.pdf', page, words: 'warranty Period of 1 year' }]
+  const st = { ...status(), commercial_terms: block({ look: look('warranty', 37) }), price_rules: block({ look: look('bid_validity', 8) }) }
+  const terms = html(<CommercialTerms data={{ ...DATA, status: st }} />)
+  const prices = html(<PriceSheet data={{ ...DATA, status: st }} />)
+  expect(terms).toMatch(/Pages to read yourself[\s\S]*Warranty: [\s\S]*p\.37/)
+  expect(terms).not.toMatch(/p\.8\b|Not everything was read/)
+  expect(prices).toMatch(/Bid validity: [\s\S]*p\.8/)
+  expect(prices).not.toContain('p.37')
+  expect(html(<CommercialTerms data={DATA} />)).not.toContain('Pages to read yourself')
+})
