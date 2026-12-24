@@ -973,3 +973,23 @@ def test_a_ground_for_refusal_the_reader_skips_is_noticed_without_must_or_shall(
                         {"pq_criteria": [{"rfp_sl_no": "6.1", "title": "Turnover", "start": "The firm must have a", "end": "the last three years", "stage": "bid", "category": "turnover"}]})
     rows = H.harvest([{"file": "t.pdf", "page": 2, "doc_role": "rfp", "text": text}], None, settings).rows
     assert any(r["requirement"].endswith(rule) and r["stage"] == "bid" for r in rows)
+
+
+@pytest.mark.parametrize("text", [
+    "The firm shall:\n\u2022 {a}\n\u2022 {b}", "The firm shall:\n- {a}\n- {b}", "The firm shall:\no {a}\no {b}", "The firm shall:\n(a) {a};\n(b) {b}.", "The firm shall: a) {a}; b) {b}.",
+    "The firm shall {a}; {b}.", "The firm shall {a}; and {b}.", "The firm shall\n{a}\n{b}", "The firm shall\ni. {a}\nii. {b}", "1 | {a} | 2 | {b} |", "Law: {a}\nMoney: {b}", "The firm must\n{a}\nThe firm must\n{b}"])
+def test_items_that_begin_with_a_small_letter_stay_apart(text):
+    a, b = "be a company registered in the State since 2011", "have a turnover of Rs 4 crore in each year"
+    said = text.format(a=a, b=b)
+    for end in ("words nobody printed at all", "crore in each year"):  # the end misquoted, or found only in the next row
+        got = H.cut_text(said, "be a company registered in", end, ["has a turnover of Rs 4 crore"])
+        assert got.startswith(a) and "turnover" not in got, got
+
+
+def test_a_sentence_that_runs_on_over_the_line_is_no_new_item():
+    text = "One firm is the lead and each of\nthe members of the group must meet the list of clause 4."
+    assert H.cut_text(text, "One firm is the lead", "the list of clause 4", ["the member of the group"]) == text
+    text = "The offer holds a copy of\nTender Sheet signed on all pages and the fee."
+    assert H.cut_text(text, "The offer holds a copy", "pages and the fee", ["Tender Sheets signed on all"]) == text
+    text = "Fees are paid as per\nThe firm should own a depot in the State"
+    assert "depot" not in H.cut_text(text, "Fees are paid as per", "words nobody printed", ["The firm must own a depot"])

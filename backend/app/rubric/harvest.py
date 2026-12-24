@@ -1150,12 +1150,28 @@ def _last_choice(text: str, words: list, end: tuple[int, int], ends: list, borde
     return end
 
 
-_GOES_ON_BEFORE = re.compile(r"(?i)(?:[(,/&]|\b(?:of|the|in|to|and|or|for|by|with|an?|as|from|than|on|at|any|if|per|is|are|be|not|shall|must))\s*$")
+_RUNS_ON = r"(?:[(,/&]|\b(?:of|the|in|to|and|or|for|by|with|an?|as|per|from|than|on|at|any|each|if|e\.g|i\.e|viz)\.?)\s*$"
+_GOES_ON_BEFORE = re.compile(rf"(?i)(?:{_RUNS_ON}|\b(?:is|are|be|not|shall|must|should|will)\s*$)")
+_MARK_BEFORE = re.compile(r"(?:(?:^|(?<=[\s;:|.]))(?:\(?\w{1,4}[.)]|[-*|\u2013\u2022\u25aa\u25cf\u27a2\u2713\uf000-\uf0ff])|(?:^|(?<=\n))[^\S\n]*o(?=[^\S\n]))\s*$")
+_ITEM_OVER = re.compile(r"(?i)(?:^|[;:|.\n]|[;.\n]\s*(?:and|or))[^\S\n]*\n?[^\S\n]*$")
+_SAYS_MUST = re.compile(r"(?i)\b(?:shall|must|should|has\s+to|have\s+to|is|are)\b")
 
 
 def _can_begin(text: str, at: int) -> bool:
-    """Whether a condition can begin at this word: a capital or a number, and the words before it do not run on into it."""
-    return not text[at:at + 1].islower() and not _GOES_ON_BEFORE.search(text[max(0, at - 14):at])
+    """Whether a condition can begin at this word. Yes where an item starts - a new line, a list mark, behind ';', ':', '|', a full stop or
+    '; and' - whatever its first letter, unless the words before run on into it ('each of' + new line + 'the members'). Yes at a capital or a
+    number in the middle of a line, unless they run on. Words that run on are overruled only by a whole sentence: '... as per' + new line +
+    'The firm should own a depot'."""
+    before = text[max(0, at - 40):at]
+    mark = _MARK_BEFORE.search(before)
+    bare = before[:mark.start()] if mark else before
+    starts = bool(mark or _ITEM_OVER.search(before))
+    small = text[at:at + 1].islower()
+    if starts and not re.search(rf"(?i){_RUNS_ON}", bare) or re.search(r"(?i)[;.\n]\s*(?:and|or)\s*$", bare):
+        return True
+    if not small and not _GOES_ON_BEFORE.search(before):
+        return True
+    return not small and (starts or before.rstrip().endswith("(")) and bool(_SAYS_MUST.search(text[at:at + 60]))
 
 
 def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = None, strict: bool = False,
@@ -1197,7 +1213,7 @@ def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = N
         hi = next((words[b][1] for b in borders if b > at[1]), len(text))
         item = _NEXT_ITEM.search(text, words[at[1]][2])
         hi = min(hi, item.start() if item else hi)
-        return within_its_row(text, re.sub(r"\s*(?:\d{1,2}[.)]?)?\s*$", "", text[lo:hi]) if hi - lo <= 1500 else text[lo:lo + 1500].rsplit(" ", 1)[0])
+        return within_its_row(text, re.sub(r"\s*(?:(?<![\d.,])\d{1,2}[.)]?)?\s*$", "", text[lo:hi]) if hi - lo <= 1500 else text[lo:lo + 1500].rsplit(" ", 1)[0])
     b, a = min(spans, key=lambda x: x[0][1] - x[1][0])
     stop = _bracket_end(text, words[a[0]][1], sentence_end(text, words[b[1]][2]))
     tail = text[stop:stop + 2]
