@@ -208,9 +208,14 @@ def _title(line: str, *, dated: bool) -> str | None:
     return pieces[first]
 
 
+def _between(line: int, dated: list[int | None]) -> bool:
+    """The line stands within reach of the dates of a job above it and of one below it."""
+    return any(d is not None and 0 < line - d <= 2 for d in dated) and any(d is not None and 0 < d - line <= 2 for d in dated)
+
+
 def titled_jobs(pages: dict[int, str]) -> list[dict[str, Any]]:
     """jobs(), each with the ONE title the CV gives it: {.., title, title_page, title_quote}; title '' when none is sure. The title stands on the line with the dates; when that
-    line gives none, on one of the two lines above or below, on the side where this CV puts them."""
+    line gives none, on one of the two lines above or below, on the side where this CV puts them. ``sure``: the title can belong to no other job; only then do its years count."""
     lines, found = sections(pages), jobs(pages)
     at = [next((n for n, (_, page, line) in enumerate(lines) if page == j["page"] and (line == j["quote"] or j["quote"].startswith(f"{line} "))), None) for j in found]
 
@@ -228,11 +233,13 @@ def titled_jobs(pages: dict[int, str]) -> list[dict[str, Any]]:
     open_ = [k for k, said in enumerate(own) if said == ""]
     above, below = ({k: x for k in open_ if (x := beside(at[k], step))} for step in (-1, 1))
     side = below if len(below) > len(above) else above
+    tie = bool(above) and len(above) == len(below)  # titles could belong to the job above or to the one below them
+    lines_used = [side[k][1] for k in side]
     out = []
     for k, j in enumerate(found):
         title, where = (own[k], None) if own[k] != "" else side.get(k) or ("", None)
         page, quote = (lines[where][1], _quote(lines, where)) if where is not None else (j["page"], j["quote"])
-        out.append({**j, "title": title or "", "title_page": page, "title_quote": quote})
+        out.append({**j, "title": title or "", "title_page": page, "title_quote": quote, "sure": where is None or not (tie and _between(where, at)) and lines_used.count(where) == 1})
     return out
 
 

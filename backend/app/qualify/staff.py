@@ -65,12 +65,26 @@ applications delivery programme program infrastructure data cloud gis ai ml test
 enterprise frontend backend fullstack full stack front end back java dotnet net python php android ios and cum project projects development functional operations""".split())
 
 
+def _together(role: str, title: str) -> bool:
+    """The words of the role stand side by side in the title: a 'Project Development Manager' is no project manager."""
+    stem = lambda w: re.sub(r"(?:ing|er|or|s)$", "", w)  # noqa: E731
+    words = [w for w in re.findall(r"[a-z]+", title.lower())]
+    for rx, short in _SPELLED:
+        role = rx.sub(short, role)
+    for one in _titles(role):
+        want = re.findall(r"[a-z]+", one.lower())
+        same = lambda a, b: stem(a) == stem(b) or any(re.fullmatch(rx, a) and re.fullmatch(rx, b) for rx in _HEADS.values())  # noqa: E731
+        if want and any(all(same(a, b) for a, b in zip(want, words[n:])) and len(words) - n >= len(want) for n in range(len(words))):
+            return True
+    return False
+
+
 def _is_role(role: str, title: str) -> bool:
     """The title of a job is the role: _names_role, and every other word of it is a rank or a field of work. 'Under Project Manager', 'Project Manager was my superior' are none."""
     known = _BESIDE_A_TITLE | set(re.findall(r"[a-z]+", role.lower()))
     for rx, short in _SPELLED:
         title = rx.sub(short, title)
-    return _names_role(role, title) and all(w in known or any(re.fullmatch(rx, w) for rx in _HEADS.values()) for w in re.findall(r"[a-z]+", title.lower()))
+    return _names_role(role, title) and _together(role, title) and all(w in known or any(re.fullmatch(rx, w) for rx in _HEADS.values()) for w in re.findall(r"[a-z]+", title.lower()))
 
 
 def _names_role(role: str, line: str) -> bool:
@@ -335,6 +349,21 @@ def _middles_agree(one: list[str], other: list[str]) -> bool:
     return all(any(a == b or min(len(a), len(b)) == 1 and a[0] == b[0] for b in more) for a in few)
 
 
+def left_open(crit: dict[str, Any], kind: str | None, behind: list[dict[str, Any]] | None = None) -> str:
+    """The words and numbers of a headcount row that nothing reads (asked.left_of_headcount). ``behind``: degrees named behind the people have their own check."""
+    said = str(crit.get("requirement") or "")
+    if C._TOTAL_INCLUDING.search(said):  # 'including technical and support staff' describes the total
+        said = re.sub(r"(?i)[,\s]*\b(?:including|incl\.?|comprising|consisting\s+of|covering)\b[^.;]*", " ", said)
+    counts = {float(p["count"]) for p in crit.get("counted") or crit.get("personnel") or [] if isinstance(p, dict) and p.get("count")}
+    counts = counts | {c - 1 for c in counts} or {float(m.group(1).replace(",", "")) for m in [*C._headcounts(said), *C._ON_PAYROLL.finditer(said)]}  # 'more than 100' is 101 in a row
+    counts |= {float(x.replace(",", "")) for m in re.finditer(r"(\d[\d,]*)\s*(?:to|-|–|and\s+up\s*to|up\s*to)\s*(\d[\d,]*)|(?:more|less|not\s+less)\s+than\s+(\d[\d,]*)", said, re.I) for x in m.groups() if x} if crit.get("stage") == "scoring" else set()
+    used = [m.group(0) for m in C._CERT_NAMED.finditer(said)] + (sorted(A.CERTIFICATE) if certified_asks(crit) else [])
+    if education.takes_diplomas(crit):
+        said = re.sub(r"[^.;]*\bdiploma\s+holders?\b[^.;]*", " ", said, flags=re.I)
+    known = [x for w in further_asked(crit).split() for x in re.split(r"[/&-]", w)] if behind is not None else []
+    return A.left_of_headcount(said, kind or "", counts, crit.get("also") or [], used, known)
+
+
 def further_asked(crit: dict[str, Any]) -> str:
     """What the tender asks of the counted people beyond being so many and of that kind ('certified in ITIL', 'in the field of AI', 'such as developers'): the words behind
     them that are not known to ask nothing. '' when there are none."""
@@ -389,7 +418,7 @@ def _shows_kind(ctx: Ctx, person: dict[str, Any], kind: str, by_cv: bool, ref: d
         for meta, pages, n, text in _own_papers(ctx, person, type_):
             if _in_force(text, ref):
                 continue
-            if held := enough(education.on_paper(text, ref.year + 1)):
+            if held := enough(education.on_paper(text, ref.year + 1, _name(person))):
                 return _shown((meta, pages), {"page": n, "quote": held["entry"]}, "degree certificate in the person's name", False)
             line = next((s.strip() for s in text.split("\n") if _PROFESSIONAL.search(s)), None)
             if line and not behind and re.search(r"\btechnical|\bqualified\b|\b(?-i:IT|ICT)\b", kind, re.I) and not _ATTENDED.search(text) and not _DONE.search(text) and _is_award(text):
@@ -409,6 +438,10 @@ def _shows_kind(ctx: Ctx, person: dict[str, Any], kind: str, by_cv: bool, ref: d
 
 def _recorded(held: dict[str, Any]) -> dict[str, Any]:
     return {"record": held["entry"], "says": f"{held['entry']} ({education.FROM_RECORD})", "stated": False}
+
+
+def _name(person: dict[str, Any]) -> list[str]:
+    return [w for w in re.findall(r"[a-z]+", str(person.get("full_name") or "").lower()) if len(w) > 1]
 
 
 def _own_papers(ctx: Ctx, person: dict[str, Any], type_: str) -> list[tuple[dict, dict[int, str], int, str]]:
@@ -453,7 +486,7 @@ def _of_the_kind(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, p: dict[str, 
             on_record += [_label(person)] if "record" in got else []
     engineers = [rec for person, _ in listed if not education.of_kind(rec := education.recorded(person, ref.year), kind) and any(d["degree"] in education.ENGINEER for d in rec)]
     no_field = sum(1 for rec in engineers if not any(d["fields"] for d in rec if d["degree"] in education.ENGINEER))
-    busy = (further_asked(crit) if behind is None else "") or ((m := _BUSY_WITH.search(str(crit.get("requirement") or ""))) and m.group(0)) or ""
+    busy = left_open(crit, kind, behind) or ((m := _BUSY_WITH.search(str(crit.get("requirement") or ""))) and m.group(0)) or ""
     proven = len(shown) >= need and not busy and not certified  # people with certificates are counted by those, in a part of their own
     p["qualified_shown"] = 0 if busy else len(shown)
     p["evidence_ids"] += ids
@@ -553,7 +586,7 @@ def _payroll_rule(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, parts: list[
                 p["verdict"] = PARTIAL  # DECISIONS 21.4: the number is proven, where they work is not
             if (kind := kind_asked(crit)) and ref:
                 _of_the_kind(ctx, crit, bag, p, ecr, kind, ref)
-            elif (more := further_asked(crit)) and not p.get("place"):  # '100 employees with 5 years of experience'
+            elif (more := left_open(crit, None)) and not p.get("place"):  # '100 employees with 5 years of experience'
                 p["verdict"] = PARTIAL if p["verdict"] == MEETS else p["verdict"]
                 p["gaps"] = [*(p.get("gaps") or []), f"what the tender asks of these people besides ('{more}') is not shown"]
             continue
@@ -739,7 +772,7 @@ def _years_in_role(person: dict[str, Any], papers: list, role: str, need: float,
         return "no dated jobs could be read in the CV"
     _, n, found, _, ended = read
     titled = cv.titled_jobs(papers[n][1])
-    mine = [(j, t) for j, t in zip(found, titled) if t["title"] and _is_role(role, t["title"])]
+    mine = [(j, t) for j, t in zip(found, titled) if t["title"] and t["sure"] and _is_role(role, t["title"])]
     months = cv.months_worked([j for j, _ in mine], ref)
     if not mine or months < need * 12:
         return f"the CV's dated jobs with this title add up to {months / 12:.1f} years, {need:g} years in the role are asked"
@@ -843,7 +876,7 @@ def _degree(ctx: Ctx, person: dict[str, Any], papers: list, asks: dict[str, Any]
         said = next((_shown(p, d, f"{d['degree']} in the CV", stated) for p, d, read in in_cv if education.holds(read, ask)), None)
         held, paper = education.holds(record, ask), None
         for meta, pages, n, text in _own_papers(ctx, person, "Educational Certificate"):
-            if not paper and (got := education.holds(education.on_paper(text, ref.year + 1 if ref else None), ask)) and not _in_force(text, ref):
+            if not paper and (got := education.holds(education.on_paper(text, ref.year + 1 if ref else None, _name(person)), ask)) and not _in_force(text, ref):
                 paper = _shown((meta, pages), {"page": n, "quote": got["entry"]}, "degree certificate in the person's name", False)
         if paper or said and not stated:
             lines.append(paper or said)
@@ -948,33 +981,75 @@ def _roles(ctx: Ctx, crit: dict[str, Any]) -> list[tuple[dict[str, Any], dict[st
     named = named_roles(crit)
     ref = P.reference_date(crit.get("requirement") or "", ctx.bid_date)[0]
     out = []
-    for p, a in zip(named, C._role_asks({"personnel": named})):
+    for p, a in zip(named, C._role_asks({"personnel": [_from_the_words(p, crit) for p in named]})):
+        p = _from_the_words(p, crit)
         if certs := (a.get("certificate") or set()) | (a.get("certificate_any") or set()):  # each is asked, unless the tender's own words say 'or' between them
             a = {k: v for k, v in a.items() if k not in ("certificate", "certificate_any")} | {"certificate_any" if len(certs) > 1 and _any_of(certs, crit) else "certificate": certs}
         if wanted := education.asked(p.get("qualification")):  # with the field, and every degree of 'MBA and a graduate in Engineering'
             a = {**{k: v for k, v in a.items() if k not in ("degree_kind", "branch")}, "degree": set().union(*(w["degrees"] for w in wanted)), "degrees_asked": wanted, "degree_papers": education.wants_papers(crit)}
         elif "degree" in a:
             a = {**a, "degrees_asked": [{"degrees": a["degree"], "fields": set(), "said": " / ".join(sorted(a["degree"])), "unread": False}], "degree_papers": education.wants_papers(crit)}
-        # what the tender's words tie the years to, for this role; the row's own field for it is one of them
-        text, others = f"{crit.get('requirement') or ''} . {p.get('qualification') or ''}", [str(q["role"]) for q in crit.get("personnel") or [] if isinstance(q, dict) and q.get("role") and q is not p]
-        said = A.years(text, str(p["role"]), p.get("experience_years"), others)
-        field = said["field"]
-        if own := " ".join(str(p.get("field_years") or "").split()):
-            need = R.years_asked(own, p.get("experience_years"))
-            field = [f for f in field if not (f["need"] <= need and _tokens(f["words"]) <= _tokens(own))]
-            field = field if any(f["need"] >= need and _tokens(own) <= _tokens(f["words"]) for f in field) else [*field, {"words": own, "need": need}]
-        if said["total"]:
-            a = {**a, "years": max(said["total"], a.get("years") or 0)}
-        if said["in_role"]:
-            a = {**a, "in_role": said["in_role"]}
-        if field:
-            a = {**a, "field": {"words": "; ".join(f["words"] for f in field), "all": field}}
-        projects = [str(p["projects"])] if p.get("projects") else A.projects(text, str(p["role"]), others)
-        if projects:
-            a = {**a, "projects": {"words": "; ".join(projects), "need": max(map(R.projects_asked, projects))}}
-        if said["unread"]:
-            a = {**a, "unread": said["unread"]}
+        a = {k: v for k, v in a.items() if k not in ("role_years", "cycles")}  # read from the words themselves, next
+        # every word and number of the row about this role: tied to a check, known to ask nothing, or open (asked.py)
+        words = _what_is_asked(p, a, crit)
+        for key in ("years", "in_role"):
+            if words[key]:
+                a = {**a, key: max(words[key], a.get(key) or 0)}
+        if words["field"]:
+            a = {**a, "field": {"words": "; ".join(f["words"] for f in words["field"]), "all": words["field"]}}
+        if words["projects"]:
+            a = {**a, "projects": {"words": "; ".join(dict.fromkeys(f["words"] for f in words["projects"])), "need": max(f["need"] for f in words["projects"])}}
+        if words["unread"]:
+            a = {**a, "unread": words["unread"]}
         out.append((p, a, ref, not cv_is_proof(crit)))
+    return out
+
+
+def _others(role: dict[str, Any], crit: dict[str, Any]) -> list[str]:
+    return [str(q["role"]) for q in crit.get("personnel") or [] if isinstance(q, dict) and q.get("role") and str(q["role"]).lower() != str(role["role"]).lower()]
+
+
+def _from_the_words(role: dict[str, Any], crit: dict[str, Any]) -> dict[str, Any]:
+    """The role with a degree or certificate that only the row's sentence names: a field left empty is no proof that nothing is asked."""
+    own = re.sub(A._phrase(str(role["role"])), " ", A.own_text(str(crit.get("requirement") or ""), str(role["role"]), _others(role, crit)), flags=re.I)
+    plain = lambda t: re.sub(r"\b(?:be|me|ma|am|ca)\b", " ", t)  # noqa: E731  ('should be MCA' asks no B.E.)
+    out, own = {**role, **({"qualification": plain(str(role["qualification"]))} if role.get("qualification") else {})}, plain(own)
+    if not role.get("qualification") and (any(rx.search(own) for _, rx in cv._DEGREES) or re.search(r"\b(?:degree|graduate|bachelor|post[\s-]?graduate)\b", own, re.I)):
+        out["qualification"] = own
+        out["qualification_from_words"] = True
+    known = {m.group(1).upper().replace(" ", "") for c in [*(role.get("certifications") or []), str(role.get("qualification") or "")] for m in C._CERT_NAMED.finditer(str(c))}
+    if more := {m.group(1).upper().replace(" ", "") for m in C._CERT_NAMED.finditer(own)} - known:
+        out["certifications"] = [*(role.get("certifications") or []), *sorted(more)]
+    return out
+
+
+def _what_is_asked(role: dict[str, Any], asks: dict[str, Any], crit: dict[str, Any]) -> dict[str, Any]:
+    """{years, in_role, field, projects, unread} of a role from its fields and from all the words of the row. A number that is not understood leaves the condition unread."""
+    name, others = str(role["role"]), _others(role, crit)
+    names = [str(c) for c in role.get("certifications") or []] + [m.group(0) for m in C._CERT_NAMED.finditer(f"{crit.get('requirement') or ''} {role.get('qualification') or ''}")]
+    known = {*(A.CERTIFICATE if names else ()), *(w.lower() for c in names for w in re.findall(r"\w+", c))}
+    if "degrees_asked" in asks:  # the degree has a check of its own; its words are used where they speak of it, and nowhere else
+        names += [d for t in (crit.get("requirement"), role.get("qualification")) for d in A.degree_phrases(str(t or ""))]
+    said = A.role(str(crit.get("requirement") or ""), name, role.get("count") or 1, role.get("experience_years"), others, names, known, scored=crit.get("stage") == "scoring")
+    out = {"years": said["total"], "in_role": said["in_role"], "field": list(said["field"]), "projects": list(said["projects"]), "unread": list(said["unread"])}
+    if role.get("qualification") and not role.get("qualification_from_words"):  # the field of the row can say more than the sentence
+        more = A.role(str(role["qualification"]), name, role.get("count") or 1, None, others, names, known)
+        out["years"], out["in_role"] = max(out["years"], more["total"]), max(out["in_role"], more["in_role"])
+        for key in ("field", "projects", "unread"):
+            out[key] += [x for x in more[key] if x not in out[key]]
+    if own := " ".join(str(role.get("field_years") or "").split()):
+        need = R.years_asked(own, role.get("experience_years"))
+        out["field"] = [f for f in out["field"] if not (need is not None and f["need"] <= need and _tokens(f["words"]) <= _tokens(own))]
+        if not any(f["need"] >= (need or 0) and _tokens(own) <= _tokens(f["words"]) for f in out["field"]) or need is None:
+            out["field"].append({"words": own, "need": need})
+    if own := " ".join(str(role.get("projects") or "").split()):
+        out["projects"].append({"words": own, "need": R.projects_asked(own)})
+    told = _tokens(f"{role.get('field_years') or ''} {role.get('projects') or ''}")  # words that the model is asked about anyway
+    out["unread"] = [u for u in out["unread"] if not _tokens(u) <= told | A.NOTHING]
+    for key in ("field", "projects"):
+        out["unread"] += [f"{f['words']} (the number is not understood)" for f in out[key] if f["need"] is None]
+        out[key] = [f for f in out[key] if f["need"] is not None]
+    out["unread"] = list(dict.fromkeys(out["unread"]))
     return out
 
 
@@ -994,9 +1069,13 @@ def _any_of(names: set[str], crit: dict[str, Any]) -> bool:
     return any("/" in x or "or" in x for x in between) or bool(re.search(r"\b(?:any|either|one)(?:\s+one)?(?:\s+of)?(?:\s+the\s+following)?(?:\s+certifi\w+)?\W*$", text[:at[0].start()], re.I))
 
 
+def _row_key(row: dict[str, Any]) -> tuple:
+    return row.get("id"), repr(row.get("personnel")), row.get("requirement"), row.get("evidence_required")
+
+
 def _plan(ctx: Ctx, crit: dict[str, Any]) -> dict[Any, dict[str, Any]]:
     """Who is proposed for which role, worked out once over all role rows of the tender. A row in another wording (a second version) gets a plan of its own."""
-    key = lambda c: (c.get("id"), repr(c.get("personnel")), c.get("requirement"), c.get("evidence_required"))  # noqa: E731
+    key = _row_key
     plans = ctx.__dict__.setdefault("_staff_plans", {})
     every = [r for r in getattr(ctx, "staff_rows", []) if named_roles(r)]
     group = every if key(crit) in {key(r) for r in every} else [crit]
@@ -1098,7 +1177,7 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
             first["needs_review"] = [*(first.get("needs_review") or []), f"{name}: employer not recorded, counted only after a person confirms: {shown}"]
         if open_:
             parts.append({**open_, "check_type": CHECK, "explanation": open_["explanation"] or "a person compares these with the CV"})
-    return parts
+    return parts or [part(str(crit.get("title") or "People"), CHECK, UTV, "no position is named here that a CV could be held against", gaps=["not checked automatically: " + str(crit.get("requirement") or "")[:160]])]
 
 
 # ---------------------------------------------------------------- marks
@@ -1116,39 +1195,46 @@ def _payroll(ctx: Ctx, parts: list[dict[str, Any]]) -> tuple[int | None, int]:
     return next((p["payroll_shown"] for p in parts if p.get("payroll_shown") is not None), None), dict((c, n) for c, n in ctx.pms.get("staff_stats").get("by_company") or []).get(OWN, 0)
 
 
-def _role_stands(ctx: Ctx, row: dict[str, Any], role: dict[str, Any], parts: list[dict[str, Any]], verdict: dict[str, Any]) -> tuple[bool, str]:
-    """(may this role earn its marks, why not). The row's own Meets has been through the last check (stand.last_word). Where the row is not met, a role whose every part is proven
-    goes through the same check alone, with its own sentences and papers; no model, no answer or a doubt: no marks."""
-    from . import stand
-    from .pipeline import _judge_row
-    from .policy import finalize
-
+def _role_stands(ctx: Ctx, row: dict[str, Any], role: dict[str, Any], verdict: dict[str, Any], judge: Any) -> tuple[bool, str]:
+    """(may this role earn its marks, why not). Where the row is not met as a whole, a role whose every part is proven is judged as a row of its own: its own sentences, the same
+    people, every check and the last one."""
     if verdict.get("verdict") == MEETS:
         return True, ""
-    others = [str(p["role"]) for p in row.get("personnel") or [] if p is not role and str(p.get("role")) != str(role["role"])]
-    said = A.own_text(str(row.get("requirement") or ""), str(role["role"]), others)
-    for other in sorted(others, key=len, reverse=True):
-        said = re.sub(rf"\b{re.escape(other)}s?\b", "[another role, judged apart]", said, flags=re.I)
-    fields = "; ".join(str(role[k]) for k in ("qualification", "field_years", "projects") if role.get(k)) + "".join(f"; {role['experience_years']:g} years" if isinstance(role.get("experience_years"), (int, float)) else "") + \
-        "".join(f"; {c}" for c in role.get("certifications") or [])
-    alone = {**{k: v for k, v in row.items() if k not in ("role_marks", "marking", "max_marks", "marks")}, "title": str(role["role"]), "personnel": [role], "check_types": [CHECK], "_types": [CHECK],
-             "requirement": f"{_need(role)} {role['role']}: {said.strip()}" + (f" ({fields.strip('; ')})" if fields.strip("; ") else "")}
+    alone = {"id": f"{row.get('id')}/{role['role']}", "title": str(role["role"]), "personnel": [role], "_types": [CHECK], "requirement": A.own_text(str(row.get("requirement") or ""), str(role["role"]), _others(role, row)) or str(role["role"])}
+    same = {k: a for (n, k), a in _plan(ctx, row).items() if named_roles(row)[n] is role}
+    return _stands_alone(ctx, row, alone, judge, same)
+
+
+def _count_stands(ctx: Ctx, row: dict[str, Any], what: str, judge: Any) -> tuple[bool, str]:
+    """The same for a step of a headcount: the number that earns the step is a row of its own."""
+    return _stands_alone(ctx, row, {"id": f"{row.get('id')}/step", "title": what, "personnel": [], "_types": ["personnel"], "requirement": f"The bidder must have at least {what}"}, judge)
+
+
+def _stands_alone(ctx: Ctx, row: dict[str, Any], alone: dict[str, Any], judge: Any, people: dict[int, dict[str, Any]] | None = None) -> tuple[bool, str]:
+    """No check, no model, no answer or a doubt: no marks."""
+    if judge is None:
+        return bool(getattr(ctx.llm, "unguarded", "")), "the last check was not run"
+    alone = {**{k: v for k, v in row.items() if k not in ("role_marks", "marking", "max_marks", "marks", "marks_by_steps", "counted", "also", "check_types")}, **alone}
+    if people is not None:
+        ctx.__dict__.setdefault("_staff_plans", {})[(_row_key(alone),)] = {(_row_key(alone), 0, k): a for k, a in people.items()}
     try:
-        got = stand.last_word(ctx, alone, finalize(alone, [dict(p) for p in parts], verdict.get("evidence") or []), _judge_row)
-    except Exception as failed:  # noqa: BLE001 - whatever stops the last check, the role was not checked
-        return False, f"the last check stopped ({type(failed).__name__}), run this row again"
+        got = judge(ctx, alone)
+    except Exception as failed:  # noqa: BLE001 - whatever stops the last check, this was not checked
+        return False, f"the last check could not be done ({type(failed).__name__}), run this row again"
     if got.get("verdict") == MEETS:
         return True, ""
     trace = got.get("last_word") or {}
-    return False, "the last check does not confirm: " + "; ".join(map(str, trace["not_confirmed"])) if trace.get("not_confirmed") else f"the last check could not be done ({trace.get('error') or 'no clear answer'}), run this row again"
+    if trace.get("not_confirmed"):
+        return False, "the last check does not confirm: " + "; ".join(map(str, trace["not_confirmed"]))
+    return False, f"the last check could not be done ({trace['error']}), run this row again" if trace.get("error") else "it is not met when it is judged alone: " + "; ".join(map(str, (got.get("gaps") or [])[:2]))
 
 
 _MARKS_SAID = re.compile(r"(\d+(?:\.\d+)?)\s*(?:marks?|points?)\b", re.I)
 
 
-def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[dict[str, Any]]) -> dict[str, Any]:
+def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[dict[str, Any]], judge: Any = None) -> dict[str, Any]:
     """A scored staff row with its marks, and the one answer they give (DECISIONS 15): all proven Meets, some Partially Meets, none Unable to Verify. The
-    marks table is read by ``qualify_tq.scheme``. Full marks are proven only where the row itself came through every check as Meets. Without a printed rule a
+    marks table is read by ``qualify_tq.scheme``. ``judge(ctx, row)`` is pipeline.evaluate: marks for a part of a row are proven only when that part is met as a row of its own. Full marks are proven only where the row itself came through every check as Meets. Without a printed rule a
     person gives the marks."""
     from ..qualify_tq import scheme as S
 
@@ -1165,7 +1251,7 @@ def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[
     elif row.get("role_marks") is not None:  # marks printed per role: a role earns its marks when every part of it is proven
         for role, m in zip(row["personnel"], row["role_marks"]):
             mine = [p for p in own if str(p.get("part")).startswith(f"{role['role']}: ")]
-            stands, why = _role_stands(ctx, row, role, mine, verdict) if m and mine and all(p["verdict"] == MEETS for p in mine) else (False, "")
+            stands, why = _role_stands(ctx, row, role, verdict, judge) if m and mine and all(p["verdict"] == MEETS for p in mine) else (False, "")
             held += [f"{role['role']}: no marks proven, {why}"] if why else []
             if stands:
                 proven += m["earns"]
@@ -1195,6 +1281,12 @@ def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[
         possible = max(reached, hoped) - proven
         note = f"{paid if paid is not None else 'no'} people on the payroll paper for the date asked, {listed} on the staff register" + \
             (f"; the payroll paper does not say who is '{kind}', shown for {known} by their own papers" if kind else "")
+    if 0 < proven < most and row.get("role_marks") is None:  # a step below the full marks: the row's own check says nothing of it
+        step = f"{certified['people_shown']} staff with {' or '.join(sorted(certified_asks(row)[0]['names']))}" if certified else f"{known if kind else paid} {kind or 'employees'} on its payroll"
+        stands, why = _count_stands(ctx, row, step, judge)
+        if not stands:
+            proven, possible, held = 0.0, min(most, proven + possible), [*held, f"no marks proven for the step reached, {why}"]
+            note += f"; {held[-1]}"
     if proven >= most > 0 and verdict["verdict"] != MEETS:  # a check held the row back: full marks are not proven past it
         proven, possible = 0.0, most
     person = most - proven - possible if rule["kind"] == "person" and not proven and not possible else 0.0

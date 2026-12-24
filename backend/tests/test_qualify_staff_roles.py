@@ -801,6 +801,8 @@ def test_r21_group_staff_with_prior_approval_warns():
 def test_r24_a_row_always_says_what_is_open(tmp_path):
     got = _scored(tmp_path, {"requirement": "Project staff as per the scope", "stage": "bid", "category": "personnel", "personnel": [{"role": "Project staff", "count": 20}]}, payroll=160)["criteria"][0]
     assert got["parts"] and got["gaps"] and got["verdict"] != MEETS
+    ctx = Ctx(staff.OwnStaff(PMS([])), QualifyLLM(enabled=False), BID, {})
+    assert staff.check_roles(ctx, {"requirement": "Project staff", "personnel": [{"role": "Project staff", "count": 20}]}, EvidenceBag("a"))[0]["verdict"] == UTV
 
 
 # ---------------------------------------------------------------- decisions of 24 Dec on degrees: IT and technical staff, diplomas
@@ -829,3 +831,91 @@ def test_technical_people_are_shown_by_any_engineering_or_computing_degree(tmp_p
 def test_a_diploma_counts_only_where_the_tender_takes_diplomas(tmp_path, words, second, meets):
     got = _educated(tmp_path, "MCA", second, requirement=f"The bidder must have at least {words}", personnel=[{"role": "employees", "count": 2}])
     assert (got["verdict"] == MEETS) is meets
+
+
+# ---------------------------------------------------------------- every word is used by a check, known to ask nothing, or open (qualify/asked.py)
+
+ROLE_ROWS = ["The bidder must propose 1 Project Manager with 10 years of experience", "One Project Manager having B.E. and 10 years of experience as Project Manager, PMP certified", "Project Manager: 10+ years of overall experience",
+             "The proposed Project Manager shall have at least ten (10) years of total work experience. CVs to be submitted."]
+HEAD_ROWS = ["The bidder must have at least 100 employees on its payroll", "Minimum of one hundred (100) employees on the rolls of the company as on the date of bid submission", "At least 100 IT professionals on its payroll as on 31.12.2025",
+             "The bidder should have not less than 100 regular employees in India. HR certificate to be submitted."]
+SOMETHING = ["Marathi", "married", "GIS", "banking", "local", "bilingual", "experienced-in-SAP", "17", "Nagpur-based", "ISO", "women", "armed", "senior-most", "IT", "certified", "below 45", "zorgled"]
+
+
+def _with(text, word):
+    """The word at every place between two words of the text."""
+    parts = text.split(" ")
+    return [" ".join([*parts[:n], word, *parts[n:]]) for n in range(1, len(parts) + 1)]
+
+
+@pytest.mark.parametrize("text", ROLE_ROWS)
+def test_no_word_put_into_a_role_row_is_dropped(text):
+    person = {"designation": "PROJECT MANAGER", "education": ["BE(IT)"], "cvs": [cv_text("Project Manager", "Jan 2012")]}
+    pms = PMS([person])
+    pms.people[0]["full_name"] = "Asha Example"
+    pms.docs["c"] = ({"id": "c", "file_name": "c.pdf", "document_type": "Certification", "employee_id": "p1"}, {"1": "Asha Example\nProject Management Professional PMP\nCertification number 12\n05.05.2024, valid until 04.05.2027"})
+    asks = {**row(years=10, more={"certifications": ["PMP"]} if "PMP" in text else {}), "requirement": text}
+    assert judge(None, asks, pms=pms)[0]["verdict"] == MEETS, text
+    lost = [t for word in SOMETHING if not ("PMP" in text and word in ("certified", "IT")) for t in _with(text, word) if judge(None, {**asks, "requirement": t}, pms=pms)[0]["verdict"] == MEETS]
+    assert not [t for t in lost if "CVs" not in t.partition("10) years of total work experience.")[2] or t.index(next(w for w in SOMETHING if w in t)) < t.index("CVs")], lost[:5]
+
+
+@pytest.mark.parametrize("text", HEAD_ROWS)
+def test_no_word_put_into_a_headcount_row_is_dropped(text):
+    crit = {"requirement": text, "counted": [{"role": "employees", "count": 100}]}
+    say = lambda c: staff.left_open(c, staff.kind_asked(c)) or (staff.kind_asked(c) or "").replace("IT professionals", "")  # noqa: E731  what is open, or a kind that needs proof of its own
+    assert say(crit) == ""
+    lost = [t for word in SOMETHING for t in _with(text, word) if not say({**crit, "requirement": t}) and not staff.certified_asks({**crit, "requirement": t})]
+    assert not [t for t in lost if "HR certificate" not in t or t.index(next(w for w in SOMETHING if w in t)) < t.index("HR certificate")], lost[:5]
+
+
+@pytest.mark.parametrize("role, tail", [
+    ("GIS Expert", "10 years of GIS experience"), ("GIS Expert", "10 years of experience in GIS"), ("Security Expert", "10 years experience in security"), ("Project Manager", "10 years of project experience"), ("Project Manager", "10 years of experience, all in banking software"),
+    ("Project Manager", "10 years of experience with GIS systems"), ("Project Manager", "10 years of experience and all of it in e-governance"), ("Project Manager", "10 years of experience. The experience must be in banking"),
+    ("Project Manager", "120 months of experience as Project Manager"), ("Project Manager", "a decade of experience as Project Manager"), ("Project Manager", "fifteen years as Project Manager"), ("Project Manager", "10 years of experience and must speak Marathi"),
+    ("Project Manager", "10 years of experience, age below 45"), ("Project Manager", "one decade as Project Manager"), ("Project Manager", "one hundred and twenty months as Project Manager"), ("Project Manager", "10 years of experience and a driving licence")])
+def test_r25_the_words_around_the_years_are_kept(role, tail):
+    for years in (10, None):
+        asks = {**row(role=role, years=years), "requirement": f"The bidder must propose 1 {role} with {tail}"}
+        short = {"designation": role.upper(), "cvs": [cv_text(role, "Jan 2025", extra="Clerk, Trial Labs (Jan 2008 - Dec 2024)")]}
+        assert judge([short], asks)[0]["verdict"] != MEETS, (years, tail)
+
+
+TITLE = "Example Mills (Jan 2010 - Dec 2010)\nProject Manager\nExample Soft Pvt Ltd (Jan 2011 - Present)\n"
+
+
+@pytest.mark.parametrize("job", [TITLE + "Selling cloth", TITLE + "Sales Officer (Trainee)", TITLE + "Reports: Head Clerk", "Project Development Manager, Example Soft (Jan 2011 - Present)", "Project Office Manager, Example Soft (Jan 2011 - Present)",
+                                 "Clerk\nExample Mills (Jan 2011 - Present)\nProject Manager\nExample Soft Pvt Ltd (Jan 2010 - Dec 2010)"])
+def test_r27_years_in_the_role_need_a_title_that_can_belong_to_no_other_job(job):
+    asks = {**row(years=10), "requirement": "The bidder must propose 1 Project Manager with 10 years as Project Manager"}
+    assert judge([{"designation": "PROJECT MANAGER", "cvs": [_jobs("Asha", job)]}], asks)[0]["verdict"] != MEETS
+
+
+def test_r27_a_clear_layout_still_counts_the_years():
+    asks = {**row(years=10), "requirement": "The bidder must propose 1 Project Manager with 10 years as Project Manager"}
+    job = "Project Manager\nExample Soft Pvt Ltd (Jan 2012 - Present)\nProject Manager\nExample Mills (Jan 2010 - Jan 2012)"
+    assert judge([{"designation": "PROJECT MANAGER", "cvs": [_jobs("Asha", job)]}], asks)[0]["verdict"] == MEETS
+
+
+@pytest.mark.parametrize("words", ["100 employees on its payroll. All of them must be engineers.", "100 employees at the time of bidding with security clearance", "100 employees as on 31.12.2025 having 5 years of experience each", "100 employees as on the bid date with ITIL training",
+                                   "100 employees on its payroll. Each must hold a degree in computer science.", "100 employees on its payroll continuously for the last 3 years", "100 employees on its payroll; half of them in Nagpur"])
+def test_r29_a_condition_behind_a_date_or_in_the_next_sentence_is_kept(tmp_path, words):
+    assert _scored(tmp_path, {"requirement": f"The bidder must have at least {words}", "stage": "bid", "category": "manpower_strength", "personnel": [{"role": "employees", "count": 100}]}, payroll=160, register=200)["criteria"][0]["verdict"] != MEETS
+
+
+def test_a_step_of_a_headcount_earns_marks_only_as_a_row_that_is_met(tmp_path):
+    row_ = {"id": "ST-1", "stage": "scoring", **HEADS}
+    ctx = Ctx(staff.OwnStaff(PMS([])), QualifyLLM(enabled=False), BID, {})
+    part_ = {"part": "At least 100 employees", "check_type": "personnel", "verdict": MEETS, "evidence_ids": ["E1"], "payroll_shown": 103, "gaps": []}
+    verdict = {"verdict": MEETS, "parts": [part_], "evidence": [{"id": "E1", "quote_verified": True, "extracted_by": "pattern"}], "explanation": ""}
+    seen = []
+    says = lambda answer: lambda _ctx, crit: (seen.append(crit["requirement"]), {"verdict": answer})[1]  # noqa: E731
+    marks = lambda judge_: (lambda g: (g["proven_marks"], g["possible_marks"], g["verdict"]))(staff.with_marks(ctx, row_, verdict, [], judge_))  # noqa: E731
+    assert marks(says(MEETS)) == (5, 0, PARTIAL) and seen == ["The bidder must have at least 103 employees on its payroll"]
+    assert marks(says(UTV)) == marks(None) == marks(lambda *_: 1 / 0) == (0, 5, UTV)
+
+
+@pytest.mark.parametrize("words", ["The Project Manager should be MCA", "Project Manager, MCA", "The Project Manager must hold MCA. CVs to be submitted"])
+def test_a_degree_only_the_sentence_names_is_asked_and_be_is_a_word(words):
+    asks = {**row(), "requirement": words}
+    assert judge([_graduate("BE(IT)")], asks)[0]["verdict"] != MEETS and judge([_graduate("MCA")], asks)[0]["verdict"] == MEETS

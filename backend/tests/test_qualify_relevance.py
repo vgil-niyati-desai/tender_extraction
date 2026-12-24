@@ -60,6 +60,7 @@ def ask(model, *people, **role):
 
 LIBRARY, PORTALS = {"field_years": "5 years in library systems"}, {"projects": "2 e-governance projects"}
 GOOD = field(("yes", [5]), ("no", []))
+APART = {"groups": [[1], [2]]}
 TWO = {"projects": [{"name": "Library portal", "answer": "yes", "lines": [9]}, {"name": "Fee portal", "answer": "yes", "lines": [10]}]}
 
 
@@ -94,7 +95,7 @@ def test_the_second_question_must_confirm_it_too(second):
 
 
 def test_projects_are_counted_once_each_and_quoted():
-    got = ask(Model(staff_projects=TWO, staff_confirm=all_yes), **PORTALS)
+    got = ask(Model(staff_projects=TWO, staff_confirm=all_yes, staff_same=APART), **PORTALS)
     assert got["verdict"] == MEETS and {"Library portal for Rivertown City Council", "Fee collection portal for Hilltown City Council"} <= {e["quote"] for e in got["evidence"]}
 
 
@@ -112,8 +113,8 @@ def test_one_project_that_the_second_question_refuses_does_not_count():
 
 
 def test_both_conditions_must_be_shown_by_the_same_person():
-    assert ask(Model(staff_field=GOOD, staff_projects=TWO, staff_confirm=all_yes), **LIBRARY, **PORTALS)["verdict"] == MEETS
-    model = Model(staff_field=[GOOD, field(("no", []), ("no", []))], staff_projects=[{"projects": []}, TWO], staff_confirm=all_yes)
+    assert ask(Model(staff_field=GOOD, staff_projects=TWO, staff_confirm=all_yes, staff_same=APART), **LIBRARY, **PORTALS)["verdict"] == MEETS
+    model = Model(staff_field=[GOOD, field(("no", []), ("no", []))], staff_projects=[{"projects": []}, TWO], staff_confirm=all_yes, staff_same=APART)
     assert ask(model, manager(cvs=[CV]), manager(cvs=[CV]), **LIBRARY, **PORTALS)["verdict"] == PARTIAL
 
 
@@ -166,3 +167,34 @@ def test_the_lines_of_a_job_end_where_the_next_one_begins():
     pages = {1: CV}
     first, second = R._blocks(cv._lines(pages), cv.jobs(pages))
     assert 5 in first and 6 not in first and 7 in second and not {8, 9, 10} & set(second)
+
+
+@pytest.mark.parametrize("same", [None, {}, {"groups": [[1, 2]]}, {"groups": [[1], [1, 2]]}, {"groups": [[1]]}, {"groups": [[1], [2], [3]]}, {"groups": [["1"], [2]]}, {"groups": []}, {"groups": [[], [1], [2]]}, {"groups": "different"}])
+def test_projects_that_may_be_the_same_count_once(same):
+    assert ask(Model(staff_projects=TWO, staff_confirm=all_yes, staff_same=same), **PORTALS)["verdict"] == PARTIAL
+
+
+@pytest.mark.parametrize("lines", [([2], [3]), ([1], [8]), ([9], [2]), ([8], [9])])
+def test_a_heading_the_head_of_the_cv_and_a_phone_line_name_no_project(lines):
+    found = {"projects": [{"name": n, "answer": "yes", "lines": at} for n, at in zip("ab", lines)]}
+    assert ask(Model(staff_projects=found, staff_confirm=all_yes, staff_same=APART), **PORTALS)["verdict"] == PARTIAL
+
+
+def test_a_title_and_its_dates_alone_do_not_say_what_the_work_was():
+    assert ask(Model(staff_field=field(("yes", [4]), ("no", [])), staff_confirm=all_yes), **LIBRARY)["verdict"] == PARTIAL
+
+
+@pytest.mark.parametrize("words", ["fifteen years in library systems", "120 months in library systems", "a decade in library systems", "several years in library systems", "thirteen years in library systems", "3 libraries for years", "twenty-five years in library systems"])
+def test_a_number_of_years_is_never_read_as_a_smaller_one(words):
+    assert ask(Model(staff_field=GOOD, staff_confirm=all_yes), field_years=words)["verdict"] == PARTIAL
+
+
+@pytest.mark.parametrize("words, given", [
+    ("The bidder must propose 1 Project Manager who managed at least 5 e-governance projects", "e-governance projects"), ("The bidder must propose 1 Project Manager who managed a minimum of 5 large, complex e-governance projects", None),
+    ("The bidder must propose 1 Project Manager with several e-governance projects", None), ("The bidder must propose 1 Project Manager. Projects: 5", None), ("The bidder must propose 1 Project Manager with not less than 6 government-sector, multi-location projects", None),
+    ("The bidder must propose 1 Project Manager with e-governance projects in 3 states", None), ("The bidder must propose 1 Project Manager with a dozen projects", "2 e-governance projects")])
+def test_the_higher_number_of_projects_counts_and_an_unclear_one_stays_open(words, given):
+    asks = {**row(more={"projects": given} if given else {}), "requirement": words}
+    ctx = Ctx(staff.OwnStaff(PMS([manager(cvs=[CV])])), Model(staff_projects=TWO, staff_confirm=all_yes, staff_same=APART), BID, {})
+    ctx.staff_rows, bag = [asks], EvidenceBag("ST-1")
+    assert finalize(asks, staff.check_roles(ctx, asks, bag), bag.items)["verdict"] != MEETS

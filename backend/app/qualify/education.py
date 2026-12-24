@@ -70,7 +70,11 @@ def recorded(person: dict[str, Any], year: int | None = None) -> list[dict[str, 
 def asked(qualification: Any) -> list[dict[str, Any]]:
     """The degrees a role asks for, one entry per degree that must be held: {degrees, fields (empty: any), said, unread (a field that is not known here)}."""
     out: list[dict[str, Any]] = []
-    for clause in C._clauses(str(qualification or "")):
+    text = str(qualification or "")
+    for _, rx in _DEGREES:  # 'B.E. IT' is one demand, its dots end no sentence
+        text = re.sub(rf"(?:{rx.pattern})\.?", lambda m: m.group(0).replace(".", "") + " " if "." in m.group(0) and not re.search(r"\w{6}", m.group(0)) else m.group(0), text)
+    for clause in C._clauses(text):
+        clause = re.sub(r"\b(?:be|me|ma|am|ca)\b", " ", clause)  # words, not degrees
         if opt := C._OPTIONAL.search(clause):
             clause = clause[:opt.start()].rpartition(",")[0] if len(clause[opt.end():].split()) < 3 else clause[:opt.start()]  # 'B.E., MBA preferred' keeps the B.E.
         first = len(out)
@@ -92,7 +96,7 @@ def asked(qualification: Any) -> list[dict[str, Any]]:
             if re.search(r"\bor\s+(?:higher|above)\b|\bminimum\b|\bat\s+least\b", said, re.I):
                 names |= {x for n in names for x in _HIGHER.get(n, ())}
             field = "" if _ANY_FIELD.search(said) else " ".join(re.findall(r"\bin\s+(.+)|\(([^)]*)\)", said, re.I) and [a or b for a, b in re.findall(r"\bin\s+(.+)|\(([^)]*)\)", said, re.I)])
-            fields = fields_of(field)
+            fields = fields_of(field) or (set() if _ANY_FIELD.search(said) else fields_of(C._DEGREE_TOKEN.sub(" ", re.sub(r"\d.*", " ", said))) - {"finance", "marketing", "personnel"})  # 'B.E. IT'
             plain = re.sub(r"\b(?:engineering|technology|science|relevant|related|field|discipline|or|equivalent|higher|from|an?|the|recogni[sz]ed|university|institut\w+)\b|\W", "", field, flags=re.I)
             out.append({"degrees": names, "fields": fields, "said": " ".join(said.split()), "unread": bool(plain) and not fields})
     return out
@@ -117,20 +121,33 @@ _NO_DEGREE_PAPER = re.compile(
 _NAMED = "(?:" + "|".join(rx.pattern for _, rx in _DEGREES) + r"|(?i:\b(?:bachelor|master)(?:['’]?s)?\s+of\s+(?:engineering|technology|science|commerce|arts|computer\s+applications?|business\s+administration)\b))"
 _BEHIND = r"(?:\s*\([^)]{2,60}\)|\s+in\s+[A-Z][\w&,/ ]{2,60}?(?=\s+(?:has|have|is|was|at|on|with|held|examination|\d)|[.;\n]|$))?"
 _CONFERS = tuple(re.compile(rx) for rx in (  # the words of the award and the degree in one sentence; nothing else counts
-    rf"(?i:\b(?:conferred|awarded|admitted\s+to)(?:\s+(?:with|upon|on))?\s+the\s+degree\s+of)\s+(?P<d>{_NAMED}{_BEHIND})",
-    rf"(?i:\bthe\s+degree\s+of)\s+(?P<d>{_NAMED}{_BEHIND})(?i:\s+(?:has|have|is|was)\s+(?:been\s+)?(?:duly\s+)?(?:conferred|awarded))",
+    rf"(?i:\b(?:(?:has|have|having)\s+been|was|were|is|are|is\s+hereby|are\s+hereby|hereby)\s+(?:duly\s+)?(?:conferred|awarded|admitted\s+to)(?:\s+(?:with|upon|on))?\s+the\s+degree\s+of)\s+(?P<d>{_NAMED}{_BEHIND})",
+    rf"(?i:\bthe\s+degree\s+of)\s+(?P<d>{_NAMED}{_BEHIND})(?i:\s+(?:has\s+been|have\s+been|is|was|is\s+hereby)\s+(?:duly\s+)?(?:conferred|awarded))",
     rf"(?i:\bpassed\s+the)\s+(?P<d>{_NAMED}{_BEHIND})(?i:\s+(?:degree\s+)?examination)",
     rf"(?i:^\W*(?:[\w.,' ]{{0,80}}\s)?(?:passing\s+certificate|convocation))\W+(?P<d>{_NAMED}(?:\s+(?!in\b)[A-Z][\w& ]{{2,40}}?(?=\s+\d|$)|{_BEHIND}))",
 ))
 
 
-def on_paper(text: str, year: int | None = None) -> list[dict[str, Any]]:
+_NO_NAME = set("""this that the it is certificate certified certify certifies university institute college board state provisional degree convocation passing examination held in of and he she his her mr mrs ms dr shri smt kumari above
+said has have been was on at by reg no number roll seat nagpur pune mumbai maharashtra india technological academic senate council hereby bachelor master engineering technology science faculty department""".split())
+
+
+def _of_somebody_else(before: str, who: list[str]) -> bool:
+    """The words before an award name a person who is not the one the paper is filed under."""
+    names = [w for w in re.findall(r"\b[A-Z][A-Za-z]+\b", before) if w.lower() not in _NO_NAME]
+    pairs = re.findall(r"\b([A-Z][A-Za-z]+)\s+(?:[A-Z][A-Za-z.]*\s+)?([A-Z][A-Za-z]+)\b", before)
+    named = [p for p in pairs if not {x.lower() for x in p} & _NO_NAME]
+    return bool(who and names and named and not {x.lower() for x in re.findall(r"[A-Za-z]+", " ".join(named[-1]))} & set(who))  # the name nearest to the award
+
+
+def on_paper(text: str, year: int | None = None, who: list[str] | None = None) -> list[dict[str, Any]]:
     """The degrees a page confers, each with the words that name it. The award and the degree must stand in one sentence; a page that is anything else (a mark sheet, an
     application, one year or one subject passed, a prize) confers none, whatever it names. Capitals decide: 'to be' is no B.E."""
     flat = " ".join(text.split())
     if _NO_DEGREE_PAPER.search(flat):
         return []
-    return [{**d, "entry": said} for rx in _CONFERS for m in rx.finditer(flat) for said in [m.group("d").strip()] for d in recorded({"education": [said]}, year)]
+    return [{**d, "entry": said} for rx in _CONFERS for m in rx.finditer(flat) if not _of_somebody_else(re.split(r"(?<=[a-z\d])\.\s", flat[:m.start()])[-1][-160:], who or []) and
+            not re.search(r"\b(?:shall|will|would|may|to)\s+(?:be\s+)?$", flat[:m.start()], re.I) for said in [m.group("d").strip()] for d in recorded({"education": [said]}, year)]
 
 
 def of_kind(degrees: list[dict[str, Any]], kind: str) -> dict[str, Any] | None:
@@ -150,7 +167,8 @@ def of_kind(degrees: list[dict[str, Any]], kind: str) -> dict[str, Any] | None:
     return (degrees or [None])[0] if re.search(r"\bgraduates?\b", kind, re.I) else None
 
 
-_DIPLOMA = re.compile(r"\bG\s?NIIT\b|\bPG\s?-?\s?DCA\w*|\bPG\s?-?\s?DAC\b|\bC\s?-?\s?DAC\b|\bDOEACC\b|\bADCSS?AA?\b|\bAPTECH\b", re.I)
+_DIPLOMA = re.compile(r"\bG\s?NIIT\b|\bPG\s?-?\s?DCA\w*|\bPG\s?-?\s?DAC\b|\bDOEACC\W+['‘]?[OABC]['’]?\W*\s?-?\s?LEVEL\b|\bADCSS?AA?\b", re.I)  # titles that are a diploma in computing by themselves
+_NO_COMPUTING = re.compile(r"\btyping\b|\btally\b|\bDTP\b|\boffice\s+automation\b|\bMS\s?-?\s?(?:CIT|office)\b|\baccount|\bdesign|\banimation\b|\boperator\b|\bbasic\b", re.I)
 
 
 def computing_diploma(person: dict[str, Any], year: int | None = None) -> dict[str, Any] | None:
@@ -159,7 +177,7 @@ def computing_diploma(person: dict[str, Any], year: int | None = None) -> dict[s
         entry = " ".join(str(entry).split())
         years = [int(y) for y in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", entry)]
         diploma = _DIPLOMA.search(entry) or (_LOWER.search(entry) and not re.search(r"\bITI\b", entry, re.I) and "computing" in fields_of(entry))
-        if diploma and not _UNFINISHED.search(entry) and not _COURSE.search(entry) and not (year and years and max(years) >= year):
+        if diploma and not _NO_COMPUTING.search(entry) and not _UNFINISHED.search(entry) and not _COURSE.search(entry) and not (year and years and max(years) >= year):
             return {"degree": "DIPLOMA", "fields": {"computing"}, "entry": entry}
     return None
 

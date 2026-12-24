@@ -53,3 +53,33 @@ def test_a_page_that_only_names_a_degree_confers_none(page):
     ("The degree of\nBACHELOR OF ENGINEERING\n(Computer Technology)\nhas been conferred upon\nAsha Example", "BE"), ("CONVOCATION\nBACHELOR OF TECHNOLOGY\nin Information Technology", "BTECH"), ("was admitted to the degree of Master of Computer Applications", "MCA")])
 def test_a_page_that_confers_a_degree_is_read_over_its_lines(page, degree):
     assert [d["degree"] for d in E.on_paper(page + "\n12.06.2010")][:1] == [degree] and "computing" in E.on_paper(page + "\n12.06.2010")[0]["fields"]
+
+
+@pytest.mark.parametrize("page", ["shall be awarded the degree of Bachelor of Engineering (Computer)", "Provisional: will be awarded the degree of Bachelor of Engineering (Computer) on completion", "To be conferred the degree of Bachelor of Engineering (Computer)",
+                                  "The university has awarded the degree of Bachelor of Engineering (Computer) since 1980. Brochure", "It is certified that Ravi Shah was awarded the degree of Bachelor of Engineering (Computer)", "may be awarded the degree of Bachelor of Engineering",
+                                  "It is certified that Ravi M Shah has been awarded the degree of Bachelor of Engineering", "expects to be awarded the degree of Bachelor of Engineering"])
+def test_r30_an_award_to_come_to_nobody_or_to_somebody_else_is_none(page):
+    assert E.on_paper("Asha Example\n" + page + "\n12.06.2010", None, ["asha", "example"]) == []
+
+
+@pytest.mark.parametrize("page", ["This is to certify that Asha Example has been awarded the degree of Bachelor of Engineering (Computer)", "Rivertown University\nIt is certified that Ms Asha M Example was conferred the degree of Bachelor of Engineering (Computer)",
+                                  "The above named has been duly awarded the degree of Bachelor of Engineering (Computer)"])
+def test_r30_the_award_to_the_person_counts(page):
+    assert E.on_paper(page + "\n12.06.2010", None, ["asha", "example"])
+
+
+@pytest.mark.parametrize("entry, counts", [("GNIIT", True), ("DIPLOMA(IT)", True), ("POLY(CS)", True), ("PG-DAC", True), ("DOEACC 'A-LEVEL' ADVANCED DIPLOMA IN COMPUTERS", True), ("DIPLOMA IN COMPUTER TYPING", False), ("ADVANCED DIPLOMA (TALLY AND COMPUTER)", False),
+                                           ("CDAC MULTILINGUAL TYPING", False), ("APTECH", False), ("C-DAC HARDWARE", False), ("C-DAC", False), ("DIPLOMA IN COMPUTER OPERATOR", False), ("DIPLOMA(IT) PURSUING", False), ("ITI(COMPUTER)", False), ("MS-CIT", False)])
+def test_r32_a_diploma_in_computing_is_a_known_title_or_says_diploma(entry, counts):
+    assert bool(E.computing_diploma({"education": [entry]})) is counts
+
+
+def test_the_word_be_is_no_degree():
+    [ask] = E.asked("The person should be MCA")
+    assert ask["degrees"] == {"MCA"} and E.asked("to be submitted by me") == []
+
+
+@pytest.mark.parametrize("said, fields", [("B.E. IT", {"computing"}), ("B.E. IT with 5 years", {"computing"}), ("IT B.E.", {"computing"}), ("B.Tech. Civil", {"civil"}), ("B.E. / B.Tech. in Computer Science", {"computing"}), ("B.E. in any discipline", set()), ("B.E.", set())])
+def test_the_field_beside_a_degree_with_dots_is_not_lost(said, fields):
+    [ask] = E.asked(said)
+    assert ask["degrees"] == {"BE", "BTECH"} and ask["fields"] == fields
