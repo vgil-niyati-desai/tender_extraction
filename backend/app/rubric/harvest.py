@@ -878,8 +878,18 @@ def with_list_lead(row: dict) -> dict:
 
 
 _PARTY_SAID = r"(?:bidders?|tenderers?|applicants?|vendors?|firms?|agenc(?:y|ies)|compan(?:y|ies)|participants?|consorti\w+|contractors?|service\s+providers?|lead\s+(?:member|partner)|members?|oems?|manufacturers?)"
-_WHOLE_SENTENCE = re.compile(rf"(?i)\b{_PARTY_SAID}\b[^.;:]{{0,80}}\b(?:shall|must|should|may|will|can|cannot|has\s+to|have\s+to|is|are)\b|"
-                             r"^\W*(?:(?:the|an?|all|any|each|every|no|such|this|these)\s+)?(?!(?:have|be|own|hold|employ|possess|maintain|submit|provide|give|not)\b)\w[^.;:]{2,110}?\b(?:shall|must|should|has\s+to|have\s+to|will)\b")
+_MODAL = r"(?:shall|must|should|may|will|can|cannot|has\s+to|have\s+to)"
+_NO_RELATIVE = r"(?:(?!\b(?:who|whose|whom|which|that|where)\b)[^.;:])"
+_DETERMINER = r"(?:(?:the|an?|any|all|each|every|no|such|only|these|those)\s+)"
+_BARE_VERB = r"(?:be|have|own|hold|work|employ|engage|possess|maintain|submit|provide|give|get|take|make|keep|use|supply|offer|act|do|not|run|bid|sell|pay|share|join|enter|show|hide|send|sign)"
+# a sentence of its own begins with its subject: 'The bidder shall ...', 'Interested firms must ...', 'Turnover of the firm should ...', 'Any effort by a bidder ... may ...',
+# 'Only those bidders, who ..., shall ...'. Not 'be a firm whose director is ...', 'hold shares in an agency which must ...', 'bids that must be signed are sent unsigned'
+_STANDS_ALONE = re.compile(rf"(?i)^\W*(?:(?:i\s*/\s*we|we|i|our|this|must|should|shall)\b|"
+                           rf"{_DETERMINER}{{1,2}}(?:[\w/-]+\s+){{0,3}}?{_PARTY_SAID}\b{_NO_RELATIVE}{{0,90}}?\b(?:{_MODAL}|is|are)\b|"
+                           rf"(?!{_BARE_VERB}\b)(?:[\w-]+\s+)?{_PARTY_SAID}\b{_NO_RELATIVE}{{0,90}}?\b(?:{_MODAL}|is|are)\b|"
+                           rf"{_DETERMINER}{{1,2}}{_NO_RELATIVE}{{2,260}}?\b{_MODAL}\b|{_DETERMINER}{{1,2}}[^.;:]{{2,260}}?,\s*{_MODAL}\b|"
+                           rf"(?:if|in\s+case|where|when)\b[^.;:]{{2,300}}?,\s*[^.;:]{{2,140}}?\b(?:{_MODAL}|is|are)\b)")
+_STARTS_WITH_ITS_SUBJECT = re.compile(rf"^\W*(?!(?i:{_BARE_VERB}|it|he|she|they)\b)[A-Z]{_NO_RELATIVE}{{2,110}}?\b(?:{_MODAL}|is|are)\b")
 _INTRODUCES = re.compile(r"(?i)[^.;:]{3,300}(?::(?=\s)|\b(?:shall|must|should|may|will|can)(?:\s+(?:not|never))?\b(?=\s*(?:\(?\w{1,4}[.)]|[-*\u2013\u2022\u25aa\u25cf\u25a0\u27a2\u2713\uf000-\uf0ff])\s))")
 _AN_INTRODUCTION = re.compile(r"(?i)(?::|[\-\u2013]|\b(?:not|never|shall|must|should|may|will|can|to|from|who|which|if)|\bfollowing\b[^.;:]{0,60})\s*$")
 # what can turn the meaning of an introduction round: with any of these it is not plain
@@ -905,8 +915,7 @@ def introduction_needed(row: dict, lead: str, req: str) -> str:
     nearest introduction in the row's own clause counts, else the heading of the item. '' for a row that is a sentence of its own."""
     item = _ITEM_TEXT.sub("", req)
     always = bool(row.pop("_by_lead", False))  # the item was only taken for a condition because of its introduction
-    if re.match(r"(?i)\W*(?:i\s*/\s*we|we|i|our|this|must|should|shall)\b", item) or re.match(rf"(?i)\W*(?:any|all|only|each|every|no)\b[^.;:]{{0,300}}\b(?:shall|must|may|will)\b", item) \
-            or re.search(rf"(?i)\b{_PARTY_SAID}\b[^.;:]{{0,80}}\b(?:shall|must|should|may|will|can|cannot|has\s+to|have\s+to)\b", req[:200]) or not always and _WHOLE_SENTENCE.search(req[:200]):
+    if _STANDS_ALONE.match(item) or not always and _STARTS_WITH_ITS_SUBJECT.match(item):
         return ""
     lines = [ln.strip() for ln in str(row.get("clause_text") or "").splitlines() if ln.strip()]
     # a heading above ('Exclusion' + 'The Board may ... :') is a line of its own, not the beginning of the introduction

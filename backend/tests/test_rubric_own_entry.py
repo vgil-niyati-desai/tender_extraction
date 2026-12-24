@@ -1111,3 +1111,22 @@ def test_an_introduction_does_not_reach_over_the_end_of_its_list():
     assert led("left a sheet out", clause).startswith("The Board may refuse a firm if it has:")
     assert led("Positive net worth in two years", clause) == "Positive net worth in two years"
     assert led("We confirm that we own a depot", "Subject:\nWe confirm that we own a depot") == "We confirm that we own a depot"
+
+
+ABOUT_A_FIRM = ("be a firm whose director is an employee of the Board", "work for a company that will compete for this tender", "hold shares in an agency which must audit the Board", "bids that must be signed are sent unsigned")
+
+
+@pytest.mark.parametrize("over", ["The firm shall not:", "The firm shall refrain from:"])
+@pytest.mark.parametrize("layout", ["6.1 {}\n(a) {};\n(b) {};\n(c) {};\n(d) {}.", "6.1 {}\n\u2022 {}\n\u2022 {}\n\u2022 {}\n\u2022 {}"])
+def test_an_item_that_only_speaks_of_a_firm_is_no_sentence_of_its_own(monkeypatch, over, layout):
+    answer = [{"rfp_sl_no": "6.1", "title": t[:14], "start": " ".join(t.split()[:5]), "end": " ".join(t.split()[-3:]), "stage": "bid", "category": "other"} for t in ABOUT_A_FIRM]
+    rows, _ = _items(monkeypatch, answer, layout.format(over, *ABOUT_A_FIRM))
+    for item in ABOUT_A_FIRM:
+        assert any(item in r for r in rows) and all(over.rstrip(":").split()[-1] in r for r in rows if item in r), rows
+
+
+def test_a_sentence_with_its_own_subject_needs_no_introduction():
+    for said in ("The bidder shall have an office in the State", "Interested firms must own a depot", "Turnover of the firm should be Rs. 4 crore", "Any effort by a bidder to influence the Board may lead to rejection",
+                 "Only those bidders, who meet every point of the list, shall be called", "We confirm that we own a depot", "Must have run a depot for a year",
+                 "Bidders are required to study the sites", "The bidder is expected to name its partners", "Joint ventures are not allowed", "If any information is found false, then the Board shall reject the bid"):
+        assert H.introduction_needed({"requirement": said, "clause_text": ""}, "The firm shall not:", said) == "", said
