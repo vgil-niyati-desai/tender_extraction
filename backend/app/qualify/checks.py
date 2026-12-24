@@ -630,6 +630,8 @@ def _category_types(criterion: dict[str, Any], cat: str, req: str, text: str, th
         types = [CATEGORY_MAP[cat]]
         if types == ["tax_registration"] and _ENTITY_REGISTRATION.search(req):
             types = ["legal_entity"]  # 'registered as a Firm/Company under ... Act': the entity's registration
+        if types == ["certification"] and _ENTITY_REGISTRATION.search(req) and not _NAMED_STANDARD.search(req) and not re.search(r"certif", re.sub(r"certificates?\s+of\s+(?:incorporation|registration)|self-?\s*certified", " ", req, flags=re.I), re.I):
+            types = ["legal_entity"]  # the only certificate the row names is that of the company itself
         if types == ["turnover"] and _NET_WORTH.search(req) and not re.search(r"turnover", req, re.I):
             types = ["net_worth"]
         elif types == ["turnover"] and _FIN_DOCS.search(req) and \
@@ -2959,7 +2961,9 @@ def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> di
                                  fact=f"GSTIN state code {g['gstin'][:2]} = {code}", supports="office location"))
         if code:
             found_states.add(code)
-    for d in ctx.company_docs_of("ISO Certificate")[:1]:
+    dated = lambda d: str(d.get("issue_date") or "")  # noqa: E731 - the newest copy the bidder held on the bid date, not one that had run out
+    held = [d for d in ctx.company_docs_of("ISO Certificate") if not own_paper.dated_after(d, ctx.bid_date) and dated(d)] or ctx.company_docs_of("ISO Certificate")
+    for d in sorted(held, key=dated, reverse=True)[:1]:
         meta, pages = ctx.doc(d["id"])
         for n, text in pages.items():
             for sm in P.state_mentions(text)[:1]:
