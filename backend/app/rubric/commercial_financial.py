@@ -234,11 +234,18 @@ def _repeats(rows: list[dict], raw: list[tuple]) -> list[dict]:
     return [r for n, r in enumerate(rows) if not any(m != n and within(n, m) for m in range(len(rows)))]
 
 
-def _topic(value: Any) -> str:
-    """The subject the model names. It sometimes stops early ('em' for 'emd'): the shortest name that starts so, when every other one goes on from it."""
+_ALSO = {"emd": r"\bearnest\b|\bbid\s+security\b", "emd_exemption": r"\bearnest\b|\bexempt"}
+
+
+def _topic(value: Any, text: str = "") -> str:
+    """The subject the model names. It sometimes stops early ('em' for 'emd'): the shortest name that starts so, when every other one goes on from it and
+    the copied words speak of it. It writes 'em' over clauses that fit no subject too (a turnover, a number of staff): those stay unknown."""
     v = re.sub(r"[\s\-]+", "_", str(value or "").strip().lower())
     known = sorted((k for k in (*TERMS, *RULES, "price_line") if len(v) > 1 and k.startswith(v)), key=len)
-    return known[0] if known and all(k.startswith(known[0]) for k in known) else v
+    if v in known or not known or not all(k.startswith(known[0]) for k in known):
+        return v
+    named = r"\b(?:" + "|".join(re.escape(w) for w in known[0].split("_") if len(w) > 2) + ")"
+    return known[0] if re.search(named, text, re.I) or known[0] in _ALSO and re.search(_ALSO[known[0]], text, re.I) else v
 
 
 def sort_rows(rows: list[dict], page_text: dict[tuple[str, int], str]) -> tuple[dict[str, list[dict]], int]:
@@ -247,7 +254,7 @@ def sort_rows(rows: list[dict], page_text: dict[tuple[str, int], str]) -> tuple[
     raw: dict[str, list[tuple]] = {"commercial_terms": [], "price_rules": []}
     unknown = 0
     for row in rows:
-        topic, page = _topic(row.get("topic")), page_text.get((row["file"], row["page"]), "")
+        topic, page = _topic(row.get("topic"), str(row.get("text") or "")), page_text.get((row["file"], row["page"]), "")
         row = {**row, "topic": topic}
         if topic in TERMS or topic in RULES:
             name = "commercial_terms" if topic in TERMS else "price_rules"

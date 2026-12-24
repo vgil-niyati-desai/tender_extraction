@@ -199,8 +199,12 @@ def test_empty_lines_are_not_sent_and_nothing_else_is_lost():
     assert [(r["topic"], r["number"]) for r in rubric["commercial_terms"]] == [("emd", 50000)]
 
 
-def test_a_subject_the_model_cut_off_is_known_only_when_it_can_be_one():
-    assert [cf._topic(x) for x in ("em", "EMD", "emd_ex", "Bid Validity", "security_", "price_", "p", "", None, "banana")] == ["emd", "emd", "emd_exemption", "bid_validity", "security_", "price_", "p", "", "", "banana"]
+def test_a_subject_the_model_cut_off_is_known_only_when_the_words_speak_of_it():
+    assert cf._topic("em", "2.6. EMD : Rs. 50,000/-") == cf._topic("em", "Earnest Money of Rs 5 lakh") == "emd" and cf._topic("Bid Validity") == "bid_validity"
+    assert [cf._topic(x, "Security price bid EMD") for x in ("security_", "price_", "p", "", None, "banana")] == ["security_", "price_", "p", "", "", "banana"]
+    text = 'The bidder Should have an annual average turnover of at least INR 40 Crores from IT/ITES services'
+    rubric = _add([dict(topic="em", page=1, text=text)], [_page(1, text)])[0]
+    assert not rubric["commercial_terms"] and "no known subject" in " ".join(rubric["block_status"]["commercial_terms"]["warnings"])
 
 
 def test_prices_locked_for_five_years_and_rising_after_are_one_plan():
