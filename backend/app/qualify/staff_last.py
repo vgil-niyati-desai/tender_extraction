@@ -10,16 +10,19 @@ import json
 import re
 from typing import Any
 
-MOST_LINES, MOST_CHARS, PAGE_CHARS = 40, 260, 900  # of one finding; of a certificate, which is shown whole: the name and the last day stand on other lines than its title
+MOST_TURNS = 5
+MOST_LINES, MOST_CHARS, PAGE_CHARS = 40, 260, 1500  # of one finding; of a certificate, which is shown whole: the name and the last day stand on other lines than its title
 
 SYSTEM = """A program says that ONE row of an Indian tender about the bidder's staff is met. You are the last check: find what it overlooked.
 You get the ROW in the tender's words, the LAST DAY FOR BIDS, and the FINDINGS: for each demand the program read, what it claims, and the lines of the papers it relies on.
-What code worked out is right and needs no line of its own: a number of years from the dates of the jobs named (a job that still runs counts up to the last day for bids), a number of people or members counted on a whole paper ("lines 1 to 110"), a person matched to a line of the payroll return, a degree on the PMS staff record, and that a payroll return is recent enough. "staff E1" stands for a person; names are left out on purpose.
+What code worked out needs no line of its own: a number of years added up from the dates of the jobs shown (a job that still runs counts up to the last day for bids; overlaps count once), a number of people or members counted on a whole paper ("lines 1 to 110"), a person matched to a line of the payroll return, a degree on the PMS staff record, and that a payroll return is recent enough. "staff E1" stands for a person; names are left out on purpose.
 
 1. For EVERY finding: do its lines bear out the claim? A finding claims only what its own "Demand" and "Claim" say. A role has several findings: its title, all its years of work, its years in this role, its years in the work asked. Never answer "no" because a finding leaves something to another one; what no finding covers belongs in "open".
 - "yes": they are the jobs, papers or records the claim speaks of, and nothing in them speaks against it.
 - "no": they show something else, another person's title or paper, a paper that is no certificate or that ran out before the last day for bids, or work of another kind. A title that a line gives to somebody else (a reporting officer, a referee, a client) is not the person's own.
 - "unclear": you are not sure.
+Years: the adding up is right, but look at each line it rests on. Answer "no" when a line shows no work of the person: a break, a time without work, studies, a membership, a sentence that sums up a career; and, for years in a role, when a line gives another title for all or part of the time.
+Two staff numbers with the same papers are one person.
 IT work for a government department, board, municipal body, public authority or public university is e-governance work.
 2. Go through the ROW from its first word to its last. "open": every demand on the people that NO finding covers or that is covered only in part, in the row's own words: a kind of experience, a client, a place, a language, an age, a certificate, a degree, a number, a period.
 Not demands on the people, never list them: that the bidder must propose, provide, have or deploy them; which papers to hand in; marks; what holds after the award; whose staff counts; the day on which it must hold.
@@ -59,23 +62,27 @@ def _told(part: dict[str, Any]) -> tuple[str, str]:
     return demand, claim
 
 
-def question(case: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
-    """(what the model is asked, the parts in the order of the findings)."""
+def question(case: dict[str, Any], turn: int = 0) -> tuple[str, list[dict[str, Any]]]:
+    """(what the model is asked, the parts in the order of the findings). ``turn``: the next MOST_LINES papers of findings that rest on more; the other findings are left out then."""
     papers = {e["id"]: e for e in case.get("evidence") or []}
     parts = _without_implied([p for p in case["row"]["parts"] if not p.get("formality")])
-    told = []
-    for n, p in enumerate(parts, 1):
+    told, asked = [], []
+    for p in parts:
         lines = []
         seen = [papers[i] for i in p.get("evidence") or [] if i in papers and (papers[i].get("page") is not None or "education" in str(papers[i].get("quote")))]  # a count on the staff register proves nothing
-        for e in seen[:MOST_LINES]:
+        part_of = seen[turn * MOST_LINES:(turn + 1) * MOST_LINES]
+        if turn and not part_of:
+            continue
+        for e in part_of:
             where = f"{e.get('type') or 'paper'} '{e['paper']}'{', dated ' + str(e['date']) if e.get('date') else ''}, page {e['page']}" if e.get("page") is not None else "PMS staff record"
             page = str((case.get("pages") or {}).get(e["paper"], {}).get(str(e.get("page"))) or "") if "certificate for" in str(e.get("fact")) else ""
             whole = f" The page: \"{' '.join(page.split())[:PAGE_CHARS]}\"" if page else ""
             lines.append(f"- {where}: \"{' '.join(str(e.get('quote') or '').split())[:MOST_CHARS]}\" (taken as: {str(e.get('fact') or '')[:MOST_CHARS]}){whole}")
-        left_out = len(seen) - len(lines)
         demand, claim = _told(p)
-        told.append(f"FINDING {n}. Demand: {demand}. Claim: {claim[:700]}\nLines:\n" + ("\n".join(lines) or "- none") + (f"\n- and {left_out} more of the same kind" if left_out > 0 else ""))
-    return f"ROW: {case.get('condition')}\nLAST DAY FOR BIDS: {case.get('bid_date') or 'not known'}\n\n" + "\n\n".join(told), parts
+        asked.append(p)
+        some = f" (papers {turn * MOST_LINES + 1} to {turn * MOST_LINES + len(lines)} of {len(seen)}; the others are shown in another question)" if len(seen) > MOST_LINES else ""
+        told.append(f"FINDING {len(asked)}. Demand: {demand}. Claim: {claim[:700]}\nLines{some}:\n" + ("\n".join(lines) or "- none"))
+    return f"ROW: {case.get('condition')}\nLAST DAY FOR BIDS: {case.get('bid_date') or 'not known'}\n\n" + "\n\n".join(told), asked
 
 
 def read(got: Any, parts: list[dict[str, Any]]) -> dict[str, Any]:
@@ -90,9 +97,20 @@ def read(got: Any, parts: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def winner(ctx: Any, case: dict[str, Any]) -> dict[str, Any]:
-    text, parts = question(case)
-    got = ctx.llm.json_call("staff_last", SYSTEM, text, model=ctx.llm.judge_model, max_tokens=900 + 130 * len(parts), section=case.get("id"))
-    return {**read(got, parts), "model_calls": 1}
+    out: dict[str, Any] = {}
+    for turn in range(MOST_TURNS + 1):
+        text, parts = question(case, turn)
+        if turn and not parts:
+            return out
+        if turn == MOST_TURNS:  # more papers than are looked at: unseen papers prove nothing
+            return {"stands": False, "not_shown": [parts[0]["part"]], "why": ["too many papers to look at"], "error": None, "model_calls": turn}
+        got = ctx.llm.json_call("staff_last", SYSTEM, text, model=ctx.llm.judge_model, max_tokens=900 + 130 * len(parts), section=case.get("id"))
+        if turn and isinstance(got, dict) and isinstance(got.get("open"), list):
+            got = {**got, "open": []}  # what the row asks besides was answered with all findings in view
+        out = {**read(got, parts), "model_calls": turn + 1}
+        if not out["stands"]:
+            return out
+    return out
 
 
 def as_text(case: dict[str, Any]) -> str:

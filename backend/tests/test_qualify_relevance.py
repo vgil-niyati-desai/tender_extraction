@@ -14,7 +14,7 @@ from test_qualify_staff_roles import BID, PMS, manager, row
 CV = """Curriculum Vitae
 Asha Example, phone 98765 43210
 Work Experience
-Project Manager, Example Soft Pvt Ltd (Jan 2018 - Present)
+Project Manager, Virtual Galaxy Infotech Ltd (Jan 2018 - Present)
 Runs the library management portals of three city councils
 Project Manager, Trial Bank Services Ltd (Jan 2012 - Jan 2018)
 Ran the branch network upgrade
@@ -69,7 +69,7 @@ def test_years_in_the_field_are_counted_by_code_from_the_jobs_the_model_picks_an
     got = ask(model, **LIBRARY)
     assert got["verdict"] == MEETS and "8.1 years in dated jobs that the model reads as '5 years in library systems'" in got["explanation"]
     quotes = {e["quote"] for e in got["evidence"]}
-    assert "Runs the library management portals of three city councils" in quotes and "Project Manager, Example Soft Pvt Ltd (Jan 2018 - Present)" in quotes
+    assert "Runs the library management portals of three city councils" in quotes and "Project Manager, Virtual Galaxy Infotech Ltd (Jan 2018 - Present)" in quotes
     assert not any("Trial Bank" in q for q in quotes) and any("compare with the quoted lines" in r for r in got["review_reasons"])
     assert got["decided_by"] == "rule+llm" and "98765" not in "".join(u for _, u in model.asked) and "City Library Portal" in model.asked[0][1]
 

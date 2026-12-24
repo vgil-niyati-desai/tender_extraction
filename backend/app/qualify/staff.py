@@ -163,8 +163,7 @@ def as_checked(crit: dict[str, Any]) -> dict[str, Any]:
     marks = _marks_named(crit)
     if marks:
         said = re.sub(r"\s*[:=–-]?\s*\b(\d+(?:\.\d+)?)\s*(?:marks?|points?)\b", lambda m: "" if float(m.group(1)) in marks else m.group(0), said, flags=re.I)
-    if C._TOTAL_INCLUDING.search(said):
-        said = re.sub(r"[,\s]*\b(?:including|incl\.?|comprising|consisting\s+of|covering)\b[^.;]*", lambda m: m.group(0) if A.NUMBER.search(m.group(0)) else "", said, flags=re.I)
+    said = _plain_total(said)
     if crit.get("_types") == ["personnel"]:  # the day a headcount is asked for is held against the payroll return by code (DECISIONS 21)
         said = re.sub(r"\b(?:permanent|regular)\s+(?=(?:employees|staff|personnel|manpower)\b)", "", said, flags=re.I)  # stays Meets with a note for a person (coordinator, 24 Dec)
         said = re.sub(rf"\s*,?\s*\b(?:as\s+)?(?:on|of|at)\s+(?:{A._DATE}|(?:the\s+)?(?:last\s+|due\s+|closing\s+)?date\s+of\s+(?:the\s+)?(?:bid\s+|tender\s+)?submission(?:\s+of\s+(?:the\s+)?(?:bids?|tenders?|proposals?))?|(?:the\s+)?bid\s+(?:submission\s+)?date)", "", said, flags=re.I)
@@ -181,9 +180,11 @@ def rows(rubric: dict[str, Any]) -> list[dict[str, Any]]:
 def proofs_asked(crit: dict[str, Any], covered: set[str] | None = None) -> dict[str, list[str]]:
     """asked.proofs of a row: its proof field and the papers its own words ask for. ``covered``: the certificates that have a part of their own (None: none has), which
     'certificates' or their own names then mean."""
-    got = A.proofs([crit.get("evidence_required") or "", *A.paper_stretches(str(crit.get("requirement") or ""))], [str(p["role"]) for p in crit.get("personnel") or [] if isinstance(p, dict) and p.get("role")])
+    stretches = [A.to_enclose(x) for x in A.paper_stretches(str(crit.get("requirement") or ""))]
+    got = A.proofs([crit.get("evidence_required") or "", *(rest for _, rest in stretches)], [str(p["role"]) for p in crit.get("personnel") or [] if isinstance(p, dict) and p.get("role")])
     field = A.proofs([crit.get("evidence_required") or ""])["other"]  # 'submit relevant certificates' in the row's words names no paper; in its proof field it is one
     got["other"] = [x for x in got["other"] if x in field or not re.fullmatch(r"(?:(?:copies|copy|of|the|all)\s+)*relevant\s+(?:certificates?|documents?|papers?|proofs?)", x, re.I)]
+    got["own"] = list(dict.fromkeys([*got["own"], *(x for ours, _ in stretches for x in ours)]))
     if len(named_roles(crit)) == len(crit.get("personnel") or []) and not crit.get("also"):  # beside a CV alone; in a row with a headcount the return is the headcount's
         got["other"] += got["payroll"]
     if covered is not None:
@@ -358,6 +359,16 @@ def personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str
     return parts or [part(str(crit.get("title") or "People"), "personnel", UTV, "what this row asks about people could not be read", gaps=["not checked automatically: " + str(crit.get("requirement") or "")[:160]])]
 
 
+_PLAIN_KIND = r"(?:technical|non-?technical|support|supporting|administrative|administration|admin|managerial|management|implementation|field|office|sales|marketing|finance|accounts|HR|operations?|operational|maintenance|project|development|clerical|both|all|its|the|other|and|or|staff|staffs|personnel|employees|manpower|resources|teams?|people|persons)"
+_DESCRIBED = re.compile(rf"[,\s]*\b(?:including|incl\b\.?|inclusive\s+of)\s+(?:{_PLAIN_KIND}\b[\s,/&]*)+(?=$|[.;)(]|[a-z])", re.I)
+
+
+def _plain_total(text: str) -> str:
+    """'100 employees, including technical and support staff' without the words that only describe the total. 'Consisting of', 'comprising' and 'covering' speak of all of them and stay, and
+    so does everything behind the plain names of staff ('including technical staff, each of them a graduate')."""
+    return re.sub(r"\s+(?=[.,;)])", "", _DESCRIBED.sub(" ", text)).strip()
+
+
 _KIND_OF_STAFF = re.compile(r"\b(?:technically\s+qualified|technical\w*|qualified|certified|skilled|experts?|specialists?|engineers?|professionals?|graduates?|software|developers?)\b|\b(?-i:IT)\b", re.I)
 _BUSY_WITH = re.compile(r"\b(?:working|engaged|deployed|experienced?|speciali[sz]\w+)\s+(?:on|in|with)\b", re.I)
 _PROFESSIONAL = re.compile(  # certificates with a known name, of technical work; no name of a maker or an institute alone
@@ -376,14 +387,34 @@ _NO_FURTHER = re.compile(  # what may stand behind the people counted without as
 
 _PLAIN_PEOPLE = set("""employees employee staff staffs person persons people personnel manpower resources resource workers workforce members member strength heads headcount nos no numbers number of or and more
 regular permanent full-time fulltime full time on-roll onroll on-rolls own in-house inhouse the its their company bidder firm on in payroll rolls roll total minimum least at than above over plus having being up to between upto exceeding mark marks point points
-employed s his our direct pay human working active current existing dedicated""".split())  # '100 of these' is a bare number of people; any other word says what they must be
+employed s his our direct pay human working active current existing dedicated shall must should will may be is are have has it they there""".split())  # '100 of these' is a bare number of people; any other word says what they must be
+
+
+def _without_roles(crit: dict[str, Any]) -> str:
+    """The words of a row about its number of people: what it says about a named role of the same row is left to the check of that role. A stretch about a role runs from its
+    name to the next number of people or to words that speak of everybody, else to the end of the sentence."""
+    said = str(crit.get("requirement") or "")
+    if not crit.get("also"):
+        return said
+    counts = {float(p["count"]) for p in crit.get("counted") or crit.get("personnel") or [] if isinstance(p, dict) and p.get("count")}
+    counts |= {c - 1 for c in counts}
+    out = []
+    for sentence in A.sentences(said):
+        for role in sorted(crit["also"], key=len, reverse=True):
+            for m in reversed(list(re.finditer(rf"(?:(?:^|,|\band\b|\bincluding\b)\s*)+(?:(?P<n>an?|{A.N})\s+)?{A._phrase(role)}|\b(?P<n2>an?|{A.N})\s+{A._phrase(role)}", sentence, re.I))):
+                n = m.group("n") or m.group("n2")
+                if n and A.number(n) in counts and A.number(n) > 1:  # '100 engineers' is the number of people itself
+                    continue
+                ends = [x.start() for x in A.NUMBER.finditer(sentence, m.end()) if A.number(x.group(0)) in counts and A.number(x.group(0)) > 1]
+                ends += [x.start() for x in re.compile(r"\b(?:each|all|both|every|they|these|those|employees|staff)\b", re.I).finditer(sentence, m.end())]
+                sentence = f"{sentence[:m.start()]} ; {sentence[min(ends):] if ends else ''}"
+        out.append(sentence.strip(" ;,"))
+    return ". ".join(x for x in out if x)
 
 
 def kind_asked(crit: dict[str, Any]) -> str | None:
     """What the counted people must be beyond being employed ('technical experts'); None for a plain headcount."""
-    said = str(crit.get("requirement") or "")
-    if C._TOTAL_INCLUDING.search(said):
-        return None
+    said = _plain_total(_without_roles(crit))
     about = " ".join(s for s in re.split(r"(?<=[.;])\s+|\n", said) if _STAFF_WORDS.search(s) or _BY_FIELD.search(s) or _PAID.search(s))
     counted = next((w for m in _COUNTED.finditer(about) if _KIND_OF_STAFF.search(w := " ".join(C._ANY_STAFF.sub(" ", m.group(1)).split()))), None)  # the whole phrase: 'technical support engineers'
     counted = counted or next((w for rx in (C._ON_PAYROLL, _COUNTED) for m in rx.finditer(about) if (w := " ".join(x for x in re.findall(r"[A-Za-z][\w&-]*", _PAID.sub(" ", m.group(0))) if x.lower() not in _PLAIN_PEOPLE))), None)
@@ -399,9 +430,7 @@ def _middles_agree(one: list[str], other: list[str]) -> bool:
 
 def left_open(crit: dict[str, Any], kind: str | None, behind: list[dict[str, Any]] | None = None) -> str:
     """The words and numbers of a headcount row that nothing reads (asked.left_of_headcount). ``behind``: degrees named behind the people have their own check."""
-    said = str(crit.get("requirement") or "")
-    if C._TOTAL_INCLUDING.search(said):  # 'including technical and support staff' describes the total
-        said = re.sub(r"(?i)[,\s]*\b(?:including|incl\.?|comprising|consisting\s+of|covering)\b[^.;]*", " ", said)
+    said = _plain_total(_without_roles(crit))
     counts = {float(p["count"]) for p in crit.get("counted") or crit.get("personnel") or [] if isinstance(p, dict) and p.get("count")}
     counts = counts | {c - 1 for c in counts} or {float(m.group(1).replace(",", "")) for m in [*C._headcounts(said), *C._ON_PAYROLL.finditer(said)]}  # 'more than 100' is 101 in a row
     counts |= {float(x.replace(",", "")) for m in re.finditer(r"(\d[\d,]*)\s*(?:to|-|–|and\s+up\s*to|up\s*to)\s*(\d[\d,]*)|(?:more|less|not\s+less)\s+than\s+(\d[\d,]*)|up\s*to\s+(\d[\d,]*)", said, re.I) for x in m.groups() if x} if crit.get("stage") == "scoring" else set()
@@ -419,9 +448,7 @@ def left_open(crit: dict[str, Any], kind: str | None, behind: list[dict[str, Any
 def further_asked(crit: dict[str, Any]) -> str:
     """What the tender asks of the counted people beyond being so many and of that kind ('certified in ITIL', 'in the field of AI', 'such as developers'): the words behind
     them that are not known to ask nothing. '' when there are none."""
-    said = str(crit.get("requirement") or "")
-    if C._TOTAL_INCLUDING.search(said):
-        return ""
+    said = _plain_total(_without_roles(crit))
     for sentence in re.split(r"(?<=[.;])\s+|\n", said):
         for m in _COUNTED.finditer(sentence):
             left = _NO_FURTHER.sub(" ", sentence[m.end():])
@@ -443,8 +470,9 @@ def _on_the_return(ctx: Ctx, ecr: dict[str, Any], unsure: list[tuple[dict[str, A
         found = list(re.finditer(r"(?<!\S)(\d{1,5})\s+\d{12}(?!\d)", text))
         for m, after in zip(found, [*(x.start() for x in found[1:]), len(text)]):
             lines[int(m.group(1))] = words(re.match(r"\D*", text[m.end():after]).group(0))
-    fits = []
-    for p in ctx.pms.get("staff", company=OWN).get("staff") or []:
+    fits, own = [], ctx.pms.get("staff", company=OWN).get("staff") or []
+    ids = {str(p.get("id")) for p in own}
+    for p in [*own, *(q for q in _everybody(ctx) if str(q.get("id")) not in ids)]:  # a line that also fits somebody who is not known to be the bidder's own is nobody's
         who, joined = words(p.get("full_name")), P.parse_tender_date(str(p.get("date_of_joining") or "")) if p.get("date_of_joining") else None
         if len(who) < 2 or len(who[0]) < 2 or len(who[-1]) < 2 or month and joined and (joined.year, joined.month) > month:
             continue
@@ -452,9 +480,47 @@ def _on_the_return(ctx: Ctx, ecr: dict[str, Any], unsure: list[tuple[dict[str, A
             if {who[0], who[-1]} <= set(name):  # sure when the same two names stand at the ends on both sides, in either order
                 fits.append((p, n, {who[0], who[-1]} == {name[0], name[-1]} and _middles_agree(who[1:-1], name[1:-1])))
     alone = [(p, n, agree) for p, n, agree in fits if sum(q is p for q, _, _ in fits) == 1 and sum(k == n for _, k, _ in fits) == 1]
+    alone = [x for x in alone if str(x[0].get("id")) in ids]
     if unsure is not None:
         unsure += [(p, n) for p, n, agree in alone if not agree]
     return [(p, n) for p, n, agree in alone if agree]
+
+
+def _everybody(ctx: Ctx) -> list[dict[str, Any]]:
+    """Everybody on the staff register, of whatever employer or none: whose name a paper could carry, not who counts."""
+    if getattr(ctx, "_everybody", None) is None:
+        companies = dict.fromkeys([OWN, *ALSO_OWN, UNRECORDED, *(c for c, _ in ctx.pms.get("staff_stats").get("by_company") or []), None])
+        answers = [ctx.pms.get("staff", **({"company": c} if c else {})) for c in companies]
+        ctx._everybody = list({str(p.get("id")): p for a in answers for p in a.get("staff") or []}.values())
+    return ctx._everybody
+
+
+def _same_person(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    """Two records of the register that could be one person: the same first and last name and no middle name or date of birth that disagrees. They count once until a person says otherwise."""
+    if str(one.get("id")) == str(other.get("id")):
+        return True
+    a, b = (re.findall(r"\w+", str(p.get("full_name") or "").lower()) for p in (one, other))
+    born = {str(p.get("date_of_birth")) for p in (one, other) if p.get("date_of_birth")}
+    return len(a) > 1 and len(b) > 1 and {a[0], a[-1]} == {b[0], b[-1]} and _middles_agree(a[1:-1], b[1:-1]) and len(born) < 2
+
+
+def _namesakes(ctx: Ctx, person: dict[str, Any]) -> list[dict[str, Any]]:
+    """The others on the register with the same first and last name."""
+    ends = lambda p: {w[0], w[-1]} if (w := re.findall(r"\w+", str(p.get("full_name") or "").lower())) else set()  # noqa: E731
+    return [p for p in _everybody(ctx) if str(p.get("id")) != str(person.get("id")) and ends(p) and ends(p) == ends(person)]
+
+
+def _name_stands(text: str, person: dict[str, Any]) -> bool:
+    """The person's name stands on the page as one name: first and last with nothing but middle names between them, none of which disagrees."""
+    who = re.findall(r"[a-z]+", str(person.get("full_name") or "").lower())
+    if len(who) < 2:
+        return False
+    for first, last in ((who[0], who[-1]), (who[-1], who[0])):
+        if re.search(rf"\b{first}\W+{last}\b", text, re.I):  # also over a line break
+            return True
+        if any(_middles_agree(who[1:-1], m.group(1).lower().split()) for m in re.finditer(rf"\b{first}[ .]+((?:[a-z]+[ .]+){{1,2}}){last}\b", text.replace(".", " "), re.I)):
+            return True
+    return False
 
 
 def _shows_kind(ctx: Ctx, person: dict[str, Any], kind: str, by_cv: bool, ref: date, behind: list[dict[str, Any]] | None = None, diplomas: bool = False) -> dict[str, Any] | None:
@@ -667,7 +733,7 @@ def _certified(ctx: Ctx, ask: dict[str, Any], ref: date | None, bag: EvidenceBag
         text = f"the tender does not say which certificate counts; {len(on_list)} people have a professional certificate named on the staff register"
         return part(role, "certified_people", UTV, text, gaps=[f"{role}: a person decides which certificates count"], fixable=[f"certificates of the {role}"])
     filed = {str(ctx.doc(str(h["id"]))[0].get("employee_id")) for x in sorted(wanted) for h in ctx.pms.get("search", q=x, type="Certification", limit=50).get("results") or []}
-    held, ids, why, who = [], [], [], []
+    held, ids, why, who, counted = [], [], [], [], []
     for p in {str(p.get("id")): p for p in [*on_list, *(own[i] for i in sorted(filed) if i in own)]}.values():
         joined = P.parse_tender_date(str(p.get("date_of_joining") or "")) if p.get("date_of_joining") else None
         if ref and joined and joined > ref:
@@ -679,7 +745,10 @@ def _certified(ctx: Ctx, ask: dict[str, Any], ref: date | None, bag: EvidenceBag
                 why.append(f"{_label(p)}: {'; '.join(reason for _, reason in looked if reason)}")
             continue
         kept = [_cite(bag, p, x, f"{_label(p)}: {x['says']}", role) for x, _ in looked]
-        if all(kept):
+        if all(kept) and any(_same_person(p, q) for q in counted):
+            why.append(f"{_label(p)}: has the same name as somebody counted already, a person confirms that they are two people")
+        elif all(kept):
+            counted.append(p)
             held.append(_label(p))
             who.append(_named(p, shown=True))
             ids += kept
@@ -746,10 +815,18 @@ def _ended(found: list[dict[str, Any]], pages: dict[int, str], person: dict[str,
     joined = P.parse_tender_date(str(person.get("date_of_joining") or "")) if person.get("date_of_joining") else None
     written, out = cv.written_on(pages), []
     lines = [line for _, line in cv._lines(pages)]
-    for j in found:
+    for number, j in enumerate(found):
+        j = {**j, "number": number}  # its place among cv.jobs: a job that is left out must not move the titles of the others
         at = next((n for n, line in enumerate(lines) if j["quote"].startswith(line)), None)
-        here = _HERE.search(" ".join(lines[max(0, at - 2):at + 3]) if at is not None else j["quote"])
-        if j["end"] is None and not here and not (joined and j["start"] >= date(joined.year, joined.month, 1)):
+        beside = [x for x in lines[max(0, at - 2):at + 3] if not cv._SPAN.search(x)] if at is not None and not cv._EMPLOYER.search(j["quote"]) else []  # an employer on the line itself is the employer; the next job's is none
+        here = _HERE.search(" ".join([j["quote"], *beside]))
+        if not j.get("named", True):
+            said.append(f"a period from {j['start']:%m.%Y} is not counted: the CV names no employer and no title for it")
+            continue
+        if j["end"] is None and not here and joined and j["start"] >= date(joined.year, joined.month, 1):
+            said.append(f"a job from {j['start']:%m.%Y} that 'still runs' is not counted: the CV does not name the bidder as its employer, while the person has been on the staff register since {joined:%m.%Y}")
+            continue
+        if j["end"] is None and not here:
             end = min((d for d in (written, joined) if d), default=j["start"])
             j = {**j, "end": max(end, j["start"])}
             said.append(f"a job that 'still runs' in the CV is counted up to {j['end']:%m.%Y}, " + ("the day the CV was written or the person joined" if written or joined else "as nothing says how long it ran"))
@@ -763,7 +840,12 @@ def _jobs_read(person: dict[str, Any], papers: list, ref: date) -> tuple[int, in
     read = [(cv.months_worked(found, ref), n, found) for n, (_, pages) in enumerate(papers) if (found := _ended(cv.jobs(pages), pages, person, ended))]
     if not read:
         return None
-    apart = any(_contradict(a[2], b[2]) for k, a in enumerate(read) for b in read[k + 1:])
+    raw = {n: cv.jobs(papers[n][1]) for _, n, _ in read}  # a running job that is not counted can still speak against another CV
+    apart = any(_contradict(a[2], b[2]) or _contradict(raw[a[1]], raw[b[1]]) for k, a in enumerate(read) for b in read[k + 1:])
+    late = [d for _, pages in papers if (d := cv.written_on(pages)) and d > ref]
+    if late:
+        ended.append(f"the CV is dated {max(late):%d.%m.%Y}, after the last day for bids: a person confirms that it may be used")
+    ended = list(dict.fromkeys(ended))
     return (*(min if apart else max)(read, key=lambda x: x[:2]), apart, ended)
 
 
@@ -811,11 +893,11 @@ def _years(person: dict[str, Any], papers: list, need: float, ref: date, stated:
         return "no dated jobs could be read in the CV"
     months, n, found, apart, ended = read
     if months < need * 12:
-        return f"the CV's dated jobs add up to {months / 12:.1f} years, {need:g} years are asked" + (f" ({ended[0]})" if ended else "")
+        return f"the CV's dated jobs add up to {months / 12:.1f} years, {need:g} years are asked" + (f" ({'; '.join(ended[:3])})" if ended else "")
     counted = sorted((j for j in found if j["start"] < ref), key=lambda j: j["start"])
     # the lines that carry the count; the quote of each is on its own page
     got = {"lines": [_shown(papers[n], j, f"{months / 12:.1f} years in dated jobs up to {ref:%d.%m.%Y} ({need:g} years asked)", stated) for j in counted]}
-    notes = (["the person's CVs differ by a year or more about the same job; the shorter count is used"] if apart else []) + ended[:1]
+    notes = (["the person's CVs differ by a year or more about the same job; the shorter count is used"] if apart else []) + ended
     if notes:
         got["review"] = "; ".join(notes)
     return got
@@ -827,14 +909,14 @@ def _years_in_role(person: dict[str, Any], papers: list, role: str, need: float,
         return "no dated jobs could be read in the CV"
     _, n, found, _, ended = read
     titled = cv.titled_jobs(papers[n][1])
-    mine = [(j, t) for j, t in zip(found, titled) if t["title"] and t["sure"] and _is_role(role, t["title"])]
+    mine = [(j, t) for j in found if (t := titled[j["number"]])["title"] and t["sure"] and _is_role(role, t["title"])]
     months = cv.months_worked([j for j, _ in mine], ref)
     if not mine or months < need * 12:
         return f"the CV's dated jobs with this title add up to {months / 12:.1f} years, {need:g} years in the role are asked"
     says = f"{months / 12:.1f} years in jobs with this title up to {ref:%d.%m.%Y} ({need:g} years asked)"
     got: dict[str, Any] = {"lines": [_shown(papers[n], x, says, stated) for j, t in mine for x in R._once([{"page": j["page"], "quote": j["quote"]}, {"page": t["title_page"], "quote": t["title_quote"]}])]}
     if ended:
-        got["review"] = ended[0]
+        got["review"] = "; ".join(ended)
     return got
 
 
@@ -847,7 +929,7 @@ _LASTS = re.compile(r"\bexpir\w+|\bvalid\s+(?:for|until|till|through|up\s*to|thr
 
 _NO_AWARD = re.compile(r"\bmock\b|\bpractice\s+(?:test|exam|paper|question)|\bscore\s+(?:report|card)\b|\bapplication\b|\bregist(?:ration|ered)\s+(?:for|confirm|no|number|is|has)|\badmit\s+card\b|\bhall\s+ticket\b|\binvoice\b|\breceipt\b|"
                        r"\bprep(?:aration|aratory|aring)?\b|\bvoucher\b|\bexam(?:ination)?\s+(?:schedule|appointment|confirmation)\b|\bsample\b|\bnot\s+(?:passed|certified|awarded)\b|\beligib\w+|\bPDUs?\b|\bcontact\s+hours\b|"
-                       r"\bsuspended\b|\brevoked\b|\bcancelled\b|\bwithdrawn\b|\bfail(?:ed|s)?\b|\bintend\w*|\bcandidate\s+for\b", re.I)
+                       r"\bbooked\b|\bbooking\b|\bappointment\b|\bconfirmation\b|\bbring\b|\btest(?:ing)?\s+cent(?:re|er)\b|\battend(?:ed|ance|ing)?\b|\byour\s+exam\w*|\breschedul\w+|\bto\s+be\s+held\b|\bsuspended\b|\brevoked\b|\bcancelled\b|\bwithdrawn\b|\bfail(?:ed|s)?\b|\bintend\w*|\bcandidate\s+for\b", re.I)
 _AWARD = re.compile(  # the words of a certificate that has been granted; 'this is to certify that' alone opens every paper
     r"\b(?:certi\w*cation|certificate|credential|validation|license)\s+(?:number|no|id)\b|\bvalid\s+(?:until|till|through|thru|up\s*to|for)\b|\bexpir(?:y|es|ation)\b|\b(?:awarded|bestowed|granted|holds?|earned)\s+the\s+(?:\w+\s+){0,3}(?:designation|credential|certification|title|\w+)\b|"
     r"\bis\s+certified\s+as\b|\bpassed\s+all\s+requirements\b|\bcompleted\s+all\b|\brecogni[sz]ed\s+(?:by|as)\b", re.I)
@@ -892,6 +974,9 @@ def _certificate(ctx: Ctx, person: dict[str, Any], names: set[str], ref: date | 
             line = next((s for s in [*lines, *(f"{a} {b}" for a, b in zip(lines, lines[1:]))] if any(C._entry_holds(s, x) for x in wanted)), None)
             if line is None or _ATTENDED.search(text) or not _is_award(text):
                 continue
+            if not meta.get("employee_id") and (not _name_stands(text, person) or _namesakes(ctx, person)):  # filed under nobody: only the name says whose it is
+                why = f"possible, not proven: a certificate for {asked} is on file, filed under nobody, and its name could be somebody else's"
+                continue
             if bad := _in_force(text, ref):
                 why = f"a certificate for {asked} is on file, but {bad}"
                 continue
@@ -900,7 +985,7 @@ def _certificate(ctx: Ctx, person: dict[str, Any], names: set[str], ref: date | 
     return None, why
 
 
-_HERE = re.compile(r"virtual\s+galaxy|\bVGIL\b|\bVGIPL\b", re.I)
+_HERE = re.compile(r"virtual\s+galaxy|\bVGIL\b|\bVGIPL\b|\bVGIL\s+fintech\b", re.I)
 
 
 def _other_job(papers: list, role: str) -> str:
@@ -998,7 +1083,11 @@ def assess(ctx: Ctx, person: dict[str, Any], role: str, asks: dict[str, Any], re
 def assign(slots: list[tuple[Any, list[dict[str, Any]]]]) -> dict[Any, dict[str, Any]]:
     """{slot: assessment}: as many slots as can be filled by people who show every condition, each person once; the slots left get the free person who shows
     most. ``slots``: [(slot, its assessments, best first)]."""
-    who = lambda a: str(a["person"].get("id") or a["person"].get("employee_code"))  # noqa: E731
+    first: dict[str, str] = {}  # record -> the record it counts as: two of one name fill one place
+    people = {str(a["person"].get("id") or a["person"].get("employee_code")): a["person"] for _, found in slots for a in found}
+    for i, p in people.items():
+        first[i] = next((first[k] for k in first if _same_person(people[k], p)), i)
+    who = lambda a: first[str(a["person"].get("id") or a["person"].get("employee_code"))]  # noqa: E731
     full = {s: [a for a in found if not a["open"]] for s, found in slots}
     rest = {s: [a for a in found if a["open"] and set(a["open"]) <= a.get("unasked", set())] for s, found in slots}  # only the model's conditions are open
     holder: dict[str, Any] = {}  # person -> slot

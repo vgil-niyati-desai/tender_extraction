@@ -69,6 +69,19 @@ def test_one_doubt_is_enough_and_is_named(word):
     assert not got["stands"] and got["not_shown"] == ["speaks Marathi"]
 
 
+def test_every_paper_is_looked_at_also_where_there_are_many():
+    many = lambda n: {**CASE, "row": {"checks": [], "parts": [CASE["row"]["parts"][0], {"part": "staff", "explanation": "shown", "evidence": [f"c{i}" for i in range(n)]}]},  # noqa: E731
+                      "evidence": [CASE["evidence"][0], *({"id": f"c{i}", "paper": f"paper{i}.pdf", "page": 1, "quote": f"line {i}.", "fact": "x"} for i in range(n))], "pages": {}}
+    model = Model(None)
+    model.json_call = lambda purpose, system, user, **_: model.asked.append(user) or yes(user.count("FINDING "))
+    assert staff_last.winner(SimpleNamespace(llm=model), many(90))["stands"] and len(model.asked) == 3
+    assert all(any(f"line {i}." in u for u in model.asked) for i in range(90)) and "work in the role" not in model.asked[1]
+    model.json_call = lambda purpose, system, user, **_: {"findings": [{"finding": 1, "answer": "no", "why": "a course"}], "open": []} if "line 85." in user else yes(user.count("FINDING "))
+    assert not staff_last.winner(SimpleNamespace(llm=model), many(90))["stands"]
+    model.json_call = lambda purpose, system, user, **_: yes(user.count("FINDING "))
+    assert not staff_last.winner(SimpleNamespace(llm=model), many(staff_last.MOST_TURNS * staff_last.MOST_LINES + 1))["stands"]
+
+
 def test_a_row_without_a_finding_is_never_kept():
     assert not ask({"findings": [], "open": []}, {**CASE, "row": {"checks": [], "parts": [CASE["row"]["parts"][-1]]}})[0]["stands"]
 
@@ -101,7 +114,7 @@ def test_only_rows_of_the_staff_block_come_to_this_check(monkeypatch):
 
 
 @pytest.mark.parametrize("said, read", [
-    ("100 employees, including technical and support staff. PAN card", "100 employees. PAN card"), ("100 employees including 10 engineers", None), ("100 employees, including technical staff, with experience including five Java developers", None),
+    ("100 employees, including technical and support staff. PAN card", "100 employees. PAN card"), ("100 employees including 10 engineers", None), ("100 employees, including technical staff, with experience including five Java developers", "100 employees with experience including five Java developers"), ("100 employees consisting of engineers", None), ("100 employees, including technical staff, each of them a graduate", "100 employees each of them a graduate"),
     ("The Project Manager must have 5 years including 2 in banking", None), ("Minimum 90 regular employees on the rolls", "Minimum 90 employees on the rolls"), ("90 permanent engineers", None), ("At least 100 employees as on 31.03.2026", "At least 100 employees"), ("At least 100 employees as on the date of bid submission", "At least 100 employees")])
 def test_the_row_loses_only_words_that_ask_nothing(said, read):
     crit = {"id": "x", "requirement": said, "_types": ["personnel"]}

@@ -64,7 +64,7 @@ def projects_in(words: str) -> int | None:
 
 # ---------------------------------------------------------------- words that ask nothing
 
-_GRAMMAR = """a an the of and or to for by with who whose which that is are be been has have had having shall should must will would may can it its their his her he she they them this these those as at from on in into
+_GRAMMAR = """a an the of and or to for by with who whose which that is are be been has have had having shall should must will would may can it its their his her he she they them there this these those as at from on in into
 each every all both per any one also following above given least minimum min at-least atleast less than more over exceeding s eg ie viz etc nos number numbers namely i e"""
 _BIDDER = """bidder bidders agency company firm vendor applicant tenderer contractor propose proposes proposed proposing provide provides provided depute deputed deputing deploy deployed deploying deployment nominate nominated engage
 appoint appointed identify name named names offer offered assign assigned submit needs need needed require requires required requirement requirements person persons candidate candidates resource resources personnel
@@ -116,10 +116,31 @@ def _stretch(text: str, start: int, words: set[str]) -> int:
     return len(text)
 
 
+_MONTH_ASKED = r"(?:(?:for|of)\s+)?(?:the\s+)?(?:(?:immediately\s+)?(?:latest|last|preceding|previous)|most\s+recent)\s+(?:wage\s+|calendar\s+)?month(?!s|\w|\s*(?:\d|of\s))"
+_PF = r"\b(?:E?PFO?|ESIC?|ECR|provident\s+fund)\b"
+_LATEST_PF = re.compile(rf"(?P<a>{_PF}[^.;,\d]{{0,40}}?)\s*\(?\b{_MONTH_ASKED}\s*\)?|\b{_MONTH_ASKED}(?:['’]s)?\s+(?P<b>[^.;,\d]{{0,15}}?{_PF})", re.I)
+_PF_PAPER = re.compile(rf"^(?:(?:a|an|the|copy|copies|of|latest|last|recent|most|paid|self|attested|proof)\s+)*{_PF}(?:\s*(?:and|&|/|or)\s*{_PF})*(?:\s+(?:payment|contribution|return))?\s*(?:challans?|returns?|ECR|receipts?)?(?:\s+(?:cop(?:y|ies)|latest))*$", re.I)
+
+
+def _latest(text: str) -> str:
+    """'PF challan of the latest month' is the latest challan; 'of the last 3 months' and 'of March 2026' stay as they are: a number or a date is a condition."""
+    return _LATEST_PF.sub(lambda m: f"{m.group('a')} latest " if m.group("a") else f"latest {m.group('b')}", text)
+
+
+def to_enclose(stretch: str) -> tuple[list[str], str]:
+    """(the PF and ESI papers of a stretch that the row only wants handed in, the rest): no number, date, person or company is tied to them (coordinator, 24 Dec; DECISIONS 16)."""
+    ours, rest = [], []
+    for piece in re.split(r"\s*[;,]\s*|\s+(?:and|along\s+with|together\s+with|as\s+well\s+as)\s+", stretch):
+        bare = " ".join(piece.split()).strip(" .()")
+        (ours if _PF_PAPER.match(bare) else rest).append(bare)
+    ours = [f"latest {' '.join(re.sub(r'(?i)\b(?:the\s+)?latest\b', ' ', x).split())}" if re.search(r"\blatest\b", x, re.I) else x for x in ours if x]
+    return ours, ", ".join(x for x in rest if x)
+
+
 def paper_stretches(text: str) -> list[str]:
     """The stretches of a row's own words that say which papers to give ('enclose CV and copy of appointment letter'), as _harmless_out takes them out."""
     out = []
-    for sentence in sentences(text):
+    for sentence in sentences(_latest(text)):
         for m in _GIVE.finditer(sentence):
             if (end := _stretch(sentence, m.end(), PAPERS)) > m.end():
                 out.append(sentence[m.end():end])
@@ -211,6 +232,7 @@ def proofs(texts: Iterable[str], roles: Iterable[str] = ()) -> dict[str, list[st
 
 def _harmless_out(text: str) -> str:
     """The text without the stretches that ask nothing of the people: which papers to give, no change of staff later, whose staff counts, for what the people are."""
+    text = _latest(text)
     text = re.sub(r"\b(?<=bidder )(?:shall|must|should|has\s+to)\s+(?:en)?list\b", " ", text, flags=re.I)  # 'the bidder shall list not fewer than 20 ...'
     text = _LEAVING_OUT.sub(" ", _PURPOSE.sub(" ", _ONE_PERSON.sub(" ", text)))
     for m in reversed(list(_GIVE.finditer(text))):
@@ -285,8 +307,10 @@ def _own(sentence: str, role: str, others: list[str]) -> str | None:
         return said
     at = said.index("§")
     after, before = said.find("¤", at), said.rfind("¤", 0, at)
-    begins = max([before + 1, *(before + 1 + m.end() for m in re.finditer(r",|\band\b|\bwith\b", said[before + 1:at]))]) if before >= 0 else 0  # 'a ¤ on its payroll and a §'
-    return said[begins:after if after >= 0 else len(said)]
+    begins = max([before + 1, *(before + 1 + m.end() for m in re.finditer(r",|\band\b|\bwith\b|\bincluding\b", said[before + 1:at], re.I))]) if before >= 0 else 0  # 'a ¤ on its payroll and a §'
+    if after < 0:
+        return said[begins:]
+    return re.sub(rf"(?:,|\band\b)\s*(?:(?:at\s+least|minimum(?:\s+of)?|not\s+(?:less|fewer)\s+than|more\s+than|over|an?)\s+)*(?:{N}\s+)?$", " ", said[begins:after], flags=re.I)  # '... and 100 ¤': their number is theirs
 
 
 def own_text(text: str, role: str, others: list[str]) -> str:

@@ -31,7 +31,7 @@ def months(text, ref=REF):
 def test_jobs_are_read_with_their_line_and_studies_and_projects_are_no_jobs():
     got = cv.jobs(CV)
     assert [(j["start"], j["end"]) for j in got] == [(date(2019, 6, 1), None), (date(2014, 4, 1), date(2019, 5, 1)), (date(2012, 3, 1), date(2014, 4, 1))]
-    assert got[1] == {"start": date(2014, 4, 1), "end": date(2019, 5, 1), "page": 1, "quote": "Senior Developer, Sample Systems | 04/2014 to 05/2019"}
+    assert got[1] == {"start": date(2014, 4, 1), "end": date(2019, 5, 1), "page": 1, "quote": "Senior Developer, Sample Systems | 04/2014 to 05/2019", "named": True}
     assert cv.months_worked(got, REF) == 25 + 61 + 80
 
 

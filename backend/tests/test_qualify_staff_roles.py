@@ -18,7 +18,7 @@ ASKED = {"evidence_required": "CVs of the key personnel"}
 
 
 def cv_text(title, since, degree="B.E. (Computer), Example University, 2006 - 2010", extra=""):
-    return f"Curriculum Vitae\n{title}\nWork Experience\n{title}, Example Soft Pvt Ltd ({since} - Present)\n{extra}\nEducation\n{degree}\n"
+    return f"Curriculum Vitae\n{title}\nWork Experience\n{title}, Virtual Galaxy Infotech Ltd ({since} - Present)\n{extra}\nEducation\n{degree}\n"
 
 
 class PMS:
@@ -203,7 +203,7 @@ def test_certified_people_without_a_named_certificate_are_for_a_person_to_judge(
 
 
 @pytest.mark.parametrize("role, line, fits", [
-    ("Mobile Lead", "Mobile: +91 98 in Pune", False), ("Mobile Lead", "Mobile App Lead, Example Soft", True), ("Mobile Lead", "Mobile developer", False),
+    ("Mobile Lead", "Mobile: +91 98 in Pune", False), ("Mobile Lead", "Mobile App Lead, Virtual Galaxy", True), ("Mobile Lead", "Mobile developer", False),
     ("AI/ML Lead", "AI tools: Copilot", False), ("AI/ML Lead", "Lead - Machine Learning", False), ("AI/ML Lead", "Machine Learning Team Lead", True), ("AI/ML Lead", "Head of AI", True),
     ("Solution/Security Architect", "Solution provider", False), ("Solution/Security Architect", "Security Architect at Sample Ltd", True), ("Solution/Security Architect", "Solutions Architect", True),
     ("Test lead", "QA Lead | Example", True), ("Test lead", "Software Tester", False), ("Project Manager", "Assistant Project Manager", False), ("Project Manager", "Sr. Project Manager", True),
@@ -552,19 +552,19 @@ def _jobs(head, job):
     return f"Curriculum Vitae\n{head}\nWork Experience\n{job}\nEducation\nB.E. (Computer), Example University, 2006 - 2010\n"
 
 
-SALES = "Sales Officer, Example Soft Pvt Ltd (Jan 2012 - Present)"
+SALES = "Sales Officer, Virtual Galaxy Infotech Ltd (Jan 2012 - Present)"
 
 
 @pytest.mark.parametrize("head, job", [
     ("Seeking a position as Project Manager", SALES), ("Project Manager", SALES), ("Office Assistant", SALES + "\nPrepared weekly reports for the Project Manager"),
-    ("Trainer", "Trainer, Example Soft Pvt Ltd (Jan 2012 - Present)\nTraining to Project Manager and team"), ("Clerk", "Clerk, Example Soft Pvt Ltd (Jan 2012 - Present)\nDaily meetings, Project Manager, client")])
+    ("Trainer", "Trainer, Virtual Galaxy Infotech Ltd (Jan 2012 - Present)\nTraining to Project Manager and team"), ("Clerk", "Clerk, Virtual Galaxy Infotech Ltd (Jan 2012 - Present)\nDaily meetings, Project Manager, client")])
 def test_r1_a_line_that_names_the_role_is_no_job(head, job):
     [got] = judge([{"designation": "PROJECT MANAGER", "cvs": [_jobs(head, job)]}], row(years=5))
     assert got["verdict"] == UTV
 
 
-@pytest.mark.parametrize("job", ["Project Manager, Example Soft Pvt Ltd (Jan 2012 - Present)", "Example Soft Pvt Ltd (Jan 2012 - Present)\nProject Manager", "Designation: Project Manager\nExample Soft Pvt Ltd (Jan 2012 - Present)",
-                                 "Project Manager\nExample Soft Pvt Ltd, Nagpur\nJan 2012 - Present", "Jan 2012 - Present\nExample Soft Pvt Ltd\nWorking as a Project Manager"])
+@pytest.mark.parametrize("job", ["Project Manager, Virtual Galaxy Infotech Ltd (Jan 2012 - Present)", "Virtual Galaxy Infotech Ltd (Jan 2012 - Present)\nProject Manager", "Designation: Project Manager\nVirtual Galaxy Infotech Ltd (Jan 2012 - Present)",
+                                 "Project Manager\nVirtual Galaxy Infotech Ltd, Nagpur\nJan 2012 - Present", "Jan 2012 - Present\nVirtual Galaxy Infotech Ltd\nWorking as a Project Manager"])
 def test_r1_the_title_of_a_dated_job_is_the_role_in_every_usual_layout(job):
     assert judge([{"designation": "PROJECT MANAGER", "cvs": [_jobs("Asha", job)]}], row(years=5))[0]["verdict"] == MEETS
 
@@ -746,18 +746,18 @@ def test_r15_any_of_is_read_only_between_the_names_or_right_before_them(words, a
 
 NEXT_LINE = ["Project Manager: Ravi Shah", "Project Manager - Ravi Shah", "Project Manager for client: Ravi Shah", "Under Project Manager", "Supported Project Manager, clients", "Project Manager was my superior",
              "Project Manager, Ravi Shah", "Project Manager (Ravi Shah)", "Escalated issues to Project Manager", "Project Manager at client side was Ravi", "With Project Manager", "Project Manager and me", "Acting for Project Manager"]
-SAME_LINE = ["Sales Officer under Project Manager, Example Soft", "Sales Officer, Example Soft, Project Manager Ravi Shah", "Office of the Project Manager, Clerk", "Project Manager (Trainee)", "Project Manager certification course, Example Institute",
+SAME_LINE = ["Sales Officer under Project Manager, Virtual Galaxy", "Sales Officer, Virtual Galaxy, Project Manager Ravi Shah", "Office of the Project Manager, Clerk", "Project Manager (Trainee)", "Project Manager certification course, Example Institute",
              "Clerk to Project Manager", "Secretary / Project Manager office", "Project Manager: Ravi Shah", "Junior to Project Manager", "Internship as Project Manager"]
 
 
-@pytest.mark.parametrize("job", [*(f"{who}\n{line}" for line in NEXT_LINE for who in (SALES, "Example Soft Pvt Ltd (Jan 2012 - Present)\nSales Officer")), f"{SALES}\nTeam Lead: Ravi\nProject Manager, Ravi Shah",
+@pytest.mark.parametrize("job", [*(f"{who}\n{line}" for line in NEXT_LINE for who in (SALES, "Virtual Galaxy Infotech Ltd (Jan 2012 - Present)\nSales Officer")), f"{SALES}\nTeam Lead: Ravi\nProject Manager, Ravi Shah",
                                  *(f"{line} (Jan 2012 - Present)" for line in SAME_LINE)])
 def test_r16_every_dated_job_has_one_title_and_it_must_be_the_role(job):
     assert judge([{"designation": "PROJECT MANAGER", "cvs": [_jobs("Asha", job)]}], row(years=5))[0]["verdict"] != MEETS
 
 
-@pytest.mark.parametrize("job", ["Working with Example Soft as Project Manager since Jan 2012", "Project Manager | Example Soft | Jan 2012 - Present", "1. Example Soft Pvt Ltd, Project Manager, 01/2012 to till date", "Senior IT Project Manager, Example Soft (Jan 2012 - Present)",
-                                 "Organisation: Example Soft\nDesignation: Project Manager\nDuration: Jan 2012 - Present", "Project Manager - IT Infrastructure\nExample Soft Pvt Ltd\nJan 2012 - Present"])
+@pytest.mark.parametrize("job", ["Working with Virtual Galaxy as Project Manager since Jan 2012", "Project Manager | Virtual Galaxy | Jan 2012 - Present", "1. Virtual Galaxy Infotech Ltd, Project Manager, 01/2012 to till date", "Senior IT Project Manager, Virtual Galaxy (Jan 2012 - Present)",
+                                 "Organisation: Virtual Galaxy\nDesignation: Project Manager\nDuration: Jan 2012 - Present", "Project Manager - IT Infrastructure\nVirtual Galaxy Infotech Ltd\nJan 2012 - Present"])
 def test_r16_the_usual_ways_to_write_a_job_are_still_read(job):
     assert judge([{"designation": "PROJECT MANAGER", "cvs": [_jobs("Asha", job)]}], row(years=5))[0]["verdict"] == MEETS
 
@@ -881,11 +881,11 @@ def test_r25_the_words_around_the_years_are_kept(role, tail):
         assert judge([short], asks)[0]["verdict"] != MEETS, (years, tail)
 
 
-TITLE = "Example Mills (Jan 2010 - Dec 2010)\nProject Manager\nExample Soft Pvt Ltd (Jan 2011 - Present)\n"
+TITLE = "Example Mills (Jan 2010 - Dec 2010)\nProject Manager\nVirtual Galaxy Infotech Ltd (Jan 2011 - Present)\n"
 
 
-@pytest.mark.parametrize("job", [TITLE + "Selling cloth", TITLE + "Sales Officer (Trainee)", TITLE + "Reports: Head Clerk", "Project Development Manager, Example Soft (Jan 2011 - Present)", "Project Office Manager, Example Soft (Jan 2011 - Present)",
-                                 "Clerk\nExample Mills (Jan 2011 - Present)\nProject Manager\nExample Soft Pvt Ltd (Jan 2010 - Dec 2010)"])
+@pytest.mark.parametrize("job", [TITLE + "Selling cloth", TITLE + "Sales Officer (Trainee)", TITLE + "Reports: Head Clerk", "Project Development Manager, Virtual Galaxy (Jan 2011 - Present)", "Project Office Manager, Virtual Galaxy (Jan 2011 - Present)",
+                                 "Clerk\nExample Mills (Jan 2011 - Present)\nProject Manager\nVirtual Galaxy Infotech Ltd (Jan 2010 - Dec 2010)"])
 def test_r27_years_in_the_role_need_a_title_that_can_belong_to_no_other_job(job):
     asks = {**row(years=10), "requirement": "The bidder must propose 1 Project Manager with 10 years as Project Manager"}
     assert judge([{"designation": "PROJECT MANAGER", "cvs": [_jobs("Asha", job)]}], asks)[0]["verdict"] != MEETS
@@ -893,7 +893,7 @@ def test_r27_years_in_the_role_need_a_title_that_can_belong_to_no_other_job(job)
 
 def test_r27_a_clear_layout_still_counts_the_years():
     asks = {**row(years=10), "requirement": "The bidder must propose 1 Project Manager with 10 years as Project Manager"}
-    job = "Project Manager\nExample Soft Pvt Ltd (Jan 2012 - Present)\nProject Manager\nExample Mills (Jan 2010 - Jan 2012)"
+    job = "Project Manager\nVirtual Galaxy Infotech Ltd (Jan 2012 - Present)\nProject Manager\nExample Mills (Jan 2010 - Jan 2012)"
     assert judge([{"designation": "PROJECT MANAGER", "cvs": [_jobs("Asha", job)]}], asks)[0]["verdict"] == MEETS
 
 
