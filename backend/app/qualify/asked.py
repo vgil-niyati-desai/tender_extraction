@@ -130,7 +130,7 @@ def paper_stretches(text: str) -> list[str]:
     return [" ".join(x.split()).strip(" ,.;") for x in out if x.strip(" ,.;")]
 
 
-_FORM_NAME = re.compile(r"\(?\s*\b(?:(?:in|as\s+per|on)\s+)?(?:the\s+)?(?:(?:prescribed|enclosed|given|attached)\s+)?(?:[A-Z]{1,3}\s+)?(?:form(?:at)?|annexure|appendix|proforma|schedule)\b(?:\s*[-–]?\s*(?:[A-Z]{1,3}\s*[-–.]?\s*)?(?:\d+[A-Z]?|[IVXLC]+|[A-Z])(?![a-z]))?(?:\s+part\s+\w{1,3}\b)?\s*\)?", re.I)
+_FORM_NAME = re.compile(r"\(?\s*\b(?:(?:in|as\s+per|on)\s+)?(?:the\s+)?(?:(?:prescribed|enclosed|given|attached)\s+)?(?:(?:PQ|TQ|RFP|EOI|NIT)\s+)?(?:form(?:at)?|annexure|appendix|proforma|schedule)\b(?:\s*[-–]?\s*no\b)?(?:\s*[-–]?\s*(?:[A-Z]{1,3}\s*[-–.]?\s*)?(?:\d+[A-Z]?|[IVXLC]+|[A-Z])(?![a-z]))?(?:\s+part\s+\w{1,3}\b)?\s*\)?", re.I)
 _CV = re.compile(r"\bcvs?\b|\bcurriculum\s+vitae\b|\bresumes?\b|\bbio-?\s?data\b", re.I)
 _CV_WORDS = set("""a an the of for each every all any key proposed personnel person persons staff team member members expert experts professional professionals resource resources candidate candidates employee employees detailed detail details updated latest
 recent complete copy copies submit enclose individual concerned such these their along""".split())
@@ -162,7 +162,7 @@ def _kind_of_paper(alt: str, roles: Iterable[str]) -> tuple[str, str, str]:
         about = _CV.sub(" ", bare)
         for r in roles:  # 'CV of the Project Manager'
             about = re.sub(_phrase(r), " ", about, flags=re.I)
-        return ("cv" if not rest(about, _CV_WORDS) and signers <= _OWN_WORDS | {"candidate", "employer", "client", "himself", "herself", "themselves", "previous", "present", "current"} else "other"), alt, signed
+        return ("cv" if not rest(about, _CV_WORDS) and signers <= _OWN_WORDS | {"candidate", "himself", "herself", "themselves"} else "other"), alt, signed
     if not ours:
         return "other", alt, ""
     if _PAYROLL_NOUN.search(bare) and not rest(bare, _PAYROLL_WORDS):
@@ -182,12 +182,17 @@ def proofs(texts: Iterable[str], roles: Iterable[str] = ()) -> dict[str, list[st
     roles = list(roles)
     for text in texts:
         text = _TAX_FORM.sub(r"tax-paper-\1", str(text or ""))
-        text = _GIVE.sub(" ", _GIVEN.sub(" ", re.sub(r"\b(signed|attested)\s+and\s+(?:stamped|sealed)\b", r"\1", _FORM_NAME.sub(" ", text), flags=re.I)))
+        text = _GIVE.sub(" ", _GIVEN.sub(" ", re.sub(r"\b(signed|attested)\s+and\s+(?:stamped|sealed)\b", r"\1", re.sub(r"\bno\.\s*(?=\w)", "no ", text, flags=re.I), flags=re.I)))
         text = _BY_ONE_OF.sub(lambda m: m.group(0).replace(",", " or "), text)
         for piece in _JOIN.split(text):
             found = []
             for alt in re.split(r"\bor\b", piece, flags=re.I):
-                alt = re.sub(r"tax-paper-", "Form ", " ".join(alt.split()).strip(" .()[]:"))
+                whole = " ".join(alt.split()).strip(" .()[]:")
+                alt = " ".join(_FORM_NAME.sub(" ", alt).split()).strip(" .()[]:")  # 'CVs in Form F-7'
+                if whole and not alt:  # a form that stands alone: whose it is nobody says ('CV, Form 12')
+                    found.append(("other", whole, ""))
+                    continue
+                alt = alt.replace("tax-paper-", "Form ")
                 if (m := _SIGNED.match(alt)) and m.end() == len(alt) and {w.lower() for w in _words(alt)} <= _OWN_WORDS | {"signed", "attested", "certified", "countersigned", "verified", "candidate"}:
                     out["signed"].append(alt)  # 'CVs of the team, signed'
                     continue

@@ -1128,7 +1128,7 @@ def test_r46_a_cv_is_the_proof_only_where_no_other_paper_is_asked(proof, words, 
         assert got["verdict"] == PARTIAL and any("the tender's own proof is still to be added" in g and held in g for g in got["gaps"])
 
 
-@pytest.mark.parametrize("proof, says", [("CVs and undertaking", "undertaking"), ("CV signed by the HR head", "CV signed by the HR head"), ("CVs duly attested by the employer", "CV duly attested by the employer")])
+@pytest.mark.parametrize("proof, says", [("CVs and undertaking", "undertaking"), ("CV signed by the HR head", "CV signed by the HR head"), ("CVs duly attested by the candidate", "CV duly attested by the candidate")])
 def test_r46_what_the_bidder_writes_or_signs_is_named_to_enclose(proof, says):  # DECISIONS 16
     got = judge([manager()], {**row(years=10), "requirement": PLAIN_ASK, "evidence_required": proof})[0]
     assert got["verdict"] == MEETS and f"to enclose with the bid: {says}" in got["actions"]
@@ -1197,11 +1197,43 @@ def test_r50_the_payroll_return_of_a_mixed_row_is_the_headcounts_paper(tmp_path)
     assert not staff.cv_is_proof({**row(), "evidence_required": "CVs and payroll return"})
 
 
-@pytest.mark.parametrize("proof", ["CVs to be submitted", "Submit CVs", "CVs shall be enclosed in the prescribed format", "CV duly signed and stamped by the authorised signatory", "CVs of the proposed team members, signed", "Copy of CV", "Curriculum Vitae (CV) of each expert", "CV in Annexure V format"])
+@pytest.mark.parametrize("proof", ["CVs to be submitted", "Submit CVs", "CVs shall be enclosed in the prescribed format", "CV duly signed and stamped by the authorised signatory", "CVs of the proposed team members, signed", "Copy of CV", "Curriculum Vitae (CV) of each expert", "CV in Annexure V format", "CV in Form No. 4", "CVs (PQ Form 4 Part B)", "CV as per Annexure-XIII"])
 def test_r51_plain_ways_to_ask_for_a_cv(proof):
     assert staff.cv_is_proof({**row(), "evidence_required": proof})
 
 
-@pytest.mark.parametrize("proof", ["CV with copies", "CV (with certificates)", "CV supported by documents", "CV or experience letters, and PAN", "CVs, signed by the auditor"])
+@pytest.mark.parametrize("proof", ["CV with copies", "CV (with certificates)", "CV supported by documents", "CV or experience letters, and PAN", "CVs, signed by the auditor", "CV signed by previous employer", "CV certified by employer client", "CVs duly attested by the employer", "CV attested by the client",
+                                   "CV and ITR Form V", "CV, form 12", "CV and Form No. 16"])
 def test_r48_a_paper_that_is_not_named_clearly_holds_too(proof):
     assert not staff.cv_is_proof({**row(), "evidence_required": proof})
+
+
+@pytest.mark.parametrize("proof", ["Copies of certificates", "Certificates", "Valid certificates of the staff", None])
+@pytest.mark.parametrize("words, role", [("The bidder must have 2 staff with CISA", "staff"), ("The bidder must have at least 2 CISA certified professionals", "professionals"), ("At least 2 employees holding CISA certification", "employees")])
+def test_r52_a_count_of_certified_people_is_met_by_their_certificates(tmp_path, words, role, proof):
+    ask = {"requirement": words, "stage": "bid", "category": "personnel", "evidence_required": proof, "personnel": [{"role": role, "count": 2}]}
+    for n, payroll in enumerate((160, None)):
+        got = _with_cisa(tmp_path / str(n), ask, 2, payroll)
+        assert got["verdict"] == MEETS, (payroll, got["gaps"])
+        assert _with_cisa(tmp_path / f"{n}-one", ask, 1, payroll)["verdict"] == PARTIAL
+        assert _with_cisa(tmp_path / f"{n}-none", ask, 0, payroll)["verdict"] == UTV  # the payroll return says nothing of certificates
+
+
+def test_r52_another_paper_beside_the_certificates_still_holds(tmp_path):
+    ask = {"requirement": "The bidder must have 2 employees on its payroll with CISA", "stage": "bid", "category": "personnel", "evidence_required": "Copies of certificates and appointment letters", "personnel": [{"role": "employees", "count": 2}]}
+    assert any("appointment letters" in g for g in _with_cisa(tmp_path, ask, 2, 160)["gaps"])
+
+
+def _with_cisa(tmp_path, ask, holders, payroll):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    make = PMS.__init__
+
+    def filed(self, *a, **kw):
+        make(self, *a, **kw)
+        for k in range(holders):
+            self.docs[f"d{k}"] = ({"id": f"d{k}", "file_name": f"d{k}.pdf", "document_type": "Certification", "employee_id": f"p{k + 1}"},
+                                  {"1": f"{NAMES[k].title()}\nCertified Information Systems Auditor\nCISA\nCertification number 12\n05.05.2024, valid until 04.05.2027"})
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(PMS, "__init__", filed)
+        return _scored(tmp_path, ask, payroll=payroll, people=[{"full_name": n.title(), "certifications": ["CISA"]} for n in NAMES[:2]], on_return=NAMES[:2])["criteria"][0]

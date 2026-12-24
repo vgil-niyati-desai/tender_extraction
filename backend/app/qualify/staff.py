@@ -311,7 +311,9 @@ def personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str
     parts = say_who_counts(ctx, C.check_personnel(ctx, crit, bag))
     ref = P.reference_date(crit.get("requirement") or "", ctx.bid_date)[0]
     parts = _payroll_rule(ctx, crit, bag, parts)
-    papers = proofs_asked({**crit, "also": True})
+    if (certified := {a["count"] for a in certified_asks(crit)}) and not _PAID.search(str(crit.get("requirement") or "")):  # '10 staff with CISA' is no headcount of 10 beside it
+        parts = [p for p in parts if not ((m := re.match(r"At least (\d+) employees", str(p["part"]))) and int(m.group(1)) in certified)]
+    papers = proofs_asked({**crit, "also": True}, bool(certified))  # 'copies of certificates' are what the certified part shows
     if head := next((p for p in parts if p.get("payroll_shown") is not None), None):  # the return shows the number; what else the tender wants beside it is named
         head["actions"] = [*(head.get("actions") or []), *(f"{C.TO_ENCLOSE}{x}" for x in papers["own"])]
         if papers["other"]:  # a paper of somebody else that is asked as proof and is not shown (DECISIONS 13a, 16)
