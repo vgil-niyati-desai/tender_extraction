@@ -11,6 +11,7 @@ from . import patterns as P
 
 ASKED = re.compile(r"\b(?:excluding|without|exclusive\s+of|not\s+includ\w+|net\s+of)\s+(?:any\s+|the\s+)?(?:(?!and\b)\w+\s+){0,3}?other\s+income\b|\bother\s+income\b[^.;]{0,40}\b(?:not|excluded|ignored)\b|"
                    r"\brevenues?\s+from\s+(?:business\s+|core\s+)?operations?\b", re.I)
+SHOWN = "the audited profit and loss accounts print the same sums as revenue from operations, so other income is not in them"
 _LINE = re.compile(r"[^\n]*\brevenues?\s+from\s+operations?\b[^\n]*", re.I)
 
 

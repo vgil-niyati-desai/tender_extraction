@@ -137,7 +137,7 @@ def test_a_demand_without_a_result_holds_the_row(tmp_path, demand):
 def test_a_figure_the_model_leaves_out_holds_the_row(tmp_path):
     row = {**GST, "requirement": "The bidder should have valid GST registration for 7 years as per clause 4.2."}
     got = _real(tmp_path, _Cover(_says(("valid GST registration", [1], "yes"))), row)
-    assert got["verdict"] == "Unable to Verify" and got["not_confirmed"] == ["7"]
+    assert got["verdict"] == "Unable to Verify" and got["not_confirmed"] == ["7", "for 7 years as per clause 4.2."]
 
 
 def test_a_demand_of_another_kind_goes_through_its_own_check(tmp_path):

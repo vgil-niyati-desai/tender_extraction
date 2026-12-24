@@ -128,6 +128,8 @@ def _ask_winner(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any], judge: 
     condition = str(verdict.get("judged_version") or crit.get("requirement") or "")
     enclosed = [w for w in words if bidders_own_paper(w, condition)]  # DECISIONS 16: listed, never a reason against the row
     words = [w for w in words if w not in enclosed]
+    listed = " ".join([str(verdict.get("actions") or ""), *(str(p.get("part")) for p in verdict.get("parts") or [] if p.get("formality"))]).lower()
+    enclosed += [str(w) for w in (got.get("enclose") or [] if isinstance(got, dict) else []) if str(w).lower() not in listed]
     if enclosed:
         verdict = {**verdict, "actions": list(dict.fromkeys([*(verdict.get("actions") or []), *(f"{checks.TO_ENCLOSE}{w}" for w in enclosed)]))}
     if error:

@@ -1115,7 +1115,7 @@ def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
         used = {fy: next((c["values"][fy] for c in certs if c["ev"].get(fy) in res["evidence_ids"]), 0.0) for fy in window}
         if same := operating_revenue.same_as_accounts(_fy_docs(ctx, ("Financial Statement",)), {fy: v for fy, v in used.items() if v}, bag) if all(used.values()) else []:
             tp["evidence_ids"] = list(dict.fromkeys([*tp["evidence_ids"], *same]))
-            tp["explanation"] += "; the audited profit and loss accounts print the same sums as revenue from operations, so other income is not in them"
+            tp["explanation"] += f"; {operating_revenue.SHOWN}"
     if doubts:
         tp["needs_review"] = [*(tp.get("needs_review") or []), *(f"provisional or un-audited figure: {x}" for x in dict.fromkeys(doubts))]
     if per.get("assumed"):
