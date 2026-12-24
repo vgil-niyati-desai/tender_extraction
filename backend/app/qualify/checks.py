@@ -1312,12 +1312,17 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
     if summed:
         shown += f"; FY {', '.join(sorted(summed))} added up as share capital plus reserves and surplus of the audited balance sheet"
     mode = yearly.mode_of(amounts.clause(req, "net_worth"))
-    if low and mode.way == "some" and len(window) - len(low) - len(missing) >= mode.n:  # 'positive in two years out of the last three'
+    if (low or missing) and found and mode.way == "some" and len(window) - len(low) - len(missing) >= mode.n:  # 'positive in two years out of the last three'
         parts.append(part(label.replace(" for FY", f" {mode.said}, FY", 1), "net_worth", MEETS, f"net worth {shown}: {len(window) - len(low) - len(missing)} of {len(window)} years, {mode.n} needed", ids))
         low, missing, settled = [], [], True
     else:
         settled = False
-    if low and mode.way == "open" and len(low) < len(window) - len(missing):  # 'not less than X in any of the last three years': every year, or one of them
+    good = len(window) - len(low) - len(missing)
+    if low and missing and mode.way == "some" and good < mode.n <= good + len(missing):  # a year PMS does not hold may be the one that is needed: missing proof, no refusal
+        parts.append(part(label.replace(" for FY", f" {mode.said}, FY", 1), "net_worth", PARTIAL if good else UTV, f"net worth {shown}: {good} of the {mode.n} years needed; FY {', '.join(missing)} not in PMS", ids,
+                          gaps=[f"net worth for FY {', '.join(missing)} not in PMS"], fixable=[f"CA net-worth certificate for FY {', '.join(missing)}"]))
+        low, missing, settled = [], [], True
+    if low and mode.way == "open" and len(low) < len(window):  # 'not less than X in any of the last three years': every year, or one of them
         parts.append(part(label, "net_worth", UTV, f"the condition does not say whether one year is enough: net worth {shown}; not above the minimum in FY {', '.join(low)}", ids, gaps=["whether every year or one of them must reach the net worth"]))
         parts[-1]["actions"] = ["ask the authority whether one of the years is enough"]
         low, missing, settled = [], [], True
@@ -1552,8 +1557,8 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
         if per.get("assumed"):
             p["explanation"] = f"Years {per['how']}. " + p["explanation"]
         return [p] + left
-    if low and unsaid_any and len(low) < len(window) - len(missing):
-        p = part(label, "profit", UTV, f"the condition does not say whether one year is enough: {shown}", ids, gaps=["whether every year or one of them must show the profit"], notes=notes)
+    if low and unsaid_any and len(low) < len(window):  # a year that is good, or one PMS does not hold
+        p = part(label, "profit", UTV, f"the condition does not say whether one year is enough: {shown}" + (f"; FY {', '.join(missing)} not shown" if missing else ""), ids, gaps=["whether every year or one of them must show the profit"], notes=notes)
     elif low:
         what = ", ".join(f"FY {fy} ₹{chosen[fy][1]:,.0f}" for fy in low)
         p = part(label, "profit", DNM, f"net profit after tax is {'a loss' if any(chosen[fy][1] < 0 for fy in low) else 'not above the minimum'}"
@@ -4576,8 +4581,8 @@ def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
     low = [fy for fy in value if fy not in good]
     wanted = ask.mode.n if ask.mode.way == "some" else len(set(years) | set(absent))
     asked_for = f"₹{need / 1e5:,.2f} lakh" if not ask.ratio else f"{need:g}"
-    if ask.mode.way == "open" and good and low:
-        return [part(label, "liquid_assets", UTV, f"{said}; the condition does not say whether one year is enough", ids, gaps=["whether every year or one of them must reach it"])]
+    if ask.mode.way == "open" and low and (good or absent):  # a year that is good, or one PMS does not hold
+        return [part(label, "liquid_assets", UTV, f"{said}; the condition does not say whether one year is enough" + (f"; FY {', '.join(absent)} not readable in PMS" if absent else ""), ids, gaps=["whether every year or one of them must reach it"])]
     if absent and len(good) >= wanted:
         absent = []
     if len(good) >= wanted and not absent:
