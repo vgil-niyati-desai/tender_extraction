@@ -285,3 +285,16 @@ def test_c11_one_year_is_365_days():
     ("Financial Score of a Bidder = {( Financial Bid of L1 / Financial Bid of the Bidder )×100} %", False), ("Technical score / L1 price x 100", False)])
 def test_c12_formulas(text, wrong):
     assert _reversed(text) is wrong
+
+
+# ---------------------------------------------------------------- details of the shared key's form (FORMAT_CPF.md)
+
+def test_guarantee_fee_and_evaluated_prices():
+    text = "The Performance Guarantee shall be submitted within 15 days of the award."
+    got = _one(text, topic="security_timing", number=15, unit="days")
+    assert (got["number"], got["unit"], flags.flag(got, P)["flag"]) == (15, "days", "info")
+    assert _one("Tender fee Rs. 5,000/- + GST", topic="tender_fee", number=5000, unit="INR", who=["extra"])["who"] == ["extra"]
+    assert _one("INR 23,600/- including GST", topic="tender_fee", number=23600, unit="INR", who=["extra"])["unread"]
+    assert not _one("Tender fee Rs. 1000/-", topic="tender_fee", number=1000, unit="INR")["unread"]
+    said = lambda who, text: [f["topic"] for f in findings({"price_rules": [{**_one(text, topic="evaluated_part", who=[who]), "id": "PR-1"}]})]  # noqa: E731
+    assert said("part", "Section A Cost will be considered for QCBS evaluation only.") == ["evaluated_part"] and said("all", "Total of A & B shall be considered in Financial Evaluations") == []

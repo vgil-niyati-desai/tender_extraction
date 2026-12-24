@@ -18,12 +18,12 @@ export const FINDING = {
 /** Groups in the order a bid team reads them, each topic with its plain name. */
 export const TERM_GROUPS = [
   { key: 'bid', label: 'Before the bid', topics: { emd: 'EMD', emd_exemption: 'Exemption from the EMD or fee', tender_fee: 'Tender fee', integrity_pact: 'Integrity pact', insurance: 'Insurance', local_content: 'Local content' } },
-  { key: 'money', label: 'Money', topics: { performance_security: 'Performance guarantee', retention: 'Money held back', advance_payment: 'Advance', payment_milestone: 'Payment milestone', payment_period: 'Time until payment', pay_when_paid: 'Paid only when the buyer is paid', delay_damages: 'Damages for delay' } },
+  { key: 'money', label: 'Money', topics: { performance_security: 'Performance guarantee', security_timing: 'Guarantee: when it is due', security_validity: 'Guarantee: how long it is valid', retention: 'Money held back', advance_payment: 'Advance', payment_milestone: 'Payment milestone', payment_period: 'Time until payment', pay_when_paid: 'Paid only when the buyer is paid', delay_damages: 'Damages for delay' } },
   { key: 'service', label: 'Service and time', topics: { sla_uptime: 'Uptime', sla_penalty: 'Service deductions', warranty: 'Warranty', support_period: 'Support and maintenance', contract_period: 'Contract period', extension: 'Extension' } },
   { key: 'legal', label: 'Legal', topics: { liability: 'Limit of liability', indemnity: 'Indemnity', termination_convenience: 'Ended without fault', termination_default: "Ended for the bidder's fault", ip_ownership: 'Who owns the software', source_code: 'Source code', data_location: 'Where data must be', jurisdiction: 'Court and law', arbitration: 'Arbitration' } },
 ]
 export const RULE_LABELS = {
-  tax_basis: 'Taxes', bid_validity: 'Bid validity', firm_price: 'Firm prices', award_rule: 'Who wins', price_formula: 'Price score', evaluated_part: 'What counts in the evaluation',
+  tax_basis: 'Taxes', bid_validity: 'Bid validity', firm_price: 'Firm prices', award_rule: 'Who wins', price_formula: 'Price score', price_basis: 'How prices are asked', evaluated_part: 'What counts in the evaluation',
   price_limit: 'Limits on the price', blank_price: 'Empty or zero prices', arithmetic: 'Which figure wins', price_envelope: 'Where prices may stand', separate_price_file: 'Price form in another file',
   reverse_auction: 'Reverse auction', stated_count: 'Numbers in the scope',
 }

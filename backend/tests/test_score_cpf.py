@@ -1,0 +1,153 @@
+"""The scorer for keys of the form cpf_key/1. All cases are invented; a wrong output must lose points."""
+import copy
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "benchmark"))
+import score_cpf as S  # noqa: E402
+
+
+def _e(topic, kind, value=None, check=(), page=1, **more):
+    status = "stated" if value is not None else "not_stated"
+    return {"topic": topic, "kind": kind, "status": status, "value": value or {}, "check": list(check), "says": "x", "evidence": [{"file": "main", "page": page, "quote": "q"}] if value is not None else [],
+            "variants": [], "conflict": False, "sure": True, **more}
+
+
+def _r(topic, page=1, **more):
+    return {"topic": topic, "text": "words", "file": "River RFP.pdf", "page": page, **more}
+
+
+KEY = {"format": "cpf_key/1", "tenders": {"k01": {
+    "files": [{"id": "main", "path": "/x/River RFP.pdf"}],
+    "commercial_terms": [
+        _e("emd_amount", "bid_money", {"amount": 50000}, ["amount"]), _e("tender_fee", "bid_money", {"amount": 0, "gst": None}, ["amount"], 2),
+        _e("ld_rate", "delay_damages", {"percent": [{"percent": 0.4, "what": "first 3 weeks"}, {"percent": 0.9, "what": "later"}], "per": "week"}, ["percent", "per"], 3), _e("ld_cap", "delay_damages", {"percent": 8}, ["percent"], 3),
+        _e("contract_period", "support_term", {"period": [{"n": 4, "unit": "months", "what": "build"}, {"n": 2, "unit": "years", "what": "support"}]}, ["period"], 4),
+        _e("payment_milestones", "payment", {"milestones": [{"milestone": "a", "percent": 30}, {"milestone": "b", "percent": 30}, {"milestone": "c", "percent": 40}, {"milestone": "balance"}]}, ["milestones"], 5),
+        _e("sla_uptime", "sla", {"percent": 99.5}, ["percent"], 6, conflict=True, variants=[{"value": {"percent": 99.9}, "evidence": [{"file": "main", "page": 7}], "governs": "unclear"}]),
+        _e("retention", "payment"), _e("indemnity_free", "x") if False else _e("insurance", "bid_papers")],
+    "price_rules": [_e("tax_basis", "tax_basis", {"gst": "exclusive"}, ["gst"], 8), _e("evaluation_method", "evaluation", {"method": "QCBS", "technical_weight": 70, "financial_weight": 30}, ["method", "technical_weight", "financial_weight"], 9),
+                    _e("boq_file", "price_lines", {"where": "in_document"}, ["where"], 10)],
+    "price_lines": [{"kind": "line", "line_no": "1", "description": "Meter reading app, support", "unit": "per meter per month", "quantity": 1200, "source": {"file": "main", "page": 10}, "open_cells": []},
+                    {"kind": "line", "line_no": "2", "description": "Training of staff", "unit": None, "quantity": 5, "source": {"file": "main", "page": 10}, "open_cells": ["quantity"]},
+                    {"kind": "total", "line_no": "3", "description": "Total of all prices", "source": {"file": "main", "page": 10}}, {"kind": "optional", "line_no": "4", "description": "Extra work on request", "source": {"file": "main", "page": 10}}]}}}
+B = ("commercial_terms", "price_rules", "price_schedule")
+APP = {"commercial_terms": [
+    _r("emd", number=50000.0, unit="INR"), _r("tender_fee", 2), _r("delay_damages", 3, number=0.4, unit="%", per="week", cap=8.0), _r("delay_damages", 3, number=0.9, unit="%", per="week"),
+    _r("contract_period", 4, number=4, unit="months"), _r("contract_period", 4, number=2, unit="years"), *[_r("payment_milestone", 5, number=n, unit="%") for n in (30, 30, 40)], _r("sla_uptime", 6, number=99.5, unit="%")],
+    "price_rules": [_r("tax_basis", 8, who=["excluded"])], "evaluation_method": {"type": "QCBS", "technical_weight": 0.7, "commercial_weight": 0.3},
+    "price_schedule": [{"text": "Meter reading app, support", "item_no": "1", "quantity": "1,200", "quantity_unit": "per meter per month", "file": "River RFP.pdf", "page": 10}, {"text": "Training of staff", "item_no": "2", "quantity": "7", "file": "River RFP.pdf", "page": 10},
+                       {"text": "Total of all prices", "item_no": "3", "file": "River RFP.pdf", "page": 10}, {"text": "Extra work on request", "item_no": "4", "file": "River RFP.pdf", "page": 10}],
+    "block_status": {b: {"state": "found", "complete": True} for b in B}}
+
+
+def _score(change=None, key=None):
+    app = copy.deepcopy(APP)
+    if change:
+        change(app)
+    return S.score(key or KEY, {"k01": app})
+
+
+def _drop(app, topic):
+    for b in B[:2]:
+        app[b] = [r for r in app[b] if r["topic"] != topic]
+
+
+def test_a_right_output_gets_everything():
+    got = _score()
+    assert not got["misses"], got["misses"]
+    t = got["total"]
+    assert t["rows"] == t["all"] == t["value"] == t["page"] == 12 and t["stated"] == t["stated_all"] == 10 and not t["invented"] and not t["stray"]
+    x = got["lines"]
+    assert (x["lines"], x["found"], x["page"], x["all_cells"], x["invented"]) == (2, 2, 2, 2, 0) and x["quantity_asked"] == 1  # the open cell is not scored
+    assert (got["lists"]["milestones_found"], got["lists"]["milestones_asked"]) == (3, 3) and got["state"] == {"k01": "complete"}
+
+
+@pytest.mark.parametrize("change,topic,lost", [
+    (lambda a: a["commercial_terms"][0].update(number=5000), "emd_amount", "value"), (lambda a: a["commercial_terms"][0].update(unit="%"), "emd_amount", "value"), (lambda a: a["commercial_terms"][0].update(page=2), "emd_amount", "page"),
+    (lambda a: _drop(a, "emd"), "emd_amount", "answered"), (lambda a: a["commercial_terms"][1].update(number=100, unit="INR"), "tender_fee", "value"),
+    (lambda a: a["commercial_terms"].pop(3), "ld_rate", "value"), (lambda a: a["commercial_terms"][2].update(per="day") or a["commercial_terms"][3].update(per="day"), "ld_rate", "value"),
+    (lambda a: a["commercial_terms"][2].update(cap=10), "ld_cap", "value"), (lambda a: a["commercial_terms"][2].pop("cap"), "ld_cap", "answered"),
+    (lambda a: a["commercial_terms"].pop(5), "contract_period", "value"), (lambda a: a["commercial_terms"][5].update(unit="months"), "contract_period", "value"), (lambda a: a["commercial_terms"].pop(6), "payment_milestones", "value"),
+    (lambda a: a["commercial_terms"].append(_r("retention", number=5, unit="%")), "retention", "answered"), (lambda a: a["price_rules"][0].update(who=["included"]), "tax_basis", "value"),
+    (lambda a: a["evaluation_method"].update(technical_weight=0.8), "evaluation_method", "value"), (lambda a: a["evaluation_method"].update(type="L1"), "evaluation_method", "value"),
+    (lambda a: a["block_status"]["price_schedule"].update(state="separate_file"), "boq_file", "value")])
+def test_every_kind_of_fault_costs(change, topic, lost):
+    got = _score(change)
+    assert got["topics"][topic][lost] == 0 and got["topics"][topic]["all"] == 0 and got["total"]["all"] < 12
+
+
+def test_a_conflict_accepts_both_versions_and_no_third():
+    for number, page, ok in ((99.5, 6, 1), (99.9, 7, 1), (99, 6, 0), (99.9, 8, 0)):
+        assert _score(lambda a: a["commercial_terms"][-1].update(number=number, page=page))["topics"]["sla_uptime"]["all"] == ok
+    both = _score(lambda a: a["commercial_terms"].append(_r("sla_uptime", 7, number=99.9, unit="%")))["topics"]["sla_uptime"]
+    assert both["all"] == 1 and both["stray"] == 0
+
+
+def test_a_right_value_beside_a_wrong_one_is_seen():
+    got = _score(lambda a: a["commercial_terms"].append(_r("emd", number=777, unit="INR")))
+    assert got["topics"]["emd_amount"]["all"] == 1 and got["total"]["stray"] == 1 and got["misses"]
+
+
+def test_what_overrules_or_was_overruled():
+    key = copy.deepcopy(KEY)
+    key["tenders"]["k01"]["commercial_terms"][0]["variants"] = [{"value": {"amount": 70000}, "evidence": [{"file": "main", "page": 3}], "governs": False}]
+    assert _score(lambda a: a["commercial_terms"][0].update(number=70000), key)["topics"]["emd_amount"]["value"] == 0  # the overruled figure is no right answer
+
+
+def test_unsure_rows_stand_apart_and_a_missing_output_scores_nothing():
+    key = copy.deepcopy(KEY)
+    key["tenders"]["k01"]["commercial_terms"][0]["sure"] = False
+    got = _score(key=key)
+    assert got["total"]["rows"] == 11 and got["unsure"]["all"] == 1
+    gone = S.score(KEY, {"k01": None})
+    assert gone["total"]["all"] == 0 and gone["total"]["rows"] == 12 and gone["lines"]["found"] == 0 and gone["state"] == {"k01": "no output"}
+    assert _score(lambda a: a["block_status"]["price_rules"].update(complete=False))["state"] == {"k01": "not complete"}
+
+
+def test_lines_lose_for_wrong_cells_misses_and_inventions():
+    assert _score(lambda a: a["price_schedule"][0].update(quantity="120"))["lines"]["all_cells"] == 1
+    assert _score(lambda a: a["price_schedule"][0].update(quantity_unit="month"))["lines"]["unit_right"] == 0
+    gone = _score(lambda a: a["price_schedule"].pop(0))["lines"]
+    assert (gone["found"], gone["invented"]) == (1, 0)
+    assert _score(lambda a: a["price_schedule"].append({"text": "Helicopter hire", "file": "River RFP.pdf", "page": 10}))["lines"]["invented"] == 1
+
+
+def test_a_file_that_is_not_there():
+    key = {"format": "cpf_key/1", "tenders": {"k01": {"files": [], "commercial_terms": [_e("sla_uptime", "sla", status="separate_file")], "price_rules": [_e("boq_file", "price_lines", {"where": "separate_file"}, ["where"])]}}}
+    say = lambda state, rows=(): S.score(key, {"k01": {"commercial_terms": list(rows), "block_status": {"price_schedule": {"state": state}}}})["topics"]  # noqa: E731
+    assert say("separate_file")["boq_file"]["value"] == 1 and say("found")["boq_file"]["value"] == say("none")["boq_file"]["value"] == 0
+    assert say("none")["sla_uptime"]["all"] == 1 and say("none", [_r("sla_uptime", number=99, unit="%")])["sla_uptime"]["invented"] == 1
+
+
+def test_the_sealed_run_prints_counts_only(tmp_path, monkeypatch, capsys):
+    import json
+
+    (tmp_path / "k.json").write_text(json.dumps(KEY))
+    (tmp_path / "k01").mkdir()
+    (tmp_path / "k01" / "rubric.json").write_text(json.dumps({**APP, "commercial_terms": []}))
+    args = ["x", "--key", str(tmp_path / "k.json"), "--runs", str(tmp_path), "--json", str(tmp_path / "out.json")]
+    monkeypatch.setattr(sys, "argv", args)
+    S.main()
+    said = capsys.readouterr().out + (tmp_path / "out.json").read_text()
+    assert "TOTAL" in said and "misses" not in said and "50000" not in said and "Meter" not in said
+    monkeypatch.setattr(sys, "argv", [*args, "--show"])
+    S.main()
+    assert '"topic": "emd_amount"' in capsys.readouterr().out
+
+
+def test_another_form_or_an_unknown_topic_is_refused():
+    with pytest.raises(ValueError):
+        S.score({"format": "other", "tenders": {}}, {})
+    key = {"format": "cpf_key/1", "tenders": {"k01": {"files": [], "commercial_terms": [_e("weather", "x")]}}}
+    with pytest.raises(ValueError):
+        S.score(key, {"k01": {}})
+
+
+def test_every_topic_of_the_format_is_known():
+    asked = set("emd_amount emd_exemption tender_fee ps_rate ps_timing ps_validity retention payment_milestones payment_period advance_payment ld_rate ld_cap sla_uptime sla_penalties sla_cap warranty amc_support contract_period "
+                "contract_extension termination_convenience termination_default ip_ownership source_code data_localisation arbitration jurisdiction insurance integrity_pact local_content liability_cap price_basis tax_basis price_validity "
+                "price_escalation evaluation_method evaluation_formula evaluated_total reverse_auction boq_file".split())
+    assert set(S.WHERE) == asked

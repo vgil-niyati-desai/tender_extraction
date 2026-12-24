@@ -157,7 +157,7 @@ def findings(rubric: dict[str, Any]) -> list[dict[str, Any]]:
     out = [*_two_ways(rules, "tax_basis", _tax, lambda v: "taxes included" if v == "included" else "taxes extra"), *_two_ways(rules, "bid_validity", _months, _length, close=0.02),
            *_award(rules, rubric.get("evaluation_method")), *_formula(rules), *_counts(rules, lines), *_same_item(lines), *_totals(lines)]
     for topic, said in _SAID.items():
-        if rows := [r for r in rules if r.get("topic") == topic]:
+        if rows := [r for r in rules if r.get("topic") == topic and r.get("who") != ["all"]]:
             out.append(_finding(PITFALL, topic, said, rows))
     state = ((rubric.get("block_status") or {}).get("price_schedule") or {}).get("state")
     if not lines and state:

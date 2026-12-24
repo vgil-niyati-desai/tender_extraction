@@ -25,8 +25,10 @@ BLOCKS = ("commercial_terms", "price_schedule", "price_rules")
 TERMS = {  # topic: what the model is told
     "emd": "amount and form of the earnest money deposit / bid security",
     "emd_exemption": "who is or is not exempted from EMD or tender fee; who = every group named: MSE (micro and small), MSME, NSIC, startup, orders (only as government orders allow), none (no exemption)",
-    "tender_fee": "tender fee, document cost, processing fee",
-    "performance_security": "performance guarantee / security deposit: number in %, base",
+    "tender_fee": "tender fee, document cost, processing fee; who = included or extra when the words say how GST is added",
+    "performance_security": "size of the performance guarantee / security deposit: number in % or INR, base",
+    "security_timing": "how soon after the award the performance guarantee is to be given: number and unit",
+    "security_validity": "how long the performance guarantee must stay valid, also as time beyond the contract: number and unit",
     "retention": "money held back until later: number in %",
     "payment_milestone": "one row per milestone: number in %, base",
     "payment_period": "days or months until an invoice is paid",
@@ -37,7 +39,7 @@ TERMS = {  # topic: what the model is told
     "sla_penalty": "deduction for missed service levels: number, unit, per, base; cap and cap_base",
     "warranty": "length of the warranty",
     "support_period": "length of AMC, ATS or operation and maintenance",
-    "contract_period": "length of the contract",
+    "contract_period": "length of the contract; one row per part when it is printed in parts (build, support)",
     "extension": "possible extension of the contract",
     "liability": "limit of the bidder's liability: number in % of base; who = capped, unlimited, or capped_with_exceptions (some losses stay without a cap)",
     "indemnity": "what the bidder indemnifies",
@@ -58,7 +60,8 @@ RULES = {
     "firm_price": "prices firm, escalation, price variation",
     "award_rule": "how the winner is chosen; who = L1 or QCBS; for QCBS number = technical weight in %",
     "price_formula": "the formula for the financial score, copied with its symbols",
-    "evaluated_part": "only a part of the quoted prices counts, or a part does not count, in the evaluation",
+    "price_basis": "how prices are asked: lump sum, per branch, user, transaction or month, man-months, percentage",
+    "evaluated_part": "which quoted prices are added up for the evaluation; who = all or part (part: some quoted prices do not count)",
     "price_limit": "ceiling, estimated value, cap on one line, limit below or above which a price is rejected",
     "blank_price": "what an empty or zero price means",
     "arithmetic": "which figure wins when totals, rates or words differ",
@@ -72,7 +75,7 @@ PERS = ("hour", "day", "week", "fortnight", "month", "quarter", "year", "inciden
 BASES = ("contract_value", "implementation_cost", "delayed_part", "monthly_payment", "quarterly_payment", "yearly_payment", "estimated_value", "bid_price", "other")
 _WHO = {"emd_exemption": ("MSE", "MSME", "NSIC", "startup", "orders", "none"), "advance_payment": ("allowed", "not_allowed"), "liability": ("capped", "unlimited", "capped_with_exceptions"),
         "ip_ownership": ("client_all", "client_custom", "bidder", "licence"), "source_code": ("handover", "escrow"), "arbitration": ("client", "mutual"), "tax_basis": ("included", "excluded"),
-        "award_rule": ("L1", "QCBS")}
+        "award_rule": ("L1", "QCBS"), "tender_fee": ("included", "extra"), "evaluated_part": ("all", "part")}
 GOVERNS = ("amendment", "extension")  # files that change the tender (harvest.file_roles); every other file can only contradict it
 FIELDS = ("topic", "number", "unit", "per", "base", "cap", "cap_base", "who", "item_no", "quantity", "quantity_unit", "section", "total_of")
 

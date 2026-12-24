@@ -1,0 +1,287 @@
+"""Scores contract terms, price rules and price lines against a key of the form cpf_key/1 (issue_board/integration/FORMAT_CPF.md).
+
+    python benchmark/score_cpf.py --key KEY.json --runs DIR [--json OUT] [--show]
+
+DIR/<tender>/rubric.json is the app's output. Prints counts per topic and kind. The key's words and every single miss are printed only with --show:
+never on the sealed set.
+
+The key has one entry per topic, the app one row per clause. A topic is
+  answered  the app speaks where the tender speaks and is silent where it is silent (a row on a silent topic is an invention)
+  value     every key under ``check`` is right in the app's rows; in a conflict every unclear version is right
+  page      a row of the topic stands on a page of the evidence
+  stray     the app also shows a figure for the topic that is neither the main value nor a variant
+``all``: answered, value and page together. Lists (milestones, penalties) are also counted entry by entry. Rows with ``sure`` false are counted apart.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any
+
+UNITS = {"days", "weeks", "months", "years"}
+# key topic -> (app block, app topics)
+WHERE = {
+    "emd_amount": ("emd",), "emd_exemption": ("emd_exemption",), "tender_fee": ("tender_fee",), "ps_rate": ("performance_security",), "ps_timing": ("security_timing",), "ps_validity": ("security_validity",),
+    "retention": ("retention",), "payment_milestones": ("payment_milestone",), "payment_period": ("payment_period",), "advance_payment": ("advance_payment",), "ld_rate": ("delay_damages",), "ld_cap": ("delay_damages",),
+    "sla_uptime": ("sla_uptime",), "sla_penalties": ("sla_penalty",), "sla_cap": ("sla_penalty",), "warranty": ("warranty",), "amc_support": ("support_period",), "contract_period": ("contract_period",),
+    "contract_extension": ("extension",), "termination_convenience": ("termination_convenience",), "termination_default": ("termination_default",), "ip_ownership": ("ip_ownership",), "source_code": ("source_code",),
+    "data_localisation": ("data_location",), "arbitration": ("arbitration",), "jurisdiction": ("jurisdiction",), "insurance": ("insurance",), "integrity_pact": ("integrity_pact",), "local_content": ("local_content",),
+    "liability_cap": ("liability",), "price_basis": ("price_basis",), "tax_basis": ("tax_basis",), "price_validity": ("bid_validity",), "price_escalation": ("firm_price",), "evaluation_method": ("award_rule",),
+    "evaluation_formula": ("price_formula",), "evaluated_total": ("evaluated_part",), "reverse_auction": ("reverse_auction",), "boq_file": ("separate_price_file",),
+}
+CAPS = {"ld_cap", "sla_cap"}
+PRESENT = {"contract_extension": "allowed", "termination_convenience": "allowed", "arbitration": "provided", "insurance": "required", "integrity_pact": "required", "local_content": "required", "reverse_auction": "used",
+           "data_localisation": "in_india", "price_escalation": "firm"}  # a row of the topic is the app's 'yes'
+
+
+def norm(v: Any) -> str:
+    return re.sub(r"[^a-z0-9.%]+", " ", str(v if v is not None else "").lower()).strip()
+
+
+def num(v: Any) -> float | None:
+    if isinstance(v, bool) or v is None:
+        return None
+    m = re.fullmatch(r"\s*(\d[\d,]*(?:\.\d+)?)\s*", str(v))
+    return float(m.group(1).replace(",", "")) if m else None
+
+
+def same(a: Any, b: Any) -> bool:
+    x, y = num(a), num(b)
+    return x is not None and y is not None and abs(x - y) < 1e-9 * max(1.0, abs(x))
+
+
+def numbers(v: Any) -> list[float]:
+    """Every number of a value, whatever its shape; words around it do not matter."""
+    if isinstance(v, dict):
+        return [n for x in v.values() for n in numbers(x)]
+    if isinstance(v, list):
+        return [n for x in v for n in numbers(x)]
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return [float(v)]
+    return [float(x) for x in re.findall(r"(?<![\d.])\d+(?:\.\d+)?", re.sub(r"(?<=\d),(?=\d)", "", v))] if isinstance(v, str) else []
+
+
+def rows_of(topic: str, rubric: dict) -> list[dict]:
+    rows = [r for b in ("commercial_terms", "price_rules") for r in rubric.get(b) or [] if isinstance(r, dict) and r.get("topic") in WHERE.get(topic, ())]
+    return [r for r in rows if r.get("cap") is not None] if topic in CAPS else rows
+
+
+def _entries(want: Any) -> list[Any]:
+    return want if isinstance(want, list) else [want]
+
+
+def value_ok(topic: str, key: str, want: Any, rows: list[dict], rubric: dict) -> bool:
+    """One checked key against the app's rows."""
+    who = {w for r in rows for w in r.get("who") or []}
+    text = norm(" ".join(str(r.get("text") or "") for r in rows))
+    method = rubric.get("evaluation_method") or {}
+    if topic == "evaluation_method":
+        if key == "method":
+            kind = str(method.get("type") or "").upper()
+            return ({"L1": "L1", "QCBS": "QCBS"}.get(kind, "other") if kind else None) == want
+        got = {"technical_weight": method.get("technical_weight"), "financial_weight": method.get("commercial_weight"), "minimum_technical_score": method.get("min_technical_score")}.get(key)
+        share = num(got) * 100 if key != "minimum_technical_score" and num(got) is not None and num(got) <= 1 else got
+        return got is None if want is None else same(share, want)
+    if topic == "boq_file" and key == "where":
+        state = ((rubric.get("block_status") or {}).get("price_schedule") or {}).get("state")
+        return want == {"found": "in_document", "separate_file": "separate_file"}.get(state) or want == "portal_form" and state == "separate_file"
+    if topic == "tax_basis" and key == "gst":
+        return who == {{"inclusive": "included", "exclusive": "excluded"}.get(want, want)}
+    if topic == "tender_fee" and key == "gst":
+        return who == {want}
+    if topic == "emd_exemption" and key == "allowed":
+        return bool(rows) and want == ("no" if who == {"none"} else "yes")
+    if topic == "emd_exemption" and key == "who":
+        name = {"mse": "MSE", "msme": "MSME", "nsic": "NSIC", "startup": "startup", "start up": "startup", "startups": "startup", "start ups": "startup"}
+        return {name.get(norm(w), norm(w)) for w in _entries(want)} == who - {"orders"}
+    if topic == "advance_payment" and key == "allowed":
+        return {"yes": "allowed", "no": "not_allowed"}.get(want) in who
+    if topic == "source_code" and key in ("handover", "escrow"):
+        return (key in who) == (want == "yes")
+    if topic == "arbitration" and key == "appointed_by" and who:
+        return want in who
+    if key == PRESENT.get(topic):
+        return want == ("yes" if rows else "no")
+    if key in ("percent", "amount"):
+        field, unit = ("cap", "%") if topic in CAPS else ("number", "%" if key == "percent" else "INR")
+        have = [r[field] for r in rows if r.get(field) is not None and (field == "cap" or r.get("unit") == unit)]
+        if topic == "tender_fee" and same(want, 0) and not have:
+            return bool(rows)  # a row that speaks of the fee and names no amount: 'no fee'
+        wanted = [e.get(key) if isinstance(e, dict) else e for e in _entries(want)]
+        return all(any(same(w, h) for h in have) for w in wanted if w is not None)
+    if key in ("period", "within", "notice", "notice_or_cure") and any(isinstance(e, dict) and "n" in e for e in _entries(want)):
+        return all(any(same(e["n"], r.get("number")) and e.get("unit") == r.get("unit") for r in rows) for e in _entries(want) if isinstance(e, dict))
+    if key in ("milestones", "penalties"):
+        got, asked = entries_found(key, want, rows)
+        return got == asked
+    if key == "per":
+        return any(norm(r.get("per")) == norm(want) for r in rows)
+    if numbers(want) and num(want) is not None:
+        return any(same(want, r.get("number")) for r in rows)
+    return all(all(w in text.split() for w in norm(e).split()) for e in _entries(want))  # a name (a court, a city): its words stand in the clause shown
+
+
+def entries_found(key: str, want: list[dict], rows: list[dict]) -> tuple[int, int]:
+    """(found, asked): entries of a list whose numbers the app's rows give. Each row answers one entry; an entry without a number is wording."""
+    asked, found, free = 0, 0, list(rows)
+    for e in want or []:
+        need = numbers([e.get("percent"), e.get("amount")] if key == "milestones" else e.get("penalty"))
+        if not need:
+            continue
+        asked += 1
+        hit = next((r for r in free if all(any(same(n, h) for h in (r.get("number"), r.get("cap"))) for n in need)), None)
+        if hit is not None:
+            found += 1
+            free.remove(hit)
+    return found, asked
+
+
+def _pages(evidence: list[dict], files: dict[str, str]) -> set[tuple[str, int]]:
+    return {(files.get(e.get("file"), norm(e.get("file"))), int(e["page"])) for e in evidence or [] if e.get("page")}
+
+
+def _file(name: Any) -> str:
+    return norm(re.sub(r"\.\w{2,5}$", "", Path(str(name or "")).name))
+
+
+def score_topic(entry: dict, rubric: dict, files: dict[str, str]) -> dict[str, Any]:
+    topic, status = entry["topic"], entry["status"]
+    rows = rows_of(topic, rubric)
+    spoken = bool(rows) or topic == "evaluation_method" and bool((rubric.get("evaluation_method") or {}).get("type")) \
+        or topic == "boq_file" and ((rubric.get("block_status") or {}).get("price_schedule") or {}).get("state") in ("found", "separate_file")
+    if status == "not_stated":
+        return {"answered": not spoken, "value": not spoken, "page": not spoken, "invented": spoken, "stray": 0}
+    if status == "separate_file":  # the tender names a file that is not there: no figure may be shown for it
+        clean = not any(r.get("number") is not None for r in rows)
+        return {"answered": clean, "value": clean, "page": clean, "invented": not clean, "stray": 0}
+    unclear = [v for v in entry.get("variants") or [] if v.get("governs") == "unclear"]
+    versions = [entry.get("value") or {}, *[{**(entry.get("value") or {}), **(v.get("value") or {})} for v in unclear]]
+    check = entry.get("check") or []
+    value = spoken and any(all(value_ok(topic, k, v.get(k), rows, rubric) for k in check) for v in versions)
+    right = set().union(*(_pages(x.get("evidence"), files) for x in [entry, *unclear]))
+    page = any((_file(r.get("file")), r.get("page")) in right for r in rows) or not rows and spoken  # a value kept elsewhere in the rubric has no page of its own here
+    known = numbers([entry.get("value"), *[v.get("value") for v in entry.get("variants") or []]])
+    figures = [r.get("cap") if topic in CAPS else r.get("number") for r in rows]
+    stray = sum(1 for f in figures if f is not None and not any(same(f, k) for k in known)) if numbers([(entry.get("value") or {}).get(k) for k in check]) else 0
+    return {"answered": spoken, "value": value, "page": page, "invented": False, "stray": stray, "wrong": [k for k in check if not value_ok(topic, k, versions[0].get(k), rows, rubric)]}
+
+
+def _words(v: Any) -> set[str]:
+    return set(re.findall(r"[a-z0-9]{2,}", norm(v)))
+
+
+def score_lines(key: list[dict], rows: list[dict], files: dict[str, str]) -> tuple[Counter, list[str]]:
+    """Lines are matched by their words on the same page first, then on any page; every app line answers one key line."""
+    n, misses, free = Counter(), [], list(range(len(rows)))
+
+    def best(entry: dict) -> int | None:
+        want, where = _words(entry.get("description")), (files.get((entry.get("source") or {}).get("file"), ""), (entry.get("source") or {}).get("page"))
+        def rate(i):
+            have = _words(rows[i].get("text"))
+            return len(want & have) / max(1, len(want | have)), (_file(rows[i].get("file")), rows[i].get("page")) == where, norm(rows[i].get("item_no")) == norm(entry.get("line_no"))
+        ranked = sorted(free, key=lambda i: (rate(i)[1], rate(i)[0], rate(i)[2]), reverse=True)
+        got = next((i for i in ranked if rate(i)[0] >= 0.5 or len(want & _words(rows[i].get("text"))) >= 0.8 * min(len(want), len(_words(rows[i].get("text")))) > 0 and rate(i)[1]), None)
+        if got is not None:
+            free.remove(got)
+        return got
+
+    for e in sorted(key, key=lambda x: x.get("kind") != "line"):  # real lines choose first
+        got = best(e)
+        if e.get("kind") != "line":
+            continue  # a total, a tax row, a line only one reader saw: no miss, no invention
+        n["lines"] += 1
+        if got is None:
+            misses.append(f"line not found: {e.get('line_no')} {str(e.get('description'))[:80]}")
+            continue
+        row, skip = rows[got], set(e.get("open_cells") or [])
+        n["found"] += 1
+        n["page"] += row.get("page") == (e.get("source") or {}).get("page")
+        good = True
+        for cell, field in (("line_no", "item_no"), ("quantity", "quantity"), ("unit", "quantity_unit")):
+            if cell in skip or e.get(cell) is None:
+                continue
+            ok = same(e[cell], row.get(field)) if cell == "quantity" else norm(e[cell]) == norm(row.get(field))
+            n[f"{cell}_asked"] += 1
+            n[f"{cell}_right"] += ok
+            good &= ok
+            if not ok:
+                misses.append(f"{cell}: {row.get(field)!r}, key {e[cell]!r}: {str(e.get('description'))[:60]}")
+        n["all_cells"] += good
+    n["invented"] = len(free)
+    return n, misses
+
+
+def score(key: dict, runs: dict[str, dict | None]) -> dict[str, Any]:
+    if key.get("format") != "cpf_key/1":
+        raise ValueError("not a key of the form cpf_key/1")
+    topics: dict[str, Counter] = defaultdict(Counter)
+    kinds: dict[str, Counter] = defaultdict(Counter)
+    lines, unsure, lists, misses, state = Counter(), Counter(), Counter(), [], {}
+    for name, tender in key["tenders"].items():
+        rubric = runs.get(name)
+        files = {f["id"]: _file(f["path"]) for f in tender["files"]}
+        blocks = ("commercial_terms", "price_rules", "price_schedule")
+        status = (rubric or {}).get("block_status") or {}
+        state[name] = "no output" if rubric is None else "complete" if all((status.get(b) or {}).get("complete") is True for b in blocks) else "not complete"
+        for entry in [*tender.get("commercial_terms", []), *tender.get("price_rules", [])]:
+            if entry["topic"] not in WHERE:
+                raise ValueError(f"the scorer does not know the topic {entry['topic']}")
+            got = score_topic(entry, rubric or {}, files) if rubric is not None else {"answered": False, "value": False, "page": False, "invented": False, "stray": 0, "wrong": ["no output"]}
+            row = Counter(rows=1, answered=got["answered"], value=got["value"], page=got["page"], all=got["answered"] and got["value"] and got["page"], invented=got["invented"], stray=got["stray"],
+                          stated=entry["status"] == "stated", stated_all=entry["status"] == "stated" and got["answered"] and got["value"] and got["page"])
+            if entry.get("sure") is False:
+                unsure.update(row)
+            else:
+                topics[entry["topic"]].update(row)
+                kinds[entry["kind"]].update(row)
+            for k in ("milestones", "penalties"):
+                if k in (entry.get("check") or []):
+                    f, a = entries_found(k, (entry.get("value") or {}).get(k), rows_of(entry["topic"], rubric or {}))
+                    lists[f"{k}_found"] += f
+                    lists[f"{k}_asked"] += a
+            if not row["all"] or row["stray"]:
+                misses.append({"tender": name, "topic": entry["topic"], "status": entry["status"], "sure": entry.get("sure") is not False, **got, "says": entry.get("says"),
+                               "app": [{k: r.get(k) for k in ("page", "number", "unit", "per", "cap", "who", "text")} for r in rows_of(entry["topic"], rubric or {})][:4]})
+        n, bad = score_lines(tender.get("price_lines") or [], [r for r in (rubric or {}).get("price_schedule") or [] if isinstance(r, dict)], files)
+        lines.update(n)
+        misses += [{"tender": name, "topic": "price_line", "says": b} for b in bad]
+    total = sum(topics.values(), Counter())
+    return {"total": total, "kinds": dict(kinds), "topics": dict(topics), "unsure": unsure, "lists": lists, "lines": lines, "state": state, "misses": misses}
+
+
+def table(res: dict[str, Any]) -> str:
+    cols = ("rows", "answered", "value", "page", "all", "invented", "stray", "stated", "stated_all")
+    out = [f"{'':26}" + "".join(f"{c:>11}" for c in cols)]
+    for head, group in (("BY KIND", res["kinds"]), ("BY TOPIC", res["topics"]), ("", {"TOTAL (sure rows)": res["total"], "unsure rows": res["unsure"]})):
+        out += [head, *[f"{k:26}" + "".join(f"{v[c]:11}" for c in cols) for k, v in group.items()]]
+    x, y = res["lines"], res["lists"]
+    out += ["", f"Price lines: found {x['found']}/{x['lines']}, page {x['page']}/{x['lines']}, all cells right {x['all_cells']}/{x['lines']}, invented {x['invented']}; "
+            + ", ".join(f"{c} {x[c + '_right']}/{x[c + '_asked']}" for c in ("line_no", "quantity", "unit")),
+            f"Milestones {y['milestones_found']}/{y['milestones_asked']}, service penalties {y['penalties_found']}/{y['penalties_asked']} (entries with a number)",
+            "Tenders: " + ", ".join(f"{k} {v}" for k, v in res["state"].items())]
+    return "\n".join(out)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--key", type=Path, required=True)
+    ap.add_argument("--runs", type=Path, required=True)
+    ap.add_argument("--json", type=Path, help="counts; with --show also every miss")
+    ap.add_argument("--show", action="store_true", help="print the misses with the key's words: development keys only")
+    a = ap.parse_args()
+    key = json.loads(a.key.read_text(encoding="utf-8"))
+    runs = {n: json.loads(p.read_text(encoding="utf-8")) if (p := a.runs / n / "rubric.json").is_file() else None for n in key["tenders"]}
+    res = score(key, runs)
+    print(table(res))
+    if a.show:
+        for m in res["misses"]:
+            print(json.dumps(m, ensure_ascii=False))
+    if a.json:
+        a.json.write_text(json.dumps(res if a.show else {k: v for k, v in res.items() if k != "misses"}, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

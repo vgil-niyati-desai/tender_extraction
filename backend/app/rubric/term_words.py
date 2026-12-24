@@ -112,7 +112,7 @@ def exempted(text: str) -> set[str]:
 
 
 _TAXES = r"(?:GST|tax(?:es)?|duties|levies)\b"
-_OUT = re.compile(rf"\b(?:exclu\w*|except(?:ing)?|other\s+than|without|net\s+of|not\s+(?:be\s+)?inclu\w*|plus)\s+(?:(?!inclu)\w+\s+){{0,4}}?{_TAXES}|\b{_TAXES}\W+(?:(?!inclu)\w+\W+){{0,6}}?(?:extra|exclu\w*|additional\w*|separate\w*|reimburs\w*|at\s+actuals?)\b", re.I)
+_OUT = re.compile(rf"\+\s*(?:\d+(?:\.\d+)?\s*%\s*)?(?:applicable\s+)?{_TAXES}|\b(?:exclu\w*|except(?:ing)?|other\s+than|without|net\s+of|not\s+(?:be\s+)?inclu\w*|plus)\s+(?:(?!inclu)\w+\s+){{0,4}}?{_TAXES}|\b{_TAXES}\W+(?:(?!inclu)\w+\W+){{0,6}}?(?:extra|exclu\w*|additional\w*|separate\w*|reimburs\w*|at\s+actuals?)\b", re.I)
 _IN = re.compile(rf"\binclu\w*\s+(?:\w+[\s,]+){{0,6}}?{_TAXES}|\b{_TAXES}\W+(?:\w+\W+){{0,3}}?inclu\w*", re.I)
 
 
@@ -128,6 +128,7 @@ def tax_side(text: str) -> str | None:
 _CHOICE = {
     ("ip_ownership", "client_custom"): r"custom\w*|develop\w*|bespoke|specific\w*|foreground|created",
     ("ip_ownership", "bidder"): r"\b(?:bidder|vendor|supplier|contractor|agency|provider|integrator|firm|company)\b",
+    ("evaluated_part", "part"): r"\bonly\b|\bnot\b|exclud\w*|except|without",
     ("award_rule", "L1"): r"\bL\s*-?\s*1\b|lowest|least\s+cost",
     ("award_rule", "QCBS"): r"\bQCBS\b|quality|weight\w*|technical\s+score|combined|composite",
 }
@@ -140,6 +141,8 @@ def choices(topic: str, who: list[str], text: str) -> tuple[list[str], bool]:
         return (who, False) if who and set(who) == exempted(text) else ([], True)
     if topic == "tax_basis":
         return (who, False) if who == [tax_side(text)] else ([], True)
+    if topic == "tender_fee":
+        return (who, False) if who == [{"excluded": "extra"}.get(tax_side(text), tax_side(text))] else ([], True)
     if topic == "liability" and "unlimited" not in who and _EXCEPTIONS.search(text):
         return ["capped_with_exceptions"], False  # the careful side: a person reads which losses are meant
     kept = [w for w in who if (topic, w) not in _CHOICE or re.search(_CHOICE[topic, w], text, re.I)]
