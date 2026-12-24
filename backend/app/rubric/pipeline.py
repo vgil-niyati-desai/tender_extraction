@@ -30,6 +30,7 @@ from .derive import derive_thresholds
 from .amend import apply_changes
 from .second import second_opinion
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
+from .list_reader import add_blocks
 from .repair import find_gaps, marks_conflict, recheck_marks, scale_groups, validation_gaps
 from .gateway import Gateway
 from .html_clean import clean_rubric_text
@@ -418,6 +419,7 @@ def run_pipeline(
     }
     # Last step, after validation / confidence / second opinion: OCR table markup out of the quotes reviewers read
     clean_rubric_text(rubric)
+    add_blocks(rubric, base_pages, amendments, gateway, cfg)  # extra blocks of the new categories; no field above is touched
     validation = rubric["validation"]
     return PipelineResult(rubric, raw_used, base, ordered, base_pages, amendments, issues,
                           duplicates, ctx, validation["status"] == "complete",
