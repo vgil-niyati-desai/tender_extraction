@@ -29,7 +29,8 @@ from typing import Any, Callable
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from .kind_gate.gate import at_reading
+from .kind_gate.gate import at_reading, hint
+from .kind_gate.kinds import KINDS as GATE_KINDS, hints_on
 from .kind_gate.run import run_pq
 from .llmthing import LLMThingError
 from .qualify import link, pipeline, pms_client
@@ -98,12 +99,25 @@ def pms_configured() -> bool:
 
 
 PMS_CHECK: Callable[[], bool] = pms_configured
+# The hint beside "A person decides" (kind_gate.gate.hint): off unless the gate's settings say "show_hints": true. Vansh decides.
+HINTS: Callable[[], bool] = hints_on
 
 # The one check running in this process (app-wide): {job_id, run_id, started_at, by, title}, else None.
 _ACTIVE: dict[str, Any] | None = None
 _THREAD: threading.Thread | None = None
 _LOCK = threading.RLock()  # guards _ACTIVE and every state.json read-modify-write
 _LINK_CACHE: dict[tuple, dict[str, Any]] = {}
+# Other checks that share the one-at-a-time rule and _LOCK (technical_check registers itself): each gives its running
+# check ({job_id, run_id, title, ...}) or None.
+OTHER_CHECKS: list[Callable[[], dict[str, Any] | None]] = []
+
+
+def busy() -> dict[str, Any] | None:
+    """The check running anywhere in the app (eligibility or another kind), else None."""
+    if _ACTIVE is not None:
+        return _ACTIVE
+    return next((a for other in OTHER_CHECKS if (a := other()) is not None), None)
+
 _LINK_LOCK = threading.Lock()
 
 
@@ -313,7 +327,8 @@ def _shape_criterion(c: dict[str, Any]) -> dict[str, Any]:
             "review_reasons": [_scrub(r) for r in _strs(c.get("review_reasons"))], "explanation": _scrub(c.get("explanation")),
             "parts": parts, "evidence": evidence, "gaps": _strs(c.get("gaps")), "fixable": _strs(c.get("fixable")),
             "actions": _strs(c.get("actions")), "error": False, "not_checked": [_scrub(w) for w in _strs(c.get("not_checked"))],
-            **({"person_decides": True, "also_read": [{k: d.get(k) for k in ("file_name", "page", "shows")} for d in c.get("documents_found") or []
+            **({"person_decides": True, "kinds_not_passed": [GATE_KINDS.get(k, k) for k in _strs(c.get("kinds_not_passed"))],
+                **({"hint": h} if HINTS() and (h := hint(c)[1]) else {}), "also_read": [{k: d.get(k) for k in ("file_name", "page", "shows")} for d in c.get("documents_found") or []
                                                          if d.get("use") == "also read"]} if c.get("person_decides") else {}),
             "not_done": [_scrub(w) for w in _strs(c.get("not_done"))],  # a technical fault: the row is to be run again
             "similar_work": bool((set(_strs(c.get("check_types"))) | {str(p.get("check_type")) for p in c.get("parts") or []
@@ -381,9 +396,10 @@ def _status(job_id: str, directory: Path) -> tuple[dict[str, Any], dict[str, Any
     state = _reconcile(job_id, directory)
     last = state["attempts"][-1] if state["attempts"] else None
     live = _ACTIVE
+    other = busy()
     return {
         "state": last.get("status", "never") if last else "never",
-        "busy_other": {"title": live["title"]} if live and live["job_id"] != job_id else None,
+        "busy_other": {"title": other["title"]} if other and (other is not live or other["job_id"] != job_id) else None,
         "running": _running(state, job_id),
         "last_attempt": {k: last.get(k) for k in ("run_id", "status", "started_at", "finished_at", "by", "message")}
         if last else None,
@@ -413,8 +429,8 @@ def start_check(job_id: str, request: Request) -> JSONResponse:
     user = getattr(request.state, "user", None)
     by = getattr(user, "username", None) or "unknown"
     with _LOCK:
-        if _ACTIVE is not None:
-            raise HTTPException(409, f"Another check is running for {_ACTIVE['title']}. Try again when it finishes.")
+        if (other := busy()) is not None:
+            raise HTTPException(409, f"Another check is running for {other['title']}. Try again when it finishes.")
         try:
             rubric = json.loads((directory / "rubric.json").read_text(encoding="utf-8"))
         except (OSError, ValueError) as error:
