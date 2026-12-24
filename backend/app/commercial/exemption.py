@@ -13,7 +13,7 @@ from ..kind_gate.gate import gate_pq_row
 from ..kind_gate.kinds import passed
 from ..qualify.checks import _enterprise_class_part
 from ..qualify.context import Ctx, EvidenceBag
-from ..qualify.policy import DNM, MEETS, UTV
+from ..qualify.policy import DNM, UTV
 
 PAY = "Without an exemption the EMD or fee is paid as the tender asks."
 _ASK = {"MSE": "Micro and Small Enterprises (MSEs)", "MSME": "Micro, Small and Medium Enterprises (MSME)"}
@@ -45,8 +45,12 @@ def judge(row: dict[str, Any], ctx: Ctx, ok: set[str] | None = None) -> dict[str
     if ctx.bid_date and years and _year(ctx.bid_date) not in years:
         review.append(f"The certificate's last class is for {max(years)}; the bid falls in {_year(ctx.bid_date)}. Print the current certificate.")
         p = {**p, "verdict": UTV}  # the class is set anew every year: last year's is missing evidence, neither proof nor failing (DECISIONS 14.2)
-    if p["verdict"] == MEETS and size == "MSME" and any(e["values"].get("class") == "medium" for e in bag.items):
-        review.append("VGIL is Medium. If the authority means Micro and Small only, the EMD is due: ask before the last date.")
+    if any(e["values"].get("class") == "medium" for e in bag.items):  # the procurement policy exempts Micro and Small; Medium is never exempt on its own
+        if size == "MSE":
+            review.insert(0, f"Not exempt by size: the tender exempts Micro and Small only, and VGIL is Medium for {max(years)}. Plan to pay the EMD or fee.")
+        else:
+            review.insert(0, f"The tender says 'MSME', and VGIL is Medium for {max(years)}. The exemption is normally for Micro and Small only: ask the buyer before the last date, and plan to pay.")
+            p = {**p, "verdict": UTV}
     if p["verdict"] == DNM and others:  # another way is open, and nobody looked down it
         p = {**p, "verdict": UTV, "explanation": f"Not by size: {p['explanation']}. The tender also accepts {' or '.join(_OPEN[w] for w in others)}; look for the certificate."}
     gated = gate_pq_row({"id": row["id"], "verdict": p["verdict"], "explanation": p["explanation"], "parts": [p], "evidence": bag.items, "needs_review": review}, passed("eligibility") if ok is None else ok)

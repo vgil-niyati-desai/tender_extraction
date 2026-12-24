@@ -37,15 +37,32 @@ Y25, Y24, Y26 = date(2025, 8, 1), date(2024, 8, 1), date(2026, 8, 1)
 
 def test_the_class_of_the_day_decides():
     assert _judge(["MSE"], Y24)["verdict"] == "Meets"
-    medium = _judge(["MSME"], Y25)
-    assert medium["verdict"] == "Meets" and "Medium" in medium["needs_review"][-1] and medium["evidence"][0]["quote"] == "2025-26 Medium 01/04/2025"
     refused = _judge(["MSE"], Y25)
     assert refused["verdict"] == "Does Not Meet" and "paid" in refused["if_not"]
 
 
+def test_medium_is_never_exempt_on_its_own():
+    for ok in ({"registration"}, set()):  # an open gate must not turn it into an exemption either
+        for who in (["MSME"], ["MSME", "MSE"], ["MSME", "NSIC"]):
+            for bid in (Y25, Y26):
+                got = _judge(who, bid, ok)
+                assert got["verdict"] == "Unable to Verify" and got["person_decides"] and "ask the buyer" in got["needs_review"][0], (ok, who, bid)
+                assert got["evidence"][0]["quote"] == "2025-26 Medium 01/04/2025"
+        for bid in (Y25, Y26):
+            got = _judge(["MSE"], bid, ok)
+            assert got["verdict"] != "Meets" and "Not exempt by size" in got["needs_review"][0] and "pay the EMD" in got["needs_review"][0]
+    assert _judge(["MSE"], Y25)["verdict"] == "Does Not Meet"
+
+
+def test_micro_is_exempt_under_both_words():
+    for who in (["MSE"], ["MSME"]):
+        got = _judge(who, Y24)
+        assert got["verdict"] == "Meets" and got["needs_review"] == []
+
+
 def test_a_certificate_of_an_earlier_year_decides_nothing():
     assert [_judge([w], Y26)["verdict"] for w in ("MSME", "MSE")] == ["Unable to Verify"] * 2 and _judge(["MSE"], Y26)["evidence"]
-    assert any("2026-27" in t for t in _judge(["MSME"], Y26)["needs_review"]) and not any("2025-26. " in t for t in _judge(["MSE"], Y25)["needs_review"])
+    assert any("2026-27" in t for t in _judge(["MSME"], Y26)["needs_review"]) and not any("last class" in t for t in _judge(["MSE"], Y25)["needs_review"])
 
 
 def test_what_a_udyam_certificate_cannot_show():
