@@ -152,7 +152,7 @@ export function deadlineState(meta, now = new Date()) {
 export function marksNotFound(view) {
   const m = view?.method || {}
   const given = ['technical_weight', 'total_technical_marks', 'min_technical_score'].some((k) => num(m[k]) > 0)
-  return !(view?.technical?.tree || []).length && (given || /QCBS/i.test(str(m.type)))
+  return !(view?.technical?.tree || []).length && (given || /Q\s*C\s*B\s*S|CQCC|\bQBS\b|quality|combined/i.test(str(m.type)))
 }
 export const MARKS_NOT_FOUND = 'The marks table was not found. Look for it in the tender.'
 

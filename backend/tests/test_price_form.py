@@ -66,6 +66,30 @@ def test_c38_an_empty_column_to_quote_beats_a_printed_ceiling_and_a_set_fee_is_n
     assert _split([(1, "", "Temporary board")], (1, fees)) == ([], ["Temporary board"])
 
 
+TABLE = "S.No.\nItem\nUnit\nRate (Rs.)\n5\nTraining of staff\nLot\n6\nHelpdesk\nMonth"
+
+
+@pytest.mark.parametrize("below", ["Note: EMD of Rs. 50,000 is to be paid.", "Penalty Rs. 1,000 per day", "(example: Rs. 1,000)", "Notes\nRs. 50,000", "The tender fee is Rs. 5,000."])
+def test_c38_an_amount_beside_the_table_takes_no_line(below):
+    lines = [(3, "5", "Training of staff"), (3, "6", "Helpdesk")]
+    assert _split(lines, (3, TABLE + "\n" + below))[1] == []
+    assert _split([(1, "1", "Core banking licence"), *lines], (1, FORM), (2, "3\nHosting"), (3, TABLE + "\n" + below))[1] == []
+    assert _split([(1, "1", "Core banking licence"), (2, "3", "Helpdesk")], (1, FORM), (2, "3\nHelpdesk\nRs. 5,000"))[1] == []  # runs on from a price form
+
+
+def test_c38_an_estimate_beside_empty_rates_takes_no_line_and_one_set_row_not_the_others():
+    page = "S.No.\nRole\nEstimated rate\nRate in figures\nRate in words\n1\nProject manager\nRs. 90,000\n2\nTester\nRs. 50,000"
+    assert _split([(1, "1", "Project manager"), (1, "2", "Tester")], (1, page))[1] == []
+    page = "S.No.\nItem\nRate (Rs.)\n1\nStamp paper\nRs. 500\n2\nTraining of staff\n3\nHelpdesk"
+    assert _split([(1, "1", "Stamp paper"), (1, "2", "Training of staff"), (1, "3", "Helpdesk")], (1, page)) == (["Training of staff", "Helpdesk"], ["Stamp paper"])
+
+
+@pytest.mark.parametrize("head,row", [("Component\nQty\nMonthly rental", "2"), ("Deliverable\nConsideration", ""), ("Component\nQty\nSubscription", "2"), ("Deliverable\nRemuneration", ""), ("Component\nQty\nHire sum", "2"), ("Component\nQty\nबोलीदाता", "2")])
+def test_c38_a_money_word_or_an_unknown_empty_column_keeps_the_table(head, row):
+    page = f"S.No.\n{head}\n1\nCore banking licence\n{row}\n2\nTraining of staff\n{row}"
+    assert _split(TWO, (1, page))[1] == []
+
+
 @pytest.mark.parametrize("head", ["Component\nRemarks (cost borne by bidder)", "Criteria\nMarks", "Milestone\n% of project cost", "Particulars\nOrder amount", "Component\nSpecification\nQty\nRemarks", "Event\nPenalty"])
 def test_c38_a_table_of_another_kind_is_set_aside(head):
     assert _split([(1, "1", "Core banking licence")], (1, f"S.No.\n{head}\n1\nCore banking licence"))[0] == []

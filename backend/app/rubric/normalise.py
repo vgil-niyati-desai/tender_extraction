@@ -313,7 +313,7 @@ def marks_not_found(r: dict) -> bool:
     """The method gives technical marks a part in the evaluation, and no row of the marks table was read: the table is to be looked for, not denied."""
     em = r.get("evaluation_method") or {}
     given = any((num(em.get(k)) or 0) > 0 for k in ("technical_weight", "total_technical_marks", "min_technical_score"))
-    return not r.get("tq_criteria") and (given or "QCBS" in str(em.get("type") or "").upper())
+    return not r.get("tq_criteria") and (given or bool(re.search(r"Q\s*C\s*B\s*S|CQCC|\bQBS\b|quality|combined", str(em.get("type") or ""), re.I)))
 
 
 MARKS_NOT_FOUND = "The marks table was not found. Look for it in the tender."

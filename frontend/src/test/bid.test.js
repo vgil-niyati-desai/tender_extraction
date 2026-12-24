@@ -111,7 +111,7 @@ describe('jvVerdict: one JV / consortium answer from the data', () => {
 
 it('never denies a marks table that was only not found', () => {
   const none = { technical: { tree: [] } }
-  for (const method of [{ type: 'QCBS' }, { type: 'Quality', technical_weight: 0.7 }, { type: 'L1', min_technical_score: 70 }]) expect(marksNotFound({ ...none, method })).toBe(true)
+  for (const method of [{ type: 'QCBS' }, { type: 'Quality and Cost Based Selection' }, { type: 'CQCCBS' }, { type: 'Quality', technical_weight: 0.7 }, { type: 'L1', min_technical_score: 70 }]) expect(marksNotFound({ ...none, method })).toBe(true)
   for (const method of [{ type: 'L1' }, {}, { type: 'L1', technical_weight: 0 }]) expect(marksNotFound({ ...none, method })).toBe(false)
   expect(marksNotFound(view)).toBe(false)
 })

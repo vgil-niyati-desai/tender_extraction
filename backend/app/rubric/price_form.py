@@ -9,13 +9,14 @@ import re
 from collections import Counter
 from typing import Any
 
-_MONEY = re.compile(r"\b(?:amount|price|rates?|cost|charges?|fees?|INR|Rs|rupees|quot(?:e|ed|ation)|value|total|basic|GST|tax(?:es)?|discount|percentage|premium|year\s*-?\s*\d|(?:1st|2nd|3rd|\dth)\s+year)\b|₹|दर|राशि|मूल्य|लागत|कीमत", re.I)
-_NO_MONEY = re.compile(r"\bremarks?\b|\b(?:order|contract|work|project|purchase)\s+(?:amount|value|cost)\b|%\s*of\b|\b(?:refund|penalt\w*|treatment|forfeit\w*|deduction)\b|\btotal\s+(?:marks|score|quantity|qty|nos)\b", re.I)  # cells with a money word that are no column to quote
+_MONEY = re.compile(r"\b(?:amount|price|rates?|cost|charges?|fees?|INR|Rs|rupees|quot(?:e|ed|ation)|value|total|basic|GST|tax(?:es)?|discount|percentage|premium|rent(?:al)?|consideration|subscription|remuneration|billing|payable|tariff|year\s*-?\s*\d|(?:1st|2nd|3rd|\dth)\s+year)\b|₹|दर|राशि|मूल्य|लागत|कीमत", re.I)
+_NO_MONEY = re.compile(r"\bremarks?\b|\b(?:order|contract|work|project|purchase)\s+(?:amount|value|cost)\b|%\s*(?:of|payable)\b|\bpayable\s*(?:in\s*)?\(?%|\b(?:refund|penalt\w*|treatment|forfeit\w*|deduction)\b|\btotal\s+(?:marks|score|quantity|qty|nos)\b", re.I)  # cells with a money word that are no column to quote
 _OTHER = re.compile(r"\b(?:component|specifications?|v?CPU|RAM|make\b|model\b|criteria|criterion|marks|score|milestones?|deliverables?|event|breach|violation|penalt\w*|refund|(?:order|contract|work|purchase)\s+(?:amount|value|no|date)|name\s+of\s+(?:the\s+)?client|clients?)\b", re.I)
 _TITLE = re.compile(r"\b(?:price|financial|commercial)\s+(?:bid|schedule|proposal|quot\w*|offer|format|bill|part|cover)\b|\bschedule\s+of\s+(?:prices?|rates?)\b|\brate\s+(?:card|schedule|contract)\b|\bcost\s+(?:break\s*-?\s*up|sheet|table)\b|\bquotation\b|वित्तीय|निविदा\s+मूल्य|मूल्य\s+बोली", re.I)
 _SHORT_TITLE = re.compile(r"\bcost\b|\bquote\b", re.I)  # 'Part A: hosting cost'; in a longer line the word proves nothing
 _PROSE = re.compile(r"\b(?:shall|will|should|may|must|is|are|was|has|have|opened)\b|[a-z]{4,}[.;]\s+\w", re.I)
-_PRINTED = re.compile(r"(?:\bRs\.?|\bINR|₹)\s*\d[\d,]+", re.I)
+_PRINTED = re.compile(r"\W*(?:\w{1,3}\s*:\s*)?(?:Rs\.?|INR|₹)\s*\d[\d,]*(?:\.\d+)?\s*(?:/-)?\s*(?:only)?\W*", re.I)  # a cell that holds an amount and nothing else
+_KNOWN = re.compile(r"\b(?:qty|quantity|units?|uom|nos?|remarks?|specifications?|descriptions?|details?|items?|component|make|model|marks|score|criteri\w+|documents?|page|reference|complian\w*|version|type|dates?|days|weeks|months|timelines?|status|capacity|storage|name|yes)\b", re.I)
 _TO_FILL = re.compile(r"\b(?:quoted?|offer(?:ed)?|bidder'?s?|percentage)\b", re.I)
 _SERIAL = re.compile(r"\W*(?:s(?:r|l)?\.?\s*(?:no|n|#)\b|serial\b|sl\W*$|sr\W*$|क्र)|#$", re.I)
 _ITEM = re.compile(r"\W*(\d{1,3}(?:\.\d+)*|[A-Za-z]|[ivx]{1,4})[.)]*(?:\s|$)")
@@ -63,19 +64,40 @@ def _title(cells: list[str]) -> bool:
 
 def _columns(cells: list[str], head: int, item: int) -> tuple[bool, bool]:
     """(a money column, a column of another kind) in the heading: the cells from the serial number to the first item."""
-    end = next((n for n in range(head + 1, item + 1) if (m := _ITEM.match(cells[n])) and m.group(1) in ("1", "01", "A", "a", "i")), item)
-    names = [c for c in cells[head:min(max(end, head + 1), head + 16)] if len(c.split()) <= 20]
+    names = [c for c in _names(cells, head, item) if len(c.split()) <= 20]
     return any(_MONEY.search(c) and not _NO_MONEY.search(c) for c in names), any(map(_OTHER.search, names))
 
 
-def _set_already(cells: list[str], item: int) -> bool:
-    """The buyer printed the amount itself ('Rs. 4,000' a day for a citizen's booking), and nothing on the page asks for a quotation."""
-    row = []
+def _names(cells: list[str], head: int, item: int) -> list[str]:
+    """The heading of a table: the cells from its serial number to the first item."""
+    end = next((n for n in range(head + 1, item + 1) if (m := _ITEM.match(cells[n])) and m.group(1) in ("1", "01", "A", "a", "i")), item)
+    return cells[head:min(max(end, head + 1), head + 16)]
+
+
+def _row(cells: list[str], item: int) -> list[str]:
+    """The cells of the item's own row: up to the next item, a note or a sentence."""
+    out = [cells[item]]
     for c in cells[item + 1:item + 17]:
-        if row and re.match(r"\W*\d", c) and len(c.split()) > 1 and not _PRINTED.search(c) and not re.match(r"\W*\d+\s*(?:,|or\b|to\b|days?|months?|years?)", c, re.I):
-            break  # the next item
-        row.append(c)
-    return any(map(_PRINTED.search, row)) and not any(_TO_FILL.search(c) and not _PROSE.search(c) for c in cells)
+        number = re.match(r"\W*\d", c) and not re.match(r"\W*\d+\s*(?:,|or\b|to\b|days?|months?|years?)", c, re.I)
+        if re.match(r"\W*(?:notes?|total|example|e\.g)\b", c, re.I) or _PROSE.search(c) or number and len(out) > 1 and (len(c.split()) > 1 or _ITEM.fullmatch(c)):
+            break
+        out.append(c)
+    return out
+
+
+def _set_already(cells: list[str], head: int | None, item: int) -> bool:
+    """The buyer printed every amount of the row itself ('Rs. 4,000' a day for a citizen's booking): no money column is left to fill, and nothing on
+    the page asks for a quotation. An amount in a note, a penalty or an example beside the table proves nothing."""
+    above = _names(cells, head, item) if head is not None else cells[max(0, item - 12):item]
+    columns = sum(bool(_MONEY.search(c) and not _NO_MONEY.search(c) and not _PROSE.search(c) and len(c.split()) <= 12) for c in above)
+    amounts = sum(bool(_PRINTED.fullmatch(c)) for c in _row(cells, item))
+    return amounts >= max(1, columns) and not any(_TO_FILL.search(c) and not _PROSE.search(c) for c in cells)
+
+
+def _empty_column(cells: list[str], head: int, item: int) -> bool:
+    """The last column has a name nobody here knows, and the row has fewer cells than the heading: it may be the one to fill."""
+    names = _names(cells, head, item)
+    return len(names) > 2 and not _KNOWN.search(names[-1]) and not _NO_MONEY.search(names[-1]) and not _OTHER.search(names[-1]) and len(_row(cells, item)) < len(names) - 1
 
 
 def _number(row: dict) -> int | None:
@@ -117,17 +139,21 @@ def split(rows: list[dict[str, Any]], pages: list[dict[str, Any]]) -> tuple[list
             money, other = _columns(cells, head, item)
             titled = _title(cells[:head]) or _title(last)
             verdict = PRICE if money else OTHER if other and not titled else PRICE if titled and not other else UNSURE
+            if verdict == OTHER:  # a last column of an unknown name that no row fills may be the one to quote
+                spots = [i for x in rows if (x["file"], x["page"]) == place and (i := _find(cells, x["text"])) is not None and _head(cells, i) == head]
+                verdict = UNSURE if spots and all(_empty_column(cells, head, i) for i in spots) else OTHER
         elif goes_on:
             verdict = before[3]
         elif _title(cells[:item]) or _title(last[-12:]):
             verdict = PRICE
         else:
             verdict = UNSURE
-        if item is not None and not _title(cells[:item]) and not _title(last) and _set_already(cells, item):
-            verdict = OTHER
         if head is not None:
             tables.setdefault((*place, head), verdict)
-        before = (*place, n, verdict)
+        ran_on = head is None and goes_on and before[3] == PRICE
+        before = (*place, n, verdict)  # what the table is; an amount printed in one row speaks for that row alone
+        if item is not None and not ran_on and not _title(cells[:item]) and not _title(last) and _set_already(cells, head, item):
+            verdict = OTHER
         if verdict == OTHER:
             aside.append(r)
         else:
