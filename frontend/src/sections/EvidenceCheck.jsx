@@ -177,7 +177,7 @@ export function EvidenceDetail({ ev, row }) {
           )}
           {(declaration || (c.explanation && !multi)) && <p className="ev-reason">{declaration ? 'You provide this as a declaration or form with the bid.' : c.explanation}</p>}
           {c.personDecides && !declaration && <PersonDecides kinds={c.kindsNotPassed} hint={c.hint} />}
-          {needsCheck(c) && (
+          {needsCheck(c) && (!c.personDecides || checkCue(c, reasons)) && (
             <p className="verify-note ev-note"><strong>Check this.</strong> {checkCue(c, reasons)}</p>
           )}
           {c.verdict === 'Unable to Verify' && !declaration && !c.personDecides && (

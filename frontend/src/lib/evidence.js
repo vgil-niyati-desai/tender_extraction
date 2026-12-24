@@ -145,8 +145,15 @@ export function groupProof(evidence) {
   return groups
 }
 
+// The gate's own sentence; when the row reads "A person decides" the screen says it once, in its own box.
+const GATE_LINE = /A person decides: the app may not yet decide this kind of condition \(.*?\)\)?\.\s*/g
+const withoutGateLine = (t) => str(t).replace(GATE_LINE, '').replace(/^\s*What was found:\s*/i, 'What was found: ').trim()
+
 function normCriterion(raw) {
-  const c = asObject(raw)
+  const c0 = asObject(raw)
+  const c = c0.person_decides
+    ? { ...c0, explanation: withoutGateLine(c0.explanation), review_reasons: asArray(c0.review_reasons).map(withoutGateLine).filter(Boolean) }
+    : c0
   const shown = Boolean(c.shown)
   const out = { link: str(c.link) || 'unchanged', shown }
   if (!shown) return out

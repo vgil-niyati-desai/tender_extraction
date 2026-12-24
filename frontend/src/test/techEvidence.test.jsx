@@ -116,6 +116,8 @@ describe('eligibility: a closed kind on every part of the screen', () => {
     const detail = renderToStaticMarkup(<EvidenceDetail ev={e} row={row} />)
     for (const s of ['A person decides', 'The app may not yet decide this kind of condition (Turnover)', 'CA Certificate', 'View document']) expect(detail).toContain(s)
     expect(detail).not.toMatch(ANSWER)
+    expect(detail.match(/may not yet decide this kind of condition/g)).toHaveLength(1) // said once, in its own box
+    expect(detail).toContain('What was found: average 80 crore')
     expect(renderToStaticMarkup(<EvidenceTag ev={e} row={row} />)).not.toMatch(/Suggested: (?:Meets|Does not meet|Partly meets)/)
     const summary = renderToStaticMarkup(<EvidenceSummary ev={e} />)
     expect(summary).toContain('<strong>1</strong> a person decides')
