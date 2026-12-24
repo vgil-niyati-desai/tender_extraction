@@ -1117,10 +1117,11 @@ PLAIN_ASK = "The bidder must propose 1 Project Manager with 10 years of experien
 @pytest.mark.parametrize("proof, words, held", [
     ("CVs", "", None), ("CVs of the key personnel", "", None), ("CVs in Form F-7", "", None), ("CVs (PQ Form 4 Part B)", "", None), ("Detailed and updated CV of the proposed Project Manager", "", None), ("CV as per Annexure XIII", "", None), ("Resume", "", None),
     ("CV or appointment letter", "", None), ("CVs and undertaking", "", None), ("CVs; self declaration", "", None), (None, ". Submit CV", None), ("CVs", ". Enclose CV in the prescribed format", None),
-    ("CVs and HR certificate", "", "HR certificate"), ("HR certificate; CVs (PQ Form 4 Part B)", "", "HR certificate"), ("CVs and appointment letters", "", "appointment letters"), ("CVs, relieving letters", "", "relieving letters"), ("CV/salary slip", "", "salary slip"),
+    ("CVs and HR certificate", "", None), ("HR certificate; CVs (PQ Form 4 Part B)", "", None), ("CVs of the key personnel", ". HR certificate to be submitted", None),
+    ("CVs and HR certificate of the previous employer", "", "HR certificate of the previous employer"), ("CVs and appointment letters", "", "appointment letters"), ("CVs, relieving letters", "", "relieving letters"), ("CV/salary slip", "", "salary slip"),
     ("CV with ID proof", "", "ID proof"), ("CV + experience certificates", "", "experience certificates"), ("CV & PAN card", "", "PAN card"), ("CVs, certifications", "", "certifications"), ("CV and photograph", "", "photograph"), ("CV and a letter of the client", "", "letter of the client"),
-    ("CVs of the key personnel", ". HR certificate to be submitted", "HR certificate"), ("CVs of the key personnel", ". Submit appointment letters", "appointment letters"), ("CVs", ", enclose CV and copy of appointment letter", "appointment letter"),
-    ("HR certificate", "", "HR certificate"), ("notarised affidavit", "", "affidavit")])
+    ("CVs of the key personnel", ". Submit appointment letters", "appointment letters"), ("CVs", ", enclose CV and copy of appointment letter", "appointment letter"),
+    ("HR certificate", "", ""), ("notarised affidavit", "", "affidavit")])
 def test_r46_a_cv_is_the_proof_only_where_no_other_paper_is_asked(proof, words, held):
     got = judge([manager()], {**row(years=10), "requirement": PLAIN_ASK + words, "evidence_required": proof})[0]
     assert (got["verdict"] == MEETS) is (held is None), (got["gaps"], got["verdict"])
@@ -1262,3 +1263,22 @@ def test_r54_the_bidders_own_papers_are_named_to_enclose(tmp_path, words, role, 
 def test_r55_the_name_of_a_certificate_with_a_part_of_its_own_is_covered(proof, enough):
     assert staff.cv_is_proof({**row(), "evidence_required": proof}, {"CISA"}) is enough
     assert not staff.cv_is_proof({**row(), "evidence_required": proof})
+
+
+@pytest.mark.parametrize("paper", ["HR certificate", "HR certificate confirming staff on roll", "Certificate from the HR head of the bidder", "certificate of the human resources department on the company's letterhead", "HR certificate stating the number of employees", "HR certificate signed by the authorised signatory",
+                                   "HR letter confirming the experience"])
+def test_the_bidders_own_hr_certificate_is_his_to_enclose_and_the_facts_need_their_own_proof(tmp_path, paper):  # coordinator, 24 Dec; DECISIONS 16, 21, 22
+    ask = {**row(years=10), "requirement": PLAIN_ASK, "evidence_required": f"{paper}; CVs"}
+    got = judge([manager()], ask)[0]
+    assert got["verdict"] == MEETS and any(a.startswith("to enclose with the bid: ") and "HR" in a.upper().replace("HUMAN RESOURCES", "HR") for a in got["actions"])
+    assert judge([manager("Jan 2022")], ask)[0]["verdict"] != MEETS and judge([], ask)[0]["verdict"] == UTV  # the certificate states nothing the CV does not show
+    assert judge([manager()], {**ask, "evidence_required": paper})[0]["verdict"] == PARTIAL  # and without a CV asked, a CV alone is not the proof
+    heads = _heads(tmp_path / "a", paper)
+    assert heads["verdict"] == MEETS and any(a.startswith("to enclose") for a in heads["actions"])
+    short = _scored(tmp_path, {"requirement": "The bidder must have at least 200 employees on its payroll", "stage": "bid", "category": "manpower_strength", "evidence_required": paper, "personnel": [{"role": "employees", "count": 200}]}, payroll=160, register=300)["criteria"][0]
+    assert short["verdict"] != MEETS
+
+
+@pytest.mark.parametrize("paper", ["HR certificate of the previous employer", "HR certificate countersigned by the auditor", "certificate from the client's HR", "HR certificate issued by the labour department", "HR certificate attested by a notary", "HR certificates of the group companies", "HR certificate and salary slips"])
+def test_an_hr_certificate_of_somebody_else_still_holds(tmp_path, paper):
+    assert not staff.cv_is_proof({**row(), "evidence_required": f"CVs; {paper}"}) and _heads(tmp_path, paper)["verdict"] == PARTIAL

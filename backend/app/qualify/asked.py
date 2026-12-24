@@ -134,7 +134,7 @@ _FORM_NAME = re.compile(r"\(?\s*\b(?:(?:in|as\s+per|on)\s+)?(?:the\s+)?(?:(?:pre
 _CV = re.compile(r"\bcvs?\b|\bcurriculum\s+vitae\b|\bresumes?\b|\bbio-?\s?data\b", re.I)
 _CV_WORDS = set("""a an the of for each every all any key proposed personnel person persons staff team member members expert experts professional professionals resource resources candidate candidates employee employees detailed detail details updated latest
 recent complete copy copies submit enclose individual concerned such these their along""".split())
-HR_CERTIFICATE_IS_OWN = False  # is a certificate of the bidder's own HR a paper he writes himself (DECISIONS 16)? Open with the coordinator; until then it is a paper that is missing
+HR_CERTIFICATE_IS_OWN = True  # a certificate of the bidder's own HR is a paper he writes himself (coordinator, 24 Dec; DECISIONS 16): to enclose. The facts it would state still need their own proof
 
 _TAX_FORM = re.compile(r"\bform\s*(?:no\.?\s*)?[-–]?\s*(16\s?[AB]?|26\s?AS|3C[A-D]|15C[AB]|24Q|12BA)\b", re.I)  # papers of the tax office, no form of the tender
 _JOIN = re.compile(r"[;,&+\n]|(?<!\w)[-•](?!\w)|\b(?:and|with|along\s*with|together\s+with|as\s+well\s+as|plus)\b|/|\.\s", re.I)
@@ -145,6 +145,8 @@ _LIST = re.compile(r"\b(?:list|details|names?)\b", re.I)
 _HR = re.compile(r"\b(?:HR|human\s+resources?)\b", re.I)
 _OWN_WORDS = _CV_WORDS | set("""bidder bidders bidder's company company's firm agency hr human head department manager resources authorised authorized signatory managing director md ceo its own our letterhead letter non judicial stamp stamped paper on to this effect
 duly in by from certificate certificates""".split())
+_HR_STATES = set("""confirming certifying stating showing mentioning regarding that are is have employed working strength number total roll rolls payroll on-roll manpower employees experience years qualification qualifications
+designation designations present""".split())  # what a certificate of the bidder's HR may be about
 _PAYROLL_NOUN = re.compile(r"\b(?:E?PFO?|ESIC?|ECR|provident\s+fund|pay\s?roll|state\s+insurance)\b", re.I)
 _PAYROLL_WORDS = _CV_WORDS | set("""epf epfo pf esi esic ecr provident fund payroll pay roll return returns challan challans statement statements record records register month months monthly last most three six proof paid contribution contributions as on dated date
 january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec state insurance""".split())
@@ -168,7 +170,7 @@ def _kind_of_paper(alt: str, roles: Iterable[str]) -> tuple[str, str, str]:
     if _PAYROLL_NOUN.search(bare) and not rest(bare, _PAYROLL_WORDS):
         return "payroll", alt, ""
     if _HR.search(bare) and re.search(r"\b(?:certificates?|letters?)\b", bare, re.I) and not _OWN_NOUN.search(bare):
-        return ("own" if HR_CERTIFICATE_IS_OWN and not rest(bare, _OWN_WORDS) else "other"), alt, ""
+        return ("own" if HR_CERTIFICATE_IS_OWN and not rest(bare, _OWN_WORDS | _HR_STATES) else "other"), alt, ""
     if _OWN_NOUN.search(bare) and not rest(_OWN_NOUN.sub(" ", bare), _OWN_WORDS):
         return "own", alt, ""
     if _LIST.search(bare) and not re.search(r"\b(?:from|by|issued|certified|certificate|letters?|slips?|approved)\b", bare, re.I):  # 'list of on-roll employees'
