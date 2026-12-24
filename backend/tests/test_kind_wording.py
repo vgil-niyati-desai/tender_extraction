@@ -1,0 +1,150 @@
+"""No text beside a closed kind states or implies the app's answer on the Eligibility and Technical tabs (DECISIONS 13 and 27)."""
+from __future__ import annotations
+
+import ast
+import copy
+import json
+import os
+import re
+from pathlib import Path
+
+import pytest
+
+from backend.app import evidence_check, technical_check
+from backend.app.kind_gate import gate, kinds, wording
+
+APP = Path(evidence_check.__file__).parent
+# written apart from the code's own list: plain words a reader would take for an answer
+ANSWER = re.compile(r"\bmeets\b|not met|don.t meet|\bfail|qualifies|qualifying|\beligible|shortfall|short (?:of|by)|\bbelow\b(?!\. Please)|insufficient|not enough|reclassified|if the tender allows|partially|\bproven\b|\d+ of \d+|satisf|complies|compliant", re.I)
+# company data, on this machine only: stored runs of the live server (fa6284e)
+LIVE = Path(os.environ.get("LIVE_OLD_RUNS", "/home/ubuntu/work/live_old_runs.gtvs"))
+RUNS = sorted(LIVE.glob("*/evidence/runs/*/verdicts.json")) if LIVE.is_dir() else []
+KEEP = ["CA certificate for FY 2022-23 to 2024-25", "get the signed copy of B4-063 Completion Certificate.pdf", "if such work exists, add its work order and completion certificate to PMS",
+        "Director/HR certificate listing the qualified staff with their institutes", "the same paper dated on or before the bid date", "bidder self-declaration/affidavit required",
+        "ask the authority whether one of the years is due", "complete the submission formality: Consortium Restriction", "ISO 27001 certificate whose scope covers 'software development', if held"]
+JUDGED = ["a Udyam certificate showing a class the row accepts, if the bidder was reclassified", "a consortium partner registered in Kerala, if the tender allows", "work orders and completion certificates of further qualifying projects, if any",
+          "a later CA certificate that reaches 10 crore; the present one is short by 2 crore", "you don't meet the turnover", "this certificate fails the condition", "VGIL qualifies with these papers", "completion certificates: not enough",
+          "certificates for 1 of 3 projects", "something nobody has thought of yet"]
+
+
+def row(verdict="Does Not Meet", **kw):
+    part = {"part": "Turnover", "check_type": "turnover", "verdict": verdict, "explanation": "x", "gaps": [], "fixable": [], "actions": [], "evidence_ids": ["E1"]}
+    return {"id": "PQ-1", "title": "Annual turnover", "verdict": verdict, "basis": "evidence", "check_types": ["turnover"], "explanation": "x", "gaps": [], "fixable": [], "actions": [],
+            "evidence": [{"id": "E1", "file_name": "CA.pdf", "page": 1, "quote": "8 Cr", "fact": "8 crore"}], "parts": [part], **kw}
+
+
+def shape(r, ok=frozenset()):
+    return evidence_check._shape_criterion(gate.gate_pq_row(r, set(ok)))
+
+
+def advice(s):
+    """What the tab lists under 'What is missing', 'What to do' and the hint."""
+    return [s.get("hint") or "", *s["gaps"], *s["fixable"], *s["actions"], *(t for p in s["parts"] for k in ("gaps", "fixable", "actions") for t in p[k])]
+
+
+@pytest.mark.parametrize("text", KEEP)
+@pytest.mark.parametrize("place", ["fixable", "actions"])
+def test_a_plain_request_stays_where_it_stood(text, place):
+    assert shape(row(**{place: [text]}))[place] == [text]
+
+
+@pytest.mark.parametrize("text", JUDGED)
+@pytest.mark.parametrize("verdict", ["Meets", "Partially Meets", "Does Not Meet"])
+def test_a_text_that_gives_the_answer_away_becomes_a_plain_request(text, verdict):
+    for r in (row(verdict, fixable=[text]), row(verdict, actions=[text])):
+        s = shape(r)
+        assert s["fixable"] + s["actions"] == ["a paper that shows: Annual turnover"]
+    r = row(verdict)
+    r["parts"][0].update(fixable=[text], actions=[text])
+    s = shape(r)
+    assert s["fixable"] == ["a paper that shows: Annual turnover"] and s["parts"][0]["fixable"] == s["parts"][0]["actions"] == []
+
+
+def test_a_useful_text_stays_beside_one_that_is_left_out():
+    s = shape(row(fixable=[KEEP[0], JUDGED[0]], gaps=["net worth for FY 2024-25 not in PMS", "number of projects: 1 of 3"]))
+    assert s["fixable"] == [KEEP[0]] and s["gaps"] == ["net worth for FY 2024-25 not in PMS"]
+
+
+def test_an_open_kind_speaks_freely_and_nothing_else_of_the_row_changes():
+    r = row(fixable=[JUDGED[0]], gaps=["number of projects: 1 of 3"])
+    assert shape(r, {"turnover"})["fixable"] == [JUDGED[0]] and shape(r, {"turnover"})["gaps"] == ["number of projects: 1 of 3"]
+    plain = row(fixable=[KEEP[0]])
+    gated = gate.gate_pq_row(plain, set())
+    before = copy.deepcopy(gated)
+    evidence_check._shape_criterion(gated)
+    assert gated == before  # the stored run is never written to
+
+
+@pytest.mark.parametrize("line, shown", [("All parts found, please confirm.", None), ("Not found: ISO 27001.", None), ("Papers found; not confirmed by the second check: 'in India'. Please look at these.", None),
+                                         ("Could not be checked for a technical reason, run this row again.", None), ("Open point: the turnover is short by 2 crore. Please check.", wording.OPEN_HINT), ("Not found: 1 of 3 projects.", wording.OPEN_HINT)])
+def test_hints(line, shown):
+    assert wording.hint_line(line) == (shown or line)
+
+
+def test_technical_rows():
+    r = {"id": "TQ-1", "title": "Past projects", "covered": True, "verdict": "Unable to Verify", "person_decides": True, "kinds_not_passed": ["past_work"], "max_marks": 10, "to_get": [JUDGED[2]], "to_confirm": ["2 of 3 projects shown", "which project the bid uses"],
+         "units": [{"unit": "ERP for A", "status": "possible", "to_get": JUDGED[3]}, {"unit": "ERP for B", "status": "possible", "to_get": "a completion certificate of ERP for B"}]}
+    s = technical_check.shape_row(r)
+    assert s["to_get"] == ["a paper that shows: Past projects"] and s["to_confirm"] == ["which project the bid uses"]
+    assert [u["to_get"] for u in s["units"]] == ["a paper that shows: ERP for A", "a completion certificate of ERP for B"]
+    assert technical_check.shape_row({**r, "kinds_not_passed": [], "person_decides": False})["to_get"] == [JUDGED[2]]
+
+
+def matcher_texts():
+    """Every text the matcher's code can write as a gap, a fix, an action or 'to get', with X for what is filled in."""
+    found, names = set(), {"gaps", "fixable", "actions", "to_get", "each_gaps", "template_gaps"}
+
+    def collect(node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            found.add(node.value)
+        elif isinstance(node, ast.JoinedStr):
+            found.add("".join(v.value if isinstance(v, ast.Constant) else "X" for v in node.values))
+        else:
+            for child in ast.iter_child_nodes(node):
+                collect(child)
+    for path in [*(APP / "qualify").glob("*.py"), *(APP / "qualify_tq").glob("*.py")]:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.keyword) and node.arg in names:
+                collect(node.value)
+            elif isinstance(node, ast.Dict):
+                for k, v in zip(node.keys, node.values):
+                    if isinstance(k, ast.Constant) and k.value in names:
+                        collect(v)
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("append", "extend") and any(n in ast.unparse(node.func.value) for n in names):
+                for a in node.args:
+                    collect(a)
+            elif isinstance(node, ast.Assign) and any(n in ast.unparse(t) for t in node.targets for n in names):
+                collect(node.value)
+    return sorted(t for t in found if len(t.split()) >= 2)
+
+
+def test_nothing_the_matcher_can_write_comes_through_as_an_answer():
+    texts, kept = matcher_texts(), 0
+    assert len(texts) > 200
+    for text in texts:
+        for place in ("fixable", "actions", "gaps"):
+            s = shape(row(**{place: [text]}))
+            assert not any(ANSWER.search(t) for t in advice(s)), text
+            kept += text in s[place]
+    assert kept > 200  # and it does not wash everything away
+
+
+@pytest.mark.skipif(not RUNS, reason="the stored live runs are on the build machine only")
+@pytest.mark.parametrize("path", RUNS, ids=lambda p: p.parts[-5][:8])
+@pytest.mark.parametrize("stored", ["as fa6284e stored it", "as 52f36a3 stores it"])
+def test_real_stored_runs(path, stored, monkeypatch, tmp_path):
+    settings = tmp_path / "gate.json"
+    settings.write_text(json.dumps({"show_hints": True, "kinds": {k: {"eligibility": "x", "technical": "x"} for k in kinds.KINDS}}))
+    monkeypatch.setenv("KIND_GATE_SETTINGS", str(settings))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    bytes_before = path.read_bytes()
+    if stored == "as 52f36a3 stores it":
+        data = gate.gate_pq(data)
+    rows = [(c, evidence_check._shape_criterion(c, "kind_gate" not in data)) for c in gate.at_reading(data)["criteria"]]
+    assert len(rows) >= 13
+    for c, s in rows:
+        said = [t for k in ("fixable", "actions") for t in c.get(k) or []]
+        assert not any(ANSWER.search(t) for t in advice(s)), c["id"]
+        assert bool(said) == bool(s["fixable"] + s["actions"]), c["id"]  # what to do never disappears
+        assert s["evidence"] or not c.get("evidence")
+    assert path.read_bytes() == bytes_before

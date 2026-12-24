@@ -1,0 +1,43 @@
+"""No text beside a kind that has not passed states or implies how the app judged it (DECISIONS 13 and 27).
+
+``gate.told`` removes clauses with the verdict words. The matcher also writes texts that give the answer away without them: 'a Udyam certificate showing a
+class the row accepts, if the bidder was reclassified' stands there only when the class does not fit. So what to do is kept only when it asks for a paper or
+a plain step and holds no word of judgement; whatever else was written becomes one plain request. A new wording of the matcher fails to that side."""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+# 'qualified staff' is the tender's own word and stays
+_JUDGES = re.compile(
+    r"\b(?:meets?|meeting|met|unmet|fail\w*|(?:dis|un)?qualif(?:y|ies|ying)|disqualified|unqualified|(?:in)?eligible|pass(?:es|ed)?|satisf(?:y|ies|ied|ying)|fulfil\w*|compl(?:y|ies|iant|ied)|non-?compl\w*|"
+    r"short(?:fall|age)?|shorter|below|under\s+the|less\s+than|lower|fewer|too\s+\w+|(?:in)?sufficient\w*|enough|lacks?|lacking|exceeds?|above|reach(?:es|ed|ing)?|falls?|only|"
+    r"prove[ns]?|proved|confirmed|accepted|accepts|counts?|counted|close|closest|nearest|partial\w*|verdict|reclassified|"
+    r"further|additional|another|more|other\s+projects|consortium\s+partner|if\s+the\s+tender\s+allows|speaks?\s+against|against\s+the\s+condition|\d+(?:\.\d+)?\s*(?:of|/|out\s+of)\s*\d+)\b", re.I)
+_NAMES_PAPER = re.compile(
+    r"\b(?:certificates?|declarations?|undertakings?|affidavits?|acknowledge?ments?|statements?|orders?|contracts?|agreements?|letters?|cop(?:y|ies)|returns?|papers?|documents?|registration|resolution|attorney|cvs?|"
+    r"forms?|formats?|receipts?|proof|listing|records?|cards?|itrs?|client\s+list|balance\s+sheets?|accounts|profile|details|licen[cs]e|report|appraisal|cheque|guarantee|not\s+(?:found\s+)?in\s+pms)\b", re.I)
+_PLAIN_STEP = re.compile(r"^\W*(?:ask\s+the\s+authority|complete\s+the\s+submission\s+formality|state\s+the\s+office|upload\s+the|attach\s+the|fill\s+the)\b", re.I)
+# the fixed words of the approved hints (gate.hint), which are not the matcher's
+_HINT_FRAME = re.compile(r"^All parts found, please confirm\.$|not confirmed by the second check")
+OPEN_HINT = "Open point: see the papers below. Please check."
+
+
+def judges(text: Any) -> bool:
+    return bool(_JUDGES.search(str(text or "")))
+
+
+def to_do(texts: list[str], title: Any) -> list[str]:
+    """What to get or do, without the app's answer. Never empty when something was there."""
+    kept = [t for t in texts if (_NAMES_PAPER.search(t) or _PLAIN_STEP.search(t)) and not judges(t)]
+    return kept or ([f"a paper that shows: {str(title or '').strip() or 'this requirement'}"] if texts else [])
+
+
+def missing(texts: list[str]) -> list[str]:
+    """What was not found. A text that judges is left out; the row says already that a person decides."""
+    return [t for t in texts if not judges(t)]
+
+
+def hint_line(line: str) -> str:
+    """One of the approved hints; when what it names judges, the hint for an open point without the detail."""
+    return OPEN_HINT if judges(_HINT_FRAME.sub("", line)) else line

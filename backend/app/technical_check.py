@@ -34,6 +34,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from . import evidence_check as ec
+from .kind_gate import wording
 from .kind_gate import kinds as gate_kinds
 from .kind_gate.gate import UTV, gate_tq, told
 from .kind_gate.run import run_tq
@@ -352,6 +353,12 @@ def shape_row(r: dict[str, Any]) -> dict[str, Any]:
               "evidence_ids": ec._strs(u.get("evidence_ids")), "marks": _num(u.get("marks"))}
              for u in r.get("units") or [] if isinstance(u, dict)]
     verdict = r.get("verdict") or r.get("evidence_verdict") or (UTV if r.get("covered") else None)
+    get, points = [ec._scrub(t) for t in ec._strs(r.get("to_get"))], [ec._scrub(t) for t in ec._strs(r.get("to_confirm"))]
+    if r.get("kinds_not_passed"):  # no word of the app's answer beside a kind that has not passed
+        points = wording.missing(points)
+        get = wording.to_do(get, r.get("title"))
+        for u in units:
+            u["to_get"] = wording.to_do([u["to_get"]], u["unit"])[0] if u["to_get"] else None
     return {**base, "error": False, "covered": bool(r.get("covered")), "verdict": verdict,
             "person_decides": bool(r.get("person_decides")),
             "kinds_not_passed": [gate_kinds.KINDS.get(k, k) for k in ec._strs(r.get("kinds_not_passed"))],
@@ -361,7 +368,7 @@ def shape_row(r: dict[str, Any]) -> dict[str, Any]:
             "person_reason": ec._scrub(r.get("person_reason")) if r.get("person_reason") else None,
             "step": (r.get("step") or {}).get("text") if isinstance(r.get("step"), dict) else None,
             "units": units, "evidence": evidence,
-            "to_get": [ec._scrub(t) for t in ec._strs(r.get("to_get"))], "to_confirm": [ec._scrub(t) for t in ec._strs(r.get("to_confirm"))],
+            "to_get": get, "to_confirm": points,
             "needs_review": [ec._scrub(t) for t in ec._strs(r.get("needs_review"))],
             "also_read": [{k: d.get(k) for k in ("file_name", "page", "shows")} for d in r.get("documents_found") or []
                           if isinstance(d, dict) and d.get("use") == "also read"]}

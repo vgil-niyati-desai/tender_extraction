@@ -29,6 +29,7 @@ from typing import Any, Callable
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from .kind_gate import wording
 from .kind_gate.gate import at_reading, hint
 from .kind_gate.kinds import KINDS as GATE_KINDS, hints_on
 from .kind_gate.run import run_pq
@@ -375,7 +376,18 @@ def _hint_of(c: dict[str, Any], old_run: bool) -> str:
         return ""
     if old_run:
         return OLD_RUN_HINT
-    return hint(c)[1]
+    return wording.hint_line(hint(c)[1])
+
+
+def _without_answer(out: dict[str, Any], title: Any) -> dict[str, Any]:
+    """A shaped row of a kind that has not passed: what is missing and what to do hold no word of the app's answer (kind_gate.wording)."""
+    todo = [*out["fixable"], *out["actions"], *(t for p in out["parts"] for k in ("fixable", "actions") for t in p[k])]
+    keep = set(wording.to_do(todo, title))
+    for row in (out, *out["parts"]):
+        row.update(gaps=wording.missing(row["gaps"]), fixable=[t for t in row["fixable"] if t in keep], actions=[t for t in row["actions"] if t in keep])
+    if todo and not keep & set(todo):
+        out["fixable"] = sorted(keep)  # the one plain request
+    return out
 
 
 def _shape_criterion(c: dict[str, Any], old_run: bool = False) -> dict[str, Any]:
@@ -401,7 +413,7 @@ def _shape_criterion(c: dict[str, Any], old_run: bool = False) -> dict[str, Any]
         doc_id = str(e.get("pms_doc_id") or "")
         if _PMS_DOC_ID.fullmatch(doc_id):  # only a real PMS document id; the browser opens it with the person's own PMS sign-in
             evidence[-1]["pms_doc_id"] = doc_id
-    return {"verdict": c.get("verdict"), "basis": c.get("basis"), "needs_review": bool(c.get("needs_review")),
+    out = {"verdict": c.get("verdict"), "basis": c.get("basis"), "needs_review": bool(c.get("needs_review")),
             "review_reasons": [_scrub(r) for r in _strs(c.get("review_reasons"))], "explanation": _scrub(c.get("explanation")),
             "parts": parts, "evidence": evidence, "gaps": _strs(c.get("gaps")), "fixable": _strs(c.get("fixable")),
             "actions": _strs(c.get("actions")), "error": False, "not_checked": [_scrub(w) for w in _strs(c.get("not_checked"))],
@@ -411,6 +423,7 @@ def _shape_criterion(c: dict[str, Any], old_run: bool = False) -> dict[str, Any]
             "not_done": [_scrub(w) for w in _strs(c.get("not_done"))],  # a technical fault: the row is to be run again
             "similar_work": bool((set(_strs(c.get("check_types"))) | {str(p.get("check_type")) for p in c.get("parts") or []
                                                                    if isinstance(p, dict)}) & SIMILAR_WORK_TYPES)}
+    return _without_answer(out, c.get("title")) if c.get("person_decides") and c.get("kinds_not_passed") else out
 
 
 def _empty_counts() -> dict[str, int]:
