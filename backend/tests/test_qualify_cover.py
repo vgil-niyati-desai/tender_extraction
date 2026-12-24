@@ -202,3 +202,11 @@ def test_a_paper_of_the_bidders_own_is_listed_not_lost():
     for words, stands in (("copy of the GST registration certificate and bank account details to be submitted", True), ("copy of the ISO 27001 certificate and bank account details to be submitted", False)):
         got = cover.judge({**_gst(), "condition": f"The bidder should be registered under GST; {words}."}, Says())
         assert got["stands"] is stands and got["enclose"] == ["bank account details"], got
+
+
+@pytest.mark.parametrize("words, kind, settled", [
+    ("A certified copy of the Board resolution", "Board Resolution", True), ("copy of the power of attorney", "Board Resolution", False), ("a notarised power of attorney", "Power of Attorney", False),
+    ("Board resolution naming a director in Goa", "Board Resolution", False)])
+def test_the_authority_to_sign_is_the_very_paper_asked(words, kind, settled):
+    case = {"condition": "c", "row": {"parts": [{"part": "Power of attorney / board resolution for the authorised signatory", "verdict": "Meets", "explanation": "in PMS"}]}, "evidence": [{"type": kind}]}
+    assert bool(cover.settled(words, case)) is settled

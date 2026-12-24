@@ -299,6 +299,8 @@ _PROOFS = [
     (re.compile(r"partnership\s+deed", re.I), ("Partnership Deed",)),
     (re.compile(r"\b(?:company|firm)(?:'s)?\s+registration\s+certificate|certificate\s+of\s+registration\s+of\s+the\s+(?:company|firm)", re.I), ("Incorporation Certificate",)),
     (re.compile(r"\bGST\b[^.;]{0,30}certificate|certificate[^.;]{0,30}\bGST\b", re.I), ("GST Registration Certificate",)),
+    (re.compile(r"\bboard(?:'s)?\s+resolution|resolution\s+of\s+the\s+board", re.I), ("Board Resolution",)),
+    (re.compile(r"power\s+of\s+attorney", re.I), ("Power of Attorney",)),
     (re.compile(r"\bPAN\s+card|copy\s+of\s+(?:the\s+)?PAN\b", re.I), ("PAN Card",)),
 ]
 _SPECIAL_FORM = re.compile(r"\b(?:notar\w+|stamp\s+paper|naming\s+this|specific\w*|prescribed|format|annexure)\b", re.I)
