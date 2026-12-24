@@ -35,17 +35,17 @@ TERMS = {  # topic: what the model is told
     "advance_payment": "advance or mobilisation advance; who = allowed or not_allowed",
     "pay_when_paid": "the bidder is paid only after the buyer's own client has paid",
     "delay_damages": "liquidated damages or penalty for delay: number, unit, per, base; cap and cap_base",
-    "sla_uptime": "uptime or availability asked, in %",
+    "sla_uptime": "uptime or availability asked, in %; not downtime, recovery time or response time",
     "sla_penalty": "deduction for missed service levels: number, unit, per, base; cap and cap_base",
     "warranty": "length of the warranty",
     "support_period": "length of AMC, ATS or operation and maintenance",
-    "contract_period": "length of the contract; one row per part when it is printed in parts (build, support)",
+    "contract_period": "length of the contract; one row per part when it is printed in parts (build, support); not the deadline of one delivery",
     "extension": "possible extension of the contract",
     "liability": "limit of the bidder's liability: number in % of base; who = capped, unlimited, or capped_with_exceptions (some losses stay without a cap)",
     "indemnity": "what the bidder indemnifies",
     "termination_convenience": "the buyer may end the contract without a fault of the bidder: number and unit of the notice",
-    "termination_default": "ending the contract for the bidder's fault: number and unit of the time to put the fault right, or of the notice",
-    "ip_ownership": "who owns the software; who = client_all (everything), client_custom (only work made for this project), bidder, or licence",
+    "termination_default": "ending the contract for the bidder's fault: number and unit of the time to put the fault right, or of the notice; not force majeure",
+    "ip_ownership": "who owns the software made or supplied, not the buyer's own data and papers; who = client_all (everything), client_custom (only work made for this project), bidder, or licence",
     "source_code": "source code to be handed over; who = handover or escrow",
     "data_location": "where data or data centres must be",
     "insurance": "insurance the bidder must hold",
@@ -56,9 +56,9 @@ TERMS = {  # topic: what the model is told
 }
 RULES = {
     "tax_basis": "are quoted prices with or without GST / taxes; who = included or excluded",
-    "bid_validity": "how long the bid or the quoted price must stay valid",
+    "bid_validity": "how long the bid or the quoted price must stay valid; not a bank guarantee",
     "firm_price": "prices firm, escalation, price variation",
-    "award_rule": "how the winner is chosen; who = L1 or QCBS; for QCBS number = technical weight in %",
+    "award_rule": "how the winner is chosen; who = L1 or QCBS; for QCBS number = technical weight in %, never the marks needed to qualify",
     "price_formula": "the formula for the financial score, copied with its symbols",
     "price_basis": "how prices are asked: lump sum, per branch, user, transaction or month, man-months, percentage",
     "evaluated_part": "which quoted prices are added up for the evaluation; who = all or part (part: some quoted prices do not count)",
@@ -90,7 +90,7 @@ SYSTEM = (
     "Price rules:\n" + "\n".join(f"- {k}: {v}" for k, v in RULES.items()) + "\n"
     "Price form:\n- price_line: one row per line the bidder must quote. text = the item's description as printed; item_no, quantity and quantity_unit as printed; section = heading of its table; "
     "for a total line, total_of = the line numbers its formula adds, as printed.\n"
-    "Other fields, only when the copied words state them: number (digits only), unit (" + ", ".join(UNITS) + "), per (" + ", ".join(PERS) + "), base (" + ", ".join(BASES) + "), "
+    "Other fields. Fill in number and unit whenever the copied words show the figure, also in a form such as 'Bid Validity (Days) 180'; leave out what they do not show: number (digits only), unit (" + ", ".join(UNITS) + "), per (" + ", ".join(PERS) + "), base (" + ", ".join(BASES) + "), "
     "cap (upper limit in %), cap_base (as base), who (as listed above; an array when several). "
     "contract_value = the whole contract, order or project. Never fill in a figure the words do not show."
 )
@@ -110,6 +110,12 @@ def _number(value: Any) -> float | None:
     return float(m.group(1).replace(",", "")) if m else None
 
 
+_TIMES = ("days", "weeks", "months", "years")
+_KIND = {"emd": ("INR",), "tender_fee": ("INR",), "performance_security": ("%",), "retention": ("%",), "sla_uptime": ("%",), "payment_period": _TIMES, "security_timing": _TIMES, "security_validity": _TIMES, "warranty": _TIMES, "support_period": _TIMES,
+         "contract_period": _TIMES, "termination_convenience": _TIMES, "bid_validity": _TIMES}  # subjects with one kind of figure
+_MINIMUM = re.compile(r"\bminimum\b|\bat\s+least\b|\bqualif\w*\s+(?:marks|score)|\bout\s+of\s+100\b", re.I)
+
+
 def term(row: dict, page: str = "") -> dict:
     """A term or rule with its checked values. ``unread``: the model gave a value the copied words do not carry; it is dropped. ``cut``: the page's
     sentence goes on after the copied words."""
@@ -126,11 +132,18 @@ def term(row: dict, page: str = "") -> dict:
         has_cap = topic in ("delay_damages", "sla_penalty")  # the rate is not the figure the words call a maximum
         number = words.amount(number, unit, text, page, cap=False if has_cap else None)
         unit = unit if number is not None else None
+    elif topic in _KIND and (one := words.only(_KIND[topic], text)):  # the model copied the words and left the figure out: the words show just one
+        number, unit = one
+    if topic == "award_rule" and number is not None and "QCBS" not in _who(topic, row.get("who")) and _MINIMUM.search(text):
+        number = unit = None  # marks needed to qualify are no weight
+        given.pop("number", None)
     if cap is not None:
         cap = words.amount(cap, "%", text, cap=True)
     if per and not words.per_ok(per, number, text):
-        per, bad = None, True
+        per, bad = None, bad or topic == "delay_damages"  # only there a flag rests on it
     who = _who(topic, row.get("who"))
+    if not who and topic in ("tax_basis", "tender_fee") and (side := words.tax_side(text)):
+        who = [side if topic == "tax_basis" else {"excluded": "extra"}.get(side, side)]
     if who or topic in ("emd_exemption", "tax_basis"):
         who, differs = words.choices(topic, who, text)
         bad = bad or differs
@@ -199,14 +212,18 @@ def price_line(row: dict, page_text: str) -> dict:
 
 
 def _repeats(rows: list[dict], raw: list[tuple]) -> list[dict]:
-    """A page two calls share can be read twice, once with fewer values: a row that says nothing more than its twin goes. ``raw``: the figures the
+    """A page two calls share can be read twice, once with fewer values, or a clause once whole and once in part: a row that says nothing more than its
+    twin goes. ``raw``: the figures the
     model gave. A row that lost a figure in the checks goes only when its twin was given the very same one: else it is another rule, for a person."""
-    said = [{k: v for k, v in r.items() if k not in ("unread", "cut")} for r in rows]
+    said = [{k: v for k, v in r.items() if k not in ("unread", "cut", "text")} for r in rows]
+    words_of = [_letters(r["text"]) for r in rows]
 
     def within(n: int, m: int) -> bool:
+        if words_of[n] not in words_of[m] or words_of[n] == words_of[m] and m > n and said[n] == said[m]:
+            return False
         if not all(k in said[m] and said[m][k] == v for k, v in said[n].items()):
             return False
-        return (said[n] != said[m] or m < n) and (not rows[n].get("unread") or raw[n] == raw[m])
+        return (said[n] != said[m] or words_of[n] != words_of[m] or m < n) and (not rows[n].get("unread") or raw[n] == raw[m])
 
     return [r for n, r in enumerate(rows) if not any(m != n and within(n, m) for m in range(len(rows)))]
 

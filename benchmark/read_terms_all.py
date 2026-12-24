@@ -38,7 +38,7 @@ class DryGateway:
 
     def chat(self, **kw):
         self.calls.append({"purpose": kw["purpose"], "model": kw["model"], "response_model": kw["model"]})
-        return CallResult('{"rows": []}', "", "stop", {})
+        return CallResult('{"rows": []}', "", "stop", {}, {"response_model": kw["model"]})
 
     def __enter__(self):
         return self
@@ -86,13 +86,22 @@ def main(argv: list[str] | None = None) -> int:
     how = ap.add_mutually_exclusive_group(required=True)
     how.add_argument("--dry-run", action="store_true")
     how.add_argument("--gpu-released", action="store_true")
+    how.add_argument("--replay", type=Path, metavar="RUN", help="the kept answers of an earlier run (its folder run/) through today's rules; asks nobody")
     a = ap.parse_args(argv)
     cfg = replace(settings, rubric_max_inflight=REQUESTS)
-    out, key = a.out / ("dry" if a.dry_run else "run"), "dry" if a.dry_run else code_key()
+    out, key = a.out / ("dry" if a.dry_run else "replay" if a.replay else "run"), "dry" if a.dry_run else f"replay {time.time()}" if a.replay else code_key()
+
+    def gateway(name: str):
+        if a.dry_run:
+            return DryGateway
+        if a.replay:
+            return lambda: read_terms.Replay(json.loads((a.replay / name / "raw.json").read_text(encoding="utf-8")))
+        return lambda: Gateway(cfg)
+
     todo = {n: r for n, r in tenders().items() if not a.only or a.only in n}
     rows = [{"tender": n, "gaps": ["no saved pages and no PDF: this tender is not read"]} for n, r in todo.items() if r is None]
     with cf.ThreadPoolExecutor(REQUESTS) as ex:  # tenders side by side keep the places busy; the gateway holds the limit
-        jobs = [ex.submit(one, n, r, out, DryGateway if a.dry_run else lambda: Gateway(cfg), key) for n, r in todo.items() if r is not None]
+        jobs = [ex.submit(one, n, r, out, gateway(n), key) for n, r in todo.items() if r is not None]
         for job in cf.as_completed(jobs):
             rows.append(job.result())
             print(line(rows[-1]), flush=True)

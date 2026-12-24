@@ -10,11 +10,12 @@ _LARGE = {"lakh": 1e5, "lac": 1e5, "crore": 1e7, "cr": 1e7}
 _PCT = re.compile(_AFTER + r"(?:%|per\s*cent\b|percent\b|per\s*centum\b)", re.I)
 _PCT_BEFORE = re.compile(r"(?:%\s*(?:age)?|\bper\s*cent\w*|\bpercentage)\W{0,4}(?:of\s+(?:\w+\s+){1,3})?[:\-|)\s]*$", re.I)
 _PCT_HEAD = re.compile(r"%\s*age\b|\(\s*(?:in\s+)?%\s*\)|\bpercentage\b", re.I)
-_MONEY_BEFORE = re.compile(r"(?:₹|\bRs\.?|\bINR|\brupees)\s*$", re.I)
+_MONEY_BEFORE = re.compile(r"(?:₹|\bRs\.?|\bINR|\brupees|\b(?:EMD|fee)\s+amount)\W{0,3}$", re.I)
 _LARGE_AFTER = re.compile(r"\s*(lakh|lac|crore|cr)s?\b", re.I)
-_MONEY_AFTER = re.compile(r"\s*(?:/\s*-|(?:lakhs?|lacs?|crores?)?\s*rupees\b)", re.I)
+_MONEY_AFTER = re.compile(r"\s*(?:/\s*-|\(?\s*INR\b|(?:lakhs?|lacs?|crores?)?\s*rupees\b)", re.I)
 _TIME = {"hours": r"(?:hours?|hrs?)", "days": r"days?", "weeks": r"weeks?", "months": r"months?", "years": r"(?:years?|yrs?)"}
 _TIME_RX = {u: re.compile(_AFTER + rf"[\s\-]*(?:calendar|working|business|consecutive|full|clear)?\s*{rx}\b", re.I) for u, rx in _TIME.items()}
+_LABEL = {u: re.compile(rf"\(\s*(?:in\s+)?(?:no\.?\s+of\s+)?{rx}\s*\)\W{{0,3}}$", re.I) for u, rx in _TIME.items()}  # a form's label: 'Bid Validity (in Days) 180'
 _ANY_UNIT = re.compile(_AFTER + r"[\s\-]*(?:%|per\s*cent|lakhs?|lacs?|crores?|hours?|hrs?|(?:calendar|working|business)?\s*(?:days?|weeks?|months?|years?|yrs?))(?![a-z])", re.I)
 _PERIODS = {"hour": "hour", "day": "day", "week": "week", "fortnight": "fortnight", "month": "month", "quarter": "quarter", "year": "year|annum", "incident": "incident|instance|breach|occurrence|default|failure|violation"}
 _PERIODIC = {"hourly": "hour", "daily": "day", "weekly": "week", "fortnightly": "fortnight", "monthly": "month", "quarterly": "quarter", "yearly": "year", "annually": "year"}
@@ -56,9 +57,15 @@ def amount(value: float, unit: str | None, text: str, page: str = "", cap: bool 
             if (_MONEY_BEFORE.search(flat[:a]) or _MONEY_AFTER.match(flat, b) or large) and (abs(value - n) < 1e-9 or abs(value - whole) < 1e-6 * max(1, whole)):
                 return whole
         elif abs(value - n) < 1e-9:
-            if unit is None or unit == "%" and _pct_at(flat, a, b, page) or unit in _TIME_RX and _TIME_RX[unit].match(flat, b):
+            if unit is None or unit == "%" and _pct_at(flat, a, b, page) or unit in _TIME_RX and (_TIME_RX[unit].match(flat, b) or _LABEL[unit].search(flat[:a]) or re.match(rf"\s*\(\s*{_TIME[unit]}\s*\)", flat[b:], re.I)):
                 return n
     return None
+
+
+def only(units: tuple[str, ...], text: str) -> tuple[float, str] | None:
+    """The one figure of this kind the words show, with its unit; None when there is none or more than one ('5 % ... or 10 %')."""
+    found = {(v, u) for n, _, _ in numbers(text) for u in units if (v := amount(n, u, text)) is not None}
+    return found.pop() if len(found) == 1 else None
 
 
 def per_ok(per: str, value: float | None, text: str) -> bool:
@@ -127,6 +134,7 @@ def tax_side(text: str) -> str | None:
 
 
 _CHOICE = {
+    ("ip_ownership", "client_all"): r"software|source\s+code|system\b|application|solution|customi[sz]\w*|develop\w*|\bIPRs?\b|deliverables?\s+(?:under|of|produced|created)",  # the buyer's own data and papers are not the software
     ("ip_ownership", "client_custom"): r"custom\w*|develop\w*|bespoke|specific\w*|foreground|created",
     ("ip_ownership", "bidder"): r"\b(?:bidder|vendor|supplier|contractor|agency|provider|integrator|firm|company)\b",
     ("evaluated_part", "part"): r"\bonly\b|\bnot\b|exclud\w*|except|without",

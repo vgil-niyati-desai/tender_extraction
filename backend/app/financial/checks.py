@@ -105,7 +105,7 @@ def _award(rules, method):
 
 def _thing(text: Any) -> str | None:
     """The counted thing in a word: 'Branches+HO' -> branch, 'user licences' -> user."""
-    m = re.search(r"branch|student|\bVMs?\b|virtual\s+machine|\bATMs?\b", str(text or ""), re.I)  # totals of the client; users and licences differ by module
+    m = re.search(r"branch|student|\bVMs?\b|virtual\s+machine|\bATMs?\b(?!\s+(?:cards?|transactions?))", str(text or ""), re.I)  # totals of the client; users and licences differ by module
     return {"b": "branch", "s": "student", "v": "VM", "a": "ATM"}[m.group(0)[0].lower()] if m else None
 
 

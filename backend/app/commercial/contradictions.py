@@ -18,17 +18,17 @@ from ..financial.checks import CONFLICT, PITFALL, UNCLEAR, _finding, _length, _m
 
 _PER_WEEK = {"day": 7, "week": 1, "fortnight": 0.5, "month": 7 / 30}
 _PARTS = {  # words that say of what the figure speaks; two clauses that name different ones speak of different things
-    "hardware": r"hardware|equipment|servers?\b|devices?\b", "software": r"software|application|licen[cs]es?\b", "build": r"implement\w*|develop\w*|build|deliver\w*|commission\w*|deploy\w*",
+    "hardware": r"hardware|equipment|servers?\b|devices?\b", "software": r"software|application|licen[cs]es?\b", "build": r"implement(?:ation|ing|ed)?\b(?!\s+cost)|develop(?:ment|ing|ed)?\b(?!\s+cost)|build|deliver\w*|commission\w*|deploy\w*",
     "support": r"support|mainten\w*|O\s*&\s*M\b|operation\w*|\bAMC\b|\bATS\b", "extension": r"exten(?:d|ded|sion)\b|renew\w*", "processing": r"processing|portal|e-?service|transaction\s+fee",
     "document": r"document|tender\s+(?:fee|cost)|cost\s+of\s+(?:tender|bid|rfp)", "claim": r"claim\s+period", "critical": r"critical|severity\s*-?\s*1|\bP1\b|\bS1\b", "minor": r"minor|medium|low\b|severity\s*-?\s*[34]",
     "network": r"network|link|bandwidth|connectivity", "datacentre": r"data\s*-?\s*cent(?:re|er)|\bDC\b|\bDR\b", "helpdesk": r"help\s*-?\s*desk", "lot": r"\b(?:lot|package|schedule)\s*[-:]?\s*(?:\d+|[A-Z])\b",
-    "final": r"\b(?:final|last|balance)\b", "first": r"\b(?:first|initial)\b", "after": r"thereafter|subsequent|beyond", "levies": r"statutory|\btax(?:es)?\b|\blevies\b|\bGST\b",
+    "final": r"\b(?:final|last|balance)\b", "first": r"\b(?:first|initial)\b", "after": r"thereafter|subsequent|beyond|\b\d+(?:st|nd|rd|th)\s+year", "srs": r"\bSRS\b|requirement\s+(?:spec|study)\w*", "golive": r"go\s*-?\s*live", "uat": r"\bUAT\b|acceptance\s+test\w*|defects?\b", "levies": r"statutory|\btax(?:es)?\b|\blevies\b|\bGST\b",
 }
 _PART_RX = {k: re.compile(v, re.I) for k, v in _PARTS.items()}
 _THINGS, _STEPS = ("lot", "hardware", "software", "support", "build"), ("first", "final", "after")
 _TELLS = {  # which of these words mean another thing for a subject; 'as per tender document' or 'without GST' says nothing about a guarantee
     "tender_fee": ("processing", "document", "levies", "lot"), "performance_security": ("lot", "hardware", "software", "support"), "security_validity": ("lot", "support", "claim"), "retention": (*_THINGS, *_STEPS), "advance_payment": _THINGS,
-    "payment_period": (*_THINGS, *_STEPS), "delay_damages": (*_THINGS, *_STEPS), "sla_uptime": (*_THINGS, "network", "datacentre", "helpdesk", "critical", "minor"), "sla_penalty": (*_THINGS, "network", "datacentre", "helpdesk", "critical", "minor"),
+    "payment_period": (*_THINGS, *_STEPS), "delay_damages": (*_THINGS, *_STEPS, "srs", "golive", "uat"), "sla_uptime": (*_THINGS, "network", "datacentre", "helpdesk", "critical", "minor"), "sla_penalty": (*_THINGS, "network", "datacentre", "helpdesk", "critical", "minor"),
     "warranty": ("lot", "hardware", "software", "network", "datacentre"), "support_period": ("lot", "hardware", "software", "helpdesk", "extension"), "contract_period": (*_THINGS, "extension"), "extension": ("lot",), "firm_price": ("lot", "extension", "support", "after"),
 }  # every other subject: only the lot
 
@@ -49,6 +49,22 @@ def _rate(r):
 def _rate_rupees(r):
     k = _PER_WEEK.get(r.get("per") or "")
     return round(r["number"] * k, 2) if _rupees(r) is not None and k else None
+
+
+def _uptime(r):
+    v = _pct(r)
+    return v if v is not None and v >= 50 and not re.search(r"\bdown\s*-?\s*time\b", r.get("text") or "", re.I) else None  # 0.2 % downtime is no other uptime
+
+
+_DEADLINE = re.compile(r"\bwithin\b|\bdeploy\w*|\bprovisioning\b|\bdeliver\w*|\bcomplet\w*|\bmade\s+operational\b", re.I)
+
+
+def _whole_contract(r):
+    return None if _DEADLINE.search(r.get("text") or "") and (_months(r) or 99) < 24 else _months(r)  # 'live within four months' is a deadline
+
+
+def _fault_notice(r):
+    return None if re.search(r"force\s+majeure|\bFM\b", r.get("text") or "", re.I) else _months(r)
 
 
 def _group(r):
@@ -103,10 +119,10 @@ TERMS: tuple[tuple[str, str, Callable, Callable, float, str | None], ...] = (
     ("performance_security", "rate", _pct, _p, 0.001, "base"), ("performance_security", "amount", _rupees, _rs, 0.001, None), ("security_timing", "period", _months, _length, 0.02, None), ("security_validity", "period", _months, _length, 0.02, None),
     ("retention", "rate", _pct, _p, 0.001, "base"), ("payment_period", "period", _months, _length, 0.02, None), ("advance_payment", "who", _one("allowed", "not_allowed"), _named({"allowed": "an advance is paid", "not_allowed": "no advance"}), 0, None),
     ("advance_payment", "rate", _pct, _p, 0.001, None), ("delay_damages", "rate", _rate, lambda v: f"{v:g} % a week", 0.02, "base"), ("delay_damages", "amount", _rate_rupees, lambda v: f"{_rs(v)} a week", 0.02, None),
-    ("delay_damages", "cap", lambda r: r.get("cap"), lambda v: f"at most {v:g} %", 0.001, "cap_base"), ("sla_uptime", "rate", _pct, _p, 0, None), ("sla_penalty", "cap", lambda r: r.get("cap"), lambda v: f"at most {v:g} %", 0.001, "cap_base"),
-    ("warranty", "period", _months, _length, 0.02, None), ("support_period", "period", _months, _length, 0.02, None), ("contract_period", "period", _months, _length, 0.02, None), ("extension", "period", _months, _length, 0.02, None), ("extension", "who", _extended, _named({"yes": "it may be extended", "no": "it is not extended"}), 0, None),
+    ("delay_damages", "cap", lambda r: r.get("cap"), lambda v: f"at most {v:g} %", 0.001, "cap_base"), ("sla_uptime", "rate", _uptime, _p, 0, None), ("sla_penalty", "cap", lambda r: r.get("cap"), lambda v: f"at most {v:g} %", 0.001, "cap_base"),
+    ("warranty", "period", _months, _length, 0.02, None), ("support_period", "period", _months, _length, 0.02, None), ("contract_period", "period", _whole_contract, _length, 0.02, None), ("extension", "period", _months, _length, 0.02, None), ("extension", "who", _extended, _named({"yes": "it may be extended", "no": "it is not extended"}), 0, None),
     ("liability", "rate", _pct, _p, 0.001, "base"), ("liability", "who", _one("unlimited", "capped"), _named({"unlimited": "no limit", "capped": "a limit"}), 0, None),
-    ("termination_convenience", "period", _months, _length, 0.02, None), ("termination_default", "period", _months, _length, 0.02, None), ("ip_ownership", "who", lambda r: "all" if "client_all" in (r.get("who") or []) else "part" if r.get("who") else None, _named({"all": "the buyer owns everything", "part": "the bidder keeps its own software"}), 0, None),
+    ("termination_convenience", "period", _months, _length, 0.02, None), ("termination_default", "period", _fault_notice, _length, 0.02, None), ("ip_ownership", "who", lambda r: "all" if "client_all" in (r.get("who") or []) else "part" if r.get("who") else None, _named({"all": "the buyer owns everything", "part": "the bidder keeps its own software"}), 0, None),
     ("arbitration", "who", _one("client", "mutual"), _named({"client": "the buyer names the arbitrator", "mutual": "both sides name the arbitrator"}), 0, None))
 RULES = (("firm_price", "who", firm_side, _named({"firm": "prices are firm", "rise": "prices may rise"}), 0, None), ("blank_price", "who", _blank, _named({"zero": "an empty price means free", "rejected": "an empty price means rejection"}), 0, None),
          ("evaluated_part", "who", _one("all", "part"), _named({"all": "all prices count", "part": "only a part of the prices counts"}), 0, None))
