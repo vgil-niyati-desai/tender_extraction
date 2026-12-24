@@ -36,7 +36,7 @@ class DryGateway:
         self.calls = []
 
     def chat(self, **kw):
-        self.calls.append({"purpose": kw["purpose"], "model": kw["model"]})
+        self.calls.append({"purpose": kw["purpose"], "model": kw["model"], "response_model": kw["model"]})
         return CallResult('{"rows": []}', "", "stop", {})
 
     def __enter__(self):

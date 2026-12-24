@@ -16,9 +16,11 @@ from backend.app.rubric.gateway import Gateway  # noqa: E402
 from backend.app.settings import settings  # noqa: E402
 
 
-def split(pages: list[dict]) -> tuple[list[dict], list[tuple[str, list[dict]]]]:
+def split(pages: list[dict], roles: dict[str, str] | None = None) -> tuple[list[dict], list[tuple[str, list[dict]]]]:
+    """``roles``: what the saved run found each file to be (extraction.file_roles); a file without one governs nothing."""
     base, amendments = [], {}
     for p in pages:
+        p["doc_role"] = (roles or {}).get(p["file"], "")
         (base if p.get("role") != "amendment" else amendments.setdefault(p["file"], [])).append(p)
     return base, list(amendments.items())
 
@@ -40,7 +42,7 @@ def read(run: Path, out: Path, gateway=lambda: Gateway(settings)) -> dict:
     """Reads one tender and writes rubric.json, findings.json and calls.json into ``out``; gives the counts and what is missing."""
     saved = (run / "pages.json").is_file()
     rubric = json.loads((run / "rubric.json").read_text(encoding="utf-8")) if saved else {}
-    base, amendments = split(json.loads((run / "pages.json").read_text(encoding="utf-8")) if saved else typed_pages(run))
+    base, amendments = split(json.loads((run / "pages.json").read_text(encoding="utf-8")) if saved else typed_pages(run), (rubric.get("extraction") or {}).get("file_roles"))
     out.mkdir(parents=True, exist_ok=True)
     with gateway() as gw:
         gaps = cf.add(rubric, base, amendments, lambda: gw, settings)

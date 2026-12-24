@@ -27,6 +27,8 @@ export const RULE_LABELS = {
   price_limit: 'Limits on the price', blank_price: 'Empty or zero prices', arithmetic: 'Which figure wins', price_envelope: 'Where prices may stand', separate_price_file: 'Price form in another file',
   reverse_auction: 'Reverse auction', stated_count: 'Numbers in the scope',
 }
+const FILE_ROLES = { amendment: 'Corrigendum', extension: 'Extension notice', prebid_replies: 'Replies to queries', notice: 'Tender notice', annexure_price_form: 'Price form', reprint: 'Reprint of the tender', other: 'Another file' }
+export const fileRole = (r) => (r.file_role ? FILE_ROLES[r.file_role] || FILE_ROLES.other : '')
 const ORDER = ['outside', 'check', 'inside', 'info']
 
 export const refOf = (r) => ({ file: str(r.file), page: r.page || null, label: `${str(r.file)} p.${r.page}`, quote: str(r.text) })

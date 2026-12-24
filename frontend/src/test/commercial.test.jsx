@@ -97,3 +97,18 @@ it('stands inside the conditions tab, and the financial bid follows the technica
   expect(page.split('id="commercial-terms"')).toHaveLength(2)
   expect(page.split('data-section="conditions"')[1].split('data-section=')[0]).toContain('id="commercial-terms"')
 })
+
+it('shows on the older term that a later corrigendum states it too, and the kind of file (review C6)', () => {
+  const terms = [term('CT-1', 'performance_security', 'inside', { elsewhere: { replaced: true, rows: ['CT-2'] } }), term('CT-2', 'performance_security', 'outside', { file: 'c.pdf', file_role: 'amendment' })]
+  const page = html(<CommercialTerms data={{ ...DATA, terms }} />)
+  expect(page.split('this is the older word')).toHaveLength(2)
+  expect(page).toContain('Corrigendum')
+  expect(html(<CommercialTerms data={{ ...DATA, terms: [{ ...terms[0], elsewhere: { replaced: false, rows: ['CT-2'] } }, terms[1]] }} />)).toContain('Settle which one counts')
+})
+
+it('says on a price rule that something could not be confirmed (review C13)', () => {
+  const rule = (more) => html(<PriceSheet data={{ ...DATA, findings: [], price_rules: [{ ...DATA.price_rules[0], ...more }] }} />)
+  expect(rule({ unread: true })).toContain('could not be confirmed')
+  expect(rule({ unread: true, cut: true })).toContain('goes on after these words')
+  expect(rule({ unread: false })).not.toMatch(/could not be confirmed|goes on after/)
+})

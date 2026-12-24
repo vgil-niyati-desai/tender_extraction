@@ -158,7 +158,7 @@ def flag(row: dict[str, Any], profile: Profile) -> dict[str, Any]:
     worst = min((f for f, _, _ in found), key=_ORDER.__getitem__)
     reasons = [why for f, why, _ in sorted(found, key=lambda x: _ORDER[x[0]]) if why]
     if row.get("unread"):
-        reasons.append("A figure read here does not stand in the copied words: look at the page.")
+        reasons.append("The passage goes on after the copied words: read the rest on the page." if row.get("cut") else "Something read here does not stand in the copied words: look at the page.")
         worst = worst if worst == OUTSIDE else CHECK
     used = [profile.limits[k] for f, _, k in found if k in profile.limits and f != CHECK]
     return {"flag": worst, "reasons": reasons, "limit_confirmed": all(x.confirmed for x in used) if used else None}
@@ -171,4 +171,17 @@ IMPORTANT = {"liability": "a limit of liability", "delay_damages": "damages for 
 def silent(rows: list[dict[str, Any]], status: dict[str, Any]) -> dict[str, Any]:
     """Important terms without a row. 'Not found' is all the app can say; it says 'some pages were not read' whenever that is so."""
     missing = [text for topic, text in IMPORTANT.items() if not any(r.get("topic") == topic for r in rows)]
-    return {"topics": missing, "all_pages_read": status.get("state") in ("found", "none") and not status.get("not_read")}
+    return {"topics": missing, "all_pages_read": status.get("state") in ("found", "none") and status.get("complete") is True}
+
+
+def elsewhere(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Rows whose subject another file states too: {row id: {replaced, rows}}. ``replaced``: a later corrigendum states it, so this row is the older
+    word. Otherwise the two only stand beside each other, and nobody here says which one counts. Milestones are many rows of one plan: a later file
+    may change one of them, which is said all the same."""
+    out = {}
+    for r in rows:
+        others = [x for x in rows if x["topic"] == r["topic"] and x["file"] != r["file"]]
+        later = [x for x in others if (x.get("amendment") or 0) > (r.get("amendment") or 0)]
+        if shown := later or [x for x in others if x.get("file_role") and not x.get("amendment")]:
+            out[r["id"]] = {"replaced": bool(later), "rows": [x["id"] for x in shown]}
+    return out

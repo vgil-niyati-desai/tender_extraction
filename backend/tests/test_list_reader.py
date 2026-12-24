@@ -67,7 +67,7 @@ def test_words_that_are_not_on_the_page_are_dropped_and_the_pages_own_words_are_
     got = read([page(1, text)], lambda p: [{"text": "locker module", "page": 9}, {"text": "KYC", "page": 1}, {"text": "Treasury", "page": 1}, {"text": ""}, "x",
                                            {"text": "Any day report of the last 30 days for all branches of the bank", "page": 1}])
     assert [(r["text"], r["page"]) for r in got.rows] == [("Locker Module", 1), ("Any day report of the last 90 days for all branches of the bank", 1)]
-    assert got.dropped == 3  # 'KYC' is a part of CKYC, Treasury is invented, one is empty
+    assert got.dropped == 4  # 'KYC' is a part of CKYC, Treasury is invented, one is empty, one is no object
 
 
 def test_a_word_broken_over_the_line_is_read_whole():
@@ -140,3 +140,9 @@ def test_extra_blocks_never_change_the_rubric_and_one_failing_leaves_the_rest(ca
     assert rubric["block_status"]["functional_requirements"]["scheme"] == "Y/N" and "Asha" not in caplog.text and "ValueError" in caplog.text
     with pytest.raises(ValueError):
         L.add_blocks(rubric, pages, [], lambda: None, settings, {"pq_criteria": breaks})
+
+
+def test_a_word_printed_twice_on_a_page_two_chunks_share_is_not_a_second_row():
+    pages = [page(1, "x" * 700), page(2, "AML\n4 AML\n5 Kiosk interface"), page(3, "y" * 700)]
+    got = read(pages, numbered, size=800)
+    assert [r["text"] for r in got.rows] == ["AML", "Kiosk interface"]

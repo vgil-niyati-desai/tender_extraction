@@ -15,6 +15,7 @@ from typing import Any, Callable
 
 from ..settings import Settings
 from .gateway import Gateway
+from . import term_words as words
 from .list_reader import FAILED, FOUND, NONE, SEPARATE_FILE, Reading, read_rows
 
 logger = logging.getLogger(__name__)
@@ -72,14 +73,15 @@ BASES = ("contract_value", "implementation_cost", "delayed_part", "monthly_payme
 _WHO = {"emd_exemption": ("MSE", "MSME", "NSIC", "startup", "orders", "none"), "advance_payment": ("allowed", "not_allowed"), "liability": ("capped", "unlimited", "capped_with_exceptions"),
         "ip_ownership": ("client_all", "client_custom", "bidder", "licence"), "source_code": ("handover", "escrow"), "arbitration": ("client", "mutual"), "tax_basis": ("included", "excluded"),
         "award_rule": ("L1", "QCBS")}
+GOVERNS = ("amendment", "extension")  # files that change the tender (harvest.file_roles); every other file can only contradict it
 FIELDS = ("topic", "number", "unit", "per", "base", "cap", "cap_base", "who", "item_no", "quantity", "quantity_unit", "section", "total_of")
 
 SYSTEM = (
     "You read pages of an Indian public tender and list its contract terms and price rules for the bid team. Return STRICT JSON only: "
     '{"rows": [{"topic": "...", "text": "...", "page": 12, ...}]}. '
-    "`text` is copied word for word from the page: the sentence, or the table row, that states the rule with its figures; at most 400 characters; never reworded, never joined from two places. "
+    "`text` is copied word for word from the page: the sentence, or the table row, that states the rule with its figures; to the end of the sentence, with its maximum and its exceptions, at most 1200 characters; never reworded, never joined from two places. "
     "One row per rule. When the tender states a rule twice, or in two ways, give both rows. Leave out headings, tables of contents, definitions, and functions the software itself must have "
-    "(a penalty the software must calculate is not a contract penalty). Return {\"rows\": []} when the pages state none.\n"
+    "(a penalty the software must calculate is not a contract penalty). Only the authority's own words count: in minutes, clarifications and replies to queries take the reply, never a bidder's question, request or suggestion, and nothing when the reply is 'no change'. Return {\"rows\": []} when the pages state none.\n"
     "Contract terms:\n" + "\n".join(f"- {k}: {v}" for k, v in TERMS.items()) + "\n"
     "Price rules:\n" + "\n".join(f"- {k}: {v}" for k, v in RULES.items()) + "\n"
     "Price form:\n- price_line: one row per line the bidder must quote. text = the item's description as printed; item_no, quantity and quantity_unit as printed; section = heading of its table; "
@@ -88,19 +90,6 @@ SYSTEM = (
     "cap (upper limit in %), cap_base (as base), who (as listed above; an array when several). "
     "contract_value = the whole contract, order or project. Never fill in a figure the words do not show."
 )
-
-def _digits(text: str) -> str:
-    return re.sub(r"(?<=\d),(?=\d)", "", text)
-
-
-def figure(value: Any, text: str) -> float | None:
-    """The number, when it stands in the words as a number of its own."""
-    m = re.fullmatch(r"\s*(?:Rs\.?|INR|₹)?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:%|/-)?\s*", str(value if value is not None else ""), re.I)
-    if not m:
-        return None
-    v = float(_digits(m.group(1)))
-    return v if any(abs(float(x) - v) < 1e-9 for x in re.findall(r"(?<!\d)(?<!\d\.)\d+(?:\.\d+)?(?!\d|\.\d)", _digits(text))) else None
-
 
 def _choice(value: Any, allowed: tuple[str, ...]) -> str | None:
     v = str(value or "").strip().lower()
@@ -112,52 +101,128 @@ def _who(topic: str, value: Any) -> list[str]:
     return list(dict.fromkeys(c for v in (value if isinstance(value, list) else [value]) if (c := _choice(v, allowed))))
 
 
-def term(row: dict) -> dict:
-    """A term or rule with its checked values. ``unread``: the model gave a figure the words do not show."""
-    text, out = row["text"], {"topic": row["topic"], "text": row["text"], "file": row["file"], "page": row["page"]}
+def _number(value: Any) -> float | None:
+    m = re.fullmatch(r"\s*(?:Rs\.?|INR|₹)?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:%|/-)?\s*", str(value if value is not None else ""), re.I)
+    return float(m.group(1).replace(",", "")) if m else None
+
+
+def term(row: dict, page: str = "") -> dict:
+    """A term or rule with its checked values. ``unread``: the model gave a value the copied words do not carry; it is dropped. ``cut``: the page's
+    sentence goes on after the copied words."""
+    text, topic = row["text"], row["topic"]
+    out = {"topic": topic, "text": text, "file": row["file"], "page": row["page"]}
     given = {k: row.get(k) for k in ("number", "cap") if row.get(k) not in (None, "")}
-    for k, v in given.items():
-        out[k] = figure(v, text)
-    unit = _choice(row.get("unit"), UNITS)
-    if row["topic"] == "stated_count":
+    number, cap, unit, per = _number(given.get("number")), _number(given.get("cap")), _choice(row.get("unit"), UNITS), _choice(row.get("per"), PERS)
+    bad = False
+    if topic == "stated_count":
         unit = re.sub(r"\s+", " ", str(row.get("unit") or "")).strip().lower() or None
-        unit = unit if unit and unit.rstrip("s") in text.lower() else None
-    out.update(unit=unit, per=_choice(row.get("per"), PERS), base=_choice(row.get("base"), BASES), cap_base=_choice(row.get("cap_base"), BASES), who=_who(row["topic"], row.get("who")))
-    out["unread"] = any(out[k] is None for k in given)
+        if number is not None and not (unit and words.count_ok(number, unit, text)):
+            number = unit = None
+    elif number is not None:
+        has_cap = topic in ("delay_damages", "sla_penalty")  # the rate is not the figure the words call a maximum
+        number = words.amount(number, unit, text, page, cap=False if has_cap else None)
+        unit = unit if number is not None else None
+    if cap is not None:
+        cap = words.amount(cap, "%", text, cap=True)
+    if per and not words.per_ok(per, number, text):
+        per, bad = None, True
+    who = _who(topic, row.get("who"))
+    if who or topic in ("emd_exemption", "tax_basis"):
+        who, differs = words.choices(topic, who, text)
+        bad = bad or differs
+    bases = {k: b for k in ("base", "cap_base") if (b := _choice(row.get(k), BASES)) and words.base_ok(b, text)}
+    out.update(number=number, cap=cap, unit=unit, per=per, who=who, **bases)
+    short = words.cut_short(text, page)
+    out["unread"] = bad or short or any(out[k] is None for k in given)
+    if short:
+        out["cut"] = True
     return {k: v for k, v in out.items() if v not in (None, [])}
 
 
+_FOOTER = re.compile(r"^\W*(?:\d+\s*\|\s*)?p\s*a\s*g\s*e\b.*$|^\W*\d+\s+of\s+\d+\W*$", re.I)
+
+
+def _around(text: str, page: str) -> list[str]:
+    """The table row an item stands in, once per place it is printed: its lines, three before and six after, up to the next item's number."""
+    lines = [x for x in page.split("\n") if x.strip() and not _FOOTER.match(x)]
+    flat, starts, at = "", [], 0
+    for x in lines:
+        starts.append(at)
+        flat += re.sub(r"\s+", " ", x).strip() + " "
+        at = len(flat)
+    out = []
+    for m in re.finditer(r"\s+".join(map(re.escape, text.split())), flat, re.I):
+        first = max(n for n, s in enumerate(starts) if s <= m.start())
+        last = max(n for n, s in enumerate(starts) if s < m.end())
+        before = lines[max(0, first - 3):first]
+        no = next((n for n in range(len(before) - 1, -1, -1) if re.fullmatch(r"\W*\d{1,3}(?:\.\d+)*[.)]?\W*", before[n])), None)
+        own = re.match(r"\W*(\d{1,3})", before[no]) if no is not None else re.match(r"\W*(\d{1,3})\b", lines[first])
+        after = []
+        for x in lines[last + 1:last + 7]:
+            if own and re.match(rf"\W*{int(own.group(1)) + 1}(?:[.)]|\s+[A-Za-z]|\W*$)", x) and len(after) > 0:
+                break
+            after.append(x)
+        out.append(re.sub(r"\s+", " ", " ".join([*(before[no:] if no is not None else before), *lines[first:last + 1], *after])))
+    return out
+
+
 def price_line(row: dict, page_text: str) -> dict:
+    """Number, quantity and unit must stand in the item's own table row; the heading of its table and a total's formula anywhere on the page."""
     out = {"text": row["text"], "file": row["file"], "page": row["page"]}
-    flat = re.sub(r"\s+", " ", page_text)
+    whole = [re.sub(r"\s+", " ", page_text)]
+    near = _around(row["text"], page_text)
     for k in ("item_no", "quantity", "quantity_unit", "section", "total_of"):
         v = re.sub(r"\s+", " ", str(row.get(k) if row.get(k) is not None else "")).strip()
-        if v and re.search(r"(?<!\w)" + re.escape(v) + r"(?!\w)", flat, re.I):
+        if v and any(re.search(r"(?<!\w)" + re.escape(v) + r"(?!\w)", x, re.I) for x in (whole if k in ("section", "total_of") else near)):
             out[k] = v
         elif v:
             out["unread"] = True
     return out
 
 
-def sort_rows(rows: list[dict], page_text: dict[tuple[str, int], str]) -> dict[str, list[dict]]:
+def distinct(row: dict) -> tuple:
+    """What makes two rows on the same words two rules: 'paid in 30 days and ended with 7 days notice', '26 branches and 3 ATMs'."""
+    topic = str(row.get("topic") or "").strip().lower()
+    return (topic, row.get("item_no")) if topic == "price_line" else (topic, row.get("number"), row.get("unit"))
+
+
+def _repeats(rows: list[dict]) -> list[dict]:
+    """A page two calls share can be read twice, once with fewer values: a row that says nothing more than its twin goes."""
+    said = [{k: v for k, v in r.items() if k not in ("unread", "cut")} for r in rows]
+
+    def within(a: dict, b: dict) -> bool:
+        return all(k in b and b[k] == v for k, v in a.items())
+
+    return [r for n, r in enumerate(rows) if not any(m != n and within(said[n], o) and (said[n] != o or m < n) for m, o in enumerate(said))]
+
+
+def sort_rows(rows: list[dict], page_text: dict[tuple[str, int], str]) -> tuple[dict[str, list[dict]], int]:
+    """(the three blocks, rows that name no known subject)."""
     blocks: dict[str, list[dict]] = {"commercial_terms": [], "price_schedule": [], "price_rules": []}
+    unknown = 0
     for row in rows:
-        topic = str(row.get("topic") or "").strip().lower()
+        topic, page = str(row.get("topic") or "").strip().lower(), page_text.get((row["file"], row["page"]), "")
         row = {**row, "topic": topic}
-        if topic in TERMS:
-            blocks["commercial_terms"].append(term(row))
-        elif topic in RULES:
-            blocks["price_rules"].append(term(row))
+        if topic in TERMS or topic in RULES:
+            blocks["commercial_terms" if topic in TERMS else "price_rules"].append(term(row, page))
         elif topic == "price_line":
-            blocks["price_schedule"].append(price_line(row, page_text.get((row["file"], row["page"]), "")))
+            blocks["price_schedule"].append(price_line(row, page))
+        else:
+            unknown += 1
+    for name in ("commercial_terms", "price_rules"):
+        blocks[name] = _repeats(blocks[name])
     for name, prefix in (("commercial_terms", "CT"), ("price_schedule", "PL"), ("price_rules", "PR")):
         blocks[name] = [{"id": f"{prefix}-{n}", **r} for n, r in enumerate(blocks[name], 1)]
-    return blocks
+    return blocks, unknown
 
 
 def _same_model(asked: Any, answered: Any) -> bool:
     a, b = (re.sub(r"[^a-z0-9]", "", str(x or "").lower()) for x in (asked, answered))
-    return not b or a in b or b in a  # a service that names no model tells us nothing
+    return bool(a) and a in b
+
+
+def _letters(text: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(text or "").lower())
 
 
 def _places(pages: list[dict]) -> str:
@@ -180,10 +245,13 @@ def account(every: list[dict], got: Reading, unknown: int, calls: list[dict], un
     if silent:
         warnings.append(f"no answer for {len(silent)} of {len(every)} pages: {_places(silent)}")
     if got.dropped:
-        warnings.append(f"{got.dropped} rows were left out: their words do not stand on the page")
+        warnings.append(f"{got.dropped} rows were left out: they came without words that stand on the page")
     if unknown:
         warnings.append(f"{unknown} rows were left out: they name no known subject")
-    others = sorted({str(c.get("response_model")) for c in calls if not _same_model(c.get("model"), c.get("response_model"))})
+    nameless = sum(not c.get("response_model") for c in calls if not c.get("error_code"))
+    if nameless:
+        warnings.append(f"{nameless} answers do not say which model gave them")
+    others = sorted({str(c["response_model"]) for c in calls if c.get("response_model") and not _same_model(c.get("model"), c["response_model"])})
     if others:
         warnings.append(f"another model answered in place of {calls[0].get('model')}: {', '.join(others)}")
     if unread_files:
@@ -198,19 +266,28 @@ def gaps_of(rubric: dict) -> list[str]:
     return [f"Contract and price terms: {w}" for w in dict.fromkeys(said)]
 
 
-def add(rubric: dict, pages: list[dict], amendments: list[tuple[str, list[dict]]], gateway: Callable[[], Gateway], cfg: Settings, unread_files: list[str] | None = None) -> list[str]:
+def add(rubric: dict, pages: list[dict], amendments: list[tuple[str, list[dict]]], gateway: Callable[[], Gateway], cfg: Settings, unread_files: list[str] | None = None,
+        reissued: list[tuple[str, list[dict]]] | None = None) -> list[str]:
     """Adds the three blocks and their ``block_status``; gives back what is missing, in words. Every page with text is asked: none is chosen,
-    cut or capped here. A failure leaves everything else as it is."""
+    cut or capped here. ``reissued``: files the pipeline set aside because they repeat the RFP; their pages that are not word for word the RFP's are
+    read too, and what they say otherwise is a contradiction for a person. A failure leaves everything else as it is."""
     try:
-        every, gw = pages + [p for _, pgs in amendments for p in pgs], gateway()
+        known = {_letters(p.get("text")) for p in pages}
+        again = [p for _, pgs in reissued or [] for p in pgs if _letters(p.get("text")) not in known or p.get("method") == "read_failed"]
+        every, gw = pages + [p for _, pgs in amendments for p in pgs] + again, gateway()
         before = len(getattr(gw, "calls", []))
-        got = read_rows(every, gw, cfg, purpose=PURPOSE, system=SYSTEM, fields=FIELDS)
+        got = read_rows(every, gw, cfg, purpose=PURPOSE, system=SYSTEM, fields=FIELDS, distinct=distinct)
         calls = [c for c in list(getattr(gw, "calls", []))[before:] if c.get("purpose") == PURPOSE]
-        blocks = sort_rows(got.rows, {(p["file"], p["page"]): str(p.get("text") or "") for p in every})
-        order = {name: n for n, (name, _) in enumerate(amendments, 1)}
-        for r in (r for rows in blocks.values() for r in rows if r["file"] in order):
-            r["amendment"] = order[r["file"]]  # 1 = the first; a later one governs
-        counts, warnings = account(every, got, len(got.rows) - sum(map(len, blocks.values())), calls, unread_files or [])
+        rfp, names = " ".join(_letters(p.get("text")) for p in pages), {n for n, _ in reissued or []}
+        got.rows = [r for r in got.rows if r["file"] not in names or _letters(r["text"]) not in rfp]  # the unchanged clauses of a reprint are the RFP's
+        blocks, unknown = sort_rows(got.rows, {(p["file"], p["page"]): str(p.get("text") or "") for p in every})
+        roles = {p["file"]: str(p.get("doc_role") or "") for _, pgs in amendments for p in pgs} | dict.fromkeys(names, "reprint")
+        order = {name: n for n, (name, _) in enumerate(amendments, 1) if roles.get(name) in GOVERNS}
+        for r in (r for rows in blocks.values() for r in rows if r["file"] in roles):
+            r["file_role"] = roles[r["file"]] or "other"
+            if r["file"] in order:
+                r["amendment"] = order[r["file"]]  # 1 = the first; a later one governs. A notice, a reply or a form never does
+        counts, warnings = account(every, got, unknown, calls, unread_files or [])
         failed = counts["pages_asked"] == 0 or counts["pages_answered"] == 0
         if failed and not warnings:
             warnings.append("no page with text was there to read")

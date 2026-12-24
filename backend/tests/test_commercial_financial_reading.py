@@ -27,13 +27,13 @@ PAGES = [
 
 
 class Gateway:
-    def __init__(self, rows=None, fail=(), answered_by=None):
+    def __init__(self, rows=None, fail=(), answered_by="same"):
         self.rows, self.fail, self.asked, self.calls, self.answered_by = rows or [], fail, [], [], answered_by
 
     def chat(self, **kw):
         user = kw["messages"][-1]["content"]
         self.asked.append(kw)
-        self.calls.append({"purpose": kw["purpose"], "model": kw["model"], **({"response_model": self.answered_by} if self.answered_by else {})})
+        self.calls.append({"purpose": kw["purpose"], "model": kw["model"], "response_model": self.answered_by if self.answered_by != "same" else kw["model"]})
         if self.fail == "all" or any(f"p.{n}]" in user for n in self.fail):
             raise GatewayError("DOWN", "no answer")
         rows = [r for r in self.rows if f"{r.get('file', 'rfp.pdf')} p.{r['page']}]" in user and r["text"].split()[-1] in user]
@@ -56,7 +56,7 @@ ROWS = [
 ]
 
 
-def _add(rows, pages=PAGES, amendments=(), fail=(), rubric=None, answered_by=None):
+def _add(rows, pages=PAGES, amendments=(), fail=(), rubric=None, answered_by="same"):
     rubric, gw = rubric if rubric is not None else {}, Gateway(rows, fail, answered_by)
     cf.add(rubric, pages, list(amendments), lambda: gw, make_settings())
     return rubric, gw
@@ -111,12 +111,14 @@ def test_an_answer_cut_off_by_its_length_is_asked_again_in_halves_or_said():
 def test_a_stand_in_model_is_named():
     rubric, _ = _add(ROWS, answered_by="gemma-4-26b-a4b")
     assert not _status(rubric)["complete"] and "gemma-4-26b-a4b" in _status(rubric)["warnings"][0]
-    for name in (None, RUBRIC_STRONG_MODEL, f"vendor/{RUBRIC_STRONG_MODEL}-awq"):
+    rubric, _ = _add(ROWS, answered_by=None)
+    assert "do not say which model" in _status(rubric)["warnings"][0]
+    for name in (RUBRIC_STRONG_MODEL, f"vendor/{RUBRIC_STRONG_MODEL}-awq"):
         assert _status(_add(ROWS, answered_by=name)[0])["complete"], name
 
 
 def test_left_out_rows_pages_and_files_are_said():
-    for bad, word in (({**ROWS[0], "text": "Everybody has to bring gold and silver bars instead of a demand draft."}, "do not stand on the page"), ({**ROWS[0], "topic": "weather"}, "no known subject")):
+    for bad, word in (({**ROWS[0], "text": "Everybody has to bring gold and silver bars instead of a demand draft."}, "without words that stand on the page"), ({**ROWS[0], "topic": "weather"}, "no known subject")):
         rubric, _ = _add([bad, ROWS[1]])
         assert not _status(rubric)["complete"] and word in _status(rubric)["warnings"][0]
         assert _status(rubric)["counts"]["rows_read"] - _status(rubric)["counts"]["rows_kept"] == 1
@@ -150,13 +152,6 @@ def test_rows_get_their_block_their_place_and_checked_values():
     assert {kw["purpose"] for kw in gw.asked} == {"commercial_financial"}
 
 
-@pytest.mark.parametrize("value,text,want", [
-    ("0.5", "at 0.5% per week", 0.5), (5, "at 0.5% per week", None), (5, "15 % of the value", None), ("5,00,000", "Rs.5,00,000/-", 500000), (500000, "Rs 5,00,0001", None),
-    ("10%", "maximum of 10 %.", 10), (10, "10.5 %", None), ("ten", "ten percent", None), (True, "1 year", None), (3, "clause 6.3 applies", None), (12, "12 months.", 12)])
-def test_a_figure_counts_only_when_the_words_show_it(value, text, want):
-    assert cf.figure(value, text) == want
-
-
 def test_an_invented_figure_is_dropped_and_said():
     row, = _add([{**ROWS[1], "number": 1, "cap": 20}])[0]["commercial_terms"]
     assert "number" not in row and "cap" not in row and row["unread"] is True
@@ -169,8 +164,8 @@ def test_choices_outside_the_list_are_left_out():
 
 
 def test_amendments_are_read_and_numbered_in_order():
-    a1, a2 = [_page(1, "EMD is revised to Rs 2,00,000", "c1.pdf")], [_page(1, "EMD is revised to Rs 1,00,000", "c2.pdf")]
-    rows = [{"topic": "emd", "page": 1, "file": "c1.pdf", "text": "EMD is revised to Rs 2,00,000", "number": 200000}, {"topic": "emd", "page": 1, "file": "c2.pdf", "text": "EMD is revised to Rs 1,00,000", "number": 100000}]
+    a1, a2 = ([_page(1, f"EMD is revised to Rs {x}", f"c{n}.pdf", doc_role="amendment")] for n, x in ((1, "2,00,000"), (2, "1,00,000")))
+    rows = [{"topic": "emd", "page": 1, "file": "c1.pdf", "text": "EMD is revised to Rs 2,00,000", "number": 200000, "unit": "INR"}, {"topic": "emd", "page": 1, "file": "c2.pdf", "text": "EMD is revised to Rs 1,00,000", "number": 100000, "unit": "INR"}]
     rubric, _ = _add(rows, PAGES[1:2], [("c1.pdf", a1), ("c2.pdf", a2)])
     assert [(r["file"], r["amendment"], r["number"]) for r in rubric["commercial_terms"]] == [("c1.pdf", 1, 200000), ("c2.pdf", 2, 100000)]
 

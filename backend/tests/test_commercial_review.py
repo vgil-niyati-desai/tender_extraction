@@ -1,0 +1,287 @@
+"""One test or more for every finding of the independent review of 7f0da42 (C1 to C15), with invented cases of the reviewer and real clauses."""
+import pytest
+
+from backend.app.commercial import flags, profile
+from backend.app.financial.checks import _reversed, findings
+from backend.app.rubric import commercial_financial as cf, term_words as w
+from test_commercial_financial_reading import Gateway, _add, _page, _status, make_settings
+
+P = profile.load()
+
+
+def _one(text, page=None, **row):
+    rubric, _ = _add([{**row, "page": 1, "text": text}], [_page(1, page or text)])
+    return next(x[0] for b in cf.BLOCKS if (x := rubric[b]))
+
+
+def _flag(text, page=None, **row):
+    return flags.flag(_one(text, page, **row), P)["flag"]
+
+
+# ---------------------------------------------------------------- C1: one sentence, two rules
+
+def test_c1_two_rules_in_one_sentence_are_two_rows():
+    s = "Payment is made within 30 days of invoice and the contract may be ended by the Bank with 7 days notice."
+    rubric, _ = _add([dict(topic="payment_period", page=1, text=s, number=30, unit="days"), dict(topic="termination_convenience", page=1, text=s, number=7, unit="days")], [_page(1, s)])
+    assert [(r["topic"], r["number"]) for r in rubric["commercial_terms"]] == [("payment_period", 30), ("termination_convenience", 7)]
+    s = "The scope covers 26 branches and 3 ATMs."
+    rubric, _ = _add([dict(topic="stated_count", page=1, text=s, number=26, unit="branches"), dict(topic="stated_count", page=1, text=s, number=3, unit="ATMs")], [_page(1, s)])
+    assert [r["number"] for r in rubric["price_rules"]] == [26, 3]
+    s = "40% on UAT and 60% on Go-Live."
+    rubric, _ = _add([dict(topic="payment_milestone", page=1, text=s, number=n, unit="%") for n in (40, 60)], [_page(1, s)])
+    assert [r["number"] for r in rubric["commercial_terms"]] == [40, 60]
+
+
+def test_c1_a_clause_inside_a_longer_one_of_another_topic_stays():
+    long = "Performance security of 10% of the contract value. The security is held for 36 months warranty."
+    rubric, _ = _add([dict(topic="performance_security", page=1, text="Performance security of 10% of the contract value.", number=10, unit="%"), dict(topic="warranty", page=1, text=long, number=36, unit="months")], [_page(1, long)])
+    assert [r["topic"] for r in rubric["commercial_terms"]] == ["performance_security", "warranty"]
+
+
+def test_c1_a_page_read_twice_still_gives_one_row():
+    s = "Performance security of 10% of the contract value."
+    rows = [dict(topic="performance_security", page=1, text=s, number=10, unit="%"), dict(topic="performance_security", page=1, text=s, number="10%", unit="%"), dict(topic="performance_security", page=1, text=s)]
+    rubric, _ = _add(rows, [_page(1, s)])
+    assert [r.get("number") for r in rubric["commercial_terms"]] == [10]
+
+
+# ---------------------------------------------------------------- C2, C3: who may change the tender
+
+RFP, OTHER = "Prices are inclusive of all taxes.", "Prices are exclusive of GST."
+TWO = [dict(topic="tax_basis", page=1, text=RFP, who=["included"]), dict(topic="tax_basis", page=1, text=OTHER, who=["excluded"], file="x.pdf")]
+
+
+def _tax(*files, rows=TWO):
+    rubric, _ = _add(rows, [_page(1, RFP)], [(name, [_page(1, text, name, doc_role=role)]) for name, text, role in files])
+    return [f for f in findings(rubric) if f["topic"] == "tax_basis"]
+
+
+@pytest.mark.parametrize("role", ["notice", "prebid_replies", "annexure_price_form", "", "base_rfp"])
+def test_c2_only_a_corrigendum_governs(role):
+    got, = _tax(("x.pdf", OTHER, role))
+    assert got["kind"] == "conflict" and "governs" not in got and "corrigendum" not in got["text"]
+
+
+@pytest.mark.parametrize("role", ["amendment", "extension"])
+def test_c2_a_corrigendum_does(role):
+    got, = _tax(("x.pdf", OTHER, role))
+    assert got["kind"] == "pitfall" and got["governs"] == ["PR-2"]
+
+
+def test_c2_c3_a_reply_against_a_corrigendum_stays_open_an_old_notice_does_not():
+    third = dict(topic="tax_basis", page=1, text=RFP, who=["included"], file="y.pdf")
+    kind = lambda role: _tax(("x.pdf", OTHER, "amendment"), ("y.pdf", RFP, role), rows=[*TWO, third])[0]["kind"]  # noqa: E731
+    assert (kind("notice"), kind("prebid_replies"), kind("")) == ("pitfall", "conflict", "conflict")
+
+
+def test_c3_queries_are_named_in_the_prompt_and_to_the_person():
+    assert "never a bidder's question" in cf.SYSTEM
+    assert "authority's answer" in _tax(("x.pdf", OTHER, "prebid_replies"))[0]["text"]
+
+
+# ---------------------------------------------------------------- C4: the unit beside the number
+
+LD = dict(topic="delay_damages", number=0.5, unit="%", base="contract_value", cap_base="contract_value")
+
+
+@pytest.mark.parametrize("text,row", [
+    ("LD of 0.5% of contract value per week, for a maximum of 10 weeks.", {**LD, "per": "week", "cap": 10}),
+    ("LD of 0.5% of contract value per day, maximum 10% of contract value.", {**LD, "per": "week", "cap": 10}),
+    ("LD of 0.5% of contract value per week, maximum 20% of contract value.", {**LD, "per": "week", "cap": 0.5}),
+    ("LD up to a maximum of 0.5% of the contract value per week.", {**LD, "per": "week"}),
+    ("Penalty 1% per incident, subject to a maximum of Rs. 5 lakh per month.", dict(topic="sla_penalty", number=1, unit="%", cap=5)),
+    ("Performance security of Rs. 5 lakh by bank guarantee.", dict(topic="performance_security", number=5, unit="%")),
+    ("Performance security valid for 5 years.", dict(topic="performance_security", number=5, unit="%")),
+    ("Invoices are paid within 12 weeks.", dict(topic="payment_period", number=12, unit="days")),
+    ("Notice under clause 60 is given in 7 days.", dict(topic="termination_convenience", number=60, unit="days")),
+])
+def test_c4_a_wrong_unit_never_reads_inside(text, row):
+    got = _one(text, **row)
+    assert got["unread"] and flags.flag(got, P)["flag"] != "inside"
+
+
+@pytest.mark.parametrize("text,row,want", [  # clauses of real tenders
+    ("The penalty will be 0.5% per day on the Work Order value beyond the agreed date of completion of work, with a maximum limit of 20%.", {**LD, "per": "day", "cap": 20}, "outside"),
+    ("Penalty will be charged @0.5% of the order value of the contract for the per week delay as per project schedule subject to maximum 10% of the Procurement and Implementation cost.",
+     {**LD, "per": "week", "cap": 10, "cap_base": "implementation_cost"}, "inside"),
+    ("penalty of sum at the rate of 0.5% (point five percent) of the price of total cost of the project every fortnight or part thereof, subject to maximum 10% (ten percent) of the total cost of the project",
+     {**LD, "per": "fortnight", "cap": 10}, "inside"),
+    ("Liquidated Damages will be charged @ 0.5% of the Contract Price per week or part thereof, subject to maximum of 5% of Contract Price.", {**LD, "per": "week", "cap": 5}, "inside"),
+    ("liquidated damages at the rate of one half of one per cent (0.5%) of the one-time implementation cost at Item 1 of Table A for each completed week of delay or part thereof, not in aggregate exceed ten (10) per cent of the one-time implementation cost.",
+     {**LD, "per": "week", "base": "implementation_cost", "cap": 10, "cap_base": "implementation_cost"}, "inside"),
+    ("MMC will charge a penalty of 0.01% of the yearly contract value per month for the respective work.", {**LD, "number": 0.01, "per": "month"}, "outside"),  # no cap
+    ("Performance Bank Guarantee (PBG) amount shall be equal to five per cent (5%) of the Contract Price", dict(topic="performance_security", number=5, unit="%"), "inside"),
+    ("Performance Security 5% (Five Percent) of Contract Value", dict(topic="performance_security", number=5, unit="%"), "inside"),
+    ("Undisputed invoices shall be paid within thirty (30) days of receipt of a correct invoice", dict(topic="payment_period", number=30, unit="days"), "inside"),
+    ("The Authority may at any time, by thirty (30) days' written notice, terminate the contract in whole or in part for its convenience.", dict(topic="termination_convenience", number=30, unit="days"), "inside"),
+    ("DHAMUL may, by written notice of 60 (sixty) days sent to the System Integrator, terminate the Agreement, in whole or in part at any time for its convenience.", dict(topic="termination_convenience", number=60, unit="days"), "inside"),
+    ("Bidder will have to guarantee a minimum uptime of 99.9%, calculated on a monthly basis.", dict(topic="sla_uptime", number=99.9, unit="%", per="month"), "outside"),
+    ("All software components in scope will carry One (1) year warranty", dict(topic="warranty", number=1, unit="years"), "inside"),
+    ("shall in no circumstances exceed a sum equal to 110% of the contract value.", dict(topic="liability", number=110, unit="%", base="contract_value", who=["capped"]), "outside"),
+])
+def test_c4_real_clauses_keep_their_values(text, row, want):
+    got = _one(text, **row)
+    assert not got["unread"], got
+    assert flags.flag(got, P)["flag"] == want
+
+
+def test_c4_rupees_in_lakh_become_rupees_and_a_column_heading_carries_the_sign():
+    assert [_one("EMD of Rs. 5 lakh by DD.", topic="emd", number=n, unit="INR")["number"] for n in (5, 500000)] == [500000, 500000]
+    assert _one("EMD Rs. 5,00,000/- by DD.", topic="emd", number="5,00,000", unit="INR")["number"] == 500000
+    page = "Stage Payment (%age)\nProject Initiation kick-off 10\nGo-live 35\nWarranty Rs. 10 only"
+    row = dict(topic="payment_milestone", number=10, unit="%")
+    assert _one("Project Initiation kick-off 10", page, **row)["number"] == 10
+    assert _one("Warranty Rs. 10 only", page, **row)["unread"] and _one("Project Initiation kick-off 10", **row)["unread"]
+
+
+# ---------------------------------------------------------------- C5: whom the words name
+
+@pytest.mark.parametrize("text,who,kept", [
+    ("Micro and Small Enterprises are exempted from EMD.", ["MSME"], None),
+    ("The payment of EMD is exempted for MSME Bidders.", ["MSE"], None),
+    ("The payment of EMD is exempted for MSME Bidders.", ["MSME"], ["MSME"]),
+    ("Micro and Small Enterprises (MSEs) firms as defined in the MSE Procurement Policy issued by the Department of Micro, Small and Medium Enterprises (MSME) or Start-ups as recognized by DIPP are exempted from EMD.", ["MSE", "startup"], ["MSE", "startup"]),
+    ("No EMD is required from MSE/Small Scale Industry registered with NSIC under its single point registration scheme.", ["NSIC"], ["NSIC"]),
+    ("No EMD is required from MSE/Small Scale Industry registered with NSIC under its single point registration scheme.", ["MSE", "NSIC"], None),
+    ("The firms registered with National Small Industries Corporation (NSIC)/ Micro, Small and Medium Enterprises (MSME) are exempted from furnishing EMD.", ["NSIC", "MSME"], ["NSIC", "MSME"]),
+    ("Registered MSME Units / Registered NSIC bidders will be exempted from payment of EMD & Tender Fees.", ["MSME", "NSIC"], ["MSME", "NSIC"]),
+    ("MSME exemptions, if any, as per Government of Telangana orders in force.", ["MSME", "orders"], ["MSME", "orders"]),
+    ("EMD Exemption Allowed No", ["none"], ["none"]), ("Such firms are exempted from EMD.", ["MSE"], None),
+])
+def test_c5_the_groups_come_from_the_words(text, who, kept):
+    got = _one(text, topic="emd_exemption", who=who)
+    assert got.get("who") == kept and got["unread"] is (kept is None)
+
+
+@pytest.mark.parametrize("text,side", [
+    ("Quoted prices shall be exclusive of GST.", "excluded"), ("Amount including GST and all other taxes", "included"), ("The Price Bid shall be exclusive of all taxes as applicable.", "excluded"),
+    ("The Rates quoted by the Bidder should be inclusive of all charges except GST", "excluded"), ("inclusive of all taxes other than GST (which shall be paid in accordance with Clause 12.10)", "excluded"),
+    ("The price quoted should be inclusive of all taxes duties etc.", "included"), ("This amount is exclusive of GST and inclusive of all other domestic taxes, duties and levies.", "excluded"),
+    ("Goods and Services Tax (GST) will be paid extra by the Bank", "excluded"), ("Total Amount without Taxes", "excluded"), ("The bid price will be inclusive of all taxes and levies", "included"),
+    ("GST as per rules.", None)])
+def test_c5_taxes_in_or_out_come_from_the_words(text, side):
+    assert w.tax_side(text) == side
+    for said in ("included", "excluded"):
+        assert _one(text, topic="tax_basis", who=[said])["unread"] is (said != side)
+
+
+def test_c5_other_choices():
+    assert _flag("All rights in the software vest in the Department.", topic="ip_ownership", who=["client_custom"]) == "check"
+    assert _one("Limited to the contract value; this shall not apply to data breaches.", topic="liability", who=["capped"])["who"] == ["capped_with_exceptions"]
+
+
+# ---------------------------------------------------------------- C6: another file states it too
+
+def _security(role):
+    rows = [dict(topic="performance_security", page=1, text="Performance security is 5% of contract value.", number=5, unit="%"), dict(topic="performance_security", page=1, text="Performance security is revised to 10% of contract value.", number=10, unit="%", file="c.pdf")]
+    rubric, _ = _add(rows, [_page(1, rows[0]["text"])], [("c.pdf", [_page(1, rows[1]["text"], "c.pdf", doc_role=role)])])
+    return rubric["commercial_terms"]
+
+
+def test_c6_the_older_term_points_to_the_later_one():
+    rows = _security("amendment")
+    assert flags.elsewhere(rows) == {"CT-1": {"replaced": True, "rows": ["CT-2"]}} and rows[1]["file_role"] == "amendment"
+    assert flags.elsewhere(_security("notice")) == {"CT-1": {"replaced": False, "rows": ["CT-2"]}}
+    assert flags.elsewhere([{**r, "file": "rfp.pdf", "file_role": None} for r in rows]) == {}
+
+
+# ---------------------------------------------------------------- C7: the quantity of the item's own row
+
+def _line(page, text="Core banking licence", **row):
+    return _one(text, page, topic="price_line", **row)
+
+
+def test_c7_a_figure_from_elsewhere_on_the_page_is_no_quantity():
+    for page in ("1 Core banking licence\nPage 26 of 90", "1 Core banking licence\n26 | P a g e", "26 modules are described below.\nA\nB\nC\nD\n1 Core banking licence", "1\nCore banking licence\nLot\n2\nTraining\n26"):
+        got = _line(page, item_no="1", quantity=26)
+        assert "quantity" not in got and got["unread"] and got["item_no"] == "1", page
+
+
+def test_c7_a_table_read_cell_by_cell_keeps_its_quantity():
+    for page in ("Sl\nItem\nQty\nUnit\n1\nCore banking licence\n26\nBranch\n2\nTraining\n5\nDay", "1 Core banking licence 26 Branch\n2 Training 5 Day", "1\nCore banking\nlicence\n26\nBranch"):
+        got = _line(page, item_no="1", quantity=26, quantity_unit="Branch")
+        assert (got["item_no"], got["quantity"], got["quantity_unit"]) == ("1", "26", "Branch") and "unread" not in got, page
+
+
+# ---------------------------------------------------------------- C8, C9, C10
+
+def test_c8_rows_that_are_no_objects_are_counted():
+    gw = Gateway(["x"])
+    gw.chat = lambda **kw: gw.calls.append({"purpose": kw["purpose"], "model": "m", "response_model": "m"}) or cf_answer('{"rows": ["LD 1% per week", null, 5]}')
+    rubric = {}
+    cf.add(rubric, [_page(1, "LD 1% per week")], [], lambda: gw, make_settings())
+    assert _status(rubric)["dropped"] == 3 and not _status(rubric)["complete"]
+
+
+def cf_answer(content):
+    from backend.app.rubric.gateway import CallResult
+
+    return CallResult(content, "", "stop", {})
+
+
+def test_c9_a_reprint_of_the_rfp_is_compared_and_its_changed_clause_shown():
+    same, old, new = "Bids are opened at noon by the committee.", "The performance security is 5% of the contract value.", "The performance security is 10% of the contract value."
+    row = lambda text, page, file: dict(topic="performance_security", page=page, file=file, text=text, number=5 if text == old else 10, unit="%")  # noqa: E731
+    pages = [_page(1, same), _page(2, old + " " + same)]
+    reprint = [_page(1, same, "r.pdf"), _page(2, new + " " + same, "r.pdf")]
+    rubric, gw = {}, Gateway([row(old, 2, "rfp.pdf"), row(new, 2, "r.pdf"), dict(topic="payment_period", page=2, file="r.pdf", text=same)])
+    cf.add(rubric, pages, [], lambda: gw, make_settings(), [], [("r.pdf", reprint)])
+    assert [(r["file"], r["number"], r.get("file_role")) for r in rubric["commercial_terms"]] == [("rfp.pdf", 5, None), ("r.pdf", 10, "reprint")]  # nothing twice, nothing governs
+    assert flags.elsewhere(rubric["commercial_terms"])["CT-1"]["replaced"] is False and _status(rubric)["complete"]
+    assert _status(rubric)["counts"]["pages_asked"] == 3  # the page that is word for word the RFP's is not asked again
+
+
+def test_c9_the_pipeline_hands_the_reprint_over(monkeypatch, tmp_path):
+    from backend.app.rubric import pipeline
+    from backend.app.rubric.classify import TenderFile
+
+    text = "\n".join(f"{n}. The bidder shall deliver module {n} within {n + 3} weeks and train the staff of office {n}." for n in range(1, 40))
+    files = []
+    for name, body, label in (("rfp.txt", text, "rfp"), ("again.txt", text.replace("module 7 within 10 weeks", "module 7 within 99 weeks"), "amendment")):
+        (tmp_path / name).write_text(body)
+        files.append(TenderFile(tmp_path / name, label, len(files)))
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def add(rubric, base, amendments, gateway, cfg, unread, reissued):
+        seen.update(unread=unread, reissued=[n for n, _ in reissued], amendments=amendments)
+        raise Stop
+
+    monkeypatch.setattr(pipeline.commercial_financial, "add", add)
+    from rubric_helpers import Recorder, replay
+
+    cfg = make_settings(tmp_path, rubric_commercial_financial=True)
+    with pytest.raises(Stop):
+        pipeline.run_pipeline(files, cfg, lambda: Recorder(lambda *_: replay("1-gemma-nothink")).gateway(cfg))
+    assert seen == {"unread": [], "reissued": ["again.txt"], "amendments": []}
+
+
+def test_c10_words_that_stop_inside_a_sentence_are_marked():
+    page = "LD of 0.5% of the contract value per week shall be levied, subject to a maximum of 10% of the contract value. Next clause."
+    row = {**LD, "per": "week"}
+    cut = _one("LD of 0.5% of the contract value per week shall be levied", page, **row)
+    got = flags.flag(cut, P)
+    assert cut["cut"] and got["flag"] == "check" and "goes on" in got["reasons"][-1] and not any("no cap" in x for x in got["reasons"])
+    assert "cut" not in _one("LD of 0.5% of the contract value per week shall be levied, subject to a maximum of 10% of the contract value.", page, **row, cap=10)
+    assert "cut" not in _one("Performance security 5%", "Performance security 5%\nEMD Rs 10", topic="performance_security", number=5, unit="%")
+    assert "1200 characters" in cf.SYSTEM
+
+
+# ---------------------------------------------------------------- C11, C12 (C13: frontend; C14, C15: beside the older tests)
+
+def test_c11_one_year_is_365_days():
+    say = lambda *v: [f["kind"] for f in findings({"price_rules": [dict(id=f"PR-{n}", topic="bid_validity", text="t", file="a", page=1, number=x, unit=u) for n, (x, u) in enumerate(v)]})]  # noqa: E731
+    assert say((1, "years"), (365, "days"), (12, "months")) == say((6, "months"), (180, "days")) == []
+    assert say((120, "days"), (180, "days")) == say((90, "days"), (3.5, "months")) == ["conflict"]
+
+
+@pytest.mark.parametrize("text,wrong", [
+    ("Financial Score = (Bid price of bidder under consideration / L1 price) x 100", True), ("Normalized Commercial Bid Score = {adjusted commercial bid for the bidder / lowest adjusted commercial bid} x 100", True),
+    ("Fn = (30 x Fb/Fmin)", True), ("Financial score = (Quoted price / Lowest quoted price) x 100", True), ("Sn = (Fb/Fm) x 100", True),
+    ("Sf = 100 x Fm / F, in which Fm is the lowest price and F the price of the bid", False), ("NFS = 100 x (LFB / FB)", False), ("Financial Score = 20 x (Lowest Evaluated Bid Price / Evaluated Bid Price of the Bidder)", False),
+    ("CS = [ Xt.* (T/Thigh)*100 + Xf. *(Clow/C)*100)]", False), ("TCS = 0.4*C1/C + 0.6*T/T1", False), ("Tt = (0.7) x Ts + (0.3) x (Tf / Tb x100)", False), ("Fmin X 100 / F", False), ("The H1/L1 bidder is invited", False),
+    ("Financial Score of a Bidder = {( Financial Bid of L1 / Financial Bid of the Bidder )×100} %", False), ("Technical score / L1 price x 100", False)])
+def test_c12_formulas(text, wrong):
+    assert _reversed(text) is wrong

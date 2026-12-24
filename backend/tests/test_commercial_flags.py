@@ -89,8 +89,8 @@ def test_every_topic_with_a_rule_is_one_the_extraction_knows():
 
 def test_silent_terms_say_whether_every_page_was_read():
     rows = [{"topic": t} for t in flags.IMPORTANT if t != "liability"]
-    assert flags.silent(rows, {"state": "found", "not_read": []}) == {"topics": ["a limit of liability"], "all_pages_read": True}
-    for status in ({"state": "found", "not_read": [{"page": 3}]}, {"state": "failed"}, {}):
+    assert flags.silent(rows, {"state": "found", "complete": True}) == {"topics": ["a limit of liability"], "all_pages_read": True}
+    for status in ({"state": "found", "complete": False}, {"state": "found"}, {"state": "failed", "complete": True}, {}):
         assert flags.silent(rows, status)["all_pages_read"] is False
 
 

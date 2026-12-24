@@ -240,6 +240,7 @@ def run_pipeline(
     base_shingles = _shingles("\n".join(p.get("text") or "" for p in base_pages))
     seen: dict[str, str] = {}
     duplicates: dict[str, str] = {}
+    reissued: list[tuple[str, list[dict]]] = []  # set aside as copies of the RFP; the pass for contract terms still compares them
     for f in amend:
         pages = read(f)
         unread = [p["page"] for p in pages if p.get("method") == "read_failed" or not (p.get("text") or "").strip()]
@@ -249,6 +250,7 @@ def run_pipeline(
         overlap = rfp_overlap("\n".join(p.get("text") or "" for p in pages), base_shingles)
         if overlap >= 0.8:  # S2a: a copy of the RFP (e.g. a notice that repeats the whole RFQ) is ignored entirely
             duplicates[f.name] = f"base RFP ({overlap:.0%} of its text)"
+            reissued.append((f.name, pages))
             issues.append(f"{f.name} repeats the base RFP ({overlap:.0%} of its text); it was not used")
             continue
         if sig in seen:
@@ -281,6 +283,7 @@ def run_pipeline(
         for n in dropped_dup:
             duplicates[n] = "duplicate (file role)"
             issues.append(f"{n} is another copy of a tender file; it was not used")
+        reissued += [(n, pg) for n, pg in amendments if roles.get(n) == "duplicate"]
         amendments = [(n, pg) for n, pg in amendments if roles.get(n) != "duplicate"]
         amendment_order = [o for o in amendment_order if roles.get(o["file"]) != "duplicate"]
         for n, pg in amendments:
@@ -427,7 +430,7 @@ def run_pipeline(
         stage("reading contract and price terms")
         with m.stage("commercial_financial"):
             read_now = {p["file"] for p in base_pages} | {name for name, _ in amendments}
-            block_gaps = commercial_financial.add(rubric, base_pages, amendments, gateway, cfg, [f.name for f in files if f.name not in read_now and f.name not in duplicates])
+            block_gaps = commercial_financial.add(rubric, base_pages, amendments, gateway, cfg, [f.name for f in files if f.name not in read_now and f.name not in duplicates], reissued)
         issues.extend(block_gaps)
     validation = rubric["validation"]
     return PipelineResult(rubric, raw_used, base, ordered, base_pages, amendments, issues,

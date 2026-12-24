@@ -26,18 +26,29 @@ def _versions(rows: list[dict[str, Any]], value) -> list[tuple[Any, list[dict[st
     return list(out.items())
 
 
-def _two_ways(rows: list[dict[str, Any]], topic: str, value, say) -> list[dict[str, Any]]:
-    """More than one value for one rule. The latest corrigendum that states it governs; two values in that same file stay a conflict."""
-    versions = _versions([r for r in rows if r.get("topic") == topic], value)
+_OLDER = ("", "notice", "annexure_price_form")  # the tender itself, its notice and forms: a corrigendum changes them
+
+
+def _two_ways(rows: list[dict[str, Any]], topic: str, value, say, close: float = 0.0) -> list[dict[str, Any]]:
+    """More than one value for one rule. The latest corrigendum that states it governs; two values in that same file stay a conflict, and so does a
+    reply to queries, a reprint or a file of unknown kind that says otherwise. ``close``: values that differ by this share are one ('1 year', '365 days')."""
+    versions: list[tuple[Any, list[dict[str, Any]]]] = []
+    for v, rs in _versions([r for r in rows if r.get("topic") == topic], value):
+        twin = next((x for x in versions if close and abs(x[0] - v) <= close * max(abs(x[0]), abs(v))), None)
+        if twin:
+            twin[1].extend(rs)
+        else:
+            versions.append((v, list(rs)))
     if len(versions) < 2:
         return []
     used = [r for _, rs in versions for r in rs]
     last = max(int(r.get("amendment") or 0) for r in used)
     newest = [v for v, rs in versions if any(int(r.get("amendment") or 0) == last for r in rs)]
     said = "; ".join(say(v) for v, _ in versions)
-    if last and len(newest) == 1:
+    if last and len(newest) == 1 and all(r.get("amendment") or r.get("file_role", "") in _OLDER for v, rs in versions if v != newest[0] for r in rs):
         return [_finding(PITFALL, topic, f"Changed by a corrigendum: {said}. The latest one says {say(newest[0])}.", used, governs=[r["id"] for v, rs in versions if v == newest[0] for r in rs if r.get("amendment") == last])]
-    return [_finding(CONFLICT, topic, f"The tender says two things: {said}. Ask the authority.", used)]
+    hint = " One of them stands in the replies to bidders' queries: check that it is the authority's answer." if any(r.get("file_role") == "prebid_replies" for r in used) else ""
+    return [_finding(CONFLICT, topic, f"The tender says two things: {said}. Ask the authority.{hint}", used)]
 
 
 def _tax(r):
@@ -54,15 +65,27 @@ def _length(m: float) -> str:
     return f"{m * 30:g} days" if m < 12 else f"{m:g} months"
 
 
-# 'Fn = 30 x Fb/Fmin': the bidder's own price above the line, the lowest below it: a dearer bid scores more
-_REVERSED = re.compile(r"(?<![A-Za-z])(?:F\s*b|F\s*n?|F|C\s*b|C|own\s+price|(?:bidder'?s?\s+)?(?:quoted\s+)?(?:price|quote|bid)(?:\s+of\s+the\s+bidder)?)\s*(?:/|÷)\s*"
-                       r"(?:F\s*[-_]?\s*min|F\s*m|F\s*l|C\s*[-_]?\s*min|C\s*_?\s*low|L\s*-?\s*1|lowest\s+(?:\w+\s+){0,2}?(?:price|quote|bid))(?![A-Za-z])", re.I)
+_LOWEST = re.compile(r"\blowest\b|\bleast\b|\bminimum\b|\b[FCLP]\s*[-_]?\s*(?:min|low|lowest|m|l)\b|\bL\s*[-_]?\s*1\b|\bL[FCEPB]B\b", re.I)
+_PRICE = re.compile(r"\b[FCP]\s*[-_]?\s*[a-z]{0,2}\b|price|bid|quot|cost|offer|\b[FCEP]B\b", re.I)
 _PENALISES = re.compile(r"\b(?:minus|subtract|less)\b|1\s*-\s*\(", re.I)
+
+
+def _reversed(text: str) -> bool:
+    """'Fn = 30 x Fb/Fmin': the bidder's own price above the line, the lowest below it: a dearer bid scores more. Reads what stands right before and
+    right after each line of division."""
+    if not re.search(r"[=x×*]|\b100\b", text) or _PENALISES.search(text):
+        return False
+    for m in re.finditer(r"/|÷|\bdivided\s+by\b", text, re.I):
+        above = re.split(r"[=({\[+*×]|\bx\b", text[:m.start()], flags=re.I)[-1] if text[:m.start()].strip()[-1:] not in tuple(")}]") else re.split(r"[({\[]", text[:m.start()].strip()[:-1])[-1]
+        below = re.split(r"[)}\]+*×,;.]|\bx\b", text[m.end():].lstrip(" ({["), flags=re.I)[0]
+        if _LOWEST.search(below) and _PRICE.search(above) and not _LOWEST.search(above) and not re.search(r"technical|marks|\bT\w?\b", above, re.I):
+            return True
+    return False
 
 
 def _formula(rules):
     return [_finding(CONFLICT, "price_formula", "As printed, the formula gives a dearer bid more marks: the bidder's own price stands above the line and the lowest below it. Ask the authority.", [r])
-            for r in rules if r.get("topic") == "price_formula" and _REVERSED.search(r["text"]) and not _PENALISES.search(r["text"])]
+            for r in rules if r.get("topic") == "price_formula" and _reversed(r["text"])]
 
 
 def _award(rules, method):
@@ -131,7 +154,7 @@ _SAID = {"evaluated_part": "Not every price counts in the evaluation.", "blank_p
 def findings(rubric: dict[str, Any]) -> list[dict[str, Any]]:
     rules = [r for r in rubric.get("price_rules") or [] if isinstance(r, dict) and r.get("id")]
     lines = [r for r in rubric.get("price_schedule") or [] if isinstance(r, dict) and r.get("id")]
-    out = [*_two_ways(rules, "tax_basis", _tax, lambda v: "taxes included" if v == "included" else "taxes extra"), *_two_ways(rules, "bid_validity", _months, _length),
+    out = [*_two_ways(rules, "tax_basis", _tax, lambda v: "taxes included" if v == "included" else "taxes extra"), *_two_ways(rules, "bid_validity", _months, _length, close=0.02),
            *_award(rules, rubric.get("evaluation_method")), *_formula(rules), *_counts(rules, lines), *_same_item(lines), *_totals(lines)]
     for topic, said in _SAID.items():
         if rows := [r for r in rules if r.get("topic") == topic]:

@@ -1,7 +1,7 @@
 import { Card, Chip, Empty, Icon, Lead, Quote, SourceChips, useAnalysis } from '../components/ui.jsx'
 import TermsRead from '../components/TermsRead.jsx'
 import { suggestionOf } from '../lib/evidence.js'
-import { FLAG, countFlags, groupTerms, refOf, useCommercial } from '../lib/commercial.js'
+import { FLAG, countFlags, fileRole, groupTerms, refOf, useCommercial } from '../lib/commercial.js'
 import { formatTimestamp } from '../lib/desk.js'
 
 function Exemption({ answer }) {
@@ -15,14 +15,18 @@ function Exemption({ answer }) {
   )
 }
 
-function Term({ row, answer }) {
+function Term({ row, answer, byId }) {
+  const beside = row.elsewhere?.rows.map((id) => byId[id]).filter(Boolean) || []
   const f = FLAG[row.flag] || FLAG.check
   return (
     <tr data-item={`ct:${row.id}`}>
-      <td><strong>{row.name}</strong></td>
+      <td><strong>{row.name}</strong>{fileRole(row) && <div><Chip tone="amend">{fileRole(row)}</Chip></div>}</td>
       <td>
         <Quote text={row.text} />
         {row.reasons.map((t, i) => <p key={i} className="small">{t}</p>)}
+        {beside.length > 0 && (
+          <p className="verify-note">{row.elsewhere.replaced ? 'A later corrigendum states this too, so this is the older word:' : 'Another file states this too. Settle which one counts:'} <SourceChips refs={beside.map(refOf)} /></p>
+        )}
         {answer && <Exemption answer={answer} />}
       </td>
       <td>{row.flag !== 'info' && <Chip tone={f.tone} icon={f.icon}>{f.label}</Chip>}{row.limit_confirmed === false && <div className="muted small">default limit, not confirmed</div>}</td>
@@ -35,6 +39,7 @@ export function CommercialTerms({ data, error, checking, checkExemption }) {
   const terms = data?.terms || []
   const n = countFlags(terms)
   const answers = Object.fromEntries((data?.exemption?.answers || []).map((a) => [a.id, a]))
+  const byId = Object.fromEntries(terms.map((t) => [t.id, t]))
   const silent = data?.silent
   return (
     <TermsRead data={data} error={error}>
@@ -44,7 +49,7 @@ export function CommercialTerms({ data, error, checking, checkExemption }) {
       </p>
       {(data?.profile.problems || []).map((p, i) => <p key={i} className="verify-note">{p}</p>)}
       {silent?.topics.length > 0 && (
-        <p className="verify-note"><Icon name="info" size={13} /> Not found in the tender: {silent.topics.join(', ')}. {silent.all_pages_read ? 'Consider asking the buyer.' : 'Some pages were not read, so look yourself first.'}</p>
+        <p className="verify-note"><Icon name="info" size={13} /> Not found in the tender: {silent.topics.join(', ')}. {silent.all_pages_read ? 'Consider asking the buyer.' : 'Not everything was read, so look yourself first.'}</p>
       )}
       {terms.length === 0 && <Empty>No contract terms were found.</Empty>}
       {groupTerms(terms).map((g) => (
@@ -55,7 +60,7 @@ export function CommercialTerms({ data, error, checking, checkExemption }) {
           sub={g.key === 'bid' && data.exemption ? `Exemption checked ${formatTimestamp(data.exemption.checked_at)}${data.exemption.by ? ` by ${data.exemption.by}` : ''}` : undefined}>
           <div className="table-wrap"><table className="grid">
             <thead><tr><th>Term</th><th>In the tender</th><th>Against VGIL&rsquo;s limits</th><th>Source</th></tr></thead>
-            <tbody>{g.rows.map((r) => <Term key={r.id} row={r} answer={answers[r.id]} />)}</tbody>
+            <tbody>{g.rows.map((r) => <Term key={r.id} row={r} answer={answers[r.id]} byId={byId} />)}</tbody>
           </table></div>
         </Card>
       ))}

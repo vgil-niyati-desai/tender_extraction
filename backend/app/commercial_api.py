@@ -58,6 +58,7 @@ def get_commercial(job_id: str) -> dict[str, Any]:
     directory, rubric = _rubric(job_id)
     status = rubric.get("block_status") if isinstance(rubric.get("block_status"), dict) else {}
     profile, terms = load(), _rows(rubric, "commercial_terms")
+    beside = flags.elsewhere(terms)
     saved = None
     try:
         saved = json.loads((directory / SAVED).read_text(encoding="utf-8"))
@@ -67,7 +68,7 @@ def get_commercial(job_id: str) -> dict[str, Any]:
     return {
         "read": all(b in status for b in BLOCKS),  # false: a tender analysed before these blocks existed
         "status": {b: status.get(b) for b in BLOCKS},
-        "terms": [{**r, **flags.flag(r, profile)} for r in terms],
+        "terms": [{**r, **flags.flag(r, profile), "elsewhere": beside.get(r["id"])} for r in terms],
         "silent": flags.silent(terms, status.get("commercial_terms") or {}),
         "profile": {"version": profile.version, "problems": list(profile.problems), "unconfirmed": sum(not x.confirmed for x in profile.limits.values())},
         "price_lines": _rows(rubric, "price_schedule"), "price_rules": _rows(rubric, "price_rules"), "findings": findings(rubric),
