@@ -805,3 +805,37 @@ def test_a_text_of_the_notice_answered_none_is_not_removed_by_the_validation():
     report = validate(rubric, Sources([base], [("notice.html", [notice])]))
     assert [r["id"] for r in rubric["pq_criteria"]] == ["PQ-1", "PQ-H2"]
     assert [d["id"] for d in report["dropped_rows"]] == ["PQ-H3"]  # another formality of a notice: removed as before, and reported
+
+
+# conditions the reader gave no row for, though the clause was sorted as a bid condition (third fresh round) ----------------------
+
+
+def _read(monkeypatch, text, heading_rows=()):
+    monkeypatch.setattr(H, "_call", lambda gw, cfg, purpose, *a, **k: {"bid": [f"C{n}" for n in range(1, 40)]} if "classify" in purpose or "second" in purpose else {"pq_criteria": list(heading_rows)})
+    return H.harvest([{"file": "t.pdf", "page": 2, "doc_role": "rfp", "text": text}], None, settings).rows
+
+
+NOTICE = "Notice Details\nNotice Number:\nTN/77\nType of Call:\nOpen\nScope:\nSUPPLY AND UPKEEP OF PUMPS WITH TRAINING OF THE STAFF AT ALL DEPOTS OF THE BOARD AND DELIVERY OF SPARE PARTS\nCalls:\n1\nLots allowed:\nNo\nPublished:\n11-02-2031\n"
+
+
+def test_a_condition_among_the_fields_of_a_notice_is_a_row_when_the_reader_gives_none(monkeypatch):
+    rows = _read(monkeypatch, NOTICE + "General Conditions Condition 1:\nBidders shall not be under a declaration of ineligibility for bribery issued by the State\nCondition 2:\n"
+                                       "It shall be the duty of the Bidder to see that the fee is credited in time.")
+    assert "Bidders shall not be under a declaration of ineligibility for bribery issued by the State" in [r["requirement"] for r in rows if r["stage"] == "bid"]
+
+
+def test_own_conditions_leaves_marks_questions_and_the_contract_out():
+    said = H.own_conditions("7 It should run at night.\n8 The OEM shall not be under any declaration of blacklisting in force on the last date.\n9 OEM must have a service office in the State.\n10 All parts are new.")
+    assert said == ["The OEM shall not be under any declaration of blacklisting in force on the last date.", "OEM must have a service office in the State."]
+    assert H.own_conditions("Years of work required: The bidder must have experience for the number of years given above, of similar supplies to any State body.")
+    for other in ("The bidder should have experience of 5 depots: 5 Marks", "Whether the bidder should have a valid GST registration, copy enclosed",
+                  "The successful bidder shall have an office in the State within 30 days.", "The bidder should have the following certifications valid on the bid date:",
+                  "The turnover certificate. >25 to <50 crore 05 >=50 crore 10 The bidder should have experience of two depots."):
+        assert H.own_conditions(other) == [], other
+
+
+def test_a_project_that_must_be_the_lead_members_own_is_not_hidden_in_a_part():
+    share = "4 Depot work (2 depots) Not less than 60% of the requirement, and the depot of a public body shall be a project that must be of the lead member"
+    rows = [row("PQ-1", "The lead member shall meet not less than 60% of the turnover and of each requirement.", rfp_page="p.3", parts=[{"title": "Depots", "requirement": share, "rfp_page": "p.4"}])]
+    out, log = nothing_lost(rows)
+    assert [r["requirement"] for r in out[1:]] == [share] and len(log) == 1

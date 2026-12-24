@@ -66,3 +66,18 @@ def test_a_scored_item_with_its_paper_is_no_condition():
     asked = {"id": "PQ-H1", "rfp_sl_no": "4", "requirement": "Shown by a depot in Goa, Panaji or Margao with qualified drivers. Paper needed: lease deed or tax receipt", "rfp_page": "p.29"}
     pages = {("", 29): "Marks 5"}
     assert scored_not_required(asked, scored, pages)
+
+
+def test_the_text_of_a_scored_row_holds_all_its_printed_steps():
+    from backend.app.rubric.marks import whole_scored_text
+
+    page = {"file": "t.pdf", "page": 4, "text": "7.\nTurnover of the firm in the last three years as per the audited\naccounts.\nRs. 3 to 6 Crore\n \n5\n \n10\n> Rs. 6 Crore\n \n10\n8.\nDemonstration of the pumps on the site of the Board\n5"}
+    cut = "7. Turnover of the firm in the last three years as per the audited accounts. Rs. 3 to 6 Crore 5"
+    steps = [{"label": "Rs. 3 to 6 Crore", "marks": 5}, {"label": "> Rs. 6 Crore", "marks": 10}]
+    r = {"tq_criteria": [{"id": "TQ-7", "rfp_page": "p.4", "clause_text": cut, "slabs": steps},
+                         {"id": "TQ-8", "rfp_page": "p.4", "clause_text": "8. Demonstration of the pumps on the site of the Board 5", "slabs": []}]}
+    assert whole_scored_text(r, [page]) == 1
+    text = " ".join(r["tq_criteria"][0]["clause_text"].split())
+    assert text.endswith("> Rs. 6 Crore 10") and "Demonstration" not in text
+    other = {"tq_criteria": [{"id": "TQ-7", "rfp_page": "p.4", "clause_text": cut, "slabs": [steps[0], {"label": "more than six crore", "marks": 10}]}]}
+    assert whole_scored_text(other, [page]) == 0 and other["tq_criteria"][0]["clause_text"] == cut  # not printed like that: as before

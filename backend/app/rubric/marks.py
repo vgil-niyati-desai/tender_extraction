@@ -359,3 +359,45 @@ def say_if_reliable(rubric: dict, pages: list[dict]) -> bool | None:
 
 
 _NOT_RELIABLE = "the technical marks of this tender are not reliable (see evaluation_method.marks_note)"
+
+
+def _squeezed(text: str) -> tuple[str, list[int]]:
+    """The text without spaces, in small letters, and where each of its characters stands in the original."""
+    at = [i for i, ch in enumerate(text) if not ch.isspace()]
+    return "".join(text[i].lower()[:1] or text[i] for i in at), at
+
+
+def whole_scored_text(rubric: dict, pages: list[dict]) -> int:
+    """A scored row's ``clause_text`` holds every step of its marks that is printed: a text that ends after the first step ('2 to 5 crore 5')
+    is taken on to the last one, from the page itself. Never past the start of the next scored row; a row whose steps are worded otherwise
+    than printed keeps its text. Runs last, so no check and no total depends on it. Returns how many rows were completed."""
+    rows = [r for r in rubric.get("tq_criteria") or [] if isinstance(r, dict)]
+    opening = {id(r): [_squeezed(str(r.get(k) or ""))[0][:45] for k in ("clause_text", "source_quote", "description")] for r in rows}
+    done = 0
+    for r in rows:
+        labels = [_squeezed(str(s["label"]))[0] for s in r.get("slabs") or [] if isinstance(s, dict) and s.get("label")]
+        have = _squeezed(str(r.get("clause_text") or ""))[0]
+        if not labels or all(x in have for x in labels):
+            continue
+        file, _, numbers = str(r.get("rfp_page") or "").rpartition("p.")
+        nums = [int(n) for n in re.findall(r"\d+", numbers)]
+        here = [p for p in pages if nums and nums[0] <= int(p.get("page") or 0) <= nums[-1] + 1 and (not file.strip() or p.get("file") == file.strip())]
+        if len({p.get("file") for p in here}) != 1:
+            continue
+        text = "\n".join(str(p.get("text") or "") for p in here)
+        flat, at = _squeezed(text)
+        start = next((i for o in opening[id(r)] if len(o) >= 12 and flat.count(o) == 1 for i in [flat.find(o)]), -1)
+        if start < 0:
+            continue
+        others = [i for x in rows if x is not r for o in opening[id(x)] if len(o) >= 12 and o not in opening[id(r)] for i in [flat.find(o, start + 1)] if i > start]
+        stop = min([*others, start + 3000, len(flat)])
+        ends = [(i + len(x)) for x in labels for i in [flat.find(x, start, stop)] if i >= 0]
+        if len(ends) < len(labels):  # one step is worded otherwise than printed: a text that stops before it would look complete
+            continue
+        end = max(ends)
+        marks = re.match(r"\s*[:=\u2013-]?\s*\d+(?:\.\d+)?\s*(?:marks?)?(?![\w.])", text[at[end - 1] + 1:], re.I)  # the marks printed beside the last step
+        new = text[at[start]:at[end - 1] + 1 + (marks.end() if marks else 0)].strip()
+        if len(new) > len(str(r.get("clause_text") or "")):
+            r["clause_text"] = new
+            done += 1
+    return done

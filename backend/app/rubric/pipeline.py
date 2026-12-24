@@ -24,7 +24,7 @@ from .confidence import apply_opinions
 from .bds_join import enrich_rubric_rows
 from .consolidate import consolidate_bid_rows, filter_other_noise
 from .documents import use_listed_documents
-from .marks import marks_from_steps, minimum_in_each, say_if_reliable, settle_marks
+from .marks import marks_from_steps, minimum_in_each, say_if_reliable, settle_marks, whole_scored_text
 from .fact_enrich import enrich_missing_facts
 from .derive import derive_thresholds
 from .amend import apply_changes
@@ -417,6 +417,7 @@ def run_pipeline(
             for p in base_pages + [pg for _, pgs in amendments for pg in pgs] if p.get("method") != "digital"],
     }
     # Last step, after validation / confidence / second opinion: OCR table markup out of the quotes reviewers read
+    whole_scored_text(rubric, base_pages + [pg for _, pgs in amendments for pg in pgs])
     clean_rubric_text(rubric)
     validation = rubric["validation"]
     return PipelineResult(rubric, raw_used, base, ordered, base_pages, amendments, issues,

@@ -1596,6 +1596,21 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
                     label, row["source_file"] = f"{c.file} {label}", c.file
                 h.rows.append(dict(row, rfp_page=label))
                 h.from_text += 1
+        for c in chosen + [s for s in skipped if not any(s is x for x in chosen)]:  # what the bidder must have or must not be, printed among other things
+            if c.stage != "bid" or id(c) in read_from or any(c is x for x in chosen) and len(_one_line(c.text)) <= 300 or _CERTIFIES.search(c.text):
+                continue  # (a short clause without a row is one row as a whole: below)
+            for fact in own_conditions(c.text):
+                key = re.sub(r"\W+", " ", fact).lower().strip()
+                if key in taken or any(key in re.sub(r"\W+", " ", str(r.get("requirement") or "")).lower() for r in h.rows):
+                    continue
+                pgs = printed_on(fact, c.file, sorted(set(c.pages)), page_text) or c.pages[:1]
+                label = f"p.{pgs[0]}" if len(pgs) == 1 else f"p.{pgs[0]}-{pgs[-1]}"
+                row = {"rfp_sl_no": c.id, "title": first_sentences(_one_line(fact), 80), "requirement": _one_line(fact), "source_quote": first_sentences(fact),
+                       "stage": "bid", "category": "other", "harvested": True, "clause_text": full_clause(c)[0], "_lead": c.heading, "_announced": c.announced}
+                if c.file not in base_files or len(base_files) > 1:
+                    label, row["source_file"] = f"{c.file} {label}", c.file
+                h.rows.append(dict(row, rfp_page=label))
+                h.from_text += 1
         for c in chosen:
             if c.stage != "bid" or id(c) in read_from:
                 continue
@@ -2027,6 +2042,32 @@ def signed_commitment(row: dict) -> bool:
     form. Called a formality by the reader, it is put to the stage check instead of being believed."""
     text = str(row.get("requirement") or "")
     return bool((_CERTIFIES.search(text) and _COMMITS.search(text) or _GIVES_UNDERTAKING.search(text)) and states_a_rule(row)) and len(text) <= 1500
+
+
+# 'the bidder must have seven years of experience', 'the OEM shall not be under any declaration of blacklisting'
+_WHO = r"\b(?:bidders?|tenderers?|applicants?|vendors?|firm|agency|company|oems?|manufacturers?|consorti\w+|lead\s+(?:member|partner))\b"
+_MUST_HAVE = re.compile(rf"(?i){_WHO}[^.;:]{{0,60}}?\b(?:must|shall|should|has\s+to|have\s+to)\s+(?:also\s+|already\s+)?(?:have|possess|hold|own|be\s+(?:registered|certified|licen[cs]ed))\b"
+                        r"(?=[^.;]*\b(?:experience|turnover|net\s*-?\s*worth|solvency|regist\w+|certif\w+|licen[cs]\w+|office|presence|years?|projects?|credentials?)\b)")
+_BARRED = re.compile(rf"(?i){_WHO}[^.;:]{{0,60}}?\b(?:must|shall|should)\s+not\b[^.;]{{0,60}}?\b(?:black-?\s?list\w*|debar\w*|ineligib\w+|banned|banning|de-?listed)\b")
+
+
+def own_conditions(text: str) -> list[str]:
+    """The sentences of a passage that say by themselves what the bidder must have or must not be. The number and the name of a table row
+    printed before a sentence and the label of the next one ('Condition 2:') are no part of it; a line that earns marks, a question of
+    a checklist and the announcement of a list are no such sentences."""
+    out = []
+    for s in _SENTENCE.split(text):
+        for x in re.split(r"(?<=[.;:])\s*\n(?=\s*\(?\d{1,3}[.)]?\s+[A-Z])", s):
+            x = re.sub(r"\n\s*[^\n.;]{0,25}\d\s*:\s*$", "", re.sub(r"^\s*\(?\d{1,3}(?:\.\d{1,2})*[.)]?\s+(?=[A-Z])", "", x)).strip()
+            m = _MUST_HAVE.search(x) or _BARRED.search(x)
+            if not m or _ONCE_CHOSEN.search(x) or x.endswith(":") or len(re.findall(r"[<>]\s?=?\s*\d", x)) > 1 or re.search(r"(?i)\bmark\s?s?\b|^\W*whether\b|\?|\byes\s*[:/]", x):
+                continue
+            before = re.sub(r"(?i)\b(?:the|an?|each|every|any|all)\s+(?:\w+\s*/\s*)?$", "", x[:m.start()])
+            if len(before.split()) <= 12 and not re.search(r"(?i),|\b(?:if|case|where|when|for|that|by)\b", before):
+                x = x[len(before):].strip()
+            if 40 <= len(_one_line(x)) <= 700:
+                out.append(x)
+    return out
 
 
 def eligibility_rule(sentence: str, heading: str) -> bool:

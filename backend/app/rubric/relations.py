@@ -542,11 +542,16 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
     return "version", row_stricter, difference
 
 
+# 'the project for a Government client shall be of the lead member'
+_OF_THE_LEAD = re.compile(r"(?i)\b(?:projects?|works?|orders?|contracts?|experience|turnover|certificates?|licen[cs]es?|office)\b[^.;]{0,30}?\b(?:shall|must|should|has\s+to|have\s+to)\s+be\s+"
+                          r"(?:of|from|by|held\s+by|executed\s+by|completed\s+by|in\s+the\s+name\s+of)\s+(?:the\s+)?(?:lead|prime|main)\s+(?:member|partner|bidder)\b")
+
+
 def _rule_kind(text: str) -> str:
     """The rule a text states about who may bid or whose record counts, by name; '' when it states none."""
     from .harvest import _BID_APART, _NOT_ALLOWED, _NOT_COUNTED, _ONE_LEAD, conduct_rule, clean_record  # noqa: PLC0415
 
-    return next((n for n, ok in (("not counted", _NOT_COUNTED.search(text)), ("one lead", _ONE_LEAD.search(text)), ("not allowed", _NOT_ALLOWED.search(text)), ("bid apart", _BID_APART.search(text)),
+    return next((n for n, ok in (("not counted", _NOT_COUNTED.search(text)), ("one lead", _ONE_LEAD.search(text)), ("of the lead", _OF_THE_LEAD.search(text)), ("not allowed", _NOT_ALLOWED.search(text)), ("bid apart", _BID_APART.search(text)),
                                  ("conduct", conduct_rule(text)), ("record", clean_record(text))) if ok), "")
 
 
