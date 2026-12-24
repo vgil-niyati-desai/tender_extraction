@@ -89,7 +89,7 @@ def test_read_runs_the_apps_own_pipeline_in_this_process(monkeypatch, tmp_path):
     files = [*_pdf(tmp_path / "r.pdf"), {"id": "a1", "path": str(tmp_path / "c.pdf"), "role": "amendment"}]
     got = cpf_commercial.read(files, tmp_path / "out")
     assert seen == {"files": [("r.pdf", "rfp"), ("c.pdf", "amendment")], "on": True, "gateway": "Gateway"}
-    assert set(got) == set(cpf_terms.SHOWN) and json.dumps(got) and (tmp_path / "out" / "rubric.json").is_file()
+    assert set(got) == {*cpf_terms.SHOWN, "findings"} and json.dumps(got) and (tmp_path / "out" / "rubric.json").is_file()
 
 
 @pytest.mark.parametrize("gap", ["no answer for 1 of 9 pages: r.pdf p.1", "another model answered in place of x: y", "the step failed", "files not read: c.docx", "2 answers do not say which model gave them"])

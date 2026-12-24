@@ -1,6 +1,6 @@
 // Shared by "Commercial terms" and "Financial bid": what could not be read, said before anything else on the page.
-import { gapsOf, pagesRead } from '../lib/commercial.js'
-import { Empty, Icon } from './ui.jsx'
+import { FINDING, gapsOf, pagesRead, refOf } from '../lib/commercial.js'
+import { Chip, Empty, Icon, Quote, SourceChips } from './ui.jsx'
 
 /** The page's content, or the reason there is none. */
 export default function TermsRead({ data, error, children }) {
@@ -18,5 +18,32 @@ export default function TermsRead({ data, error, children }) {
       {children}
       {pagesRead(data.status) && <p className="muted small">{pagesRead(data.status)}.</p>}
     </>
+  )
+}
+
+/** Contradictions and traps, each with every passage it rests on. */
+export function Findings({ list, byId }) {
+  return (
+    <ul className="plain">
+      {list.map((f, i) => (
+        <li key={i} data-item={`finding:${f.topic}`}>
+          <Chip tone={FINDING[f.kind]?.tone || 'warn'}>{FINDING[f.kind]?.label || f.kind}</Chip> {f.text}
+          {f.rows.map((id) => byId[id]).filter(Boolean).map((r) => (
+            <div key={r.id}><Quote text={r.text} label={f.governs?.includes(r.id) ? 'Governs now' : 'Text in the tender'} /><SourceChips refs={[refOf(r)]} /></div>
+          ))}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** On a row: the other passages it stands against. */
+export function Against({ row, byId }) {
+  const others = (row.against?.rows || []).map((id) => byId[id]).filter(Boolean)
+  if (!others.length) return null
+  return (
+    <p className="verify-note" data-against={row.against.kind}>
+      {row.against.kind === 'conflict' ? 'The tender contradicts itself here. It says otherwise on:' : 'Another passage gives another figure. Check whether both apply:'} <SourceChips refs={others.map(refOf)} />
+    </p>
   )
 }

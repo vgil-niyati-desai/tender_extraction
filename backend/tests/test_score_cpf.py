@@ -36,7 +36,8 @@ KEY = {"format": "cpf_key/1", "tenders": {"k01": {
 B = ("commercial_terms", "price_rules", "price_schedule")
 APP = {"commercial_terms": [
     _r("emd", number=50000.0, unit="INR"), _r("tender_fee", 2), _r("delay_damages", 3, number=0.4, unit="%", per="week", cap=8.0), _r("delay_damages", 3, number=0.9, unit="%", per="week"),
-    _r("contract_period", 4, number=4, unit="months"), _r("contract_period", 4, number=2, unit="years"), *[_r("payment_milestone", 5, number=n, unit="%") for n in (30, 30, 40)], _r("sla_uptime", 6, number=99.5, unit="%")],
+    _r("contract_period", 4, number=4, unit="months"), _r("contract_period", 4, number=2, unit="years"), *[_r("payment_milestone", 5, number=n, unit="%") for n in (30, 30, 40)], _r("sla_uptime", 6, number=99.5, unit="%", id="U1"), _r("sla_uptime", 7, number=99.9, unit="%", id="U2")],
+    "findings": [{"kind": "conflict", "topic": "sla_uptime", "rows": ["U1", "U2"], "side": "rate"}],
     "price_rules": [_r("tax_basis", 8, who=["excluded"]), _r("award_rule", 9, who=["QCBS"], number=70)], "evaluation_method": {"type": "QCBS", "technical_weight": 0.7, "commercial_weight": 0.3},
     "price_schedule": [{"text": "Meter reading app, support", "item_no": "1", "quantity": "1,200", "quantity_unit": "per meter per month", "file": "River RFP.pdf", "page": 10}, {"text": "Training of staff", "item_no": "2", "quantity": "7", "file": "River RFP.pdf", "page": 10},
                        {"text": "Total of all prices", "item_no": "3", "file": "River RFP.pdf", "page": 10}, {"text": "Extra work on request", "item_no": "4", "file": "River RFP.pdf", "page": 10}],
@@ -79,13 +80,36 @@ def test_every_kind_of_fault_costs(change, topic, lost):
     assert got["topics"][topic][lost] == 0 and got["topics"][topic]["all"] == 0 and got["total"]["all"] < 12
 
 
-def test_a_conflict_accepts_both_versions_and_no_third():
-    for number, page, ok in ((99.5, 6, 1), (99.9, 7, 1), (99, 6, 0), (99.9, 8, 0)):
-        assert _score(lambda a: a["commercial_terms"][-1].update(number=number, page=page))["topics"]["sla_uptime"]["all"] == ok
-    both = _score(lambda a: a["commercial_terms"].append(_r("sla_uptime", 7, number=99.9, unit="%")))["topics"]["sla_uptime"]
-    assert both["all"] == 1 and both["stray"] == 0 and (both["conflicts"], both["both"]) == (1, 1)
-    one = _score()["topics"]["sla_uptime"]
-    assert one["all"] == 1 and (one["conflicts"], one["both"]) == (1, 0)  # one side is a right answer, and it is said that the other is missing
+@pytest.mark.parametrize("change,ok,why", [
+    (lambda a: None, 1, "right"),
+    (lambda a: a["commercial_terms"].pop(), 0, "one side only (1 of 2"), (lambda a: a["commercial_terms"].pop(-2), 0, "one side only (1 of 2"),
+    (lambda a: a["findings"].clear(), 0, "both shown, not flagged"), (lambda a: a["findings"][0].update(kind="unclear"), 0, "both shown, not flagged"), (lambda a: a["findings"][0].update(kind="pitfall"), 0, "not flagged"),
+    (lambda a: a["findings"][0].update(rows=["U1", "other"]), 0, "not flagged"), (lambda a: a["findings"][0].update(side="cap"), 0, "not flagged"),
+    (lambda a: a["commercial_terms"][-1].update(page=8), 0, "another page"), (lambda a: [r.update(page=6) for r in a["commercial_terms"][-2:]], 0, "another page"),
+    (lambda a: a["commercial_terms"][-1].update(number=98), 0, "one side only"), (lambda a: _drop(a, "sla_uptime"), 0, "nothing shown")])
+def test_a_contradiction_needs_both_sides_their_pages_and_the_flag(change, ok, why):
+    import cpf_commercial
+
+    app = copy.deepcopy(APP)
+    change(app)
+    got = S.score(KEY, {"k01": copy.deepcopy(app)})
+    row = next(r for r in cpf_commercial.score(KEY["tenders"]["k01"], app)["rows"] if r["id"] == "sla_uptime")
+    assert (got["topics"]["sla_uptime"]["all"], got["conflicts"]["rows"], got["conflicts"]["right"], row["right"]) == (ok, 1, ok, bool(ok))
+    assert why in row["why"] and f"contradicts itself: right {ok}/1" in S.table(got)
+
+
+def test_a_false_contradiction_is_counted():
+    got = _score(lambda a: a["commercial_terms"][0].update(id="E1") or a["findings"].append({"kind": "conflict", "rows": ["E1", "E2"], "side": "amount"}))
+    assert got["topics"]["emd_amount"]["false_conflict"] == 1 and got["topics"]["emd_amount"]["all"] == 1 and got["total"]["false_conflict"] == 1
+
+
+def test_a_method_stated_in_two_ways_needs_two_rows():
+    key = copy.deepcopy(KEY)
+    key["tenders"]["k01"]["price_rules"][1]["variants"] = [{"value": {"method": "L1"}, "evidence": [{"file": "main", "page": 11}], "governs": "unclear"}]
+    key["tenders"]["k01"]["price_rules"][1]["check"] = ["method"]
+    assert _score(key=key)["topics"]["evaluation_method"]["all"] == 0
+    both = lambda a: [a["price_rules"][1].update(id="A1"), a["price_rules"].append(_r("award_rule", 11, who=["L1"], id="A2")), a["findings"].append({"kind": "conflict", "rows": ["A1", "A2"]})]  # noqa: E731
+    assert _score(both, key)["topics"]["evaluation_method"]["all"] == 1
 
 
 def test_a_right_value_beside_a_wrong_one_is_seen():

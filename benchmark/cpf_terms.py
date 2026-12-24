@@ -32,11 +32,17 @@ def read(files: list[dict[str, Any]], out: Path) -> dict[str, Any]:
     write_json_atomic(out / "pages.json", result.pages_dump())
     if bad := [g for g in result.block_gaps if not any(x in g for x in FINE)]:
         raise RuntimeError("; ".join(bad))
-    return {k: result.rubric.get(k) for k in SHOWN}
+    return S.shown({k: result.rubric.get(k) for k in SHOWN})
 
 
 def _why(x: dict[str, Any]) -> str:
-    if x["answered"] and x["value"] and x["page"]:
+    if x.get("conflict") and not S.right(x):
+        if not x["answered"]:
+            return "contradiction: nothing shown"
+        if x["sides_value"] < x["versions"]:
+            return f"contradiction: one side only ({x['sides_value']} of {x['versions']} versions shown)" if x["sides_value"] else "contradiction: no version is right"
+        return "contradiction: both shown, another page" if not x["page"] else "contradiction: both shown, not flagged"
+    if S.right(x):
         return "right" + (f"; {x['stray']} other figures shown beside it" if x["stray"] else "")
     if x["invented"]:
         return "the app shows something the tender does not state"
@@ -44,12 +50,13 @@ def _why(x: dict[str, Any]) -> str:
 
 
 def score(block: str, key: dict[str, Any], got: dict[str, Any] | None, lines: bool = False) -> dict[str, Any]:
-    """A topic is right when the app speaks where the tender does, every checked value is right, and the page is one of the evidence."""
+    """A topic is right when the app speaks where the tender does, every checked value is right, and the page is one of the evidence.
+    Where the tender contradicts itself: every version with its page, and the app's word that they contradict each other."""
     got, files = got or {}, {f["id"]: S._file(f["path"]) for f in key["files"]}
     rows, invented = [], 0
     for entry in key[block]:
         x = S.score_topic(entry, got, files)
-        rows.append({"id": entry["topic"], "right": bool(x["answered"] and x["value"] and x["page"]), "why": _why(x), **{k: x.get(k) for k in ("answered", "value", "page", "stray", "conflict", "both")}})
+        rows.append({"id": entry["topic"], "right": S.right(x), "why": _why(x), **{k: x.get(k) for k in ("answered", "value", "page", "stray", "conflict", "flagged", "false_conflict")}})
         invented += bool(x["invented"])
     if lines:
         found, extra = S.match_lines(key.get("price_lines") or [], [r for r in got.get("price_schedule") or [] if isinstance(r, dict)], files)

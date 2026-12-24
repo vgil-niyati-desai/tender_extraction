@@ -1,6 +1,6 @@
 import { Card, Chip, Empty, Lead, Quote, SourceChips, useAnalysis } from '../components/ui.jsx'
-import TermsRead from '../components/TermsRead.jsx'
-import { FINDING, RULE_LABELS, fileRole, refOf, useCommercial } from '../lib/commercial.js'
+import TermsRead, { Against, Findings } from '../components/TermsRead.jsx'
+import { RULE_LABELS, fileRole, refOf, useCommercial } from '../lib/commercial.js'
 
 export function PriceSheet({ data, error }) {
   const { view } = useAnalysis()
@@ -12,16 +12,7 @@ export function PriceSheet({ data, error }) {
       {view?.overview.methodLine && <p>Evaluation: <strong>{view.overview.methodLine}</strong></p>}
       <Card title="Look at these first" count={data?.findings.length || undefined}>
         {data?.findings.length ? (
-          <ul className="plain">
-            {data.findings.map((f, i) => (
-              <li key={i} data-item={`finding:${f.topic}`}>
-                <Chip tone={FINDING[f.kind]?.tone || 'warn'}>{FINDING[f.kind]?.label || f.kind}</Chip> {f.text}
-                {f.rows.map((id) => byId[id]).filter(Boolean).map((r) => (
-                  <div key={r.id}><Quote text={r.text} label={f.governs?.includes(r.id) ? 'Governs now' : 'Text in the tender'} /><SourceChips refs={[refOf(r)]} /></div>
-                ))}
-              </li>
-            ))}
-          </ul>
+          <Findings list={data.findings} byId={byId} />
         ) : <Empty>The checks found nothing. They do not see everything: read the price rules below.</Empty>}
       </Card>
       <Card title="What has to be quoted" count={lines.length || undefined} sub="The app fills in no price.">
@@ -44,7 +35,7 @@ export function PriceSheet({ data, error }) {
           <div className="table-wrap"><table className="grid">
             <tbody>{rules.map((r) => (
               <tr key={r.id} data-item={`pr:${r.id}`}>
-                <td><strong>{RULE_LABELS[r.topic] || r.topic}</strong>{fileRole(r) && <div><Chip tone="amend">{fileRole(r)}</Chip></div>}</td><td><Quote text={r.text} />{r.unread && <div className="verify-note">{r.cut ? 'The passage goes on after these words: read the rest on the page.' : 'Something read here could not be confirmed: look at the page.'}</div>}</td><td><SourceChips refs={[refOf(r)]} /></td>
+                <td><strong>{RULE_LABELS[r.topic] || r.topic}</strong>{fileRole(r) && <div><Chip tone="amend">{fileRole(r)}</Chip></div>}</td><td><Quote text={r.text} /><Against row={r} byId={byId} />{r.unread && <div className="verify-note">{r.cut ? 'The passage goes on after these words: read the rest on the page.' : 'Something read here could not be confirmed: look at the page.'}</div>}</td><td><SourceChips refs={[refOf(r)]} /></td>
               </tr>
             ))}</tbody>
           </table></div>

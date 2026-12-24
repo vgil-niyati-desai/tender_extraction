@@ -1,6 +1,7 @@
 """Traps in the price rules, found by plain rules on the rows the extraction read. Every finding names the rows it rests on, and none is a decision.
 
 ``conflict``  the tender says two things; where a corrigendum is among them the latest one governs, otherwise the authority has to say (DECISIONS 11)
+``unclear``   two figures, and the words do not settle whether both apply
 ``pitfall``   clear, but easy to get wrong
 ``missing``   something the price needs is not in the files
 """
@@ -9,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-CONFLICT, PITFALL, MISSING = "conflict", "pitfall", "missing"
+CONFLICT, UNCLEAR, PITFALL, MISSING = "conflict", "unclear", "pitfall", "missing"
 _MONTHS = {"days": 1 / 30, "weeks": 7 / 30, "months": 1, "years": 12}
 
 
@@ -156,6 +157,9 @@ def findings(rubric: dict[str, Any]) -> list[dict[str, Any]]:
     lines = [r for r in rubric.get("price_schedule") or [] if isinstance(r, dict) and r.get("id")]
     out = [*_two_ways(rules, "tax_basis", _tax, lambda v: "taxes included" if v == "included" else "taxes extra"), *_two_ways(rules, "bid_validity", _months, _length, close=0.02),
            *_award(rules, rubric.get("evaluation_method")), *_formula(rules), *_counts(rules, lines), *_same_item(lines), *_totals(lines)]
+    from ..commercial import contradictions  # it stands on the comparison above
+
+    out += contradictions.compare(rules, contradictions.RULES)
     for topic, said in _SAID.items():
         if rows := [r for r in rules if r.get("topic") == topic and r.get("who") != ["all"]]:
             out.append(_finding(PITFALL, topic, said, rows))
@@ -166,4 +170,4 @@ def findings(rubric: dict[str, Any]) -> list[dict[str, Any]]:
                 "none": "No price form was found in the tender text. It may be a separate file on the portal."}.get(state)
         if text:
             out.append(_finding(MISSING, "price_form", text, named))
-    return sorted(out, key=lambda f: (CONFLICT, MISSING, PITFALL).index(f["kind"]))
+    return sorted(out, key=lambda f: (CONFLICT, UNCLEAR, MISSING, PITFALL).index(f["kind"]))

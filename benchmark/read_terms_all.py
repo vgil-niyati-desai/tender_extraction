@@ -107,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def line(r: dict) -> str:
-    n = f"{r.get('terms', 0):3} terms {r.get('rules', 0):3} rules {r.get('lines', 0):3} lines {r.get('findings', 0):2} findings {r.get('calls', 0):3} calls {r.get('seconds', 0):4} s"
+    n = f"{r.get('terms', 0):3} terms {r.get('rules', 0):3} rules {r.get('lines', 0):3} lines {r.get('findings', 0):2} findings {r.get('conflicts', 0):2} conflicts {r.get('calls', 0):3} calls {r.get('seconds', 0):4} s"
     return f"{r['tender']:32} {n}{' (kept)' if r.get('reused') else ''}" + "".join(f"\n    ! {g}" for g in r["gaps"])
 
 

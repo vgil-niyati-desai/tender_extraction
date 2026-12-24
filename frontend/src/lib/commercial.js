@@ -11,6 +11,7 @@ export const FLAG = {
 }
 export const FINDING = {
   conflict: { label: 'The tender contradicts itself', tone: 'bad' },
+  unclear: { label: 'Two figures', tone: 'warn' },
   missing: { label: 'Missing', tone: 'warn' },
   pitfall: { label: 'Easy to get wrong', tone: 'info' },
 }

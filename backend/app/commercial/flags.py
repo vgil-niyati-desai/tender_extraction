@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from . import contradictions
 from .profile import Limit, Profile
 
 OUTSIDE, CHECK, INSIDE, INFO = "outside", "check", "inside", "info"
@@ -185,3 +186,21 @@ def elsewhere(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         if shown := later or [x for x in others if x.get("file_role") and not x.get("amendment")]:
             out[r["id"]] = {"replaced": bool(later), "rows": [x["id"] for x in shown]}
     return out
+
+
+def view(rubric: dict[str, Any], profile: Profile) -> dict[str, Any]:
+    """What the two pages show of the rows: terms with flag and contradictions, price rules with contradictions, the findings of both. The sealed run
+    takes its answer from here too. A term the tender contradicts is never ``inside``: the limit was compared with one of two versions."""
+    from ..financial.checks import findings
+
+    terms, rules = ([r for r in rubric.get(b) or [] if isinstance(r, dict) and r.get("id") and r.get("text")] for b in ("commercial_terms", "price_rules"))
+    found, prices, beside = contradictions.compare(terms), findings(rubric), elsewhere(terms)
+    against = {**contradictions.on_rows(found), **contradictions.on_rows(prices)}
+    shown = []
+    for r in terms:
+        got = flag(r, profile)
+        if got["flag"] == INSIDE and against.get(r["id"]):
+            got["flag"] = CHECK
+        shown.append({**r, **got, "elsewhere": beside.get(r["id"]), "against": against.get(r["id"])})
+    order = (contradictions.CONFLICT, contradictions.UNCLEAR, contradictions.PITFALL)
+    return {"terms": shown, "term_findings": sorted(found, key=lambda f: order.index(f["kind"])), "price_rules": [{**r, "against": against.get(r["id"])} for r in rules], "findings": prices}

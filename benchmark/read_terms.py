@@ -10,7 +10,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.app.commercial import flags, profile  # noqa: E402
-from backend.app.financial.checks import findings  # noqa: E402
 from backend.app.rubric import commercial_financial as cf  # noqa: E402
 from backend.app.rubric.gateway import Gateway  # noqa: E402
 from backend.app.settings import settings  # noqa: E402
@@ -48,10 +47,10 @@ def read(run: Path, out: Path, gateway=lambda: Gateway(settings)) -> dict:
         gaps = cf.add(rubric, base, amendments, lambda: gw, settings)
         calls = list(gw.calls)
     limits = profile.load()
-    seen = {"flags": [{**r, **flags.flag(r, limits)} for r in rubric["commercial_terms"]], "findings": findings(rubric)}
+    seen = flags.view(rubric, limits)
     for name, data in (("calls", calls), ("rubric", rubric), ("findings", seen)):
         (out / f"{name}.json").write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
-    return {"terms": len(rubric["commercial_terms"]), "rules": len(rubric["price_rules"]), "lines": len(rubric["price_schedule"]), "findings": len(seen["findings"]), "calls": len(calls),
+    return {"terms": len(rubric["commercial_terms"]), "rules": len(rubric["price_rules"]), "lines": len(rubric["price_schedule"]), "findings": len(seen["findings"]) + len(seen["term_findings"]), "conflicts": sum(f["kind"] == "conflict" for f in seen["findings"] + seen["term_findings"]), "calls": len(calls),
             "counts": rubric["block_status"]["commercial_terms"]["counts"], "gaps": gaps}
 
 

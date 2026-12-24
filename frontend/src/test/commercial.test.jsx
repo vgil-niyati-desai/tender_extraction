@@ -112,3 +112,18 @@ it('says on a price rule that something could not be confirmed (review C13)', ()
   expect(rule({ unread: true, cut: true })).toContain('goes on after these words')
   expect(rule({ unread: false })).not.toMatch(/could not be confirmed|goes on after/)
 })
+
+it('shows a contradiction once at the top with both passages, and on both rows (review C28)', () => {
+  const against = (id, kind = 'conflict') => ({ against: { kind, rows: [id] } })
+  const terms = [term('CT-1', 'warranty', 'check', against('CT-2')), term('CT-2', 'warranty', 'outside', { page: 9, ...against('CT-1') })]
+  const data = { ...DATA, terms, term_findings: [{ kind: 'conflict', topic: 'warranty', text: 'The tender says two things: 12 months; 36 months.', rows: ['CT-1', 'CT-2'] }] }
+  const page = html(<CommercialTerms data={data} />)
+  expect(page.indexOf('finding:warranty')).toBeLessThan(page.indexOf('ct:CT-1'))
+  expect(page.split('data-against="conflict"')).toHaveLength(3)
+  expect(page.split('The tender contradicts itself here')).toHaveLength(3)
+  const open = html(<CommercialTerms data={{ ...data, term_findings: [], terms: terms.map((t) => ({ ...t, against: { ...t.against, kind: 'unclear' } })) }} />)
+  expect(open).toContain('Check whether both apply')
+  expect(open).not.toContain('contradicts itself')
+  const rules = html(<PriceSheet data={{ ...DATA, price_rules: [{ ...DATA.price_rules[0], ...against('PR-2') }, { ...DATA.price_rules[1], ...against('PR-1') }] }} />)
+  expect(rules.split('data-against="conflict"')).toHaveLength(3)
+})

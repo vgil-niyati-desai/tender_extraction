@@ -1,5 +1,5 @@
 import { Card, Chip, Empty, Icon, Lead, Quote, SourceChips, useAnalysis } from '../components/ui.jsx'
-import TermsRead from '../components/TermsRead.jsx'
+import TermsRead, { Against, Findings } from '../components/TermsRead.jsx'
 import { suggestionOf } from '../lib/evidence.js'
 import { FLAG, countFlags, fileRole, groupTerms, refOf, useCommercial } from '../lib/commercial.js'
 import { formatTimestamp } from '../lib/desk.js'
@@ -24,6 +24,7 @@ function Term({ row, answer, byId }) {
       <td>
         <Quote text={row.text} />
         {row.reasons.map((t, i) => <p key={i} className="small">{t}</p>)}
+        <Against row={row} byId={byId} />
         {beside.length > 0 && (
           <p className="verify-note">{row.elsewhere.replaced ? 'A later corrigendum also speaks about this. Read it first:' : 'Another file also speaks about this. Settle which one counts:'} <SourceChips refs={beside.map(refOf)} /></p>
         )}
@@ -51,6 +52,7 @@ export function CommercialTerms({ data, error, checking, checkExemption }) {
       {silent?.topics.length > 0 && (
         <p className="verify-note"><Icon name="info" size={13} /> Not found in the tender: {silent.topics.join(', ')}. {silent.all_pages_read ? 'Consider asking the buyer.' : 'Not everything was read, so look yourself first.'}</p>
       )}
+      {data?.term_findings?.length > 0 && <Card title="Look at these first" count={data.term_findings.length}><Findings list={data.term_findings} byId={byId} /></Card>}
       {terms.length === 0 && <Empty>No contract terms were found.</Empty>}
       {groupTerms(terms).map((g) => (
         <Card key={g.key} title={g.label} count={g.rows.length}

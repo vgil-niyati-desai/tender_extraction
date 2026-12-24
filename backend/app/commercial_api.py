@@ -17,7 +17,6 @@ from fastapi import APIRouter, HTTPException, Request
 from . import evidence_check as ec
 from .commercial import exemption, flags
 from .commercial.profile import load
-from .financial.checks import findings
 from .qualify import link
 from .qualify import patterns as P
 from .qualify.context import Ctx
@@ -58,7 +57,7 @@ def get_commercial(job_id: str) -> dict[str, Any]:
     directory, rubric = _rubric(job_id)
     status = rubric.get("block_status") if isinstance(rubric.get("block_status"), dict) else {}
     profile, terms = load(), _rows(rubric, "commercial_terms")
-    beside = flags.elsewhere(terms)
+    shown = flags.view(rubric, profile)
     saved = None
     try:
         saved = json.loads((directory / SAVED).read_text(encoding="utf-8"))
@@ -68,10 +67,10 @@ def get_commercial(job_id: str) -> dict[str, Any]:
     return {
         "read": all(b in status for b in BLOCKS),  # false: a tender analysed before these blocks existed
         "status": {b: status.get(b) for b in BLOCKS},
-        "terms": [{**r, **flags.flag(r, profile), "elsewhere": beside.get(r["id"])} for r in terms],
+        "terms": shown["terms"], "term_findings": shown["term_findings"],
         "silent": flags.silent(terms, status.get("commercial_terms") or {}),
         "profile": {"version": profile.version, "problems": list(profile.problems), "unconfirmed": sum(not x.confirmed for x in profile.limits.values())},
-        "price_lines": _rows(rubric, "price_schedule"), "price_rules": _rows(rubric, "price_rules"), "findings": findings(rubric),
+        "price_lines": _rows(rubric, "price_schedule"), "price_rules": shown["price_rules"], "findings": shown["findings"],
         "exemption": {k: saved[k] for k in ("answers", "checked_at", "by")} if saved else None, "can_check_exemption": bool(_asked(rubric)) and ec.pms_configured(),
     }
 

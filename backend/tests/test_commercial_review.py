@@ -364,3 +364,84 @@ def test_c21_c22():
 
 def test_c24_the_shared_reader_is_called_with_field_names():
     assert isinstance(cf.DISTINCT, tuple) and set(cf.DISTINCT) <= set(cf.FIELDS)
+
+
+# ================================================================ C28: the tender contradicts itself in a contract term
+
+from backend.app.commercial import contradictions as con  # noqa: E402
+
+
+def _two(topic, a, b, va, vb, pages=(1, 9), file2="rfp.pdf", role=None):
+    base = [_page(pages[0], a if pages[0] != pages[1] or role else f"{a} {b}")]
+    am = [(file2, [_page(pages[1], b, file2, doc_role=role)])] if role else []
+    if not role and pages[0] != pages[1]:
+        base.append(_page(pages[1], b))
+    rubric, _ = _add([dict(topic=topic, page=pages[0], text=a, **va), dict(topic=topic, page=pages[1], text=b, file=file2, **vb)], base, am)
+    view = flags.view(rubric, P)
+    found = [f for f in [*view["term_findings"], *view["findings"]] if f["topic"] == topic and f["kind"] != "pitfall" or f.get("governs")]
+    return found, [*view["terms"], *view["price_rules"]]
+
+
+C = dict(base="contract_value")
+
+
+@pytest.mark.parametrize("topic,a,b,va,vb", [
+    ("performance_security", "Performance security is 5% of the contract value.", "Performance security is 10% of the contract value as per tender document.", dict(number=5, unit="%", **C), dict(number=10, unit="%", **C)),
+    ("payment_period", "Invoices are paid within 30 days.", "Invoices are paid within 60 days.", dict(number=30, unit="days"), dict(number=60, unit="days")),
+    ("warranty", "The warranty is 1 year.", "The warranty is 3 years.", dict(number=1, unit="years"), dict(number=3, unit="years")),
+    ("retention", "10% of each bill is held back.", "5% of each bill is held back.", dict(number=10, unit="%"), dict(number=5, unit="%")),
+    ("delay_damages", "LD of 0.5% of the contract value per week.", "LD of 1% of the contract value per week.", dict(number=0.5, unit="%", per="week", **C), dict(number=1, unit="%", per="week", **C)),
+    ("delay_damages", "LD of 0.5% per week, maximum 5% of the contract value.", "LD of 0.5% per week, maximum 10% of the contract value.", dict(number=0.5, unit="%", per="week", cap=5, cap_base="contract_value"), dict(number=0.5, unit="%", per="week", cap=10, cap_base="contract_value")),
+    ("sla_uptime", "Minimum uptime commitment for hosting services: 99.8% monthly.", "Maintain a minimum uptime of 99.95% on a monthly basis for all services.", dict(number=99.8, unit="%"), dict(number=99.95, unit="%")),  # Nilambur p.14, p.29
+    ("liability", "Liability is limited to 100% of the contract value.", "Liability is limited to 150% of the contract value.", dict(number=100, unit="%", who=["capped"], **C), dict(number=150, unit="%", who=["capped"], **C)),
+    ("termination_convenience", "The Bank may end the contract with 30 days notice.", "The Bank may end the contract with 90 days notice.", dict(number=30, unit="days"), dict(number=90, unit="days")),
+    ("emd", "EMD of Rs. 5,00,000/-", "EMD of Rs. 2,00,000/-", dict(number=500000, unit="INR"), dict(number=200000, unit="INR")), ("tender_fee", "Tender fee Rs. 1000/-", "Tender fee Rs. 5000/-", dict(number=1000, unit="INR"), dict(number=5000, unit="INR")),
+    ("contract_period", "The contract runs for 3 years.", "The contract runs for 5 years.", dict(number=3, unit="years"), dict(number=5, unit="years")), ("support_period", "AMC for 3 years.", "AMC for 4 years.", dict(number=3, unit="years"), dict(number=4, unit="years")),
+    ("emd_exemption", "The payment of EMD is exempted for MSME Bidders.", "Micro and Small Enterprises (MSEs) or Start-ups are exempted from EMD.", dict(who=["MSME"]), dict(who=["MSE", "startup"])),  # IIM Tiruchirappalli p.1, p.20
+    ("ip_ownership", "The IPR of complete IT system shall lie with the Department.", "Only customizations made for the Department belong to the Department, the bidder keeps the product.", dict(who=["client_all"]), dict(who=["client_custom"])),
+    ("advance_payment", "No advance payment will be released.", "20% is paid as advance after the order.", dict(who=["not_allowed"]), dict(who=["allowed"])),
+    ("arbitration", "A sole arbitrator named by the Corporation decides.", "The arbitrator is named by both parties.", dict(who=["client"]), dict(who=["mutual"])),
+    ("firm_price", "Prices are firm for the contract.", "Price escalation of 5% a year is allowed.", {}, {}), ("blank_price", "An empty field is taken as zero cost.", "Bids with empty fields are rejected.", {}, {}),
+    ("evaluated_part", "All quoted prices are added up.", "Only Section A is considered for evaluation.", dict(who=["all"]), dict(who=["part"]))])
+def test_c28_two_versions_are_flagged_and_marked_on_both_rows(topic, a, b, va, vb):
+    found, rows = _two(topic, a, b, va, vb)
+    assert [f["kind"] for f in found] == ["conflict"] and "two things" in found[0]["text"], (found, rows)
+    assert len(rows) == 2 and all(r["against"] == {"kind": "conflict", "rows": [x["id"] for x in rows if x is not r]} for r in rows)
+    assert not any(r.get("flag") == "inside" for r in rows)
+
+
+@pytest.mark.parametrize("topic,a,b,va,vb", [
+    ("warranty", "Warranty of the hardware: 3 years.", "Warranty of the software: 1 year.", dict(number=3, unit="years"), dict(number=1, unit="years")), ("warranty", "The warranty is 12 months.", "The warranty is 1 year.", dict(number=12, unit="months"), dict(number=1, unit="years")),
+    ("delay_damages", "LD of 0.7% of the contract value per week.", "LD of 0.1% of the contract value per day.", dict(number=0.7, unit="%", per="week", **C), dict(number=0.1, unit="%", per="day", **C)),
+    ("delay_damages", "LD of 0.5% of the contract value per week.", "LD of 1% of the implementation cost per week.", dict(number=0.5, unit="%", per="week", **C), dict(number=1, unit="%", per="week", base="implementation_cost")),
+    ("performance_security", "Performance security is 5% of the contract value.", "Performance security is 3% of the estimated value.", dict(number=5, unit="%", **C), dict(number=3, unit="%", base="estimated_value")),
+    ("contract_period", "Implementation takes 6 months.", "Operation and maintenance runs for 5 years.", dict(number=6, unit="months"), dict(number=5, unit="years")),
+    ("payment_milestone", "40% on UAT.", "60% on go-live.", dict(number=40, unit="%"), dict(number=60, unit="%")), ("sla_penalty", "Penalty 1% below 99%.", "Penalty 2% below 98%.", dict(number=1, unit="%"), dict(number=2, unit="%")),
+    ("liability", "Liability is limited to 100% of the contract value; this shall not apply to fraud.", "Liability for data breach is unlimited.", dict(number=100, unit="%", who=["capped"], **C), dict(who=["unlimited"])),
+    ("tender_fee", "Tender fee Rs. 23600/-", "Processing fee on the portal Rs. 500/-", dict(number=23600, unit="INR"), dict(number=500, unit="INR")),
+    ("firm_price", "Prices are firm; any increase in statutory levies shall be paid.", "Rates shall remain firm and shall not be subject to escalation.", {}, {}), ("firm_price", "Prices are firm for five years, then may increase as quoted.", "Prices are firm.", {}, {})])
+def test_c28_no_false_alarm_where_the_words_tell_them_apart(topic, a, b, va, vb):
+    found, rows = _two(topic, a, b, va, vb)
+    assert len(rows) == 2 and not [f for f in found if f["kind"] == "conflict"], found
+    if topic != "tender_fee":
+        assert not found and not any(r["against"] for r in rows)
+
+
+def test_c28_where_it_is_open_both_are_shown_as_open():
+    for a, b, pages in (("The warranty is 1 year.", "The warranty of the hardware is 3 years.", (1, 9)), ("The warranty is 1 year.", "The warranty is 3 years.", (4, 4))):
+        found, rows = _two("warranty", a, b, dict(number=1, unit="years"), dict(number=3, unit="years"), pages)
+        assert [f["kind"] for f in found] == ["unclear"] and "Check whether both apply" in found[0]["text"] and "contradict" not in found[0]["text"]
+        assert {r["against"]["kind"] for r in rows} == {"unclear"}
+    s = "LD of 0.5% per week for the first three weeks and 1% per week thereafter."
+    found, _ = _two("delay_damages", s, s, dict(number=0.5, unit="%", per="week"), dict(number=1, unit="%", per="week"), (4, 4))
+    assert found == []  # one sentence, two steps
+
+
+def test_c28_a_later_corrigendum_governs():
+    say = lambda role: _two("performance_security", "Performance security is 5% of the contract value.", "Performance security is 10% of the contract value.", dict(number=5, unit="%"), dict(number=10, unit="%"), (1, 1), "c.pdf", role)[0]  # noqa: E731
+    assert [f["kind"] for f in say("amendment")] == ["pitfall"] and say("amendment")[0]["governs"] == ["CT-2"] and [f["kind"] for f in say("prebid_replies")] == ["conflict"]
+
+
+def test_c28_every_compared_subject_is_known_and_no_list_is_compared():
+    assert {t for t, *_ in con.TERMS} <= set(cf.TERMS) and {t for t, *_ in con.RULES} <= set(cf.RULES) and set(con._TELLS) <= set(cf.TERMS) | set(cf.RULES)
+    assert "payment_milestone" not in {t for t, *_ in con.TERMS} and [side for t, side, *_ in con.TERMS if t == "sla_penalty"] == ["cap"]
