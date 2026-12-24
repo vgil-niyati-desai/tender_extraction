@@ -379,6 +379,8 @@ _OEM_PARTNER = re.compile(r"(?:OEM|vendor|manufacturer|principal)'?s?\W+(?:\w+\W
 _IF_APPLICABLE = re.compile(r"\bif\s+applicable\b|\bwhere\s+applicable\b|\bin\s+case\s+(?:of\s+)?(?:a\s+)?"
                             r"third[\s-]party|\bif\s+(?:the\s+)?(?:bidder\s+)?(?:is\s+not\s+the\s+OEM|offers?\s+a\s+"
                             r"third)", re.I)
+# 'If the application is the product of another company, that company's letter of consent, if applicable': nothing is asked of a bidder with its own product
+_ANOTHERS_LETTER = re.compile(r"^\W*(?:if|where|in\s+case)\b[^.;]{3,140}\b(?:another|other|third)\b[^.;]{0,40}\b(?:compan\w+|part(?:y|ies)|vendors?|firms?|OEMs?|manufacturers?|person)\b[^.;]*\b(?:letter|consent|authori[sz]\w+|MAF|no[\s-]*objection)\b", re.I)
 _AUTH_DOC = re.compile(r"power\s+of\s+attorney|board\s+resolution|resolution\s+of\s+the\s+board", re.I)
 # the condition is the signatory's authorisation itself, not a paper merely 'signed by the authorised signatory'
 _SIGNATORY_AUTHORISED = re.compile(r"\b(?:signator(?:y|ies)|person\s+signing|signing\s+the\s+(?:bid|tender|proposal))\b[^.;]{0,120}"
@@ -470,6 +472,8 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
         return ["declaration"], "rule"
     if information_duty(criterion):  # 'provide client contact details': a list the bidder attaches, not experience
         return ["declaration"], "rule"
+    if _ANOTHERS_LETTER.search(req) and not threshold:
+        return ["letter_if_applicable"], "rule"
     base = _category_types(criterion, cat, req, text, threshold)
     keyword = _keyword_types(criterion, req, text, threshold)
     if not keyword:
@@ -4822,6 +4826,9 @@ _OWN_SIGNATORY = re.compile(r"signator(?:y|ies)|\bsign(?:ing)?\s+(?:the\s+|this\
                             r"|authori[sz]ed\s+(?:person|representative|official)", re.I)
 
 
+_DEED = re.compile(r"\bpower\s+of\s+attorney\b(?=[^.;]*\b(?:notar\w+|non-?\s*judicial|stamp(?:ed)?\s+paper|naming\s+this\s+tender|specific\s+to\s+this\s+(?:tender|bid|work)|for\s+this\s+(?:tender|bid)\s+only))", re.I)
+
+
 def check_authorisation_document(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """A power of attorney / board resolution for the signatory: only that document proves it. A power of attorney
     among consortium members (nominating the lead member) is not the bidder's own: never Meets on a board resolution."""
@@ -4838,6 +4845,14 @@ def check_authorisation_document(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBa
     label = "Power of attorney / board resolution for the authorised signatory"
     docs = ctx.own([d for d in ctx.company_docs() if _AUTH_DOC.search(f"{d.get('document_type')} {d.get('file_name')}")])
     unfit = []
+    if _DEED.search(text) and not re.search(r"resolution", text, re.I):  # a notarised deed that names this tender: a resolution on file is no such paper
+        label = "Power of attorney, notarised or naming this tender"
+        docs = [d for d in docs if re.search(r"attorney|\bPOA\b", f"{d.get('document_type')} {d.get('file_name')}", re.I)]
+        if not docs:
+            p = part(label, "authorisation_document", UTV, "no power of attorney in PMS; the board resolution on file is the ground for one, not the deed itself", gaps=["power of attorney in the form asked not in PMS"],
+                     fixable=["execute the power of attorney in the form the tender asks, on the strength of the board resolution"])
+            p["actions"] = ["execute the power of attorney in the form the tender asks, on the strength of the board resolution"]
+            return [p]
     for d in sorted(docs, key=lambda d: bool(own_paper.dated_after(d, ctx.bid_date))):
         meta, pages = ctx.doc(d["id"])
         whole = "\n".join(pages.values())
