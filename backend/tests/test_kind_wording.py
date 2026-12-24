@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import itertools
 import json
 import os
 import re
@@ -185,6 +186,10 @@ COMPARED = re.compile(r">=|<=|≥|≤|\b(?:above|below|minimum|required|asked|al
     ("CMMI level 5 certificate in PMS is dated 2027-02-01, after the bid date 2027-01-11", "CMMI level 5 certificate in PMS is dated 2027-02-01"), ("latest quote-backed date 2015-03-01 is before the look-back start 2020-01-11", "latest quote-backed date 2015-03-01"),
     # other wordings
     ("₹121 Cr, limit ₹5 Cr", "₹121 Cr"), ("₹121 Cr (tender asks ₹5 Cr)", "₹121 Cr"), ("₹6 Cr higher than ₹5 Cr", "₹6 Cr"), ("₹6 Cr>₹5 Cr", "₹6 Cr"), ("average ₹121 Cr => ₹5 Cr", "average ₹121 Cr"), ("turnover ₹3 Cr = 60% of ₹5 Cr", "turnover ₹3 Cr"),
+    ("Total value: ₹1,240.50 lakh over 3 project(s) that count, ₹1,000.00 lakh asked.", "Total value: ₹1,240.50 lakh over 3 project(s)."), ("net worth ₹8,412.55 lakh, ₹1,000.00 lakh asked", "net worth ₹8,412.55 lakh"),
+    ("Turnover of ₹12,122.13 lakh accepted by the auditor", ""), ("EMD ₹1,00,000 asked", ""), ("₹12,122.13 lakh over FY 2023-24 to 2025-26", "₹12,122.13 lakh over FY 2023-24 to 2025-26"),
+    ("turnover USD 3.1 million against USD 2.9 million", "turnover USD 3.1 million"), ("12.5 Cr.; 7.5 Cr. required", "12.5 Cr"), ("₹6 Cr compared with ₹5 Cr", "₹6 Cr"), ("₹3 Cr for a requirement of ₹5 Cr", "₹3 Cr"), ("₹3 Cr out of ₹5 Cr", "₹3 Cr"), ("₹3 Cr / ₹5 Cr", "₹3 Cr"),
+    ("the PMS staff register records degrees but not the institute", ""),
     ("3/5 projects", ""), ("CMMI Level 3 instead of Level 5", "CMMI Level 3"), ("all three years are profitable, so the condition holds", ""), ("₹121 Cr, ₹116 Cr over the limit", "₹121 Cr"), ("3 projects, 2 needed", "3 projects"),
     # facts of a paper that only sound like a comparison
     ("page 3 of 12 shows ₹61.46 Cr", "page 3 of 12 shows ₹61.46 Cr"), ("work order for the Required Services module, ₹2 Cr", "work order for the Required Services module, ₹2 Cr"), ("Minimum Wages registration no. 123", "Minimum Wages registration no. 123"),
@@ -212,6 +217,24 @@ def test_the_figure_that_stays_is_ours_whatever_the_comparison(sign, ours, limit
     for text in (f"average {ours} {sign} {limit}", f"average {ours} {sign} {limit} in FY 2023-24.", f"Shown by M/s. Rao & Co. {ours} {sign} {limit}; order no. 77"):
         got = wording.found(text)
         assert ours in got and _NUMBER.search(limit).group() not in _NUMBER.findall(got), (text, got)
+
+
+def matcher_sentences(figures):
+    """Every sentence the matcher builds, with figures in the places of the variables."""
+    for path in sorted((APP / "qualify").glob("*.py")) + sorted((APP / "qualify_tq").glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.JoinedStr):
+                n = itertools.count()
+                yield "".join(v.value if isinstance(v, ast.Constant) else figures[next(n) % len(figures)] for v in node.values)
+
+
+@pytest.mark.parametrize("figures", [["11,101.11", "22,202.22", "33,303.33", "44,404.44", "55,505.55"], ["\u20b91,240.50 lakh", "\u20b91,000.00 lakh", "\u20b98,412.55 lakh"], ["Rs. 1,00,000", "Rs. 2,50,000"], ["12.5", "7.5", "3.25"]])
+def test_no_sentence_of_the_matcher_shows_a_piece_of_a_figure(figures):
+    texts = list(matcher_sentences(figures))
+    assert len(texts) > 800
+    for t in texts:
+        before, after = Counter(_NUMBER.findall(t)), Counter(_NUMBER.findall(wording.found(t)))
+        assert not after - before, (t, wording.found(t))
 
 
 def test_a_long_text_is_quick():

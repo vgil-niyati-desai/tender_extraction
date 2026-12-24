@@ -49,24 +49,25 @@ def hint_line(line: str) -> str:
 
 # One place where a clause starts to compare is enough: what was found stands before it, and from there on the clause is dropped. Whatever the comparison
 # is worded like, the tender's figure then never stays in the place of ours.
-_UNIT = r"(?:crores?|cr|lakhs?|%|per\s+cent|years?|months?|marks?|people|employees|branches|projects|users)\b"
-_FIGURE = rf"(?:(?:\u20b9|\brs\.?|\binr)\s*)?\d[\d,]*(?:\.\d+)?(?![\d,.]*\d)(?:\s*{_UNIT})?%?"  # a whole number: never '2' of '2.9'
+_UNIT = r"(?:(?:million|billion|mn|bn|lacs?)|crores?|cr|lakhs?|%|per\s+cent|years?|months?|marks?|people|employees|branches|projects|users)\b"
+_FIGURE = rf"(?:(?:\u20b9|\$|\u20ac|\brs\.?|\binr|\busd|\beur)\s*)?\d[\d,]*(?:\.\d+)?(?![\d,.]*\d)(?:\s*{_UNIT})?%?"  # a whole number: never '2' of '2.9'
 _SYMBOL = re.compile(rf"\s*(?:>=|<=|=>|=<|\u2265|\u2264|>|<)\s*{_FIGURE}", re.I)
-_ABBREVIATED = re.compile(r"(?:\b(?:rs|no|nos|dept|govt|ltd|pvt|co|corp|inc|sl|sr|dr|mr|mrs|ms|st|viz|approx|dt|dtd|ref|reg|regn|fig|vol|vs|etc|i\.e|e\.g|m/s|art|sec|cl|p|pp|max|min)|(?:^|[\s(.])[a-z])\.$", re.I)
+_ABBREVIATED = re.compile(r"(?:\b(?:rs|cr|crs|lac|lacs|usd|inr|no|nos|dept|govt|ltd|pvt|co|corp|inc|sl|sr|dr|mr|mrs|ms|st|viz|approx|dt|dtd|ref|reg|regn|fig|vol|vs|etc|i\.e|e\.g|m/s|art|sec|cl|p|pp|max|min)|(?:^|[\s(.])[a-z])\.$", re.I)
 _STARTS = re.compile(  # small letters: 'Fulfil Ltd', 'Minimum Wages' and 'Required Services module' are names
     r">=|<=|=>|=<|\u2265|\u2264|[<>]|=\s*\d[\d.]*\s*%|"
     rf"\b(?:against|versus|vs\.?|v/s)\s+(?:the\s+|a\s+|an\s+)?(?:required|asked|needed|limit|minimum|tender|(?i:{_FIGURE}))|"
+    rf"\bcompared\s+(?:with|to)\b|\bfor\s+a\s+requirement\b|\bout\s+of\s+(?i:{_FIGURE})|(?<=[a-z\d%])\s*/\s*(?=\u20b9|\$|\brs\b|\bRs\b|\binr\b|\bINR\b)|\s/\s+(?=(?:usd|eur)?\s?\d|USD|EUR)|\b(?:crosses|clears|misses|touches|that\s+counts?|on\s+a\s+floor|the\s+bar)\b|"
     r"\b(?:is|are|was|were|does|do|did|has|have)\s+not\b(?!\s+(?:blacklisted|debarred|insolvent|under))|\bno\s+longer\b|(?:,|\()\s*(?:but\s+)?not\b|\bnot\s+(?:in|among|at|within|inside|a|an|the)\b|^not\b|"
     r"\b(?:above|below|beyond|outside|inside|at\s+least|at\s+most|minimum|maximum|threshold|short(?:fall|s)?|short\s+of|reach(?:es|ed)?|exceeds?|beats?|lower|higher|greater|bigger|larger|smaller|less|more|fewer|enough|(?:in)?sufficient\w*|within\s+the\s+(?:limit|period|required|asked|last|area)|equal(?:s|\s+to)?|"
     r"meets?|met|fail\w*|(?:dis)?qualif(?:y|ies|ying)|(?:in)?eligible|satisf\w+|fulfil\w*|compl(?:y|ies|iant)|proven|partially|older|newer|too|instead|rather\s+than|only|so\s+the|therefore|hence|covers?|the\s+condition|condition\s+is|"
-    r"i\.e\.|\d+\s+times\s+(?:the|\u20b9|rs|\d)|this\s+is\s+ok|positive|negative|profitable|(?:in)?valid\s+(?:on|for)\s+the|in\s+force\s+on|"
+    r"i\.e\.|(?<![\d.,])\d[\d,.]*\s+times\s+(?:the|\u20b9|rs|\d)|this\s+is\s+ok|positive|negative|profitable|(?:in)?valid\s+(?:on|for)\s+the|in\s+force\s+on|"
     r"(?:after|before|by|on|until)\s+the\s+(?:bid|tender|closing|submission)\s*(?:date|deadline|day)?|"
     r"(?:is|are|was|were|dated|ends?|ended)\s+(?:after|before)|(?:after|before)\s+(?:the\s+)?(?:last|period|look-?back|start|date|it\b)|,\s*(?:after|before)\s+\d|already|not\s+counted|"
-    r"the\s+(?:requirement|role|row|condition)\s+(?:asks?|states?|gives|wants?)|\d+(?:\.\d+)?\s*%\s+of\s+(?:rs|\u20b9|the)|(?:Does|Do)\s+Not|Meets?|Unable\s+to|"
+    r"the\s+(?:requirement|role|row|condition)\s+(?:asks?|states?|gives|wants?)|(?<![\d.,])\d[\d,]*(?:\.\d+)?\s*%\s+of\s+(?:rs|\u20b9|the)|(?:Does|Do)\s+Not|Meets?|Unable\s+to|"
     r"(?:the\s+|\()?tender(?:'s|\s*:|\s+(?:asks?|wants?|needs?|says?|requires?|limit|figure|also|allows?|accepts?|states?))|of\s+the\s+tender)\b|\btender\s*:|"
     rf"(?<!page\s)(?<!pages\s)(?<!p\.\s)(?<![\d.,/-])\b\d+\s+(?:of|out\s+of)\s+(?:the\s+)?\d+\b|\b(?:one|two|three|four|five)\s+(?:of|out\s+of)\s+(?:the\s+)?(?:\d+|two|three|four|five|six|seven)\b|(?<![\d.,/-])\b\d+/\d+\s+(?:{_UNIT}|orders|certificates)")
 # the figure stands BEFORE these words: '3 projects, 2 needed', '₹116 Cr over the limit', '₹2 Cr missing'
-_ENDS_WITH = re.compile(r"\b(?:required|asked|needed|wanted|allowed|permitted|accepted|missing|lacking|limit|to\s+be\s+shown|over|under\s+the\s+(?:limit|minimum|threshold)|are\s+needed|is\s+needed)\b")
+_ENDS_WITH = re.compile(r"\b(?:required|asked|needed|wanted|allowed|permitted|accepted|missing|lacking|limit|to\s+be\s+shown|over\s+(?:the\s+)?(?:limit|minimum|threshold|required|asked|needed|amount)|under\s+the\s+(?:limit|minimum|threshold)|are\s+needed|is\s+needed)\b")
 _JUDGED = re.compile(r"\b(?:the\s+(?:amount|figure|condition)\s+is|right|correct|(?i:okay|ok)|holds?|counts?)\b")
 _LOOSE_END = re.compile(r"(?:[\s,;:(\u2013-]|\b(?:a|an|the|is|are|was|were|has|have|of|for|with|and|but|which|that|this|to|at|in|on|by|i\.e\.?|does|do|being|be|not|no|its))+$", re.I)
 _YEARS = re.compile(r"\(\s*(?:FY\s*)?(?:19|20)\d\d-\d\d\s*:[^()]*\)|:\s*FY\s*(?:19|20)\d\d-\d\d(?=\s*$)")
@@ -102,8 +103,10 @@ def _found_in(clause: str) -> str:
     cut = _first(_STARTS, text)
     if cut:
         text = text[:cut.start()]
-    if last := _first(_ENDS_WITH, text):  # its own piece goes with it, and all that follows
-        text = text[:max(text.rfind(",", 0, last.start()), text.rfind(";", 0, last.start()), 0)] if not re.match(r"over\s+(?:the\s+)?(?:last|past|\d+\s+(?:years|months))", text[last.start():]) else text
+    if last := _first(_ENDS_WITH, text):  # its own piece goes with it, and all that follows; the comma inside 12,122.13 ends no piece
+        text = text[:max((m.start() for m in re.finditer(r"(?<!\d)[,;]|[,;](?!\d)", text[:last.start()])), default=0)]
+    if re.search(r"\bbut\W*$", text) and not re.search(r"\d", text):  # 'records degrees, but not the institute': half of it misleads
+        return ""
     while (short := _LOOSE_END.sub("", text)) != text:
         text = short
     if text.count("(") > text.count(")"):
