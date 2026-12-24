@@ -1,8 +1,8 @@
 """Where the tender states one term in two ways: the same comparison as for the price rules (``financial.checks._two_ways``), over the terms that have
 one value. DECISIONS 11: both versions are shown, and the row says that they contradict each other.
 
-``conflict``  two values for the same thing, in different places, and nothing in the words tells them apart
-``unclear``   two values, and the words do not settle whether both apply (one place, or only one of them names a part)
+``conflict``  two values for the same thing, and nothing in the words tells them apart
+``unclear``   two values, and the words do not settle whether both apply (only one of them names a part)
 ``pitfall``   a later corrigendum changed it, and governs
 
 Nothing is said where the words themselves tell the two apart: warranty of hardware and of software, building and supporting, a guarantee on another
@@ -129,7 +129,7 @@ def _pair(a: dict, b: dict, base: str | None) -> str | None:
     x, y = parts(a), parts(b)
     if x and y and not x & y:
         return None
-    return CONFLICT if x == y and _place(a) != _place(b) else UNCLEAR
+    return CONFLICT if x == y else UNCLEAR
 
 
 def compare(rows: list[dict[str, Any]], plan=TERMS) -> list[dict[str, Any]]:

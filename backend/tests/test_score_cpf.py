@@ -15,6 +15,10 @@ def _e(topic, kind, value=None, check=(), page=1, **more):
             "variants": [], "conflict": False, "sure": True, **more}
 
 
+def _v(percent, *pages, **value):
+    return {"says": "x", "value": {"percent": percent, **value}, "evidence": [{"file": "main", "page": p, "quote": "q"} for p in pages]}
+
+
 def _r(topic, page=1, **more):
     return {"topic": topic, "text": "words", "file": "River RFP.pdf", "page": page, **more}
 
@@ -26,7 +30,7 @@ KEY = {"format": "cpf_key/1", "tenders": {"k01": {
         _e("ld_rate", "delay_damages", {"percent": [{"percent": 0.4, "what": "first 3 weeks"}, {"percent": 0.9, "what": "later"}], "per": "week"}, ["percent", "per"], 3), _e("ld_cap", "delay_damages", {"percent": 8}, ["percent"], 3),
         _e("contract_period", "support_term", {"period": [{"n": 4, "unit": "months", "what": "build"}, {"n": 2, "unit": "years", "what": "support"}]}, ["period"], 4),
         _e("payment_milestones", "payment", {"milestones": [{"milestone": "a", "percent": 30}, {"milestone": "b", "percent": 30}, {"milestone": "c", "percent": 40}, {"milestone": "balance"}]}, ["milestones"], 5),
-        _e("sla_uptime", "sla", {"percent": 99.5}, ["percent"], 6, conflict=True, variants=[{"value": {"percent": 99.9}, "evidence": [{"file": "main", "page": 7}], "governs": "unclear"}]),
+        _e("sla_uptime", "sla", {"percent": 99.5}, ["percent"], 6, conflict=True, versions=[_v(99.5, 6), _v(99.9, 7)]),
         _e("retention", "payment"), _e("insurance", "bid_papers")],
     "price_rules": [_e("tax_basis", "tax_basis", {"gst": "exclusive"}, ["gst"], 8), _e("evaluation_method", "evaluation", {"method": "QCBS", "technical_weight": 70, "financial_weight": 30}, ["method", "technical_weight", "financial_weight"], 9),
                     _e("boq_file", "price_lines", {"where": "in_document"}, ["where"], 10)],
@@ -85,7 +89,7 @@ def test_every_kind_of_fault_costs(change, topic, lost):
     (lambda a: a["commercial_terms"].pop(), 0, "one side only (1 of 2"), (lambda a: a["commercial_terms"].pop(-2), 0, "one side only (1 of 2"),
     (lambda a: a["findings"].clear(), 0, "both shown, not flagged"), (lambda a: a["findings"][0].update(kind="unclear"), 0, "both shown, not flagged"), (lambda a: a["findings"][0].update(kind="pitfall"), 0, "not flagged"),
     (lambda a: a["findings"][0].update(rows=["U1", "other"]), 0, "not flagged"), (lambda a: a["findings"][0].update(side="cap"), 0, "not flagged"),
-    (lambda a: a["commercial_terms"][-1].update(page=8), 0, "another page"), (lambda a: [r.update(page=6) for r in a["commercial_terms"][-2:]], 0, "another page"),
+    (lambda a: a["commercial_terms"][-1].update(page=8), 0, "1 of 2 with a page"), (lambda a: [r.update(page=6) for r in a["commercial_terms"][-2:]], 0, "1 of 2 with a page"),
     (lambda a: a["commercial_terms"][-1].update(number=98), 0, "one side only"), (lambda a: _drop(a, "sla_uptime"), 0, "nothing shown")])
 def test_a_contradiction_needs_both_sides_their_pages_and_the_flag(change, ok, why):
     import cpf_commercial
@@ -98,6 +102,39 @@ def test_a_contradiction_needs_both_sides_their_pages_and_the_flag(change, ok, w
     assert why in row["why"] and f"contradicts itself: right {ok}/1" in S.table(got)
 
 
+def _clash(versions, rows, flag=None, value=None, topic="sla_uptime", check=("percent",)):
+    key = {"format": "cpf_key/1", "tenders": {"k01": {"files": KEY["tenders"]["k01"]["files"], "commercial_terms": [_e(topic, "sla", value or {}, check, 1, conflict=True, versions=versions)]}}}
+    app = {"commercial_terms": rows, "block_status": {"commercial_terms": {"state": "found"}}, "findings": [{"kind": "conflict", "rows": flag if flag is not None else [r["id"] for r in rows]}]}
+    return S.score(key, {"k01": app})["conflicts"]
+
+
+def test_three_versions_need_all_three():
+    versions, rows = [_v(99, 2), _v(99.5, 3, 30), _v(99.9, 4)], [_r("sla_uptime", p, number=n, unit="%", id=f"R{p}") for n, p in ((99, 2), (99.5, 30), (99.9, 4))]
+    assert _clash(versions, rows)["right"] == 1
+    assert _clash(versions, rows[:2])["right"] == _clash(versions, rows, ["R2", "R30"])["right"] == 0 and _clash(versions, rows, ["R2", "R30"])["not_flagged"] == 1
+
+
+def test_the_versions_count_and_not_the_main_value_beside_them():
+    versions, rows = [_v(99.5, 3), _v(99.9, 4)], [_r("sla_uptime", 3, number=99.5, unit="%", id="A"), _r("sla_uptime", 4, number=99.9, unit="%", id="B")]
+    assert _clash(versions, rows, value={"percent": 97})["right"] == 1
+    assert _clash(versions, [_r("sla_uptime", 1, number=97, unit="%", id="M"), rows[0]], value={"percent": 97})["right"] == 0
+
+
+def test_two_versions_on_one_page_or_in_words_alone_need_a_row_each():
+    same_page = [_v(99.5, 3), _v(99.9, 3)]
+    assert _clash(same_page, [_r("sla_uptime", 3, number=n, unit="%", id=str(n)) for n in (99.5, 99.9)])["right"] == 1
+    words = [{"says": s, "value": {"courts": "Rivertown"}, "evidence": [{"file": "main", "page": p}]} for s, p in (("Only there.", 5), ("There or elsewhere.", 6))]
+    one, two = _r("jurisdiction", 5, id="J1", text="courts of Rivertown only"), _r("jurisdiction", 6, id="J2", text="courts of Rivertown or elsewhere")
+    ask = lambda rows, flag=None, v=words: _clash(v, rows, flag, topic="jurisdiction", check=())["right"]  # noqa: E731
+    assert (ask([one, two]), ask([one, two], []), ask([one])) == (1, 0, 0)
+    assert ask([one], v=[{**w, "evidence": [{"file": "main", "page": 5}]} for w in words]) == 0  # one row cannot be two versions
+
+
+def test_a_contradiction_without_versions_is_no_usable_key():
+    with pytest.raises(ValueError, match="without its versions"):
+        _clash([], [])
+
+
 def test_a_false_contradiction_is_counted():
     got = _score(lambda a: a["commercial_terms"][0].update(id="E1") or a["findings"].append({"kind": "conflict", "rows": ["E1", "E2"], "side": "amount"}))
     assert got["topics"]["emd_amount"]["false_conflict"] == 1 and got["topics"]["emd_amount"]["all"] == 1 and got["total"]["false_conflict"] == 1
@@ -105,7 +142,7 @@ def test_a_false_contradiction_is_counted():
 
 def test_a_method_stated_in_two_ways_needs_two_rows():
     key = copy.deepcopy(KEY)
-    key["tenders"]["k01"]["price_rules"][1]["variants"] = [{"value": {"method": "L1"}, "evidence": [{"file": "main", "page": 11}], "governs": "unclear"}]
+    key["tenders"]["k01"]["price_rules"][1].update(conflict=True, versions=[{"says": "x", "value": {"method": m}, "evidence": [{"file": "main", "page": p}]} for m, p in (("QCBS", 9), ("L1", 11))])
     key["tenders"]["k01"]["price_rules"][1]["check"] = ["method"]
     assert _score(key=key)["topics"]["evaluation_method"]["all"] == 0
     both = lambda a: [a["price_rules"][1].update(id="A1"), a["price_rules"].append(_r("award_rule", 11, who=["L1"], id="A2")), a["findings"].append({"kind": "conflict", "rows": ["A1", "A2"]})]  # noqa: E731

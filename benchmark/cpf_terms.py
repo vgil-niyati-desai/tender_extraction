@@ -40,8 +40,9 @@ def _why(x: dict[str, Any]) -> str:
         if not x["answered"]:
             return "contradiction: nothing shown"
         if x["sides_value"] < x["versions"]:
-            return f"contradiction: one side only ({x['sides_value']} of {x['versions']} versions shown)" if x["sides_value"] else "contradiction: no version is right"
-        return "contradiction: both shown, another page" if not x["page"] else "contradiction: both shown, not flagged"
+            return f"contradiction: {'one side only' if x['sides_value'] == 1 else 'not every version'} ({x['sides_value']} of {x['versions']} versions shown)" if x["sides_value"] else "contradiction: no version is right"
+        every = "both" if x["versions"] == 2 else "all"
+        return f"contradiction: {every} shown, but {x['sides']} of {x['versions']} with a page and a row of their own" if not x["page"] else f"contradiction: {every} shown, not flagged"
     if S.right(x):
         return "right" + (f"; {x['stray']} other figures shown beside it" if x["stray"] else "")
     if x["invented"]:
@@ -51,7 +52,7 @@ def _why(x: dict[str, Any]) -> str:
 
 def score(block: str, key: dict[str, Any], got: dict[str, Any] | None, lines: bool = False) -> dict[str, Any]:
     """A topic is right when the app speaks where the tender does, every checked value is right, and the page is one of the evidence.
-    Where the tender contradicts itself: every version with its page, and the app's word that they contradict each other."""
+    Where the tender contradicts itself: every entry of ``versions`` with its page, and the app's word that they contradict each other."""
     got, files = got or {}, {f["id"]: S._file(f["path"]) for f in key["files"]}
     rows, invented = [], 0
     for entry in key[block]:

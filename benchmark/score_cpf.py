@@ -10,14 +10,15 @@ The key has one entry per topic, the app one row per clause. A topic is
   value     every key under ``check`` is right in the app's rows; where the tender contradicts itself (``conflict``) see below
   page      a row of the topic stands on a page of the evidence
   stray     the app also shows a figure for the topic that is neither the main value nor a variant
-A contradiction is right only when the app shows EVERY version, each with its own page, AND says that they contradict each other (coordinator, 24 Dec
-2026, after DECISIONS 11; this overrides the older sentence in FORMAT_CPF.md). 'Two figures, check whether both apply' is not enough. These rows are
+A contradiction is right only when the app shows EVERY entry of ``versions`` (two or three), each with one of its pages, AND says that they contradict
+each other (FORMAT_CPF.md, DECISIONS 11). Every version needs a row of its own. 'Two figures, check whether both apply' is not enough. These rows are
 counted apart; ``false_conflict`` counts topics the app calls contradictory and the key does not.
 ``all``: answered, value and page together. Lists (milestones, penalties) are also counted entry by entry. Rows with ``sure`` false are counted apart.
 """
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import re
 from collections import Counter, defaultdict
@@ -164,36 +165,43 @@ def score_topic(entry: dict, rubric: dict, files: dict[str, str]) -> dict[str, A
     if status == "separate_file":  # the tender names a file that is not there: no figure may be shown for it
         clean = not any(r.get("number") is not None for r in rows)
         return {"answered": clean, "value": clean, "page": clean, "invented": not clean, "stray": 0}
-    unclear = [v for v in entry.get("variants") or [] if v.get("governs") == "unclear"]
-    versions = [entry.get("value") or {}, *[{**(entry.get("value") or {}), **(v.get("value") or {})} for v in unclear]]
-    check = entry.get("check") or []
-    value = spoken and any(all(value_ok(topic, k, v.get(k), rows, rubric) for k in check) for v in versions)
-    right = set().union(*(_pages(x.get("evidence"), files) for x in [entry, *unclear]))
+    main, check, versions = entry.get("value") or {}, entry.get("check") or [], entry.get("versions") or []
+    if entry.get("conflict") and len(versions) < 2:
+        raise ValueError(f"{topic}: a contradiction without its versions")
+    value = spoken and all(value_ok(topic, k, main.get(k), rows, rubric) for k in check)
+    right = _pages(entry.get("evidence"), files)
     shown = rows + (rubric.get("price_schedule") or [] if topic == "boq_file" else [])  # the form's own lines show where it stands
     page = any((_file(r.get("file")), r.get("page")) in right for r in shown)
-    known = numbers([entry.get("value"), *[v.get("value") for v in entry.get("variants") or []]])
+    known = numbers([main, *[v.get("value") for v in [*(entry.get("variants") or []), *versions]]])
     figures = [r.get("cap") if topic in CAPS else r.get("number") for r in rows]
-    stray = sum(1 for f in figures if f is not None and not any(same(f, k) for k in known)) if numbers([(entry.get("value") or {}).get(k) for k in check]) else 0
+    stray = sum(1 for f in figures if f is not None and not any(same(f, k) for k in known)) if numbers([v.get(k) for k in check for v in [main, *[x.get("value") or {} for x in versions]]]) else 0
     said = [f for f in rubric.get("findings") or [] if f.get("kind") == "conflict" and set(f.get("rows") or []) & {r.get("id") for r in rows} and (f.get("side") == "cap") == (topic in CAPS)]
-    if unclear:
-        return {"answered": spoken, "invented": False, "stray": stray, "conflict": True, **_conflict(topic, entry, unclear, rows, rubric, files, said)}
-    return {"answered": spoken, "value": value, "page": page, "invented": False, "stray": stray, "conflict": False, "false_conflict": bool(said), "wrong": [k for k in check if not value_ok(topic, k, versions[0].get(k), rows, rubric)]}
+    if entry.get("conflict"):
+        return {"answered": spoken, "invented": False, "stray": stray, "conflict": True, **_conflict(topic, check, versions, rows, rubric, files, said)}
+    return {"answered": spoken, "value": value, "page": page, "invented": False, "stray": stray, "conflict": False, "false_conflict": bool(said), "wrong": [k for k in check if not value_ok(topic, k, main.get(k), rows, rubric)]}
 
 
-def _conflict(topic: str, entry: dict, unclear: list[dict], rows: list[dict], rubric: dict, files: dict[str, str], said: list[dict]) -> dict[str, Any]:
-    """Every version by itself: its value anywhere in the app, its value on one of its own pages, and one 'contradicts itself' over a row of each."""
-    check = entry.get("check") or []
+def _own_rows(ids: list[set]) -> list[tuple]:
+    """Every way to give each version a row of its own."""
+    return [c for c in itertools.product(*ids) if len(set(c)) == len(c)]
+
+
+def _conflict(topic: str, check: list[str], versions: list[dict], rows: list[dict], rubric: dict, files: dict[str, str], said: list[dict]) -> dict[str, Any]:
+    """Every version by itself: its value anywhere in the app, its value on one of its own pages, and one 'contradicts itself' over a row of each. Versions
+    that differ only in words have the same value (or none to compare): then their pages, a row for each, and the flag decide."""
     values, on_page, ids = [], [], []
-    for v in [entry, *unclear]:
-        keys = [k for k in check if v is entry or k in (v.get("value") or {})]
-        ok = lambda some: bool(some) and bool(keys or not check) and all(_in_rows(topic, k, v["value"][k], some, rubric) for k in keys)  # noqa: B023, E731
+    for v in versions:
+        want = {k: x for k in check if (x := (v.get("value") or {}).get(k)) is not None}
+        ok = lambda some: bool(some) and all(_in_rows(topic, k, x, some, rubric) for k, x in want.items())  # noqa: B023, E731
         where = _pages(v.get("evidence"), files)
         own = [r for r in rows if (_file(r.get("file")), r.get("page")) in where]
         values.append(ok(rows))
         on_page.append(ok(own))
-        ids.append({r.get("id") for r in own if ok([r])} or {r.get("id") for r in own})
-    flagged = all(on_page) and any(all(set(f["rows"]) & i for i in ids) for f in said)
-    return {"value": all(values), "page": all(on_page), "flagged": flagged, "sides": sum(on_page), "versions": len(values), "sides_value": sum(values), "false_conflict": False, "wrong": []}
+        ids.append({r.get("id") for r in own if ok([r])} or ({r.get("id") for r in own} if ok(own) else set()))
+    apart = _own_rows(ids)
+    flagged = any(set(c) <= set(f["rows"]) for c in apart for f in said)
+    most = next((n for n in range(len(ids), 0, -1) if any(_own_rows(list(part)) for part in itertools.combinations(ids, n))), 0)  # versions with a row of their own
+    return {"value": all(values), "page": bool(apart), "flagged": flagged, "sides": most, "versions": len(versions), "sides_value": sum(values), "false_conflict": False, "wrong": []}
 
 
 def _in_rows(topic: str, key: str, want: Any, rows: list[dict], rubric: dict) -> bool:
@@ -261,7 +269,7 @@ def score(key: dict, runs: dict[str, dict | None]) -> dict[str, Any]:
             got = score_topic(entry, rubric or {}, files) if rubric is not None else {"answered": False, "value": False, "page": False, "invented": False, "stray": 0, "wrong": ["no output"]}
             row = Counter(rows=1, answered=got["answered"], value=got["value"], page=got["page"], all=right(got), invented=got["invented"], stray=got["stray"], false_conflict=bool(got.get("false_conflict")),
                           stated=entry["status"] == "stated", stated_all=entry["status"] == "stated" and right(got))
-            if any(v.get("governs") == "unclear" for v in entry.get("variants") or []):
+            if entry.get("conflict"):
                 clashes.update(rows=1, right=right(got), all_shown=got["page"], one_side=got.get("sides", 0) < got.get("versions", 1), not_flagged=got["page"] and not got.get("flagged"))
             if entry.get("sure") is False:
                 unsure.update(row)
@@ -294,7 +302,7 @@ def table(res: dict[str, Any]) -> str:
     for head, group in (("BY KIND", res["kinds"]), ("BY TOPIC", res["topics"]), ("", {"TOTAL (sure rows)": res["total"], "unsure rows": res["unsure"]})):
         out += [head, *[f"{k:26}" + "".join(f"{v[c]:15}" for c in cols) for k, v in group.items()]]
     x, y, z = res["lines"], res["lists"], res["conflicts"]
-    out += ["", f"Where the tender contradicts itself: right {int(z['right'])}/{z['rows']} (every version shown on its page {int(z['all_shown'])}, one side only {int(z['one_side'])}, all shown but not flagged {int(z['not_flagged'])})",
+    out += ["", f"Where the tender contradicts itself: right {int(z['right'])}/{z['rows']} (every version shown on its page {int(z['all_shown'])}, not every version {int(z['one_side'])}, all shown but not flagged {int(z['not_flagged'])})",
             f"Price lines: found {x['found']}/{x['lines']}, page {x['page']}/{x['lines']}, all cells right {x['all_cells']}/{x['lines']}, invented {x['invented']}; "
             + ", ".join(f"{c} {x[c + '_right']}/{x[c + '_asked']}" for c in ("line_no", "quantity", "unit")),
             f"Milestones {y['milestones_found']}/{y['milestones_asked']}, service penalties {y['penalties_found']}/{y['penalties_asked']} (entries with a number)",

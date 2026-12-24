@@ -49,7 +49,7 @@ def _two_ways(rows: list[dict[str, Any]], topic: str, value, say, close: float =
     if last and len(newest) == 1 and all(r.get("amendment") or r.get("file_role", "") in _OLDER for v, rs in versions if v != newest[0] for r in rs):
         return [_finding(PITFALL, topic, f"Changed by a corrigendum: {said}. The latest one says {say(newest[0])}.", used, governs=[r["id"] for v, rs in versions if v == newest[0] for r in rs if r.get("amendment") == last])]
     hint = " One of them stands in the replies to bidders' queries: check that it is the authority's answer." if any(r.get("file_role") == "prebid_replies" for r in used) else ""
-    return [_finding(CONFLICT, topic, f"The tender says two things: {said}. Ask the authority.{hint}", used)]
+    return [_finding(CONFLICT, topic, f"The tender says {'two' if len(versions) == 2 else len(versions)} things: {said}. Ask the authority.{hint}", used)]
 
 
 def _tax(r):

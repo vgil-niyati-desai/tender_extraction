@@ -428,13 +428,24 @@ def test_c28_no_false_alarm_where_the_words_tell_them_apart(topic, a, b, va, vb)
 
 
 def test_c28_where_it_is_open_both_are_shown_as_open():
-    for a, b, pages in (("The warranty is 1 year.", "The warranty of the hardware is 3 years.", (1, 9)), ("The warranty is 1 year.", "The warranty is 3 years.", (4, 4))):
+    for a, b, pages in (("The warranty is 1 year.", "The warranty of the hardware is 3 years.", (1, 9)), ("The warranty is 1 year.", "The warranty of the hardware is 3 years.", (4, 4))):
         found, rows = _two("warranty", a, b, dict(number=1, unit="years"), dict(number=3, unit="years"), pages)
         assert [f["kind"] for f in found] == ["unclear"] and "Check whether both apply" in found[0]["text"] and "contradict" not in found[0]["text"]
         assert {r["against"]["kind"] for r in rows} == {"unclear"}
     s = "LD of 0.5% per week for the first three weeks and 1% per week thereafter."
     found, _ = _two("delay_damages", s, s, dict(number=0.5, unit="%", per="week"), dict(number=1, unit="%", per="week"), (4, 4))
     assert found == []  # one sentence, two steps
+
+
+def test_c28_a_clash_on_one_page_and_three_versions():
+    found, rows = _two("sla_uptime", "Availability of applications is at least 99.995%.", "Measured availability of the solution is 99.98%.", dict(number=99.995, unit="%"), dict(number=99.98, unit="%"), (4, 4))
+    assert [f["kind"] for f in found] == ["unclear"]  # 'applications' names a part, 'solution' does not
+    found, _ = _two("warranty", "The warranty is 1 year.", "The warranty is 3 years.", dict(number=1, unit="years"), dict(number=3, unit="years"), (4, 4))
+    assert [f["kind"] for f in found] == ["conflict"]
+    texts = [f"Invoices are paid within {n} days." for n in (30, 45, 60)]
+    rubric, _ = _add([dict(topic="payment_period", page=n, text=t, number=x, unit="days") for n, (t, x) in enumerate(zip(texts, (30, 45, 60)), 1)], [_page(n, t) for n, t in enumerate(texts, 1)])
+    got, = con.compare(rubric["commercial_terms"])
+    assert got["kind"] == "conflict" and len(got["rows"]) == 3 and "says 3 things" in got["text"]
 
 
 def test_c28_a_later_corrigendum_governs():
