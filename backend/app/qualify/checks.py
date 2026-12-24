@@ -7,7 +7,7 @@ import re
 from datetime import date, timedelta
 from typing import Any
 
-from . import amounts, choices, own_paper, periods, places, position, yearly
+from . import amounts, choices, operating_revenue, own_paper, periods, places, position, yearly
 from . import patterns as P
 from .balance import balance_sheet, sheet_gap
 from .dates import months_before
@@ -406,7 +406,7 @@ def _NOT_A_CONDITION_ROW(req: str) -> bool:
 # Companies Act'), not a tax / labour registration
 _ENTITY_REGISTRATION = re.compile(r"registered\s+as\s+(?:an?\s+)?(?:firm|company|partnership|proprietor\w*|society|trust|"
                                   r"LLP|legal\s+entity|(?:private|public)\s+limited)|\b(?:firm|company|partnership|"
-                                  r"society|LLP)\s+(?:duly\s+)?(?:registered|incorporated)\s+under", re.I)
+                                  r"proprietorship(?:\s+firm)?|society|LLP)\s+(?:duly\s+)?(?:registered|incorporated)\s+(?:either\s+)?under", re.I)
 # '15 years experience in software development', 'experience of 5 years in e-governance': a kind of work is named
 _EXPERIENCE_OF_WORK = re.compile(r"experience\s+(?:of\s+\d+\s*years?\s+)?(?:in|of|on|with|for)\s+(?!\d)(?!the\s+"
                                  r"(?:company|firm|bidder))\w+", re.I)
@@ -728,8 +728,8 @@ def _allowed_entities(requirement: str) -> list[str]:
         if re.search(rx, rest, re.I):
             found.append(name)
             rest = re.sub(rx, " ", rest, flags=re.I)
-    if re.search(ENTITY_WORDS[-1][1], rest, re.I):
-        found.append("Company")
+    if re.search(ENTITY_WORDS[-1][1], rest, re.I) or found and re.search(r"\bor\b(?:\s+\(?[a-z0-9][.)])?[^.;]{0,30}\bcertificates?\s+of\s+incorporation\b", rest, re.I):
+        found.append("Company")  # '... a proprietorship firm OR a certificate of incorporation': only a company has one
     return found
 
 
@@ -1111,6 +1111,11 @@ def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
               gaps=res["gaps"], fixable=res["fixable"], noncompliance=res["noncompliance"], notes=res["notes"])
     if res.get("ask"):
         tp["needs_review"] = [res["ask"]]
+    if res["verdict"] == MEETS and operating_revenue.ASKED.search(requirement):
+        used = {fy: next((c["values"][fy] for c in certs if c["ev"].get(fy) in res["evidence_ids"]), 0.0) for fy in window}
+        if same := operating_revenue.same_as_accounts(_fy_docs(ctx, ("Financial Statement",)), {fy: v for fy, v in used.items() if v}, bag) if all(used.values()) else []:
+            tp["evidence_ids"] = list(dict.fromkeys([*tp["evidence_ids"], *same]))
+            tp["explanation"] += "; the audited profit and loss accounts print the same sums as revenue from operations, so other income is not in them"
     if doubts:
         tp["needs_review"] = [*(tp.get("needs_review") or []), *(f"provisional or un-audited figure: {x}" for x in dict.fromkeys(doubts))]
     if per.get("assumed"):
@@ -1649,6 +1654,10 @@ def check_solvency(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
     return [p]
 
 
+_ALL_THE_YEARS = re.compile(rf"\s(?:for|of|in)\s+(?:all|each\s+(?:one\s+)?of|every\s+one\s+of)\s+(?:the\s+|these\s+)?(\d{{1,2}}|{amounts.NUMBER_WORDS})\s+(?:financial\s+)?years\b", re.I)
+_LAST_N_NAMED = re.compile(r"\blast\s+(\d{1,2})\s+(?:FYs?|financial\s+years?)\b(?=[^.;A-Za-z]{0,5}(?:FY\s*)?20\d\d)", re.I)
+
+
 def check_financial_documents(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """Audited balance sheet / P&L (with UDIN when asked) and income-tax returns for the named years. Inside a
     turnover / net-worth / profit row only the clauses naming those documents are read (a UDIN asked for the CA
@@ -1656,8 +1665,11 @@ def check_financial_documents(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) 
     full = f"{crit.get('requirement') or ''} {crit.get('evidence_required') or ''}"
     routed = (crit.get("check_types") or ["financial_documents"])[0] != "financial_documents"
     req = _proof_clauses(crit) if routed else full
-    per = fy_period(ctx, full)
+    per = fy_period(ctx, _ALL_THE_YEARS.sub(r" for the last \1 financial years", full) if not periods.relative_match(periods.plain(full)) else full)
     window, how = per["fys"], per["problem"] or per["how"]
+    if window and per["kind"] == "explicit" and (m := _LAST_N_NAMED.search(periods.plain(req))) and int(m.group(1)) > len(window):
+        first = int(window[0][:4])  # 'balance sheets of the last three FY 2023-24, 2022-23': three are asked, two are named; the third is the one before
+        window = [P.fy_label(y) for y in range(first - (int(m.group(1)) - len(window)), first)] + window
     if not window:
         p = part("Financial documents", "financial_documents", UTV, f"the financial years could not be set: {how}",
                  gaps=["financial years not determined"])

@@ -80,3 +80,38 @@ def test_nothing_asked_needs_a_reason_the_code_sees_too():
     assert [w for w, _, _ in cover.uncovered(text, [GST, says("an ISO 27001 certification"), says("copy of the GST certificate to be attached")], 1)] == ["an ISO 27001 certification"]
     choice = "The bidder should have valid GST registration or an ISO 27001 certification."
     assert not cover.uncovered(choice, [GST, says("an ISO 27001 certification")], 1)
+
+
+def _pages(name, kind, text, bidder="Alpha Systems Limited"):
+    return {**_case(), "evidence": [{"paper": name, "type": kind}], "pages": {name: {"1": text}}, "bidder": {"name": bidder}}
+
+
+def test_a_ca_certificate_with_udin_needs_the_number_on_the_page():
+    ask = "CA certificate with UDIN"
+    assert cover.settled(ask, _pages("a.pdf", "CA Certificate", "UDIN: 24150960BKHAAX4389")) and not cover.settled(ask, _pages("a.pdf", "CA Certificate", "Chartered Accountant, seal"))
+
+
+def test_the_same_name_on_every_paper_is_read_from_the_pages():
+    ask = "The names appearing on all these documents and tender documents should be the same or linked."
+    assert cover.settled(ask, _pages("pan.pdf", "PAN Card", "ALPHA SYSTEMS PRIVATE LIMITED")) and not cover.settled(ask, _pages("pan.pdf", "PAN Card", "BETA TRADERS"))
+    assert not cover.settled(ask, _pages("pan.pdf", "PAN Card", "ALPHA SYSTEMS LIMITED", bidder=None))
+
+
+@pytest.mark.parametrize("words, open_", [
+    ("with summary as cover page on company's letterhead", False), ("declaration on the company's letterhead that no case is pending", True), ("a letter of the OEM on company letterhead", True),
+    ("CA certificate on the firm's letterhead showing 5 orders", True)])
+def test_what_the_bidder_writes_himself(words, open_):
+    assert bool(cover.settled(words, _case())) is not open_
+
+
+@pytest.mark.parametrize("words, holds", [
+    ("Audited balance sheet of last three FY 2024-25, 2023-24 is to be submitted", False), ("the schedules and other Financial Statements", False), ("Audited balance sheets for FY 2019-20", True),
+    ("audited balance sheets showing a profit", True), ("audited accounts of the parent company", True), ("certificate of the Statutory Auditor", True)])
+def test_wider_is_overruled_for_the_accounts_alone(words, holds):
+    assert bool(cover.settled(words, _case(["Financial Statement"]), "wider")) is not holds
+
+
+def test_what_a_condition_is_for_is_no_demand():
+    text = "The bidder should have a working office at Agra so that the Board can reach its staff."
+    office = {"words": "The bidder should have a working office at Agra", "by": [1], "covered": "yes"}
+    assert not cover.uncovered(text, [office], 1) and not cover.uncovered(text, [office, {"words": "so that the Board can reach its staff", "by": [], "covered": "nothing asked"}], 1)

@@ -55,3 +55,39 @@ def test_working_capital_over_several_years(tmp_path, monkeypatch, ask, verdict)
 def test_a_letter_that_is_not_needed_does_not_answer_the_next_sentence(tmp_path):
     text = "If the bidder is supported by another company, a letter of authorisation is needed. The bidder must hold a valid ISO 27001 certificate."
     assert PL.evaluate(_ctx(tmp_path, IDENTITY_DOCS, IDENTITY_PAGES), {"id": "A", "title": "", "requirement": text, "category": ""})["verdict"] != "Meets"
+
+
+# ------------------------------------------------------------------ kinds left after the full run
+from backend.app.qualify import operating_revenue, rules, versions  # noqa: E402
+
+
+def test_an_edition_that_was_replaced_is_named_as_such():
+    held = [{"family": "9001", "version": "2015", "valid_until": date(2027, 1, 1), "issued": date(2024, 1, 1)}]
+    assert "replaced 9001:2008" in rules.certificate_verdict("9001", "2008", held, date(2026, 5, 1))["explanation"]
+    assert "replaced" not in rules.certificate_verdict("9001", "2015", held, date(2026, 5, 1))["explanation"]
+
+
+@pytest.mark.parametrize("line, unit, same", [("Revenue from operations 17 6,146.39 5,848.40", "Rs. in Lakhs", True), ("Total income 17 6,146.39 5,848.40", "Rs. in Lakhs", False), ("Revenue from operations 17 6,020.10 5,848.40", "Rs. in Lakhs", False)])
+def test_turnover_without_other_income_is_shown_by_the_accounts(line, unit, same):
+    page = {4: f"Statement of Profit and Loss for the year ended 31st March 2024 ({unit})\n{line}\nOther income 40.00 30.00"}
+    assert bool(operating_revenue.same_as_accounts([({}, {"file_name": "a.pdf"}, page)], {"2023-24": 614639455.0}, _Bag())) is same
+
+
+@pytest.mark.parametrize("text, years", [
+    ("The firm must submit its audited accounts for all the ten years.", 10), ("Audited balance sheets for each of the 5 years shall be furnished.", 5), ("Audited balance sheet of last three FY 2023-24, 2022-23 is to be submitted.", 3)])
+def test_the_number_of_years_of_accounts(tmp_path, text, years):
+    ctx = _ctx(tmp_path, IDENTITY_DOCS, IDENTITY_PAGES)
+    ctx.bid_date = date(2026, 6, 1)
+    part = checks.check_financial_documents(ctx, {"id": "A", "requirement": text}, _Bag())[0]
+    assert str(part).count("20") >= years and len(set(__import__("re").findall(r"20\d\d-\d\d", part["gaps"][0]))) == years
+
+
+def test_a_certificate_of_incorporation_as_the_other_branch_lets_a_company_in():
+    a = "A. The Bidder should be Proprietorship firm duly registered either under the Shops Act, 1958 or any other Act OR B. Copy of Certificates of incorporation."
+    assert "Company" in checks._allowed_entities(a) and "Company" not in checks._allowed_entities("The bidder should be a proprietorship firm registered under the Shops Act, 1958.")
+
+
+def test_the_cut_off_beginning_of_a_text_is_no_other_version():
+    own = "The bidder should be a proprietorship firm duly registered under the Shops Act, 1958 or any other Act, or a company with a certificate of incorporation."
+    row = lambda text: {"id": "A", "requirement": own, "variants": [{"text": text}]}  # noqa: E731
+    assert not versions.stated_versions(row(own[:95])) and versions.stated_versions(row(own.replace("1958", "1948").replace("company", "society")))

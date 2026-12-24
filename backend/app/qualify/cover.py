@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .patterns import UDIN
+
 SYSTEM = (
     "A program has checked a bidder against ONE condition of an Indian public tender. You get the condition and the numbered RESULTS of the checks. The "
     "results are true. Every figure, date and sum in them was worked out by a program and is right: never recalculate, never doubt them, never ask for the "
@@ -86,8 +88,9 @@ _LIGHT = set("""a an the of in on to for and or by with as is are be been being 
     self attested certified certificate certificates certification certifications document documents documentary proof evidence technical bid bids tender along case following below above mentioned given shown i.e e.g ie eg etc viz posted achieved well so
     please respective relevant concerned competent authorities authority issued duly signed stamped clearly mentions legible letter letterhead format""".split())
 _REASONED = re.compile(r"\b(?:cop(?:y|ies)|certificates?|certified|documents?|documentary|submit\w*|furnish\w*|enclos\w*|attach\w*|statement|filing|consortium|joint\s+venture|lead\s+(?:bidder|member)|partner|preferabl\w*|preference|if|in\s+case|"
-                       r"where(?:ver)?\s+applicable|considered|treated|for\s+example|MSMEs?|MSEs?|exempt\w*|last\s+date|date\s+of|note)\b", re.I)
+                       r"^so\s+(?:that|as\s+to)|where(?:ver)?\s+applicable|considered|treated|for\s+example|MSMEs?|MSEs?|exempt\w*|last\s+date|date\s+of|note)\b", re.I)
 _CHOICE = re.compile(r"\b(?:or|either|any\s+(?:one|two|three|four|\d)|one\s+of)\b|/", re.I)
+_PURPOSE = re.compile(r"\bso\s+(?:that|as\s+to)\b[^.;,]*", re.I)  # what a condition is for, no demand
 _COUNTED = re.compile(r"\bshall\s+be\s+(?:treated|considered|counted|taken)\b", re.I)
 
 
@@ -120,6 +123,7 @@ def skipped(condition: str, demands: list[dict[str, Any]]) -> list[str]:
     """Pieces of the condition that stand in no demand although they say something: at least two words beyond the form of a sentence ('only bidders with
     their OWN OFFICE IN BIHAR'), or a name. A single filler word the model passed over ('posted', 'well') says nothing."""
     have, run, runs = {w for x in demands for w in _words(x["words"])}, [], []
+    condition = _PURPOSE.sub(lambda m: " " * len(m.group(0)), condition)
     for m in _WORD.finditer(condition):
         if _plain(m.group(0)) in have:
             runs.append(run)
@@ -185,37 +189,61 @@ _PROOFS = [
     (re.compile(r"\bGST\b[^.;]{0,30}certificate|certificate[^.;]{0,30}\bGST\b", re.I), ("GST Registration Certificate",)),
     (re.compile(r"\bPAN\s+card|copy\s+of\s+(?:the\s+)?PAN\b", re.I), ("PAN Card",)),
 ]
-_HANDED_IN = re.compile(r"\b(?:cop(?:y|ies)|certificates?|certified|submit\w*|furnish\w*|enclos\w*|attach\w*|supporting|documentary|proof|evidence)\b", re.I)
-_SPECIAL_FORM = re.compile(r"\b(?:notar\w+|stamp\s+paper|naming\s+this|specific\w*|UDIN|registration\s+number|prescribed|format|annexure)\b", re.I)
+_SPECIAL_FORM = re.compile(r"\b(?:notar\w+|stamp\s+paper|naming\s+this|specific\w*|prescribed|format|annexure)\b", re.I)
+# 'with a summary on the company's letterhead': the bidder writes it himself; a declaration or a certificate on it is something else
+_OWN_LETTER = re.compile(r"\b(?:compan(?:y|ies)|bidder|firm|agency)(?:['\u2019]s|s['\u2019])?\s+letter\s*-?\s*head\b|\bcover(?:ing)?\s+(?:page|letter)\b", re.I)
+_NOT_JUST_A_LETTER = re.compile(r"\b(?:declar\w*|undertak\w*|affidavit|certif\w*|auditor|accountant|OEM|client|\d)", re.I)
+_SAME_NAME = re.compile(r"\W*(?:the\s+)?names?\b[^.;]*\b(?:documents?|papers?|certificates?)\b[^.;]*\b(?:same|identical|match\w*|tally|linked)\b[^.;]*\W*", re.I)
+_OPERATIONS_ONLY = re.compile(r"\W*(?:only\s+)?(?:the\s+)?(?:revenues?|turnover)\s+from\s+(?:business\s+|the\s+)?operations?\s*(?:\(?\s*(?:excluding|without|and\s+not)\s+(?:any\s+)?other\s+income\s*\)?)?\s*(?:shall|will|should|is|to)\s+be\s+"
+                              r"(?:considered|counted|taken)\W*", re.I)
 # asks for whatever else a law may require and names nothing: 'and other statutory registrations'
 _NAMES_NOTHING = re.compile(r"\W*(?:(?:possess|have|hold|and|all|any|valid)\s+)*(?:the\s+)?other\s+(?:applicable\s+|relevant\s+|required\s+|necessary\s+)*(?:statutory\s+)?(?:registrations?|licen[cs]es?|approvals?|clearances?|compliances?)"
                             r"(?:\s+(?:as\s+)?(?:required|applicable)(?:\s+(?:by|under)\s+(?:the\s+)?law)?)?\W*", re.I)
+# the accounts themselves and their years, nothing else: 'Audited balance sheet of last three FY 2023-24, 2022-23 is to be submitted', 'the schedules and other Financial Statements'
+_ACCOUNTS_ONLY = re.compile(r"\W*(?:(?:the|of|and|&|for|is|are|to|be|submitted|furnished|enclosed|attached|submit|furnish|cop(?:y|ies)|also|other|its|all|annual|audited|financial|statements?|accounts?|reports?|schedules?|balance|sheets?|"
+                            r"profit\s+(?:and|&)\s+loss|P\s*&\s*L|last|two|three|years?|FYs?|20\d\d\s*-\s*\d{2,4})\W+)*(?:schedules?|statements?|sheets?|accounts?|reports?|submitted|furnished|enclosed|attached|years?|20\d\d\s*-\s*\d{2,4})\W*", re.I)
 _BARE_YEARS = re.compile(r"\W*(?:having\s+|(?:should|must)\s+have\s+)?(?:at\s+least\s+|minimum\s+(?:of\s+)?)?\d{1,2}\+?\s+years?['\u2019]?\s+(?:of\s+)?experience\W*", re.I)
 
 
 # words a demand for a proof may hold besides the paper's own name; anything else is a demand of its own ('that the bidder is not a sick company')
-_OF_A_PROOF = set("""a an the of from by to for in on with and or as is are be its their same shall should must will has have copy copies certificate certificates certified certifying certify document documents documentary supporting proof evidence submit
+_OF_A_PROOF = set("""a an the of from by to for in on with and or as is are be its their same shall should must will has have copy copies certificate certificates certified certifying certify document documents documentary udin bearing schedule schedules other supporting proof evidence submit
     submitted submission furnish furnished provide provided enclose enclosed attach attached upload uploaded produce produced duly signed sign seal stamp stamped issued bidder bidders tenderer company companies agency firm valid self attested self-attested
     authorised authorized signatory chartered accountant accountants ca statutory auditor auditors auditor's secretary practicing practising audited balance sheet sheets annual accounts account report reports financial statement statements profit loss
     incorporation registrar roc memorandum articles association moa aoa such gst registration pan card clearly mentions mentioning mention indicating showing stating value respective registration number numbers ca's last three two years year fy f.y along bid tender
-    technical immediately preceding also same relevant support llp agreement""".split())
+    technical financial immediately preceding also same relevant support llp agreement""".split())
+
+
+def _core_name(text: Any) -> str:
+    """A company's name for a comparison: capitals only, without 'Private Limited' (it goes when the company goes public)."""
+    return re.sub(r"[^A-Z]", "", re.sub(r"\b(?:PRIVATE|PVT|LIMITED|LTD|LLP)\b", " ", str(text or "").upper()))
 
 
 def settled(words: str, case: dict[str, Any], said: str = "no") -> str | None:
     """Why an open demand holds nothing back: the paper that only proves a checked value is on file, or the words name nothing a paper could show.
-    None: it stays open. The model's 'wider' is never overruled; a demand that says anything beyond the paper's name and the checked thing is one of its own."""
+    None: it stays open. The model's 'wider' is overruled only for the accounts themselves, whose years code counts; a demand that says anything beyond the
+    paper's name and the checked thing is one of its own."""
     if _NAMES_NOTHING.fullmatch(words):
         return "names no further registration"
     parts = [p for p in case["row"]["parts"] if p.get("verdict") == "Meets"]
     told = " ".join(f"{p.get('part')} {p.get('explanation')}" for p in parts)
     if _BARE_YEARS.fullmatch(words) and "read as the company's age" in told:
         return "the check read it as the company's age and says so"
-    if said in ("wider", "left out") or not _HANDED_IN.search(words) or _SPECIAL_FORM.search(words):
+    cited = {str(e.get("paper")): str(e.get("type")) for e in case.get("evidence") or []}
+    text = {name: " ".join((case.get("pages") or {}).get(name, {}).values()) for name in cited}
+    if _SAME_NAME.fullmatch(words) and text and (name := _core_name((case.get("bidder") or {}).get("name"))) and all(name in _core_name(t) for t in text.values()):
+        return "every paper named here carries the bidder's name"
+    if _OPERATIONS_ONLY.fullmatch(words) and any(re.search(r"revenues?\s+from\s+operations?", t, re.I) for t in text.values()):
+        return "the figures are revenue from operations"
+    if said == "left out" or said == "wider" and not _ACCOUNTS_ONLY.fullmatch(words) or _SPECIAL_FORM.search(words):
         return None
+    if _OWN_LETTER.search(words) and not _NOT_JUST_A_LETTER.search(words):
+        return "the bidder writes it himself"
     named = [types for rx, types in _PROOFS if rx.search(words)]
     more = [w for w in _words(_REFERENCE.sub(" ", words)) if w not in _OF_A_PROOF and w.replace("'s", "") not in _OF_A_PROOF and w not in _words(told) and not re.fullmatch(r"\d+|20\d\d.*", w)]
     if not named or more:
         return None
+    if re.search(r"\bUDIN\b", words) and not any(UDIN.search(text[n]) for n, kind in cited.items() if any(kind in types for types in named)):
+        return None  # the number of the certificate is asked: only a cited paper that shows one
     on_file = {str(e.get("type")) for e in case.get("evidence") or []}
     listed = next((str(p.get("explanation")) for p in parts if p.get("part") == "Papers the row names"), "")
     years = set(re.findall(r"20\d\d\s*-\s*\d{2,4}", words))
