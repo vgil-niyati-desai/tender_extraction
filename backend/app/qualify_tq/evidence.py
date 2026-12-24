@@ -20,7 +20,7 @@ from backend.app.qualify import periods as R
 from backend.app.qualify import kinds, pipeline, single, unread, versions
 from backend.app.qualify.context import PROOF_RANK, Ctx
 from backend.app.qualify.experience import (AWARD_DOCS, award_amounts, by_client, client_identity, completion_proof, distinct_projects, lookback,
-                                            needs_completion_proof, required_counts, status_date, keyword_terms, similar_undefined)
+                                            needs_completion_proof, required_counts, status_date)
 from backend.app.qualify.quotes import verify_quote
 
 from . import items as I
@@ -41,9 +41,9 @@ _SCORING_LEAD = re.compile(r"^\s*(?:slab[\s-]*(?:based|wise)\s+)?(?:scoring|mark
                            r"(?:number\s+of\s+)?", re.I)
 
 
-_COLUMN = (r"(?:subject|title|name|nature|details?|description|year|date|period|duration|start|end|completion|customer|client|clients|customers|organi[sz]ation|contact|person|persons|phone|telephone|mobile|fax|"
-           r"e-?mail|address|designation|number|no|numbers|numbers?|value|cost|amount|status|location|place|assignment|assignments|project|projects|work|works|order|contract|id|ids|sl|sr|serial|of|the|and|with|"
-           r"or|for|each|such|their|its|his|a|an|etc|along|in|on|as|per|format|prescribed|annexure|form)")
+_COLUMN = (r"(?:subject|title|name|nature|details?|description|year|date|period|duration|start|end|customer|client|clients|customers|organi[sz]ation|contact|person|persons|phone|telephone|mobile|fax|"
+           r"e-?mail|address|designation|number|no|numbers|numbers?|value|cost|amount|status|assignment|assignments|project|projects|work|works|order|contract|id|ids|sl|sr|serial|of|the|and|with|"
+           r"or|for|such|their|its|his|a|an|etc|along|in|on|as|per|format|prescribed|annexure|form)")
 _COLUMNS = re.compile(rf"\s*,?\s*\b(?:indicating|stating|showing|mentioning|giving|containing|specifying|with\s+(?:the\s+)?details\s+(?:of|like|such\s+as))\b(?:[\s,;:/&()\-]+{_COLUMN}\b)+[\s)]*(?=[.;]|$)", re.I)
 _HANDS_IN_A_LIST = re.compile(r"\b(?:attach|submit|furnish|enclose|provide|give|upload)\w*\b[^.;]{0,40}\b(?:list|statement|table|details|particulars)\b", re.I)
 _ON_PROOFS = re.compile(r"(?:^|(?<=[.;]))\s*(?:the\s+)?(?:scores?|marks|points)\s+(?:will|shall|would|may|to)\s+be\s+(?:given|awarded|allotted|assigned)\s+(?:only\s+)?(?:on\s+the\s+basis\s+of|based\s+(?:up)?on|"
@@ -371,31 +371,6 @@ def separately_asked(requirement: str, one: str, other: str) -> bool:
         return False
     join = r"\s*(?:,?\s*(?:and|&|as\s+well\s+as)\s+(?:also\s+|the\s+)?|,\s*)"
     return any(re.search(r"(?<!\w)" + re.escape(a) + join + re.escape(b) + r"(?!\w)", text) for a, b in ((one, other), (other, one)))
-
-
-_KIND_CLOSE = "related but different kind of system"
-_SAYS_WHAT_IS_SIMILAR = re.compile(r"\bsimilar\b[^.;]{0,60}(?:\b(?:means?|mean|defined|refers?|viz|namely|i\.\s?e|e\.\s?g|such\s+as|like|including|includes?)\b|[:(])|\b(?:means?|defined\s+as)\b[^.;]{0,40}\bsimilar\b", re.I)
-
-
-def says_only_similar(requirement: str) -> bool:
-    """The row asks for 'similar works' and does not say what is similar, neither by a definition nor by naming a kind of work."""
-    return bool(re.search(r"\bsimilar\b", requirement, re.I)) and similar_undefined(requirement, keyword_terms({"requirement": requirement}, requirement)) and not _SAYS_WHAT_IS_SIMILAR.search(requirement)
-
-
-def settle_similar(part: dict[str, Any], requirement: str) -> None:
-    """'Similar' undefined: a project that shows every asked point in both readings is similar work, also when the judge calls its kind of system 'close' and not 'same'; that is what the word says.
-    Any other doubt about the project (one reading only, a missing point, a date, the client) keeps it where it is, and it still needs its completion paper (_hold_to_completion)."""
-    if not says_only_similar(requirement):
-        return
-    core = {a["n"] for a in part.get("attributes") or [] if a.get("core")}
-    # the judge took the kind of work from the tender's own subject: a core point none of whose words stand in the row. 'Similar works of road resurfacing' names its kind, whatever a word table knows
-    said = whole_row.limits(requirement)
-    if not any(a.get("core") and (words := whole_row.limits(str(a.get("text") or ""))) and not words & said for a in part.get("attributes") or []):
-        return
-    for a in part.get("assessments") or []:
-        if a["status"] == "close" and a.get("work_type") == "close" and core and core <= set(a.get("shows") or []) and not a.get("missing") and not a.get("disputed") and not a.get("part_only") and \
-                a.get("caveats") and all(str(c).startswith(_KIND_CLOSE) for c in a["caveats"]):
-            a.update(status="match", caveats=[], similar="the row asks for similar work and does not say what is similar")
 
 
 def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_id: str, requirement: str) -> None:
@@ -819,7 +794,6 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
     widened = only_the_rows_words(p, str(verdict.get("requirement") or ""))
     names = {a["n"]: a["text"] for a in p.get("attributes") or []}
     settle_counts(ctx, p, str(verdict.get("requirement") or ""))
-    settle_similar(p, str(verdict.get("requirement") or ""))
     settle_client_kind(ctx, p, by_id, str(verdict.get("requirement") or ""))
     one_step_short(ctx, p, by_id, str(verdict.get("id")), str(verdict.get("requirement") or ""))
     needs_done = needs_completion_proof(verdict.get("evidence_required"))
@@ -1013,10 +987,30 @@ _CERT_TOKEN = re.compile(r"ISO\s*(?:/\s*IEC\s*)?[-:]?\s*\d{4,5}(?:-\d)?(?:\s*:\s
                          r"\bSA\s*8000\b|\bOHSAS\s*18001\b|\bHACCP\b|\bFSSAI\b|\bNAB[LH]\b|\bGMP\b|\bPCI[\s-]?DSS\b|\bSOC\s*[123]\b|\bTier\s*(?:-\s*)?(?:III|IV|3|4)\b", re.I)
 
 
+_SINGLE_ORDER = re.compile(r"\b(?:under\s+|in\s+|through\s+|against\s+)?(?:a\s+|one\s+)?single\s+(?:work\s+|purchase\s+)?(?:order|contract)s?\b", re.I)
+
+
+def read_of_past_work(v: dict[str, Any], units: list[dict[str, Any]]) -> list[str]:
+    """What was really looked at in a question about past work: the points both readings of the judge answered, and what code reads (the period, amounts, how many). The question's own words are no
+    proof of that: a point the judge left out of its list ('not as a sub-contractor') was seen by nobody."""
+    text = str(v.get("requirement") or "")
+    flagged = " ".join(str(p.get("unchecked_condition") or "") for p in v.get("parts") or [])
+    out = [f"{a.get('text')} {' '.join(str(o.get('option') if isinstance(o, dict) else o) for o in a.get('options') or [])}" for p in v.get("parts") or [] for a in p.get("attributes") or []]
+    out += [x for x in [*R.limits(text), *(a.text for a in A.read_amounts(text))] if x not in flagged]
+    out.append("valued value worth completed completion successful successfully executed project projects work works order orders experience")  # finished work and its value: completion_proof, order_value
+    least = max((a.inr for a in A.read_amounts(text) if a.inr), default=None)
+    proven = [u for u in units if u.get("status") == PROVEN]
+    if least and proven and _SINGLE_ORDER.search(text) and all(any(x >= least for e in u.get("_evidence") or [] for x, _ in award_amounts(str(e.get("quote")))) for u in proven):
+        out.append("single work order contract")  # one paper of one order states the whole value
+    if proven:
+        out.append("1 one")  # one project is there; more than one is counted against the marks table
+    return out
+
+
 def only_a_name(label: str) -> bool:
     """The label is the name of a known certificate and nothing else: 'ISO/IEC 27001:2022', not 'ISO 9001 certificate for the Pune office'."""
     rest = _CERT_TOKEN.sub(" ", label)
-    return bool(_CERT_TOKEN.search(label)) and not re.sub(r"\b(?:a|an|the|only|valid|having|holding|bidder|is|has|certificates?|certification|certified|appraisal|level|lev|leve|or|and|above|up|higher|IEC|ISO|BIS|IS|CMMI?|\d)\b|[\W_]+", "", rest, flags=re.I)
+    return bool(_CERT_TOKEN.search(label)) and not re.sub(r"\b(?:a|an|the|only|valid|having|holding|bidder|is|has|certificates?|certification|certified|appraisal|level|lev|leve|or|above|up|higher|IEC|ISO|BIS|IS|CMMI?|\d)\b|[\W_]+", "", rest, flags=re.I)
 
 
 def cert_requirement(label: str) -> str:

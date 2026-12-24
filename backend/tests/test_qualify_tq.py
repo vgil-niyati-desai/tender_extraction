@@ -142,7 +142,11 @@ def ask(monkeypatch, *verdicts):
 
     def fake(ctx, it, requirement, category, **kw):
         calls.append(requirement)
-        return left.pop(0) if len(left) > 1 else left[0]
+        v = left.pop(0) if len(left) > 1 else left[0]
+        for p in v.get("parts") or []:
+            if p.get("assessments"):  # these tests are not about a point the judge left out (test_qualify_tq_round1): the question itself is one
+                p["attributes"] = [*[a for a in p.get("attributes") or [] if a["n"] != 0], {"n": 0, "text": requirement, "core": False}]
+        return v
     monkeypatch.setattr(E, "ask_pq", fake)
     return calls
 

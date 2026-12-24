@@ -265,11 +265,11 @@ _NUMBERS = ("bands", "all_or_nothing", "per_unit", "base_increment", "proportion
 
 def side_by_side(rules: dict[str, Any], models: list[dict[str, Any] | None]) -> dict[str, Any] | None:
     """Readings that differ somewhere, but may give the same marks for the bidder's own number: all of them are kept, and S.marks_range takes the lowest as certain and the highest as possible. None
-    when a reading is missing, gives no numbers ('a person decides', separate things), or tests rupees where another tests a count: then nobody knows what the number is."""
+    when a reading is missing, gives no numbers ('a person decides', separate things), or counts something else than another one (years, projects, rupees): then nobody knows what the number is."""
     every = [rules, *models]
     if any(not s or s["kind"] not in _NUMBERS or not s.get("readable") or s.get("partial") or s.get("unprinted") for s in every):
         return None
-    if len({s.get("measure") == "rupees" for s in every if s.get("measure")}) > 1 or not all(any(S.marks_for(s, v) for v in _probes(every)) for s in every):
+    if len({s["measure"] for s in every if s.get("measure")}) > 1 or not all(any(S.marks_for(s, v) for v in _probes(every)) for s in every):
         return None
     out: dict[str, Any] | None = None
     for s in reversed(every):

@@ -63,6 +63,7 @@ class Result:
         self.rejected: list[str] = []
         self.basis: str | None = None
         self.stood = False  # stand.py looked at the row and lets it stand; without that nothing in it is proven
+        self.past: list[dict[str, Any]] = []  # PQ's answers about past work
         self.questions: list[str] = []  # the PQ category of each question asked: the kinds of condition in this row
         self.field = False  # a years row that names a line of work
         self.word: dict[str, Any] | None = None  # the row's last word as stand.py gave it; None: not asked, nothing was to be proven
@@ -72,7 +73,8 @@ class Result:
 
     def ask(self, ctx: Ctx, item: dict[str, Any], requirement: str, category: str, **kw: Any) -> dict[str, Any]:
         """Put a question to PQ and remember its words: what no question holds was not checked (stand.by_words)."""
-        self.measured.append(requirement)
+        if not category.startswith("experience"):  # of past work only what was looked at counts as asked (take)
+            self.measured.append(requirement)
         self.questions.append(category)
         return E.ask_pq(ctx, item, requirement, category, **kw)
 
@@ -88,6 +90,8 @@ class Result:
                         "readings": next((t.get("judge_readings") for t in (v.get("trace") or {}).get("parts") or []
                                           if t.get("judge_readings")), None)})
         self.review += v.get("review_reasons") or []
+        if any(p.get("check_type") in E._EXP for p in v.get("parts") or []):
+            self.past.append(v)
         return v
 
 
@@ -324,8 +328,13 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     return r
 
 
-_WORTH_OF = re.compile(r"\bnet[\s-]*worth\b(?:\s+(?:of|is|should|shall|must|be|not|less|than|minimum|min\.?|at|least|more|above|exceeding|the|bidder|company|equal|to|or)\b|\s*[:=>\u2265(-])*\s*(?:Rs\.?|INR|\u20b9)?\s*\d|"
-                       r"(?:Rs\.?|INR|\u20b9)\s*[\d.,]+\s*(?:crores?|cr|lakhs?|lacs?)\b\s+(?:of\s+|as\s+)?(?:positive\s+)?net[\s-]*worth", re.I)
+def _without_slabs(text: str, s: dict[str, Any]) -> str:
+    """The row without the printed labels of its marks slabs ('5 to 15 Crores')."""
+    for b in s.get("bands") or []:
+        words = re.findall(r"[A-Za-z]+|\d+(?:\.\d+)?|[<>=\u2265\u2264]+", str(b.get("label") or ""))
+        if words:
+            text = re.sub(r"(?<![\w.])" + r"[\s.,]*".join(map(re.escape, words)) + r"(?!\w)", " ", text, flags=re.I)
+    return text
 
 
 def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
@@ -338,10 +347,9 @@ def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     if t.get("net_worth"):  # 'turnover with positive net worth' was asked beside it (evidence.turnover)
         r.measured.append("positive net worth")
         r.questions.append("net_worth")
-        clause = A.clause(S.normalise(text), "net_worth")
-        least = A.asked(clause, "net_worth").highest if clause != S.normalise(text) else None  # the amounts of a row that is about turnover are the turnover's
-        if least and re.search(r"\bpositive\s+net[\s-]*worth\b", clause, re.I) and not _WORTH_OF.search(clause):
-            least = None  # 'turnover in crore with positive net worth: > 5 crore ..., 5 to 15 crore ...': the amounts are the slabs of the turnover
+        printed = _without_slabs(S.normalise(text), s)  # '... with positive net worth: > 5 crores 3 points, 5 to 15 crores 3 points': a slab's amount is the turnover's
+        clause = A.clause(printed, "net_worth")
+        least = A.asked(clause, "net_worth").highest if clause != printed else None  # the amounts of a row that is about turnover are the turnover's
         v = r.take(r.ask(ctx, item, f"The bidder should have a net worth of not less than Rs. {least / CR:g} Crore{E.period_asked(ctx, text, 'net_worth')[0]}.", "net_worth", part=".w", ours=True)) if least else None
         if v and v["verdict"] != I.MEETS:
             t["open"].append(f"net worth of ₹{least / CR:g} Cr: {v['explanation'][:200]}")
@@ -415,9 +423,9 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     reg_y = round((ref - datetime(reg["year"], 12, 31).date()).days / 365.25, 1) if reg else 0.0
     own_software = {"unit": f"own software in the Copyright Register since {reg['year']}: {reg_y:g} years", "years": reg_y, "status": E.PROVEN, "evidence_ids": [reg["evidence"]["id"]],
                     "_evidence": [reg["evidence"]], "why": [], "to_get": None} if reg else None
-    if own_software and s["kind"] in ("bands", "all_or_nothing", "per_unit") and s.get("measure") in (None, "years") and s.get("readable") and \
+    if own_software and re.search(r"\bdevelop", field, re.I) and s["kind"] in ("bands", "all_or_nothing", "per_unit") and s.get("measure") in (None, "years") and s.get("readable") and \
             S.marks_for(s, reg_y) >= s["max_marks"] - 1e-9 and reg_y >= asked_years:
-        # the official register alone earns the full marks: no judge has to read sixty papers to say so again
+        # a published program shows development, not years of support or services; for development the official register alone earns the full marks: no judge has to read sixty papers to say so again
         r.measured.append(asked_of_the_field)
         r.questions.append("experience_similar_works")
         r.units.insert(0, own_software)
@@ -429,12 +437,11 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         p = next((p for p in v["parts"] if p.get("duration")), None)
         d = (p or {}).get("duration") or {}
         if d.get("years_since_first"):
-            whole = not E.open_conditions(v, E._EXP)
-            ok = d.get("anchored_on") == "match" and whole
+            ok = d.get("anchored_on") == "match" and not E.open_conditions(v, E._EXP)
             # the years run from work that was done: the first project needs its completion paper, else the first one that has it
             units, r.rejected = E.project_units(ctx, v, count_clients=False, counts_years=True)
-            done = sorted((min(str(x[0]) for x in u["dates"]), u) for u in units if u["status"] == E.PROVEN and u.get("dates")) if whole and ref else []
-            if d.get("first_project") not in [u["unit"] for u in units if u["status"] == E.PROVEN] or not ok:
+            done = sorted((min(str(x[0]) for x in u["dates"]), u) for u in units if u["status"] == E.PROVEN and u.get("dates")) if ok and ref else []
+            if ok and d.get("first_project") not in [u["unit"] for u in units if u["status"] == E.PROVEN]:
                 ok = False
                 if done:
                     start, u = min(done, key=lambda x: x[0])
@@ -678,32 +685,40 @@ def _written_out(text: str) -> str:
 _THREE = (("GST registration", re.compile(r"\b(?:GST(?:IN)?|goods\s+and\s+services?\s+tax)\b(?:\s+(?:registration|number|no\.?|certificates?))*", re.I)),
           ("PAN", re.compile(r"\b(?:PAN|permanent\s+account\s+number)\b(?:\s+(?:card|number|no\.?))*", re.I)),
           ("Certificate of Incorporation", re.compile(r"\b(?:certificates?\s+of\s+incorporation|incorporation\s+certificates?|COI)\b", re.I)))
-_ABOUT_PAPERS = re.compile(r"\b(?:award|awarded|marks?|points?|full|for|of|the|a|an|and|or|to|be|is|are|will|shall|should|must|have|has|on|in|submission|submitted|submit|submitting|furnish|furnished|provide|provided|attach|"
-                           r"attached|enclose|enclosed|regulatory|statutory|legal|documentation|documents?|registrations?|certificates?|cop(?:y|ies)|valid|including|include|includes|such|as|like|viz|namely|bidder|bidders|"
-                           r"company|firm|agency|its|their|etc|e\.?g|i\.?e)\b|[\W\d_]+", re.I)
+# the only ways in which a row may speak of papers beside the three: marks for handing them in, a heading over their list, copies of them
+_MARKS_FOR = re.compile(r"\b(?:award\s+of\s+)?(?:full\s+)?(?:marks?|points?)\s+(?:for|on)\s+(?:the\s+)?submission\s+of\b|\bcop(?:y|ies)\s+of\b", re.I)
+_HEADS_THE_LIST = re.compile(r"\b(?:regulatory|statutory|legal|mandatory|registration)\s+(?:documentation|documents?|papers?)\b(?=\s*(?:\(|:|-|,?\s*(?:including|such\s+as|like|viz\b|namely|i\.\s?e\b)))", re.I)
+_SAYS_NO_MORE = re.compile(r"\b(?:for|of|the|a|an|and|to|be|is|are|will|shall|should|must|have|has|submit|submitted|furnish|furnished|provide|provided|attach|attached|enclose|enclosed|valid|including|include|includes|such|as|like|"
+                           r"viz|namely|bidder|bidders|its|i\.?e)\b|[\W_]+", re.I)
 
 
-def only_three_papers(text: str) -> str | None:
-    """Our own question for a row that names GST, PAN or incorporation papers and nothing else; None when any other word stands there ('in the State of Goa', 'Class-I contractor', 'for five years')."""
-    named, rest = [], text
+def only_three_papers(text: str) -> tuple[str, str] | None:
+    """(our own question, the words of the row it answers) for a row that names GST, PAN or incorporation papers and nothing else. None, and with it the row's own text and PQ's last word, when any other
+    word stands there: a place, a class, a period, and above all another paper ('company registration certificate', 'statutory registrations', 'licence')."""
+    named, rest, seen = [], text, []
+
+    def taken(m: re.Match[str]) -> str:
+        seen.append(m.group(0))
+        return " , "
+    for rx in (_HEADS_THE_LIST, _MARKS_FOR):  # a heading stands before what it lists: read first
+        rest = rx.sub(taken, rest)
     for name, rx in _THREE:
         if rx.search(rest):
             named.append(name)
-            rest = rx.sub(" ", rest)
-    if not named or _ABOUT_PAPERS.sub("", rest) or re.search(r"\d|\bor\b|\betc\b", rest, re.I):
+            rest = rx.sub(taken, rest)
+    if not named or re.search(r"\d|\bor\b|\betc\b", rest, re.I) or _SAYS_NO_MORE.sub("", rest):
         return None
-    return f"The bidder should have {named[0] if len(named) == 1 else ', '.join(named[:-1]) + ' and ' + named[-1]}."
+    return f"The bidder should have {named[0] if len(named) == 1 else ', '.join(named[:-1]) + ' and ' + named[-1]}.", " ".join(seen)
 
 
 def registration(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     """GST, PAN, incorporation ...: PQ checks each one the row names as a part of its own."""
     text = E.conditions(item)
-    ours = only_three_papers(text)
+    ours, seen = only_three_papers(text) or (None, "")
     r = by_threshold(ctx, item, {**s, "kind": "all_or_nothing", "bands": [], "target": None} if s["kind"] != "person" else s,
                      "tax_registration", lambda _: ours or "The bidder should have: " + _written_out(text), ours=bool(ours))
     r.measured += [short for short in _SHORT if re.search(rf"\b{short}\b", text)]  # asked under its full name
-    if ours:  # every other word of the row was looked at: it only speaks of papers and marks (_ABOUT_PAPERS)
-        r.measured.append(text)
+    r.measured.append(seen)  # the names of the three papers as the row prints them, and its words about handing them in
     return r
 
 
@@ -733,9 +748,11 @@ def _may_stand(ctx: Ctx, item: dict[str, Any], kind: str, s: dict[str, Any], r: 
     if r.below_lowest or r.evidence_verdict == I.DNM:  # one fact fails: what else the row says cannot lift it
         return
     tested = [f"{n:g}" for n in _scheme_figures(s) for n in ({n, n / CR, n / 1e5} if n >= 1e5 else {n})]  # tested against by the marking scheme
-    # of a certificate row only the certificate is asked
-    asked = [_MEASURED.get(kind, "")] + [" ".join(m.group(0) for m in E._CERT_TOKEN.finditer(str(u["unit"]))) if kind == I.CERT else str(u["unit"]) for u in r.units] + r.measured
-    r.word = stand.last_word(ctx, {"item": item, "kind": kind, "asked": asked, "tested": tested, "units": r.units, "pq": r.pq, "scheme": s, "proven_marks": r.proven_marks,
+    for v in r.past:
+        r.measured += E.read_of_past_work(v, r.units)
+    # of a certificate row only the certificate is asked; the name of a project ('ERP for the Goa board') says nothing about what was asked
+    asked = [_MEASURED.get(kind, "")] + [" ".join(m.group(0) for m in E._CERT_TOKEN.finditer(str(u["unit"]))) if kind == I.CERT else str(u["unit"]) for u in r.units if not r.past or kind not in (I.EXPERIENCE, I.YEARS)] + r.measured
+    r.word = stand.last_word(ctx, {"item": item, "kind": kind, "asked": asked, "tested": tested, "units": r.units, "pq": r.pq, "scheme": s, "proven_marks": r.proven_marks, "basis": r.basis, "past": r.past,
                               "unanswered": unanswered})
     r.stood = r.word.get("stands") is True
     r.notes += [f"{C.TO_ENCLOSE}{w}" for w in r.word.get("enclose") or []]
@@ -870,6 +887,8 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
         item = {**item, "max_marks": 0, "_deleted": True}
     item = I.with_printed_slabs(item)
     s, kind, how_read = reading.read(item, ctx.llm)
+    if item.get("_marks_unconfirmed"):  # without its table the row would read 'full marks for any of it'
+        s = S._person({**s, "flags": list(s["flags"])}, "the reading's marks table does not stand so in the tender's own clause")
     maxm = float(item.get("max_marks") or 0)
     covered = kind["type"] in I.EVIDENCE_TYPES and maxm > 0
     row: dict[str, Any] = {

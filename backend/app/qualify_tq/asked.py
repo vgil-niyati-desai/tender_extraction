@@ -233,10 +233,24 @@ _LEFT_SYSTEM = (
     'Reply with one JSON object: {"more": [{"words": "...", "asks": "..."}], "nothing_more": [{"words": "...", "why": "marks|repeats|procedure", "question": 1}]}')
 
 
+# words that ask for something whoever is asked about them: who issues, accepts or registers, what is left out, whose it is
+_NEVER_LEFT = re.compile(r"\b(?:issu\w+|empanel\w*|accredit\w*|approv\w*|authori[sz]\w*|recogni[sz]\w*|registered|affiliat\w*|audited|attested|notari[sz]\w*|exclu\w*|except\w*|unless|other\s+than|outside|own|abroad|foreign|"
+                         r"government|govt|private|public|state|central|national|international|sub-?contract\w*|joint|consortium|partner|parent|subsidiary|group|single|consecutive|continuous\w*|live|running|operational)\b", re.I)
+
+
+def _is_a_name(word: str, row: str) -> bool:
+    """'NABCB', 'Goa': an abbreviation, or a word printed with a capital in the middle of a sentence and never without one."""
+    if re.fullmatch(r"[A-Z][A-Z0-9&.-]+", word):
+        return True
+    inside = re.findall(rf"(?<=[a-z,] ){re.escape(word)}\b", row)
+    return word[:1].isupper() and bool(inside) and not re.search(rf"\b{re.escape(word.lower())}\b", row)
+
+
 def leftover_asks_nothing(llm: Any, row: str, questions: list[str], left: list[str], *, section: str | None = None) -> bool:
     """May the words that stood in no question be left alone? Only when both models, each on its own, say that they ask for nothing more and account for every one of them. Anything else (no answer, a
-    demand, a word missing, a question number that does not exist, a figure with its unit) is no: the row is held as before."""
-    if not left or not questions or any(n in _numbers(m.group(0)) for m in _LIMIT_FIGURE.finditer(row) for n in left if n[:1].isdigit()):
+    demand, a word missing, a question number that does not exist, a figure with its unit, a name, a word such as 'issued', 'approved', 'except', 'own') is no: the row is held as before."""
+    if not left or not questions or any(n in _numbers(m.group(0)) for m in _LIMIT_FIGURE.finditer(row) for n in left if n[:1].isdigit()) or \
+            any(_NEVER_LEFT.search(w) or _is_a_name(w, row) for w in left):
         return False
     listed = "\n".join(f"{n}. {q}" for n, q in enumerate(questions, 1))
     user = f"Row:\n{row}\n\nQuestions already answered with yes:\n{listed}\n\nWords that stood in no question: {', '.join(left)}"

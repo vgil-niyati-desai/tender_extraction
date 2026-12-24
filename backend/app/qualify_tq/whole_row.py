@@ -61,7 +61,7 @@ def _bare(text: str) -> str:
 # one spelling for the usual short forms, so that 'live UCBs' under the title 'Urban Co-op Banks' is no new condition
 _SHORT = [(re.compile(p, re.I), t) for p, t in ((r"\bUCBs?\b", " urban cooperative bank "), (r"\bDCCBs?\b", " district central cooperative bank "), (r"\bco-?\s?op(?:erative)?s?\b\.?", " cooperative "),
           (r"\bCBS\b", " core banking solution "), (r"\bgovt?s?\b\.?", " government "), (r"\bULBs?\b", " urban local body "), (r"\bbodies\b", " body "), (r"\bFYs?\b\.?", " financial year "),
-          (r"\bPSUs?\b", " public sector undertaking "), (r"\bsoftwares\b", " software "))]
+          (r"\bsub-?\s?contract(?:ors?|ing|ed|s)?\b", " subcontracting "), (r"\bPSUs?\b", " public sector undertaking "), (r"\bsoftwares\b", " software "))]
 
 
 def limits(text: str) -> set[str]:
@@ -86,12 +86,14 @@ def asks_company_age_only(text: str) -> bool:
     return not words - _AGE_WORDS and bool(re.search(r"\b(?:exist\w*|incorporat\w+|inception|establish\w*|found\w+|formed|register\w*|business|operat\w+|function\w*|standing|age|old|running|working)\b", text, re.I))
 
 
-_NOTE_OF_THE_READING = re.compile(r"\bNo\s+(?:slab\s+tables?|slabs|sub-?\s?criteria|(?:marking|scoring)\s+(?:scheme|table|rule)|marks?\s+(?:table|break-?\s?up|split))\b[^.;()]{0,70}\b(?:provided|given|printed|stated|specified)\b[^.;()]*(?:;[^.;()]*\bmarks\s+are\s+allocated\b[^.;()]*)?[.;]?|"
-                                  r"\(\s*Note\s*:\s*(?:the\s+)?(?:RFP|NIT|tender|column|marks\s+column)(?:\s+text)?\s+(?:states?|says?|indicates?|shows?|gives?|prints?)\b[^()]*\)", re.I)
+_NOTE_OF_THE_READING = re.compile(r"\bNo\s+(?:slab\s+tables?|slabs|sub-?\s?criteria|(?:marking|scoring)\s+(?:scheme|table|rule)|marks?\s+(?:table|break-?\s?up|split))\b[^.;()]{0,70}\b(?:provided|given|printed|stated|specified)\b"
+                                  r"[^.;()]*(?:;[^.;()]*\bmarks\s+are\s+allocated\b[^.;()]*)?[.;]?|"
+                                  r"\(\s*Note\s*:\s*(?:the\s+)?(?:RFP|NIT|tender|column|marks\s+column)(?:\s+text)?\s+(?:states?|says?|indicates?|shows?|gives?|prints?)\b"
+                                  r"(?=[^()]*\b(?:marks?|points?|maximum|max|slabs?|score)\b)(?![^()]*\b(?:only|not|counted|considered|eligible|valid|issued|must|shall|should|required|completed|clients?|projects?)\b)[^()]*\)", re.I)
 
 
 def without_notes(text: str) -> str:
-    """The row without what the reading of the tender wrote about it ('No slab table or sub-criteria are provided in the RFP; the 5 marks are allocated to this single criterion.'): the tender asks no
+    """Only remarks on missing slabs or on the marks themselves; whatever else a note says is a condition of the tender. The row without what the reading of the tender wrote about it ('No slab table or sub-criteria are provided in the RFP; the 5 marks are allocated to this single criterion.'): the tender asks no
     bidder for that."""
     return _NOTE_OF_THE_READING.sub(" ", text)
 
@@ -172,7 +174,7 @@ def _without(line: str, labels: list[str]) -> str:
 
 
 def _lines(item: dict[str, Any]) -> list[str]:
-    body = _NOTE.sub(" ", S.normalise(str(item.get("description") or item.get("source_quote") or "")))
+    body = S.normalise(without_notes(str(item.get("description") or item.get("source_quote") or "")))  # what a note says counts ('Note: only certificates of a NABCB body are counted')
     return [x.strip() for x in re.split(r"[\n|;\[\]]|(?<!Rs)(?<!No)(?<!Nos)(?<!Cr)(?<!cr)(?<!viz)\.\s+(?=[A-Z0-9(])|\((?=[^()]{30,}\))", body) if x.strip()]
 
 
@@ -188,7 +190,7 @@ def unasked(item: dict[str, Any], asked: list[str], tested: list[str] = ()) -> l
     out, so nothing is lost by the way a table was flattened. The figures of slabs are the marking scheme's, unless they are a size ('300 beds'):
     ``tested`` holds the figures the scheme tests, which say nothing about beds."""
     from . import items as I
-    body = _NOTE.sub(" ", S.normalise(str(item.get("description") or item.get("source_quote") or "")))
+    body = S.normalise(without_notes(str(item.get("description") or item.get("source_quote") or "")))  # what a note says counts ('Note: only certificates of a NABCB body are counted')
     whole = " . ".join([str(item.get("title") or ""), *[_bare(x) for x in _lines(item)], str(item.get("_parent_text") or "")])
     slabs = [x for line in _lines(item) for x, m in S.pairs(line) if m > 0]  # one label is no scale: its figures are conditions ('net worth of Rs 5 crore: 5 marks')
     plain = f"{item.get('title') or ''}. " + (I.strip_marking(body) if len(slabs) > 1 else " . ".join(_bare(x) for x in _lines(item)))

@@ -13,7 +13,7 @@ from backend.app.qualify_tq import scheme as S
 @pytest.mark.parametrize("text, asked", [
     ("Score will be given on the basis of documentary proofs. Bidder must attach list of main projects performed during last 3 years indicating Subject of work, Year, and Customer with contact details (fax, phone, e-mail).",
      "Bidder must attach list of main projects performed during last 3 years."),
-    ("Furnish details of similar works stating client name, value and date of completion.", "Furnish details of similar works."),
+    ("Furnish details of similar works stating client name, value and date.", "Furnish details of similar works."),
     ("Marks will be awarded based on the documents submitted. Three dairies computerised.", "Three dairies computerised.")])
 def test_the_columns_of_a_list_to_hand_in_are_no_condition_of_a_project(text, asked):
     assert E.without_columns(text) == asked
@@ -21,7 +21,7 @@ def test_the_columns_of_a_list_to_hand_in_are_no_condition_of_a_project(text, as
 
 @pytest.mark.parametrize("text", [
     "Attach list of works indicating client name, value and year of completion for a State Government.",       # a kind of client
-    "Submit a list of projects showing completion in the last 3 years.", "Attach list indicating projects above Rs. 5 crore.",
+    "Submit a list of projects showing completion in the last 3 years.", "Furnish details of similar works stating client name and date of completion.", "Submit a list of works showing details for each location.", "Attach list indicating projects above Rs. 5 crore.",
     "Provide details of installations indicating number of users and modules in use.", "A dairy ERP showing stock, date and location of each batch.",  # no list to hand in
     "Score will be given on the basis of completed projects."])
 def test_must_not_drop_a_condition_that_stands_in_such_a_tail(text):
@@ -86,7 +86,8 @@ def test_certificates_that_stand_only_in_the_marks_table_are_looked_for(monkeypa
     _apart("Experience", [("1 project", 5)], ""),
     _apart("Experience. 1 project: 4 marks", [("1 project", 5)], "Experience 1 project 5"), _apart("Basis of Marking: 1 project: 8; 2 or more projects: 10", [("1 project", 5)], "1 project 5")])
 def test_must_not_use_a_slab_the_tender_does_not_print_so(row):
-    assert I.with_printed_slabs(row) is row
+    got = I.with_printed_slabs(row)
+    assert got["description"] == row["description"] and (got is row or got["slabs"] == [])                      # untouched where the row prints its marks or no clause is there; else the list is gone
 
 
 @pytest.mark.parametrize("text, left", [
@@ -111,37 +112,6 @@ def test_an_abbreviated_paper_is_written_out_in_the_question(monkeypatch):
     for text in ("GST, PAN and COI: 5 marks", "GST, PAN and Certificate of Incorporation (COI): 5 marks"):
         M.evaluate_item(ctx, {"id": "T", "title": "Regulatory documentation (GST, PAN)", "description": text, "max_marks": 5, "evidence_required": ""})
     assert all(q.count("Certificate of Incorporation") == 1 and "COI" not in q for q in seen) and len(seen) == 2
-
-
-# ---------------------------------------------------------------- 'similar works' that the row does not define
-
-
-def _judged(attributes, **kw):
-    a = {"project": "Portal of a labour board", "status": "close", "work_type": "close", "shows": [1, 2], "missing": [], "caveats": ["related but different kind of system (work type close): counts at most as Partially Meets"], **kw}
-    return {"attributes": [{"n": n, "text": t, "core": c} for n, (t, c) in enumerate(attributes, 1)], "assessments": [a]}
-
-
-SCOPE = [("Development of a web portal, chatbot and WhatsApp bot", True), ("Work performed in India", True)]                  # taken from the tender's subject, not from the row
-SIMILAR = "The bidder should have minimum 5 years of experience in similar works in India."
-
-
-def test_similar_work_that_nobody_defined_may_be_of_a_close_kind():
-    part = _judged(SCOPE)
-    E.settle_similar(part, SIMILAR)
-    assert part["assessments"][0]["status"] == "match" and part["assessments"][0]["caveats"] == []
-
-
-@pytest.mark.parametrize("part, requirement", [
-    (_judged(SCOPE, shows=[2], missing=[1]), SIMILAR), (_judged(SCOPE, shows=[2]), SIMILAR), (_judged(SCOPE, work_type="different"), SIMILAR), (_judged(SCOPE, status="related"), SIMILAR), (_judged(SCOPE, disputed=True), SIMILAR),
-    (_judged(SCOPE, caveats=["related but different kind of system (work type close): counts at most as Partially Meets", "only one of the two readings lists it"]), SIMILAR),
-    (_judged(SCOPE, caveats=["its papers are dated after the bid"]), SIMILAR),
-    (_judged(SCOPE), "Experience in similar works. Similar work means a web portal for a sports body."), (_judged(SCOPE), "Two similar ERP projects in India."),
-    (_judged([("Road resurfacing works", True)], shows=[1]), "Similar works of road resurfacing in the last 5 years."),        # the row names its kind; no word table knows it
-    (_judged([("Hospital housekeeping", True)], shows=[1]), "Three such contracts for hospital housekeeping."), (_judged([], shows=[]), SIMILAR)])
-def test_must_not_make_another_kind_of_work_similar(part, requirement):
-    before = [dict(a) for a in part["assessments"]]
-    E.settle_similar(part, requirement)
-    assert part["assessments"] == before
 
 
 # ---------------------------------------------------------------- years in a line of work: the official register first
@@ -232,4 +202,140 @@ def test_a_slab_of_the_turnover_is_no_least_net_worth(monkeypatch, text, asked):
     ("GST registration in the State of Goa", None), ("GST, PAN and MSME certificate", None), ("GST registration valid for five years", None), ("GST or PAN", None), ("GST, PAN etc.", None), ("Class-I contractor registration and GST", None),
     ("GST registration of the consortium partner", None), ("PAN and GST with no pending returns", None), ("GST registration for at least 3 years", None), ("Udyam registration", None), ("GST active since 2018", None)])
 def test_only_the_three_papers_the_check_reads_are_asked_in_our_own_words(text, asked):
-    assert M.only_three_papers(text) == asked
+    got = M.only_three_papers(text)
+    assert (got and got[0]) == asked
+
+
+@pytest.mark.parametrize("text", ["GST, PAN and company registration certificate: full marks", "GST, PAN and firm registration", "GST registration and statutory registrations and legal documents", "GST, PAN and trade licence", "PAN and GST, other documents",
+                                  "Statutory documents: GST, PAN, labour registration", "GST, PAN, legal documents", "GST and certificates", "GST and PAN of the bidder and its firm"])
+def test_another_paper_the_row_asks_for_is_never_dropped(monkeypatch, text):
+    assert M.only_three_papers(text) is None
+    asked = []
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: asked.append((req, k.get("ours"))) or {"id": "x", "requirement": req, "check_types": [cat], "verdict": "Unable to Verify", "explanation": "", "parts": [], "evidence": [], "review_reasons": []})
+    ctx = SimpleNamespace(llm=SimpleNamespace(enabled=False, unguarded="test of the rules alone"), tender={}, bid_date=None, identity={}, ambiguities=[])
+    M.registration(ctx, {"id": "T", "title": "", "description": text, "max_marks": 5}, {"kind": "all_or_nothing", "bands": [], "target": None, "max_marks": 5.0, "readable": True})
+    assert asked and not asked[0][1] and text.split(",")[0].split(" and ")[0] in asked[0][0]                    # the row's own text, with PQ's last word
+
+
+# ---------------------------------------------------------------- independent review of a28eda9 (24 Dec): each of these read Meets, or gave marks nobody proved
+
+
+def _past(monkeypatch, points, text, title="Dairy projects", **kw):
+    """The whole row; the judge's list of points is ``points``, the project shows all of them and is finished."""
+    from datetime import date
+    from backend.app.qualify import pipeline
+
+    def judged(c, crit):
+        e = {"id": "e1", "pms_doc_id": "d", "file_name": "done.pdf", "document_type": "Completion Certificate", "document_date": "2025-01-01", "page": 1, "quote": kw.get("quote", "has successfully completed the dairy project"), "values": {}, "client": "A Dairy"}
+        a = {"project": kw.get("project", "Dairy one"), "project_id": "p1", "status": "match", "work_type": "same", "shows": list(range(1, len(points) + 1)), "missing": [], "caveats": [], "evidence_ids": ["e1"], "date_evidence_ids": [],
+             "value_evidence_ids": [], "dates": [], "judge_reason": "", "alternatives_quoted": []}
+        return {"id": crit["id"], "requirement": crit["requirement"], "check_types": ["similar_experience"], "verdict": "Meets", "explanation": "", "evidence": [e], "gaps": [], "fixable": [], "review_reasons": [],
+                "parts": [{"part": "asked", "check_type": "similar_experience", "verdict": "Meets", "explanation": "", "evidence_ids": ["e1"], "gaps": [], "attributes": [{"n": n, "text": t, "core": True} for n, t in enumerate(points, 1)], "assessments": [a]}]}
+    monkeypatch.setattr(pipeline, "_judge_row", judged)
+    ctx = SimpleNamespace(llm=SimpleNamespace(enabled=False, unguarded="test of the rules alone"), tender={}, bid_date=date(2026, 6, 1), identity={}, ambiguities=[], doc=lambda *a, **k: ({}, {1: "x"}), pms=SimpleNamespace(get=lambda *a, **k: {"documents": []}))
+    return M.evaluate_item(ctx, {"id": "T", "title": title, "description": text, "max_marks": 10, "evidence_required": ""})
+
+
+def test_past_work_whose_every_word_is_a_point_of_the_judge_stands(monkeypatch):
+    assert _past(monkeypatch, ["dairy project"], "One completed dairy project: 10 marks.")["verdict"] == "Meets"
+    assert _past(monkeypatch, ["dairy project", "for a private client"], "One completed dairy project for a private client: 10 marks.")["verdict"] == "Meets"
+
+
+@pytest.mark.parametrize("text, word", [
+    ("One completed dairy project, not as a sub-contractor: 10 marks.", "contractor"), ("One completed dairy project with a team resident in Goa: 10 marks.", "Goa"), ("One completed dairy project for a private client only: 10 marks.", "private")])
+def test_a_condition_the_judge_left_out_of_its_points_holds_the_row(monkeypatch, text, word):
+    row = _past(monkeypatch, ["dairy project"], text)
+    assert (row["verdict"], row["proven_marks"], row["possible_marks"]) == ("Unable to Verify", 0.0, 10.0) and word in " ".join(row["to_confirm"])
+
+
+def test_the_name_of_a_project_answers_no_condition(monkeypatch):
+    assert _past(monkeypatch, ["dairy project"], "One completed dairy project in Goa: 10 marks.", project="Dairy project in Goa")["proven_marks"] == 0.0
+
+
+@pytest.mark.parametrize("quote, stands", [("completed the dairy project, work order 12, total value Rs. 25,00,000/-", True), ("completed the dairy project", False)])
+def test_a_single_order_of_a_value_needs_one_paper_that_states_it(monkeypatch, quote, stands):
+    row = _past(monkeypatch, ["dairy project", "value of Rs. 20 lakhs or more"], "10 marks per completed dairy project under a single work order valued at Rs. 20 lakhs or more.", quote=quote)
+    assert (row["proven_marks"] == 10.0) is stands
+
+
+def _cert(monkeypatch, text):
+    from backend.app.qualify import pipeline
+    from backend.tests.test_qualify_tq_whole_row import pq_answer
+    monkeypatch.setattr(pipeline, "_judge_row", lambda c, crit: pq_answer("certification", "met")(c, None, crit["requirement"], None))
+    ctx = SimpleNamespace(llm=SimpleNamespace(enabled=False, unguarded="test of the rules alone"), tender={}, bid_date=None, identity={}, ambiguities=[], doc=lambda *a, **k: ({}, {1: "x"}), company_docs=lambda: [])
+    return M.evaluate_item(ctx, {"id": "T", "title": "Quality certificate", "description": text, "max_marks": 10, "evidence_required": ""})
+
+
+@pytest.mark.parametrize("text", [
+    "Valid ISO 27001 certificate: 10 marks. (Note: only certificates issued by a NABCB body for the Goa office are counted.)", "Valid ISO 27001 certificate: 10 marks. Note: the certificate must cover the Goa office.",
+    "Valid ISO 27001 certificate: 10 marks. (Note: the tender states that only certificates issued by a NABCB body are counted.)", "Valid ISO 27001 certificate: 10 marks. (* certificate of the Goa office only)"])
+def test_what_a_note_asks_is_a_condition(monkeypatch, text):
+    assert _cert(monkeypatch, "Valid ISO 27001 certificate: 10 marks.")["verdict"] == "Meets"
+    row = _cert(monkeypatch, text)
+    assert (row["verdict"], row["proven_marks"]) == ("Unable to Verify", 0.0) and row["to_confirm"]
+
+
+@pytest.mark.parametrize("text, amount", [
+    ("Average annual turnover of Rs. 5 crore and a positive net worth not below Rs. 10 crore: 10 marks.", "10"), ("Average annual turnover of Rs. 5 crore and a positive net worth (minimum Rs. 7 crore): 10 marks.", "7"),
+    ("Average annual turnover of Rs. 5 crore and a positive net worth in excess of Rs. 8 crore: 10 marks.", "8"), ("Average annual turnover of Rs. 5 crore and positive net worth as on 31.03.2025 amounting to Rs. 9 crore: 10 marks.", "9")])
+def test_an_amount_asked_of_the_net_worth_is_always_asked(monkeypatch, text, amount):
+    from datetime import date
+    from backend.tests.test_qualify_tq_whole_row import turnover_of
+    said = []
+    monkeypatch.setattr(E.C, "fy_period", lambda ctx, t, d=None: E.R.read(t, ctx.bid_date, financial=True))
+    monkeypatch.setattr(E, "turnover", lambda *a: {**turnover_of(20)(*a), "net_worth": "Meets"})
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: said.append(req) or {"id": "x", "requirement": req, "check_types": [cat], "verdict": "Unable to Verify", "explanation": "", "parts": [], "evidence": [], "review_reasons": []})
+    ctx = SimpleNamespace(llm=SimpleNamespace(enabled=False, unguarded="test of the rules alone"), tender={}, bid_date=date(2026, 6, 1), identity={}, ambiguities=[], doc=lambda *a, **k: ({}, {}))
+    row = M.evaluate_item(ctx, {"id": "T", "title": "Annual turnover", "description": text, "max_marks": 10, "evidence_required": ""})
+    assert any(f"not less than Rs. {amount} Crore" in q for q in said) and row["proven_marks"] == 0.0 and row["verdict"] != "Meets"
+
+
+@pytest.mark.parametrize("slabs, clause", [
+    ([("1 project", 10), ("5 projects", 10)], "Dairy projects \n1 project \n4 \n10 \n5 projects \n10"),                 # 10 is the column of the maximum, 4 the slab's own marks
+    ([("1 project", 10)], "Dairy projects \n1 project 4, 5 projects 10"), ([("1 project", 4)], "Dairy projects \n1 project 4, 5 projects 10")])  # the reading left a slab out
+def test_marks_that_are_not_the_slabs_own_are_not_taken(slabs, clause):
+    got = I.with_printed_slabs(_apart("Dairy projects completed", slabs, clause))
+    assert "Slabs" not in got["description"] and got["slabs"] == []
+
+
+def test_a_row_whose_marks_table_is_not_confirmed_is_scored_by_a_person(monkeypatch):
+    from backend.app.qualify import pipeline
+    from backend.tests.test_qualify_tq_whole_row import pq_answer
+    monkeypatch.setattr(pipeline, "_judge_row", lambda c, crit: pq_answer("certification", "met")(c, None, crit["requirement"], None))
+    ctx = SimpleNamespace(llm=SimpleNamespace(enabled=False, unguarded="test of the rules alone"), tender={}, bid_date=None, identity={}, ambiguities=[], doc=lambda *a, **k: ({}, {1: "x"}), company_docs=lambda: [])
+    row = M.evaluate_item(ctx, _apart("Valid ISO 9001 certificate", [("ISO 9001", 10)], "Valid ISO 9001 certificate \n4 \n10"))
+    assert (row["marks_calculated"], row["proven_marks"], row["needs_person_marks"], row["verdict"]) == (False, 0.0, 10.0, "Unable to Verify") and "a person scores it" in row["summary"].lower()
+
+
+def test_readings_that_count_different_things_are_never_put_side_by_side():
+    def bands(measure, *b):
+        return {"kind": "bands", "readable": True, "measure": measure, "max_marks": 10, "flags": [], "bands": [{"lo": lo, "lo_inc": True, "hi": hi, "hi_inc": False, "marks": m, "label": str(lo)} for lo, hi, m in b]}
+    assert R.side_by_side(bands("years", (5, 10, 5), (10, None, 10)), [bands("projects", (5, 10, 5), (10, None, 10)), bands("years", (6, 10, 5), (10, None, 10))]) is None
+    assert R.side_by_side(bands("years", (5, 10, 5), (10, None, 10)), [bands("years", (6, 10, 5), (10, None, 10)), bands("years", (5, 10, 4), (10, None, 10))]) is not None
+
+
+@pytest.mark.parametrize("row, left", [
+    ("Turnover\nTurnover audited by a firm empanelled with the CAG: 10 marks", ["empanelled"]), ("Certificate\nISO 9001 issued to the bidder: 5 marks", ["issued"]), ("Staff\n50 employees resident in Goa: 5 marks", ["Goa"]),
+    ("Certificate\nISO 9001 of a NABCB body: 5 marks", ["NABCB"]), ("Projects\nOne dairy project except pilot works: 5 marks", ["except"])])
+def test_must_not_clear_a_word_that_always_asks_for_something(row, left):
+    from backend.app.qualify_tq import asked as A
+    llm, calls = _two(*[{"more": [], "nothing_more": [{"words": row.split("\n")[1], "why": "marks"}]}] * 2)
+    assert not A.leftover_asks_nothing(llm, row, ["x"], left) and not calls
+
+
+def test_the_models_are_told_only_what_was_answered_with_yes():
+    from backend.app.qualify_tq import stand
+    past = {"id": "T", "requirement": "One dairy project in Goa", "verdict": "Unable to Verify", "parts": [{"attributes": [{"n": 1, "text": "dairy project", "core": True}]}]}
+    assert stand.answered({"kind": M.I.EXPERIENCE, "pq": [past], "past": [past], "units": []}) == [] and stand.answered({"kind": M.I.TURNOVER, "pq": [], "units": []}) == []
+    said = stand.answered({"kind": M.I.EXPERIENCE, "pq": [past], "past": [past], "units": [{"unit": "Dairy one", "status": "proven"}]})
+    assert said == ["every project that is counted shows: dairy project", "shown and proven: Dairy one"]
+
+
+@pytest.mark.parametrize("field", ["software support and maintenance services", "IT enabled services"])
+def test_the_register_alone_settles_only_years_of_development(monkeypatch, field):
+    row, asked = _years_row(monkeypatch, 2008, f"Experience of the company in {field}. 5 to 10 yrs = 5 marks; > 10 yrs = 10 marks")
+    assert "experience_similar_works" in asked
+
+
+def test_two_certificates_joined_by_and_are_no_plain_name():
+    assert not E.only_a_name("ISO 9001 and ISO 27001") and E.only_a_name("ISO 9001 or ISO 27001")

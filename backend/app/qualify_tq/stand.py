@@ -52,11 +52,15 @@ def by_words(ctx: Ctx, row: dict[str, Any]) -> list[str]:
 
 
 def answered(row: dict[str, Any]) -> list[str]:
-    """What was asked and is shown, in words: the questions put to PQ that it answered with yes, and what is proven by a figure or a register."""
-    out = [str(q.get("requirement")) for q in row.get("pq") or [] if I.MEETS in (q.get("verdict"), q.get("before_last_word")) or row["kind"] == I.EXPERIENCE]
-    out += [f"shown and proven: {u['unit']}" for u in row.get("units") or [] if u.get("status") == "proven"]
-    if row["kind"] == I.TURNOVER:
-        out.append("the bidder's turnover of the asked years was read from the certificates, worked out as the row says (average, total or each year) and compared with every limit the row prints")
+    """What was asked and really answered with yes, in words. Of past work only the points every counted project shows; of turnover the figure that was worked out."""
+    past = {str(v.get("id")) for v in row.get("past") or []}
+    out = [str(q.get("requirement")) for q in row.get("pq") or [] if I.MEETS in (q.get("verdict"), q.get("before_last_word")) and str(q.get("id")) not in past]
+    proven = [u for u in row.get("units") or [] if u.get("status") == "proven"]
+    if proven:
+        out += [f"every project that is counted shows: {a.get('text')}" for v in row.get("past") or [] for p in v.get("parts") or [] for a in p.get("attributes") or [] if a.get("core")]
+        out += [f"shown and proven: {u['unit']}" for u in proven]
+        if row["kind"] == I.TURNOVER and row.get("basis"):
+            out.append(f"read from the certificates and held against the limits of the marks table: {row['basis']}")
     return list(dict.fromkeys(" ".join(x.split()) for x in out if x.strip()))
 
 

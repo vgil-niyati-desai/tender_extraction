@@ -440,7 +440,7 @@ PLUS = "Completed dairy projects for a state undertaking. 1 to 2 projects: 5 mar
 def test_the_winner_is_asked_about_the_step_that_is_proven(monkeypatch, mode, text, papers, stands):
     units = [{"unit": n, "client": n, "status": "proven", "evidence_ids": [], "_evidence": [], "why": [], "to_get": None, "shown_items": [], "dates": [], "states": [], "value_without_tax": 0.0, "value_any": 0.0} for n in ("A", "B")]
     monkeypatch.setattr(E, "project_units", lambda *a, **k: ([dict(u) for u in units], []))
-    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: {"id": "x", "requirement": req, "check_types": [], "verdict": "Meets", "explanation": "", "parts": [], "evidence": [], "review_reasons": []})
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: {"id": "x", "requirement": req, "check_types": [], "verdict": "Meets", "explanation": "", "parts": [{"part": "x", "check_type": "similar_experience", "verdict": "Meets", "explanation": "", "evidence_ids": [], "attributes": [{"n": 1, "text": req, "core": True}]}], "evidence": [], "review_reasons": []})
     monkeypatch.setattr(stand, "WINNER", by_papers(papers)), monkeypatch.setattr(stand, "MODE", mode)
     row = M.evaluate_item(CTX, item("Dairy projects", text))
     if stands:
