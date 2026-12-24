@@ -876,6 +876,7 @@ def test_choices_printed_as_clauses_of_their_own_are_one_condition():
     out = join_choices([dict(r) for r in rows], [page])
     assert len(out) == 1 and out[0]["requirement"] == ("Clause 5 Work done before (last 6 years) Three depots each costing not less than 30% of the estimate; or "
                                                        "Two depots each costing not less than 45% of the estimate; or One depot costing not less than 70% of the estimate")
+    assert [p["title"] for p in out[0]["parts"]] == ["Choice 1", "Choice 2", "Choice 3"]
     assert len(join_choices([dict(r) for r in rows], [dict(page, text=page["text"].replace("\nor\n", "\nand\n"))])) == 3
     grounds = [row("PQ-1", "The bidder was barred by a public body in the last 5 years", category="blacklisting_debarment"), row("PQ-2", "The bidder left 2 contracts unfinished in the past", category="blacklisting_debarment")]
     assert len(join_choices(grounds, [{"file": "t.pdf", "page": 1, "text": f"1. {grounds[0]['requirement']}; or\n2. {grounds[1]['requirement']}."}])) == 2
@@ -887,3 +888,42 @@ def test_a_stipulated_amount_is_a_pointer_too():
     assert follow_pointers([need], [page])[0][0]["requirement"].endswith("Minimum Solvency Certificate Value: INR 60 Lakhs")
     silent = follow_pointers([need], [dict(page, text="Fee: INR 500")])[0][0]
     assert "not found" in silent["requirement"] and silent["needs_review"]
+
+
+def test_a_joined_choice_keeps_what_it_carried_and_binds_nobody_else():
+    from backend.app.rubric.relations import join_choices
+
+    a, b = "The turnover of the firm shall be Rs. 5 crore in three years", "The net worth of the firm shall be Rs. 2 crore on the last date"
+    rows = [row("PQ-1", a, category="turnover", rfp_page="p.4", numeric_rule={"metric": "turnover", "min_value": 5}, source_quote=a, clause_text=a),
+            row("PQ-2", b, category="net_worth", rfp_page="p.5", clause_text=b, source_quote=b, parts=[{"title": "Proof year", "requirement": "The last 2 balance sheets shall show a profit of Rs. 1 crore"}])]
+    pages = [{"file": "t.pdf", "page": 4, "text": f"1. {a};\nor"}, {"file": "t.pdf", "page": 5, "text": f"--- Page 5 of 9 ---\n2. {b}."}]
+    out = join_choices([dict(r) for r in rows], pages)
+    assert len(out) == 1
+    r = out[0]
+    assert r["requirement"] == f"{a}; or {b} (The last 2 balance sheets shall show a profit of Rs. 1 crore)"  # asked of the second choice only
+    assert "numeric_rule" not in r and r["parts"][0]["numeric_rule"] == {"metric": "turnover", "min_value": 5}
+    assert r["rfp_page"] == "p.4-5" and [p["rfp_page"] for p in r["parts"][:2]] == ["p.4", "p.5"]
+    assert a in r["clause_text"] and b in r["clause_text"] and a in r["source_quote"] and b in r["source_quote"]
+
+
+@pytest.mark.parametrize("before, head", [
+    ("4. The firm shall have a depot in the State and shall have run it\nwithout a break for the last ten years up to the bid date\n", ""),
+    ("4. The firm shall own land.\nThe firm shall have finished in the last six years\nany one of the following:\n", "The firm shall have finished in the last six years any one of the following: "),
+    ("Fee: Rs. 500\n4.2 Work done in the last six years\n", "4.2 Work done in the last six years "),
+    ("Water Board of the State\n", "")])
+def test_only_a_heading_by_itself_goes_before_the_choices(before, head):
+    from backend.app.rubric.relations import join_choices
+
+    a, b = "Three depots each costing not less than 30% of the estimate", "Two depots each costing not less than 45% of the estimate"
+    rows = [row("PQ-1", a, category="experience_similar_works"), row("PQ-2", b, category="experience_similar_works")]
+    out = join_choices(rows, [{"file": "t.pdf", "page": 1, "text": f"{before}1. {a}; or\n2. {b}."}])
+    assert [r["requirement"] for r in out] == [f"{head}{a}; or {b}"]
+
+
+def test_choices_a_table_row_already_prints_are_not_listed_again():
+    text = "Water Board of the State - Check Sheet\nWork Done (Last 6 Years): Finished depots of the\nBoard, one of these:\n(A) 3 depots each costing not less than 30% of the estimate; or\n(B) 2 depots each costing not less than 45% of the estimate."
+    whole = " ".join(text.split("\n", 1)[1].split())
+    found = [row(f"PQ-H{n}", t, category="experience_similar_works", harvested=True, rfp_page="p.1") for n, t in
+             enumerate(("3 depots each costing not less than 30% of the estimate", "2 depots each costing not less than 45% of the estimate"), 1)]
+    rows, _ = place_harvested([row("PQ-1", whole, category="experience_similar_works", rfp_page="p.1")], found, None, settings, [], [{"file": "t.pdf", "page": 1, "doc_role": "rfp", "text": text}])
+    assert [r["requirement"] for r in rows] == [whole] and not any("_choices" in r for r in rows)

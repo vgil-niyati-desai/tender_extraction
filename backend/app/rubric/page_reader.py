@@ -320,6 +320,8 @@ def read_page(pdf_path: str, page_idx: int, typed_text: str, gw: Gateway,
 
 PLACEHOLDER = re.compile(r"!\[[^\]]*\]\([^)]*\)|<img\b", re.I)
 PICTURE_HEAD = "[Text in the picture on this page]"
+PICTURE_ONE_READER = "[Text in a picture on this page, read by one reader only: not confirmed]"
+MAX_PICTURES = 3
 PICTURE_UNREAD = "[A picture on this page could not be read: its text is missing here]"
 
 
@@ -346,15 +348,31 @@ def figure_boxes(pdf_path: str, page_idx: int, lo: float = 0.06, hi: float | Non
 
 
 def add_picture_text(res: dict, pdf_path: str, page_idx: int, gw: Gateway) -> dict:
-    """The main reader leaves embedded pictures as placeholders: read each real picture with both readers. A picture a reader failed on
-    is never dropped silently: the text says so, ``pictures_failed`` counts it, the page is not cached (read again next run)."""
-    for box in figure_boxes(pdf_path, page_idx):
+    """The main reader leaves embedded pictures as placeholders: read each real picture with both readers, the largest MAX_PICTURES of a
+    page. Nothing is dropped silently: a picture a reader failed on (or both refused) is named in the text and counted in
+    ``pictures_failed``, and the page is not cached (read again next run); what the other reader read stands there with every value
+    unconfirmed. Pictures beyond the limit are counted in ``pictures_skipped``. Two empty readings are a photo or a seal: no text."""
+    boxes = figure_boxes(pdf_path, page_idx, limit=50)
+
+    def note(words: str) -> None:
+        res["notes"] = [*(res.get("notes") or []), words]
+
+    for box in boxes[:MAX_PICTURES]:
         main, check = _both(gw, pdf_path, page_idx, box)
-        if main in (FAILED, CUT_OFF) or check in (FAILED, CUT_OFF):
-            why = "cut off even in bands" if CUT_OFF in (main, check) else "reader unavailable"
+        failed = [x in (FAILED, CUT_OFF) for x in (main, check)]
+        refused = [not f and bad_reading(x) == "refusal" for f, x in zip(failed, (main, check))]
+        if any(failed) or all(refused):
+            why = "both readers refused it" if all(refused) else "cut off even in bands" if CUT_OFF in (main, check) else "reader unavailable"
             res["pictures_failed"] = res.get("pictures_failed", 0) + 1
-            res["text"] = f"{res['text']}\n\n{PICTURE_UNREAD}"
-            res["notes"] = [*(res.get("notes") or []), f"a picture on this page was not read ({why}); its text is missing"]
+            other = "" if all(failed) or all(refused) else check if failed[0] else main
+            if other and not bad_reading(other):
+                c = combine(other, "")
+                res["text"] = f"{res['text']}\n\n{PICTURE_ONE_READER}\n{c['text']}"
+                res["unconfirmed"] = sorted(set(res.get("unconfirmed", [])) | set(c.get("unconfirmed", [])))
+                note(f"a picture on this page was read by one reader only ({why}); its text is not confirmed")
+            else:
+                res["text"] = f"{res['text']}\n\n{PICTURE_UNREAD}"
+                note(f"a picture on this page was not read ({why}); its text is missing")
             continue
         c = combine(main, check)
         if c.get("method") == "read_failed" or not (c.get("text") or "").strip():
@@ -362,6 +380,11 @@ def add_picture_text(res: dict, pdf_path: str, page_idx: int, gw: Gateway) -> di
         res["text"] = f"{res['text']}\n\n{PICTURE_HEAD}\n{c['text']}"
         res["unconfirmed"] = sorted(set(res.get("unconfirmed", [])) | set(c.get("unconfirmed", [])))
         res["pictures_read"] = res.get("pictures_read", 0) + 1
+    left = len(boxes) - MAX_PICTURES
+    if left > 0:
+        res["pictures_skipped"] = left
+        res["text"] = f"{res['text']}\n\n[{left} more picture(s) on this page were not read]"
+        note(f"{left} more picture(s) on this page were not read (at most {MAX_PICTURES} a page are)")
     return res
 
 

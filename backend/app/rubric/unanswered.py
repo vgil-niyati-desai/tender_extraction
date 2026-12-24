@@ -27,7 +27,8 @@ _STEPS: dict[str, tuple[str, str, bool]] = {
     "rubric_marks_recheck": ("reading the marks again", "the marks may not add up", True),
     "rubric_second_opinion": ("the second opinion on uncertain values", "they were not checked a second time", False),
 }
-FOUND_NOTHING = "it found no row"
+FOUND_NOTHING, TOO_LONG, LIMIT = "it found no row", "the text was too long for the main model", "the limit of questions was reached"
+OLD_VALUES = "conditions, amounts and dates may be the old ones; do not rely on them before the corrigendum is read"
 _SECTIONS = {"pq": "eligibility table", "tq": "technical criteria", "amendments": "corrigenda", "details": "tender details", "all": "tender"}
 
 
@@ -45,9 +46,10 @@ def why_not(error: BaseException | None = None, finish_reason: str | None = None
     return "the answer was cut off" if finish_reason == "length" else "the answer was not usable"
 
 
-def gap_messages(gaps: list[dict]) -> list[tuple[str, bool]]:
-    """[(one sentence, whether it can change what the bidder is told)], the same step once with its counts added up."""
-    out: list[tuple[str, bool]] = []
+def gap_messages(gaps: list[dict]) -> list[tuple[str, bool, bool]]:
+    """[(one sentence, whether it can change what the bidder is told, whether a corrigendum was not read)], the same step once with its
+    counts added up."""
+    out: list[tuple[str, bool, bool]] = []
     merged: dict[tuple[str, str, str], dict] = {}
     for g in gaps:
         key = (g["purpose"], g["section"], g["stand_in"])
@@ -60,27 +62,41 @@ def gap_messages(gaps: list[dict]) -> list[tuple[str, bool]]:
         asked = asked.format(section=_SECTIONS.get(section, section or "tender"))
         reason = f" ({'; '.join(g['why'])})" if g["why"] else ""
         if stand_in:
-            because = "found nothing there" if FOUND_NOTHING in g["why"] else f"gave no usable answer{reason}"
-            out.append((f"MODEL STAND-IN: {asked} was done by the smaller model {stand_in}, because the main model {because}; "
-                        "check this part against the tender", True))
+            because = TOO_LONG if TOO_LONG in g["why"] else "the main model found nothing there" if FOUND_NOTHING in g["why"] else f"the main model gave no usable answer{reason}"
+            out.append((f"MODEL STAND-IN: {asked} was done by the smaller model {stand_in}, because {because}; "
+                        "check this part against the tender", True, False))
         else:
-            out.append((f"MODEL GAP: {asked} got no answer for {g['count']} item(s){reason}; {effect}", matters))
+            unread = purpose == "rubric_qa_rows" or section == "amendments"
+            out.append((f"MODEL GAP: {asked} got no answer for {g['count']} item(s){reason}; {OLD_VALUES if unread else effect}", matters, unread))
     return out
 
 
-def say_gaps(rubric: dict, gaps: list[dict], issues: list[str]) -> list[str]:
-    """The notes as warnings: in ``validation.warnings`` and the job's ``issues``, in the server log, and - when what the bidder is told
-    can change - in the extraction warning on top of the rubric and its report."""
-    said = gap_messages(gaps)
-    meta, validation = rubric.setdefault("tender_meta", {}), rubric.setdefault("validation", {})
-    for message, matters in said:
-        logger.warning("rubric: %s", message)
-        if message not in issues:
-            issues.append(message)
-        validation.setdefault("warnings", []).append({"check": "reading", "row": None, "severity": "warning", "message": message})
+def say_gaps(rubric: dict, gaps: list[dict], issues: list[str]) -> list[dict]:
+    """The notes as warnings: in ``validation.warnings`` and the job's ``issues``, in the server log, and on top of the rubric
+    (``flag_gaps``). Returned for ``extraction.unanswered``, so that a revalidation can say them again."""
+    said = [{"message": m, "affects_conditions": matters, "corrigendum_unread": unread} for m, matters, unread in gap_messages(gaps)]
+    validation = rubric.setdefault("validation", {})
+    for x in said:
+        logger.warning("rubric: %s", x["message"])
+        if x["message"] not in issues:
+            issues.append(x["message"])
+        validation.setdefault("warnings", []).append({"check": "reading", "row": None, "severity": "warning", "message": x["message"]})
         if isinstance(validation.get("counts"), dict):
             validation["counts"]["warnings"] = int(validation["counts"].get("warnings") or 0) + 1
+    flag_gaps(rubric, said)
+    return said
+
+
+def flag_gaps(rubric: dict, said: list[dict]) -> None:
+    """What the bidder is told can change: the sentence goes into the extraction warning on top of the rubric and its report. While a
+    corrigendum is unread the rubric is not complete: its values may be the old ones, and nobody downstream reads a warning."""
+    meta, validation = rubric.setdefault("tender_meta", {}), rubric.setdefault("validation", {})
+    for x in said:
         before = str(meta.get("extraction_warning") or "")
-        if matters and message not in before:
-            meta["extraction_warning"] = f"{before}; {message}" if before else message
-    return [m for m, _ in said]
+        if x["affects_conditions"] and x["message"] not in before:
+            meta["extraction_warning"] = f"{before}; {x['message']}" if before else x["message"]
+        if x["corrigendum_unread"]:
+            validation["status"] = "incomplete"
+            problem = str(validation.get("completeness_problem") or "")
+            if x["message"] not in problem:
+                validation["completeness_problem"] = f"{problem}; {x['message']}" if problem else x["message"]

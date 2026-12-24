@@ -81,3 +81,12 @@ def test_the_text_of_a_scored_row_holds_all_its_printed_steps():
     assert text.endswith("> Rs. 6 Crore 10") and "Demonstration" not in text
     other = {"tq_criteria": [{"id": "TQ-7", "rfp_page": "p.4", "clause_text": cut, "slabs": [steps[0], {"label": "more than six crore", "marks": 10}]}]}
     assert whole_scored_text(other, [page]) == 0 and other["tq_criteria"][0]["clause_text"] == cut  # not printed like that: as before
+
+
+def test_a_scored_row_ends_where_the_next_printed_number_begins():
+    from backend.app.rubric.marks import whole_scored_text
+
+    page = {"file": "t.pdf", "page": 4, "text": "7. Turnover of the firm in three years\n3 to 6 crore 5\n8. Staff of the firm\n10 to 20: 5\n9. Net worth of the firm\nabove 6 crore 10"}
+    cut = "7. Turnover of the firm in three years 3 to 6 crore 5"
+    r = {"tq_criteria": [{"id": "TQ-7", "rfp_page": "p.4", "clause_text": cut, "slabs": [{"label": "3 to 6 crore", "marks": 5}, {"label": "above 6 crore", "marks": 10}]}]}
+    assert whole_scored_text(r, [page]) == 0 and r["tq_criteria"][0]["clause_text"] == cut  # rows 8 and 9 are not in the rubric

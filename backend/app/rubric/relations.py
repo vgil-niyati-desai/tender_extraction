@@ -18,6 +18,7 @@ the governing version first. A reader that ignores it still sees the governing t
 from __future__ import annotations
 
 import concurrent.futures as cf
+import copy
 import re
 from typing import Any
 
@@ -1266,10 +1267,42 @@ _OR_THEN = re.compile(r"(?i)^[\s;,.]*(?:and\s*/\s*)?or\b[\s;,:]*(?P<lines>(?:[^\
 _CHOICES = _EXPERIENCE | {"turnover", "net_worth", "solvency", "bid_capacity", "financial"}
 
 
+def _heading_of_choices(before: str, others: list[str]) -> str:
+    """What stands over a list of choices, when it is a heading or an opening sentence by itself: '... any one of the following:' from the
+    start of its sentence, or a line with the number of its clause and no sentence in it. The end of a neighbour's sentence is neither."""
+    from .harvest import _PAGE_NO  # noqa: PLC0415
+
+    lines = re.sub(r"\n\s*\(?\w{1,4}[.)]\s*$", "\n", before).rstrip().split("\n")
+    head = lines[-1].strip()
+    if head.endswith(":"):
+        for ln in reversed(lines[:-1]):  # a sentence printed over several lines, from its beginning
+            if not ln.strip() or ln.rstrip().endswith((".", ";", ":")) or len(head) > 400 or _PAGE_NO.search(ln):
+                break
+            if re.match(r"[A-Z0-9]", head) and not re.search(r"(?i)(?:\b(?:of|the|in|and|or|for|to|by|with|an?|on|at|from|as)|[,(/&-])\s*$", ln):
+                break  # it begins here: the line above is a title or a letter head
+            head = f"{ln.strip()} {head}"
+    elif not re.search(r"(?i)^\(?\d{1,2}(?:\.\d{1,2}){0,3}[.)]?\s+[A-Z]|\b(?:clause|section|para(?:graph)?|criteri(?:on|a))\s*(?:no\.?\s*)?\d", head) \
+            or re.search(r"(?i)\b(?:shall|must|should|will|has|have|is|are|be)\b", head):
+        return ""
+    if not 12 <= len(head) <= 420 or not re.match(r"[A-Z0-9(\u2022]", head) or head.endswith((".", ";")) or _PAGE_NO.search(head):
+        return ""
+    return "" if any(flat(head) in o for o in others) else head
+
+
+def _pages_together(labels: list[str]) -> str:
+    """'p.4', 'p.5' -> 'p.4-5'; pages of several files are named one by one."""
+    parts = [re.fullmatch(r"(.*?)p\.(\d+)(?:-(\d+))?", x.strip()) for x in labels]
+    if all(parts) and len({m.group(1) for m in parts if m}) == 1:
+        nums = [int(n) for m in parts if m for n in m.groups()[1:] if n]
+        return f"{parts[0].group(1)}p.{min(nums)}" + (f"-{max(nums)}" if max(nums) > min(nums) else "")  # type: ignore[union-attr]
+    return "; ".join(dict.fromkeys(x for x in labels if x))
+
+
 def join_choices(rows: list[dict], pages: list[dict] | None) -> list[dict]:
     """'1. three works of 40%; or 2. two works of 50%; or 3. one work of 80%' printed as clauses of their own, also over a page break:
     one of them is enough. As rows of their own all of them would be asked. They become one row, with the line that heads them.
-    Only conditions with a number: grounds for refusal joined by 'or' each stand alone."""
+    Only conditions with a number: grounds for refusal joined by 'or' each stand alone. Every choice stays whole as a part of the row
+    (its text, page, quote, rule); what one choice asks beside its text is said behind that choice, so it binds nobody else."""
     from .harvest import _PAGE_NO  # noqa: PLC0415
 
     files: dict[str, str] = {}
@@ -1297,16 +1330,42 @@ def join_choices(rows: list[dict], pages: list[dict] | None) -> list[dict]:
             else:
                 chains.append([this])
         for chain in (c for c in chains if len(c) > 1):
-            head = re.sub(r"\n\s*\(?\w{1,4}[.)]\s*$", "\n", text[:chain[0][0]]).rstrip().rsplit("\n", 1)[-1].strip()
-            head = head if 12 <= len(head) <= 220 and not head.endswith((".", ";")) and not _PAGE_NO.search(head) else ""
-            said = "; or ".join(re.sub(r"\s+", " ", text[a:b]).strip() for a, b, _ in chain)
-            first = chain[0][2]
-            first["requirement"] = f"{head} {said}".strip() if flat(head) not in flat(said) else said
+            members = [r for _, _, r in chain]
+            ids = {id(r) for r in members}
+            others = [flat(f"{o.get('requirement') or ''} {o.get('clause_text') or ''}") for o in out if id(o) not in ids]
+            head = _heading_of_choices(text[:chain[0][0]], others)
+            whole = [re.sub(r"\s+", " ", text[a:b]).strip() for a, b, _ in chain]
+            parts: list[dict] = []
+            said: list[str] = []
+            for n, (own, r) in enumerate(zip(whole, members), 1):
+                parts.append({"title": f"Choice {n}", "requirement": own, **{k: copy.deepcopy(v) for k, v in r.items()
+                              if v not in (None, "", [], {}) and k not in ("id", "title", "requirement", "parts", "stage", "category", "harvested")}})
+                beside = []
+                for p in (x for x in r.get("parts") or [] if isinstance(x, dict)):
+                    extra = re.sub(r"\s+", " ", str(p.get("requirement") or "")).strip()
+                    parts.append(dict(copy.deepcopy(p), title=f"Choice {n}: {p.get('title') or 'detail'}"))
+                    if extra and flat(extra) not in flat(own) and not proof_only(dict(r, requirement=extra)):
+                        beside.append(extra.rstrip(" .;"))
+                said.append(f"{own} ({'; '.join(beside)})" if beside else own)
+            first = members[0]
+            first["_choices"] = [head, *whole]
+            joined = "; or ".join(said)
+            first["requirement"] = f"{head} {joined}".strip() if flat(head) not in flat(joined) else joined
             first["title"] = re.sub(r"(?i)\W*\b(?:option|alternative|choice)\s*\w{0,3}$", "", str(first.get("title") or "")) or first.get("title")
-            papers = [str(r.get("evidence_required") or "").strip() for _, _, r in chain]
+            first["parts"] = parts
+            first["rfp_page"] = _pages_together([str(r.get("rfp_page") or "") for r in members])
+            first["source_quote"] = re.sub(r"\s+", " ", text[chain[0][0]:chain[-1][1]]).strip()[:1500]
+            first["clause_text"] = "\n".join(dict.fromkeys(str(r.get("clause_text") or w).strip() for r, w in zip(members, whole)))
+            papers = [str(r.get("evidence_required") or "").strip() for r in members]
             if any(papers):
                 first["evidence_required"] = "; ".join(dict.fromkeys(x for x in papers if x))
-            gone = {id(r) for _, _, r in chain[1:]}
+            for k in ("numeric_rule", "formula", "counting_rules", "updation_rule", "personnel", "equipment", "certifications", "applies_if"):
+                if any(r.get(k) != first.get(k) for r in members[1:]):
+                    first.pop(k, None)  # true for one choice only: it stays with that choice
+            if any(r.get("needs_review") for r in members):
+                first["needs_review"] = True
+                first["review_reasons"] = [x for r in members for x in r.get("review_reasons") or []]
+            gone = ids - {id(first)}
             out = [r for r in out if id(r) not in gone]
     return out
 
@@ -1325,6 +1384,13 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     table, cut_t = separate_rows(split_records(table))  # a paragraph that states several conditions: a row for each
     harvested, cut_h = separate_rows(split_records(lift_conditions(conduct_out_of_price(harvested))))
     table, harvested = join_choices(table, pages), join_choices(harvested, pages)
+    for r in [r for r in harvested if r.get("_choices")]:  # the table row that already prints all the choices under the same heading is that condition
+        same = next((t for t in table if is_bid(t) and all(flat(x) in flat(t.get("requirement")) for x in r["_choices"])), None)
+        if same is not None:
+            fold_same(same, r)
+            harvested = [x for x in harvested if x is not r]
+    for r in table + harvested:
+        r.pop("_choices", None)
     # called a formality by the reader, a conduct rule would be merged into the conflict-of-interest row and never be judged
     harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and (conduct_rule(str(r.get("requirement") or "")) or clean_record(str(r.get("requirement") or "")) or linked_to_consultant(str(r.get("requirement") or "")) or str(r.get("stage") or "") == "submission" and signed_commitment(r))
                  else r for r in harvested]

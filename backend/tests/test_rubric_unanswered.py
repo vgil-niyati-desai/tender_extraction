@@ -12,7 +12,9 @@ from backend.app.rubric import harvest as H
 from backend.app.rubric.fact_enrich import enrich_missing_facts
 from backend.app.rubric.gateway import Gateway, GatewayError
 from backend.app.rubric.relations import ask_relations
-from backend.app.rubric.unanswered import gap_messages, note_gap, say_gaps
+from backend.app import rubric_cli
+from backend.app.rubric import extract as X, qa, second
+from backend.app.rubric.unanswered import LIMIT, OLD_VALUES, TOO_LONG, gap_messages, note_gap, say_gaps
 from backend.app.settings import RUBRIC_MODEL, RUBRIC_STRONG_MODEL
 from rubric_helpers import Recorder, completion, make_settings
 from test_rubric_modes import DETAILS, PQ, TQ, _cli, _section_of
@@ -61,7 +63,7 @@ def test_the_small_model_in_place_of_the_main_one_is_a_warning_in_the_rubric_and
     r = json.loads((out / "rubric.json").read_text())
     said = [w["message"] for w in r["validation"]["warnings"] if w["message"].startswith("MODEL")]
     assert len(said) == 1 and "technical criteria" in said[0] and RUBRIC_MODEL in said[0] and "HTTP 500" in said[0]
-    assert said[0] in r["tender_meta"]["extraction_warning"] and r["extraction"]["unanswered"] == said
+    assert said[0] in r["tender_meta"]["extraction_warning"] and [x["message"] for x in r["extraction"]["unanswered"]] == said
     assert any("STAND-IN" in m for m in caplog.messages) and r["tq_criteria"]
     import pymupdf
 
@@ -76,7 +78,7 @@ def test_the_small_model_finding_rows_the_main_one_did_not_is_said_as_such(tmp_p
         return completion(json.dumps(found), model=body["model"])
 
     _, _, out = _cli(tmp_path, monkeypatch, script, "--mode", "sectioned", "--first-think", "off")
-    said = json.loads((out / "rubric.json").read_text())["extraction"]["unanswered"]
+    said = [x["message"] for x in json.loads((out / "rubric.json").read_text())["extraction"]["unanswered"]]
     assert len(said) == 1 and "eligibility table" in said[0] and "found nothing there" in said[0] and "no usable answer" not in said[0]
 
 
@@ -143,5 +145,120 @@ def test_gaps_of_one_step_are_one_sentence_and_a_title_does_not_alarm_the_reader
     assert len(said) == 2 and "3 item(s)" in said[0][0] and said[0][1] and not said[1][1]
     rubric, issues = {"tender_meta": {"extraction_warning": "first"}, "validation": {"warnings": [], "counts": {"warnings": 0}}}, []
     say_gaps(rubric, gw.gaps, issues)
-    assert issues == [m for m, _ in said] and rubric["validation"]["counts"]["warnings"] == 2
+    assert issues == [m for m, _, _ in said] and rubric["validation"]["counts"]["warnings"] == 2
     assert rubric["tender_meta"]["extraction_warning"] == f"first; {said[0][0]}"  # the titles only in the list of warnings
+
+
+# the review of 24 December --------------------------------------------------------------------------------------------------------
+
+
+class Says:
+    """A gateway that answers by a rule: text, (text, finish reason) or an error."""
+
+    def __init__(self, rule):
+        self.gaps, self.rule, self.asked = [], rule, []
+
+    def chat(self, **k):
+        self.asked.append(k)
+        said = self.rule(k)
+        if isinstance(said, Exception):
+            raise said
+        text, finish = said if isinstance(said, tuple) else (said, "stop")
+        return SimpleNamespace(content=text, reasoning="", finish_reason=finish, telemetry={}, usage={})
+
+
+def _file(name, pages):
+    return [(name, X.Context("u", "u", name, 1, 1, 0, 1, pages=pages))]
+
+
+def test_a_text_too_long_for_the_main_model_is_a_stand_in():
+    gw = Says(lambda k: GatewayError("x", "This model's maximum context length is 32768 tokens", 400) if k["model"] == RUBRIC_STRONG_MODEL else json.dumps(PQ))
+    assert X.Session(gw, make_settings(), 6).first_with_fallback("pq", "u")["pq_criteria"]
+    assert [(g["section"], g["why"], g["stand_in"]) for g in gw.gaps] == [("pq", TOO_LONG, RUBRIC_MODEL)]
+    assert "too long for the main model" in gap_messages(gw.gaps)[0][0]
+
+
+def test_no_row_found_and_no_second_answer_is_a_gap():
+    gw = Says(lambda k: '{"pq_criteria": []}' if k["model"] == RUBRIC_STRONG_MODEL else "no json")
+    X.Session(gw, make_settings(), 6).first_with_fallback("pq", "u")
+    assert [(g["section"], g["stand_in"]) for g in gw.gaps] == [("pq", "")]
+    gw = Says(lambda k: '{"pq_criteria": []}')  # both looked and found none: answered
+    X.Session(gw, make_settings(), 6).first_with_fallback("pq", "u")
+    assert gw.gaps == []
+
+
+def _table(n):
+    return [{"page": 1, "cells": [f"q{i}", f"Turnover changed to Rs. {i} crore"]} for i in range(1, n + 1)]
+
+
+def _numbers(k):
+    return [int(line.split(".")[0]) for line in k["messages"][1]["content"].split("ROWS:")[-1].strip().splitlines()]
+
+
+def test_rows_of_a_reply_table_are_counted_one_by_one():
+    left_out = {3, 7}
+
+    def first_forgets(k):
+        rows = _numbers(k)
+        return json.dumps({"rows": [{"n": n, "class": "no_change"} for n in rows if n not in left_out or len(rows) < 5]})
+
+    res = qa.classify_rows("r.pdf", _table(20), Says(first_forgets), make_settings())
+    assert (res.unanswered, res.calls) == (0, 2)  # asked again, answered
+    res = qa.classify_rows("r.pdf", _table(20), Says(lambda k: json.dumps({"rows": [{"n": n, "class": "no_change"} for n in _numbers(k) if n not in left_out]})), make_settings())
+    assert res.unanswered == 2 and "left out" in res.why
+    res = qa.classify_rows("r.pdf", _table(qa.MAX_QA_CALLS * qa.ROW_BATCH + 40), Says(lambda k: json.dumps({"rows": [{"n": n, "class": "no_change"} for n in _numbers(k)]})), make_settings())
+    assert res.unanswered == 40 and res.why == LIMIT
+
+
+def test_a_change_the_details_call_found_is_kept_while_the_table_is_unread():
+    page = {"page": 1, "text": "<table>" + "".join(f"<tr><td>{i}</td><td>Turnover reduced to Rs. {i} crore</td></tr>" for i in range(1, 9)) + "</table>"}
+    found = [{"source_file": "r.pdf", "after": "Turnover of Rs. 3 crore", "impact": "eligibility"}]
+    gw = Says(lambda k: GatewayError("http_500", "HTTP 500", 500))
+    changes, covered = X.run_amendment_section(X.Session(gw, make_settings(), 12), _file("r.pdf", [page]), {})
+    assert covered == set() and X.merge_changes(found, changes, covered) == found
+    assert {(g["purpose"], g["count"]) for g in gw.gaps} == {("rubric_extract", 1), ("rubric_qa_rows", 8)}
+    # the rows fail but the whole text is read: the corrigendum is known, no alarm
+    gw = Says(lambda k: "no json" if k["purpose"] == "rubric_qa_rows" else json.dumps({"corrigenda_changes": [{"after": "Turnover of Rs. 2 crore", "page": "p.1"}]}))
+    _, covered = X.run_amendment_section(X.Session(gw, make_settings(), 12), _file("r.pdf", [page]), {})
+    assert covered == {"r.pdf"} and gw.gaps == []
+
+
+def test_a_long_corrigendum_is_read_only_when_all_its_parts_are():
+    pages = [{"file": "c.pdf", "page": n, "text": f"The turnover is amended to Rs. {n} crore. " * 20, "method": "digital", "doc_role": "amendment"} for n in range(1, 100)]
+    parts = X.amendment_contexts([("c.pdf", pages)], make_settings(rubric_mode="sectioned"))
+    assert sum(len(c.pages) for _, c in parts) == 99  # no page is cut off before anybody can say so
+    gw = Says(lambda k: '{"corrigenda_changes": []}')
+    _, covered = X.run_amendment_section(X.Session(gw, make_settings(), 12), parts, {})
+    assert covered == set() and [(g["count"], g["why"]) for g in gw.gaps] == [(len(parts) - X.MAX_AMENDMENT_CALLS, LIMIT)]
+
+
+def test_an_unread_corrigendum_leaves_the_rubric_incomplete_also_after_a_revalidation(tmp_path, monkeypatch):
+    from backend.app.rubric import pipeline
+
+    monkeypatch.setattr(pipeline, "amendment_contexts", lambda am, cfg: [(am[0][0], X.Context("CORRIGENDUM ALONE", "u", am[0][0], 1, 1, 0, 1, pages=am[0][1]))])
+    whole = _down()
+    script = lambda body, i: httpx.Response(500) if "CORRIGENDUM ALONE" in str(body["messages"][1]["content"]) else whole(body, i)  # noqa: E731
+    code, _, out = _cli(tmp_path, monkeypatch, script, "--mode", "sectioned", "--first-think", "off")
+
+    def check(code):
+        r = json.loads((out / "rubric.json").read_text())
+        assert code == 2 and r["validation"]["status"] == "incomplete" and OLD_VALUES in r["validation"]["completeness_problem"]
+        assert r["tender_meta"]["extraction_warning"].count(OLD_VALUES) == 1
+        assert sum(OLD_VALUES in w["message"] for w in r["validation"]["warnings"]) == 1
+    check(code)
+    check(rubric_cli.revalidate(out))
+
+
+def test_a_second_opinion_that_is_cut_off_is_noted(monkeypatch):
+    items = [SimpleNamespace(label="a", claim="c", evidence="e", key=str(n)) for n in range(3)]
+    monkeypatch.setattr(second, "items_for", lambda r, s: (items, 0))
+    gw = Says(lambda k: ("{", "length"))
+    second.second_opinion({}, None, gw, make_settings())
+    assert [(g["count"], g["why"]) for g in gw.gaps] == [(3, "the answer was cut off")]
+
+
+def test_a_failed_question_is_not_blamed_on_the_limit(monkeypatch):
+    monkeypatch.setattr(H, "_call", lambda gw, cfg, purpose, *a, **k: {"bid": ["C1", "C2"]} if "classify" in purpose else None)
+    gw = _gw()
+    H.harvest([PAGE], gw, make_settings())
+    assert [g["why"] for g in gw.gaps if g["purpose"] == "rubric_harvest_extract"] == [""]

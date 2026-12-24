@@ -217,8 +217,8 @@ def test_a_picture_a_reader_failed_on_is_never_dropped_silently(tmp_path: Path, 
 
     monkeypatch.setattr(page_reader, "_both", both)
     res = page_reader.read_page(str(pdf), 0, "", None, tesseract=lambda *_a: "")
-    assert res["pictures_failed"] == 1 and page_reader.PICTURE_UNREAD in res["text"] and "4500" not in res["text"]
-    assert any("picture" in n and "not read" in n for n in res["notes"])
+    assert res["pictures_failed"] == 1 and page_reader.PICTURE_ONE_READER in res["text"] and "4500" + UNCONF in res["text"]  # what one reader read stays, unconfirmed
+    assert any("one reader only" in n for n in res["notes"]) and res["unconfirmed"] == ["4500"]
 
     cache = doc_extract.PageCache(tmp_path / "cache")
     pages = doc_extract.extract_pdf_pages(pdf, cache, lambda: object())
@@ -226,3 +226,19 @@ def test_a_picture_a_reader_failed_on_is_never_dropped_silently(tmp_path: Path, 
     monkeypatch.setattr(page_reader, "_both", lambda gw, p, i, clip, timings=None: ("Fee 4500", "Fee 4500") if clip == box else ("Notice 2026 ![stamp](x.png)", "Notice 2026"))
     again = doc_extract.extract_pdf_pages(pdf, cache, lambda: object())
     assert "Fee 4500" in again[0]["text"] and "pictures_failed" not in again[0] and set(cache.load(doc_extract.file_sha256(pdf))) == {1}
+
+
+def test_refused_and_surplus_pictures_are_named_and_a_photo_is_not(tmp_path: Path, monkeypatch):
+    pdf = scanned_pdf(tmp_path / "scan.pdf", ["Notice 2026"])
+
+    def read(answers, pictures=1):
+        monkeypatch.setattr(page_reader, "figure_boxes", lambda *_a, **_k: [(0.1, 0.1 * n, 0.9, 0.1 * n + 0.09) for n in range(pictures)])
+        monkeypatch.setattr(page_reader, "_both", lambda *_a, **_k: answers)
+        return page_reader.add_picture_text({"text": "page"}, str(pdf), 0, None)
+
+    res = read(("I am sorry, I cannot read this image", "I can't help with that"))
+    assert res["pictures_failed"] == 1 and page_reader.PICTURE_UNREAD in res["text"]
+    assert read((page_reader.FAILED, page_reader.FAILED))["pictures_failed"] == 1
+    assert read(("", "")) == {"text": "page"}
+    res = read(("Fee 4500", "Fee 4500"), pictures=5)
+    assert res["pictures_read"] == 3 and res["pictures_skipped"] == 2 and "2 more picture(s)" in res["text"] and "pictures_failed" not in res

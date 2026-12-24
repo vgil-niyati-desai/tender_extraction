@@ -24,7 +24,7 @@ from typing import Any
 from ..settings import RUBRIC_MODEL, RUBRIC_STRONG_MODEL, Settings
 from .bds_join import enrich_clauses, extract_bds_entries
 from .gateway import Gateway, GatewayError, parse_json_lenient
-from .unanswered import note_gap
+from .unanswered import LIMIT, note_gap
 from .page_filter import (is_employer_procedure_clause, is_template_clause,
                           non_rule_page_keys)
 from .prompt import SYSTEM
@@ -1475,6 +1475,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
     groups = grouped(chosen if short else [c for c in chosen if c.stage == "bid"])
     rules = [] if short else [c for c in chosen if c.stage != "bid"]
     read_from: set[int] = set()  # clauses a row came from
+    not_asked: set[int] = set()  # no question was left for them
     unread: dict[int, Clause] = {}  # clauses whose question got no answer; asked again and answered, they are none
     covered: dict[int, list[str]] = {}  # the passages taken from each clause
 
@@ -1496,6 +1497,7 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
         if not take():
             h.skipped_for_budget += len(group)
             unread.update({id(c): c for c in group})
+            not_asked.update(id(c) for c in group)
             return []
         listing = "\n\n".join(f"[{c.id} | {c.file} p.{c.pages[0]} | stage: {c.stage}]"
                               f"{(' (' + c.heading + ')') if c.heading else ''}\n{c.text.strip()}" for c in group)
@@ -1656,7 +1658,9 @@ def harvest(pages: list[dict], gw: Gateway, cfg: Settings, skip_pages: set[tuple
             h.from_text += 1
         for rows in ex.map(name_rules, [rules[i:i + CLASSIFY_BATCH] for i in range(0, len(rules), CLASSIFY_BATCH)]):
             h.rows.extend(rows)
-    note_gap(gw, "rubric_harvest_extract", len(unread), why="the limit of questions was reached" if h.skipped_for_budget else "")
+    never = [k for k in unread if k in not_asked]
+    note_gap(gw, "rubric_harvest_extract", len(never), why=LIMIT)
+    note_gap(gw, "rubric_harvest_extract", len(unread) - len(never))
     everywhere = set().union(*furniture.values()) if furniture else set()
     for r in h.rows:  # also the rows whose text is the clause itself, which runs over the page break
         lines = furniture.get(str(r.get("source_file") or ""), everywhere)

@@ -192,6 +192,8 @@ def second_opinion(rubric: dict, sources: Sources, gw: Gateway, cfg: Settings | 
                           max_tokens=4000, temperature=0.0, think=False, json_mode=True, give_up_if_unavailable=True,
                           messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": RULES + listing}])
             data = parse_json_lenient(ans.content) if ans.finish_reason != "length" else {}
+            if ans.finish_reason == "length":
+                note_gap(gw, "rubric_second_opinion", len(batch), why=why_not(finish_reason="length"))
         except GatewayError as e:
             res.error = res.error or e.code
             note_gap(gw, "rubric_second_opinion", len(batch), why=why_not(e))

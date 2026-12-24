@@ -367,6 +367,22 @@ def _squeezed(text: str) -> tuple[str, list[int]]:
     return "".join(text[i].lower()[:1] or text[i] for i in at), at
 
 
+def _next_number(text: str, at: list[int], start: int) -> list[int]:
+    """[where the next numbered row of the printed table begins], also when the rubric has no such row: '8.' after '7.'. A row whose own
+    number is not printed ends at the first number of one line that is followed by words. Positions in the text without spaces."""
+    here = at[start]
+    own = re.match(r"\s*(\d{1,2})(?=[.)\s])", text[here:]) or re.search(r"(?:^|\n)\s*(\d{1,2})[.)]?\s*$", text[max(0, here - 12):here])
+    after = text[here + 1:]
+    if own:
+        m = re.search(rf"\n\s*{int(own.group(1)) + 1}(?:[.)]\s*|\s*\n\s*|\s+)(?=[A-Za-z(])", after)
+    else:
+        m = re.search(r"\n\s*\d{1,2}[.)]\s*\n?\s*(?=[A-Z][a-z])", after)
+    if not m:
+        return []
+    raw = here + 1 + m.start()
+    return [next((i for i, x in enumerate(at) if x > raw), len(at))]
+
+
 def whole_scored_text(rubric: dict, pages: list[dict]) -> int:
     """A scored row's ``clause_text`` holds every step of its marks that is printed: a text that ends after the first step ('2 to 5 crore 5')
     is taken on to the last one, from the page itself. Never past the start of the next scored row; a row whose steps are worded otherwise
@@ -390,7 +406,7 @@ def whole_scored_text(rubric: dict, pages: list[dict]) -> int:
         if start < 0:
             continue
         others = [i for x in rows if x is not r for o in opening[id(x)] if len(o) >= 12 and o not in opening[id(r)] for i in [flat.find(o, start + 1)] if i > start]
-        stop = min([*others, start + 3000, len(flat)])
+        stop = min([*others, start + 3000, len(flat), *_next_number(text, at, start)])
         ends = [(i + len(x)) for x in labels for i in [flat.find(x, start, stop)] if i >= 0]
         if len(ends) < len(labels):  # one step is worded otherwise than printed: a text that stops before it would look complete
             continue

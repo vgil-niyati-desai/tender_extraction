@@ -250,8 +250,9 @@ def extract_pdf_pages(
                 rec["clarity"] = res.get("clarity")
                 rec["tesseract_used"] = res.get("tesseract_used", False)
                 rec["notes"] = res.get("notes", [])
-                if res.get("pictures_failed"):
-                    rec["pictures_failed"] = res["pictures_failed"]
+                for k in ("pictures_failed", "pictures_skipped"):
+                    if res.get(k):
+                        rec[k] = res[k]
                 rec["timings"] = res.get("timings", {})
                 if on_page:
                     on_page(rec)
