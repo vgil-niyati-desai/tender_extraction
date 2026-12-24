@@ -13,6 +13,7 @@ annexures, not only a pre-qualification table. So:
 from __future__ import annotations
 
 import concurrent.futures as cf
+import difflib
 import os
 import re
 import threading
@@ -1174,6 +1175,28 @@ def _can_begin(text: str, at: int) -> bool:
     return not small and (starts or before.rstrip().endswith("(")) and bool(_SAYS_MUST.search(text[at:at + 60]))
 
 
+_SMALL_WORDS = frozenset("a an the this that of in on at to by for from with as is are be was were has have had must shall should will may can and or any all "
+                         "each its their his her they it he she not no".split())
+_INTO_IT = re.compile(r"(?i)(?:\(|\b(?:of|the|in|to|for|by|with|an?|as|per|from|than|on|at|any|each|if))\s*$")
+
+
+def _same_words(want: list[str], found: list[str]) -> bool:
+    """One word misread, not another word: 'duratoin' for 'duration', 'owns' for 'own', or one small word for another ('has', 'have').
+    'validity' is no misreading of 'rejection', nor one number of another."""
+    return all(a == b or a in _SMALL_WORDS and b in _SMALL_WORDS or not (a[:1].isdigit() or b[:1].isdigit())
+               and difflib.SequenceMatcher(None, a, b).ratio() >= 0.7 for a, b in zip(want, found))
+
+
+def _inside_a_sentence(text: str, at: int) -> bool:
+    """Words that run on into it ('each of the members', 'a copy of' + new line + 'Tender Sheet signed ...'), unless a whole sentence begins
+    there; or a small connecting word right behind a word ('must submit an earnest money deposit', 'agrees that the firm'). 'and', 'or' and a comma stand between two
+    conditions of a list as well: they say nothing."""
+    before = text[max(0, at - 40):at]
+    if _INTO_IT.search(before):
+        return text[at:at + 1].islower() or not _SAYS_MUST.search(text[at:at + 60])
+    return bool(re.match(r"(?:an?|the|that|which|who|whose|to|of|in|for|by|with|on|at|from|as)\b", text[at:]) and re.search(r"\w $", before) and not re.search(r"(?i)\b(?:and|or) $", before))
+
+
 def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = None, strict: bool = False,
              exact: bool = False) -> str | None:
     """The passage of the clause from the ``start`` words to the ``end`` words, verbatim (words compared without case and
@@ -1198,9 +1221,11 @@ def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = N
         return None
     # rows of a table often open with the same words: of all start / end pairs the shortest passage is the row meant
     # where the other rows of the clause begin. With one word misread, 'The validity of the bid' of another clause is found in '... shall
-    # result in the rejection of the bid', and the sentence would be cut there: such a place counts only where a row can begin
+    # result in the rejection of the bid', and the sentence would be cut there: such a place counts when the word looks like the one given,
+    # or where a row can begin
     borders = sorted(i for o in other_starts or [] for i, k in places(o, False)
-                     if [m.group(0).lower() for m in _WORD.finditer(str(o or ""))][:12] == seq[i:k + 1] or _can_begin(text, words[i][1]))
+                     for want in [[m.group(0).lower() for m in _WORD.finditer(str(o or ""))][:12]]
+                     if want == seq[i:k + 1] or _can_begin(text, words[i][1]) or _same_words(want, seq[i:k + 1]) and not _inside_a_sentence(text, words[i][1]))
     spans = [(next(e for e in ends if e[1] >= st[1] and e[0] >= st[0]), st) for st in starts
              if any(e[1] >= st[1] and e[0] >= st[0] for e in ends)]
     spans = [(e, st) for e, st in spans if not any(st[1] < b <= e[1] for b in borders)]  # never across another row

@@ -977,7 +977,10 @@ def test_a_ground_for_refusal_the_reader_skips_is_noticed_without_must_or_shall(
 
 @pytest.mark.parametrize("text", [
     "The firm shall:\n\u2022 {a}\n\u2022 {b}", "The firm shall:\n- {a}\n- {b}", "The firm shall:\no {a}\no {b}", "The firm shall:\n(a) {a};\n(b) {b}.", "The firm shall: a) {a}; b) {b}.",
-    "The firm shall {a}; {b}.", "The firm shall {a}; and {b}.", "The firm shall\n{a}\n{b}", "The firm shall\ni. {a}\nii. {b}", "1 | {a} | 2 | {b} |", "Law: {a}\nMoney: {b}", "The firm must\n{a}\nThe firm must\n{b}"])
+    "The firm shall {a}; {b}.", "The firm shall {a}; and {b}.", "The firm shall\n{a}\n{b}", "The firm shall\ni. {a}\nii. {b}", "1 | {a} | 2 | {b} |", "Law: {a}\nMoney: {b}", "The firm must\n{a}\nThe firm must\n{b}",
+    "The firm shall {a}, {b}, and own a lab.", "The firm shall {a} and {b}.", "4.2.1 {a}\n4.2.2 {b}", "4.2.1. {a}\n4.2.2. {b}", "vii) {a}\nviii) {b}", "[1] {a}\n[2] {b}", "1\t{a}\t2\t{b}", "1   {a}      2   {b}",
+    "{a}\n\n{b}", "1\n{a}\n2\n{b}", "Sr. No. 1 {a} Sr. No. 2 {b}", "{a} Firm must {b}", "<td>{a}</td><td>{b}</td>", "-{a}\n-{b}", "\uf0b7 {a}\n\uf0b7 {b}", "\u25a0 {a}\n\u25a0 {b}", "Law - {a} Money - {b}", "{a} / {b}",
+    "{a};{b}", "(a) {a} and\n(b) {b}", "(a) {a} or\n(b) {b}", "{a} and\n{b}", "\u201c{a}\u201d \u201c{b}\u201d", "Two demands: {a}. Also: {b}"])
 def test_items_that_begin_with_a_small_letter_stay_apart(text):
     a, b = "be a company registered in the State since 2011", "have a turnover of Rs 4 crore in each year"
     said = text.format(a=a, b=b)
@@ -993,3 +996,13 @@ def test_a_sentence_that_runs_on_over_the_line_is_no_new_item():
     assert H.cut_text(text, "The offer holds a copy", "pages and the fee", ["Tender Sheets signed on all"]) == text
     text = "Fees are paid as per\nThe firm should own a depot in the State"
     assert "depot" not in H.cut_text(text, "Fees are paid as per", "words nobody printed", ["The firm must own a depot"])
+
+
+def test_another_word_is_no_misreading():
+    assert H._same_words("the duration of the offer".split(), "the duratoin of the offer".split()) and H._same_words("has a depot".split(), "have a depot".split())
+    for want, found in (("the validity of the bid", "the rejection of the bid"), ("validation of the bid", "rejection of the bid"), ("turnover of 25 crore", "turnover of 35 crore")):
+        assert not H._same_words(want.split(), found.split())
+    text = "The firm must submit an Earnest Money Deposit of INR 5,000 before the last day."
+    assert H.cut_text(text, "The firm must submit", "before the last day", ["The Earnest Money Deposit of"]) == text
+    text = "The firm knows and agrees that the Board may ask for proof of each fact."
+    assert H.cut_text(text, "The firm knows and", "proof of each fact", ["all the Board may ask for"]) == text
