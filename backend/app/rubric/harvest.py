@@ -2051,6 +2051,11 @@ _MUST_HAVE = re.compile(rf"(?i){_WHO}[^.;:]{{0,60}}?\b(?:must|shall|should|has\s
 _BARRED = re.compile(rf"(?i){_WHO}[^.;:]{{0,60}}?\b(?:must|shall|should)\s+not\b[^.;]{{0,60}}?\b(?:black-?\s?list\w*|debar\w*|ineligib\w+|banned|banning|de-?listed)\b")
 
 
+def barred(text: str) -> bool:
+    """A text that says who is kept out - itself, not a page of specifications with such a sentence in it."""
+    return len(_one_line(text)) <= 400 and bool(_BARRED.search(text))
+
+
 def own_conditions(text: str) -> list[str]:
     """The sentences of a passage that say by themselves what the bidder must have or must not be. The number and the name of a table row
     printed before a sentence and the label of the next one ('Condition 2:') are no part of it; a line that earns marks, a question of
@@ -2083,7 +2088,7 @@ def states_a_rule(row: dict) -> bool:
     """'No consortium shall be allowed', 'the bidder has to give an undertaking that OEM tools are used': conditions, whatever
     paper carries them. Acceptance of terms, truth of the information or authority to sign stay formalities."""
     text = str(row.get("requirement") or "")
-    if _NOT_ALLOWED.search(text) or _ONLY_THOSE.search(text) or _PARTY_REJECTED.search(text) or _ONE_BID.search(text) or _JV_SIZE.search(text) or _BARRED.search(text) or bid_by_wording(text):
+    if _NOT_ALLOWED.search(text) or _ONLY_THOSE.search(text) or _PARTY_REJECTED.search(text) or _ONE_BID.search(text) or _JV_SIZE.search(text) or barred(text) or bid_by_wording(text):
         return True
     m = _COMMITS.search(text)
     fact = _PRODUCT_FACT.search(text)

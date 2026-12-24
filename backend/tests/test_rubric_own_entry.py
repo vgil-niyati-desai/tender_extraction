@@ -856,3 +856,6 @@ def test_the_makers_own_record_is_a_condition_beside_the_bidders():
     page = {"file": "t.pdf", "page": 9, "doc_role": "rfp", "text": f"Technical Specification\n62 The pump shall run at 40 bar.\n63 {maker['requirement']}\n64 The casing shall be of steel."}
     rows, _ = place_harvested([], [dict(maker, harvested=True, category="other", rfp_page="p.9", source_file="t.pdf", section_heading="Technical Specification")], Says(), settings, [], [page])
     assert [r["stage"] for r in rows] == ["bid"]
+    sheet = "61 " + "The pump shall run at 40 bar with a casing of steel and a gauge on each side. " * 6 + maker["requirement"]
+    rows, _ = place_harvested([], [dict(maker, requirement=sheet, harvested=True, category="other", rfp_page="p.9", source_file="t.pdf", section_heading="Technical Specification")], Says(), settings, [], [dict(page, text=sheet)])
+    assert [r["stage"] for r in rows] == ["submission"]  # a page of specifications is not judged for one sentence in it
