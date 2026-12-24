@@ -374,9 +374,10 @@ def _own_papers(ctx: Ctx, person: dict[str, Any], type_: str) -> list[tuple[dict
 
 def _cite(bag: EvidenceBag, person: dict[str, Any], x: dict[str, Any], fact: str, supports: str) -> str | None:
     """The evidence of one finding: a line on a page, or the entry of the staff record (named by staff number)."""
+    whose_ = {"staff_id": str(person.get("id") or "")}
     if "record" in x:
-        return bag.add_record("staff", f"PMS staff record of {_label(person)}, education: {x['record']}", fact=fact, supports=supports, values={"recorded_degree": True})
-    return bag.add_quote(x["meta"], x["pages"], x["quote"], fact=fact, supports=supports, extracted_by="pattern", page=x["page"])
+        return bag.add_record("staff", f"PMS staff record of {_label(person)}, education: {x['record']}", fact=fact, supports=supports, values={"recorded_degree": True, **whose_})
+    return bag.add_quote(x["meta"], x["pages"], x["quote"], fact=fact, supports=supports, extracted_by="pattern", page=x["page"], values=whose_)
 
 
 def _of_the_kind(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, p: dict[str, Any], ecr: dict[str, Any], kind: str, ref: date) -> None:
@@ -515,7 +516,7 @@ def _certified(ctx: Ctx, ask: dict[str, Any], ref: date | None, bag: EvidenceBag
             if p in on_list or any("is on file" in reason for _, reason in looked):
                 why.append(f"{_label(p)}: {'; '.join(reason for _, reason in looked if reason)}")
             continue
-        kept = [bag.add_quote(x["meta"], x["pages"], x["quote"], fact=f"{_label(p)}: {x['says']}", supports=role, extracted_by="pattern", page=x["page"]) for x, _ in looked]
+        kept = [_cite(bag, p, x, f"{_label(p)}: {x['says']}", role) for x, _ in looked]
         if all(kept):
             held.append(_label(p))
             who.append(_named(p, shown=True))

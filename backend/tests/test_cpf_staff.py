@@ -224,3 +224,15 @@ def test_judge_stops_on_a_date_it_cannot_read_and_on_two_rows_with_one_id(tmp_pa
         _judge(tmp_path, monkeypatch, [one], when="soon")
     with pytest.raises(ValueError, match="same id"):
         _judge(tmp_path / "x", monkeypatch, [one, one])
+
+
+def test_judge_names_the_person_behind_every_paper_and_every_recorded_degree(tmp_path, monkeypatch):
+    from test_qualify_staff_roles import cv_text, manager
+
+    people = [manager(full_name="Asha Kumar", education=["BE(IT)"], cvs=[cv_text("Project Manager", "Jan 2012", degree="")]), {"full_name": "Ravi Shah", "education": ["MCA"]}]
+    rows = [{"id": "role", "requirement": "A Project manager, B.E.", "evidence_required": "CVs", "personnel": [{**MANAGER, "qualification": "B.E."}]},
+            {"id": "count", "requirement": "At least 2 IT professionals on its payroll", "personnel": [{"role": "IT professional", "count": 2}]}]
+    got, _ = _judge(tmp_path, monkeypatch, rows, people, on_return=("ASHA KUMAR", "RAVI SHAH"))
+    of = lambda i: {(e["staff_id"], e["degree_on_record"]) for p in got[i]["parts"] for e in p["proof"]}  # noqa: E731
+    assert got["role"]["verdict"] == got["count"]["verdict"] == M
+    assert of("role") == {("p1", False), ("p1", True)} and of("count") == {(None, False), ("p1", True), ("p2", True)}  # the return itself is nobody's paper

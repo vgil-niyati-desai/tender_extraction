@@ -176,8 +176,7 @@ def _answer(id_: str, v: dict[str, Any] | None) -> dict[str, Any]:
     parts, people = _parts(v), []
     for p, said in zip(v.get("parts") or [], parts):
         for who in p.get("people") or []:
-            label = re.compile(rf"\bstaff {re.escape(str(who.get('employee_code') or who['staff_id']))}(?!\w)")
-            people.append({"staff_id": who["staff_id"], "for": p.get("part"), "shown": who["shown"], "papers": list(dict.fromkeys(e["document"] for e in said["proof"] if e["document"] and label.search(str(e["shows"]))))})
+            people.append({"staff_id": who["staff_id"], "for": p.get("part"), "shown": who["shown"], "papers": list(dict.fromkeys(e["document"] for e in said["proof"] if e["document"] and e["staff_id"] == who["staff_id"]))})
     return {"id": id_, "verdict": v.get("verdict"), "error": v.get("error"), "parts": parts, "people": people, "gaps": v.get("gaps") or [], "explanation": v.get("explanation"), "review_reasons": v.get("review_reasons") or [],
             **{k: v.get(k) for k in ("proven_marks", "possible_marks", "needs_person_marks", "max_marks")}}
 
@@ -188,7 +187,7 @@ def _parts(v: dict[str, Any]) -> list[dict[str, Any]]:
     papers, out = {e["id"]: e for e in v.get("evidence") or []}, []
     for p in v.get("parts") or []:
         seen = [{"document": e.get("pms_doc_id"), "file": e.get("file_name"), "date": e.get("document_date"), "page": e.get("page"), "quote": e.get("quote"), "shows": e.get("fact"),
-                 "degree_on_record": bool((e.get("values") or {}).get("recorded_degree"))} for i in p.get("evidence_ids") or [] if (e := papers.get(i))]
+                 "degree_on_record": bool((e.get("values") or {}).get("recorded_degree")), "staff_id": (e.get("values") or {}).get("staff_id")} for i in p.get("evidence_ids") or [] if (e := papers.get(i))]
         proof = [e for e in seen if e["document"] and e["page"] or e["degree_on_record"]]
         out.append({"part": p.get("part"), "verdict": p.get("verdict"), "proof": proof, "also_seen": [e for e in seen if e not in proof]})
     return out
