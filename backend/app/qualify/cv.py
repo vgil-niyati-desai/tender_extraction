@@ -174,13 +174,55 @@ def degrees(pages: dict[int, str], ref: date | None = None) -> list[dict[str, An
     return out
 
 
+_LABEL = re.compile(r"^\W*(?:(?:job|position|current|present|last)\s+)?(?:title|designation|role|position|post)(?:\s+held)?\s*[:\-–]\s*|^\W*(?:worked|working)\s+as\s+(?:an?\s+)?|^\W*(?:as\s+)?(?:an?\s+)?", re.I)
+_DUTY = re.compile(r"\b(?:seek\w*|looking|aspir\w*|prepar\w*|train(?:ing|ed)|meetings?|reports?|reporting|interact\w*|discuss\w*|help(?:ed|ing)?|follow\w*|handl\w*|objective|desired|applied|applying|"
+                   r"interview\w*|hiring|recruit\w*|to\s+become|want\w*|wish\w*|and\s+team)\b", re.I)
+_PIECE = re.compile(r"\s*(?:[|,;:()•–—]|\s-\s|\bat\b|\bin\b|\bfor\b|\bfrom\b|\bsince\b)\s*", re.I)
+
+
+def _title_line(line: str) -> str:
+    """What a line beside the dates of a job says as its title: its first piece; '' for a sentence or a duty."""
+    if len(line.split()) > 10 or _DUTY.search(line):
+        return ""
+    return next((x for x in _PIECE.split(_LABEL.sub("", line, count=1)) if x.strip()), "").strip()
+
+
 def says_role(pages: dict[int, str], fits: Any) -> dict[str, Any] | None:
-    """The first line under a heading for work, or of the CV's head, that names the role; ``fits(line)`` decides."""
+    """A dated job whose title is the role: the title stands on the line with the dates, or opens one of the two lines above or below it. The head of a CV, a wish, a
+    duty and a project line name a role without the person having held it. ``fits(words)`` decides."""
     lines = sections(pages)
-    for kind, page, line in [x for x in lines if x[0] == "work"] + [x for x in lines if x[0] is None][:8]:
-        if len(line.split()) <= 16 and fits(line):
+    for job in jobs(pages):
+        at = next((n for n, (_, page, line) in enumerate(lines) if page == job["page"] and (line == job["quote"] or job["quote"].startswith(f"{line} "))), None)
+        if at is None:
+            continue
+        if len(job["quote"].split()) <= 20 and not _DUTY.search(job["quote"]) and fits(job["quote"]):
+            return {"page": job["page"], "quote": job["quote"]}
+        for step in (-1, 1):
+            for n in (at + step, at + 2 * step):
+                if not 0 <= n < len(lines) or lines[n][:2] != lines[at][:2] or _SPAN.search(lines[n][2]):
+                    break  # the next job begins
+                if (title := _title_line(lines[n][2])) and fits(title):
+                    return {"page": lines[n][1], "quote": _quote(lines, n)}
+    return None
+
+
+def names_role(pages: dict[int, str], fits: Any) -> dict[str, Any] | None:
+    """A line that names the role without a dated job: the head of the CV, the position it was made for, a project. Shown to a person, proves nothing."""
+    lines = sections(pages)
+    for page, line in [x[1:] for x in lines if x[0] in ("work", "projects")] + [x[1:] for x in lines if x[0] is None][:8]:
+        if (title := _title_line(line)) and fits(title):
             return {"page": page, "quote": line}
     return None
+
+
+_WRITTEN = re.compile(r"^\W*(?:date|dated|updated(?:\s+on)?|last\s+updated(?:\s+on)?)\b\s*[:\-–.]?\s*(?P<d>.{4,24})$", re.I)
+
+
+def written_on(pages: dict[int, str]) -> date | None:
+    """The day a CV was written, where a line of its own says so ('Date: 05/05/2016')."""
+    from . import patterns as P
+    found = [d for _, line in _lines(pages) if (m := _WRITTEN.match(line)) and (d := P.parse_tender_date(m.group("d")))]
+    return max(found, default=None)
 
 
 _PROPOSED = re.compile(r"^\W*(?:\d+\W+)?(?:proposed\s+position|position\s+title|job\s+title\s+of\s+(?:the\s+)?candidate)\b\s*[:\-–]?\s*(?P<what>.*)$", re.I)

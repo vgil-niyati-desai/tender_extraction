@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from . import checks as C
+from .cv import _DEGREES
 
 FROM_RECORD = "degree from PMS record, certificate not attached"
 
@@ -26,7 +27,8 @@ BACHELOR, MASTER = {"BE", "BTECH", "BCA", "BSC", "BBA", "BCOM", "BA"}, {"ME", "M
 ENGINEER = {"BE", "BTECH", "ME", "MTECH"}
 _LIKE = {"BE": {"BTECH"}, "BTECH": {"BE"}, "ME": {"MTECH"}, "MTECH": {"ME"}, "PGDBM": {"PGDM"}}  # the same degree under the name of another university
 _HIGHER = {"BE": {"ME", "MTECH"}, "BTECH": {"ME", "MTECH"}, "BCA": {"MCA"}, "BSC": {"MSC"}, "BCOM": {"MCOM"}, "BBA": {"MBA"}, "BA": {"MA"}}
-_UNFINISHED = re.compile(r"\bp[eu]rsu?ing\b|\bappear|\bfinal\b|\b[FST]Y\b|\bincomplete\b|\bdropped\b|\bdiscontinued\b|\b(?:I{1,3}|[1-4])(?:st|nd|rd|th)\s+year\b|\bexpected\b|\bawaited\b", re.I)
+_UNFINISHED = re.compile(r"\bATKT\b|\bback\s?logs?\b|\brunning\b|\bcontinu|\bfail|\bdrop\s?out\b|\bstudying\b|\b(?:I{1,3}|[1-4])(?:st|nd|rd|th)\s+yr\b|\bbonafide\b|\bp[eu]rsu?ing\b|\bappear|\bfinal\b|\b[FST]Y\b|\bincomplete\b|\bdropped\b|\bdiscontinued\b|\b(?:I{1,3}|[1-4])(?:st|nd|rd|th)\s+year\b|\bexpected\b|\bawaited\b", re.I)
+_COURSE = re.compile(r"\bcertificate\s+course\b|\bcertificate\s+in\b|\(\s*\w+\s+course\s*\)", re.I)
 _LOWER = re.compile(r"^\W*(?:\w+\s+){0,3}(?:dip?lom\w*|dimploma|dmploma|depolama|poly(?:technic)?|ITI)\b", re.I)
 
 _FIELDS = (  # short forms only in capitals
@@ -55,7 +57,7 @@ def recorded(person: dict[str, Any], year: int | None = None) -> list[dict[str, 
         years = [int(y) for y in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", entry)]
         if _LOWER.search(entry):  # 'POLY(IT)BE(IT)': the degree stands behind the diploma
             entry = entry.partition(")")[2].strip()
-        if not entry or _UNFINISHED.search(entry) or (year and years and max(years) >= year):
+        if not entry or _COURSE.search(entry) or _UNFINISHED.search(entry) or (year and years and max(years) >= year):
             continue
         bare = re.sub(r"\([^)]*\)?", lambda m: " " * len(m.group(0)), entry)  # 'BE(ME)' is a mechanical B.E., no M.E.
         found = sorted((m.start(), name) for name, rx in _NAMES if (m := rx.search(bare)))
@@ -101,15 +103,36 @@ def holds(degrees: list[dict[str, Any]], ask: dict[str, Any]) -> dict[str, Any] 
     return next((d for d in degrees if d["degree"] in ask["degrees"] and not ask["unread"] and (not ask["fields"] or ask["fields"] & d["fields"])), None)
 
 
+def is_a_job(kind: str) -> bool:
+    """'network engineers', 'software professionals', 'technical support staff': what the people do, which no degree shows (DECISIONS 22 is about education only)."""
+    if re.search(r"\b(?:developers?|programmers?|testers?|administrators?|analysts?|architects?|designers?|managers?|support|network\w*|security|software|hardware|cloud|database|field|service|maintenance)\b", kind, re.I):
+        return True
+    return bool(re.search(r"\bengineers?\b", kind, re.I)) and not re.search(r"\bgraduate|\bqualified\b", kind, re.I)
+
+
+_AWARDED = re.compile(r"\bconfer\w*|\baward\w*|\bpassing\s+certificate\b|\bconvocation\b|\badmitted\s+to\s+the\s+degree\b|\bdegree\s+of\b|\b(?:has|have|having)\s+(?:duly\s+)?passed\b|\bpassed\s+the\b", re.I)
+_NO_DEGREE_PAPER = re.compile(r"\bbona\s?fide\b|\btransfer\s+certificate\b|\bleaving\s+certificate\b|\bprovisional\s+admission\b|\bmigration\b|\bsemester\b|\bstatement\s+of\s+marks?\b|\bmarks?\s?-?\s?(?:sheet|memo|list)\b|"
+                              r"\bgrade\s+(?:card|sheet)\b|\bfail(?:ed|s)?\b|\bATKT\b|\bis\s+a\s+student\b|\bstudying\b|\badmit\s+card\b|\bhall\s+ticket\b", re.I)
+
+
+def on_paper(text: str, year: int | None = None) -> list[dict[str, Any]]:
+    """The degrees a page confers, with their line. None from a mark sheet, a bonafide or transfer certificate, or a page that only names a degree. Capitals decide here:
+    'to be' is no B.E."""
+    if _NO_DEGREE_PAPER.search(text) or not _AWARDED.search(text):
+        return []
+    lines = [x.strip() for x in text.split("\n") if any(rx.search(re.sub(r"\b(?:TO|WILL|SHALL|MAY|CAN|MUST|NOT)\s+BE\b", "", x)) for _, rx in _DEGREES)]
+    return [{**d, "entry": x} for x in lines if len(x) <= 160 for d in recorded({"education": [re.sub(r"^.*?\bdegree\s+of\s+", "", x, flags=re.I)]}, year)]
+
+
 def of_kind(degrees: list[dict[str, Any]], kind: str) -> dict[str, Any] | None:
     """The recorded degree that makes a person one of the kind a headcount asks for ('technically qualified', 'IT professionals'). None for a kind that is a job
     ('developers') or says nothing a degree could show ('experts')."""
-    if re.search(r"\b(?:developers?|programmers?|testers?|certified)\b", kind, re.I):
+    if is_a_job(kind) or re.search(r"\bcertified\b", kind, re.I):
         return None
     computing = next((d for d in degrees if "computing" in d["fields"] and d["degree"] in ENGINEER | {"MCA", "BCA", "BSC", "MSC"}), None)
-    if re.search(r"\b(?-i:IT|ICT)\b|\bsoftware\b|\bcomputer\b", kind, re.I):
+    if re.search(r"\b(?-i:IT|ICT)\b", kind, re.I):
         return computing
-    if re.search(r"\btechnical|\bqualified\b|\bengineers?\b", kind, re.I):
+    if re.search(r"\btechnical|\bqualified\b|\bgraduate\s+engineers?\b|\bengineering\s+graduates?\b", kind, re.I):
         return computing or next((d for d in degrees if d["degree"] in ENGINEER), None)
     return (degrees or [None])[0] if re.search(r"\bgraduates?\b", kind, re.I) else None
 

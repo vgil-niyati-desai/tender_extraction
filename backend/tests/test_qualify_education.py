@@ -13,7 +13,8 @@ from backend.app.qualify import education as E
     ("BACHELOR OF COMPUTER ENGINEERING", ["BE"], {"computing"}), ("MASTERS OF COMPUTER APPLICATION", ["MCA"], {"computing"}), ("MSC(CONPUTER SCIENCE)", ["MSC"], {"computing"}),
     ("B.SC. (PCM)", ["BSC"], set()), ("MBA(FINANCE & MARKETING)", ["MBA"], {"finance", "marketing"}),
     ("MCA PURSUING", [], set()), ("PURSUING(B.COM)", [], set()), ("TY B.COM", [], set()), ("BA Final", [], set()), ("DIPLOMA IN COMPUTER ENGINEERING", [], set()),
-    ("HSC (COMPUTER SCIENCE)", [], set()), ("ITI", [], set()), ("CCNA", [], set())])
+    ("HSC (COMPUTER SCIENCE)", [], set()), ("ITI", [], set()), ("CCNA", [], set()), ("BE(IT) ATKT", [], set()), ("BE(IT) BACKLOG", [], set()), ("BE(IT) RUNNING", [], set()), ("BE(IT) FAILED", [], set()),
+    ("BE(IT) 2ND YR", [], set()), ("BE(IT) DROPOUT", [], set()), ("B.E. STUDYING", [], set()), ("CERTIFICATE COURSE IN BSC NURSING", [], set())])
 def test_an_entry_is_read_as_it_stands(entry, degrees, fields):
     got = E.recorded({"education": [entry]})
     assert [d["degree"] for d in got] == degrees and set().union(*(d["fields"] for d in got)) == fields

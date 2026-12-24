@@ -29,7 +29,7 @@ class PMS:
             for k, text in enumerate(p.pop("cvs", [])):
                 ids.append(f"cv{n}-{k}")
                 self.docs[ids[-1]] = ({"id": ids[-1], "file_name": f"{ids[-1]}.pdf", "document_type": "Resume CV"}, {"1": text})
-            self.people.append({"id": f"p{n}", "employee_code": f"E{n}", "full_name": f"Asha{n} Example", "company": "VGIL", "date_of_joining": "2015-01-01",
+            self.people.append({"id": f"p{n}", "employee_code": f"E{n}", "full_name": f"Asha{n} Example", "company": "VGIL", "date_of_joining": "1997-01-01",
                                 "cv_document_ids": ids, **p})
         for n, text in enumerate(papers, 1):
             self.docs[f"c{n}"] = ({"id": f"c{n}", "file_name": f"c{n}.pdf", "document_type": "Certification"}, {"1": text})
@@ -390,7 +390,7 @@ EXPERTS = {"title": "Technical experts", "requirement": "The bidder must have at
 NAMES = ("ASHA KUMAR", "RAVI SHAH", "MEENA RAO", "ASHA B KUMAR")
 
 
-def _experts(tmp_path, row_=EXPERTS, *, papers=(0, 1, 2), on_return=NAMES[:3], text="B.Tech Computer Engineering, passed on 12.06.2012", cvs=None, payroll=160):
+def _experts(tmp_path, row_=EXPERTS, *, papers=(0, 1, 2), on_return=NAMES[:3], text="has been awarded the degree of B.Tech in Computer Engineering\n12.06.2012", cvs=None, payroll=160):
     """People 0 to 2 of the register, each with a paper filed as theirs, against a payroll return."""
     people = [{"full_name": n.title(), "cvs": [cvs] if cvs else []} for n in NAMES[:3]]
     make = PMS.__init__
@@ -420,7 +420,7 @@ def test_enough_people_of_the_return_with_a_paper_of_their_own_meet_it(tmp_path)
     {"on_return": NAMES[:2]},  # the third is not on the return
     {"on_return": (*NAMES[:3], NAMES[3])},  # two members could be the same person
     {"text": "has completed Software Basics 101, 12.06.2012"}, {"text": "Certificate of Participation, Software workshop, 12.06.2012"},  # courses
-    {"text": "B.Tech Computer Engineering, passed on 12.05.2026"},  # after the bid
+    {"text": "has been awarded the degree of B.Tech in Computer Engineering\n12.05.2026"},  # after the bid
     {"papers": (), "cvs": cv_text("Software Developer", "Jan 2012")}])  # the tender does not take CVs
 def test_who_does_not_count_as_an_expert_of_the_return(tmp_path, case):  # DECISIONS 21.4
     assert _experts(tmp_path, **case)["verdict"] == PARTIAL
@@ -544,3 +544,105 @@ def test_a_degree_makes_nobody_a_developer_and_a_skill_course_no_expert(tmp_path
     jobs = {"requirement": "The bidder must have at least 2 software developers on its payroll", "personnel": [{"role": "software developers", "count": 2}]}
     assert _educated(tmp_path, "BE(IT)", "MCA", **jobs)["verdict"] == UTV  # a named role, for which a CV must speak
     assert _experts(tmp_path, text="Microsoft Certificate for Skill Competency 12.06.2012")["verdict"] == PARTIAL
+
+
+# ---------------------------------------------------------------- review of bd11b7a: each of these must not end as Meets
+
+def _jobs(head, job):
+    return f"Curriculum Vitae\n{head}\nWork Experience\n{job}\nEducation\nB.E. (Computer), Example University, 2006 - 2010\n"
+
+
+SALES = "Sales Officer, Example Soft Pvt Ltd (Jan 2012 - Present)"
+
+
+@pytest.mark.parametrize("head, job", [
+    ("Seeking a position as Project Manager", SALES), ("Project Manager", SALES), ("Office Assistant", SALES + "\nPrepared weekly reports for the Project Manager"),
+    ("Trainer", "Trainer, Example Soft Pvt Ltd (Jan 2012 - Present)\nTraining to Project Manager and team"), ("Clerk", "Clerk, Example Soft Pvt Ltd (Jan 2012 - Present)\nDaily meetings, Project Manager, client")])
+def test_r1_a_line_that_names_the_role_is_no_job(head, job):
+    [got] = judge([{"designation": "PROJECT MANAGER", "cvs": [_jobs(head, job)]}], row(years=5))
+    assert got["verdict"] == UTV
+
+
+@pytest.mark.parametrize("job", ["Project Manager, Example Soft Pvt Ltd (Jan 2012 - Present)", "Example Soft Pvt Ltd (Jan 2012 - Present)\nProject Manager", "Designation: Project Manager\nExample Soft Pvt Ltd (Jan 2012 - Present)",
+                                 "Project Manager\nExample Soft Pvt Ltd, Nagpur\nJan 2012 - Present", "Jan 2012 - Present\nExample Soft Pvt Ltd\nWorking as a Project Manager"])
+def test_r1_the_title_of_a_dated_job_is_the_role_in_every_usual_layout(job):
+    assert judge([{"designation": "PROJECT MANAGER", "cvs": [_jobs("Asha", job)]}], row(years=5))[0]["verdict"] == MEETS
+
+
+@pytest.mark.parametrize("proof", ["Experience certificates from the employers", "HR certificate", None])
+def test_r2_a_cv_shows_the_role_only_where_a_cv_is_the_proof(proof):
+    assert judge([manager()], {**row(), "evidence_required": proof})[0]["verdict"] == PARTIAL
+
+
+@pytest.mark.parametrize("who, verdict", [("software engineers", PARTIAL), ("network engineers", PARTIAL), ("technical support engineers", PARTIAL), ("software professionals", PARTIAL), ("engineers", PARTIAL),
+                                          ("graduate engineers", MEETS), ("technically qualified persons", MEETS), ("IT professionals", MEETS)])
+def test_r3_a_degree_shows_a_qualification_and_never_a_job(tmp_path, who, verdict):
+    assert _educated(tmp_path, "BE(IT)", "MCA", requirement=f"The bidder must have at least 2 {who} on its payroll", personnel=[{"role": "employees", "count": 2}])["verdict"] == verdict
+
+
+@pytest.mark.parametrize("name, more, meets", [("Asha Prakash Kumar", {}, False), ("Asha P Kumar", {}, False), ("Asha D Kumar", {}, True), ("Asha Dinesh Kumar", {}, True), ("Asha Kumar", {}, True), ("Mr Asha Kumar", {}, True),
+                                               ("Asha Kumar", {"date_of_joining": "2026-01-20"}, False)])
+def test_r4_a_name_on_the_payroll_return_must_agree_in_full_and_the_person_have_joined(tmp_path, name, more, meets):
+    asks = {"title": "IT staff", "requirement": "The bidder must have at least 1 IT professionals on its payroll", "category": "manpower_strength", "stage": "bid", "personnel": [{"role": "IT professionals", "count": 1}]}
+    got = _scored(tmp_path, asks, payroll=160, people=[{"full_name": name, "education": ["BE(IT)"], **more}], on_return=("ASHA DINESH KUMAR",))["criteria"][0]
+    assert (got["verdict"] == MEETS) is meets
+    assert any("a person confirms: staff E1 (line 1)" in r for r in got["review_reasons"]) is (not meets and not more)
+
+
+NO_DEGREE = ["Statement of Marks\nhas passed the degree of Bachelor of Engineering (Computer) Semester I\nResult: FAIL\n12.06.2008", "Bonafide Certificate\nis a student of the degree of Bachelor of Engineering (Computer)\n12.06.2008",
+             "has been awarded the degree of Bachelor of Engineering (Computer)\n12.06.2026", "Bachelor of Engineering (Computer)\n12.06.2008"]
+
+
+@pytest.mark.parametrize("text, meets", [("has been awarded the degree of Bachelor of Engineering (Computer)\n12.06.2008", True), *((t, False) for t in NO_DEGREE)])
+def test_r5_a_paper_that_only_names_a_degree_confers_none(text, meets):
+    pms = PMS([manager(cvs=[cv_text("Project Manager", "Jan 2012", degree="")])])
+    pms.people[0]["full_name"] = "Asha Example"
+    pms.docs["d"] = ({"id": "d", "file_name": "d.pdf", "document_type": "Educational Certificate", "employee_id": "p1"}, {"1": "Asha Example\n" + text})
+    [got] = judge(None, {**row(qualification="B.E."), "evidence_required": "CVs and degree certificates"}, pms=pms)
+    assert (verdicts(got)["degree"] == MEETS) is meets
+
+
+@pytest.mark.parametrize("text", ["Example Institute of Technology\nhas been awarded the degree of Bachelor of Commerce\n12.06.2012", "Example College of Engineering\nTransfer Certificate\n12.06.2012",
+                                  "Diploma in Computer Engineering\nhas been awarded\n12.06.2012", "Example Software Ltd\nBest Salesperson Award\n12.06.2012", *NO_DEGREE])
+def test_r5_a_technical_word_on_a_paper_makes_nobody_qualified(tmp_path, text):
+    row_ = {**EXPERTS, "requirement": "The bidder must have at least 3 technically qualified professionals on its payroll"}
+    assert _experts(tmp_path, row_, text=text)["verdict"] == PARTIAL
+
+
+def test_r5_a_professional_certificate_with_a_known_name_does(tmp_path):
+    assert _experts(tmp_path, text="AWS Certified Solutions Architect - Associate\nIssue Date: 12.06.2025, valid until 12.06.2028")["verdict"] == MEETS
+
+
+@pytest.mark.parametrize("text", ["PMP Mock Test Score Report\n05.05.2024", "Your application for PMP has been received\n05.05.2024", "PMP examination admit card\n05.05.2024", "Invoice: PMP certified training voucher\n05.05.2024",
+                                  "This certifies registration for PMP\n05.05.2024"])
+def test_r6_a_page_that_names_a_certificate_awards_none(text):
+    pms = PMS([manager()])
+    pms.people[0]["full_name"] = "Asha Example"
+    pms.docs["c"] = ({"id": "c", "file_name": "c.pdf", "document_type": "Certification", "employee_id": "p1"}, {"1": "Asha Example\n" + text})
+    [got] = judge(None, row(qualification="PMP certified"), pms=pms)
+    assert verdicts(got)["certificate"] == UTV
+
+
+def test_r7_a_job_that_still_runs_in_an_old_cv_ends_with_the_cv():
+    old = "Curriculum Vitae\nProject Manager\nDate: 5 May 2016\nWork Experience\nProject Manager, Example Soft Pvt Ltd (Jan 2014 - Present)\n"
+    [got] = judge([{"designation": "PROJECT MANAGER", "cvs": [old], "date_of_joining": "2025-06-01"}], row(years=10))
+    assert got["verdict"] != MEETS and any("counted up to 05.2016" in g for g in got["gaps"])
+    undated = old.replace("Date: 5 May 2016\n", "")
+    [got] = judge([{"designation": "PROJECT MANAGER", "cvs": [undated], "date_of_joining": "2025-06-01"}], row(years=10))
+    assert got["verdict"] == MEETS and "11.4 years" in got["explanation"] and any("counted up to 06.2025" in r for r in got["review_reasons"])
+
+
+@pytest.mark.parametrize("said, rule", [
+    ("Employees of group companies will be ignored.", "out"), ("Staff of sister concerns shall be disregarded.", "out"), ("The staff of the parent company or subsidiaries is ineligible.", "out"),
+    ("Only employees on the direct rolls of the bidder, and not of its group companies, count.", "out"), ("The bidder may have subsidiary companies. Their staff shall not be counted.", "out"),
+    ("Employees of group companies need a separate annexure.", "ask"), ("Staff of subsidiaries shall also be considered.", ""), ("The bidder must have 100 employees.", "")])
+def test_r8_words_about_related_companies_and_staff_are_never_passed_over(said, rule):
+    assert staff.staff_of_others({"pq_criteria": [{"requirement": said}]})[0] == rule
+
+
+def test_r9_a_recorded_degree_carries_the_degree_and_nothing_else():
+    from backend.app.qualify.policy import enforce_part
+    proof = [{"id": "E1", "quote_verified": True, "extracted_by": "pms_record", "values": {"recorded_degree": True}}]
+    ask = lambda name, kind: enforce_part({"part": name, "check_type": kind, "verdict": MEETS, "evidence_ids": ["E1"]}, proof)["verdict"]  # noqa: E731
+    assert ask("Project Manager: degree", "staff_roles") == MEETS
+    assert ask("Project Manager: years of experience", "staff_roles") == PARTIAL and ask("ISO: degree", "certification") == PARTIAL
