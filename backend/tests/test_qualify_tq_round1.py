@@ -111,3 +111,60 @@ def test_an_abbreviated_paper_is_written_out_in_the_question(monkeypatch):
     for text in ("GST, PAN and COI: 5 marks", "GST, PAN and Certificate of Incorporation (COI): 5 marks"):
         M.evaluate_item(ctx, {"id": "T", "title": "Regulatory documentation (GST, PAN)", "description": text, "max_marks": 5, "evidence_required": ""})
     assert "Certificate of Incorporation (COI)" in seen[0] and seen[1].count("Certificate of Incorporation") == 1
+
+
+# ---------------------------------------------------------------- 'similar works' that the row does not define
+
+
+def _judged(attributes, **kw):
+    a = {"project": "Portal of a labour board", "status": "close", "work_type": "close", "shows": [1, 2], "missing": [], "caveats": ["related but different kind of system (work type close): counts at most as Partially Meets"], **kw}
+    return {"attributes": [{"n": n, "text": t, "core": c} for n, (t, c) in enumerate(attributes, 1)], "assessments": [a]}
+
+
+SCOPE = [("Development of a web portal, chatbot and WhatsApp bot", True), ("Work performed in India", True)]                  # taken from the tender's subject, not from the row
+SIMILAR = "The bidder should have minimum 5 years of experience in similar works in India."
+
+
+def test_similar_work_that_nobody_defined_may_be_of_a_close_kind():
+    part = _judged(SCOPE)
+    E.settle_similar(part, SIMILAR)
+    assert part["assessments"][0]["status"] == "match" and part["assessments"][0]["caveats"] == []
+
+
+@pytest.mark.parametrize("part, requirement", [
+    (_judged(SCOPE, shows=[2], missing=[1]), SIMILAR), (_judged(SCOPE, shows=[2]), SIMILAR), (_judged(SCOPE, work_type="different"), SIMILAR), (_judged(SCOPE, status="related"), SIMILAR), (_judged(SCOPE, disputed=True), SIMILAR),
+    (_judged(SCOPE, caveats=["related but different kind of system (work type close): counts at most as Partially Meets", "only one of the two readings lists it"]), SIMILAR),
+    (_judged(SCOPE, caveats=["its papers are dated after the bid"]), SIMILAR),
+    (_judged(SCOPE), "Experience in similar works. Similar work means a web portal for a sports body."), (_judged(SCOPE), "Two similar ERP projects in India."),
+    (_judged([("Road resurfacing works", True)], shows=[1]), "Similar works of road resurfacing in the last 5 years."),        # the row names its kind; no word table knows it
+    (_judged([("Hospital housekeeping", True)], shows=[1]), "Three such contracts for hospital housekeeping."), (_judged([], shows=[]), SIMILAR)])
+def test_must_not_make_another_kind_of_work_similar(part, requirement):
+    before = [dict(a) for a in part["assessments"]]
+    E.settle_similar(part, requirement)
+    assert part["assessments"] == before
+
+
+# ---------------------------------------------------------------- years in a line of work: the official register first
+
+
+def _years_row(monkeypatch, since, text, marks=10):
+    asked = []
+    monkeypatch.setattr(E, "registered_since", lambda ctx, field: {"year": since, "clear": True, "evidence": {"id": "r", "pms_doc_id": "d", "file_name": "copyright.pdf", "page": 1, "quote": f"{since} IND"}} if since else None)
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: asked.append(cat) or {"id": "x", "requirement": req, "check_types": [cat], "verdict": "Unable to Verify", "explanation": "", "parts": [], "evidence": [], "review_reasons": []})
+    from datetime import date
+    ctx = SimpleNamespace(llm=SimpleNamespace(enabled=False, unguarded="test of the rules alone"), tender={}, bid_date=date(2026, 6, 1), identity={"incorporated": date(1997, 1, 1)}, ambiguities=[])
+    return M.evaluate_item(ctx, {"id": "T", "title": "Years in software development", "description": text, "max_marks": marks, "evidence_required": ""}), asked
+
+
+SLABS = "Experience of the company in software development. 5 to 10 yrs = 5 marks; > 10 yrs = 10 marks"
+
+
+def test_the_register_alone_settles_a_years_row_without_the_judge(monkeypatch):
+    row, asked = _years_row(monkeypatch, 2008, SLABS)
+    assert (row["verdict"], row["proven_marks"]) == ("Meets", 10.0) and "experience_similar_works" not in asked and "Copyright Register since 2008" in row["summary"]
+
+
+@pytest.mark.parametrize("since, text", [(2019, SLABS), (None, SLABS), (2008, "Years of completed software projects delivered to clients. 5 to 10 yrs = 5 marks; > 10 yrs = 10 marks")])
+def test_past_work_is_still_read_when_the_register_is_not_enough(monkeypatch, since, text):
+    row, asked = _years_row(monkeypatch, since, text)
+    assert "experience_similar_works" in asked and row["proven_marks"] < 10.0

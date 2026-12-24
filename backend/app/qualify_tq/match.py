@@ -404,18 +404,31 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
                         "to_get": f"its earliest work order in {field}" if field else None})
         possible_y = age
         proven_y = None if field or E.held_back(age_v) else age
-    if field:
-        v = r.take(r.ask(ctx, item, f"The bidder should have minimum {int(top)} years of experience in {field}.",
-                            "experience_similar_works", part=".b"))
+    asked_of_the_field = f"The bidder should have minimum {int(top)} years of experience in {field}."
+    reg = E.registered_since(ctx, field) if field and ref and E.asks_time_in_field(text) else None
+    reg_y = round((ref - datetime(reg["year"], 12, 31).date()).days / 365.25, 1) if reg else 0.0
+    own_software = {"unit": f"own software in the Copyright Register since {reg['year']}: {reg_y:g} years", "years": reg_y, "status": E.PROVEN, "evidence_ids": [reg["evidence"]["id"]],
+                    "_evidence": [reg["evidence"]], "why": [], "to_get": None} if reg else None
+    if own_software and s["kind"] in ("bands", "all_or_nothing", "per_unit") and s.get("measure") in (None, "years") and s.get("readable") and \
+            S.marks_for(s, reg_y) >= s["max_marks"] - 1e-9 and reg_y >= asked_years:
+        # the official register alone earns the full marks: no judge has to read sixty papers to say so again
+        r.measured.append(asked_of_the_field)
+        r.questions.append("experience_similar_works")
+        r.units.insert(0, own_software)
+        proven_y, possible_y = reg_y, max(possible_y or 0, reg_y)
+        r.notes.append("the Copyright Register shows the time in this field; past projects were not read for it")
+    elif field:
+        v = r.take(r.ask(ctx, item, asked_of_the_field, "experience_similar_works", part=".b"))
         ev = E.evidence_of(v)
         p = next((p for p in v["parts"] if p.get("duration")), None)
         d = (p or {}).get("duration") or {}
         if d.get("years_since_first"):
-            ok = d.get("anchored_on") == "match" and not E.open_conditions(v, E._EXP)
+            whole = not E.open_conditions(v, E._EXP)
+            ok = d.get("anchored_on") == "match" and whole
             # the years run from work that was done: the first project needs its completion paper, else the first one that has it
             units, r.rejected = E.project_units(ctx, v, count_clients=False, counts_years=True)
-            done = sorted((min(str(x[0]) for x in u["dates"]), u) for u in units if u["status"] == E.PROVEN and u.get("dates")) if ok and ref else []
-            if ok and d.get("first_project") not in [u["unit"] for u in units if u["status"] == E.PROVEN]:
+            done = sorted((min(str(x[0]) for x in u["dates"]), u) for u in units if u["status"] == E.PROVEN and u.get("dates")) if whole and ref else []
+            if d.get("first_project") not in [u["unit"] for u in units if u["status"] == E.PROVEN] or not ok:
                 ok = False
                 if done:
                     start, u = min(done, key=lambda x: x[0])
@@ -445,12 +458,9 @@ def years(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
                     r.units.insert(0, {"unit": f"{a['project']} (from {start}): {y:g} years", "years": y, "status": E.PROVEN, "evidence_ids": got,
                                        "_evidence": [ev[i] for i in got], "why": ["the paper shows when the activity began; it need not show finished work"], "to_get": None})
                     proven_y = y
-            reg = E.registered_since(ctx, field)
-            if reg and (y := round((ref - datetime(reg["year"], 12, 31).date()).days / 365.25, 1)) > (proven_y or 0):
-                e = reg["evidence"]
-                r.units.insert(0, {"unit": f"own software in the Copyright Register since {reg['year']}: {y:g} years", "years": y, "status": E.PROVEN, "evidence_ids": [e["id"]],
-                                   "_evidence": [e], "why": [], "to_get": None})
-                proven_y = y
+            if own_software and reg_y > (proven_y or 0):
+                r.units.insert(0, own_software)
+                proven_y = reg_y
             possible_y = max(possible_y or 0, proven_y or 0) or None
     if s["kind"] != "person" and s.get("measure") in (None, "years"):
         full = bool(proven_y) and S.marks_for(s, proven_y) >= s["max_marks"] - 1e-9

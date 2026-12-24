@@ -20,7 +20,7 @@ from backend.app.qualify import periods as R
 from backend.app.qualify import kinds, pipeline, single, unread, versions
 from backend.app.qualify.context import PROOF_RANK, Ctx
 from backend.app.qualify.experience import (AWARD_DOCS, award_amounts, by_client, client_identity, completion_proof, distinct_projects, lookback,
-                                            needs_completion_proof, required_counts, status_date)
+                                            needs_completion_proof, required_counts, status_date, keyword_terms, similar_undefined)
 from backend.app.qualify.quotes import verify_quote
 
 from . import items as I
@@ -371,6 +371,31 @@ def separately_asked(requirement: str, one: str, other: str) -> bool:
         return False
     join = r"\s*(?:,?\s*(?:and|&|as\s+well\s+as)\s+(?:also\s+|the\s+)?|,\s*)"
     return any(re.search(r"(?<!\w)" + re.escape(a) + join + re.escape(b) + r"(?!\w)", text) for a, b in ((one, other), (other, one)))
+
+
+_KIND_CLOSE = "related but different kind of system"
+_SAYS_WHAT_IS_SIMILAR = re.compile(r"\bsimilar\b[^.;]{0,60}(?:\b(?:means?|mean|defined|refers?|viz|namely|i\.\s?e|e\.\s?g|such\s+as|like|including|includes?)\b|[:(])|\b(?:means?|defined\s+as)\b[^.;]{0,40}\bsimilar\b", re.I)
+
+
+def says_only_similar(requirement: str) -> bool:
+    """The row asks for 'similar works' and does not say what is similar, neither by a definition nor by naming a kind of work."""
+    return bool(re.search(r"\bsimilar\b", requirement, re.I)) and similar_undefined(requirement, keyword_terms({"requirement": requirement}, requirement)) and not _SAYS_WHAT_IS_SIMILAR.search(requirement)
+
+
+def settle_similar(part: dict[str, Any], requirement: str) -> None:
+    """'Similar' undefined: a project that shows every asked point in both readings is similar work, also when the judge calls its kind of system 'close' and not 'same'; that is what the word says.
+    Any other doubt about the project (one reading only, a missing point, a date, the client) keeps it where it is, and it still needs its completion paper (_hold_to_completion)."""
+    if not says_only_similar(requirement):
+        return
+    core = {a["n"] for a in part.get("attributes") or [] if a.get("core")}
+    # the judge took the kind of work from the tender's own subject: a core point none of whose words stand in the row. 'Similar works of road resurfacing' names its kind, whatever a word table knows
+    said = whole_row.limits(requirement)
+    if not any(a.get("core") and (words := whole_row.limits(str(a.get("text") or ""))) and not words & said for a in part.get("attributes") or []):
+        return
+    for a in part.get("assessments") or []:
+        if a["status"] == "close" and a.get("work_type") == "close" and core and core <= set(a.get("shows") or []) and not a.get("missing") and not a.get("disputed") and not a.get("part_only") and \
+                a.get("caveats") and all(str(c).startswith(_KIND_CLOSE) for c in a["caveats"]):
+            a.update(status="match", caveats=[], similar="the row asks for similar work and does not say what is similar")
 
 
 def one_step_short(ctx: Ctx, part: dict[str, Any], by_id: dict[str, dict], row_id: str, requirement: str) -> None:
@@ -794,6 +819,7 @@ def project_units(ctx: Ctx, verdict: dict[str, Any], *, count_clients: bool, wan
     widened = only_the_rows_words(p, str(verdict.get("requirement") or ""))
     names = {a["n"]: a["text"] for a in p.get("attributes") or []}
     settle_counts(ctx, p, str(verdict.get("requirement") or ""))
+    settle_similar(p, str(verdict.get("requirement") or ""))
     settle_client_kind(ctx, p, by_id, str(verdict.get("requirement") or ""))
     one_step_short(ctx, p, by_id, str(verdict.get("id")), str(verdict.get("requirement") or ""))
     needs_done = needs_completion_proof(verdict.get("evidence_required"))
