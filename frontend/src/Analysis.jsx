@@ -16,6 +16,8 @@ import Eligibility from './sections/Eligibility.jsx'
 import Technical from './sections/Technical.jsx'
 import Amendments from './sections/Amendments.jsx'
 import Conditions from './sections/Conditions.jsx'
+import Commercial from './sections/Commercial.jsx'
+import FinancialBid from './sections/FinancialBid.jsx'
 import Documents from './sections/Documents.jsx'
 import Decision from './sections/Decision.jsx'
 
@@ -29,6 +31,8 @@ export const SECTIONS = [
   { key: 'technical', label: 'Technical', next: 'How the technical bid is marked', Component: Technical },
   { key: 'amendments', label: 'Amendments', next: 'What the corrigenda and pre-bid replies changed', Component: Amendments },
   { key: 'conditions', label: 'Submission & other conditions', short: 'Conditions', shortEarly: true, title: 'Submission requirements, other conditions & contract terms', next: 'How to submit, and the contract terms', Component: Conditions },
+  { key: 'commercial', label: 'Commercial terms', short: 'Commercial', next: "Contract terms beside VGIL's limits", Component: Commercial },
+  { key: 'financial', label: 'Financial bid', short: 'Financial', next: 'What to quote, and traps in the price rules', Component: FinancialBid },
   { key: 'documents', label: 'Documents', title: 'Documents, points to check & reports', next: 'Tender files and points to check', Component: Documents },
   { key: 'decision', label: 'Bid decision', short: 'Decision', title: 'Bid / No-bid decision & audit log', next: 'Record bid or no-bid, with the reason', Component: Decision },
 ]

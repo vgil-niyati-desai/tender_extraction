@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
                           "rows": v["counts"], "extraction_calls": [
                               {k: c.get(k) for k in ("purpose", "section", "think", "finish_reason", "outcome", "usage")}
                               for c in result.calls]}, indent=1))
-        status = 0 if result.complete else 2
+        status = 0 if result.complete and not result.block_gaps else 2
     except (RubricError, GatewayError) as error:
         print(f"[rubric] FAILED: {error}", file=sys.stderr)
         write_json_atomic(out / "pages.json", [{k: p.get(k) for k in ("file", "page", "method", "unconfirmed", "notes", "text")}

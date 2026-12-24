@@ -1,0 +1,113 @@
+{
+ "schema": "risk-profile/1",
+ "version": "2026-12-24-default",
+ "note": "All values are defaults, Vansh to confirm. To confirm one, fill in confirmed_by and confirmed_on (YYYY-MM-DD). An empty value means: a person compares.",
+ "limits": {
+  "performance_security_pct_max": {
+   "value": 5,
+   "unit": "%",
+   "label": "Highest performance guarantee",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "retention_pct_max": {
+   "value": 10,
+   "unit": "%",
+   "label": "Highest share of the price held back",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "payment_days_max": {
+   "value": 45,
+   "unit": "days",
+   "label": "Longest wait for payment of an invoice",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "pay_when_paid_allowed": {
+   "value": false,
+   "unit": "yes/no",
+   "label": "Paid only after the buyer's own client has paid",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "delay_pct_per_week_max": {
+   "value": 0.5,
+   "unit": "%",
+   "label": "Highest damages for one week of delay",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "delay_cap_pct_max": {
+   "value": 10,
+   "unit": "%",
+   "label": "Highest cap on delay damages",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "delay_without_cap_allowed": {
+   "value": false,
+   "unit": "yes/no",
+   "label": "Delay damages without a cap",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "sla_cap_pct_max": {
+   "value": 10,
+   "unit": "%",
+   "label": "Highest cap on service deductions",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "uptime_pct_max": {
+   "value": 99.5,
+   "unit": "%",
+   "label": "Highest uptime VGIL agrees to without asking delivery",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "warranty_months_max": {
+   "value": 12,
+   "unit": "months",
+   "label": "Longest warranty inside the price",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "liability_pct_max": {
+   "value": 100,
+   "unit": "%",
+   "label": "Highest limit of liability, of the contract value",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "unlimited_liability_allowed": {
+   "value": false,
+   "unit": "yes/no",
+   "label": "Liability without a limit",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "termination_notice_days_min": {
+   "value": 30,
+   "unit": "days",
+   "label": "Shortest notice when the buyer ends the contract without fault",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "ip_all_to_client_allowed": {
+   "value": false,
+   "unit": "yes/no",
+   "label": "The buyer owns the whole software",
+   "why": "VGIL's own products (E-Banker, IBS) must stay VGIL's",
+   "confirmed_by": null,
+   "confirmed_on": null
+  },
+  "arbitrator_named_by_client_allowed": {
+   "value": false,
+   "unit": "yes/no",
+   "label": "The buyer alone names the arbitrator",
+   "confirmed_by": null,
+   "confirmed_on": null
+  }
+ }
+}

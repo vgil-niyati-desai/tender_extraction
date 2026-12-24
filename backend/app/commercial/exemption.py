@@ -1,0 +1,54 @@
+"""Is VGIL exempt from the EMD or the tender fee? The class check of the eligibility matcher answers it; here is only what that check cannot
+know: whom the clause names, and that an NSIC registration, a start-up recognition or a government order is not shown by a Udyam certificate.
+
+An exemption is an option: without it the EMD is paid. No answer here says that VGIL fails the tender.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Any
+
+from ..kind_gate.gate import gate_pq_row
+from ..kind_gate.kinds import passed
+from ..qualify.checks import _enterprise_class_part
+from ..qualify.context import Ctx, EvidenceBag
+from ..qualify.policy import DNM, MEETS, UTV
+
+PAY = "Without an exemption the EMD or fee is paid as the tender asks."
+_ASK = {"MSE": "Micro and Small Enterprises (MSEs)", "MSME": "Micro, Small and Medium Enterprises (MSME)"}
+_OPEN = {"NSIC": "an NSIC registration", "startup": "a start-up recognition", "orders": "the government order the tender refers to"}
+
+
+def _year(day: date) -> str:
+    y = day.year - (day.month < 4)
+    return f"{y}-{(y + 1) % 100:02d}"
+
+
+def judge(row: dict[str, Any], ctx: Ctx, ok: set[str] | None = None) -> dict[str, Any]:
+    """One exemption clause. ``ok``: the kinds the app may decide (rule 13); the answer of a closed kind is for a person."""
+    who = row.get("who") or []
+    out = {"id": row["id"], "verdict": None, "explanation": "", "evidence": [], "needs_review": [], "if_not": PAY, "person_decides": False}
+    if who == ["none"]:
+        return {**out, "explanation": "The tender allows no exemption."}
+    if not who or "none" in who:
+        return {**out, "verdict": UTV, "person_decides": True, "explanation": "Whom the tender exempts could not be read."}
+    if "orders" in who:  # whoever is named, the order decides
+        return {**out, "verdict": UTV, "person_decides": True, "explanation": f"It depends on {_OPEN['orders']}, which is not in the tender."}
+    size, others = next((c for c in ("MSME", "MSE") if c in who), None), [w for w in who if w in _OPEN]
+    if size is None:
+        return {**out, "verdict": UTV, "person_decides": True, "explanation": f"It needs {' or '.join(_OPEN[w] for w in others)}; look for the certificate."}
+    bag = EvidenceBag(row["id"])
+    p = _enterprise_class_part(ctx, {"title": "Exemption", "requirement": _ASK[size]}, bag)
+    review = list(p.get("needs_review") or [])
+    years = {e["values"].get("year") for e in bag.items if e["values"].get("year")}
+    if ctx.bid_date and years and _year(ctx.bid_date) not in years:
+        review.append(f"The certificate's last class is for {max(years)}; the bid falls in {_year(ctx.bid_date)}. Print the current certificate.")
+        p = {**p, "verdict": UTV}  # the class is set anew every year: last year's is missing evidence, neither proof nor failing (DECISIONS 14.2)
+    if p["verdict"] == MEETS and size == "MSME" and any(e["values"].get("class") == "medium" for e in bag.items):
+        review.append("VGIL is Medium. If the authority means Micro and Small only, the EMD is due: ask before the last date.")
+    if p["verdict"] == DNM and others:  # another way is open, and nobody looked down it
+        p = {**p, "verdict": UTV, "explanation": f"Not by size: {p['explanation']}. The tender also accepts {' or '.join(_OPEN[w] for w in others)}; look for the certificate."}
+    gated = gate_pq_row({"id": row["id"], "verdict": p["verdict"], "explanation": p["explanation"], "parts": [p], "evidence": bag.items, "needs_review": review}, passed("eligibility") if ok is None else ok)
+    papers = [{k: e.get(k) for k in ("pms_doc_id", "file_name", "page", "quote", "fact")} for e in bag.items]
+    return {**out, "verdict": gated["verdict"], "person_decides": bool(gated.get("person_decides")), "explanation": re.sub(r"\n+", " ", gated["explanation"]), "evidence": papers, "needs_review": review}

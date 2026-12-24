@@ -1,0 +1,89 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import { AnalysisContext } from '../components/ui.jsx'
+import { CommercialTerms } from '../sections/Commercial.jsx'
+import { PriceSheet } from '../sections/FinancialBid.jsx'
+import { TERM_GROUPS, countFlags, gapsOf, groupTerms } from '../lib/commercial.js'
+
+const block = (more) => ({ state: 'found', complete: true, warnings: [], counts: { pages: 9, pages_answered: 9, pages_blank: 0 }, ...more })
+const status = (more) => ({ commercial_terms: block(more), price_schedule: block(more), price_rules: block(more) })
+const term = (id, topic, flag, more) => ({ id, topic, flag, text: `clause ${id}`, file: 'rfp.pdf', page: 3, reasons: [`why ${id}`], limit_confirmed: null, ...more })
+const DATA = {
+  read: true, status: status(), silent: { topics: ['a limit of liability'], all_pages_read: true }, profile: { version: 'x', problems: [], unconfirmed: 15 }, exemption: null, can_check_exemption: true,
+  terms: [term('CT-1', 'performance_security', 'inside', { limit_confirmed: false }), term('CT-2', 'delay_damages', 'outside'), term('CT-3', 'emd_exemption', 'info'), term('CT-4', 'new_topic', 'check')],
+  price_lines: [{ id: 'PL-1', item_no: '1', text: 'Core banking', quantity: '26', quantity_unit: 'Branch', file: 'rfp.pdf', page: 5 }],
+  price_rules: [{ id: 'PR-1', topic: 'tax_basis', text: 'except GST', file: 'rfp.pdf', page: 19 }, { id: 'PR-2', topic: 'tax_basis', text: 'including GST', file: 'rfp.pdf', page: 39 }],
+  findings: [{ kind: 'conflict', topic: 'tax_basis', text: 'The tender says two things.', rows: ['PR-1', 'PR-2'] }],
+}
+const html = (node) => renderToStaticMarkup(<AnalysisContext.Provider value={{ view: { overview: { methodLine: 'QCBS 70:30' }, docs: null }, openSource: () => {}, printAll: true }}>{node}</AnalysisContext.Provider>)
+
+describe('commercial terms', () => {
+  it('shows every term once, an unknown topic too, the ones to look at first', () => {
+    const page = html(<CommercialTerms data={DATA} />)
+    for (const t of DATA.terms) expect(page.split(`data-item="ct:${t.id}"`)).toHaveLength(2)
+    expect(page.indexOf('ct:CT-2')).toBeLessThan(page.indexOf('ct:CT-1'))
+    expect(groupTerms(DATA.terms).at(-1).rows[0].id).toBe('CT-4')
+    expect(countFlags(DATA.terms)).toEqual({ outside: 1, check: 1, inside: 1, info: 1 })
+  })
+
+  it('never says that a term is accepted or met, and says that limits are defaults', () => {
+    const page = html(<CommercialTerms data={DATA} />)
+    expect(page).not.toMatch(/>\s*(?:Meets|Accepted|OK)\s*</)
+    expect(page).toContain('default limit, not confirmed')
+    expect(page).toContain('15 limits are defaults')
+  })
+
+  it('shows an exemption answer of a closed kind as a decision for a person', () => {
+    const exemption = { checked_at: '2026-12-24T10:00:00Z', by: 'A', answers: [{ id: 'CT-3', verdict: 'Unable to Verify', person_decides: true, explanation: 'Found: Medium.', if_not: 'Without it the EMD is paid.', evidence: [{ file_name: 'udyam.pdf', page: 1, quote: '2025-26 Medium' }], needs_review: ['Print the current certificate.'] }] }
+    const page = html(<CommercialTerms data={{ ...DATA, exemption }} />)
+    for (const t of ['A person decides', 'udyam.pdf, p.1', 'Print the current certificate.', 'the EMD is paid']) expect(page).toContain(t)
+  })
+})
+
+describe('financial bid', () => {
+  it('puts the traps before the lines, with both passages, and fills in no price', () => {
+    const page = html(<PriceSheet data={DATA} />)
+    expect(page.indexOf('finding:tax_basis')).toBeLessThan(page.indexOf('pl:PL-1'))
+    expect(page).toContain('except GST')
+    expect(page).toContain('including GST')
+    expect(page).toContain('The app fills in no price.')
+    expect(page).not.toMatch(/₹|<input/)
+  })
+
+  it('says that the checks do not see everything when they find nothing', () => {
+    expect(html(<PriceSheet data={{ ...DATA, findings: [] }} />)).toContain('They do not see everything')
+  })
+})
+
+describe('what was not read', () => {
+  const gap = { complete: false, warnings: ['no answer for 1 of 9 pages: rfp.pdf p.6'], counts: { pages: 9, pages_answered: 8, pages_blank: 0 } }
+
+  it('is said on both pages before any row', () => {
+    const data = { ...DATA, status: status(gap), silent: { ...DATA.silent, all_pages_read: false } }
+    for (const page of [html(<CommercialTerms data={data} />), html(<PriceSheet data={data} />)]) {
+      expect(page).toContain('Not everything was read.')
+      expect(page).toContain('rfp.pdf p.6')
+      expect(page).toContain('8 of 9 pages read')
+      expect(page.indexOf('data-gaps')).toBeLessThan(page.indexOf('data-item'))
+    }
+    expect(html(<CommercialTerms data={data} />)).toContain('look yourself first')
+    expect(gapsOf(status(gap))).toEqual(gap.warnings)
+    expect(gapsOf(status({ complete: false, warnings: [] }))).toEqual(['not complete'])
+  })
+
+  it('stays quiet when everything was read, and says when nothing was', () => {
+    expect(html(<CommercialTerms data={DATA} />)).not.toContain('Not everything was read')
+    expect(html(<CommercialTerms data={{ ...DATA, read: false }} />)).toContain('Analyse it again')
+    expect(html(<CommercialTerms data={null} error="The terms could not be loaded (500)." />)).toContain('could not be loaded')
+  })
+})
+
+it('has a plain name for every topic the extraction can give', async () => {
+  const fs = await import('node:fs')
+  const source = fs.readFileSync(new URL('../../../backend/app/rubric/commercial_financial.py', import.meta.url), 'utf8')
+  const topics = (name) => [...source.split(`${name} = {`)[1].split('\n}')[0].matchAll(/^ {4}"(\w+)":/gm)].map((m) => m[1])
+  const { RULE_LABELS } = await import('../lib/commercial.js')
+  expect(topics('TERMS').filter((t) => !TERM_GROUPS.some((g) => g.topics[t]))).toEqual([])
+  expect(topics('RULES').filter((t) => !RULE_LABELS[t])).toEqual([])
+  expect(topics('TERMS').length).toBeGreaterThan(20)
+})

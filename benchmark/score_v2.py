@@ -538,7 +538,78 @@ def score(key: dict, r: dict, src_dir: str | None) -> dict:
     return {"passed": passed, "total": len(head), "accuracy": round(100 * passed / max(1, len(head)), 1),
             "by_section": {k: f"{v[0]}/{v[1]}" for k, v in by.items()},
             "failures": [i for i in head if not i["ok"]],
-            "ambiguities_found": f"{sum(a['found'] for a in amb)}/{len(amb)}", "ambiguities": amb}
+            "ambiguities_found": f"{sum(a['found'] for a in amb)}/{len(amb)}", "ambiguities": amb,
+            **({"terms": terms} if (terms := score_terms(key, r)) else {})}
+
+
+def score_terms(key: dict, r: dict) -> dict | None:
+    """Contract terms, price rules and price lines (NEEDS_CD.md), apart from the headline. None when the key has none of them.
+
+    A key entry is found by a row of its topic on one of its pages (or with its words); its values are then compared one by one. A row of a
+    topic the key lists in ``not_stated`` is invented. One output row answers one key entry."""
+    blocks = {b: key.get(b) for b in ("commercial_terms", "price_rules", "price_schedule")}
+    if not any(blocks.values()) and not key.get("not_stated"):
+        return None
+    by: dict[str, dict] = {}
+    failures = []
+
+    def slot(topic):
+        return by.setdefault(topic, {"asked": 0, "found": 0, "values": 0, "page": 0, "invented": 0})
+
+    def words(v):
+        return set(re.findall(r"[a-z0-9]{3,}", norm(v)))
+
+    def like(a, b):
+        x, y = words(a), words(b)
+        return len(x & y) / max(1, min(len(x), len(y)))
+
+    def on_page(k, row):
+        pages = {int(p) for p in re.findall(r"\d+", json.dumps(k.get("pages") or k.get("page") or ""))}
+        return int(num(row.get("page")) or -1) in pages and (not k.get("file") or norm(k["file"]) == norm(row.get("file")))
+
+    for block, entries in blocks.items():
+        rows = [x for x in r.get(block) or [] if isinstance(x, dict)]
+        used: set[int] = set()
+        for k in entries or []:
+            line = block == "price_schedule"
+            topic, said = ("price_line", k.get("item")) if line else (str(k.get("topic")), k.get("quote"))
+            s_ = slot(topic)
+            s_["asked"] += 1
+            open_rows = [(like(said, x.get("text")), on_page(k, x), n) for n, x in enumerate(rows) if n not in used and (line or x.get("topic") == topic)]
+            open_rows = [c for c in open_rows if c[0] >= 0.6 or (c[1] and not line and c[0] >= 0.3)]
+            if not open_rows:
+                failures.append({"topic": topic, "what": "not found", "key": str(said)[:120]})
+                continue
+            _, right_page, n = max(open_rows)
+            used.add(n)
+            row = rows[n]
+            s_["found"] += 1
+            s_["page"] += right_page
+            fields = {"item_no": "item_no", "quantity": "quantity", "unit": "quantity_unit"} if line else {f: f for f in ("number", "unit", "per", "base", "cap", "who")}
+            wrong = []
+            for f, out in fields.items():
+                want, got = k.get(f), row.get(out)
+                if want in (None, "", []):
+                    continue
+                if f == "who":
+                    ok = {norm(x) for x in (want if isinstance(want, list) else [want])} == {norm(x) for x in got or []}
+                elif num(want) is not None and not re.search(r"[A-Za-z]", str(want)):
+                    ok = num(want) is not None and num(got) is not None and abs(num(want) - num(got)) < 1e-9
+                else:
+                    ok = norm(want) == norm(got)
+                if not ok:
+                    wrong.append(f"{f}: {got!r}, key {want!r}")
+            s_["values"] += not wrong
+            if wrong or not right_page:
+                failures.append({"topic": topic, "what": "; ".join(wrong) or f"page {row.get('page')}, key {k.get('pages') or k.get('page')}", "key": str(said)[:120]})
+    for topic in key.get("not_stated") or []:
+        extra = [x for b in ("commercial_terms", "price_rules") for x in r.get(b) or [] if isinstance(x, dict) and x.get("topic") == topic]
+        if extra:
+            slot(topic)["invented"] += len(extra)
+            failures.append({"topic": topic, "what": "invented", "key": str(extra[0].get("text"))[:120]})
+    total = {f: sum(v[f] for v in by.values()) for f in ("asked", "found", "values", "page", "invented")}
+    status = r.get("block_status") or {}
+    return {"total": total, "by_topic": by, "failures": failures, "not_complete": sorted(b for b in blocks if (status.get(b) or {}).get("complete") is not True)}
 
 
 def main():
@@ -561,6 +632,12 @@ def main():
     print(f"{key.get('tender_id')}: {s['passed']}/{s['total']} = {s['accuracy']}%  {s['by_section']}  ambiguities {s['ambiguities_found']}")
     for f in s["failures"]:
         print(f"  FAIL [{f['section']}] {f['check']}: {f['detail']}")
+    if t := s.get("terms"):
+        n = t["total"]
+        print(f"  terms and prices: found {n['found']}/{n['asked']}, values right {n['values']}/{n['asked']}, page right {n['page']}/{n['asked']}, invented {n['invented']}"
+              + (f"  NOT COMPLETE: {', '.join(t['not_complete'])}" if t["not_complete"] else ""))
+        for f in t["failures"]:
+            print(f"  FAIL [{f['topic']}] {f['what']}: {f['key']}")
     if a.json:
         Path(a.json).write_text(json.dumps(s, indent=2, ensure_ascii=False))
 

@@ -1,0 +1,65 @@
+import { Card, Chip, Empty, Lead, Quote, SourceChips, useAnalysis } from '../components/ui.jsx'
+import TermsRead from '../components/TermsRead.jsx'
+import { FINDING, RULE_LABELS, refOf, useCommercial } from '../lib/commercial.js'
+
+export function PriceSheet({ data, error }) {
+  const { view } = useAnalysis()
+  const lines = data?.price_lines || []
+  const rules = data?.price_rules || []
+  const byId = Object.fromEntries([...lines, ...rules].map((r) => [r.id, r]))
+  return (
+    <TermsRead data={data} error={error}>
+      {view?.overview.methodLine && <p>Evaluation: <strong>{view.overview.methodLine}</strong></p>}
+      <Card title="Look at these first" count={data?.findings.length || undefined}>
+        {data?.findings.length ? (
+          <ul className="plain">
+            {data.findings.map((f, i) => (
+              <li key={i} data-item={`finding:${f.topic}`}>
+                <Chip tone={FINDING[f.kind]?.tone || 'warn'}>{FINDING[f.kind]?.label || f.kind}</Chip> {f.text}
+                {f.rows.map((id) => byId[id]).filter(Boolean).map((r) => (
+                  <div key={r.id}><Quote text={r.text} label={f.governs?.includes(r.id) ? 'Governs now' : 'Text in the tender'} /><SourceChips refs={[refOf(r)]} /></div>
+                ))}
+              </li>
+            ))}
+          </ul>
+        ) : <Empty>The checks found nothing. They do not see everything: read the price rules below.</Empty>}
+      </Card>
+      <Card title="What has to be quoted" count={lines.length || undefined} sub="The app fills in no price.">
+        {lines.length === 0 ? <Empty>No price lines were read from the tender.</Empty> : (
+          <div className="table-wrap"><table className="grid">
+            <thead><tr><th>No.</th><th>Item</th><th>Quantity</th><th>Unit</th><th>Source</th></tr></thead>
+            <tbody>{lines.map((x) => (
+              <tr key={x.id} data-item={`pl:${x.id}`}>
+                <td className="num">{x.item_no}</td>
+                <td>{x.section && <div className="muted small">{x.section}</div>}{x.text}{x.unread && <div className="verify-note">A figure of this line could not be confirmed: look at the page.</div>}</td>
+                <td className="num">{x.quantity}</td><td>{x.quantity_unit}</td>
+                <td><SourceChips refs={[refOf(x)]} /></td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        )}
+      </Card>
+      <Card title="Rules for the price" count={rules.length || undefined}>
+        {rules.length === 0 ? <Empty>No price rules were found.</Empty> : (
+          <div className="table-wrap"><table className="grid">
+            <tbody>{rules.map((r) => (
+              <tr key={r.id} data-item={`pr:${r.id}`}>
+                <td><strong>{RULE_LABELS[r.topic] || r.topic}</strong></td><td><Quote text={r.text} /></td><td><SourceChips refs={[refOf(r)]} /></td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        )}
+      </Card>
+    </TermsRead>
+  )
+}
+
+export default function FinancialBid() {
+  const { jobId } = useAnalysis()
+  return (
+    <div className="section">
+      <Lead>What the price bid must contain, and where the price rules contradict themselves or are easy to get wrong. The portal&rsquo;s own form is the one to fill in.</Lead>
+      <PriceSheet {...useCommercial(jobId)} />
+    </div>
+  )
+}
