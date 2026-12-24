@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import Analysis, { SECTIONS } from '../Analysis.jsx'
 import { AnalysisContext } from '../components/ui.jsx'
 import { CommercialTerms } from '../sections/Commercial.jsx'
 import { PriceSheet } from '../sections/FinancialBid.jsx'
@@ -86,4 +87,13 @@ it('has a plain name for every topic the extraction can give', async () => {
   expect(topics('TERMS').filter((t) => !TERM_GROUPS.some((g) => g.topics[t]))).toEqual([])
   expect(topics('RULES').filter((t) => !RULE_LABELS[t])).toEqual([])
   expect(topics('TERMS').length).toBeGreaterThan(20)
+})
+
+it('stands inside the conditions tab, and the financial bid follows the technical one', () => {
+  const keys = SECTIONS.map((x) => x.key)
+  expect(keys).not.toContain('commercial')
+  expect(keys[keys.indexOf('technical') + 1]).toBe('financial')
+  const page = renderToStaticMarkup(<Analysis jobId="x" job={{ status: 'complete' }} rubric={{}} printAll files={{ files: [] }} />)
+  expect(page.split('id="commercial-terms"')).toHaveLength(2)
+  expect(page.split('data-section="conditions"')[1].split('data-section=')[0]).toContain('id="commercial-terms"')
 })

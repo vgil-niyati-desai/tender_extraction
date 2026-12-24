@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { humanize, STAGES } from '../lib/format.js'
 import { Card, Empty, Lead, Segmented, useAnalysis, Value } from '../components/ui.jsx'
 import { CriteriaTable } from './Criteria.jsx'
+import Commercial from './Commercial.jsx'
 import { placePoints } from '../lib/bid.js'
 
 export default function Conditions() {
@@ -41,6 +42,9 @@ export default function Conditions() {
           <CriteriaTable rows={rows.filter((r) => r.stage === stage)} grouped={stage === 'submission'} showStage={false} points={points} />
         </>
       )}
+
+      <h3 id="commercial-terms">Commercial terms</h3>
+      <Commercial />
 
       <Card title="Contract terms" count={view.contract.length || undefined}>
         {view.contract.length === 0 ? (
