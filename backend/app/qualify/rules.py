@@ -166,8 +166,9 @@ def certificate_verdict(required_family: str, required_version: str | None, held
         return {"verdict": PARTIAL, "explanation": f"{required_family}:{best.get('version')} valid until {best['valid_until'].isoformat()}, but the certificate in PMS is dated "
                 f"{best['issued'].isoformat()}, after the bid date {bid_date.isoformat()}", "chosen": best, "notes": notes, "noncompliance": []}
     if ok_version:
+        replaced = f", the edition that replaced {required_family}:{required_version}: that one can no longer be certified" if version_note else ""
         return {"verdict": MEETS, "explanation": f"{required_family}:{best.get('version')} valid until "
-                f"{best['valid_until'].isoformat()} (bid date {bid_date.isoformat()})", "chosen": best,
+                f"{best['valid_until'].isoformat()} (bid date {bid_date.isoformat()}){replaced}", "chosen": best,
                 "notes": notes, "noncompliance": []}
     return {"verdict": PARTIAL, "explanation": f"{required_family} certificate valid on the bid date but version "
             f"differs", "chosen": best, "notes": notes, "noncompliance": []}

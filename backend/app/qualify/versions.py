@@ -106,6 +106,9 @@ def stated_versions(crit: dict[str, Any]) -> list[tuple[str, str]]:
     for v in crit.get("variants") or []:
         text = " ".join(str(v.get("text") or v.get("quote") or "").split()) if isinstance(v, dict) else ""
         theirs = checks._content(text)
+        cut = text.rstrip(" .\u2026")
+        if len(cut) >= 60 and own.lower().startswith(cut.lower()):
+            continue  # the beginning of this very text, cut off: no other version
         if text and theirs != mine and not re.search(r"_{3,}|-{4,}|\.{5,}", text) and len(mine & theirs) >= max(3, 0.6 * len(mine), 0.6 * len(theirs)):
             out.append((" ".join(str(v.get("difference") or "two places of the tender differ").split()), text))
     return list(dict.fromkeys(out))

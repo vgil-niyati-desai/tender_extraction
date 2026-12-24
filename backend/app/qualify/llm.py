@@ -17,6 +17,9 @@ FAST_MODEL = "gemma-4-26b-a4b"   # classification, query expansion, project shor
 JUDGE_MODEL = "qwen3.8-27b"      # similarity / experience judgement
 
 
+MOST_TOKENS = 16000  # of one answer
+
+
 class LLMDisabled(RuntimeError):
     pass
 
@@ -68,6 +71,9 @@ class QualifyLLM:
             try:
                 return parse_json_lenient(result.content)
             except (ValueError, json.JSONDecodeError):
+                if attempt == 0 and str(getattr(result, "finish_reason", "")) == "length":
+                    max_tokens = min(2 * max_tokens, MOST_TOKENS)  # cut off in the middle: the same question with more room, not a repair under the same limit
+                    continue
                 if attempt == 0:
                     messages = messages + [{"role": "assistant", "content": result.content[:4000]},
                                            {"role": "user", "content": "That was not a single valid JSON object. "

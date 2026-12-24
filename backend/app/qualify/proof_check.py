@@ -129,6 +129,8 @@ provides least minimum min not less more or above s nos no number i ii iii iv v 
 bid bids tender proposal rfp he she own itself main lead member consortium partner partners firms held requirement requirements subject clause evidenced valid jv joint venture service provider however note further mandatory compulsory during made undertaken received filed earned maintained obtained documentary example case namely both rs inr rupees only of""".split())
 # words that restrict wherever they stand; they are never free when nobody accounts for them
 _TIGHT = {"not", "only", "each", "every", "all", "no", "own", "itself", "both"}
+# '... as lead member of a consortium', 'in joint venture', 'as a partner firm': in which part the work was done is a condition; 'the bidder or consortium partner should have' is not
+_ROLE = re.compile(r"\b(?:as|in|through)\s+(?:an?\s+|the\s+)?(?:(?:lead|main|prime|sole)\s+)?(?:members?|partners?|consortium|joint\s+venture|jv)\b(?:\s+(?:of|in)\s+(?:an?\s+|the\s+)?(?:consortium|joint\s+venture|jv)|\s+(?:member|partner|firm))?", re.I)
 _HAND_IN = re.compile(r"\b(?:cop(?:y|ies)\s+of|self[\s-]*attested|certificates?\s+(?:from|by|duly|of|shall|should|to)|supporting\s+documents?|documentary\s+(?:proof|evidence)|"
                       r"to\s+be\s+(?:submitted|enclosed|attached|furnished|provided)|(?:should|shall|must)\s+be\s+(?:attached|enclosed|submitted|furnished)|"
                       r"evidence\s+of|in\s+support\s+(?:of|to)|as\s+per\s+annexure|undertaking|letter\s*head|submit|enclos\w+|furnish)\b", re.I)
@@ -1131,7 +1133,8 @@ def verify(condition: str, answer: Any, papers: list[Paper], bid: date | None, p
             return i + 1 < len(tokens) and tokens[i + 1][0] in ("shall", "should", "must", "will", "has", "is", "may")
         return tokens[i][0] in ("certification", "certifications", "certificate", "certificates") and bool({i - 1, i - 2} & covered)
 
-    gone = [i for i, t in enumerate(tokens) if not mark(i) and not noun(i) and not any(a <= t[1] < b for a, b in fig.done) and i not in covered and i not in away and (t[0] in _TIGHT or t[0] not in _FREE)]
+    role = {i for m in _ROLE.finditer(condition) for i, t in enumerate(tokens) if m.start() <= t[1] < m.end() and t[0] not in ("a", "an", "the", "of")}
+    gone = [i for i, t in enumerate(tokens) if not mark(i) and not noun(i) and not any(a <= t[1] < b for a, b in fig.done) and i not in covered and i not in away and (t[0] in _TIGHT or t[0] not in _FREE or i in role)]
     solid = set().union(*[e["at"] for e in entries if shown(e)] or [set()])
     calculated = {tokens[i][0] for a, b in fig.done for i in range(len(tokens)) if a <= tokens[i][1] < b}
     for group, at in _groups(gone, tokens, condition):

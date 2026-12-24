@@ -86,42 +86,96 @@ def test_a_mode_without_a_winner_lets_nothing_through(run, monkeypatch, tmp_path
     assert got["verdict"] == "Unable to Verify" and "no second check is set" in got["explanation"]
 
 
-def test_the_second_judge_has_the_last_word():
-    """Decided on 23 Dec 2026; the splitting is not asked."""
-    from backend.app.qualify import proof_check
-
-    assert stand.STAND == "winner" and stand.WINNER is proof_check.winner
+def test_one_check_by_kind_has_the_last_word():
+    """Fix round 1, 24 Dec 2026; the splitting is not asked."""
+    assert stand.STAND == "winner" and stand.WINNER is stand.by_kind
 
 
-class _Judge:
-    """The model of the run as the second judge asks it."""
+@pytest.mark.parametrize("checks, part, asked", [
+    (["turnover"], "Average turnover", "cover"), (["legal_entity", "years_in_business"], "Years in business", "cover"), (["tax_registration", "certification"], "GST registration", "cover"),
+    (["similar_experience"], "Similar work", "papers"), (["personnel"], "Engineers", "papers"), (["own_or_oem"], "Vendor of the product", "papers"), (["turnover", "similar_experience"], "Average turnover", "papers")])
+def test_what_the_papers_say_about_work_staff_and_products_is_read_anew(monkeypatch, checks, part, asked):
+    from backend.app.qualify import cover, proof_check
+    monkeypatch.setattr(cover, "winner", lambda ctx, case: "cover")
+    monkeypatch.setattr(proof_check, "winner", lambda ctx, case: "papers")
+    assert stand.by_kind(None, {"row": {"checks": checks, "parts": [{"part": part, "verdict": "Meets", "formality": False}]}}) == asked
+
+
+class _Cover:
+    """The model of the run as the coverage check asks it: one answer after the other."""
     enabled, judge_model, fast_model = True, "m", "m"
 
-    def __init__(self, listed, reject="no", words=""):
-        self.listed, self.reject, self.words, self.asked = listed, reject, words, []
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), []
 
     def json_call(self, purpose, system, user, **k):
         self.asked.append((purpose, user))
-        return self.listed if purpose == "proof_list" else {"reason": "x", "words": self.words, "reject": self.reject}
+        return self.answers.pop(0) if self.answers else None
 
 
-def _real(tmp_path, llm, row=GST):
-    ctx = _ctx(tmp_path, IDENTITY_DOCS, IDENTITY_PAGES)
+def _says(*demands):
+    return {"demands": [{"words": w, "by": by, "covered": c, "why": "x"} for w, by, c in demands]}
+
+
+def _real(tmp_path, llm, row=GST, docs=(), pages=None):
+    ctx = _ctx(tmp_path, [*IDENTITY_DOCS, *docs], {**IDENTITY_PAGES, **(pages or {})})
     ctx.llm = llm
     return PL.evaluate(ctx, row)
 
 
-def test_the_real_second_judge_is_asked_and_never_told_our_answer(tmp_path):
-    llm = _Judge(None)
+def test_a_meets_stands_when_every_demand_has_its_result(tmp_path):
+    llm = _Cover(_says(("valid GST registration", [1], "yes")))
     got = _real(tmp_path, llm)
-    assert got["verdict"] == "Unable to Verify" and got["not_done"] and not got["not_confirmed"] and got["last_word"]["error"]  # no answer: run again
-    assert [p for p, _ in llm.asked] == ["proof_list"] and "Meets" not in llm.asked[0][1] and "Condition: The bidder should have valid GST registration." in llm.asked[0][1]
+    assert got["verdict"] == "Meets" and [p for p, _ in llm.asked] == ["cover"]
+    assert "CONDITION: The bidder should have valid GST registration." in llm.asked[0][1] and "1. GST registration: registered under GST" in llm.asked[0][1]
 
 
-def test_what_the_real_second_judge_does_not_find_is_named(tmp_path):
-    asked = [{"words": "valid GST registration", "who": "bidder", "proof": [], "missing": "the registration", "shown": "no"}]
-    got = _real(tmp_path, _Judge({"asked": asked}))
-    assert got["verdict"] == "Unable to Verify" and got["not_confirmed"] and not got["not_done"] and "GST" in " ".join(got["not_confirmed"])
+@pytest.mark.parametrize("answer", [None, {}, {"demands": []}, {"demands": [{"words": "GST"}]}, {"demands": [{"words": "", "covered": "yes"}]}, _says(("GST", [1], "maybe"))], ids=str)
+def test_no_readable_answer_is_run_again(tmp_path, answer):
+    got = _real(tmp_path, _Cover(answer))
+    assert got["verdict"] == "Unable to Verify" and got["not_done"] and not got["not_confirmed"]
+
+
+@pytest.mark.parametrize("demand", [("in the State of Sikkim", [1], "wider"), ("in the State of Sikkim", [], "no"), ("in the State of Sikkim", [], "yes"), ("in the State of Sikkim", [99], "yes")])
+def test_a_demand_without_a_result_holds_the_row(tmp_path, demand):
+    got = _real(tmp_path, _Cover(_says(("valid GST registration", [1], "yes"), demand)), SIKKIM)
+    assert got["verdict"] == "Unable to Verify" and got["not_confirmed"] == ["in the State of Sikkim"]
+
+
+def test_a_figure_the_model_leaves_out_holds_the_row(tmp_path):
+    row = {**GST, "requirement": "The bidder should have valid GST registration for 7 years as per clause 4.2."}
+    got = _real(tmp_path, _Cover(_says(("valid GST registration", [1], "yes"))), row)
+    assert got["verdict"] == "Unable to Verify" and got["not_confirmed"] == ["7", "for 7 years as per clause 4.2."]
+
+
+def test_a_demand_of_another_kind_goes_through_its_own_check(tmp_path):
+    row = {**GST, "requirement": "The bidder should have valid GST registration and an office in Mumbai."}
+    got = _real(tmp_path, _Cover(_says(("valid GST registration", [1], "yes"), ("an office in Mumbai", [], "no"))), row)
+    assert got["verdict"] == "Partially Meets" and "an office in Mumbai" in got["explanation"].split("\n")[0] and not got["not_confirmed"]  # looked for: another town
+    row = {**GST, "requirement": "The bidder should have valid GST registration and an office in Maharashtra."}
+    llm = _Cover(_says(("valid GST registration", [1], "yes"), ("an office in Maharashtra", [], "no")), _says(("valid GST registration", [1], "yes"), ("an office in Maharashtra", [2], "yes")))
+    got = _real(tmp_path / "b", llm, row)
+    assert got["verdict"] == "Meets" and len(llm.asked) == 2 and "registered office / principal place of business in Maharashtra" in llm.asked[1][1] and got["last_word"]["model_calls"] == 2
+
+
+def test_the_rows_own_check_is_not_asked_a_second_time(tmp_path):
+    """It has just answered a wider question; its yes to the fragment would prove nothing."""
+    llm = _Cover(_says(("valid GST registration", [1], "yes"), ("GST registration in the State of Sikkim", [1], "wider")))
+    assert _real(tmp_path, llm, SIKKIM)["verdict"] == "Unable to Verify" and len(llm.asked) == 1
+
+
+def test_a_fragment_never_refuses_the_bidder(tmp_path):
+    row = {**GST, "requirement": "The bidder should have valid GST registration and a net worth of Rs. 900 crore."}
+    got = _real(tmp_path, _Cover(_says(("valid GST registration", [1], "yes"), ("a net worth of Rs. 900 crore", [], "no"))), row)
+    assert got["verdict"] in ("Unable to Verify", "Partially Meets")
+
+
+def test_a_name_that_repeats_the_condition_is_not_shown_as_a_result():
+    from backend.app.qualify import cover
+
+    row = {"parts": [{"part": "At least 300 employees on its payroll in Bihar", "verdict": "Meets", "explanation": "420 on the staff register"},
+                     {"part": "Average turnover >= Rs 50 crore, FY 2024-25", "verdict": "Meets", "explanation": "63 crore"}]}
+    assert cover.results({"condition": "At least 300 employees on its payroll in Bihar", "row": row}) == ["420 on the staff register", "Average turnover >= Rs 50 crore, FY 2024-25: 63 crore"]
 
 
 @pytest.mark.parametrize("requirement, category", [

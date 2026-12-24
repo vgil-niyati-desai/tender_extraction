@@ -249,3 +249,11 @@ def test_the_matcher_calls_it_with_its_own_model():
     class Run:
         llm = Model({"asked": [entry("average annual turnover of Rs. 60 crore in the last three financial years", ROWS)]})
     assert pc.winner(Run, case(T.format(60)))["stands"] is True and Run.llm.asked
+
+
+@pytest.mark.parametrize("rest, stands", [("", True), (" as lead member of a consortium", False), (" in joint venture", False), (" as a partner firm", False), (" at a minimum", True)])
+def test_the_part_in_which_the_work_was_done_is_a_condition(rest, stands):
+    quote = "has successfully completed the dairy management software project"
+    page = f"Completion Certificate. This is to certify that {NAME} {quote} for the Alpha Milk Federation on 12.03.2025. Sd/- Managing Director"
+    asked = [entry("completed one dairy management software project", [[1, quote]])]
+    assert pc.judge(case(f"The bidder should have completed one dairy management software project{rest}.", page, "Completion Certificate", quote), Model({"asked": asked}))["stands"] is stands

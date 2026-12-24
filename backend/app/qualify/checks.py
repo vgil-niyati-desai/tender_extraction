@@ -7,7 +7,7 @@ import re
 from datetime import date, timedelta
 from typing import Any
 
-from . import amounts, choices, own_paper, periods, places, yearly
+from . import amounts, choices, operating_revenue, own_paper, periods, places, position, yearly
 from . import patterns as P
 from .balance import balance_sheet, sheet_gap
 from .dates import months_before
@@ -115,10 +115,10 @@ TYPE_WORDS = {
     "solvency": r"solvency", "financial_documents": r"audited|balance\s+sheet|profit|income\s*tax|\bITR",
     "certification": r"certif|\bISO\b|CMMI|accredit|empanel|STQC|CERT-?In",
     "years_in_business": r"years?|\byrs?\b|decades?|existence|incorporat|establish", "personnel": r"employ|staff|personnel|manpower|"
-    r"worker|engineer|professional|resource|team", "local_presence": r"office|presence|located|branch|premises",
+    r"worker|engineer|professional|resource|team", "local_presence": r"office|presence|located|branch|premises|place\s+of\s+business",
     "tax_registration": r"\bGST|\bPAN\b|\bTAN\b|EPF|\bPF\b|ESI|tax|registration|\bITR|"
     r"\bMSM?Es?\b|\budyam\b|(?:micro|small|medium)\b.{0,40}enterprise",
-    "liquid_assets": r"liquid\s+assets?|working\s+capital|current\s+assets", "product_ownership": r"OEM|original\s+"
+    "liquid_assets": r"liquid\s+assets?|working\s+capital|current\s+(?:assets|ratio)|outside\s+liabilit|debt\W+(?:to\W+)?equity|\bTOL\b", "product_ownership": r"OEM|original\s+"
     r"equipment|in-?house|own\s+product|IPR|copyright|proprietary|original\s+software\s+developer|\bOSDs?\b|"
     r"owners?\b|developers?\s+of", "oem_authorisation": r"OEM|authori[sz]",
     "legal_entity": r"compan|firm|registered|partnership|proprietor|LLP|societ|entity|incorporat",
@@ -354,8 +354,8 @@ PROFIT_RX = re.compile(r"profit[\s-]*making|\bprofitable\b|net\s+profit|\bPAT\b|
                        r"incurred\s+(?:any\s+)?(?:net\s+)?loss(?:es)?|\bin\s+profit\b|earned\s+(?:a\s+)?profit", re.I)
 
 
-_LIQUID = re.compile(r"liquid\s+assets?|working\s+capital\s+of|current\s+assets?\s+(?:less|minus)\s+current\s+"
-                     r"liabilit", re.I)
+_LIQUID = re.compile("|".join([position.CAPITAL.pattern, position.RATIO.pattern, *(rx.pattern for _, rx in position.OTHER_RATIOS)]), re.I)
+_WORTH_IN_RATIO = position.OTHER_RATIOS[0][1]  # 'outside liabilities to net worth' asks a ratio, not a net worth
 # the bidder must be the software's developer / owner ('Only Original Software Developer (OSD) shall be eligible',
 # 'the bidder should be the IPR owner / product owner / developer of the proposed software'): proved by a copyright
 # registration of the product, not by the company's registration
@@ -379,6 +379,8 @@ _OEM_PARTNER = re.compile(r"(?:OEM|vendor|manufacturer|principal)'?s?\W+(?:\w+\W
 _IF_APPLICABLE = re.compile(r"\bif\s+applicable\b|\bwhere\s+applicable\b|\bin\s+case\s+(?:of\s+)?(?:a\s+)?"
                             r"third[\s-]party|\bif\s+(?:the\s+)?(?:bidder\s+)?(?:is\s+not\s+the\s+OEM|offers?\s+a\s+"
                             r"third)", re.I)
+# 'If the application is the product of another company, that company's letter of consent, if applicable': nothing is asked of a bidder with its own product
+_ANOTHERS_LETTER = re.compile(r"^\W*(?:if|where|in\s+case)\b[^.;]{3,140}\b(?:another|other|third)\b[^.;]{0,40}\b(?:compan\w+|part(?:y|ies)|vendors?|firms?|OEMs?|manufacturers?|person)\b[^.;]*\b(?:letter|consent|authori[sz]\w+|MAF|no[\s-]*objection)\b", re.I)
 _AUTH_DOC = re.compile(r"power\s+of\s+attorney|board\s+resolution|resolution\s+of\s+the\s+board", re.I)
 # the condition is the signatory's authorisation itself, not a paper merely 'signed by the authorised signatory'
 _SIGNATORY_AUTHORISED = re.compile(r"\b(?:signator(?:y|ies)|person\s+signing|signing\s+the\s+(?:bid|tender|proposal))\b[^.;]{0,120}"
@@ -404,7 +406,7 @@ def _NOT_A_CONDITION_ROW(req: str) -> bool:
 # Companies Act'), not a tax / labour registration
 _ENTITY_REGISTRATION = re.compile(r"registered\s+as\s+(?:an?\s+)?(?:firm|company|partnership|proprietor\w*|society|trust|"
                                   r"LLP|legal\s+entity|(?:private|public)\s+limited)|\b(?:firm|company|partnership|"
-                                  r"society|LLP)\s+(?:duly\s+)?(?:registered|incorporated)\s+under", re.I)
+                                  r"proprietorship(?:\s+firm)?|society|LLP)\s+(?:duly\s+)?(?:registered|incorporated)\s+(?:either\s+)?under", re.I)
 # '15 years experience in software development', 'experience of 5 years in e-governance': a kind of work is named
 _EXPERIENCE_OF_WORK = re.compile(r"experience\s+(?:of\s+\d+\s*years?\s+)?(?:in|of|on|with|for)\s+(?!\d)(?!the\s+"
                                  r"(?:company|firm|bidder))\w+", re.I)
@@ -470,6 +472,8 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
         return ["declaration"], "rule"
     if information_duty(criterion):  # 'provide client contact details': a list the bidder attaches, not experience
         return ["declaration"], "rule"
+    if _ANOTHERS_LETTER.search(req) and not threshold and len(condition_sentences(req)) == 1:  # the row's other sentences have conditions of their own
+        return ["letter_if_applicable"], "rule"
     base = _category_types(criterion, cat, req, text, threshold)
     keyword = _keyword_types(criterion, req, text, threshold)
     if not keyword:
@@ -486,6 +490,8 @@ def classify(criterion: dict[str, Any], ctx: Ctx | None = None) -> tuple[list[st
         types = keyword  # a bank solvency certificate is its own document check, never net worth / turnover
     elif keyword == ["authorisation_document"] and base == ["legal_entity"] and not states_entity_condition(text):
         types = keyword  # 'the signatory must be authorised by the firm': the firm is named, no entity type is asked
+    elif keyword == ["liquid_assets"] and base[0] == "net_worth" and not _NET_WORTH.search(_WORTH_IN_RATIO.sub(" ", text)):
+        types = keyword + base[1:]
     elif type_matches(base[0], criterion):
         types = base + [t for t in keyword if t not in base]  # both conditions are checked
     else:
@@ -592,13 +598,13 @@ def _keyword_types(crit: dict[str, Any], req: str, text: str, threshold: bool) -
     assets, OEM authorisation / ownership); [] when none is named."""
     title = str(crit.get("title") or "")
     if SOLVENCY_ASKED.search(text):  # a bank solvency certificate is its own document check
-        return ["solvency"] + (["net_worth"] if _NET_WORTH.search(req) else [])
+        return ["solvency"] + (["net_worth"] if _NET_WORTH.search(req) else []) + (["liquid_assets"] if _LIQUID.search(req) else [])
     if (_AUTH_DOC.search(title) or len(req.split()) <= 30 and _AUTH_DOC.search(req) or _AUTH_DOC.search(req[:120])) \
             and not threshold and not re.search(r"\bOEM\b|manufacturer|vendor", text, re.I):
         return ["authorisation_document"]  # POA / board resolution: proved only by that document
     if _SIGNATORY_AUTHORISED.search(req) and len(req.split()) <= 60 and not threshold:
         return ["authorisation_document"]  # 'the signatory should be duly authorised by the Board of Directors'
-    if _LIQUID.search(title) or (_LIQUID.search(req) and not _NET_WORTH.search(text)
+    if _LIQUID.search(title) or (_LIQUID.search(req) and not _NET_WORTH.search(_WORTH_IN_RATIO.sub(" ", text))
                                  and not re.search(r"turnover", text, re.I)):
         return ["liquid_assets"]
     b = oem_branches(crit)
@@ -624,6 +630,8 @@ def _category_types(criterion: dict[str, Any], cat: str, req: str, text: str, th
         types = [CATEGORY_MAP[cat]]
         if types == ["tax_registration"] and _ENTITY_REGISTRATION.search(req):
             types = ["legal_entity"]  # 'registered as a Firm/Company under ... Act': the entity's registration
+        if types == ["certification"] and _ENTITY_REGISTRATION.search(req) and not _NAMED_STANDARD.search(req) and not re.search(r"certif", re.sub(r"certificates?\s+of\s+(?:incorporation|registration)|self-?\s*certified", " ", req, flags=re.I), re.I):
+            types = ["legal_entity"]  # the only certificate the row names is that of the company itself
         if types == ["turnover"] and _NET_WORTH.search(req) and not re.search(r"turnover", req, re.I):
             types = ["net_worth"]
         elif types == ["turnover"] and _FIN_DOCS.search(req) and \
@@ -720,8 +728,8 @@ def _allowed_entities(requirement: str) -> list[str]:
         if re.search(rx, rest, re.I):
             found.append(name)
             rest = re.sub(rx, " ", rest, flags=re.I)
-    if re.search(ENTITY_WORDS[-1][1], rest, re.I):
-        found.append("Company")
+    if re.search(ENTITY_WORDS[-1][1], rest, re.I) or found and re.search(r"\bor\b(?:\s+\(?[a-z0-9][.)])?[^.;]{0,30}\bcertificates?\s+of\s+incorporation\b", rest, re.I):
+        found.append("Company")  # '... a proprietorship firm OR a certificate of incorporation': only a company has one
     return found
 
 
@@ -882,6 +890,29 @@ _BARE_EXPERIENCE = re.compile(r"\byears?['\u2019]?\s+(?:of\s+)?experience\b(?!\s
 _OPERATING = re.compile(r"\b(?:in\s+operations?|operating|operational)\b", re.I)
 
 
+_INC_DAY = re.compile(rf"\b(?:incorporated|established|registered|founded|formed|constituted|in\s+existence|incorporation)\b[^.;]{{0,60}}?\b(?P<cue>on\s+or\s+before|not\s+later\s+than|before|prior\s+to|by)\s+(?:the\s+)?(?P<day>{periods._DAY})", re.I)
+_PUBLIC_FOR = re.compile(r"\b(?:been|be|being|existed\s+as|operating\s+as)\s+a\s+(?:listed\s+)?public\s+(?:limited\s+)?company\b[^.;]{0,40}\b(?:for|since|during)\b", re.I)
+
+
+def _before_day(text: str) -> tuple[date, bool] | None:
+    """(the day, whether the day itself counts) of 'incorporated on or before 31st March 1997'."""
+    m = _INC_DAY.search(text or "")
+    day = P.parse_tender_date(m.group("day")) or periods.parse_end(m.group("day")) if m else None
+    return (day, not re.fullmatch(r"before|prior\s+to", m.group("cue"), re.I)) if day else None
+
+
+def _became_public(ctx: Ctx) -> tuple[dict, dict, int, str, date] | None:
+    """The day of the certificate of incorporation 'consequent upon conversion to public company', or of an incorporation as a public one."""
+    for meta, pages in _identity_docs(ctx)["incorporation"]:
+        for n, t in sorted(pages.items()):
+            if re.search(r"conversion\s+(?:in)?to\s+(?:a\s+)?public", t, re.I):
+                m = re.search(r"[Gg]iven\s+under[^\n]{0,80}?\bthis\s+(?P<day>[A-Za-z\-]+\s+day\s+of\s+[A-Za-z]+\s+[A-Za-z ]+)", t)
+                day = P.words_date(m.group("day")) if m else None
+                if day:
+                    return meta, pages, n, m.group(0).strip(), day
+    return None
+
+
 def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
     text = crit.get("requirement") or ""
     asked = [a for a in periods.ages(text) if a["about"] != "trade"] or periods.ages(text)
@@ -894,6 +925,24 @@ def check_years_in_business(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) ->
         check_legal_entity(ctx, crit, EvidenceBag("_scratch"))
     inc = ctx.identity.get("incorporated")
     ref, ref_how = P.reference_date(text, ctx.bid_date)
+    if inc and not (min_years or most) and (day := _before_day(text)):
+        for meta, pages in _identity_docs(ctx)["incorporation"] + _identity_docs(ctx)["pan"]:
+            for n, t in pages.items():
+                if d := next((d for d in P.incorporation_dates(t) if d["date"] == inc), None):
+                    ev = bag.add_quote(meta, pages, d["quote"], page=n, extracted_by="pattern", fact=f"incorporated {inc.isoformat()}", supports="date of incorporation")
+                    ok = inc <= day[0] if day[1] else inc < day[0]
+                    return part(f"Incorporated {'on or ' if day[1] else ''}before {day[0]:%d.%m.%Y}", "years_in_business", MEETS if ok else DNM,
+                                f"incorporated {inc.isoformat()}, {'' if ok else 'not '}{'on or ' if day[1] else ''}before {day[0].isoformat()}", [ev], noncompliance=None if ok else [ev])
+    if inc and ref and min_years and (as_public := _PUBLIC_FOR.search(text)):  # 'a public limited company for not less than three years': since it became one
+        got = _became_public(ctx)
+        name = f"A public limited company for {min_years:g} years"
+        if not got:
+            return part(name, "years_in_business", UTV, "since when the company is a public limited one could not be read; its incorporation alone does not show it", gaps=["date of conversion into a public company"])
+        meta, pages, n, quote, day = got
+        ev = bag.add_quote(meta, pages, quote, page=n, extracted_by="pattern", fact=f"public limited company since {day.isoformat()}", supports=name)
+        ok = P.years_before(ref, int(min_years)) >= day
+        return part(name, "years_in_business", MEETS if ok else DNM, f"public limited company since {day.isoformat()}: {(ref - day).days / 365.25:.1f} years on the reference date ({ref_how}) {ref.isoformat()} "
+                    f"({'>=' if ok else '<'} {min_years:g})", [ev], noncompliance=None if ok else [ev])
     if not inc or not ref or not (min_years or most):
         return part("Years in business", "years_in_business", UTV, "incorporation date, bid date or minimum years "
                     "not available")
@@ -1043,6 +1092,12 @@ def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
 
     def judged(years: list[str]) -> dict[str, Any]:
         got = yearly.verdict(requirement, years, ask, in_time)
+        said = {fy: [c["values"][fy] for c in in_time if fy in c["values"]] for fy in years}
+        if got["verdict"] in (MEETS, DNM) and (apart := [fy for fy, v in said.items() if v and yearly.contradicts(min(v), max(v))]):
+            ways = [yearly.verdict(requirement, years, ask, [{**c, "values": {fy: pick(said[fy]) if fy in apart else v for fy, v in c["values"].items()}} for c in in_time])["verdict"] for pick in (min, max)]
+            if ways != [got["verdict"]] * 2:  # the answer hangs on which of two papers is right
+                differ = "; ".join(f"FY {fy}: {', '.join(f'\u20b9{v / 1e5:,.2f} lakh' for v in dict.fromkeys(said[fy]))}" for fy in apart)
+                got = {**got, "verdict": UTV, "noncompliance": [], "explanation": f"the papers on file disagree and the answer depends on it ({differ}). {got['explanation']}", "gaps": [*got["gaps"], "which of the figures is right"]}
         if late and got["verdict"] not in (MEETS, DNM):  # a paper dated after the bid shows the figure, but could not be in the bid
             more = yearly.verdict(requirement, years, ask, certs)
             if more["verdict"] in (MEETS, DNM, PARTIAL) or more["evidence_ids"] and not got["evidence_ids"]:
@@ -1062,6 +1117,11 @@ def check_turnover(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
               gaps=res["gaps"], fixable=res["fixable"], noncompliance=res["noncompliance"], notes=res["notes"])
     if res.get("ask"):
         tp["needs_review"] = [res["ask"]]
+    if res["verdict"] == MEETS and operating_revenue.ASKED.search(requirement):
+        used = {fy: next((c["values"][fy] for c in certs if c["ev"].get(fy) in res["evidence_ids"]), 0.0) for fy in window}
+        if same := operating_revenue.same_as_accounts(_fy_docs(ctx, ("Financial Statement",)), {fy: v for fy, v in used.items() if v}, bag) if all(used.values()) else []:
+            tp["evidence_ids"] = list(dict.fromkeys([*tp["evidence_ids"], *same]))
+            tp["explanation"] += f"; {operating_revenue.SHOWN}"
     if doubts:
         tp["needs_review"] = [*(tp.get("needs_review") or []), *(f"provisional or un-audited figure: {x}" for x in dict.fromkeys(doubts))]
     if per.get("assumed"):
@@ -1216,6 +1276,40 @@ def _fy_docs(ctx: Ctx, types: tuple[str, ...]) -> list[tuple[dict, dict, dict[in
     return sorted(out, key=lambda x: bool(own_paper.dated_after(x[0], ctx.bid_date, x[2])))  # papers that existed on the bid date first
 
 
+def _yearly_demands(req: str, thing: str, rule: dict | None, ask: amounts.Asked) -> list[yearly.Demand]:
+    """Every amount the condition asks of one figure, each with its own way of counting the years (yearly.confirm tests them all)."""
+    said = amounts.clause(req, thing)
+    own = amounts.asked(said, thing, rule)
+    if {a.inr for a in own.values} != {a.inr for a in ask.values}:  # the clause does not hold the same amounts: the way of the whole text for all of them
+        way = yearly.mode_of(req) if len(ask.values) == 1 else yearly.Mode("open")  # several amounts whose own words are not found: decided only when every year agrees
+        return [yearly.Demand(a.inr, way, a.limit == "max") for a in ask.values]
+    out = yearly.demands(said, own)
+    return out if thing == "profit" else [yearly.Demand(d.need, yearly.Mode("plain"), d.most, d.question) if d.mode.way == "either" else d for d in out]  # 'total net worth': never added up over years
+
+
+def _loss_fails(mode: yearly.Mode, years: int, losses: int) -> bool:
+    """Do these years with a loss fail every positive amount, whatever it is and whatever the other years show?"""
+    return losses > (years - mode.n if mode.way == "some" else years - 1 if mode.way in ("open", "average", "total") else 0)
+
+
+def _net_worth_over_the_years(ask: amounts.Asked, lowest: float | None, mode: yearly.Mode, window: list[str], found: dict[str, tuple[float, str]], summed: dict[str, list[str]],
+                              missing: list[str], label: str, shown: str, ids: list[str], unsaid_period: bool) -> dict[str, Any]:
+    """'an average net worth of Rs 5 crore over the last three years': one figure of all the years; a year PMS does not hold leaves it open."""
+    label = label.replace("Net worth", f"{mode.way.capitalize()} net worth", 1)
+    if missing:
+        return part(label, "net_worth", UTV, f"net worth {shown}; the {mode.way} is not worked out without FY {', '.join(missing)}, not in PMS", ids,
+                    gaps=[f"net worth for FY {', '.join(missing)} not in PMS"], fixable=[f"CA net-worth certificate for FY {', '.join(missing)}"])
+    whole = sum(v for v, _ in found.values()) / (len(window) if mode.way == "average" else 1)
+    says = f"{mode.way} net worth \u20b9{whole / 1e7:,.2f} Cr ({shown})"
+    if whole >= ask.highest if ask.highest else whole > 0:
+        return part(label, "net_worth", MEETS, says, ids)
+    why = f"the condition names several amounts ({', '.join(a.text for a in ask.values)}) and which one applies is open" if lowest and whole >= lowest else \
+        "the condition names no years" if unsaid_period else "a year is added up from the balance sheet; no certified figure is in PMS" if summed else ""
+    if why:
+        return part(label, "net_worth", UTV, f"{says}; {why}", ids, gaps=[why])
+    return part(label, "net_worth", DNM, f"{says}: not above the minimum", ids, noncompliance=[e for _, e in found.values()])
+
+
 def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """Positive (or minimum) net worth for the named years / as on a date, from CA net-worth certificates and
     certificate tables; 'not under insolvency / liquidation' is a declaration, i.e. an action."""
@@ -1257,21 +1351,39 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
     shown = ", ".join(f"{fy}: ₹{v / 1e7:,.2f} Cr" for fy, (v, _) in sorted(found.items()))
     if summed:
         shown += f"; FY {', '.join(sorted(summed))} added up as share capital plus reserves and surplus of the audited balance sheet"
-    mode = yearly.mode_of(amounts.clause(req, "net_worth"))
-    if low and mode.way == "some" and len(window) - len(low) - len(missing) >= mode.n:  # 'positive in two years out of the last three'
+    wanted = _yearly_demands(req, "net_worth", crit.get("numeric_rule"), ask)
+    mode = next((d.mode for d in wanted if d.need == minimum and not d.most), yearly.mode_of(amounts.clause(req, "net_worth")))
+    lowest = min((d.need for d in wanted if d.need and d.mode == mode and not d.most), default=None)  # several amounts counted alike are lots; counted differently they are all asked
+    unread = bool(ask.open) and not minimum
+    settled = False
+    if unread and found and not _loss_fails(mode, len(window), len(low)):  # an amount nobody could read is never 'above zero', in whichever year
+        parts.append(part(label, "net_worth", UTV, f"net worth {shown}; not checked against the amount asked: {'; '.join(ask.open)}", ids, gaps=[f"not checked: {x}" for x in ask.open]))
+        low, missing, settled = [], [], True
+    elif mode.way in ("average", "total") and found and not unread:
+        parts.append(_net_worth_over_the_years(ask, lowest, mode, window, found, summed, missing, label, shown, ids, str(how).startswith("no period stated")))
+        low, missing, settled = [], [], True
+    elif (low or missing) and found and mode.way == "some" and len(window) - len(low) - len(missing) >= mode.n:  # 'positive in two years out of the last three'
         parts.append(part(label.replace(" for FY", f" {mode.said}, FY", 1), "net_worth", MEETS, f"net worth {shown}: {len(window) - len(low) - len(missing)} of {len(window)} years, {mode.n} needed", ids))
         low, missing, settled = [], [], True
-    else:
-        settled = False
-    lots = low and ask.lowest is not None and ask.lowest < minimum and all(found[fy][0] >= ask.lowest for fy in low)
+    good = len(window) - len(low) - len(missing)
+    if low and missing and mode.way == "some" and good < mode.n <= good + len(missing):  # a year PMS does not hold may be the one that is needed: missing proof, no refusal
+        parts.append(part(label.replace(" for FY", f" {mode.said}, FY", 1), "net_worth", PARTIAL if good else UTV, f"net worth {shown}: {good} of the {mode.n} years needed; FY {', '.join(missing)} not in PMS", ids,
+                          gaps=[f"net worth for FY {', '.join(missing)} not in PMS"], fixable=[f"CA net-worth certificate for FY {', '.join(missing)}"]))
+        low, missing, settled = [], [], True
+    if low and mode.way == "open" and len(low) < len(window):  # 'not less than X in any of the last three years': every year, or one of them
+        parts.append(part(label, "net_worth", UTV, f"the condition does not say whether one year is enough: net worth {shown}; not above the minimum in FY {', '.join(low)}", ids, gaps=["whether every year or one of them must reach the net worth"]))
+        parts[-1]["actions"] = ["ask the authority whether one of the years is enough"]
+        low, missing, settled = [], [], True
+    lots = low and lowest is not None and lowest < minimum and all(found[fy][0] >= lowest for fy in low)
     if settled:
         pass
-    elif ask.open and not minimum and found and not low:  # an amount nobody could read is never 'above zero'
-        parts.append(part(label, "net_worth", UTV, f"net worth {shown}; not checked against the amount asked: {'; '.join(ask.open)}", ids, gaps=[f"not checked: {x}" for x in ask.open]))
     elif lots:
         parts.append(part(label, "net_worth", UTV, f"the condition names several amounts ({', '.join(a.text for a in ask.values)}) and which one applies is open; net worth {shown}", ids))
     elif low and minimum and set(low) <= set(summed):  # a sum of two lines is near the net worth, not the certified figure: no refusal on it
         parts.append(part(label, "net_worth", UTV, f"net worth {shown}: below the minimum in FY {', '.join(low)} by that sum; no certified figure is in PMS", ids, gaps=["certified net worth not in PMS"]))
+    elif low and per.get("assumed") and str(how).startswith("no period stated") and window[-1] not in low:  # nobody said which years count: a year the tender may not mean refuses nobody
+        parts.append(part(label, "net_worth", UTV, f"the condition names no year; net worth {shown}: enough in FY {window[-1]}, not above the minimum in FY {', '.join(low)}", ids,
+                          gaps=["which year the net worth is asked for is not stated"]))
     elif low:
         parts.append(part(label, "net_worth", DNM, f"net worth not above the minimum in FY {', '.join(low)} ({shown})",
                           ids, noncompliance=[found[fy][1] for fy in low]))
@@ -1284,6 +1396,12 @@ def check_net_worth(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[di
                                                                              f"{', '.join(missing)}"]))
     else:
         parts.append(part(label, "net_worth", MEETS, f"net worth {shown}", ids))
+    others: dict[str, list[float]] = {}
+    for (late, computed), f, *_ in have:
+        if not late and not computed and f["fy"] in found and f["fy"] not in summed and yearly.contradicts(f["amount"], found[f["fy"]][0]):
+            others.setdefault(f["fy"], []).append(f["amount"])
+    yearly.confirm(parts[-1], wanted, {fy: v for fy, (v, _) in found.items()}, others, window,
+                   may_refuse=not summed and not str(how).startswith("no period stated"))
     if per.get("assumed"):
         parts[-1]["explanation"] = f"Years {per['how']}. " + parts[-1]["explanation"]
     parts += [not_checked(x, "net_worth") for x in [*(ask.open if minimum else ()), *periods.left_over(req, per)]]
@@ -1410,7 +1528,8 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
     window = per["fys"]
     ask = amounts.asked(req, "profit", crit.get("numeric_rule"))
     minimum = ask.highest or 0.0
-    mode = yearly.mode_of(req)
+    wanted = _yearly_demands(req, "profit", crit.get("numeric_rule"), ask)
+    mode = next((d.mode for d in wanted if d.need == minimum and not d.most), yearly.mode_of(req))
     left = [not_checked(x, "profit") for x in [*ask.open, *periods.left_over(req, per)]]
     cond = "above ₹0 (a profit)" if not minimum else f">= ₹{minimum / 1e5:,.0f} lakh"
     label = f"Net profit after tax {cond} in each of FY {', '.join(window) or '(not determined)'} ({per['how']})"
@@ -1461,6 +1580,13 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
     def short(v: float) -> bool:
         return v < minimum if minimum else v <= 0
     low = [fy for fy in window if fy in chosen and short(chosen[fy][1])]
+    others = {fy: more for fy, v in pat.items() if (more := [a for rank, a, _, _ in v if rank < 2 and yearly.contradicts(a, chosen[fy][1])])}
+
+    def done(p: dict[str, Any]) -> list[dict[str, Any]]:
+        yearly.confirm(p, wanted, {fy: chosen[fy][1] for fy in window if fy in chosen}, others, window, may_refuse=True)
+        if per.get("assumed"):
+            p["explanation"] = f"Years {per['how']}. " + p["explanation"]
+        return [p] + left
     notes = [f"FY {fy}: only profit before tax is shown (₹{pbt[fy][0][0]:,.0f}, {pbt[fy][0][2].get('file_name')}); "
              "PBT is not net profit after tax" for fy in pbt_only]
     if mode.way in ("total", "average") and minimum and chosen:  # 'a cumulative net profit of Rs 15 crore over the last three years'
@@ -1468,10 +1594,12 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
         what = f"{mode.way} net profit after tax ₹{got / 1e7:,.2f} Cr, ₹{minimum / 1e7:,.2f} Cr asked: {shown}"
         p = part(label.replace("in each of FY", f"({mode.said}) FY"), "profit", UTV if missing else MEETS if got >= minimum else DNM, what + (f"; FY {', '.join(missing)} not in PMS" if missing else ""), ids,
                  noncompliance=ids if not missing and got < minimum else None, notes=notes, gaps=[f"net profit after tax for FY {', '.join(missing)} not in PMS"] if missing else [])
-        if per.get("assumed"):
-            p["explanation"] = f"Years {per['how']}. " + p["explanation"]
-        return [p] + left
+        return done(p)
+    if ask.open and not minimum and chosen and not _loss_fails(mode, len(window), len(low)):  # an amount nobody could read is never 'above zero'
+        p = part(label.replace(cond, f"({ask.open[0]})"), "profit", UTV, f"net profit after tax {shown}; not checked against the amount asked: {'; '.join(ask.open)}", ids, gaps=[f"not checked: {x}" for x in ask.open], notes=notes)
+        return done(p)
     need = mode.n if mode.way == "some" else None
+    unsaid_any = mode.way == "open"
     if need and need < len(window):  # 'profit in at least 2 of the last 3 years'
         good = [fy for fy in window if fy in chosen and not short(chosen[fy][1])]
         label = label.replace("in each of FY", f"in at least {need} of FY")
@@ -1487,10 +1615,10 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
             p = part(label, "profit", PARTIAL if good else UTV, f"net profit after tax shown for {len(good)} of the "
                      f"{need} years needed ({shown or 'none'}); FY {', '.join(missing)} not shown", ids,
                      gaps=[f"net profit after tax for FY {', '.join(missing)} not shown"], notes=notes)
-        if per.get("assumed"):
-            p["explanation"] = f"Years {per['how']}. " + p["explanation"]
-        return [p] + left
-    if low:
+        return done(p)
+    if low and unsaid_any and len(low) < len(window):  # a year that is good, or one PMS does not hold
+        p = part(label, "profit", UTV, f"the condition does not say whether one year is enough: {shown}" + (f"; FY {', '.join(missing)} not shown" if missing else ""), ids, gaps=["whether every year or one of them must show the profit"], notes=notes)
+    elif low:
         what = ", ".join(f"FY {fy} ₹{chosen[fy][1]:,.0f}" for fy in low)
         p = part(label, "profit", DNM, f"net profit after tax is {'a loss' if any(chosen[fy][1] < 0 for fy in low) else 'not above the minimum'}"
                  f" in {what} ({shown})", ids, noncompliance=[chosen[fy][2][0] for fy in low], notes=notes)
@@ -1508,11 +1636,9 @@ def check_profit(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[
     else:
         p = part(label, "profit", MEETS, f"net profit after tax above {'₹0' if not minimum else f'₹{minimum:,.0f}'} "
                  f"in every year: {shown}", ids)
-    if per.get("assumed"):
-        p["explanation"] = f"Years {per['how']}. " + p["explanation"]
     if review:
         p["needs_review"] = review
-    return [p] + left
+    return done(p)
 
 
 _NOT_A_CERTIFICATE = re.compile(r"tender|rfp|rfq|request\s+for|bid\b|proposal|letter\s+of\s+(?:intent|award)|\bLOI\b|"
@@ -1573,7 +1699,7 @@ def check_solvency(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
     best = max(found, key=lambda f: (f[4] is None, f[0] or 0))
     amount, ids, meta, dated, misfit = best
     when = f", dated {dated}" if dated else ""
-    if misfit and (required is None or amount is None or amount >= required):
+    if misfit:  # a paper that does not count for this bid proves nothing and refuses nobody
         p = part(label, "solvency", UTV, f"the bank solvency certificate in PMS ({meta.get('file_name')}{f', ₹{amount / 1e7:,.2f} Cr' if amount else ''}) is dated {dated}: {misfit}", ids,
                  gaps=[f"no bank solvency certificate whose date fits the bid: {misfit}"], fixable=[f"get a fresh bank solvency certificate for {need}"])
     elif required and amount is not None and amount >= required:
@@ -1590,6 +1716,10 @@ def check_solvency(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dic
     return [p]
 
 
+_ALL_THE_YEARS = re.compile(rf"\s(?:for|of|in)\s+(?:all|each\s+(?:one\s+)?of|every\s+one\s+of)\s+(?:the\s+|these\s+)?(\d{{1,2}}|{amounts.NUMBER_WORDS})\s+(?:financial\s+)?years\b", re.I)
+_LAST_N_NAMED = re.compile(r"\blast\s+(\d{1,2})\s+(?:FYs?|financial\s+years?)\b(?=[^.;A-Za-z]{0,5}(?:FY\s*)?20\d\d)", re.I)
+
+
 def check_financial_documents(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """Audited balance sheet / P&L (with UDIN when asked) and income-tax returns for the named years. Inside a
     turnover / net-worth / profit row only the clauses naming those documents are read (a UDIN asked for the CA
@@ -1597,8 +1727,11 @@ def check_financial_documents(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) 
     full = f"{crit.get('requirement') or ''} {crit.get('evidence_required') or ''}"
     routed = (crit.get("check_types") or ["financial_documents"])[0] != "financial_documents"
     req = _proof_clauses(crit) if routed else full
-    per = fy_period(ctx, full)
+    per = fy_period(ctx, _ALL_THE_YEARS.sub(r" for the last \1 financial years", full) if not periods.relative_match(periods.plain(full)) else full)
     window, how = per["fys"], per["problem"] or per["how"]
+    if window and per["kind"] == "explicit" and (m := _LAST_N_NAMED.search(periods.plain(req))) and int(m.group(1)) > len(window):
+        first = int(window[0][:4])  # 'balance sheets of the last three FY 2023-24, 2022-23': three are asked, two are named; the third is the one before
+        window = [P.fy_label(y) for y in range(first - (int(m.group(1)) - len(window)), first)] + window
     if not window:
         p = part("Financial documents", "financial_documents", UTV, f"the financial years could not be set: {how}",
                  gaps=["financial years not determined"])
@@ -1826,6 +1959,22 @@ def check_cmmi(ctx: Ctx, required_level: int, bag: EvidenceBag) -> dict[str, Any
     return p
 
 
+# 'which should remain valid during the entire contract period of five years': no certificate on file can show that, only its last day
+_STAYS_VALID = re.compile(rf"\b(?:remain|kept?|stay|be|maintain\w*)\s+(?:in\s+force|valid\w*)\s+(?:during|throughout|through|till|until|up\s*to|for)\b[^.;]{{0,40}}?\b(?:contract|project|agreement|engagement)(?:\s+(?:period|duration|tenure|term))?"
+                          rf"(?:\s+of\s+(?:(\d{{1,2}})|({amounts.NUMBER_WORDS}))\s+years?)?", re.I)
+
+
+def _through_the_contract(p: dict[str, Any], stay: re.Match, ends: date | None, label: str, bid: date) -> None:
+    """Names the renewal the bidder takes on. Where the condition gives the length of the contract and the certificate ends before it does, only the first
+    half of the condition is met."""
+    until = f"{label} on file runs to {ends.isoformat()}" if ends else f"the last day of {label} on file was not read"
+    p["actions"] = [*(p.get("actions") or []), f"keep {label} valid through the contract ({until}): the renewal is the bidder's undertaking"]
+    years = amounts.number(stay.group(1) or stay.group(2))
+    if years and (not ends or ends < date(bid.year + years, bid.month, min(bid.day, 28))):
+        p["verdict"] = PARTIAL
+        p["explanation"] += f"; the condition asks for it through a contract of {years} years: {until}, a renewal will be needed"
+
+
 def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     required = _required_certs(crit)
     cmmi = _required_cmmi(crit)
@@ -1882,6 +2031,8 @@ def check_certification(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
                  fixable=fixable, noncompliance=nc, notes=res["notes"])
         if res.get("expired"):
             p["needs_review"] = [f"{label}: {res['explanation']}"]
+        if res["verdict"] == MEETS and chosen and (stay := _STAYS_VALID.search(crit.get("requirement") or "")):
+            _through_the_contract(p, stay, (chosen.get("cycle_end") or chosen.get("valid_until")), label, ctx.bid_date or date.today())
         if lapse:
             p["needs_review"] = [f"{label} certificate lapsed across the bid date: ask for an extension / validity "
                                  "letter covering the bid date"]
@@ -2457,10 +2608,14 @@ _ENTERPRISE_CLASS = re.compile(r"\bMSEs?\b|\bMSMEs?\b|\bUdyam\b|\b(?:micro|small
 _CLASS_ROW = re.compile(r"(20\d{2}\s*-\s*\d{2})\s+(Micro|Small|Medium)\s+(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})", re.I)
 
 
+_CLASS_SHUT_OUT = re.compile(r"[^.;]*\b(?:are|is|shall|will)\s+not\s+(?:be\s+)?(?:eligible|allowed|permitted|considered|entitled)\b[^.;]*|\b(?:other\s+than|except(?:ing)?|excluding|not)\s+(?:the\s+)?"
+                             r"(?:medium|large)(?:\s+(?:and|or|/)\s*(?:medium|large))*(?:\s+(?:enterprises?|units?|scale))*", re.I)
+
+
 def classes_asked(text: str) -> set[str]:
     """The enterprise classes a row accepts: 'MSE' / 'Micro and Small' leave Medium out; 'MSME', a class named on its
     own, or the Udyam registration alone (any class) are read as written."""
-    t = text or ""
+    t = _CLASS_SHUT_OUT.sub(" ", text or "")  # 'reserved for Micro and Small Enterprises; Medium and Large enterprises are not eligible'
     named = {c for c in ("micro", "small", "medium") if re.search(rf"\b{c}\b", t, re.I)}
     if re.search(r"\bMSMEs?\b", t, re.I) or {"micro", "small", "medium"} <= named:
         return {"micro", "small", "medium"}
@@ -2870,6 +3025,10 @@ def office_not_shown(requirement: str) -> str | None:
     return None
 
 
+# 'its principal place of business or a branch office in Bihar': the GST paper says nothing about the branch
+_ANOTHER_OFFICE = re.compile(r"\b(?:or|and/or)\b|/|\b(?:branch|additional|other|any)\s+(?:offices?|places?)\b", re.I)
+
+
 def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> dict[str, Any]:
     reg = check_registered_office_place(ctx, crit, bag)
     if reg:
@@ -2905,7 +3064,9 @@ def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> di
                                  fact=f"GSTIN state code {g['gstin'][:2]} = {code}", supports="office location"))
         if code:
             found_states.add(code)
-    for d in ctx.company_docs_of("ISO Certificate")[:1]:
+    dated = lambda d: str(d.get("issue_date") or "")  # noqa: E731 - the newest copy the bidder held on the bid date, not one that had run out
+    held = [d for d in ctx.company_docs_of("ISO Certificate") if not own_paper.dated_after(d, ctx.bid_date) and dated(d)] or ctx.company_docs_of("ISO Certificate")
+    for d in sorted(held, key=dated, reverse=True)[:1]:
         meta, pages = ctx.doc(d["id"])
         for n, text in pages.items():
             for sm in P.state_mentions(text)[:1]:
@@ -2957,6 +3118,11 @@ def check_local_presence(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> di
         p["actions"] = [f"submit the undertaking the requirement allows ({' '.join(undertaking.group(0).split())[:160]})"]
         p["formality"] = True
         return p
+    given = next((a for a in own if a.kind != "registered" and a.towns), None) if re.search(r"principal\s+place\s+of\s+business", requirement, re.I) and not _ANOTHER_OFFICE.search(requirement) else None
+    if given and not radius and all(p.level != "unknown" for p in ask.places) and ids:  # the GST paper names it: another town is a fact, not a gap
+        p = part("Principal place of business in the required place", "local_presence", DNM, f"the GST certificate gives {where}, not {ask.label}", ids, noncompliance=ids)
+        p["needs_review"] = [f"principal place of business outside {ask.label}: confirm that the registration has not been amended"]
+        return p
     if radius and ids:
         return part("Office within the required area", "local_presence", UTV,
                     f"office found in {where}; distance to {radius.group(2)} not computed",
@@ -2983,6 +3149,13 @@ def id_crosscheck(ctx: Ctx) -> list[str]:
                 p = P.pan_from_card(text)
                 if p:
                     ctx.identity["pan"] = p["pan"]
+    if "cin" not in ctx.identity or "incorporated" not in ctx.identity:  # before the first row, so no row's question depends on the rows judged before it
+        for meta, pages in _identity_docs(ctx)["incorporation"]:
+            for text in pages.values():
+                if m := re.search(r"Corporate Identity Number\s*:?\s*([LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6})", text):
+                    ctx.identity.setdefault("cin", m.group(1))
+                for inc in P.incorporation_dates(text)[:1]:
+                    ctx.identity.setdefault("incorporated", inc["date"])
     company_ids = {d["id"] for d in ctx.company_docs()}
     gst_mentions, cin_mentions = [], []
     for (doc_id, _, _), (meta, pages) in list(ctx._docs.items()):
@@ -4322,35 +4495,25 @@ def _section_subtotal(text: str, heading: str) -> tuple[str, list[float]] | None
     return None
 
 
-def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
-    """Liquid assets = current assets less current liabilities of the immediately preceding financial year, from a CA
-    certificate or the audited balance sheet's section sub-totals; a bank credit-facility certificate is the
-    alternative when the tender allows it."""
-    req = crit.get("requirement") or ""
-    need = P.required_amount_inr(req, crit.get("numeric_rule"), "credit")
-    if need is None:  # a plain rupee amount ('not less than ₹1,92,85,200')
-        m = re.search(r"(?:₹|Rs\.?|INR)\s*(\d{1,3}(?:,\d{2,3})+|\d{5,})(?:\.\d+)?(?:\s*/-)?(?!\s*(?:lakh|lac|crore|cr)\b)",
-                      req, re.I)
-        need = float(m.group(1).replace(",", "")) if m else None
-    credit_ok = bool(re.search(r"credit\s+facilit|access\s+to\s+credit|bank\s+certificate", req, re.I))
-    bid = ctx.bid_date or date.today()
-    asked = fy_label_of(bid.year - 1 if bid.month < 4 else bid.year)  # the last financial year completed
-    label = f"Liquid assets (current assets less current liabilities) >= ₹{need / 1e5:,.2f} lakh" if need else \
-        "Liquid assets (current assets less current liabilities)"
-    for d in ctx.company_docs():
-        name = f"{d.get('document_type')} {d.get('file_name')}"
-        if re.search(r"liquid|working\s+capital|credit\s+facilit", name, re.I):
-            meta, pages = ctx.doc(d["id"])
-            ev = bag.add_record("company", f"{d.get('file_name')}", fact=f"{d.get('document_type')} listed in PMS",
-                                supports=label, meta={**d, "_id": d["id"]})
-            p = part(label, "liquid_assets", UTV, f"a liquid-asset / credit certificate is in PMS "
-                     f"({d.get('file_name')}); its amount is not read automatically", [ev],
-                     gaps=["liquid-asset amount not read"])
-            p["needs_review"] = ["read the certificate amount"]
-            return [p]
-    best = None
-    for d, meta, pages in sorted(_fy_docs(ctx, ("Financial Statement",)), key=lambda x: str(x[0].get("file_name")),
-                                 reverse=True):
+def _line_of(text: str, words: str) -> tuple[str, list[float]] | None:
+    """A printed line of the balance sheet with its figures; a dash is nothing."""
+    m = re.search(rf"[^\n]*\b{words}\b[^\n]*", text, re.I)
+    nums = [v for _, v in P._numbers(re.sub(r"\|\s*\d\.\d{2}\s*\|", "|", m.group(0)))] if m else []
+    return (m.group(0).strip(" |"), nums or [0.0]) if m else None
+
+
+class _Positions(dict):
+    """The position used for each year; ``others``: (current assets, current liabilities, factor) of further papers for the same year."""
+
+    def __init__(self, *a: Any) -> None:
+        super().__init__(*a)
+        self.others: dict[str, list[tuple[float, float, float]]] = {}
+
+
+def _positions(ctx: Ctx) -> dict[str, tuple]:
+    """{financial year: current assets and liabilities as the audited balance sheet of that year prints them, and the page itself}."""
+    out = _Positions()
+    for d, meta, pages in sorted(_fy_docs(ctx, ("Financial Statement",)), key=lambda x: str(x[0].get("file_name")), reverse=True):
         for n, t in sorted(pages.items()):
             y = P.statement_year(t)
             ca, cl = _section_subtotal(t, "CURRENT ASSETS"), _section_subtotal(t, "CURRENT LIABILITIES")
@@ -4362,64 +4525,176 @@ def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> lis
                     damaged = sheet if any(f["how"] != "printed" for f in sheet.values()) else None
             if y and ca and cl:
                 mult, unit = P.amount_unit(t)
-                if best is None or y["fy"] > best[0]:
-                    best = (y["fy"], meta, pages, n, y, ca, cl, mult, unit, damaged,
-                            0.0 if damaged else (sheet_gap(t) or 0.0))
+                if y["fy"] in out and not damaged:
+                    out.others.setdefault(y["fy"], []).append((ca[1][0], cl[1][0], mult))
+                out.setdefault(y["fy"], (y["fy"], meta, pages, n, y, ca, cl, mult, unit, damaged, 0.0 if damaged else (sheet_gap(t) or 0.0), t))
                 break
-    if not best:
+    return out
+
+
+def _made_of(what: str, held: tuple) -> tuple[float, str, list[str]] | None:
+    """(the ratio, how it is worked out, the lines it rests on) of a year's balance sheet; None when a part of it cannot be read."""
+    text = held[-1]
+    if what == "current assets / current liabilities":
+        ca, cl = held[5], held[6]
+        return (ca[1][0] / cl[1][0], f"current assets {ca[1][0]:,.2f} / current liabilities {cl[1][0]:,.2f} ({held[8]})", []) if cl[1][0] else None
+    worth = next((x for h in ("SHAREHOLDERS' FUNDS", "SHAREHOLDERS\u2019 FUNDS", "SHAREHOLDER'S FUNDS") if (x := _section_subtotal(text, h))), None)
+    if not worth or worth[1][0] <= 0 or held[9] or held[10]:
+        return None
+    if what.startswith("total outside"):
+        long_term = _section_subtotal(text, "NON-CURRENT LIABILITIES")
+        if not long_term:
+            return None
+        a, b = long_term[1][0], held[6][1][0]
+        return (a + b) / worth[1][0], f"non-current liabilities {a:,.2f} + current liabilities {b:,.2f}, over shareholders' funds {worth[1][0]:,.2f} ({held[8]})", [long_term[0], worth[0]]
+    lines = [_line_of(text, w) for w in (r"Long[\s-]*Term\s+Borrowings?", r"Short[\s-]*Term\s+Borrowings?")]
+    if not all(lines):
+        return None
+    a, b = lines[0][1][0], lines[1][1][0]
+    return (a + b) / worth[1][0], f"long-term {a:,.2f} + short-term borrowings {b:,.2f}, over shareholders' funds {worth[1][0]:,.2f} ({held[8]})", [lines[0][0], lines[1][0], worth[0]]
+
+
+def check_liquid_assets(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
+    """Liquid assets or working capital = current assets less current liabilities, or the current ratio, for the years the condition names (else
+    the last completed one), from the audited balance sheets' section sub-totals; a bank credit-facility certificate is the alternative when
+    the tender allows it."""
+    req = crit.get("requirement") or ""
+    ask = position.asked(req, crit.get("numeric_rule")) or position.Asked(False, amounts.asked(req, "credit", crit.get("numeric_rule")).highest, False, yearly.Mode("plain"), ())
+    need = ask.least if ask.most is None else ask.most
+    if need is None and not ask.ratio:  # a plain rupee amount ('not less than ₹1,92,85,200')
+        m = re.search(r"(?:₹|Rs\.?|INR)\s*(\d{1,3}(?:,\d{2,3})+|\d{5,})(?:\.\d+)?(?:\s*/-)?(?!\s*(?:lakh|lac|crore|cr)\b)",
+                      req, re.I)
+        need = float(m.group(1).replace(",", "")) if m else None
+    credit_ok = bool(re.search(r"credit\s+facilit|access\s+to\s+credit|bank\s+certificate", req, re.I))
+    bid = ctx.bid_date or date.today()
+    latest = fy_label_of(bid.year - 1 if bid.month < 4 else bid.year)  # the last financial year completed
+    per = fy_period(ctx, amounts.clause(req, "credit") if not ask.ratio else req, None)
+    unplaced = per["problem"] if not per["fys"] else None
+    years = per["fys"] or ([fy_label_of(per["ref"].year if (per["ref"].month, per["ref"].day) >= (3, 31) else per["ref"].year - 1)] if per["ref"] else [latest])
+    what = (f"Current ratio ({ask.what})" if ask.what.startswith("current") else ask.what[0].upper() + ask.what[1:]) if ask.ratio else "Liquid assets (current assets less current liabilities)"
+    label = what + (" above zero" if ask.positive else f" {'<=' if ask.most is not None else '>='} {need:g}" if ask.ratio and need is not None else f" >= ₹{need / 1e5:,.2f} lakh" if need else "")
+    if years != [latest]:
+        label += f", FY {', '.join(years)}"
+    for d in ctx.company_docs():
+        name = f"{d.get('document_type')} {d.get('file_name')}"
+        if re.search(r"liquid|working\s+capital|credit\s+facilit", name, re.I):
+            meta, pages = ctx.doc(d["id"])
+            ev = bag.add_record("company", f"{d.get('file_name')}", fact=f"{d.get('document_type')} listed in PMS",
+                                supports=label, meta={**d, "_id": d["id"]})
+            p = part(label, "liquid_assets", UTV, f"a liquid-asset / credit certificate is in PMS "
+                     f"({d.get('file_name')}); its amount is not read automatically", [ev],
+                     gaps=["liquid-asset amount not read"])
+            p["needs_review"] = ["read the certificate amount"]
+            return [p]
+    named = {P.fy_label(y) for y, *_ in periods.fy_mentions(req)}
+    over = periods.relative_match(periods.plain(req))
+    if not unplaced and over and over.group("unit").lower().startswith("year") and int(over.group("n")) > len(years) and named:
+        unplaced = f"'{' '.join(over.group(0).split())}' and FY {', '.join(sorted(named))} do not name the same years"
+    if unplaced:  # 'an average over the last three years and at least X in FY 2025-26': never judged on one of the two periods alone
+        return [part(label, "liquid_assets", UTV, f"the financial years could not be set: {unplaced}", gaps=["financial years for the balance-sheet position not determined"])]
+    have = _positions(ctx)
+    if not have:
         return [part(label, "liquid_assets", UTV, "current assets and current liabilities could not be read from the "
                      "audited balance sheets in PMS", gaps=["liquid assets not shown"],
                      fixable=["CA certificate of liquid assets (current assets less current liabilities)"])]
-    fy, meta, pages, n, y, ca, cl, mult, unit, damaged, gap = best
-    ids = [bag.add_quote(meta, pages, y["quote"], page=n, extracted_by="pattern", fact=f"balance sheet FY {fy}",
-                       supports=label),
-           bag.add_quote(meta, pages, ca[0], page=n, extracted_by="pattern",
-                         fact=f"current assets sub-total FY {fy}: {ca[1][0]:,.2f} ({unit})", supports=label),
-           bag.add_quote(meta, pages, cl[0], page=n, extracted_by="pattern",
-                         fact=f"current liabilities sub-total FY {fy}: {cl[1][0]:,.2f} ({unit})", supports=label)]
-    ids = [i for i in ids if i]
-    liquid = (ca[1][0] - cl[1][0]) * mult
-    shown = f"FY {fy}: current assets {ca[1][0]:,.2f} less current liabilities {cl[1][0]:,.2f} ({unit}) = " \
-            f"₹{liquid / 1e5:,.2f} lakh"
-    review = []
-    if damaged:  # say which printed figure was set aside, and what confirms the one used
-        for key, name in (("current_assets", "current assets"), ("current_liabilities", "current liabilities")):
-            f = damaged[key]
-            if f["how"] == "lines":
-                shown += (f"; the scan's {name} sub-total reads {f['printed']:,.2f}" if f["printed"] is not None else
-                          f"; the scan's {name} sub-total is unreadable") + \
-                    f", its lines add up to {f['lines']:,.2f}, and the balance sheet balances only with that figure"
-                review.append(f"{name} sub-total damaged in the scan ({meta.get('file_name')}): check the figure on "
-                              "the signed balance sheet")
-    if gap:  # a figure misread in its line and its sub-total alike: the sheet as a whole shows it
-        shown += f"; the sheet as read is {gap:,.2f} off balance, so one of its figures is misread"
-        review.append(f"the balance sheet as read does not balance ({meta.get('file_name')}, by {gap:,.2f}): check the "
-                      "figures on the signed balance sheet")
+    absent = [fy for fy in years if fy not in have]
+    if absent == years == [latest]:  # the year asked cannot be read: the newest one that can is shown, it never settles the row
+        years = [max(have)]
+    ids, shown, review, value, unsure = [], [], [], {}, set()
+    for fy in (fy for fy in years if fy in have):
+        _, meta, pages, n, y, ca, cl, mult, unit, damaged, gap, _ = have[fy]
+        made = _made_of(ask.what, have[fy]) if ask.ratio else None
+        if ask.ratio and not made:
+            absent.append(fy)
+            continue
+        ids += [bag.add_quote(meta, pages, y["quote"], page=n, extracted_by="pattern", fact=f"balance sheet FY {fy}", supports=label),
+                bag.add_quote(meta, pages, ca[0], page=n, extracted_by="pattern", fact=f"current assets sub-total FY {fy}: {ca[1][0]:,.2f} ({unit})", supports=label),
+                bag.add_quote(meta, pages, cl[0], page=n, extracted_by="pattern", fact=f"current liabilities sub-total FY {fy}: {cl[1][0]:,.2f} ({unit})", supports=label)]
+        ids += [bag.add_quote(meta, pages, q, page=n, extracted_by="pattern", fact=f"balance sheet line FY {fy}", supports=label) for q in (made[2] if made else [])]
+        value[fy] = made[0] if made else (ca[1][0] - cl[1][0]) * mult
+        say = f"FY {fy}: {made[1]} = {value[fy]:.2f}" if made else \
+            f"FY {fy}: current assets {ca[1][0]:,.2f} less current liabilities {cl[1][0]:,.2f} ({unit}) = ₹{value[fy] / 1e5:,.2f} lakh"
+        if damaged:  # say which printed figure was set aside, and what confirms the one used
+            for key, name in (("current_assets", "current assets"), ("current_liabilities", "current liabilities")):
+                f = damaged[key]
+                if f["how"] == "lines":
+                    say += (f"; the scan's {name} sub-total reads {f['printed']:,.2f}" if f["printed"] is not None else
+                            f"; the scan's {name} sub-total is unreadable") + \
+                        f", its lines add up to {f['lines']:,.2f}, and the balance sheet balances only with that figure"
+                    review.append(f"{name} sub-total damaged in the scan ({meta.get('file_name')}): check the figure on "
+                                  "the signed balance sheet")
+        if gap:  # a figure misread in its line and its sub-total alike: the sheet as a whole shows it
+            say += f"; the sheet as read is {gap:,.2f} off balance, so one of its figures is misread"
+            review.append(f"the balance sheet as read does not balance ({meta.get('file_name')}, by {gap:,.2f}): check the "
+                          "figures on the signed balance sheet")
+            off = gap / cl[1][0] * (1 + value[fy]) if ask.ratio and cl[1][0] else gap * mult
+            if need is not None and value[fy] - off < need <= value[fy]:
+                unsure.add(fy)
+        shown.append(say)
+    ids, said = [i for i in ids if i], "; ".join(shown)
+    if not value:
+        return [part(label, "liquid_assets", UTV, f"{ask.what} could not be read from the balance sheet of FY {', '.join(absent)}", gaps=[f"{ask.what} for FY {', '.join(absent)} not shown"])]
     if need is None:
-        return [part(label, "liquid_assets", UTV, f"{shown}; the required amount could not be read", ids)]
-    if gap and liquid - gap * mult < need <= liquid:
-        p = part(label, "liquid_assets", UTV, f"{shown}; the amount asked lies inside that difference", ids,
+        return [part(label, "liquid_assets", UTV, f"{said}; the required {'ratio' if ask.ratio else 'amount'} could not be read" + (f" ({ask.open[0]})" if ask.open else ""), ids)]
+    if unsure:
+        p = part(label, "liquid_assets", UTV, f"{said}; the amount asked lies inside that difference", ids,
                  gaps=["liquid assets not certain from the scan"], fixable=["CA certificate of liquid assets"])
         p["needs_review"] = review
         return [p]
-    if liquid >= need:
-        p = part(label, "liquid_assets", MEETS if fy >= asked else PARTIAL, shown + (
-            "" if fy >= asked else f"; the year asked (FY {asked}) is not readable in PMS"), ids,
-            gaps=[] if fy >= asked else [f"liquid assets for FY {asked} not shown"])
-    elif credit_ok:
-        p = part(label, "liquid_assets", UTV, f"{shown}, below the amount; the tender also accepts bank credit "
-                 "facilities, not in PMS", ids, gaps=["bank credit-facility certificate not in PMS"])
+    if ask.ratio:
+        wanted_all = [yearly.Demand(need, yearly.Mode("plain") if ask.mode.way == "either" else ask.mode, ask.most is not None)]
     else:
-        refutes = fy >= asked and not review  # a figure read around a damaged scan never refutes the condition
-        p = part(label, "liquid_assets", DNM if refutes else UTV, f"{shown}, below the required "
-                 f"₹{need / 1e5:,.2f} lakh", ids, noncompliance=ids if refutes else None)
+        wanted_all = _yearly_demands(req, "credit", crit.get("numeric_rule"), amounts.asked(req, "credit", crit.get("numeric_rule"))) if not ask.positive else [yearly.Demand(0.0, ask.mode)]
+        if not ask.positive and not any(d.need == need for d in wanted_all):  # the plain rupee figure read above
+            wanted_all = [yearly.Demand(need, ask.mode)]
+    mode = next((d.mode for d in wanted_all if d.need == need), ask.mode)
+
+    every_year = list(dict.fromkeys([*years, *absent]))
+
+    def done(p: dict[str, Any]) -> list[dict[str, Any]]:
+        others = {fy: more for fy, v in getattr(have, "others", {}).items() if fy in value and (more := [x for a, b, m in v if yearly.contradicts(x := (a / b if b else 0.0) if ask.ratio else (a - b) * m, value[fy])])}
+        yearly.confirm(p, wanted_all, value, others, every_year, may_refuse=not review and not credit_ok)
+        return [p]
+
+    if mode.way in ("average", "total") and not ask.ratio and not absent and len(value) == len(years) > 1:  # 'an average working capital of Rs 1 crore over the last three years'
+        whole = sum(value.values()) / (len(value) if mode.way == "average" else 1)
+        ok, name = whole > 0 if ask.positive else whole >= need, mode.way
+        refutes = not ok and not review and not credit_ok
+        p = part(label, "liquid_assets", MEETS if ok else DNM if refutes else UTV, f"{said}; {name} ₹{whole / 1e5:,.2f} lakh, {'' if ok else 'below '}₹{need / 1e5:,.2f} lakh asked", ids, noncompliance=ids if refutes else None)
+        if review:
+            p["needs_review"] = review
+        return done(p)
+    if mode.way in ("average", "total") and (ask.ratio and len(years) > 1 or absent):
+        return [part(label, "liquid_assets", UTV, f"{said}; an {mode.way} over these years is not worked out" + (f"; FY {', '.join(absent)} not readable in PMS" if absent else ""), ids, gaps=[f"{mode.way} over FY {', '.join(years)} not shown"])]
+    good = [fy for fy, v in value.items() if (v > 0 if ask.positive else v <= need if ask.most is not None else v >= need)]
+    low = [fy for fy in value if fy not in good]
+    wanted = mode.n if mode.way == "some" else len(set(years) | set(absent))
+    asked_for = f"₹{need / 1e5:,.2f} lakh" if not ask.ratio else f"{need:g}"
+    if mode.way == "open" and low and (good or absent):  # a year that is good, or one PMS does not hold
+        return [part(label, "liquid_assets", UTV, f"{said}; the condition does not say whether one year is enough" + (f"; FY {', '.join(absent)} not readable in PMS" if absent else ""), ids, gaps=["whether every year or one of them must reach it"])]
+    if absent and len(good) >= wanted:
+        absent = []
+    if len(good) >= wanted and not absent:
+        p = part(label, "liquid_assets", MEETS, said, ids)
+    elif low and len(low) > len(set(years) | set(absent)) - wanted:  # enough years are below for the condition to fail, whatever the others show
+        if credit_ok:
+            p = part(label, "liquid_assets", UTV, f"{said}, below the amount; the tender also accepts bank credit "
+                     "facilities, not in PMS", ids, gaps=["bank credit-facility certificate not in PMS"])
+        else:
+            refutes = not review and not (absent and set(years).isdisjoint(per["fys"] or [latest]))  # a figure read around a damaged scan never refutes the condition
+            p = part(label, "liquid_assets", DNM if refutes else UTV, f"{said}, {'above the most allowed' if ask.most is not None else 'below the required'} {asked_for}", ids, noncompliance=ids if refutes else None)
+    elif good:
+        p = part(label, "liquid_assets", PARTIAL, f"{said}; the year asked (FY {', '.join(absent)}) is not readable in PMS", ids, gaps=[f"liquid assets for FY {', '.join(absent)} not shown"])
+    else:
+        p = part(label, "liquid_assets", UTV, f"{said}; the year asked (FY {', '.join(absent)}) is not readable in PMS", ids, gaps=[f"liquid assets for FY {', '.join(absent)} not shown"])
     if review:
         p["needs_review"] = list(p.get("needs_review") or []) + review
+    fy = max(value)
     if re.search(r"certificate[^.]{0,160}liquid\s+assets?|liquid\s+assets?[^.]{0,80}certificate|CA\s+certificate\s+for\s+"
                  r"liquid", f"{req} {crit.get('evidence_required') or ''}", re.I):
         p["actions"] = [f"obtain the auditor's / CA certificate of liquid assets as on 31 March {fy[:2]}{fy[-2:]} "
                         "(the tender asks for it beside the financial statements; none for that year was found by name)"]
-    return [p]
+    return done(p) + [not_checked(x, "liquid_assets") for x in ask.open]
 
 
 def fy_label_of(start: int) -> str:
@@ -4709,6 +4984,9 @@ _OWN_SIGNATORY = re.compile(r"signator(?:y|ies)|\bsign(?:ing)?\s+(?:the\s+|this\
                             r"|authori[sz]ed\s+(?:person|representative|official)", re.I)
 
 
+_DEED = re.compile(r"\bpower\s+of\s+attorney\b(?=[^.;]*\b(?:notar\w+|non-?\s*judicial|stamp(?:ed)?\s+paper|naming\s+this\s+tender|specific\s+to\s+this\s+(?:tender|bid|work)|for\s+this\s+(?:tender|bid)\s+only))", re.I)
+
+
 def check_authorisation_document(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """A power of attorney / board resolution for the signatory: only that document proves it. A power of attorney
     among consortium members (nominating the lead member) is not the bidder's own: never Meets on a board resolution."""
@@ -4725,6 +5003,14 @@ def check_authorisation_document(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBa
     label = "Power of attorney / board resolution for the authorised signatory"
     docs = ctx.own([d for d in ctx.company_docs() if _AUTH_DOC.search(f"{d.get('document_type')} {d.get('file_name')}")])
     unfit = []
+    if _DEED.search(text) and not re.search(r"resolution", text, re.I):  # a notarised deed that names this tender: a resolution on file is no such paper
+        label = "Power of attorney, notarised or naming this tender"
+        docs = [d for d in docs if re.search(r"attorney|\bPOA\b", f"{d.get('document_type')} {d.get('file_name')}", re.I)]
+        if not docs:
+            p = part(label, "authorisation_document", UTV, "no power of attorney in PMS; the board resolution on file is the ground for one, not the deed itself", gaps=["power of attorney in the form asked not in PMS"],
+                     fixable=["execute the power of attorney in the form the tender asks, on the strength of the board resolution"])
+            p["actions"] = ["execute the power of attorney in the form the tender asks, on the strength of the board resolution"]
+            return [p]
     for d in sorted(docs, key=lambda d: bool(own_paper.dated_after(d, ctx.bid_date))):
         meta, pages = ctx.doc(d["id"])
         whole = "\n".join(pages.values())
@@ -5001,12 +5287,13 @@ def any_n_proof_parts(ctx: Ctx, crit: dict[str, Any]) -> list[dict[str, Any]]:
 # sub-contractor), not the bidder. 'manufacturer' / 'importer' / 'JV' in applies_to_bidder_type usually mean "when
 # the bidder is one", so only these explicit third parties count.
 _THIRD_PARTY = (r"CSPs?|cloud\s+service\s+providers?|OEMs?|original\s+equipment\s+manufacturers?|sub-?\s?contractors?|"
-                r"(?:hosting|data\s*cent(?:re|er)|internet|telecom)\s+service\s+providers?|ISPs?")
+                r"(?:hosting|data\s*cent(?:re|er)|internet|telecom)\s+service\s+providers?|ISPs?|(?:ultimate\s+)?(?:holding|parent|subsidiary|group|sister|associate|promoter)\s+compan(?:y|ies)|"
+                r"promoters?|guarantors?")
 _THIRD_PARTY_TYPE = re.compile(rf"^\s*(?:{_THIRD_PARTY}|cloud[_\s]service[_\s]provider|sub[_\s]?contractor)\s*$", re.I)
 _THIRD_PARTY_TITLE = re.compile(rf"^\s*(?:the\s+)?(?:{_THIRD_PARTY})\b\s*(?:[:\-–]|\s(?!(?:authori[sz]ation|"
                                 r"authori[sz]ed|partner|letter|support|undertaking|MAF)\b))", re.I)
 _THIRD_PARTY_SUBJECT = re.compile(rf"^\s*(?:the\s+)?(?:proposed\s+|offered\s+|selected\s+)?(?:{_THIRD_PARTY})"
-                                  r"(?:\s*\([^)]{0,40}\))?\s+(?:should|must|shall|has|have|is|needs?|to\s+be)\b", re.I)
+                                  r"(?:\s*\([^)]{0,40}\))?(?:\s+of\s+(?:the\s+)?(?:bidder|tenderer|applicant|agency|firm|company))?\s+(?:should|must|shall|has|have|is|needs?|to\s+be)\b", re.I)
 _BIDDER_NOUN = re.compile(r"\b(?:bidders?|tenderers?|SI|system\s+integrators?|service\s+providers?|vendors?|agency|"
                           r"agencies|firms?|applicants?|MSP)\b", re.I)
 _BIDDER_TYPE = re.compile(r"\b(?:all|bidders?|msp|system\s+integrator|si|lead|prime|sole)\b", re.I)
@@ -5047,6 +5334,10 @@ def condition_holder(crit: dict[str, Any]) -> str | None:
         if third:
             name = third[0].replace("_", " ")
             return name.upper() if len(name) <= 4 else name
+    from .single import other_party
+
+    if (party := other_party(crit.get("requirement") or "")) and re.search(r"member|partner|contractor|vendor", party, re.I) and not kinds:
+        return party  # 'the consortium member responsible for the hardware should have been incorporated ...'
     names_bidder = _BIDDER_NOUN.search(crit.get("requirement") or "")
     for text, rx in ((crit.get("title") or "", _THIRD_PARTY_TITLE), (crit.get("requirement") or "", _THIRD_PARTY_SUBJECT)):
         if rx is _THIRD_PARTY_TITLE and names_bidder:
@@ -5145,6 +5436,44 @@ def facility_certificate_parts(crit: dict[str, Any], parts: list[dict[str, Any]]
                  "gaps": list(p.get("gaps") or []) + [f"certificate for the {' '.join(m.group(0).split())} not in PMS"],
                  "needs_review": list(p.get("needs_review") or []) + ["certificate site / scope: asked of the "
                                                                      f"{' '.join(m.group(0).split())}"]}
+        out.append(p)
+    return out
+
+
+# papers a condition can demand that no other check reads: (name, words in the condition, words in a document's type or file name)
+DEMANDED_PAPERS = [
+    ("credit rating", r"\bcredit\s+rating|\brating\s+(?:letter|certificate|rationale)|\binvestment[\s-]*grade\b", r"\brating\b|\bCRISIL\b|\bICRA\b|\bCARE\b|\bacuite\b|brickwork|india\s*ratings"),
+    ("professional tax registration", r"\bprofession(?:al)?\s+tax\b|\bPTEC\b|\bPTRC\b", r"profession(?:al)?\s*tax|\bPT[ER]C\b"),
+    ("contract labour licence", r"contract\s+labou?r|\bCLRA\b", r"labou?r\s*licen[cs]e|contract\s*labou?r|\bCLRA\b"),
+    ("import export code", r"\bimport\s*[-/&]?\s*(?:and\s+)?export\s+code\b|\bIEC\s+(?:code|registration|certificate)\b(?!\s*\d)", r"import\s*export|\bIEC\s*(?:code|certificate)\b"),
+    ("start-up recognition", r"\bDPIIT\b|\bstart-?\s?up\s+(?:india\s+)?(?:recognition|registration|certificate)", r"\bDPIIT\b|start-?\s?up"),
+    ("NSIC registration", r"\bNSIC\b", r"\bNSIC\b"),
+    ("legal entity identifier", r"\blegal\s+entity\s+identifier\b|\bLEI\s+(?:code|number|certificate)\b", r"\bLEI\b|entity\s*identifier"),
+    ("empanelment", r"\bempanel(?:l?ed|l?ment)\s+(?:with|by|of|in|under)\b", r"empanel"),
+    ("factory licence", r"\bfactory\s+licen[cs]e\b|\bfactories\s+act\b", r"factory\s*licen[cs]e"),
+]
+_NOT_DEMANDED = re.compile(r"\bif\s+(?:any|applicable|available)\b|\bwh?ere(?:ver)?\s+applicable\b|\bor\b(?!\s+(?:better|above|higher|more|equivalent))|\bexempt|\bpreferabl|\bnot\s+(?:required|mandatory|necessary)\b|\bfor\s+(?:MSME|MSE)s?\b", re.I)
+
+
+def demanded_papers(ctx: Ctx, crit: dict[str, Any], parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A licence, registration or rating the condition itself demands beside what a check reads ('GST, PAN and a Professional Tax certificate'): looked
+    for by name among the company's papers. None on file: a gap of its own, so the other parts stay proven. One on file is shown for a person to read."""
+    text = condition_text(crit)
+    out = []
+    for name, asked, held in DEMANDED_PAPERS:
+        m = re.search(asked, text, re.I)
+        if not m or _PREFERENCE.search(text) and _PREFERENCE.search(text).start() <= m.start() < _PREFERENCE.search(text).end():
+            continue
+        a = max((x.end() for x in re.finditer(r"[.;]", text[:m.start()])), default=0)
+        b = re.search(r"[.;](?=\s|$)", text[m.end():])
+        if _NOT_DEMANDED.search(text[max(a, m.start() - 40):m.end() + min(40, b.start() if b else 40)]) or any(re.search(asked, str(p.get("part")), re.I) for p in parts):
+            continue
+        label = name[0].upper() + name[1:]
+        doc = next((d for d in ctx.company_docs() if re.search(held, f"{d.get('document_type') or ''} {d.get('file_name') or ''}", re.I)), None)
+        if doc:
+            p = not_checked(f"{label} ({doc.get('file_name')} is on file; what it says is not read)", "tax_registration")
+        else:
+            p = part(label, "tax_registration", UTV, f"looked for by name among the company's papers: no {name} is on file", gaps=[f"{name} not in PMS"], fixable=[name])
         out.append(p)
     return out
 
