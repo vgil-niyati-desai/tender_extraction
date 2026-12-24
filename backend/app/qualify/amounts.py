@@ -57,7 +57,7 @@ ABOUT = [
     ("turnover", r"turn[\s-]?over|\bMAAT\b|\bAATO?\b|gross\s+receipts|\brevenues?\b"),
     ("profit", r"\bprofits?\b|\bPAT\b|\bPBT\b|\bEBITDA?\b|\bloss(?:es)?\b"),
     ("solvency", r"\bsolvency\b|\bsolvent\b"),
-    ("credit", r"credit\s+(?:facilit\w+|limits?|lines?)|liquid\s+assets?|working\s+capital|cash\s+(?:flow|credit)|bank\s+balance"),
+    ("credit", r"credit\s+(?:facilit\w+|limits?|lines?)|liquid\s+assets?|working\s+capital|current\s+(?:assets?|liabilit\w+)|cash\s+(?:flow|credit)|bank\s+balance"),
     ("capital", r"(?:paid[\s-]*up|authori[sz]ed|share|equity)\s+(?:share\s+)?capital|paid[\s-]*up|reserves?"),
     ("deposit", r"\bEMD\b|earnest\s+money|bid\s+security|security\s+deposit|(?:tender|bid|document|processing)\s+(?:document\s+)?fees?|guarantee|\bP?BG\b|"
                 r"penalt\w+|liquidated|insurance|indemnity|liability|retention"),
@@ -69,8 +69,8 @@ _ABOUT_RX = [(k, re.compile(rx, re.I)) for k, rx in ABOUT]
 _LOT = re.compile(r"\b(?:lot|package|group|category|zone|part|schedule|cluster|region|slab|class|phase|bid\s+type|type)\s*[-–:.(#]*\s*(?:no\.?\s*)?(?:[A-Z]|\d{1,3}|[IVX]{1,4})\b"
                   r"[\s\-–:.)=]*(?:is\s+|of\s+)?(?:Rs|INR|₹)?[\s.]*$", re.I)
 _MAX_BEFORE = re.compile(r"\b(?:not\s+(?:to\s+)?(?:be\s+)?exceed(?:ing)?|(?:not|no)\s+(?:be\s+)?(?:more|greater|higher|larger)\s+than|not\s+(?:be\s+)?(?:above|over)|"
-                         r"maximum(?:\s+of)?|max\.?|up\s*to|(?<!not )(?<!no )(?<!not be )(?:less|lower|lesser)\s+than|(?<!not )(?<!not be )(?:below|under)|within)\b", re.I)
-_MIN_BEFORE = re.compile(r"\b(?:at\s*-?\s*least|minimum(?:\s+of)?|min\.?|(?:not|no)\s+(?:be\s+)?(?:less(?:er)?|lower|below|under)(?:\s+than)?|(?<!not )(?<!no )(?<!not be )(?:more|greater|higher)"
+                         r"maximum(?:\s+of)?|max\.?|up\s*to|(?<!not )(?<!no )(?<!not be )(?<!not been )(?<!never )(?:less|lower|lesser)\s+than|(?<!not )(?<!not be )(?<!been )(?<!never )(?<!fall )(?<!fallen )(?<!gone )(?<!go )(?:below|under)|within)\b", re.I)
+_MIN_BEFORE = re.compile(r"\b(?:at\s*-?\s*least|minimum(?:\s+of)?|min\.?|(?:not|no|never)\s+(?:have\s+)?(?:be(?:en)?\s+|fall(?:en)?\s+|gone?\s+|drop(?:ped)?\s+)?(?:less(?:er)?|lower|below|under)(?:\s+than)?|(?<!not )(?<!no )(?<!not be )(?:more|greater|higher)"
                          r"\s+than|(?<!not )(?<!not be )(?:above|over)|(?<!not )(?<!not to )exceed(?:ing|s)?|in\s+excess\s+of|(?:equal\s+to\s+)?or\s+more\s+than)\b", re.I)
 _MAX_AFTER = re.compile(r"^[\s/().-]*(?:only\s*\)?\s*)?(?:or|and)\s+(?:less|below|under)\b", re.I)
 

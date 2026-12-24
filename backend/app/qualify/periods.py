@@ -269,6 +269,10 @@ def read(text: str | None, bid_date: date | None, *, financial: bool = False, au
         fin = unit == "years" and (bool(re.search(r"financial|fiscal|assessment|accounting", word)) or financial and "calendar" not in word)
         quote = " ".join(m.group(0).split())
     else:
+        if financial and not ref and (ends := sorted({d.year - 1 for x in re.finditer(_DAY, text, re.I) if (d := parse_end(x.group(0))) and (d.month, d.day) == (3, 31)})):
+            # 'net worth on 31.03.2026', 'the audited balance sheet of 31st March 2026': the year that ends on that day
+            out.update(kind="explicit", n=len(ends), financial=True, fys=[fy_label(y) for y in ends], start=date(ends[0], 4, 1), end=date(ends[-1] + 1, 3, 31), how="the year ending on the day the requirement names")
+            return out
         m = LAST_AUDITED_RX.search(text) if financial else None
         if m:
             audited = True  # 'as per the last audited financial report': the latest audited year

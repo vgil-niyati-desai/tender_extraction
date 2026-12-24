@@ -43,8 +43,10 @@ def mode_of(text: str | None) -> Mode:
         return Mode("total")
     if _AVERAGE.search(t):
         return Mode("average")
-    if _ANY_ONE.search(t):
+    if (one := _ANY_ONE.search(t)) and not re.search(r"\b(?:not|never|no)\b", re.split(r"[.;]\s+(?=[A-Z])", t[max(0, one.start() - 120):one.start()])[-1], re.I):
         return Mode("some", 1)
+    if one:
+        return Mode("each")  # 'must not have been below Rs 30 crore at the end of any of the years': in every one of them
     if _EACH.search(t):
         return Mode("each")
     if _TOTAL_WEAK.search(t) and not _ANNUAL.search(t):
