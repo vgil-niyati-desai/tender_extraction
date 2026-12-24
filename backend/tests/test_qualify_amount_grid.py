@@ -74,13 +74,21 @@ def row(tmp_path, monkeypatch):
         def add_quote(self, *a, **k):
             return "A/E1"
 
-    def run(kind, condition, mix):
+    def run(kind, condition, mix, second=()):
+        """``second``: the figures of another paper for the same years, read after the first."""
         held = {y: v for y, v in zip(YEARS, mix) if v is not None}
         facts = [{"fy": y, "amount": v, "quote": "q", "header_quote": "h", "kind": "PAT", "printed": "x", "unit": "r"} for y, v in held.items()]
+        more = [{**facts[0], "fy": y, "amount": v} for y, v in zip(YEARS, second) if v is not None]
+        papers = [(paper, paper, {1: "t"}), *([({**paper, "id": "e", "file_name": "b.pdf"}, {**paper, "file_name": "b.pdf"}, {1: "u"})] if more else [])]
+        monkeypatch.setattr(checks, "_fy_docs", lambda c, types: papers)
+        monkeypatch.setattr(ctx, "company_docs_of", lambda *types: [d for d, _, _ in papers])
+        monkeypatch.setattr(ctx, "doc", lambda i, *a, **k: next((m, p) for d, m, p in papers if d["id"] == i))
         for reader in ("turnover_table", "net_worth_facts", "profit_facts"):
-            monkeypatch.setattr(patterns, reader, lambda t: facts)
+            monkeypatch.setattr(patterns, reader, lambda t: more if t == "u" else facts)
         sheet = {y: (v / 1e5 + 100, 100.0) if kind != "current ratio" else (200.0 if v == GOOD else 100.0, 100.0) for y, v in held.items()}
-        monkeypatch.setattr(checks, "_positions", lambda c: {y: (y, paper, {1: "x"}, 1, {"quote": "x", "fy": y}, ("ca", [a]), ("cl", [b]), 1e5, "lakh", None, 0.0, "x") for y, (a, b) in sheet.items()})
+        sheets = checks._Positions({y: (y, paper, {1: "x"}, 1, {"quote": "x", "fy": y}, ("ca", [a]), ("cl", [b]), 1e5, "lakh", None, 0.0, "x") for y, (a, b) in sheet.items()})
+        sheets.others = {m["fy"]: [(m["amount"] / 1e5 + 100, 100.0, 1e5)] for m in more}
+        monkeypatch.setattr(checks, "_positions", lambda c: sheets)
         return whole(CHECKS.get(kind, checks.check_liquid_assets)(ctx, {"id": "A", "requirement": f"The bidder should have {condition}."}, Bag()))
     return run
 
@@ -163,3 +171,71 @@ def test_the_value_of_past_work(held, amount):
     ("Net worth positive as per the audited balance sheet", "net_worth", False), ("The net worth should be positive. The turnover should be not less than the amount in Annexure 2.", "net_worth", False), ("Net worth of at least Rs. 5 crore", "net_worth", False)])
 def test_a_least_amount_without_a_figure_is_open(text, thing, is_open):
     assert bool(amounts.asked(text, thing).open) is is_open
+
+
+# ------------------------------------------------------------------ several demands, 'total' as a mere word, papers that disagree
+WIDE = [m for m in product((9e7, 4e7, 2e7, -1e7, None), repeat=3) if any(v is not None for v in m)]
+PAIRS = {
+    "a minimum in each year": ("an average {x} of at least Rs. 5 crore over the last three financial years, with a minimum of Rs. 3 crore in each year", 3, 3e7),
+    "said twice": ("an average {x} of at least Rs. 5 crore over the last three financial years and a {x} of at least Rs. 3 crore in each of these years", 3, 3e7),
+    "positive in each year": ("an average {x} of at least Rs. 5 crore over the last three financial years and a positive {x} in each of the years", 3, 0.0),
+    "a total and a minimum": ("a total {x} of at least Rs. 5 crore over the last three financial years and a {x} of at least Rs. 3 crore in each of these years", 1, 3e7),
+    "a total and positive": ("a total {x} of at least Rs. 5 crore over the last three financial years and a positive {x} in each of the years", 1, 0.0)}
+
+
+@pytest.mark.parametrize("pair", PAIRS)
+@pytest.mark.parametrize("kind", CHECKS)
+def test_both_demands_must_hold(row, kind, pair):
+    words, share, least = PAIRS[pair]
+    condition = words.format(x=kind)
+    for mix in WIDE:
+        known = [v for v in mix if v is not None]
+        if kind == "turnover" and (min(known) < 0 or not least and None in mix):
+            continue  # there is no such turnover, and every turnover is positive
+        each = [v >= least if least else v > 0 for v in known]
+        both = len(known) == 3 and sum(known) / share >= NEED and all(each)
+        one_fails = not all(each) or len(known) == 3 and sum(known) / share < NEED
+        got = row(kind, condition, mix)
+        assert got == "Meets" if both else got != "Meets", (condition, mix, got)
+        assert got != "Does Not Meet" or one_fails, (condition, mix, got)
+        assert got == "Does Not Meet" or not (len(known) == 3 and one_fails), (condition, mix, got)  # everything is known: a plain answer
+
+
+@pytest.mark.parametrize("words", ["the total {x} of the bidder is at least Rs. 5 crore", "a total {x} of at least Rs. 5 crore as on 31.03.2026", "an aggregate {x} of at least Rs. 5 crore"])
+@pytest.mark.parametrize("kind", CHECKS)
+def test_total_without_years_adds_up_nothing(row, kind, words):
+    ask = lambda v: row(kind, words.format(x=kind), (v, v, v))  # noqa: E731
+    if kind == "turnover":  # no year is named: the check sets none, as for every turnover
+        assert {ask(GOOD), ask(LOW), ask(1e7)} == {"open"}
+        return
+    assert ask(GOOD) == "Meets" and ask(1e7) == "Does Not Meet"  # the same in every reading
+    assert ask(LOW) == ("open" if kind == "net profit" else "Does Not Meet")  # 6 crore only when added up: possible for a profit, never for a net worth or a working capital
+
+
+@pytest.mark.parametrize("figure, verdict", [(GOOD, "Meets"), (LOW, "Unable to Verify"), (1e7, "Does Not Meet")])
+def test_total_turnover_without_years_on_years_set_elsewhere(figure, verdict):
+    from backend.app.qualify import yearly
+    text = "The total turnover of the bidder should be at least Rs. 5 crore."
+    paper = {"name": "a", "issued": None, "values": dict.fromkeys(YEARS, figure), "ev": dict.fromkeys(YEARS, "e"), "doc_type": "CA Certificate"}
+    assert yearly.verdict(text, list(YEARS), amounts.asked(text, "turnover"), [paper])["verdict"] == verdict
+
+
+@pytest.mark.parametrize("words", ["a total {x} of at least Rs. 5 crore during the last three financial years", "a total {x} of at least Rs. 5 crore in FY 2023-24, 2024-25 and 2025-26", "a cumulative {x} of at least Rs. 5 crore over the last three years"])
+@pytest.mark.parametrize("kind", CHECKS)
+def test_total_over_years_adds_them_up(row, kind, words):
+    assert row(kind, words.format(x=kind), (LOW, LOW, LOW)) == "Meets" and row(kind, words.format(x=kind), (1e7, 1e7, 1e7)) == "Does Not Meet"
+
+
+@pytest.mark.parametrize("way", [w for w in WAYS if w != "latest year"])
+@pytest.mark.parametrize("kind", CHECKS)
+def test_papers_that_disagree_decide_only_what_both_would_decide(row, kind, way):
+    condition = WAYS[way].format(x=kind, a="Rs. 5 crore")
+    for mix in MIXES:
+        if mix[0] is None:
+            continue
+        other = (LOW if mix[0] == GOOD else GOOD, None, None)
+        one, two = expected(kind, way, "given", mix), expected(kind, way, "given", (other[0], *mix[1:]))
+        for first, second in ((mix, other), ((other[0], *mix[1:]), (mix[0], None, None))):  # whichever is read first
+            got = row(kind, condition, first, second)
+            assert got == one if one == two else got == "open", (condition, first, second, got)
+        assert row(kind, condition, mix, (mix[0] * 1.001, None, None)) == one, (condition, mix)  # rounded, no contradiction

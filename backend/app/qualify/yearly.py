@@ -8,7 +8,7 @@ from datetime import date
 from typing import Any
 
 from .amounts import NUMBER_WORDS, Amount, Asked, number
-from .periods import plain
+from .periods import FY, plain
 from .policy import DNM, MEETS, PARTIAL, UTV
 from .rules import turnover_verdict
 
@@ -29,12 +29,21 @@ _AT_LEAST_NOT = re.compile(r"\bnot\s+(?:be\s+)?(?:less|lower|lesser)\s+than\b", 
 
 @dataclass(frozen=True)
 class Mode:
-    way: str            # 'average', 'each', 'total', 'some' (N of the years), 'open' (every year or any one of them), or not said: 'annual' (each year or an average), 'plain' (or a total)
+    way: str            # 'average', 'each', 'total', 'some' (N of the years), 'open' (every year or any one of them), or not said: 'annual' (each year or an average), 'plain' (or a total),
+    #                     'either' ("total net profit of X" without years: a sum of years, or only the word for the whole profit)
     n: int = 0          # for 'some'
 
     @property
     def said(self) -> str:
-        return {"average": "average", "each": "in each year", "total": "total over the years", "some": f"in at least {self.n} of the years", "annual": "per year", "plain": "per year", "open": "per year"}[self.way]
+        return {"average": "average", "each": "in each year", "total": "total over the years", "some": f"in at least {self.n} of the years", "annual": "per year", "plain": "per year", "open": "per year", "either": "per year"}[self.way]
+
+
+_SEVERAL = re.compile(rf"\b(?:\d{{1,2}}|{NUMBER_WORDS})\s+(?:\(\s*\w+\s*\)\s*)?(?:(?:consecutive|financial|fiscal|preceding|previous|last|completed|audited|immediate(?:ly)?)\s+)*(?:years|FYs)\b|\b(?:these|those|all\s+the)\s+years\b", re.I)
+
+
+def several_years(text: str) -> bool:
+    """Does the text name more than one year to add up?"""
+    return any(not re.match(r"(?:1|one)\b", m.group(0), re.I) for m in _SEVERAL.finditer(text)) or len({m.group(0) for m in FY.finditer(text)}) > 1
 
 
 def mode_of(text: str | None) -> Mode:
@@ -44,7 +53,7 @@ def mode_of(text: str | None) -> Mode:
         n, of = number(m.group("n")), number(m.group("m"))
         if n and of and n < of:
             return Mode("some", n)
-    if _TOTAL.search(t):
+    if (whole := _TOTAL.search(t)) and (several_years(t) or not re.match(r"aggregat|combined", whole.group(0), re.I)):
         return Mode("total")
     if _AVERAGE.search(t):
         return Mode("average")
@@ -58,18 +67,35 @@ def mode_of(text: str | None) -> Mode:
         return Mode("some", 1)
     if _EACH.search(t):
         return Mode("each")
-    if _TOTAL_WEAK.search(t) and not _ANNUAL.search(t):
-        return Mode("total")
+    if (whole or _TOTAL_WEAK.search(t)) and not _ANNUAL.search(t):
+        return Mode("total" if several_years(t) else "either")
     return Mode("annual" if _ANNUAL.search(t) else "plain")
 
 
 _SPLIT = re.compile(r"[,;]|\b(?:with|and|having|subject\s+to|provided)\b|\.\s", re.I)
 
 
+_POSITIVE = re.compile(r"\bpositive\b|\bprofit[\s-]*making\b|\bprofitable\b|\b(?:not|never|no|without)\b[^.;,]{0,40}?\b(?:negative|loss(?:es)?|eroded\s+completely)\b", re.I)
+
+
+def _segment(text: str, start: int, end: int) -> tuple[int, int]:
+    """The piece between two commas, 'and', 'with' ... in which these words stand."""
+    left = [0, *(c.end() for c in _SPLIT.finditer(text) if c.end() <= start)]
+    right = _SPLIT.search(text, end)
+    return left[-1], right.start() if right else len(text)
+
+
 def tests(text: str, ask: Asked) -> list[tuple[Amount, Mode]]:
     """Each amount with the way it is counted: 'Rs 25 crore in each of the last three years with an average of Rs 65 crore' gives two tests."""
     whole, spans = mode_of(text), sorted((a for a in ask.values if a.end), key=lambda a: a.start)
     if len(spans) < 2:
+        if spans:  # 'a total of X over the years and a positive net worth in each of them': the way of the amount is not that of its neighbour
+            rest, shift = text, 0
+            for m in _POSITIVE.finditer(text):
+                x, y = _segment(text, m.start(), m.end())
+                if not x <= spans[0].start < y:
+                    rest, shift = rest[:x - shift] + " " + rest[y - shift:], shift + (y - x) - 1
+            whole = mode_of(rest)
         both = len(spans) == 1 and _AVERAGE.search(text) and re.search(r"\bminimum\b[^.;]{0,40}\bin\s+each\b", text, re.I)
         return [(a, whole) for a in ask.values] + ([(spans[0], Mode("each"))] if both else [])
     out = []
@@ -81,12 +107,88 @@ def tests(text: str, ask: Asked) -> list[tuple[Amount, Mode]]:
         if i + 1 < len(spans) and (cut := _SPLIT.search(right)):
             right = right[:cut.start()]
         own = mode_of(left + " # " + right)
-        out.append((a, whole if own.way in ("plain", "annual") else own))
+        out.append((a, whole if own.way in ("plain", "annual") else Mode("total") if own.way == "either" and several_years(plain(text)) else own))
     return out
 
 
 def _lakh(v: float) -> str:
     return f"₹{v / 1e5:,.2f} lakh"
+
+
+# ------------------------------------------------------------------ the same arithmetic behind every yearly figure
+
+
+@dataclass(frozen=True)
+class Demand:
+    need: float         # rupees; 0.0: above zero
+    mode: Mode
+    most: bool = False  # not more than
+
+
+def demands(part_of_text: str, asked: Asked) -> list[Demand]:
+    """Every amount with its own way of counting the years, and 'positive in each year' beside an amount as a demand of its own. ``asked`` is read
+    from this very text (the clause that speaks of the figure)."""
+    out = [Demand(a.inr, m, a.limit == "max") for a, m in tests(part_of_text, asked)]
+    if not asked.values:  # 'positive', or an amount nobody could read: above zero is then the least that must hold
+        return [Demand(0.0, mode_of(part_of_text))]
+    for m in _POSITIVE.finditer(part_of_text):
+        x, y = _segment(part_of_text, m.start(), m.end())
+        if any(x <= a.start < y for a in asked.values if a.end):
+            continue  # 'a positive net worth of at least Rs 5 crore': the amount says more
+        own = mode_of(part_of_text[x:y])
+        out.append(Demand(0.0, own if own.way in ("each", "some", "open") else Mode("open")))  # not said in which years: decided only when all agree
+    return list(dict.fromkeys(out))
+
+
+def holds(d: Demand, values: dict[str, float], window: list[str]) -> str:
+    """MEETS, DNM or UTV (open) for one demand on a figure that can sink again (net worth, profit, working capital)."""
+    ok = (lambda v: v <= d.need) if d.most else (lambda v: v >= d.need if d.need else v > 0)
+    known = [values[fy] for fy in window if fy in values]
+    good, missing = sum(map(ok, known)), len(window) - len(known)
+    low = len(known) - good
+    if not known:
+        return UTV
+    if d.mode.way in ("average", "total"):
+        return UTV if missing else MEETS if ok(sum(known) / (len(window) if d.mode.way == "average" else 1)) else DNM
+    if d.mode.way == "either":
+        return MEETS if good == len(window) else DNM if not missing and low and not ok(sum(known)) else UTV
+    if d.mode.way == "open":
+        return MEETS if good == len(window) else DNM if low == len(window) else UTV
+    need = d.mode.n if d.mode.way == "some" else len(window)
+    return MEETS if good >= need else DNM if good + missing < need else UTV
+
+
+def all_hold(wanted: list[Demand], values: dict[str, float], others: dict[str, list[float]], window: list[str]) -> str:
+    """All demands together. ``others``: figures of other papers for the same year that contradict the one used. An answer stands only when it is the
+    same with the lowest and with the highest of them."""
+    got = set()
+    for pick in (min, max):
+        figures = {fy: pick([v, *others.get(fy, [])]) for fy, v in values.items()}
+        each = [holds(d, figures, window) for d in wanted]
+        got.add(DNM if DNM in each else MEETS if all(e == MEETS for e in each) else UTV)
+    return got.pop() if len(got) == 1 else UTV
+
+
+def contradicts(a: float, b: float) -> bool:
+    return abs(a - b) > max(1.0, 0.005 * max(abs(a), abs(b)))  # a figure rounded to lakhs or crores is no difference
+
+
+def confirm(p: dict[str, Any], wanted: list[Demand], values: dict[str, float], others: dict[str, list[float]], window: list[str], may_refuse: bool) -> None:
+    """The last look at a part that says Meets or Does Not Meet: it stands only when this arithmetic gives the same. It never raises an open part."""
+    if p.get("verdict") not in (MEETS, DNM) or not values:
+        return
+    got = all_hold(wanted, values, others, window)
+    if got == p["verdict"]:
+        return
+    lakh = lambda v: _lakh(v) if v else "zero"  # noqa: E731
+    say = "; ".join(f"{'at most' if d.most else 'above' if not d.need else 'at least'} {lakh(d.need)} {'in total or per year' if d.mode.way == 'either' else d.mode.said}: {({MEETS: 'reached', DNM: 'not reached'}).get(holds(d, values, window), 'open')}" for d in wanted)
+    for fy, more in sorted(others.items()):
+        say += f"; FY {fy}: the papers on file disagree ({', '.join(_lakh(v) for v in dict.fromkeys([values[fy], *more]))})" if fy in values else ""
+    if got == DNM and may_refuse:
+        p.update(verdict=DNM, noncompliance_evidence_ids=list(p.get("evidence_ids") or []))
+    else:
+        p.update(verdict=UTV, noncompliance_evidence_ids=[], gaps=[*(p.get("gaps") or []), "whether every amount asked is reached"])
+    p["explanation"] = f"{p['explanation']}; {say}"
 
 
 def one_test(window: list[str], need: Amount, mode: Mode, certs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -128,6 +230,8 @@ def one_test(window: list[str], need: Amount, mode: Mode, certs: list[dict[str, 
             out.update(verdict=DNM, explanation=f"no year {word} {_lakh(need.inr)} ({shown})", noncompliance=all_ids)
         return out
     total = sum(values.values())
+    if mode.way == "either":
+        mode = Mode("plain")
     if mode.way in ("plain", "annual") and need.limit == "min":
         # the text does not say 'each', 'average' or 'total': refused only when the figures fail in every reading
         avg = total / len(window)
