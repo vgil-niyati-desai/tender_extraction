@@ -492,6 +492,10 @@ def vanishing_thresholds(text: str, into: str, others: str) -> list[str]:
     return out
 
 
+_MAKER = re.compile(r"(?i)^\W*(?:\d{1,3}\W+)?(?:the\s+|each\s+|every\s+)?(?:proposed\s+|respective\s+)?(?:oems?|original\s+equipment\s+manufacturers?|manufacturers?)\b(?!\s*(?:/|or\b|and\b))")
+_RECORD_WORD = re.compile(r"(?i)\b(?:black-?\s?list|debar|ineligib|bann(?:ed|ing))")
+
+
 def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference: str, others: str | None = None) -> tuple[str, bool, str]:
     """The model's answer about ``row`` against ``into``, corrected by what code can tell:
     - 'same', but limited to one State the other text does not name -> a version;
@@ -521,6 +525,8 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
         relation = "different"
     if relation != "different" and category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and (other_subject(req, other) or years_beside_works(req, other)):
         return "different", False, difference
+    if relation != "different" and is_bid(row) and bool(_MAKER.match(req)) != bool(_MAKER.match(other)) and _RECORD_WORD.search(req) and _RECORD_WORD.search(other):
+        return "different", False, difference  # the maker's own record is no other wording of the bidder's
     named, others_named = (_certificates(t) for t in (req, other))
     if relation != "different" and is_bid(row) and not proof_only(row) and not (asks_for_papers(row) and not asks_for_papers(into)) and named and others_named and named != others_named and not (named < others_named and not _CHOICE.search(other)) and category(row) in ("certification", "product_certification", "other"):
         return "different", False, difference  # 'ISO 27001 is mandatory' is no version of 'ISO 9001 / ISO 27001 / CMMI or equivalent': each is judged by what it names
@@ -1257,7 +1263,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
                     pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
     (nothing in them is judged); a harvested bid condition is checked (stage), then placed by ``relate_rows``."""
-    from .harvest import MERGE_NOTES, clean_record, finish_first_pass, signed_commitment, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
+    from .harvest import _BARRED, MERGE_NOTES, clean_record, finish_first_pass, signed_commitment, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
     from .separate import separate_rows  # noqa: PLC0415
 
     from .pointers import follow_pointers  # noqa: PLC0415
@@ -1284,7 +1290,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     page_texts = {(p.get("file", ""), int(p.get("page") or 0)): p.get("text") or "" for p in pages or []}
     scored = 0
     for r in bid:
-        if r.get("list_item"):
+        if r.get("list_item") or _BARRED.search(str(r.get("requirement") or "")):  # who is barred stays out, also when a specification sheet says it
             continue
         if names_a_document(r) or component_spec(r) or device_sheet(r) and not in_eligibility_list(r, lists) or optional_claim(r) or garbled(r) or hosting_spec(r, lists) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts) or bare_paper(r) or withdrawing_this_bid(r):
             r["stage"] = "submission"

@@ -839,3 +839,20 @@ def test_a_project_that_must_be_the_lead_members_own_is_not_hidden_in_a_part():
     rows = [row("PQ-1", "The lead member shall meet not less than 60% of the turnover and of each requirement.", rfp_page="p.3", parts=[{"title": "Depots", "requirement": share, "rfp_page": "p.4"}])]
     out, log = nothing_lost(rows)
     assert [r["requirement"] for r in out[1:]] == [share] and len(log) == 1
+
+
+def test_the_makers_own_record_is_a_condition_beside_the_bidders():
+    bidder = row("PQ-1", "The bidder shall not be under any declaration of blacklisting or debarment by any public body on the last date.")
+    maker = row("PQ-H2", "The OEM shall not be under any declaration of blacklisting or debarment by any public body on the last date.")
+    assert settle(maker, bidder, "same", False, "")[0] == "different" and settle(maker, bidder, "version", False, "party")[0] == "different"
+    again = row("PQ-H3", "The bidder must not be under a declaration of debarment by any public body on the last date.")
+    assert settle(again, bidder, "same", False, "")[0] == "same"
+
+    class Says:
+        def chat(self, **k):
+            text = json.dumps({"submission": ["R1"]}) if "verify" in k.get("purpose", "") else '{"rows": []}'
+            return SimpleNamespace(content=text, reasoning="", finish_reason="stop", telemetry={}, usage={})
+
+    page = {"file": "t.pdf", "page": 9, "doc_role": "rfp", "text": f"Technical Specification\n62 The pump shall run at 40 bar.\n63 {maker['requirement']}\n64 The casing shall be of steel."}
+    rows, _ = place_harvested([], [dict(maker, harvested=True, category="other", rfp_page="p.9", source_file="t.pdf", section_heading="Technical Specification")], Says(), settings, [], [page])
+    assert [r["stage"] for r in rows] == ["bid"]
