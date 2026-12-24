@@ -320,6 +320,7 @@ def read_page(pdf_path: str, page_idx: int, typed_text: str, gw: Gateway,
 
 PLACEHOLDER = re.compile(r"!\[[^\]]*\]\([^)]*\)|<img\b", re.I)
 PICTURE_HEAD = "[Text in the picture on this page]"
+PICTURE_UNREAD = "[A picture on this page could not be read: its text is missing here]"
 
 
 def figure_boxes(pdf_path: str, page_idx: int, lo: float = 0.06, hi: float | None = None, limit: int = 3) -> list[Clip]:
@@ -345,10 +346,15 @@ def figure_boxes(pdf_path: str, page_idx: int, lo: float = 0.06, hi: float | Non
 
 
 def add_picture_text(res: dict, pdf_path: str, page_idx: int, gw: Gateway) -> dict:
-    """The main reader leaves embedded pictures as placeholders: read each real picture with both readers."""
+    """The main reader leaves embedded pictures as placeholders: read each real picture with both readers. A picture a reader failed on
+    is never dropped silently: the text says so, ``pictures_failed`` counts it, the page is not cached (read again next run)."""
     for box in figure_boxes(pdf_path, page_idx):
         main, check = _both(gw, pdf_path, page_idx, box)
         if main in (FAILED, CUT_OFF) or check in (FAILED, CUT_OFF):
+            why = "cut off even in bands" if CUT_OFF in (main, check) else "reader unavailable"
+            res["pictures_failed"] = res.get("pictures_failed", 0) + 1
+            res["text"] = f"{res['text']}\n\n{PICTURE_UNREAD}"
+            res["notes"] = [*(res.get("notes") or []), f"a picture on this page was not read ({why}); its text is missing"]
             continue
         c = combine(main, check)
         if c.get("method") == "read_failed" or not (c.get("text") or "").strip():

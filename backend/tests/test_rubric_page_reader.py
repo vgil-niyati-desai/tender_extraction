@@ -202,3 +202,27 @@ def test_c8_bilingual_page_is_read_in_both_scripts_and_keeps_latin_digits(tmp_pa
     out = page_reader.tesseract_text(str(pdf), 0, "सूचना")
     assert "11.12.2026" in out and "2,00,000" in out  # the English pass keeps the Latin digits
     assert __import__("re").search(r"[ऀ-ॿ]", out)  # the Hindi pass reads Devanagari
+
+
+@pytest.mark.parametrize("failing", ["main", "check"])
+def test_a_picture_a_reader_failed_on_is_never_dropped_silently(tmp_path: Path, monkeypatch, failing):
+    pdf = scanned_pdf(tmp_path / "scan.pdf", ["Notice 2026"])
+    box = (0.1, 0.5, 0.9, 0.9)
+    monkeypatch.setattr(page_reader, "figure_boxes", lambda *_a, **_k: [box])
+
+    def both(gw, pdf_path, page_idx, clip, timings=None):
+        if clip != box:
+            return "Notice 2026 ![stamp](x.png)", "Notice 2026"
+        return (page_reader.FAILED, "Fee 4500") if failing == "main" else ("Fee 4500", page_reader.FAILED)
+
+    monkeypatch.setattr(page_reader, "_both", both)
+    res = page_reader.read_page(str(pdf), 0, "", None, tesseract=lambda *_a: "")
+    assert res["pictures_failed"] == 1 and page_reader.PICTURE_UNREAD in res["text"] and "4500" not in res["text"]
+    assert any("picture" in n and "not read" in n for n in res["notes"])
+
+    cache = doc_extract.PageCache(tmp_path / "cache")
+    pages = doc_extract.extract_pdf_pages(pdf, cache, lambda: object())
+    assert pages[0]["pictures_failed"] == 1 and cache.load(doc_extract.file_sha256(pdf)) == {}  # read again next run
+    monkeypatch.setattr(page_reader, "_both", lambda gw, p, i, clip, timings=None: ("Fee 4500", "Fee 4500") if clip == box else ("Notice 2026 ![stamp](x.png)", "Notice 2026"))
+    again = doc_extract.extract_pdf_pages(pdf, cache, lambda: object())
+    assert "Fee 4500" in again[0]["text"] and "pictures_failed" not in again[0] and set(cache.load(doc_extract.file_sha256(pdf))) == {1}

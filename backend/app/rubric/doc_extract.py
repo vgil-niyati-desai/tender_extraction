@@ -90,7 +90,7 @@ def file_sha256(path: Path) -> str:
 
 
 class PageCache:
-    """Per-job page cache: {page_number: record} per file content hash. Failed pages are never stored."""
+    """Per-job page cache: {page_number: record} per file content hash. Failed pages, and pages with an unread picture, are never stored."""
 
     def __init__(self, directory: Path):
         self.directory = directory
@@ -106,10 +106,10 @@ class PageCache:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
-        return {int(k): v for k, v in data.items() if isinstance(v, dict) and v.get("method") != "read_failed"}
+        return {int(k): v for k, v in data.items() if isinstance(v, dict) and v.get("method") != "read_failed" and not v.get("pictures_failed")}
 
     def save(self, sha: str, pages: list[dict[str, Any]]) -> None:
-        good = {str(p["page"]): p for p in pages if p.get("method") != "read_failed"}
+        good = {str(p["page"]): p for p in pages if p.get("method") != "read_failed" and not p.get("pictures_failed")}
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self._path(sha)
         tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
@@ -250,6 +250,8 @@ def extract_pdf_pages(
                 rec["clarity"] = res.get("clarity")
                 rec["tesseract_used"] = res.get("tesseract_used", False)
                 rec["notes"] = res.get("notes", [])
+                if res.get("pictures_failed"):
+                    rec["pictures_failed"] = res["pictures_failed"]
                 rec["timings"] = res.get("timings", {})
                 if on_page:
                     on_page(rec)

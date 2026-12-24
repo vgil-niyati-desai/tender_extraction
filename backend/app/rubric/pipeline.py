@@ -242,6 +242,9 @@ def run_pipeline(
         unread = [p["page"] for p in pages if p.get("method") == "read_failed" or not (p.get("text") or "").strip()]
         if unread:  # tell the reviewer which amendment pages could not be read (they are read again on resume)
             issues.append(f"amendment pages could not be read: {f.name} page(s) {', '.join(map(str, unread[:8]))}")
+        half = [p["page"] for p in pages if p.get("pictures_failed")]
+        if half:
+            issues.append(f"amendment pages could not be read completely, a picture is missing: {f.name} page(s) {', '.join(map(str, half[:8]))}")
         sig = doc_extract.text_signature(pages)
         overlap = rfp_overlap("\n".join(p.get("text") or "" for p in pages), base_shingles)
         if overlap >= 0.8:  # S2a: a copy of the RFP (e.g. a notice that repeats the whole RFQ) is ignored entirely
@@ -261,6 +264,10 @@ def run_pipeline(
     if failed_base:
         issues.append(f"RFP pages could not be read from the image: {', '.join(failed_base[:12])}"
                       + (f" and {len(failed_base) - 12} more" if len(failed_base) > 12 else ""))
+    half_base = [f"{p['file']} p.{p['page']}" for p in base_pages if p.get("pictures_failed")]
+    if half_base:
+        issues.append(f"RFP pages could not be read completely, a picture on them is missing: {', '.join(half_base[:12])}"
+                      + (f" and {len(half_base) - 12} more" if len(half_base) > 12 else ""))
     ordered = order_amendments([f for f, _ in amend_docs],
                                {f.name: "\n".join(p["text"] for p in pg) for f, pg in amend_docs})
     pages_by = {f.name: pg for f, pg in amend_docs}
