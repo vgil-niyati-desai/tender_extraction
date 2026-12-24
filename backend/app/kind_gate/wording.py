@@ -25,7 +25,7 @@ OPEN_HINT = "Open point: see the papers below. Please check."
 
 
 def judges(text: Any) -> bool:
-    return bool(_JUDGES.search(str(text or "")) or re.search(r">=|<=|\u2265|\u2264", str(text or "")))
+    return bool(_JUDGES.search(str(text or "")) or _OF_FIGURE.search(str(text or "")) or re.search(r">=|<=|\u2265|\u2264", str(text or "")))
 
 
 def to_do(texts: list[str], title: Any) -> list[str]:
@@ -51,6 +51,7 @@ def hint_line(line: str) -> str:
 # is worded like, the tender's figure then never stays in the place of ours.
 _UNIT = r"(?:(?:million|billion|mn|bn|lacs?)|crores?|cr|lakhs?|%|per\s+cent|years?|months?|marks?|people|employees|branches|projects|users)\b"
 _FIGURE = rf"(?:(?:\u20b9|\$|\u20ac|\brs\.?|\binr|\busd|\beur)\s*)?\d[\d,]*(?:\.\d+)?(?![\d,.]*\d)(?:\s*{_UNIT})?%?"  # a whole number: never '2' of '2.9'
+_OF_FIGURE = re.compile(rf"(?<!page )(?<!pages ){_FIGURE}\s*(?:\bof\b|\bout\s+of\b|/|[<>]|\bvs\.?|\bversus\b|\bagainst\b)\s*(?:the\s+)?{_FIGURE}|\bthe\s+row\s+prints\b", re.I)  # '\u20b9640.50 of \u20b91,000.00 lakh shown'
 _SYMBOL = re.compile(rf"\s*(?:>=|<=|=>|=<|\u2265|\u2264|>|<)\s*{_FIGURE}", re.I)
 _ABBREVIATED = re.compile(r"(?:\b(?:rs|cr|crs|lac|lacs|usd|inr|no|nos|dept|govt|ltd|pvt|co|corp|inc|sl|sr|dr|mr|mrs|ms|st|viz|approx|dt|dtd|ref|reg|regn|fig|vol|vs|etc|i\.e|e\.g|m/s|art|sec|cl|p|pp|max|min)|(?:^|[\s(.])[a-z])\.$", re.I)
 _STARTS = re.compile(  # small letters: 'Fulfil Ltd', 'Minimum Wages' and 'Required Services module' are names
@@ -63,8 +64,9 @@ _STARTS = re.compile(  # small letters: 'Fulfil Ltd', 'Minimum Wages' and 'Requi
     r"i\.e\.|(?<![\d.,])\d[\d,.]*\s+times\s+(?:the|\u20b9|rs|\d)|this\s+is\s+ok|positive|negative|profitable|(?:in)?valid\s+(?:on|for)\s+the|in\s+force\s+on|"
     r"(?:after|before|by|on|until)\s+the\s+(?:bid|tender|closing|submission)\s*(?:date|deadline|day)?|"
     r"(?:is|are|was|were|dated|ends?|ended)\s+(?:after|before)|(?:after|before)\s+(?:the\s+)?(?:last|period|look-?back|start|date|it\b)|,\s*(?:after|before)\s+\d|already|not\s+counted|"
+    r"the\s+row\s+prints|"
     r"the\s+(?:requirement|role|row|condition)\s+(?:asks?|states?|gives|wants?)|(?<![\d.,])\d[\d,]*(?:\.\d+)?\s*%\s+of\s+(?:rs|\u20b9|the)|(?:Does|Do)\s+Not|Meets?|Unable\s+to|"
-    r"(?:the\s+|\()?tender(?:'s|\s*:|\s+(?:asks?|wants?|needs?|says?|requires?|limit|figure|also|allows?|accepts?|states?))|of\s+the\s+tender)\b|\btender\s*:|"
+    r"(?:the\s+|\()?tender(?:'s|\s*:|\s+(?:asks?|wants?|needs?|says?|requires?|limit|figure|also|allows?|accepts?|states?))|of\s+the\s+tender)\b|\btender\s*:|\b(?:Required|Asked|Needed)\s*:|(?<=\d)(?:\s*(?:crores?|cr\.?|lakhs?))?\s+of\s+(?=(?:the\s+)?(?:\u20b9|\$|\bRs\b|\bINR\b|\bUSD\b)\W*\d)|"
     rf"(?<!page\s)(?<!pages\s)(?<!p\.\s)(?<![\d.,/-])\b\d+\s+(?:of|out\s+of)\s+(?:the\s+)?\d+\b|\b(?:one|two|three|four|five)\s+(?:of|out\s+of)\s+(?:the\s+)?(?:\d+|two|three|four|five|six|seven)\b|(?<![\d.,/-])\b\d+/\d+\s+(?:{_UNIT}|orders|certificates)")
 # the figure stands BEFORE these words: '3 projects, 2 needed', '₹116 Cr over the limit', '₹2 Cr missing'
 _ENDS_WITH = re.compile(r"\b(?:required|asked|needed|wanted|allowed|permitted|accepted|missing|lacking|limit|to\s+be\s+shown|over\s+(?:the\s+)?(?:limit|minimum|threshold|required|asked|needed|amount)|under\s+the\s+(?:limit|minimum|threshold)|are\s+needed|is\s+needed)\b")
@@ -115,7 +117,7 @@ def _found_in(clause: str) -> str:
     if _JUDGED.search(text) or not whole and not re.search(r"\d", text) and (len(text.split()) < 3 or re.match(r"(?:all|no|none|every|each)\b", text, re.I)):  # half a sentence without a figure says nothing, or gives the answer
         return ""
     text += "".join(y if y[0] == ":" else f" {y}" for y in years if y not in text)
-    return (text + end).strip() if text.strip(" ;.,:") else ""
+    return (text if text.endswith(end) else text + end).strip() if text.strip(" ;.,:") else ""
 
 
 def found(text: Any) -> str:

@@ -68,7 +68,7 @@ def test_a_useful_text_stays_beside_one_that_is_left_out():
     assert s["fixable"] == [KEEP[0]] and s["gaps"] == ["net worth for FY 2024-25 not in PMS", wording.OPEN_GAP]
 
 
-@pytest.mark.parametrize("gap", ["experience of more than 5 years not in PMS", "a certificate for more than 500 employees not found", "number of projects: 1 of 3"])
+@pytest.mark.parametrize("gap", ["experience of more than 5 years not in PMS", "a certificate for more than 500 employees not found", "number of projects: 1 of 3", "number of projects: ₹640.50 of ₹1,000.00 lakh shown", "the row prints ₹50 Cr, the turnover shown is ₹48.20 Cr", "₹6.40 Cr / ₹10 Cr shown", "average ₹400.00 lakh < ₹500.00 lakh (FY 2023-24)"])
 def test_a_gap_never_disappears(gap):
     r = row(gaps=[gap, gap])
     r["parts"][0]["gaps"] = [gap]
@@ -87,7 +87,7 @@ def test_an_open_kind_speaks_freely_and_nothing_else_of_the_row_changes():
 
 
 @pytest.mark.parametrize("line, shown", [("All parts found, please confirm.", None), ("Not found: ISO 27001.", None), ("Papers found; not confirmed by the second check: 'in India'. Please look at these.", None),
-                                         ("Could not be checked for a technical reason, run this row again.", None), ("Open point: the turnover is short by 2 crore. Please check.", wording.OPEN_HINT), ("Not found: 1 of 3 projects.", wording.OPEN_HINT)])
+                                         ("Could not be checked for a technical reason, run this row again.", None), ("Open point: the turnover is short by 2 crore. Please check.", wording.OPEN_HINT), ("Not found: 1 of 3 projects.", wording.OPEN_HINT), ("Open point: number of projects: ₹640.50 of ₹1,000.00 lakh shown. Please check.", wording.OPEN_HINT)])
 def test_hints(line, shown):
     assert wording.hint_line(line) == (shown or line)
 
@@ -189,6 +189,7 @@ COMPARED = re.compile(r">=|<=|≥|≤|\b(?:above|below|minimum|required|asked|al
     ("Total value: ₹1,240.50 lakh over 3 project(s) that count, ₹1,000.00 lakh asked.", "Total value: ₹1,240.50 lakh over 3 project(s)."), ("net worth ₹8,412.55 lakh, ₹1,000.00 lakh asked", "net worth ₹8,412.55 lakh"),
     ("Turnover of ₹12,122.13 lakh accepted by the auditor", ""), ("EMD ₹1,00,000 asked", ""), ("₹12,122.13 lakh over FY 2023-24 to 2025-26", "₹12,122.13 lakh over FY 2023-24 to 2025-26"),
     ("turnover USD 3.1 million against USD 2.9 million", "turnover USD 3.1 million"), ("12.5 Cr.; 7.5 Cr. required", "12.5 Cr"), ("₹6 Cr compared with ₹5 Cr", "₹6 Cr"), ("₹3 Cr for a requirement of ₹5 Cr", "₹3 Cr"), ("₹3 Cr out of ₹5 Cr", "₹3 Cr"), ("₹3 Cr / ₹5 Cr", "₹3 Cr"),
+    ("number of projects: ₹640.50 of ₹1,000.00 lakh shown", "number of projects: ₹640.50"), ("the row prints ₹50 Cr, the turnover shown is ₹48.20 Cr", ""), ("Rs 9 Cr. Required: Rs 9.5 Cr.", "Rs 9 Cr."),
     ("the PMS staff register records degrees but not the institute", ""),
     ("3/5 projects", ""), ("CMMI Level 3 instead of Level 5", "CMMI Level 3"), ("all three years are profitable, so the condition holds", ""), ("₹121 Cr, ₹116 Cr over the limit", "₹121 Cr"), ("3 projects, 2 needed", "3 projects"),
     # facts of a paper that only sound like a comparison
@@ -235,6 +236,16 @@ def test_no_sentence_of_the_matcher_shows_a_piece_of_a_figure(figures):
     for t in texts:
         before, after = Counter(_NUMBER.findall(t)), Counter(_NUMBER.findall(wording.found(t)))
         assert not after - before, (t, wording.found(t))
+
+
+_TWO_FIGURES = re.compile(r"\u20b9[\d,.]+\d(?: lakh)?\s*(?:of|/|out of|>=|<=|\u2265|\u2264|<|>|against|vs)\s*(?:the\s+)?\u20b9[\d,.]+\d")
+
+
+def test_no_gap_step_or_hint_of_the_matcher_holds_an_amount_beside_the_limit():
+    texts = list(matcher_sentences(["\u20b9640.50 lakh", "\u20b91,000.00 lakh", "\u20b98,412.55 lakh"]))
+    for t in (t for t in texts if "(?P<" not in t):  # a pattern of the code is no sentence
+        for got in (*wording.missing([t]), *wording.to_do([t], "x"), wording.hint_line(f"Open point: {t}. Please check."), wording.found(t)):
+            assert not _TWO_FIGURES.search(got) and "the row prints" not in got, (t, got)
 
 
 def test_a_long_text_is_quick():
