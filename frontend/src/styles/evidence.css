@@ -86,3 +86,14 @@
 .ev-person-line { margin: 0; color: var(--body); line-height: 1.6; }
 .ev-person-line strong { color: var(--heading); font-weight: 600; }
 .ev-person-hint { margin: 0; color: var(--muted); font-size: var(--fs-body); line-height: 1.55; }
+
+/* extraction warnings stored on the job: top of Eligibility and Technical */
+.read-warn {
+  display: grid; gap: 8px; margin-bottom: var(--sp-6);
+  padding: 16px var(--pad-card); border-radius: var(--r-lg);
+  background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn-dot) 35%, transparent);
+}
+.read-warn-title { margin: 0; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--heading); font-size: var(--fs-body); }
+.read-warn-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--body); font-size: var(--fs-body); line-height: 1.55; max-width: var(--measure); }
+.read-warn-sub { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.ev-read-note { margin: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--warn); font-size: var(--fs-meta); font-weight: 600; }

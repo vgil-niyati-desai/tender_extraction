@@ -8,6 +8,7 @@ import { tqText } from '../lib/display.js'
 import { useEvidence } from '../lib/evidence.js'
 import { normaliseTechnical } from '../lib/techEvidence.js'
 import { TechnicalCell, TechnicalDetail, TechnicalSummary } from './TechnicalEvidence.jsx'
+import { ReadWarnings } from './EvidenceCheck.jsx'
 import {
   AmendedChip, Card, Chip, Disclosure, Empty, Icon, Lead, Quote, SourceChips, useAnalysis, Value,
 } from '../components/ui.jsx'
@@ -529,6 +530,7 @@ export default function Technical() {
   return (
     <div className="section">
       <Lead>{lead}</Lead>
+      {!printAll && <ReadWarnings warnings={te.data?.extractionWarnings} />}
 
       {!rows ? (
         <Empty>No technical scoring in this tender{method.type ? ` (${method.type})` : ''}. Bids are evaluated on eligibility and price.</Empty>

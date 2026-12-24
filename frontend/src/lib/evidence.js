@@ -186,6 +186,7 @@ function normCriterion(raw) {
     similarWork: Boolean(c.similar_work),
     // the app may not decide this kind of condition yet: the documents are shown, a person decides
     personDecides: Boolean(c.person_decides),
+    readNote: str(c.read_note), // the job has an extraction warning: the tender may not have been read completely
     kindsNotPassed: asArray(c.kinds_not_passed).map(str).filter(Boolean),
     hint: str(c.hint), // only when the gate's show_hints setting is on (off by default)
     alsoRead: asArray(c.also_read).filter((d) => d && typeof d === 'object').map((d) => `${readableFile(d.file_name)}${d.page ? `, page ${d.page}` : ''}: ${str(d.shows)}`),
@@ -200,6 +201,7 @@ export function normaliseEvidence(raw) {
   if (r) for (const [id, c] of Object.entries(asObject(r.criteria))) criteria[id] = normCriterion(c)
   return {
     state: ['never', 'running', 'done', 'failed', 'interrupted'].includes(d.state) ? d.state : 'never',
+    extractionWarnings: asArray(d.extraction_warnings).map(str).filter(Boolean),
     busyOther: d.busy_other ? { title: str(d.busy_other.title) } : null,
     running: d.running ? { startedAt: str(d.running.started_at), by: str(d.running.by), elapsed: Number(d.running.elapsed_s) || 0 } : null,
     lastAttempt: d.last_attempt ? { status: str(d.last_attempt.status), message: str(d.last_attempt.message),

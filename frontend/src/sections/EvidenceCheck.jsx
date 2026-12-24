@@ -85,6 +85,23 @@ export function EvidenceTag({ ev, row }) {
   )
 }
 
+/** The extraction warnings stored on the job, at the top of Eligibility and Technical. */
+export function ReadWarnings({ warnings = [] }) {
+  if (!warnings.length) return null
+  return (
+    <section className="read-warn" role="note" aria-label="Warnings from reading the tender">
+      <p className="read-warn-title"><Icon name="alert" size={15} />The tender may not have been read completely</p>
+      <ul className="read-warn-list">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+      <p className="read-warn-sub">Suggestions below rest on what was read. Check the tender itself where these warnings point.</p>
+    </section>
+  )
+}
+
+/** The note on every suggestion while the job has an extraction warning. */
+export function ReadNote({ text }) {
+  return text ? <p className="ev-read-note"><Icon name="alert" size={13} />{text}</p> : null
+}
+
 /** Why a person decides this row: the app may not yet decide this kind of condition. The hint (off by default) sorts the work, never an answer. */
 export function PersonDecides({ kinds = [], hint = '' }) {
   return (
@@ -165,6 +182,7 @@ export function EvidenceDetail({ ev, row }) {
         <span className="field-label">Suggested from company documents</span>
         <span className={`ev-verdict tone-${s.tone}`}><Dot tone={s.tone} />{s.label}</span>
       </div>
+      <ReadNote text={c.readNote} />
       {c.error ? (
         <p className="ev-reason">This requirement could not be checked. Check again, or mark it yourself.</p>
       ) : (

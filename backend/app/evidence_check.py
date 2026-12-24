@@ -33,6 +33,7 @@ from .kind_gate.gate import at_reading, hint
 from .kind_gate.kinds import KINDS as GATE_KINDS, hints_on
 from .kind_gate.run import run_pq
 from .llmthing import LLMThingError
+from .read_warnings import READ_NOTE, extraction_warnings
 from .qualify import link, pipeline, pms_client
 from .rubric import jobs
 from .rubric.gateway import GatewayError
@@ -413,7 +414,19 @@ def _status(job_id: str, directory: Path) -> tuple[dict[str, Any], dict[str, Any
 def get_evidence(job_id: str) -> dict[str, Any]:
     directory = _job_dir(job_id)
     status, state = _status(job_id, directory)
-    return {**status, "result": shape_result(directory, state)}
+    return with_read_warnings({**status, "result": shape_result(directory, state)}, directory, "criteria")
+
+
+def with_read_warnings(body: dict[str, Any], directory: Path, rows_key: str) -> dict[str, Any]:
+    """The job's extraction warnings on top; with any, every shown suggestion says the tender may not have been read completely."""
+    warnings = extraction_warnings(directory)
+    body["extraction_warnings"] = warnings
+    result = body.get("result")
+    if warnings and isinstance(result, dict):
+        for entry in (result.get(rows_key) or {}).values():
+            if isinstance(entry, dict) and entry.get("shown"):
+                entry["read_note"] = READ_NOTE
+    return body
 
 
 @router.get("/jobs/{job_id}/evidence/status")

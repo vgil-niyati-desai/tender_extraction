@@ -4,7 +4,7 @@ import { elapsedText, groupProof } from '../lib/evidence.js'
 import { fmtNum } from '../lib/format.js'
 import { sumRows, techSuggestionOf, unitProof } from '../lib/techEvidence.js'
 import { Icon } from '../components/ui.jsx'
-import { List, PersonDecides, ProofGroup } from './EvidenceCheck.jsx'
+import { List, PersonDecides, ProofGroup, ReadNote } from './EvidenceCheck.jsx'
 
 const f = (x) => fmtNum(x ?? 0)
 
@@ -156,6 +156,7 @@ export function TechnicalDetail({ te, node }) {
         <span className="field-label">Suggested from company documents</span>
         <span className={`ev-verdict tone-${s.tone}`}><Dot tone={s.tone} />{s.label}</span>
       </div>
+      <ReadNote text={r.readNote} />
       {r.error ? <p className="ev-reason">This row could not be checked. Check again, or score it yourself.</p> : (
         <>
           {result.marksReliable && (r.maxMarks || 0) > 0 && (

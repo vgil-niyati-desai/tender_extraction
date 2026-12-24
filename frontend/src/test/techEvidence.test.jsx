@@ -132,3 +132,21 @@ describe('eligibility: a closed kind on every part of the screen', () => {
     expect(withHint).not.toMatch(ANSWER)
   })
 })
+
+describe('extraction warnings stored on the job', () => {
+  it('shows them at the top and puts the note on every suggestion, in both sections', async () => {
+    const { ReadWarnings } = await import('../sections/EvidenceCheck.jsx')
+    const t = te({ ...payload({ 'TQ-1': { ...closedRow(), read_note: 'The tender may not have been read completely.' } }), extraction_warnings: ['Corrigendum 2 not fully read'] })
+    expect(t.data.extractionWarnings).toEqual(['Corrigendum 2 not fully read'])
+    const box = renderToStaticMarkup(<ReadWarnings warnings={t.data.extractionWarnings} />)
+    expect(box).toContain('The tender may not have been read completely')
+    expect(box).toContain('Corrigendum 2 not fully read')
+    expect(renderToStaticMarkup(<ReadWarnings warnings={[]} />)).toBe('')
+    expect(renderToStaticMarkup(<TechnicalDetail te={t} node={leaf('TQ-1')} />)).toContain('The tender may not have been read completely.')
+    const pqData = normaliseEvidence({ state: 'done', extraction_warnings: ['Text cut'], result: { run_id: 'r', freshness: 'current', counts: {}, new_ids: [],
+      criteria: { 'PQ-1': { link: 'unchanged', shown: true, verdict: 'Unable to Verify', basis: 'evidence', parts: [], evidence: [], read_note: 'The tender may not have been read completely.' } } } })
+    expect(pqData.extractionWarnings).toEqual(['Text cut'])
+    const detail = renderToStaticMarkup(<EvidenceDetail ev={{ data: pqData, error: '', starting: false, start: () => {} }} row={{ id: 'PQ-1', stage: 'bid' }} />)
+    expect(detail).toContain('The tender may not have been read completely.')
+  })
+})

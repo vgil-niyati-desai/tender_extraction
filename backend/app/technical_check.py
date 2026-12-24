@@ -399,7 +399,7 @@ def _status(job_id: str, directory: Path) -> tuple[dict[str, Any], dict[str, Any
 def get_technical(job_id: str) -> dict[str, Any]:
     directory = ec._job_dir(job_id)
     status, state = _status(job_id, directory)
-    return {**status, "result": shape_result(directory, state)}
+    return ec.with_read_warnings({**status, "result": shape_result(directory, state)}, directory, "rows")
 
 
 @router.get("/jobs/{job_id}/technical-evidence/status")

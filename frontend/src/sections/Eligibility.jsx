@@ -3,7 +3,7 @@ import { CATEGORY_GROUPS, humanize, STAGES } from '../lib/format.js'
 import { placePoints } from '../lib/bid.js'
 import { Empty, Icon, Lead, Segmented, useAnalysis } from '../components/ui.jsx'
 import { CriteriaTable, rowLine } from './Criteria.jsx'
-import { EvidenceSummary } from './EvidenceCheck.jsx'
+import { EvidenceSummary, ReadWarnings } from './EvidenceCheck.jsx'
 import { useEvidence } from '../lib/evidence.js'
 
 export default function Eligibility() {
@@ -67,6 +67,8 @@ export default function Eligibility() {
       <Lead>
         What a bidder must meet to be considered for this tender, as amended. VGIL marks each one: meets, doesn't meet or needs a document.
       </Lead>
+
+      {!printAll && <ReadWarnings warnings={ev.data?.extractionWarnings} />}
 
       {!printAll && el && bidTotal > 0 && (
         <div className="qualify-card">
