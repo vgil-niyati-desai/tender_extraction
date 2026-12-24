@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-_POINTS = re.compile(r"(?i)\b(?:as\s+)?(?:indicated|mentioned|specified|given|stated|shown|prescribed|defined|notified)\s+(?:above|below|elsewhere|overleaf|"
+_POINTS = re.compile(r"(?i)\b(?:as\s+)?(?:indicated|mentioned|specified|given|stated|shown|prescribed|defined|notified|stipulated|laid\s+down|set\s+out|furnished|displayed)\s+(?:above|below|elsewhere|overleaf|"
                      r"(?:in|under|at|against)\s+(?:the\s+)?(?:\w+\s+){0,2}?(?:bid|tender|nit|data|summary|details?|particulars|schedule|notice|key|sheet)(?:\s+\w+){0,2})\b")
 _AMOUNT = r"(?:(?:rs\.?|inr|\u20b9)\s*[\d,.]*\d(?:\s*/-)?(?:\s*(?:lakhs?|lacs?|crores?|cr\.?|millions?))?|[\d,.]*\d\s*(?:lakhs?|lacs?|crores?|cr\b\.?))"
 _VALUE = rf"(?:{_AMOUNT}|\d[\d,.]*\s*(?:%|per\s?cent|years?|months?|days?|hours?|units?|nos?\.?|numbers?))\s*(?:\(\s*s?\s*\))?"

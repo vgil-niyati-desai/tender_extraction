@@ -1259,6 +1259,56 @@ def place_counting_rules(rows: list[dict]) -> tuple[list[dict], int]:
     return [r for r in rows if id(r) not in gone], len(gone)
 
 
+# between two choices: '; or', the footer and header of a page, the number of the next choice
+_OR_THEN = re.compile(r"(?i)^[\s;,.]*(?:and\s*/\s*)?or\b[\s;,:]*(?P<lines>(?:[^\n]*\n){0,4}?)[^\S\n]*(?:\(?\w{1,4}[.)]|[-\u2022\uf0b7])?\s*$")
+_CHOICES = _EXPERIENCE | {"turnover", "net_worth", "solvency", "bid_capacity", "financial"}
+
+
+def join_choices(rows: list[dict], pages: list[dict] | None) -> list[dict]:
+    """'1. three works of 40%; or 2. two works of 50%; or 3. one work of 80%' printed as clauses of their own, also over a page break:
+    one of them is enough. As rows of their own all of them would be asked. They become one row, with the line that heads them.
+    Only conditions with a number: grounds for refusal joined by 'or' each stand alone."""
+    from .harvest import _PAGE_NO  # noqa: PLC0415
+
+    files: dict[str, str] = {}
+    for p in pages or []:
+        files[str(p.get("file") or "")] = files.get(str(p.get("file") or ""), "") + str(p.get("text") or "").rstrip() + "\n"
+    out = list(rows)
+    for text in files.values():
+        kept = [(i, ch.lower()) for i, ch in enumerate(text) if ch.isalnum()]
+        flat_text = "".join(ch for _, ch in kept)
+        places: list[tuple[int, int, dict]] = []
+        for r in out:
+            if not is_bid(r) or r.get("variants") or category(r) not in _CHOICES or not re.search(r"\d", str(r.get("requirement") or "")):
+                continue
+            q = "".join(ch.lower() for ch in re.sub(r"(?i)[\s;,.]*\bor\W*$", "", str(r.get("requirement") or "")) if ch.isalnum())
+            if len(q) >= 30 and flat_text.count(q) == 1:
+                at = flat_text.index(q)
+                places.append((kept[at][0], kept[at + len(q) - 1][0] + 1, r))
+        places.sort(key=lambda x: x[0])
+        chains: list[list[tuple[int, int, dict]]] = []
+        for this in places:
+            m = _OR_THEN.match(text[chains[-1][-1][1]:this[0]]) if chains and this[0] >= chains[-1][-1][1] else None
+            between = [ln for ln in m.group("lines").splitlines() if ln.strip()] if m else []
+            if m and (not between or any(_PAGE_NO.search(ln) for ln in between)):
+                chains[-1].append(this)
+            else:
+                chains.append([this])
+        for chain in (c for c in chains if len(c) > 1):
+            head = re.sub(r"\n\s*\(?\w{1,4}[.)]\s*$", "\n", text[:chain[0][0]]).rstrip().rsplit("\n", 1)[-1].strip()
+            head = head if 12 <= len(head) <= 220 and not head.endswith((".", ";")) and not _PAGE_NO.search(head) else ""
+            said = "; or ".join(re.sub(r"\s+", " ", text[a:b]).strip() for a, b, _ in chain)
+            first = chain[0][2]
+            first["requirement"] = f"{head} {said}".strip() if flat(head) not in flat(said) else said
+            first["title"] = re.sub(r"(?i)\W*\b(?:option|alternative|choice)\s*\w{0,3}$", "", str(first.get("title") or "")) or first.get("title")
+            papers = [str(r.get("evidence_required") or "").strip() for _, _, r in chain]
+            if any(papers):
+                first["evidence_required"] = "; ".join(dict.fromkeys(x for x in papers if x))
+            gone = {id(r) for _, _, r in chain[1:]}
+            out = [r for r in out if id(r) not in gone]
+    return out
+
+
 def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: Settings, tq_rows: list[dict] | None = None,
                     pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
@@ -1272,6 +1322,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     harvested, _ = follow_pointers(harvested, pages)
     table, cut_t = separate_rows(split_records(table))  # a paragraph that states several conditions: a row for each
     harvested, cut_h = separate_rows(split_records(lift_conditions(conduct_out_of_price(harvested))))
+    table, harvested = join_choices(table, pages), join_choices(harvested, pages)
     # called a formality by the reader, a conduct rule would be merged into the conflict-of-interest row and never be judged
     harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and (conduct_rule(str(r.get("requirement") or "")) or clean_record(str(r.get("requirement") or "")) or linked_to_consultant(str(r.get("requirement") or "")) or str(r.get("stage") or "") == "submission" and signed_commitment(r))
                  else r for r in harvested]

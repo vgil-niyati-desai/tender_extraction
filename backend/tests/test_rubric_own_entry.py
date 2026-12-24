@@ -861,3 +861,29 @@ def test_the_makers_own_record_is_a_condition_beside_the_bidders():
     sheet = "61 " + "The pump shall run at 40 bar with a casing of steel and a gauge on each side. " * 6 + maker["requirement"]
     rows, _ = place_harvested([], [dict(maker, requirement=sheet, harvested=True, category="other", rfp_page="p.9", source_file="t.pdf", section_heading="Technical Specification")], Says(), settings, [], [dict(page, text=sheet)])
     assert [r["stage"] for r in rows] == ["submission"]  # a page of specifications is not judged for one sentence in it
+
+
+# held-out cases of 24 December -------------------------------------------------------------------------------------------------
+
+
+def test_choices_printed_as_clauses_of_their_own_are_one_condition():
+    from backend.app.rubric.relations import join_choices
+
+    page = {"file": "t.pdf", "page": 1, "text": "Clause 5 Work done before (last 6 years)\n1. Three depots each costing not less than 30% of the\nestimate;\nor\n--- Page 7 of 40 | Depot Board ---\n"
+            "2. Two depots each costing not less than 45% of the estimate;\nor\n3. One depot costing not less than 70% of the estimate."}
+    texts = ["Three depots each costing not less than 30% of the estimate;", "Two depots each costing not less than 45% of the estimate;", "One depot costing not less than 70% of the estimate."]
+    rows = [row(f"PQ-{n}", t, category="experience_similar_works", rfp_page="p.1") for n, t in enumerate(texts, 1)]
+    out = join_choices([dict(r) for r in rows], [page])
+    assert len(out) == 1 and out[0]["requirement"] == ("Clause 5 Work done before (last 6 years) Three depots each costing not less than 30% of the estimate; or "
+                                                       "Two depots each costing not less than 45% of the estimate; or One depot costing not less than 70% of the estimate")
+    assert len(join_choices([dict(r) for r in rows], [dict(page, text=page["text"].replace("\nor\n", "\nand\n"))])) == 3
+    grounds = [row("PQ-1", "The bidder was barred by a public body in the last 5 years", category="blacklisting_debarment"), row("PQ-2", "The bidder left 2 contracts unfinished in the past", category="blacklisting_debarment")]
+    assert len(join_choices(grounds, [{"file": "t.pdf", "page": 1, "text": f"1. {grounds[0]['requirement']}; or\n2. {grounds[1]['requirement']}."}])) == 2
+
+
+def test_a_stipulated_amount_is_a_pointer_too():
+    page = {"file": "t.pdf", "page": 1, "text": "Fee: INR 500\nMinimum Solvency Certificate Value: INR 60 Lakhs\nThe firm shall hold a solvency certificate of a value at least equal to the amount stipulated above in the summary sheet."}
+    need = row("PQ-1", "The firm shall hold a solvency certificate of a value at least equal to the amount stipulated above in the summary sheet.")
+    assert follow_pointers([need], [page])[0][0]["requirement"].endswith("Minimum Solvency Certificate Value: INR 60 Lakhs")
+    silent = follow_pointers([need], [dict(page, text="Fee: INR 500")])[0][0]
+    assert "not found" in silent["requirement"] and silent["needs_review"]
