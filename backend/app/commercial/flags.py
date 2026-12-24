@@ -175,9 +175,9 @@ def silent(rows: list[dict[str, Any]], status: dict[str, Any]) -> dict[str, Any]
 
 
 def elsewhere(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Rows whose subject another file states too: {row id: {replaced, rows}}. ``replaced``: a later corrigendum states it, so this row is the older
-    word. Otherwise the two only stand beside each other, and nobody here says which one counts. Milestones are many rows of one plan: a later file
-    may change one of them, which is said all the same."""
+    """Rows whose subject another file states too: {row id: {replaced, rows}}. ``replaced``: a later corrigendum speaks of the subject, so it
+    is to be read first; it may change this row or another side of the subject. Otherwise the two stand beside each other, and nobody here says which
+    one counts."""
     out = {}
     for r in rows:
         others = [x for x in rows if x["topic"] == r["topic"] and x["file"] != r["file"]]

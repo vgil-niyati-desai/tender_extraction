@@ -76,6 +76,7 @@ BASES = ("contract_value", "implementation_cost", "delayed_part", "monthly_payme
 _WHO = {"emd_exemption": ("MSE", "MSME", "NSIC", "startup", "orders", "none"), "advance_payment": ("allowed", "not_allowed"), "liability": ("capped", "unlimited", "capped_with_exceptions"),
         "ip_ownership": ("client_all", "client_custom", "bidder", "licence"), "source_code": ("handover", "escrow"), "arbitration": ("client", "mutual"), "tax_basis": ("included", "excluded"),
         "award_rule": ("L1", "QCBS"), "tender_fee": ("included", "extra"), "evaluated_part": ("all", "part")}
+DISTINCT = ("topic", "number", "unit", "item_no")  # 'paid in 30 days and ended with 7 days notice', '26 branches and 3 ATMs': two rules on the same words
 GOVERNS = ("amendment", "extension")  # files that change the tender (harvest.file_roles); every other file can only contradict it
 FIELDS = ("topic", "number", "unit", "per", "base", "cap", "cap_base", "who", "item_no", "quantity", "quantity_unit", "section", "total_of")
 
@@ -145,27 +146,37 @@ def term(row: dict, page: str = "") -> dict:
 _FOOTER = re.compile(r"^\W*(?:\d+\s*\|\s*)?p\s*a\s*g\s*e\b.*$|^\W*\d+\s+of\s+\d+\W*$", re.I)
 
 
-def _around(text: str, page: str) -> list[str]:
-    """The table row an item stands in, once per place it is printed: its lines, three before and six after, up to the next item's number."""
-    lines = [x for x in page.split("\n") if x.strip() and not _FOOTER.match(x)]
-    flat, starts, at = "", [], 0
+def _next_no(no: str) -> str | None:
+    """'1' -> '2', '1.09' -> '1.10', 'b' -> 'c'."""
+    if m := re.fullmatch(r"(.*?)(\d+)", no):
+        return m.group(1) + str(int(m.group(2)) + 1).zfill(len(m.group(2)))
+    return chr(ord(no) + 1) if re.fullmatch(r"[a-yA-Y]", no) else None
+
+
+def _around(text: str, page: str, no: str) -> list[str]:
+    """The table row an item stands in, once per place it is printed. Its number may stand alone on a line before it; its cells may follow line by line,
+    up to the next item. Without a number the row's end is not known: only its own line and the cells right after it count."""
+    lines = [re.sub(r"\s+", " ", x).strip() for x in page.split("\n") if x.strip() and not _FOOTER.match(x)]
+    flat, starts = "", []
     for x in lines:
-        starts.append(at)
-        flat += re.sub(r"\s+", " ", x).strip() + " "
-        at = len(flat)
+        starts.append(len(flat))
+        flat += x + " "
+    own = lambda x: re.fullmatch(rf"\(?{re.escape(no)}[.)]*", x, re.I) if no else None  # noqa: E731
     out = []
     for m in re.finditer(r"\s+".join(map(re.escape, text.split())), flat, re.I):
-        first = max(n for n, s in enumerate(starts) if s <= m.start())
-        last = max(n for n, s in enumerate(starts) if s < m.end())
-        before = lines[max(0, first - 3):first]
-        no = next((n for n in range(len(before) - 1, -1, -1) if re.fullmatch(r"\W*\d{1,3}(?:\.\d+)*[.)]?\W*", before[n])), None)
-        own = re.match(r"\W*(\d{1,3})", before[no]) if no is not None else re.match(r"\W*(\d{1,3})\b", lines[first])
-        after = []
+        first, last = max(n for n, s in enumerate(starts) if s <= m.start()), max(n for n, s in enumerate(starts) if s < m.end())
+        head = next((n for n in range(first - 1, max(-1, first - 4), -1) if own(lines[n])), None)
+        numbered = head is not None or bool(no and re.match(rf"\(?{re.escape(no)}[.)]*\s", lines[first], re.I))
+        after, coming = [], _next_no(no) if numbered else None
         for x in lines[last + 1:last + 7]:
-            if own and re.match(rf"\W*{int(own.group(1)) + 1}(?:[.)]|\s+[A-Za-z]|\W*$)", x) and len(after) > 0:
+            if coming and re.match(rf"\(?{re.escape(coming)}[.)]*\s+\S", x, re.I):  # the next number with words behind it
+                break
+            if coming and after and re.fullmatch(rf"\(?{re.escape(coming)}[.)]*", x, re.I):  # alone on its line it may be the quantity, right after the item
                 break
             after.append(x)
-        out.append(re.sub(r"\s+", " ", " ".join([*(before[no:] if no is not None else before), *lines[first:last + 1], *after])))
+            if not numbered and re.search(r"[A-Za-z]{2}", x):
+                break
+        out.append(" ".join([*lines[first if head is None else head:last + 1], *after]))
     return out
 
 
@@ -173,7 +184,7 @@ def price_line(row: dict, page_text: str) -> dict:
     """Number, quantity and unit must stand in the item's own table row; the heading of its table and a total's formula anywhere on the page."""
     out = {"text": row["text"], "file": row["file"], "page": row["page"]}
     whole = [re.sub(r"\s+", " ", page_text)]
-    near = _around(row["text"], page_text)
+    near = _around(row["text"], page_text, re.sub(r"\s+", "", str(row.get("item_no") if row.get("item_no") is not None else "")).strip(".()"))
     for k in ("item_no", "quantity", "quantity_unit", "section", "total_of"):
         v = re.sub(r"\s+", " ", str(row.get(k) if row.get(k) is not None else "")).strip()
         if v and any(re.search(r"(?<!\w)" + re.escape(v) + r"(?!\w)", x, re.I) for x in (whole if k in ("section", "total_of") else near)):
@@ -183,37 +194,37 @@ def price_line(row: dict, page_text: str) -> dict:
     return out
 
 
-def distinct(row: dict) -> tuple:
-    """What makes two rows on the same words two rules: 'paid in 30 days and ended with 7 days notice', '26 branches and 3 ATMs'."""
-    topic = str(row.get("topic") or "").strip().lower()
-    return (topic, row.get("item_no")) if topic == "price_line" else (topic, row.get("number"), row.get("unit"))
-
-
-def _repeats(rows: list[dict]) -> list[dict]:
-    """A page two calls share can be read twice, once with fewer values: a row that says nothing more than its twin goes."""
+def _repeats(rows: list[dict], raw: list[tuple]) -> list[dict]:
+    """A page two calls share can be read twice, once with fewer values: a row that says nothing more than its twin goes. ``raw``: the figures the
+    model gave. A row that lost a figure in the checks goes only when its twin was given the very same one: else it is another rule, for a person."""
     said = [{k: v for k, v in r.items() if k not in ("unread", "cut")} for r in rows]
 
-    def within(a: dict, b: dict) -> bool:
-        return all(k in b and b[k] == v for k, v in a.items())
+    def within(n: int, m: int) -> bool:
+        if not all(k in said[m] and said[m][k] == v for k, v in said[n].items()):
+            return False
+        return (said[n] != said[m] or m < n) and (not rows[n].get("unread") or raw[n] == raw[m])
 
-    return [r for n, r in enumerate(rows) if not any(m != n and within(said[n], o) and (said[n] != o or m < n) for m, o in enumerate(said))]
+    return [r for n, r in enumerate(rows) if not any(m != n and within(n, m) for m in range(len(rows)))]
 
 
 def sort_rows(rows: list[dict], page_text: dict[tuple[str, int], str]) -> tuple[dict[str, list[dict]], int]:
     """(the three blocks, rows that name no known subject)."""
     blocks: dict[str, list[dict]] = {"commercial_terms": [], "price_schedule": [], "price_rules": []}
+    raw: dict[str, list[tuple]] = {"commercial_terms": [], "price_rules": []}
     unknown = 0
     for row in rows:
         topic, page = str(row.get("topic") or "").strip().lower(), page_text.get((row["file"], row["page"]), "")
         row = {**row, "topic": topic}
         if topic in TERMS or topic in RULES:
-            blocks["commercial_terms" if topic in TERMS else "price_rules"].append(term(row, page))
+            name = "commercial_terms" if topic in TERMS else "price_rules"
+            blocks[name].append(term(row, page))
+            raw[name].append((_number(row.get("number")), _number(row.get("cap"))))
         elif topic == "price_line":
             blocks["price_schedule"].append(price_line(row, page))
         else:
             unknown += 1
     for name in ("commercial_terms", "price_rules"):
-        blocks[name] = _repeats(blocks[name])
+        blocks[name] = _repeats(blocks[name], raw[name])
     for name, prefix in (("commercial_terms", "CT"), ("price_schedule", "PL"), ("price_rules", "PR")):
         blocks[name] = [{"id": f"{prefix}-{n}", **r} for n, r in enumerate(blocks[name], 1)]
     return blocks, unknown
@@ -231,6 +242,19 @@ def _letters(text: Any) -> str:
 def _places(pages: list[dict]) -> str:
     named = [f"{p['file']} p.{p['page']}" for p in pages]
     return ", ".join(named[:12]) + (f" and {len(named) - 12} more" if len(named) > 12 else "")
+
+
+def _left_out(pages: list[dict], reissued: list[tuple[str, list[dict]]]) -> list[str]:
+    """A reprint of the whole RFP may leave a clause out, and nothing else would say so: the RFP pages with a sentence the reprint does not repeat."""
+    said, size = [], sum(len(_letters(p.get("text"))) for p in pages)
+    for name, pgs in reissued:
+        text = "".join(_letters(p.get("text")) for p in pgs)
+        if len(text) < 0.6 * size:
+            continue  # an extract, no reprint
+        gone = [p for p in pages if any(len(x) > 30 and x not in text for x in map(_letters, re.split(r"(?<=[.;:])\s+|\n\s*\n", str(p.get("text") or ""))))]
+        if gone:
+            said.append(f"{name} prints the RFP again and leaves out or changes text of {len(gone)} pages: {_places(gone)}. What it leaves out is not judged here")
+    return said
 
 
 def account(every: list[dict], got: Reading, unknown: int, calls: list[dict], unread_files: list[str]) -> tuple[dict[str, int], list[str]]:
@@ -279,7 +303,7 @@ def add(rubric: dict, pages: list[dict], amendments: list[tuple[str, list[dict]]
         again = [p for _, pgs in reissued or [] for p in pgs if _letters(p.get("text")) not in known or p.get("method") == "read_failed"]
         every, gw = pages + [p for _, pgs in amendments for p in pgs] + again, gateway()
         before = len(getattr(gw, "calls", []))
-        got = read_rows(every, gw, cfg, purpose=PURPOSE, system=SYSTEM, fields=FIELDS, distinct=distinct)
+        got = read_rows(every, gw, cfg, purpose=PURPOSE, system=SYSTEM, fields=FIELDS, distinct=DISTINCT)
         calls = [c for c in list(getattr(gw, "calls", []))[before:] if c.get("purpose") == PURPOSE]
         rfp, names = " ".join(_letters(p.get("text")) for p in pages), {n for n, _ in reissued or []}
         got.rows = [r for r in got.rows if r["file"] not in names or _letters(r["text"]) not in rfp]  # the unchanged clauses of a reprint are the RFP's
@@ -291,6 +315,7 @@ def add(rubric: dict, pages: list[dict], amendments: list[tuple[str, list[dict]]
             if r["file"] in order:
                 r["amendment"] = order[r["file"]]  # 1 = the first; a later one governs. A notice, a reply or a form never does
         counts, warnings = account(every, got, unknown, calls, unread_files or [])
+        warnings += _left_out(pages, reissued or [])
         failed = counts["pages_asked"] == 0 or counts["pages_answered"] == 0
         if failed and not warnings:
             warnings.append("no page with text was there to read")

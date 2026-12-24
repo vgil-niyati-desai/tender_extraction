@@ -25,7 +25,7 @@ function Term({ row, answer, byId }) {
         <Quote text={row.text} />
         {row.reasons.map((t, i) => <p key={i} className="small">{t}</p>)}
         {beside.length > 0 && (
-          <p className="verify-note">{row.elsewhere.replaced ? 'A later corrigendum states this too, so this is the older word:' : 'Another file states this too. Settle which one counts:'} <SourceChips refs={beside.map(refOf)} /></p>
+          <p className="verify-note">{row.elsewhere.replaced ? 'A later corrigendum also speaks about this. Read it first:' : 'Another file also speaks about this. Settle which one counts:'} <SourceChips refs={beside.map(refOf)} /></p>
         )}
         {answer && <Exemption answer={answer} />}
       </td>

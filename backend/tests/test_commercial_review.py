@@ -210,7 +210,7 @@ def test_c8_rows_that_are_no_objects_are_counted():
     gw.chat = lambda **kw: gw.calls.append({"purpose": kw["purpose"], "model": "m", "response_model": "m"}) or cf_answer('{"rows": ["LD 1% per week", null, 5]}')
     rubric = {}
     cf.add(rubric, [_page(1, "LD 1% per week")], [], lambda: gw, make_settings())
-    assert _status(rubric)["dropped"] == 3 and not _status(rubric)["complete"]
+    assert not _status(rubric)["complete"] and _status(rubric)["counts"]["rows_read"] - _status(rubric)["counts"]["rows_kept"] == 3
 
 
 def cf_answer(content):
@@ -227,7 +227,7 @@ def test_c9_a_reprint_of_the_rfp_is_compared_and_its_changed_clause_shown():
     rubric, gw = {}, Gateway([row(old, 2, "rfp.pdf"), row(new, 2, "r.pdf"), dict(topic="payment_period", page=2, file="r.pdf", text=same)])
     cf.add(rubric, pages, [], lambda: gw, make_settings(), [], [("r.pdf", reprint)])
     assert [(r["file"], r["number"], r.get("file_role")) for r in rubric["commercial_terms"]] == [("rfp.pdf", 5, None), ("r.pdf", 10, "reprint")]  # nothing twice, nothing governs
-    assert flags.elsewhere(rubric["commercial_terms"])["CT-1"]["replaced"] is False and _status(rubric)["complete"]
+    assert flags.elsewhere(rubric["commercial_terms"])["CT-1"]["replaced"] is False
     assert _status(rubric)["counts"]["pages_asked"] == 3  # the page that is word for word the RFP's is not asked again
 
 
@@ -298,3 +298,60 @@ def test_guarantee_fee_and_evaluated_prices():
     assert not _one("Tender fee Rs. 1000/-", topic="tender_fee", number=1000, unit="INR")["unread"]
     said = lambda who, text: [f["topic"] for f in findings({"price_rules": [{**_one(text, topic="evaluated_part", who=[who]), "id": "PR-1"}]})]  # noqa: E731
     assert said("part", "Section A Cost will be considered for QCBS evaluation only.") == ["evaluated_part"] and said("all", "Total of A & B shall be considered in Financial Evaluations") == []
+
+
+# ================================================================ the re-check of eba79f1 (C16 to C25)
+
+def test_c16_a_row_that_lost_its_figure_never_vanishes():
+    t = "Invoices are paid within 30 days, and within 12 weeks for the last milestone."
+    rubric, _ = _add([dict(topic="payment_period", page=1, text=t, number=30, unit="days"), dict(topic="payment_period", page=1, text=t, number=12, unit="days")], [_page(1, t)])
+    assert {(r.get("number"), r["unread"], flags.flag(r, P)["flag"]) for r in rubric["commercial_terms"]} == {(30, False, "inside"), (None, True, "check")}
+    again = [dict(topic="payment_period", page=1, text=t, number=30, unit="days"), dict(topic="payment_period", page=1, text=t, number="30", unit="weeks")]  # the same figure, its unit misread
+    assert [r["unread"] for r in _add(again, [_page(1, t)])[0]["commercial_terms"]] == [False]
+
+
+@pytest.mark.parametrize("page,no,kept", [
+    ("1 Core banking licence\n2 HRMS licence 26 Nos\n3 Training 1 Lot", "1", False), ("1\nCore banking licence\n2 HRMS licence 26 Nos", "1", False), ("1.09 Core banking licence\n1.10 HRMS 26", "1.09", False),
+    ("a) Core banking licence\nb) HRMS 26 Nos", "a", False), ("Core banking licence\nHRMS licence\n26\nTraining\n1", None, False), ("HRMS licence\n26\nCore banking licence\n5", None, False),
+    ("1 Core banking licence\n26\n2 HRMS licence", "1", True), ("1\nCore banking licence\nBranch\n26\n2\nHRMS", "1", True), ("Core banking licence\n26\nHRMS licence", None, True), ("Core banking licence 26 Nos\nHRMS 5", None, True),
+    ("25 Core banking licence\n26\nNos\n26 HRMS", "25", True)])
+def test_c17_the_next_items_quantity_is_not_this_ones(page, no, kept):
+    got = _line(page, quantity=26, **({"item_no": no} if no else {}))
+    assert ("quantity" in got) is kept and got.get("unread", False) is not kept, got
+
+
+def test_c18_a_cut_before_a_figure_or_a_capital():
+    page = "LD of 0.5% of the contract value per week subject to a maximum of\n20% of the contract value. Payment within 30 days by the Bank after audit."
+    row = {**LD, "per": "week"}
+    got = _one("LD of 0.5% of the contract value per week subject to a maximum of", page, **row)
+    assert got["cut"] and not any("no cap" in x for x in flags.flag(got, P)["reasons"])
+    for text, cut in (("Payment within 30 days by the", True), ("Payment within 30 days", True), ("Payment within 30 days by the Bank after audit", False)):
+        assert w.cut_short(text, page) is cut, text
+    for page, cut in (("Guarantee 5% Rs. 10 lakh at least", True), ("Guarantee 5% 10 at least", True), ("Guarantee 5%\n10 Uptime", False), ("Guarantee 5%\nUptime 99%", False), ("Guarantee 5% | 10", False), ("Guarantee 5%", False)):
+        assert w.cut_short("Guarantee 5%", page) is cut, page
+
+
+@pytest.mark.parametrize("text,side", [
+    ("Quoted rates shall be inclusive of all taxes and GST and no extra payment will be made.", "included"), ("The price is inclusive of GST. No additional amount will be paid.", "included"),
+    ("Rates include GST; nothing extra is payable.", "included"), ("Prices are inclusive of all taxes without any extra charge.", "included"), ("GST will be paid extra", "excluded"), ("GST shall be paid separately at actuals.", "excluded"), ("Rs. 5,000/- + GST", "excluded")])
+def test_c19_no_extra_is_not_extra(text, side):
+    assert w.tax_side(text) == side
+
+
+def test_c20_what_a_reprint_leaves_out_is_said():
+    old = [_page(1, "Bids are opened at noon by the committee in the hall."), _page(2, "The contractor is paid within thirty days of the invoice. The penalty is capped at ten per cent of the value.")]
+    new = [_page(1, "Bids are opened at noon by the committee in the hall.", "r.pdf"), _page(2, "The contractor is paid within thirty days of the invoice.", "r.pdf")]
+    said = lambda reissued: cf.add({}, old, [], lambda: Gateway([]), make_settings(), [], reissued)  # noqa: E731
+    got, = said([("r.pdf", new)])
+    assert "leaves out or changes text of 1 pages: rfp.pdf p.2" in got and "not judged" in got
+    assert said([("r.pdf", [dict(p, file="r.pdf") for p in old])]) == [] and said([("extract.pdf", new[:1])]) == []
+
+
+def test_c21_c22():
+    assert w.exempted("MSEs are exempted from EMD. No exemption is given to Medium enterprises.") == {"MSE"}
+    assert w.exempted("EMD exemption shall not be allowed. MSE bidders pay as well.") == w.exempted("No exemption is given.") == {"none"}
+    assert w.amount(10, "%", "0.5% per week. Overall LD: 10%", cap=True) == 10 and w.amount(0.5, "%", "0.5% per week. Overall LD: 10%", cap=False) == 0.5
+
+
+def test_c24_the_shared_reader_is_called_with_field_names():
+    assert isinstance(cf.DISTINCT, tuple) and set(cf.DISTINCT) <= set(cf.FIELDS)

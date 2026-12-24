@@ -101,7 +101,7 @@ it('stands inside the conditions tab, and the financial bid follows the technica
 it('shows on the older term that a later corrigendum states it too, and the kind of file (review C6)', () => {
   const terms = [term('CT-1', 'performance_security', 'inside', { elsewhere: { replaced: true, rows: ['CT-2'] } }), term('CT-2', 'performance_security', 'outside', { file: 'c.pdf', file_role: 'amendment' })]
   const page = html(<CommercialTerms data={{ ...DATA, terms }} />)
-  expect(page.split('this is the older word')).toHaveLength(2)
+  expect(page.split('A later corrigendum also speaks about this. Read it first')).toHaveLength(2)
   expect(page).toContain('Corrigendum')
   expect(html(<CommercialTerms data={{ ...DATA, terms: [{ ...terms[0], elsewhere: { replaced: false, rows: ['CT-2'] } }, terms[1]] }} />)).toContain('Settle which one counts')
 })

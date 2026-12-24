@@ -11,7 +11,7 @@ sys.path[:0] = [p for p in (str(HERE), str(HERE.parent)) if p not in sys.path]
 import score_cpf as S  # noqa: E402
 
 SHOWN = ("commercial_terms", "price_rules", "price_schedule", "block_status", "evaluation_method")
-FINE = ("could not be read from the scan", "rows were left out")  # said on the page; anything else means that a question got no proper answer
+FINE = ("could not be read from the scan", "rows were left out", "prints the RFP again")  # said on the page; anything else means that a question got no proper answer
 
 
 def read(files: list[dict[str, Any]], out: Path) -> dict[str, Any]:
@@ -49,7 +49,7 @@ def score(block: str, key: dict[str, Any], got: dict[str, Any] | None, lines: bo
     rows, invented = [], 0
     for entry in key[block]:
         x = S.score_topic(entry, got, files)
-        rows.append({"id": entry["topic"], "right": bool(x["answered"] and x["value"] and x["page"]), "why": _why(x), **{k: x[k] for k in ("answered", "value", "page", "stray")}})
+        rows.append({"id": entry["topic"], "right": bool(x["answered"] and x["value"] and x["page"]), "why": _why(x), **{k: x.get(k) for k in ("answered", "value", "page", "stray", "conflict", "both")}})
         invented += bool(x["invented"])
     if lines:
         found, extra = S.match_lines(key.get("price_lines") or [], [r for r in got.get("price_schedule") or [] if isinstance(r, dict)], files)

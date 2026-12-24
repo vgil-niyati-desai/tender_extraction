@@ -67,7 +67,7 @@ def test_words_that_are_not_on_the_page_are_dropped_and_the_pages_own_words_are_
     got = read([page(1, text)], lambda p: [{"text": "locker module", "page": 9}, {"text": "KYC", "page": 1}, {"text": "Treasury", "page": 1}, {"text": ""}, "x",
                                            {"text": "Any day report of the last 30 days for all branches of the bank", "page": 1}])
     assert [(r["text"], r["page"]) for r in got.rows] == [("Locker Module", 1), ("Any day report of the last 90 days for all branches of the bank", 1)]
-    assert got.dropped == 4  # 'KYC' is a part of CKYC, Treasury is invented, one is empty, one is no object
+    assert got.dropped == 4  # 'KYC' is a part of CKYC, Treasury is invented, one is empty, 'x' is no sentence of the page
 
 
 def test_a_word_broken_over_the_line_is_read_whole():
@@ -146,3 +146,10 @@ def test_a_word_printed_twice_on_a_page_two_chunks_share_is_not_a_second_row():
     pages = [page(1, "x" * 700), page(2, "AML\n4 AML\n5 Kiosk interface"), page(3, "y" * 700)]
     got = read(pages, numbered, size=800)
     assert [r["text"] for r in got.rows] == ["AML", "Kiosk interface"]
+
+
+def test_one_sentence_with_two_topics_is_two_rows_when_asked_for():
+    text = "Penalty of 1 % a week, at most 10 % of the order value"
+    rows = [{"text": text, "page": 1, "number": "penalty"}, {"text": text, "page": 1, "number": "cap"}, {"text": text, "page": 1, "number": "cap"}]
+    assert [r["number"] for r in read([page(1, text)], lambda p: rows, distinct=("number",)).rows] == ["cap", "penalty"]
+    assert len(read([page(1, text)], lambda p: rows).rows) == 1

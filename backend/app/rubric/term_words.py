@@ -19,7 +19,7 @@ _ANY_UNIT = re.compile(_AFTER + r"[\s\-]*(?:%|per\s*cent|lakhs?|lacs?|crores?|ho
 _PERIODS = {"hour": "hour", "day": "day", "week": "week", "fortnight": "fortnight", "month": "month", "quarter": "quarter", "year": "year|annum", "incident": "incident|instance|breach|occurrence|default|failure|violation"}
 _PERIODIC = {"hourly": "hour", "daily": "day", "weekly": "week", "fortnightly": "fortnight", "monthly": "month", "quarterly": "quarter", "yearly": "year", "annually": "year"}
 _PER = re.compile(r"(?:\b(?:per|each|every|a)\b|/)\s*(?:(?:completed|complete|full|calendar|such|additional|subsequent|day|month|quarter)\s+)?(" + "|".join(f"(?:{v})" for v in _PERIODS.values()) + r")s?\b|\b(" + "|".join(_PERIODIC) + r")\b", re.I)
-_CAP = re.compile(r"\b(?:max(?:imum)?|cap(?:ped)?|ceiling|upper\s+limit|limit(?:ed)?|not\b[^%;]{0,30}?\b(?:exceed\w*|more\s+than)|up\s*to|restricted|subject\s+to)\b[^%;]{0,90}$", re.I)
+_CAP = re.compile(r"\b(?:max(?:imum)?|cap(?:ped)?|ceiling|upper\s+limit|limit(?:ed)?|not\b[^%;]{0,30}?\b(?:exceed\w*|more\s+than)|up\s*to|restricted|subject\s+to|overall\s+(?:LDs?|penalt\w+|liquidated\s+damages|deductions?))\b[^%;]{0,90}$", re.I)
 _CAP_AFTER = re.compile(_AFTER + r"(?:%|per\s*cent)\W{0,4}(?:max(?:imum)?|cap|ceiling)\b", re.I)
 
 
@@ -102,8 +102,9 @@ _NONE = re.compile(r"exemption\s+allowed\s*:?\s*no\b|\bno\s+(?:\w+\s+){0,4}exemp
 
 def exempted(text: str) -> set[str]:
     """The groups an exemption clause names."""
-    if _NONE.search(text):
-        return {"none"}
+    if _NONE.search(text):  # 'No exemption is given to Medium enterprises' takes nothing from the sentence before it
+        rest = " ".join(x for x in re.split(r"(?<=[.;])\s+", text) if not _NONE.search(x))
+        return (exempted(rest) if re.search(r"\bexempt\w*|\bwaive\w*", rest, re.I) else set()) or {"none"}
     plain = _MINISTRY.sub(" ", text)
     out = {k for k, rx in (("MSE", _MSE), ("MSME", _MSME), ("NSIC", _NSIC), ("startup", _STARTUP), ("orders", _ORDERS)) if rx.search(plain)}
     if "NSIC" in out and _NSIC_NEEDED.search(plain):  # 'MSE registered with NSIC': the registration is needed, the size alone is not enough
@@ -112,8 +113,8 @@ def exempted(text: str) -> set[str]:
 
 
 _TAXES = r"(?:GST|tax(?:es)?|duties|levies)\b"
-_OUT = re.compile(rf"\+\s*(?:\d+(?:\.\d+)?\s*%\s*)?(?:applicable\s+)?{_TAXES}|\b(?:exclu\w*|except(?:ing)?|other\s+than|without|net\s+of|not\s+(?:be\s+)?inclu\w*|plus)\s+(?:(?!inclu)\w+\s+){{0,4}}?{_TAXES}|\b{_TAXES}\W+(?:(?!inclu)\w+\W+){{0,6}}?(?:extra|exclu\w*|additional\w*|separate\w*|reimburs\w*|at\s+actuals?)\b", re.I)
-_IN = re.compile(rf"\binclu\w*\s+(?:\w+[\s,]+){{0,6}}?{_TAXES}|\b{_TAXES}\W+(?:\w+\W+){{0,3}}?inclu\w*", re.I)
+_OUT = re.compile(rf"\+\s*(?:\d+(?:\.\d+)?\s*%\s*)?(?:applicable\s+)?{_TAXES}|\b(?:exclu\w*|except(?:ing)?|other\s+than|without|net\s+of|not\s+(?:be\s+)?inclu\w*|plus)\s+(?:(?!inclu)\w+\s+){{0,4}}?{_TAXES}|\b{_TAXES}[^\w.;]+(?:(?!inclu|no\b|not\b|nothing\b|without\b)\w+[^\w.;]+){{0,6}}?(?:extra|exclu\w*|additional\w*|separate\w*|reimburs\w*|at\s+actuals?)\b", re.I)
+_IN = re.compile(rf"\binclu\w*\s+(?:\w+[\s,]+){{0,6}}?{_TAXES}|\b{_TAXES}[^\w.;]+(?:(?!no\b|not\b)\w+[^\w.;]+){{0,3}}?inclu\w*", re.I)
 
 
 def tax_side(text: str) -> str | None:
@@ -149,10 +150,19 @@ def choices(topic: str, who: list[str], text: str) -> tuple[list[str], bool]:
     return kept, kept != who
 
 
+_HANGS = re.compile(r"\b(?:of|to|a|an|the|and|or|than|within|by|at|for|with|exceed|exceeding|maximum|minimum|per)$|[,(\-]$", re.I)
+
+
 def cut_short(text: str, page: str) -> bool:
     """The page's sentence goes on after the copied words."""
-    flat, words = re.sub(r"\s+", " ", page), re.sub(r"\s+", " ", text).strip()
-    at = flat.lower().find(words.lower())
-    if at < 0 or not words or words[-1] in ".;:|":
+    words = text.split()
+    m = re.search(r"\s+".join(map(re.escape, words)), page, re.I) if words else None
+    if m is None or words[-1][-1] in ".;:|":
         return False
-    return bool(re.match(r"\s*(?:,|\(|%|/-|[a-z])", flat[at + len(words):]))
+    rest = page[m.end():]
+    if _HANGS.search(" ".join(words)):
+        return bool(rest.strip())
+    line = rest.split("\n", 1)[0].strip()
+    if line:  # on the same line anything but a full stop or a table's bar goes on
+        return bool(re.match(r"[\w(,%₹/\-\u201c\"']", line))
+    return bool(re.match(r"\s*(?:,|\(|%|/-|[a-z])", rest))

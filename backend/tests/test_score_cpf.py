@@ -83,7 +83,9 @@ def test_a_conflict_accepts_both_versions_and_no_third():
     for number, page, ok in ((99.5, 6, 1), (99.9, 7, 1), (99, 6, 0), (99.9, 8, 0)):
         assert _score(lambda a: a["commercial_terms"][-1].update(number=number, page=page))["topics"]["sla_uptime"]["all"] == ok
     both = _score(lambda a: a["commercial_terms"].append(_r("sla_uptime", 7, number=99.9, unit="%")))["topics"]["sla_uptime"]
-    assert both["all"] == 1 and both["stray"] == 0
+    assert both["all"] == 1 and both["stray"] == 0 and (both["conflicts"], both["both"]) == (1, 1)
+    one = _score()["topics"]["sla_uptime"]
+    assert one["all"] == 1 and (one["conflicts"], one["both"]) == (1, 0)  # one side is a right answer, and it is said that the other is missing
 
 
 def test_a_right_value_beside_a_wrong_one_is_seen():
@@ -151,3 +153,12 @@ def test_every_topic_of_the_format_is_known():
                 "contract_extension termination_convenience termination_default ip_ownership source_code data_localisation arbitration jurisdiction insurance integrity_pact local_content liability_cap price_basis tax_basis price_validity "
                 "price_escalation evaluation_method evaluation_formula evaluated_total reverse_auction boq_file".split())
     assert set(S.WHERE) == asked
+
+
+def test_every_topic_looks_at_its_own_block():
+    """The app's block for a topic is where the app keeps the rows the scorer maps to it (review C26)."""
+    from backend.app.rubric.commercial_financial import RULES, TERMS
+
+    for topic, names in S.WHERE.items():
+        assert all(n in (RULES if topic in S.PRICE_RULES else TERMS) for n in names), topic
+    assert len(set(S.WHERE) - S.PRICE_RULES) == 30

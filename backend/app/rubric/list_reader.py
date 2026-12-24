@@ -111,7 +111,8 @@ def _ask(chunk: list[dict], ask: Callable[[str], dict | None]) -> tuple[list[tup
     ans = ask("".join(page_block(p) for p in chunk))
     rows = (ans or {}).get("rows")
     if isinstance(rows, list):
-        return [(r if isinstance(r, dict) else {}, chunk) for r in rows], []  # a row that is no object has no words: counted as dropped
+        # a bare sentence is a row without its fields; anything else is a row without words, which read_rows counts as dropped
+        return [(r if isinstance(r, dict) else {"text": r if isinstance(r, str) else ""}, chunk) for r in rows], []
     if len(chunk) > 1:
         half = len(chunk) // 2
         parts = [chunk[:half], chunk[half:]]
@@ -132,10 +133,10 @@ def _ask(chunk: list[dict], ask: Callable[[str], dict | None]) -> tuple[list[tup
 
 
 def read_rows(pages: list[dict], gw: Gateway, cfg: Settings, *, purpose: str, system: str, fields: tuple[str, ...], size: int = CHUNK_CHARS,
-              distinct: Callable[[dict], tuple] = lambda row: ()) -> Reading:
+              distinct: tuple[str, ...] = ()) -> Reading:
     """Every row the pages state, in the order of the pages. ``system`` must ask for JSON {"rows": [{"text": words copied from the page, "page": n,
-    ...}]}; of the rest only ``fields`` are kept. Each row gets ``text``, ``file`` and ``page``. The same words are one row, unless ``distinct`` tells two rows
-    apart: one sentence may state two rules."""
+    ...}]}; of the rest only ``fields`` are kept. Each row gets ``text``, ``file`` and ``page``.
+    ``distinct``: fields that make two rows of one sentence two rows (a sentence that sets a penalty and its cap)."""
     index = {(p.get("file"), p.get("page")): n for n, p in enumerate(pages)}
     source = {(p.file, p.page): p for p in Sources(pages, []).base}
     out = Reading(not_read=[{"file": p.get("file"), "page": p.get("page")} for p in pages if _unreadable(p)])
@@ -154,12 +155,12 @@ def read_rows(pages: list[dict], gw: Gateway, cfg: Settings, *, purpose: str, sy
                 out.dropped += 1
                 continue
             page, at, words, times = got
-            mark = tuple(str(v if v is not None else "").strip().lower() for v in distinct(row))
-            key = (page.file, page.page, words.lower(), mark)
+            apart = tuple(str(row.get(f) or "").strip().lower() for f in distinct)
+            key = (page.file, page.page, words.lower(), apart)
             here[key] += 1
             if used[key] >= times or here[key] <= used[key]:  # read twice (the page two chunks share), or a model repeating itself: once per time it is printed
                 continue
-            spot = (index[(page.file, page.page)], at, used[key], mark)
+            spot = (index[(page.file, page.page)], at, used[key], apart)
             used[key] += 1
             kept = placed.get(spot)
             if kept is None or len(words) > len(kept["text"]):  # the same place read half and whole

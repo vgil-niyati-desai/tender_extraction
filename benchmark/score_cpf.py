@@ -7,7 +7,8 @@ never on the sealed set.
 
 The key has one entry per topic, the app one row per clause. A topic is
   answered  the app speaks where the tender speaks and is silent where it is silent (a row on a silent topic is an invention)
-  value     every key under ``check`` is right in the app's rows; in a conflict every unclear version is right
+  value     every key under ``check`` is right in the app's rows; in a conflict the main value and each unclear variant are right answers (FORMAT_CPF.md),
+            and ``both`` counts the conflicts of which the app shows every version
   page      a row of the topic stands on a page of the evidence
   stray     the app also shows a figure for the topic that is neither the main value nor a variant
 ``all``: answered, value and page together. Lists (milestones, penalties) are also counted entry by entry. Rows with ``sure`` false are counted apart.
@@ -33,7 +34,7 @@ WHERE = {
     "evaluation_formula": ("price_formula",), "evaluated_total": ("evaluated_part",), "reverse_auction": ("reverse_auction",), "boq_file": ("separate_price_file",),
 }
 CAPS = {"ld_cap", "sla_cap"}
-COMMERCIAL = set(list(WHERE)[:29])
+PRICE_RULES = {"price_basis", "tax_basis", "price_validity", "price_escalation", "evaluation_method", "evaluation_formula", "evaluated_total", "reverse_auction", "boq_file"}
 PRESENT = {"contract_extension": "allowed", "termination_convenience": "allowed", "arbitration": "provided", "insurance": "required", "integrity_pact": "required", "local_content": "required", "reverse_auction": "used",
            "data_localisation": "in_india", "price_escalation": "firm"}  # a row of the topic is the app's 'yes'
 
@@ -153,7 +154,7 @@ def score_topic(entry: dict, rubric: dict, files: dict[str, str]) -> dict[str, A
     rows = rows_of(topic, rubric)
     spoken = bool(rows) or topic == "evaluation_method" and bool((rubric.get("evaluation_method") or {}).get("type")) \
         or topic == "boq_file" and ((rubric.get("block_status") or {}).get("price_schedule") or {}).get("state") in ("found", "separate_file")
-    block = "commercial_terms" if topic in COMMERCIAL else "price_rules"
+    block = "price_rules" if topic in PRICE_RULES else "commercial_terms"
     if ((rubric.get("block_status") or {}).get(block) or {}).get("state") not in ("found", "none"):  # nothing was read: silence is no answer
         return {"answered": False, "value": False, "page": False, "invented": False, "stray": 0, "wrong": ["nothing was read"]}
     if status == "not_stated":
@@ -165,13 +166,14 @@ def score_topic(entry: dict, rubric: dict, files: dict[str, str]) -> dict[str, A
     versions = [entry.get("value") or {}, *[{**(entry.get("value") or {}), **(v.get("value") or {})} for v in unclear]]
     check = entry.get("check") or []
     value = spoken and any(all(value_ok(topic, k, v.get(k), rows, rubric) for k in check) for v in versions)
+    both = bool(unclear) and spoken and all(all(value_ok(topic, k, v.get(k), rows, rubric) for k in check) for v in versions)
     right = set().union(*(_pages(x.get("evidence"), files) for x in [entry, *unclear]))
     shown = rows + (rubric.get("price_schedule") or [] if topic == "boq_file" else [])  # the form's own lines show where it stands
     page = any((_file(r.get("file")), r.get("page")) in right for r in shown)
     known = numbers([entry.get("value"), *[v.get("value") for v in entry.get("variants") or []]])
     figures = [r.get("cap") if topic in CAPS else r.get("number") for r in rows]
     stray = sum(1 for f in figures if f is not None and not any(same(f, k) for k in known)) if numbers([(entry.get("value") or {}).get(k) for k in check]) else 0
-    return {"answered": spoken, "value": value, "page": page, "invented": False, "stray": stray, "wrong": [k for k in check if not value_ok(topic, k, versions[0].get(k), rows, rubric)]}
+    return {"answered": spoken, "value": value, "page": page, "invented": False, "stray": stray, "both": both, "conflict": bool(unclear), "wrong": [k for k in check if not value_ok(topic, k, versions[0].get(k), rows, rubric)]}
 
 
 def _words(v: Any) -> set[str]:
@@ -223,7 +225,7 @@ def score(key: dict, runs: dict[str, dict | None]) -> dict[str, Any]:
             if entry["topic"] not in WHERE:
                 raise ValueError(f"the scorer does not know the topic {entry['topic']}")
             got = score_topic(entry, rubric or {}, files) if rubric is not None else {"answered": False, "value": False, "page": False, "invented": False, "stray": 0, "wrong": ["no output"]}
-            row = Counter(rows=1, answered=got["answered"], value=got["value"], page=got["page"], all=got["answered"] and got["value"] and got["page"], invented=got["invented"], stray=got["stray"],
+            row = Counter(rows=1, answered=got["answered"], value=got["value"], page=got["page"], all=got["answered"] and got["value"] and got["page"], invented=got["invented"], stray=got["stray"], conflicts=bool(got.get("conflict")), both=bool(got.get("both")),
                           stated=entry["status"] == "stated", stated_all=entry["status"] == "stated" and got["answered"] and got["value"] and got["page"])
             if entry.get("sure") is False:
                 unsure.update(row)
@@ -251,7 +253,7 @@ def score(key: dict, runs: dict[str, dict | None]) -> dict[str, Any]:
 
 
 def table(res: dict[str, Any]) -> str:
-    cols = ("rows", "answered", "value", "page", "all", "invented", "stray", "stated", "stated_all")
+    cols = ("rows", "answered", "value", "page", "all", "invented", "stray", "stated", "stated_all", "conflicts", "both")
     out = [f"{'':26}" + "".join(f"{c:>11}" for c in cols)]
     for head, group in (("BY KIND", res["kinds"]), ("BY TOPIC", res["topics"]), ("", {"TOTAL (sure rows)": res["total"], "unsure rows": res["unsure"]})):
         out += [head, *[f"{k:26}" + "".join(f"{v[c]:11}" for c in cols) for k, v in group.items()]]
