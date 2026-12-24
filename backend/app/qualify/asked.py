@@ -186,16 +186,18 @@ _TIED_ON = re.compile(r"^\W*(?:in|with|on|of|all|mostly|preferably|working|handl
 
 
 def role(text: str, name: str, count: Any, years_field: Any, others: list[str], used: list[str], known: Iterable[str] = (), marks: Iterable[float] = ()) -> dict[str, Any]:
-    """What the words of a row ask of one role: {total, in_role: years; field, projects: [{words, need}] (need None: not understood); unread: [words]}. ``used``: texts that have checks of
+    """What the words of a row ask of one role: {total, in_role: years; field, projects: [{words, need}] (need None: not understood); unread: [words], qualified: the word stands right before the role}. ``used``: texts that have checks of
     their own (certificates, degrees); ``known``: further words that ask nothing here. ``years_field`` is the number the row gives beside its words: when the words do not
     print it, it is held against the role itself, the strictest reading."""
-    out: dict[str, Any] = {"total": 0.0, "in_role": 0.0, "field": [], "projects": [], "unread": []}
+    out: dict[str, Any] = {"total": 0.0, "in_role": 0.0, "field": [], "projects": [], "unread": [], "qualified": False}
     printed, known = False, {*known, *_YEARS.split()}
     known_here, marks = known, set(marks)
     for sentence in sentences(text):
         said = _own(sentence, name, others)
         if said is None:
             continue
+        said, hits = re.subn(r"\bqualified\s+(?=§)", " ", said, flags=re.I)  # right before the role; whether it asks anything is for the caller to say
+        out["qualified"] = out["qualified"] or bool(hits)
         known = known_here | _known_for(sentence)
         texts: dict[str, str] = {}  # names with a check of their own keep their place: beside years they are what the years are tied to
         for u in sorted((u for u in used if u.strip()), key=len, reverse=True):

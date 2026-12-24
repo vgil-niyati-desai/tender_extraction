@@ -1039,3 +1039,30 @@ def test_either_kind_named_with_a_slash_is_enough(tmp_path):
 @pytest.mark.parametrize("words", ["at each position", "required for the post", "in three shifts", "from the bidder company", "as key staff", "not on contract", "under the bidder"])
 def test_a_preposition_that_is_left_ties_a_headcount(words):
     assert staff.left_open({"requirement": f"The bidder must have at least 100 employees on its payroll {words}", "counted": [{"role": "employees", "count": 100}]}, None)
+
+
+@pytest.mark.parametrize("words, meets", [
+    ("The bidder shall depute one qualified Project Manager having at least 10 years of work experience for the project", True), ("The bidder must propose a qualified Project Manager with MCA", True), ("Qualified Project Manager with 10 years of experience", True),
+    ("The bidder must propose a qualified Project Manager", False), ("One qualified Project Manager for the project", False),  # nothing of its own: for a person
+    ("The bidder must propose one Project Manager with 10 years of experience, qualified in PMP", False), ("The bidder must propose one Project Manager qualified in networking with 10 years of experience", False),
+    ("The bidder must propose one technically qualified Project Manager with 10 years of experience", False), ("The bidder must propose one GIS qualified Project Manager with 10 years of experience", False),
+    ("The bidder must propose one qualified and certified Project Manager with 10 years of experience", False), ("The bidder must propose one Project Manager with 10 years of experience, who must be qualified", False),
+    ("The bidder must propose one qualified Marathi Project Manager with 10 years of experience", False)])
+def test_qualified_right_before_a_role_asks_nothing_beyond_the_roles_own_requirements(words, meets):
+    got = judge([_graduate("MCA")], {**row(), "requirement": words})[0]
+    assert (got["verdict"] == MEETS) is meets, got["gaps"]
+
+
+def test_a_qualified_role_without_requirements_names_the_word_as_open():
+    got = judge([_graduate("MCA")], {**row(), "requirement": "The bidder must propose a qualified Project Manager"})[0]
+    assert got["verdict"] == PARTIAL and any("qualified Project Manager" in g for g in got["gaps"])
+
+
+def test_a_role_whose_requirement_stands_only_in_its_field_is_not_held_by_the_word():
+    asks = {**row(more={"qualification": "MCA"}), "requirement": "The bidder must propose a qualified Project Manager"}
+    assert judge([_graduate("MCA")], asks)[0]["verdict"] == MEETS and judge([_graduate("BCOM")], asks)[0]["verdict"] != MEETS
+
+
+def test_qualified_people_of_a_headcount_still_need_a_degree(tmp_path):  # DECISIONS 21.4
+    asks = {"requirement": "The bidder must have at least 2 qualified professionals on its payroll", "personnel": [{"role": "qualified professionals", "count": 2}]}
+    assert _educated(tmp_path, "BE(IT)", "MCA", **asks)["verdict"] == MEETS and _educated(tmp_path, "BE(IT)", "BCOM", **asks)["verdict"] == PARTIAL

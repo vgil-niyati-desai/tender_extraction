@@ -1063,6 +1063,9 @@ def _what_is_asked(role: dict[str, Any], asks: dict[str, Any], crit: dict[str, A
     for key in ("field", "projects"):
         out["unread"] += [f"{f['words']} (the number is not understood)" for f in out[key] if f["need"] is None]
         out[key] = [f for f in out[key] if f["need"] is not None]
+    own = any(asks.get(k) for k in ("degrees_asked", "degree_kind", "years", "certificate", "certificate_any", "cert_other")) or any(out[k] for k in ("years", "in_role", "field", "projects"))
+    if said["qualified"] and not own:  # 'a qualified DBA': for what, the tender does not say. With requirements of its own the word asks nothing beyond them (coordinator, 24 Dec)
+        out["unread"].append(f"qualified {name}")
     out["unread"] = list(dict.fromkeys(out["unread"]))
     return out
 
