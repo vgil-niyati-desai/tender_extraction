@@ -19,6 +19,12 @@ def test_the_columns_of_a_list_to_hand_in_are_no_condition_of_a_project(text, as
     assert E.without_columns(text) == asked
 
 
+def test_the_question_itself_is_free_of_such_columns():
+    asked = E.conditions({"title": "Past experience of similar assignments (Website/Software/Mobile App)", "description": "5 Marks per project (Max 4 Projects). Score will be given on the basis of documentary proofs. Bidder must attach list "
+                          "of main assignments performed during last 3 years indicating Subject of assignment, Year, and Customer with contact details (fax, phone, e-mail)."})
+    assert "last 3 years" in asked and asked.count("last 3 years") == 1 and not any(w in asked for w in ("Subject", "Customer", "phone", "documentary"))
+
+
 @pytest.mark.parametrize("text", [
     "Attach list of works indicating client name, value and year of completion for a State Government.",       # a kind of client
     "Submit a list of projects showing completion in the last 3 years.", "Furnish details of similar works stating client name and date of completion.", "Submit a list of works showing details for each location.", "Attach list indicating projects above Rs. 5 crore.",

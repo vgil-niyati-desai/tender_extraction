@@ -68,7 +68,8 @@ def conditions(item: dict[str, Any]) -> str:
     words = {w for w in re.findall(r"[a-z]{4,}", title.lower())}
     same = words and len(words & set(re.findall(r"[a-z]{4,}", body.lower()))) >= 0.7 * len(words)
     out = body if same else f"{title}. {body}".strip(" .") if body else title
-    won = whole_row.from_marks(item, f"{title}. {out}")  # what stands only in the marks sentence: '5 marks per ERP project under a single work order'
+    asks = {**item, "description": without_columns(whole_row.without_notes(str(item.get("description") or item.get("source_quote") or "")))}  # what is taken out above must not come back from here
+    won = whole_row.from_marks(asks, f"{title}. {out}")  # what stands only in the marks sentence: '5 marks per ERP project under a single work order'
     out = f"{out.rstrip(' .')}. {won}" if won else out
     parent = str(item.get("_parent_text") or "").strip()
     return f"{parent.rstrip('.')}. {out}" if parent else out
