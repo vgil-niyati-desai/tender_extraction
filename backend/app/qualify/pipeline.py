@@ -73,8 +73,7 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             main = checks.check_local_presence(ctx, crit, bag)
             return [main] + ([] if main.get("formality") else checks.presence_proof_parts(ctx, crit, bag)), None, [], {}
         if t == "personnel":
-            got = checks.check_personnel(ctx, crit, bag)
-            return staff.say_who_counts(ctx, got) if ctx.staff_rows else got, None, [], {}
+            return staff.personnel(ctx, crit, bag) if ctx.staff_rows else checks.check_personnel(ctx, crit, bag), None, [], {}
         if t == staff.CHECK:
             return staff.check_roles(ctx, crit, bag), None, [], {}
         if t == "liquid_assets":

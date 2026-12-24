@@ -376,6 +376,52 @@ class SnapshotPMS:
                 "_note": "local text search over the PMS snapshot's documents; a stand-in for PMS search, not its ranking"}
 
 
+class StaffSnapshotPMS(SnapshotPMS):
+    """SnapshotPMS that also answers ``staff`` and ``staff_stats`` and holds the CVs and certificates, from a second folder (``staff.json``, ``docs/``). Kept apart:
+    a search without a document type never returns a CV."""
+
+    def __init__(self, staff_dir: Path = SNAPSHOT_DIR.with_name("snapshot_staff"), **kw: Any):
+        super().__init__(**kw)
+        self.staff_dir = Path(staff_dir)
+        data = json.loads((self.staff_dir / "staff.json").read_text(encoding="utf-8"))
+        self.staff, self.staff_stats = data["staff"], data["staff_stats"]
+        self._staff_corpus: list[tuple[str, dict, dict[int, str]]] | None = None
+
+    def _doc_data(self, doc_id: str) -> dict | None:
+        got = super()._doc_data(doc_id)
+        path = self.staff_dir / "docs" / f"{doc_id}.json"
+        if got is None and re.fullmatch(r"[0-9a-f]{24}", doc_id) and path.is_file():
+            got = self._docs[doc_id] = json.loads(path.read_text(encoding="utf-8"))
+        return got
+
+    def get(self, command: str, **args: Any) -> Any:
+        clean = check_read(command, args, "GET")
+        if command == "staff_stats":
+            return self.staff_stats
+        if command == "staff":
+            unknown = set(clean) - {"company", "designation", "cert"}
+            if unknown:
+                raise SnapshotMiss(f"the staff snapshot cannot filter by {', '.join(sorted(unknown))}")
+            low = {k: v.lower() for k, v in clean.items()}
+            rows = [p for p in self.staff if low.get("company", str(p.get("company")).lower()) == str(p.get("company")).lower()
+                    and low.get("designation", "") in str(p.get("designation") or "").lower()
+                    and (not low.get("cert") or any(low["cert"] in str(c).lower() for c in p.get("certifications") or []))]
+            return {"count": len(rows), "staff": [dict(p) for p in rows]}
+        if command == "search" and clean.get("type") in ("Resume CV", "Certification", "Educational Certificate"):
+            own, self._corpus = self._corpus, self._papers()
+            try:
+                return self.local_search(clean.get("q", ""), limit=int(clean.get("limit") or 10), type=clean["type"])
+            finally:
+                self._corpus = own
+        return super().get(command, **args)
+
+    def _papers(self) -> list[tuple[str, dict, dict[int, str]]]:
+        if self._staff_corpus is None:
+            self._staff_corpus = [(f.stem, d["document"], {int(k): v for k, v in d["pages"].items()}) for f in sorted((self.staff_dir / "docs").glob("*.json"))
+                                  if (d := json.loads(f.read_text(encoding="utf-8")))]
+        return self._staff_corpus
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m backend.app.qualify.snapshot")
     ap.add_argument("action", choices=["take", "status", "search", "index-run-caches"])

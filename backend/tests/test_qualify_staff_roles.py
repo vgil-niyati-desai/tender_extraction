@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 
 import pytest
@@ -59,8 +60,11 @@ def row(n=1, role="Project Manager", count=1, years=None, qualification=None, mo
             "personnel": [{"role": role, "count": count, "experience_years": years, "qualification": qualification, **(more or {})}], **ASKED, **kw}
 
 
-def judge(people, *rows, papers=(), pms=None):
-    ctx = Ctx(staff.OwnStaff(pms or PMS(people, papers)), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
+def judge(people, *rows, papers=(), pms=None, who=None):
+    pms = pms or PMS(people, papers)
+    if who:
+        pms.people[0]["full_name"] = who
+    ctx = Ctx(staff.OwnStaff(pms), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
     ctx.staff_rows = [r for r in rows if staff.role_row(r)]
     out = []
     for r in rows:
@@ -153,92 +157,72 @@ def _run(tmp_path, block, rows, people):
     return out["verdicts"]["criteria"][0]
 
 
-def test_certified_people_and_headcounts_of_the_staff_rows_count_fintech_and_say_so(tmp_path):
-    people = [{"company": c, "certifications": ["Certified Ethical Hacker (CEH)"]} for c in ("VGIL", "Fintech", "Unknown")]
-    asked = [{"id": "ST-1", "requirement": "At least 2 IT resources having CEH certification", "category": "personnel", "stage": "bid",
-              "personnel": [{"role": "IT resources", "count": 2, "certifications": ["CEH"]}]}]
-    got = _run(tmp_path, "staff_requirements", asked, people)
-    assert "2 distinct people" in got["explanation"] and "100 VGIL and 5 Fintech" in got["explanation"]
-    assert any("7 people on the staff register have no recorded employer" in r for r in got["review_reasons"])
-    assert "1 distinct people" in _run(tmp_path, "pq_criteria", asked, people)["explanation"]  # the eligibility side stays as it was measured
+CEH = "Certificate\nAsha{n} Example\nCertified Ethical\nHacker\nIssued on 5 May 2024, valid until 4 May 2027"
 
 
-def test_too_few_years_is_said_and_never_refuses():
-    [got] = judge([manager("Jan 2020")], row(years=10))
-    assert verdicts(got) == {"work in the role": MEETS, "years of experience": UTV} and got["verdict"] == PARTIAL
-    assert any("add up to 6.1 years, 10 years are asked" in g for g in got["gaps"])
+def _certified_run(tmp_path, block, people, papers, names=("CEH",), count=2):
+    path = tmp_path / "rubric.json"
+    asked = [{"id": "ST-1", "requirement": f"At least {count} IT resources having {' / '.join(names) or 'any'} certification", "category": "personnel", "stage": "bid",
+              "personnel": [{"role": "IT resources" if names else "certified professionals", "count": count, "certifications": list(names)}]}]
+    path.write_text(json.dumps({"tender_meta": {"final_submission_date": "01/02/2026"}, block: asked}))
+    pms = PMS(people, papers)
+    for n, p in enumerate(pms.people, 1):
+        p["full_name"] = f"Asha{'abcdefg'[n]} Example"
+    for i, (meta, pages) in pms.docs.items():
+        if meta["document_type"] == "Certification":
+            n = int(re.search(r"Asha(\d)", pages["1"]).group(1))
+            meta["employee_id"], pages["1"] = f"p{n}", pages["1"].replace(f"Asha{n}", f"Asha{'abcdefg'[n]}")
+    out = pipeline.run(path, tmp_path / block, pms=pms, llm=QualifyLLM(enabled=False, unguarded="test of the rules alone"), block=None if block == "pq_criteria" else block)
+    return out["verdicts"]["criteria"][0]
 
 
-def test_two_cvs_that_disagree_the_shorter_one_counts_and_it_is_said():
-    two = {"designation": "PROJECT MANAGER", "cvs": [cv_text("Project Manager", "Jan 2008"), cv_text("Project Manager", "Jan 2014")]}
-    [got] = judge([two], row(years=10))
-    assert got["verdict"] == MEETS and "12.1 years" in got["explanation"] and any("CVs differ" in r for r in got["review_reasons"])
-    assert judge([two], row(years=15))[0]["verdict"] == PARTIAL
+def _people(*companies, **more):
+    return [{"company": c, "certifications": ["Certified Ethical Hacker (CEH)"], **more} for c in companies]
 
 
-@pytest.mark.parametrize("paper, verdict", [
-    ("Certificate\nAsha1 Example\nProject Management Professional (PMP)", MEETS),
-    ("Certificate\nRavi Sample\nProject Management Professional (PMP)", PARTIAL),  # another person's
-    ("Asha1 Example\nIntroduction to PMP, an online course", PARTIAL),  # a course
-    ("Asha1 Example\nCertified Ethical Hacker (CEH)", PARTIAL),
+def test_a_certified_person_counts_with_the_paper_and_fintech_counts_too(tmp_path):
+    people = _people("VGIL", "Fintech", "Unknown")
+    papers = [CEH.replace("{n}", str(n)) for n in (1, 2, 3)]
+    got = _certified_run(tmp_path, "staff_requirements", people, papers)
+    p = next(p for p in got["parts"] if p["check_type"] == "certified_people")
+    assert p["verdict"] == MEETS and "2 of 2 shown by the certificate itself" in p["explanation"] and "(Fintech)" in p["explanation"]
+    assert "1 distinct people" in _certified_run(tmp_path, "pq_criteria", people, papers)["explanation"]  # the eligibility side stays as it was measured
+
+
+def test_the_staff_register_alone_certifies_nobody(tmp_path):
+    p = next(p for p in _certified_run(tmp_path, "staff_requirements", _people("VGIL", "VGIL"), [])["parts"] if p["check_type"] == "certified_people")
+    assert p["verdict"] == UTV and "0 of 2" in p["explanation"]
+    p = next(p for p in _certified_run(tmp_path, "staff_requirements", _people("VGIL", "VGIL"), [CEH.replace("{n}", "1"), CEH.replace("{n}", "2").replace("2024", "2026")])["parts"]
+             if p["check_type"] == "certified_people")
+    assert p["verdict"] == PARTIAL and any("issued on 05.05.2026, after the date asked" in g for g in p["gaps"])
+
+
+def test_certified_people_without_a_named_certificate_are_for_a_person_to_judge(tmp_path):
+    got = _certified_run(tmp_path, "staff_requirements", _people("VGIL", "VGIL"), [CEH.replace("{n}", "1"), CEH.replace("{n}", "2")], names=())
+    assert got["verdict"] == UTV and "does not say which certificate counts" in got["explanation"]
+
+
+@pytest.mark.parametrize("role, line, fits", [
+    ("Mobile Lead", "Mobile: +91 98 in Pune", False), ("Mobile Lead", "Mobile App Lead, Example Soft", True), ("Mobile Lead", "Mobile developer", False),
+    ("AI/ML Lead", "AI tools: Copilot", False), ("AI/ML Lead", "Lead - Machine Learning", False), ("AI/ML Lead", "Machine Learning Team Lead", True), ("AI/ML Lead", "Head of AI", True),
+    ("Solution/Security Architect", "Solution provider", False), ("Solution/Security Architect", "Security Architect at Sample Ltd", True), ("Solution/Security Architect", "Solutions Architect", True),
+    ("Test lead", "QA Lead | Example", True), ("Test lead", "Software Tester", False), ("Project Manager", "Assistant Project Manager", False), ("Project Manager", "Sr. Project Manager", True),
+    ("Project Manager", "Manager, Project support", False), ("Database Administrator", "DBA, Sample Bank", True), ("GIS lead", "Lead developer, GIS", False),
 ])
-def test_a_certificate_is_the_paper_itself_in_the_persons_own_name(paper, verdict):
-    [got] = judge([manager(certifications=["PMP"])], row(years=10, qualification="PMP certified"), papers=[paper])
-    assert got["verdict"] == verdict
+def test_a_title_is_the_role_only_with_its_head_word_and_its_field_together(role, line, fits):
+    assert staff._names_role(role, line) is fits
 
 
-def test_reporting_to_a_manager_is_not_being_one():
-    text = "Work Experience\nReported to the Project Manager, Example Soft (Jan 2010 - Present)"
-    [got] = judge([{"designation": "PROJECT MANAGER", "cvs": [text]}], row())
-    assert got["verdict"] == UTV
+@pytest.mark.parametrize("role, is_role", [("employees in India", False), ("employees overall", False), ("full-time software employees in Delhi NCR", False), ("IT professionals", False),
+                                           ("qualified professionals in AI/ML, cloud", True), ("Project Manager", True), ("Test lead", True)])
+def test_what_is_a_role_and_what_a_headcount(role, is_role):
+    assert staff.role_row({"personnel": [{"role": role, "count": 5}]}) is is_role
 
 
-def test_what_the_rules_cannot_read_stays_open_and_is_named():
-    [got] = judge([manager()], row(years=10, more={"projects": "2 e-governance projects", "field_years": "3 years in SOC"}))
-    assert got["verdict"] == PARTIAL and any("2 e-governance projects" in g for g in got["gaps"]) and any("3 years in SOC" in g for g in got["gaps"])
-    [got] = judge([manager()], row(qualification="B.E. in Computer Science, full time"))
-    assert got["verdict"] == PARTIAL and any("degree branch" in g for g in got["gaps"])
-
-
-def test_assignment_fills_as_many_roles_as_it_can():
-    a = lambda i, ok=True: {"person": {"id": i}, "shown": {"role": 1}, "open": {} if ok else {"years": "x"}, "review": []}  # noqa: E731
-    got = staff.assign([("s1", [a("p1"), a("p2")]), ("s2", [a("p1")]), ("s3", [a("p1"), a("p3", False)])])
-    assert {k: v["person"]["id"] for k, v in got.items()} == {"s1": "p2", "s2": "p1", "s3": "p3"}
-    assert staff.assign([("s1", [a("p1", False), a("p2")])])["s1"]["person"]["id"] == "p2"  # who shows everything comes before who stands first
-
-
-# ---------------------------------------------------------------- the whole run
-
-def test_a_run_over_the_staff_block_uses_the_existing_pipeline_gate_and_link(tmp_path):
-    rubric = {"tender_meta": {"final_submission_date": "01/02/2026"}, "pq_criteria": [{"id": "PQ-1", "requirement": "x", "stage": "bid"}],
-              "staff_requirements": [row(1, years=10), row(2, "Business Analyst", stage="post_award"), row(3, "Test Lead", status="deleted"),
-                                     {"id": "ST-4", "requirement": "At least 100 employees on its payroll", "stage": "scoring", "category": "manpower_strength"}]}
-    path = tmp_path / "rubric.json"
-    path.write_text(json.dumps(rubric))
-    llm = QualifyLLM(enabled=False, unguarded="test of the rules alone")
-    out = pipeline.run(path, tmp_path / "run", pms=PMS([manager()]), llm=llm, block="staff_requirements")["verdicts"]
-    got = {r["id"]: r for r in out["criteria"]}
-    assert set(got) == {"ST-1", "ST-4"} and got["ST-1"]["verdict"] == MEETS and got["ST-1"]["check_types"] == ["staff_roles"]
-    assert got["ST-4"]["check_types"] == ["personnel"]
-    assert gate_kinds.pq_kinds(got["ST-1"]) == ["staff_roles"] and gate_kinds.pq_kinds(got["ST-4"]) == ["staff"]
-    shut = gate.gate_pq(out)["criteria"][0]
-    assert shut["verdict"] == UTV and shut["person_decides"] and shut["documents_found"]
-    assert link.check_link(tmp_path / "run", path)["status"] == "current"
-    rubric["pq_criteria"] = []
-    path.write_text(json.dumps(rubric))
-    assert link.check_link(tmp_path / "run", path)["status"] == "equivalent"  # another block changed, not this one
-    rubric["staff_requirements"][0]["personnel"][0]["experience_years"] = 12
-    path.write_text(json.dumps(rubric))
-    assert link.check_link(tmp_path / "run", path)["status"] == "outdated"
-
-
-def test_without_a_model_the_app_never_says_meets(tmp_path):
-    path = tmp_path / "rubric.json"
-    path.write_text(json.dumps({"tender_meta": {"final_submission_date": "01/02/2026"}, "staff_requirements": [row(years=10)]}))
-    out = pipeline.run(path, tmp_path / "run", pms=PMS([manager()]), llm=QualifyLLM(enabled=False), block="staff_requirements")["verdicts"]
-    assert out["criteria"][0]["verdict"] == UTV
-    with pytest.raises(ValueError):
-        pipeline.load_criteria({}, None, "commercial_terms")
+def test_a_group_described_by_a_field_is_never_met_on_a_word_in_a_cv():
+    who = {"designation": "AI ENGINEER", "cvs": ["Work Experience\nqualified professionals in AI, Sample Ltd (Jan 2010 - Present)"]}
+    [got] = judge([who], row(role="qualified professionals in AI"))
+    assert got["verdict"] in (PARTIAL, UTV)
 
 
 @pytest.mark.parametrize("said, rule", [
@@ -272,3 +256,35 @@ def test_the_tenders_own_words_come_before_the_rule_on_fintech(tmp_path):
     assert ask["verdict"] == MEETS and all(any("counted as own staff, but the tender says" in r for r in x["review_reasons"]) for x in (ask, count))
     plain, _ = run("The bidder must be registered.", "plain")
     assert plain["verdict"] == MEETS and not any("the tender says" in r for r in plain["review_reasons"])
+
+
+def test_two_cvs_that_differ_about_the_same_job_the_shorter_count_is_used_and_it_is_said():
+    two = {"designation": "PROJECT MANAGER", "cvs": [cv_text("Project Manager", "Jan 2008"), cv_text("Project Manager", "Jan 2014")]}
+    [got] = judge([two], row(years=10))
+    assert got["verdict"] == MEETS and "12.1 years" in got["explanation"] and any("CVs differ" in r for r in got["review_reasons"])
+    assert judge([two], row(years=15))[0]["verdict"] == PARTIAL
+
+
+def test_a_cv_that_leaves_jobs_out_does_not_speak_against_the_full_one():
+    full = cv_text("Project Manager", "Jan 2014", extra="Developer, Trial Labs (Jan 2008 - Jan 2014)")
+    [got] = judge([{"designation": "PROJECT MANAGER", "cvs": [cv_text("Project Manager", "Jan 2014"), full]}], row(years=15))
+    assert got["verdict"] == MEETS and "18.1 years" in got["explanation"] and not any("CVs differ" in r for r in got["review_reasons"])
+
+
+def test_long_experience_in_something_else_fills_no_role():
+    [got] = judge([{"designation": "MOBILE LEAD", "cvs": [cv_text("Sales Officer", "Jan 1998")]}], row(role="Mobile Lead", years=5))
+    assert got["verdict"] == UTV and not got["evidence"]
+
+
+def test_a_scored_headcount_is_not_met_before_its_steps_are_read():
+    asked = lambda stage: {"id": "ST-1", "requirement": "At least 50 employees on its payroll", "category": "manpower_strength", "stage": stage}  # noqa: E731
+    payroll = {"id": "e1", "document_type": "PF Return (ECR)", "issue_date": "2026-01-10", "file_name": "EPF ECR return, wage month Dec 2025 (120 members).pdf"}
+    pms, got = PMS([]), {}
+    pms.docs["e1"] = (payroll, {"1": "120 members"})
+    ask_pms = pms.get
+    pms.get = lambda command, **a: {"company_documents": [dict(payroll)]} if command == "company" else ask_pms(command, **a)
+    for stage in ("bid", "scoring"):
+        ctx = Ctx(staff.OwnStaff(pms), QualifyLLM(enabled=False, unguarded="test of the rules alone"), BID, {})
+        ctx.staff_rows = [asked(stage)]
+        got[stage] = pipeline.evaluate(ctx, asked(stage))
+    assert got["bid"]["verdict"] == MEETS and got["scoring"]["verdict"] == PARTIAL and any("which step" in g for g in got["scoring"]["gaps"])

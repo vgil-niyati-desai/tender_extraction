@@ -33,7 +33,7 @@ NEVER = {"no_check", UNKNOWN}  # nothing was checked: no measurement can let the
 PQ_CHECKS = {  # check_type of a part (qualify.checks.CHECK_TYPES and the parts the pipeline adds)
     "turnover": "turnover", "net_worth": "net_worth_profit", "profit": "net_worth_profit", "solvency": "solvency_credit",
     "liquid_assets": "solvency_credit", "certification": "certificates", "tax_registration": "registration", "legal_entity": "registration",
-    "years_in_business": "company_age", "similar_experience": "past_work", "compliance_experience": "past_work", "personnel": "staff", "staff_roles": "staff_roles",
+    "years_in_business": "company_age", "similar_experience": "past_work", "compliance_experience": "past_work", "personnel": "staff", "staff_roles": "staff_roles", "certified_people": "staff",
     "local_presence": "office", "product_ownership": "oem", "own_or_oem": "oem", "oem_authorisation": "oem", "declaration": "declarations",
     "letter_if_applicable": "oem", "authorisation_document": "declarations", "other": "no_check", "deleted": "no_check",
 }

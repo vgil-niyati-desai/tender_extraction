@@ -16,7 +16,7 @@ OF_CHECK = {
     "turnover": TURNOVER, "net_worth": WORTH, "profit": WORTH, "financial_documents": WORTH, "solvency": SOLVENCY, "liquid_assets": SOLVENCY,
     "certification": CERTIFICATES, "legal_entity": REGISTRATION, "tax_registration": REGISTRATION, "years_in_business": AGE,
     "local_presence": OFFICE, "declaration": DECLARATION, "authorisation_document": DECLARATION, "similar_experience": PAST_WORK,
-    "compliance_experience": PAST_WORK, "personnel": STAFF, "staff_roles": STAFF_ROLES, "product_ownership": OEM, "own_or_oem": OEM, "oem_authorisation": OEM,
+    "compliance_experience": PAST_WORK, "personnel": STAFF, "staff_roles": STAFF_ROLES, "certified_people": STAFF, "product_ownership": OEM, "own_or_oem": OEM, "oem_authorisation": OEM,
     "letter_if_applicable": OEM}
 _FIELD_PART = re.compile(r"^Years in the line of work", re.I)
 

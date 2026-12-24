@@ -81,3 +81,23 @@ def test_run_cache_index_never_enters_sealed_folders(tmp_path, monkeypatch):
     monkeypatch.setattr(S, "FORBIDDEN", (root / "holdout_sealed", root / "profile_test" / "tq_unseen"))
     idx = S.build_run_cache_index(root)
     assert idx == {"search__abc.json": str(ok / "search__abc.json")}
+
+
+def test_the_staff_snapshot_answers_staff_questions_and_keeps_cvs_out_of_other_searches(tmp_path):
+    base, more = _snap(tmp_path), tmp_path / "staff"
+    (more / "docs").mkdir(parents=True)
+    cv = "a" * 24
+    (more / "docs" / f"{cv}.json").write_text(json.dumps({"document": {"file_name": "cv.pdf", "document_type": "Resume CV"}, "pages_available": [1],
+                                                          "pages": {"1": "Core banking developer"}}))
+    people = [{"id": "p1", "company": "VGIL", "designation": "SOFTWARE DEVELOPER", "certifications": ["PMP"]}, {"id": "p2", "company": "Fintech", "designation": None, "certifications": None}]
+    (more / "staff.json").write_text(json.dumps({"staff_stats": {"by_company": [["VGIL", 1]]}, "staff": people}))
+    pms = S.StaffSnapshotPMS(more, snapshot_dir=base, use_run_caches=False)
+    ask = lambda **a: [p["id"] for p in pms.get("staff", **a)["staff"]]  # noqa: E731
+    assert ask() == ["p1", "p2"] and ask(company="VGIL") == ["p1"] and ask(designation="DEVELOPER") == ["p1"] and ask(cert="pmp", company="Fintech") == []
+    assert pms.get("staff_stats") == {"by_company": [["VGIL", 1]]} and pages_of(pms.get("doc", id=cv)) == {1: "Core banking developer"}
+    assert [r["id"] for r in pms.get("search", q="core banking")["results"]] == ["D1"]
+    assert [r["id"] for r in pms.get("search", q="core banking", type="Resume CV")["results"]] == [cv]
+    with pytest.raises(S.SnapshotMiss):
+        ask(name="x")
+    with pytest.raises(PMSWriteRefused):
+        pms.get("report")
