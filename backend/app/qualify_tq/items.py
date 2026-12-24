@@ -258,3 +258,41 @@ def verdict(max_marks: float, proven: float, possible: float, below_lowest: bool
     if proven > 0 or possible > 0:
         return PARTIAL
     return DNM if below_lowest else UTV
+
+
+_PRINTS_MARKS = re.compile(r"\d\s*(?:marks?|points?)\b|\b(?:marks?|points?)\s*[:=-]?\s*\d|\bfull\s+(?:marks|points)\b", re.I)
+
+
+def _plain(text: Any) -> str:
+    return " ".join(re.findall(r"[a-z]+|\d+(?:\.\d+)?|[<>=&]+", S.normalise(str(text or "")).lower()))
+
+
+def with_printed_slabs(item: dict[str, Any]) -> dict[str, Any]:
+    """A reading may keep the marks table apart from the row's text (``slabs``, printed in ``clause_text``). It is then written into the text as other readings print it ('Slabs: 5 to 10 yrs = 5 marks;
+    ...'), so that every later step sees one form. Only when the row's text prints no marks, and every slab stands in the tender's own clause: its label once, its figure behind it or in it. A slab that is
+    not printed there, or printed twice ('2 marks / project' for two parts of the row), leaves the row as it is: a person scores it."""
+    text = str(item.get("description") or item.get("source_quote") or "")
+    slabs = [x for x in item.get("slabs") or [] if isinstance(x, dict)]
+    clause = _plain(item.get("clause_text"))
+    if not slabs or not clause or _PRINTS_MARKS.search(text) or S.pairs(S.normalise(text)):  # '1 project: 8; 2 or more projects: 10' prints them too
+        return item
+    out, labels = [], [_plain(x.get("label")) for x in slabs]
+    for x, label in zip(slabs, labels):
+        marks = x.get("marks")
+        if not label or isinstance(marks, bool) or not isinstance(marks, (int, float)) or not 0 <= marks <= float(item.get("max_marks") or 0):
+            return item
+        at = [m.end() for m in re.finditer(rf"(?<![\w.]){re.escape(label)}(?![\w])", clause)]
+        if len(at) != 1:
+            return item
+        if _PRINTS_MARKS.search(str(x["label"])):  # '5 marks per project': the label holds the figure
+            if f"{marks:g}" not in label.split():
+                return item
+            out.append(str(x["label"]).strip(" .;"))
+            continue
+        until = min((clause.find(o, at[0]) for o in labels if o != label and clause.find(o, at[0]) >= 0), default=len(clause))
+        if f"{marks:g}" not in clause[at[0]:until].split():
+            return item
+        out.append(f"{str(x['label']).strip(' .;:=')} = {marks:g} marks")
+    if len(set(labels)) != len(labels):
+        return item
+    return {**item, "description": f"{text.rstrip()}{'' if text.rstrip().endswith('.') else '.'} Slabs: {'; '.join(out)}.", "slabs": []}  # the list itself would be read as a second, other scale

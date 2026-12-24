@@ -811,6 +811,7 @@ def evaluate_item(ctx: Ctx, item: dict[str, Any]) -> dict[str, Any]:
     errors_before = len(getattr(ctx.llm, "errors", None) or [])
     if is_deleted(item):
         item = {**item, "max_marks": 0, "_deleted": True}
+    item = I.with_printed_slabs(item)
     s, kind, how_read = reading.read(item, ctx.llm)
     maxm = float(item.get("max_marks") or 0)
     covered = kind["type"] in I.EVIDENCE_TYPES and maxm > 0
