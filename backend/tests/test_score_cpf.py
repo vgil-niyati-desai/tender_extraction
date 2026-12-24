@@ -232,4 +232,6 @@ def test_c34_a_neighbouring_clause_does_not_turn_a_right_answer_wrong():
     assert not ok("price_escalation", "firm", "yes", gst) and not ok("price_escalation", "firm", "no", gst)
     assert ok("price_escalation", "firm", "no", "Prices rise by an escalation of 5% a year.") and not ok("price_escalation", "firm", "yes", "Prices are firm.", "Escalation of 5% a year is allowed.")
     assert ok("contract_extension", "allowed", "yes", limit) and not ok("contract_extension", "allowed", "no", limit)
+    after = "No extension after the contract period is allowed."
+    assert ok("contract_extension", "allowed", "no", after) and not ok("contract_extension", "allowed", "yes", after)
     assert ok("contract_extension", "allowed", "no", "No extension of the contract is allowed.") and not ok("contract_extension", "allowed", "yes", "No extension of the contract is allowed.")

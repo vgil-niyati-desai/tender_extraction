@@ -44,8 +44,7 @@ def test_a_clause_read_whole_and_in_part_is_one_row():
 @pytest.mark.parametrize("topic,a,b,va,vb", [
     ("sla_uptime", "Minimum uptime commitment for hosting services: 99.8% monthly.", "The total monthly downtime across systems and services must not exceed 0.2%", dict(number=99.8, unit="%"), dict(number=0.2, unit="%")),
     ("contract_period", "The agreement shall be valid for a period of five (5) years from the date of final Go-Live.", "All applications are fully deployed and made operational within four (4) months.", dict(number=5, unit="years"), dict(number=4, unit="months")),
-    ("termination_default", "delayed by any reason of FM for a period exceeding 90 days, either party may terminate.", "terminate the Contract by giving a notice of 30 days", dict(number=90, unit="days"), dict(number=30, unit="days")),
-    ("delay_damages", "Submission of SRS T + 15 days 0.1% of Implementation Cost per day of delay", "Go-Live T + 75 days 0.5% of Implementation Cost per week or part thereof", dict(number=0.1, unit="%", per="day"), dict(number=0.5, unit="%", per="week"))])
+    ("termination_default", "delayed by any reason of FM for a period exceeding 90 days, either party may terminate.", "terminate the Contract by giving a notice of 30 days", dict(number=90, unit="days"), dict(number=30, unit="days"))])
 def test_no_contradiction_between_different_things(topic, a, b, va, vb):
     found, rows = _two(topic, a, b, va, vb)
     assert len(rows) == 2 and not found, found
@@ -58,7 +57,6 @@ PC = lambda n: dict(number=n, unit="%")  # noqa: E731
 @pytest.mark.parametrize("topic,a,b,va,vb", [
     ("support_period", "The Bidder shall provide onsite support till the end of stabilization period of three (3) months post go-live.", "The Bidder shall provide remote support during the ATS period of four (4) years.", M(3), Y(4)),
     ("support_period", "Helpdesk Support From Go-Live to 6 months", "Operations & Maintenance (O&M) From Go-Live to 3 years", M(6), Y(3)),
-    ("support_period", "Provide AMC Support for 24 months after warranty period.", "Provide Onsite Technical Support for 36 Months at SPFO, Mumbai.", M(24), M(36)),
     ("sla_uptime", "Backup Services 98.0% Monthly", "Database Services 99.5% Monthly", PC(98), PC(99.5)),
     ("sla_uptime", "99.95% calls should be resolved in given final resolution time.", "Availability of the solution 99.98%", PC(99.95), PC(99.98)),
     ("contract_period", "Development & Go Live duration for the Mobile Application will be 2 Months", "Contract shall be for a period of 5.2 years.", M(2), Y(5.2)),
@@ -130,6 +128,28 @@ def test_c32_a_word_elsewhere_in_the_clause_never_hides_a_contradiction(topic, a
 
 
 @pytest.mark.parametrize("topic,a,b,va,vb", [
+    ("support_period", "Support of the software is given for 3 years.", "AMC shall be for 5 years.", Y(3), Y(5)), ("support_period", "The software support period is 3 years.", "The maintenance period is 5 years.", Y(3), Y(5)),
+    ("support_period", "AMC including helpdesk is given for 5 years.", "Helpdesk support is given for 3 years.", Y(5), Y(3)), ("support_period", "Provide AMC Support for 24 months after warranty period.", "Provide Onsite Technical Support for 36 Months at SPFO, Mumbai.", M(24), M(36)),
+    ("sla_uptime", "The system shall be operational 99% of the time.", "The application shall have an uptime of 99.5%.", PC(99), PC(99.5)), ("delay_damages", "LD for delay in delivery is 0.5% per week.", "LD for delay of the software is 1% per week.", W(0.5), W(1)),
+    ("delay_damages", "Submission of SRS T + 15 days 0.1% of Implementation Cost per day of delay", "Go-Live T + 75 days 0.5% of Implementation Cost per week or part thereof", dict(number=0.1, unit="%", per="day"), W(0.5)),
+    ("payment_period", "After delivery, payment is made in 30 days.", "For the software, payment is made in 60 days.", D(30), D(60)), ("contract_period", "The contract is for 3 years.", "The software services run for 5 years.", Y(3), Y(5)),
+    ("contract_period", "From the date of commencement, the contract period is 3 years.", "The contract period is 5 years.", Y(3), Y(5)), ("contract_period", "Starting from the work order, the contract runs for 3 years.", "The contract runs for 5 years.", Y(3), Y(5)),
+    ("contract_period", "After the performance guarantee is given, the contract is signed for 3 years.", "The contract is signed for 5 years.", Y(3), Y(5)), ("contract_period", "After the guarantee is given, the contract is valid for 3 years.", "The contract is valid for 5 years.", Y(3), Y(5)),
+    ("contract_period", "The contract shall be completed within 12 months.", "The contract period is 18 months.", M(12), M(18)), ("contract_period", "The contract for implementation services is for a period of 12 months.", "The contract is for 5 years.", M(12), Y(5)),
+    ("contract_period", "The contract is for 3 years, extendable by 2 years.", "The contract is for 2 years, extendable by 3 years.", Y(3), Y(2)), ("contract_period", "The contract is for 3 years and the warranty is 1 year.", "The contract is for 1 year, not 3 years.", Y(3), Y(1)),
+    ("contract_period", "6 months to build and 36 months to run.", "36 months to build and 6 months to run.", M(6), M(36)),
+    ("termination_default", "Terminate for force majeure or default lasting more than 90 days.", "The contract is terminated for default by a notice of 30 days.", D(90), D(30)),
+    ("firm_price", "Prices are firm for the contract, including its extension of 2 years.", "An escalation of 5% applies from the 3rd year.", {}, {}), ("firm_price", "Bidders with 3 years of experience quote; prices are firm for all 5 years.", "An escalation of 5% applies from the 4th year.", {}, {}),
+    ("firm_price", "Prices are firm for 1 year and thereafter remain unchanged.", "An escalation of 5% applies from the 2nd year.", {}, {}),
+    ("ip_ownership", "The buyer owns the entire software.", "The IPR shall not vest in the buyer and shall remain with the bidder.", ALL, BIDDER), ("ip_ownership", "The buyer owns the entire software.", "All software including the background IP remains with the bidder.", ALL, BIDDER)])
+def test_c32_two_values_are_at_least_an_open_question(topic, a, b, va, vb):
+    for one, two in (((a, va), (b, vb)), ((b, vb), (a, va))):
+        found, rows = _two(topic, one[0], two[0], one[1], two[1])
+        assert len(rows) == 2 and {f["kind"] for f in found} & set(SOME), found
+
+
+@pytest.mark.parametrize("topic,a,b,va,vb", [
+    ("contract_period", "24 weeks to build and 36 months to run.", "36 months to run after 24 weeks to build.", dict(number=24, unit="weeks"), M(36)), ("firm_price", "Prices are firm for five (5) years.", "An increase of 5% applies after the 5th year.", {}, {}),
     ("firm_price", "The Contract Price shall be a fixed lump-sum.", "If there is any change in the levies payable by the bidder, i.e. service tax or any other tax, which increases the cost, the remuneration shall be increased accordingly.", {}, {}),
     ("ip_ownership", "All source code and any other intellectual property created or customised by the System Integrator shall vest exclusively in the buyer.", "Reports prepared by the service provider shall remain the property of the buyer.", ALL, ALL)])
 def test_c32_who_made_it_or_a_tax_that_changes_is_no_contradiction(topic, a, b, va, vb):
@@ -148,6 +168,13 @@ def test_c33_a_figure_a_rule_took_from_a_sentence_is_for_a_person(topic, text):
     row = _one(text, topic=topic)
     got = flags.flag(row, P)
     assert row["by_code"] and row["unread"] and got["flag"] == "check" and "please confirm" in " ".join(got["reasons"])
+
+
+@pytest.mark.parametrize("topic,text", [("warranty", "Defect rectification time: 7 days"), ("warranty", "Warranty defect rectification: 7 days"), ("payment_period", "Invoice submission 7 days"), ("performance_security", "Late submission interest: 5%"),
+                                        ("performance_security", "Performance security late interest: 5%"), ("termination_convenience", "Cure period 60 days")])
+def test_c33_a_form_line_under_another_label_is_for_a_person(topic, text):
+    row = _one(text, topic=topic)
+    assert row["by_code"] and flags.flag(row, P)["flag"] == "check"
 
 
 def test_c33_a_form_line_is_no_guess_and_a_guess_is_no_conflict():

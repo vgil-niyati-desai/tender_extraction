@@ -68,15 +68,24 @@ def only(units: tuple[str, ...], text: str) -> tuple[float, str] | None:
     return found.pop() if len(found) == 1 else None
 
 
-_SENTENCE = re.compile(r"\b(?:shall|will|is|are|be|was|must|may|can|if|within|not|for|from|by|in|at|after|before|until|per|and|or|which|when)\b", re.I)
+_LABELS = {  # what the label of a form line may name, for each subject
+    "emd": r"EMD|earnest\s+money(?:\s+deposit)?|bid\s+security", "tender_fee": r"(?:tender|bid|rfp|process(?:ing)?|document)(?:\s+(?:document|submission|processing))?\s+fees?|cost\s+of\s+(?:tender|bid|rfp)(?:\s+document)?",
+    "performance_security": r"e?PBG|performance\s+(?:bank\s+)?(?:guarantee|security)|security\s+deposit", "retention": r"retention(?:\s+money)?", "sla_uptime": r"uptime|availability", "payment_period": r"payment",
+    "security_validity": r"(?:duration|validity)\s+of\s+(?:e?PBG|performance\s+(?:bank\s+)?(?:guarantee|security))|(?:e?PBG|performance\s+(?:bank\s+)?(?:guarantee|security))\s+(?:duration|validity)", "warranty": r"warranty",
+    "support_period": r"AMC|ATS|annual\s+maintenance(?:\s+contract)?|support", "contract_period": r"contract|(?:period|duration)\s+of\s+(?:completion|contract|work)(?:\W+delivery)?", "bid_validity": r"(?:bid|offer|tender|proposal)(?:\s+offer)?\s+validity|validity\s+of\s+(?:bid|offer|tender|proposal)s?",
+}
+_FILLER = r"(?:\W|\b(?:period|amount|duration|required|percentage|payable|to|in|rs|inr|rupees|total|the)\b)*"
 _LABEL_END = re.compile(r"(?:[\s.)]|/\s*-|%|only\b|\(?\s*(?:INR|days?|weeks?|months?|years?)\b)*$", re.I)
 
 
-def form_line(text: str) -> bool:
-    """A label and its value, nothing else: 'Bid Validity (in Days) 180', 'EMD: Rs. 10000/-'. In a sentence the only figure may measure something else."""
-    flat = _flat(text)
-    last = numbers(text)[-1:]
-    return bool(last and _LABEL_END.match(flat, last[0][2]) and not _SENTENCE.search(re.sub(r"\([^()]*\)", " ", flat[:last[0][1]])))
+def form_line(text: str, topic: str) -> bool:
+    """A label that names the subject itself, and its value: 'Bid Validity (in Days) 180', 'EMD: Rs. 10000/-'. Under any other label ('Defect
+    rectification time: 7 days'), or in a sentence, the only figure may measure something else."""
+    flat, last = _flat(text), numbers(text)[-1:]
+    if not last or topic not in _LABELS or not _LABEL_END.match(flat, last[0][2]):
+        return False
+    label = re.sub(r"\([^()]*\)", " ", flat[:last[0][1]])
+    return bool(re.fullmatch(rf"[^A-Za-z]*(?:the\s+|total\s+)?(?:{_LABELS[topic]}){_FILLER}", label, re.I))
 
 
 def per_ok(per: str, value: float | None, text: str) -> bool:

@@ -61,7 +61,9 @@ def says(topic: str, row: dict) -> str | None:
     if topic == "data_localisation":
         return "no" if re.search(r"\b(?:may|can|allowed|permitted)\b[^.;]{0,60}\boutside\s+(?:of\s+)?india\b", text, re.I) and not re.search(r"\bnot\b[^.;]{0,60}\boutside\b", text, re.I) else "yes"
     subject = _SUBJECT[topic]
-    return "no" if re.search(rf"{_NOT}(?:\s+\w+){{0,2}}\s+(?:{subject})\b(?!\s+(?:beyond|after)\b)|\b(?:{subject})\b[^.;]{{0,60}}?(?:{_REFUSED})", text, re.I) else "yes"
+    granted = topic == "contract_extension" and re.search(r"\b(?:may|can|shall|will)\s+(?:be\s+)?(?:further\s+)?(?:extend|renew)|\b(?:extend[ai]ble|renewable)\b|\bright\s+to\s+(?:extend|renew)", text, re.I)
+    limit = r"(?!\s+(?:beyond|after)\b)" if granted else ""  # 'may be extended by 2 years, but no extension beyond that'
+    return "no" if re.search(rf"{_NOT}(?:\s+\w+){{0,2}}\s+(?:{subject})\b{limit}|\b(?:{subject})\b[^.;]{{0,60}}?(?:{_REFUSED})", text, re.I) else "yes"
 
 
 def norm(v: Any) -> str:

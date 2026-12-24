@@ -137,7 +137,7 @@ def term(row: dict, page: str = "") -> dict:
         unit = unit if number is not None else None
     elif topic in _KIND and (one := words.only(_KIND[topic], text)):  # the model copied the words and left the figure out: the words show just one
         number, unit = one
-        by_code = not words.form_line(text)
+        by_code = not words.form_line(text, topic)
     if topic == "award_rule" and number is not None and "QCBS" not in _who(topic, row.get("who")) and _MINIMUM.search(text):
         number = unit = None  # marks needed to qualify are no weight
         given.pop("number", None)

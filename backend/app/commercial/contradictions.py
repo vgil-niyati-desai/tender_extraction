@@ -5,9 +5,9 @@ one value. DECISIONS 11: both versions are shown, and the row says that they con
 ``unclear``   two values, and the words do not settle whether both apply (only one of them names a part)
 ``pitfall``   a later corrigendum changed it, and governs
 
-Nothing is said only where both clauses name their own, different thing right before the figure ('Backup services 98 %', 'Database services 99.5 %'),
-where the figure is of another kind (a deadline, a notice, a guarantee's length), on another base, or where two rates stand in one sentence. A word
-anywhere else in a clause may turn a contradiction into 'check whether both apply', never into silence. Milestones and steps of service penalties are
+Two different values are 'check whether both apply' at the least; silence needs a reason from a short list: two things that never overlap (``_NEVER_ONE``),
+a figure that measures something else (a deadline, a notice, how long a guarantee is valid), another base, two rates in one sentence, the same two
+lengths with the same roles in both clauses, a rise that starts after the firm years. Milestones and steps of service penalties are
 lists, never compared.
 """
 # ruff: noqa: F401 (PITFALL is passed on with the other kinds)
@@ -84,16 +84,35 @@ def _full(r):
     return v if v is not None and v >= 50 else None  # 0.2 % downtime is no other uptime
 
 
+_MAIN = r"\b(?:contract|agreement|period)\b"
+_NUMBER_WORD = r"(?:\w+\s*\(\s*)?$"
 _uptime = _unless(after=r"\s*%\s*(?:of\s+)?(?:the\s+|all\s+)?(?:calls|tickets|incidents)\b", value=_full)
 _NOTICE = r"\s*(?:\([^)]*\)\s*)?\)?\s*(?:calendar\s+|working\s+)?(?:days|weeks|months)\W{0,2}\s*(?:(?:prior|advance|written)\s+){0,2}notice\b"
 _WITHIN = re.compile(r"\bwithin\s+(?:an?\s+|the\s+)?(?:maximum\s+)?(?:period\s+of\s+)?(?:\w+\s*\(\s*)?$", re.I)
-_unmistaken = _unless(before=r"\bguarantee\b|\bP?BG\b|\bsecurity\s+deposit\b|\bstart(?:ing|s)?\b|\bcommenc\w*")
+_VALID = re.compile(r"\b(?:guarantee|P?BG|security\s+deposit)\b(?P<mid>.*)\bvalid\w*\s+(?:for|up\s*to|till)\s+(?:an?\s+)?(?:period\s+of\s+)?" + _NUMBER_WORD, re.I)
+_START = re.compile(r"\b(?:start\w*|commenc\w*)\b(?P<mid>.*)$", re.I)
+_AFTER_THAT = re.compile(r"\s*(?:\([^)]*\)\s*)?\)?\s*(?:days|weeks|months)\s+(?:after|from|of)\b", re.I)
+
+
+def _amended_only(r):
+    """'In the event of an amendment ... within 21 days of receipt of such amendment': not the first guarantee."""
+    left, right = _around(r)
+    return None if re.search(r"\bin\s+(?:the\s+)?(?:event|case)\s+of\b.*\bamendment", left, re.I) and re.search(r"\bsuch\s+amendment", right, re.I) else _months(r)
 
 
 def _whole_contract(r):
-    """'live within four months' is a deadline, 'seven days after signing' a start, and a guarantee has its own length."""
-    long = _unmistaken(r)
-    return None if long is not None and long < 24 and _WITHIN.search(_around(r)[0]) else long
+    """Not a contract's length: a guarantee 'valid for 66 months', a start 'seven days after signing', 'live within four months'. The words between
+    the trigger and the figure must not name the contract or a period of its own."""
+    long, (left, right) = _months(r), _around(r)
+    if long is None:
+        return None
+    if (m := _VALID.search(left)) and not re.search(r"\b(?:contract|agreement|period)\b[^,]*\b(?:is|be|remains?)\s*$", m.group("mid"), re.I):
+        return None
+    if (m := _START.search(left)) and _AFTER_THAT.match(right) and not re.search(_MAIN + r"|\bfor\s*(?:\w+\s*\(\s*)?$", m.group("mid"), re.I):
+        return None
+    if long < 24 and (m := _WITHIN.search(left)) and not re.search(_MAIN + r"|\btender\b", left[:m.start()], re.I):
+        return None
+    return long
 
 
 _BIDDERS = r"(?:the\s+)?(?:selected\s+|successful\s+)?(?:bidder|agency|vendor|supplier|contractor|(?:system\s+)?integrator|service\s+provider|company|firm)\b"
@@ -109,19 +128,29 @@ def _sentences(text: str) -> list[str]:
     return [x for x in _STOP.split(text) if x.strip()]
 
 
+def _clauses(text: str) -> list[str]:
+    """Sentences, cut again where a new statement starts: 'shall not vest in the buyer | shall remain with the bidder'."""
+    return [y for x in _sentences(text) for y in re.split(r"\b(?:and|but)\b(?=\s+(?:shall|will|is|are|the|it|remains?|instead|rather)\b)", x, flags=re.I)]
+
+
+def _old_work(text: str) -> bool:
+    """The bidder's older tools alone, not 'all software including the background IP'."""
+    return bool(_OLD_WORK.search(text)) and not re.search(r"\b(?:all|entire|whole|complete)\b[^.;]{0,40}\bsoftware\b|\binclud\w*", text, re.I)
+
+
 def _kept(r: dict[str, Any]) -> list[str]:
-    """The sentences that leave software with the bidder."""
-    return [x for x in _sentences(r.get("text") or "") if (m := _KEEPS.search(x)) and not _DENIES.search(x[:m.end()]) and not _OLD_WORK.search(x)]
+    """The statements that leave software with the bidder. A denial counts only in the statement it stands in."""
+    return [x for x in _clauses(r.get("text") or "") if (m := _KEEPS.search(x)) and not _DENIES.search(x[:m.end()]) and not _old_work(x)]
 
 
 def owner(r: dict[str, Any]) -> str | None:
     """'part': the bidder keeps the software or a part of it; 'all': the buyer owns the whole; 'made': the buyer owns what is made for it. The bidder's
     older tools under a licence stand beside either; a sentence about confidential papers or infringement says nothing about the software."""
     who, text = r.get("who") or [], r.get("text") or ""
-    text = ". ".join(x for x in _sentences(text) if not _NO_SOFTWARE.search(x) or _SOFTWARE.search(x) and not re.search(r"\binfring", x, re.I))
+    text = ". ".join(x for x in _sentences(text) if not _NO_SOFTWARE.search(x) or _SOFTWARE.search(x) and not (re.search(r"\binfring", x, re.I) and re.search(r"\bwarrant", x, re.I) and not _KEEPS.search(x)))
     if not who or not text:
         return None
-    if _kept({"text": text}) or "bidder" in who and not _OLD_WORK.search(text) and not (_KEEPS.search(text) and _DENIES.search(text)):
+    if _kept({"text": text}) or "bidder" in who and not _old_work(text) and not any(_KEEPS.search(x) for x in _clauses(text)):
         return "part"
     if "client_all" in who and not _MADE_FOR_IT.search(text):
         return "all"
@@ -146,8 +175,8 @@ _NO_RISE = re.compile(r"\b(?:no|not|without|nor)\b[^.;]{0,60}\b(?:escalat\w*|inc
 _FIRM = re.compile(r"\b(?:firm|fixed|locked|remain\s+(?:unchanged|constant))\b", re.I)
 _RISE = re.compile(r"\b(?:escalat\w*|increment\w*|increase\w*|enhance\w*|price\s+variation)\b", re.I)
 _LEVY = re.compile(r"\b(?:increase|decrease|variation|change)\w*\s+(?:in|of)\s+(?:the\s+)?(?:any\s+)?(?:rates?\s+of\s+)?(?:statutory|(?:indirect\s+)?tax\w*|GST|lev\w+|dut(?:y|ies)|custom\w*|excise)", re.I)
-_LATER = re.compile(r"\b(\d+)(?:st|nd|rd|th)\s+year", re.I)
-_YEARS = re.compile(r"\b(\d+)\s*\)?\s*(?:\([^)]*\)\s*)?-?\s*years?\b", re.I)
+_LATER = re.compile(r"(\b(?:after|beyond|completion\s+of|end\s+of)\s+(?:the\s+)?)?\b(\d+)(?:st|nd|rd|th)\s+year", re.I)
+_FIRM_FOR = re.compile(r"\b(?:firm|fixed|locked)\s+(?:for|during|throughout)\s+(?:(?:an?|the|first|initial|full|entire|all|contract|period|of)\s+)*(?:\w+\s*\(\s*)?(\d+)\s*\)?\s*years?\b", re.I)
 
 
 def firm_side(r: dict[str, Any]) -> str | None:
@@ -155,7 +184,7 @@ def firm_side(r: dict[str, Any]) -> str | None:
     rejected for its variation clause, allow no rise."""
     firm = rise = False
     for x in _sentences(r.get("text") or ""):
-        if _RISE.search(x) and re.search(r"\breject\w*", x, re.I):
+        if _RISE.search(x) and re.search(r"\breject\w*", x, re.I) and not re.search(r"\b(?:is|are|be)\s+(?:allowed|permitted|payable)\b|\bappl(?:y|ies)\b", x, re.I):
             continue
         levy, bare = _LEVY.search(x), _LEVY.sub(" ", x)
         up = _RISE.search(_NO_RISE.sub(" ", bare))
@@ -165,10 +194,13 @@ def firm_side(r: dict[str, Any]) -> str | None:
 
 
 def _firm_until(a: dict, b: dict) -> bool | None:
-    """Firm for five years against a rise from the 6th year on: one plan (True); from the 2nd: a contradiction (False). None: not said."""
+    """'Firm for five years' against a rise from the 6th year on: one plan (True); from the 2nd: a contradiction (False). None: not said so plainly."""
     firm, rise = (a, b) if firm_side(a) == "firm" else (b, a)
-    years, later = _YEARS.search(firm.get("text") or ""), _LATER.search(rise.get("text") or "")
-    return int(later.group(1)) > int(years.group(1)) if years and later else None
+    text = firm.get("text") or ""
+    years, later = _FIRM_FOR.search(text), [int(n) + bool(past) for past, n in _LATER.findall(rise.get("text") or "")]
+    if not years or not later or re.search(r"\bthere\s*after\b|\bunchanged\b|\bexten\w*|\brenew\w*", text, re.I):
+        return None
+    return min(later) > int(years.group(1))
 
 
 def _blank(r: dict[str, Any]) -> str | None:
@@ -197,13 +229,13 @@ def _named(words: dict[str, str]) -> Callable[[Any], str]:
 TERMS: tuple[tuple[str, str, Callable, Callable, float, str | None], ...] = (
     ("emd", "amount", _rupees, _rs, 0.001, None), ("tender_fee", "amount", _rupees, _rs, 0.001, None), ("tender_fee", "gst", _one("included", "extra"), _named({"included": "GST is inside the fee", "extra": "GST is extra"}), 0, None),
     ("emd_exemption", "who", _group, lambda v: "no exemption" if v == ("none",) else "exempt: " + ", ".join(v), 0, None),
-    ("performance_security", "rate", _pct, _p, 0.001, "base"), ("performance_security", "amount", _rupees, _rs, 0.001, None), ("security_timing", "period", _unless(r"\bin\s+(?:the\s+)?(?:event|case)\s+of\b[^.;]*\bamendment"), _length, 0.02, None), ("security_validity", "period", _months, _length, 0.02, None),
+    ("performance_security", "rate", _pct, _p, 0.001, "base"), ("performance_security", "amount", _rupees, _rs, 0.001, None), ("security_timing", "period", _amended_only, _length, 0.02, None), ("security_validity", "period", _months, _length, 0.02, None),
     ("retention", "rate", _pct, _p, 0.001, "base"), ("payment_period", "period", _months, _length, 0.02, None), ("advance_payment", "who", _one("allowed", "not_allowed"), _named({"allowed": "an advance is paid", "not_allowed": "no advance"}), 0, None),
     ("advance_payment", "rate", _pct, _p, 0.001, None), ("delay_damages", "rate", _rate, lambda v: f"{v:g} % a week", 0.02, "base"), ("delay_damages", "amount", _rate_rupees, lambda v: f"{_rs(v)} a week", 0.02, None),
     ("delay_damages", "cap", lambda r: r.get("cap"), lambda v: f"at most {v:g} %", 0.001, "cap_base"), ("sla_uptime", "rate", _uptime, _p, 0, None), ("sla_penalty", "cap", lambda r: r.get("cap"), lambda v: f"at most {v:g} %", 0.001, "cap_base"),
     ("warranty", "period", _months, _length, 0.02, None), ("support_period", "period", _months, _length, 0.02, None), ("contract_period", "period", _whole_contract, _length, 0.02, None), ("extension", "period", _unless(r"\bnotice\s+of\s*$", _NOTICE), _length, 0.02, None), ("extension", "who", _extended, _named({"yes": "it may be extended", "no": "it is not extended"}), 0, None),
     ("liability", "rate", _pct, _p, 0.001, "base"), ("liability", "who", _one("unlimited", "capped"), _named({"unlimited": "no limit", "capped": "a limit"}), 0, None),
-    ("termination_convenience", "period", _months, _length, 0.02, None), ("termination_default", "period", _unless(r"(?:force\s+majeure|\bFM\b|\bsuspen\w+).*\b(?:exceed\w*|more\s+than|beyond|longer\s+than)\b"), _length, 0.02, None), ("ip_ownership", "who", owner, _named({"all": "the buyer owns everything", "made": "the buyer owns what is made for it", "part": "the bidder keeps software"}), 0, None),
+    ("termination_convenience", "period", _months, _length, 0.02, None), ("termination_default", "period", _unless(r"(?:force\s+majeure|\bFM\b|\bsuspen\w+)(?!.*\b(?:or|and)\s+(?:any\s+)?(?:default|breach)).*\b(?:exceed\w*|more\s+than|beyond|longer\s+than)\s+(?:an?\s+)?(?:period\s+of\s+)?" + _NUMBER_WORD), _length, 0.02, None), ("ip_ownership", "who", owner, _named({"all": "the buyer owns everything", "made": "the buyer owns what is made for it", "part": "the bidder keeps software"}), 0, None),
     ("arbitration", "who", _one("client", "mutual"), _named({"client": "the buyer names the arbitrator", "mutual": "both sides name the arbitrator"}), 0, None))
 RULES = (("firm_price", "who", firm_side, _named({"firm": "prices are firm", "rise": "prices may rise"}), 0, None), ("blank_price", "who", _blank, _named({"zero": "an empty price means free", "rejected": "an empty price means rejection"}), 0, None),
          ("evaluated_part", "who", _one("all", "part"), _named({"all": "all prices count", "part": "only a part of the prices counts"}), 0, None))
@@ -217,29 +249,55 @@ def parts(r: dict[str, Any]) -> frozenset[str]:
     return _things(r.get("topic"), r.get("text") or "")
 
 
-_INCLUDING = re.compile(r"\b(?:includ\w*|incl\.?|along\s+with|as\s+well\s+as)\b.*?(?=\b(?:shall|will|must|is|are|of|for)\b|$)", re.I)
+_NEVER_ONE = {  # pairs of things that never overlap; everything else is at least 'check whether both apply'
+    "sla_uptime": [set(p) for p in (("backup", "database"), ("backup", "security"), ("backup", "storage"), ("database", "security"), ("database", "storage"), ("security", "storage"))],
+    "warranty": [{"hardware", "software"}], "support_period": [{"helpdesk", "amc"}, {"stabilisation", "amc"}, {"helpdesk", "stabilisation"}],
+}
+_BUILD = re.compile(r"\b(?:execution|implementation|development|go\s*-?\s*live|commissioning|installation)\b", re.I)
+_RUN = re.compile(r"\b(?:operations?|maintenance|support|run(?:ning)?|O\s*&\s*M|AMC|ATS)\b", re.I)
+_LENGTH = re.compile(r"\b(?:period|duration|time|takes)\b", re.I)
 
 
-def _own(r: dict[str, Any]) -> frozenset[str]:
-    """What the figure measures: the things named before it in its own sentence ('Backup services 98 %')."""
-    found = _things(r.get("topic"), _INCLUDING.sub(" ", _around(r)[0]))
-    if "golive" in found:
-        found |= {"build"}  # going live ends the building: not another thing
-    return found | {f"phase {m.group(1).upper()}" for m in _PHASE.finditer(r.get("text") or "") if r.get("topic") == "contract_period"}
+def _own(r: dict[str, Any]) -> set[str]:
+    """The listed things named before the figure in its own sentence ('Backup services 98 %'). None when it speaks of one thing 'including' another."""
+    left = _around(r)[0]
+    known = set().union(*_NEVER_ONE.get(r.get("topic"), [set()]))
+    return set() if re.search(r"\b(?:includ\w*|incl\b|along\s+with|as\s+well\s+as)", left, re.I) else known & _things(r["topic"], left)
 
 
-def _shows(text: str, months: float | None) -> bool:
-    """The words show this length too, in any unit: '36 months' for three years."""
-    return any(amount(n, unit, text) is not None and _close(_months({"number": n, "unit": unit}), months, 0.02) for n, _, _ in numbers(text) for unit in ("days", "weeks", "months", "years"))
+def _roles(text: str) -> dict[float, str]:
+    """{length in months: 'build' or 'run'} for the lengths of a clause, by the words between each and the next ('24 weeks to build and 36 months to run')."""
+    flat, out = _flat(text), {}
+    found = [(n, a, b, u) for n, a, b in numbers(flat) if (u := next((u for u in ("days", "weeks", "months", "years") if re.match(rf"\s*{u[:-1]}s?\b", flat[b:], re.I)), None))]
+    for i, (n, _, b, unit) in enumerate(found):
+        words = re.split(r"[(.;,]", flat[b:found[i + 1][1] if i + 1 < len(found) else None])[0]
+        build, run = bool(re.search(_BUILD.pattern + r"|\bbuild\b", words, re.I)), bool(_RUN.search(words))
+        if build != run:
+            out[_months({"number": n, "unit": unit})] = "build" if build else "run"
+    return out
+
+
+def _build_inside(short: dict, whole: dict) -> bool:
+    """'The project execution period is 3 months' beside 'the contract is for 5 years' or 'operation and maintenance runs for 5 years'."""
+    a, b = _around(short)[0], _around(whole)[0]
+    names = _PART_RX["whole"]
+    return bool(_months(short) < min(24, _months(whole)) and _BUILD.search(a) and _LENGTH.search(a) and not names.search(a) and not _RUN.search(a) and not re.search(r"\bservices?\b", a, re.I)
+                and (names.search(b) or _RUN.search(b)) and not _BUILD.search(b))
 
 
 def _apart(a: dict, b: dict) -> bool:
-    """Both name their own, different thing as what the figure measures; or both print both lengths ('24 weeks to build and 36 months to run')."""
     x, y = _own(a), _own(b)
-    phases = [{k for k in o if k.startswith("phase")} for o in (x, y)]
-    if all(phases):
-        return phases[0] != phases[1]
-    return bool(x and y and not x & y) or a["topic"] == "contract_period" and all(_shows(p["text"], _months(q)) for p, q in ((a, b), (b, a)))
+    if len(x) == len(y) == 1 and x | y in _NEVER_ONE.get(a["topic"], []):
+        return True
+    if a["topic"] != "contract_period":
+        return False
+    p, q = (_PHASE.match(r.get("text") or "") for r in (a, b))
+    if p and q:
+        return p.group(1).upper() != q.group(1).upper()
+    one, two = _roles(a["text"]), _roles(b["text"])
+    if one == two and len(one) == 2 and set(one.values()) == {"build", "run"} and {_months(a), _months(b)} <= set(one):
+        return True
+    return _build_inside(a, b) or _build_inside(b, a)
 
 
 def _place(r):
