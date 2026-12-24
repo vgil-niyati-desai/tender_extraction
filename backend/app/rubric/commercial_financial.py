@@ -44,7 +44,7 @@ TERMS = {  # topic: what the model is told
     "liability": "limit of the bidder's liability: number in % of base; who = capped, unlimited, or capped_with_exceptions (some losses stay without a cap)",
     "indemnity": "what the bidder indemnifies",
     "termination_convenience": "the buyer may end the contract without a fault of the bidder: number and unit of the notice",
-    "termination_default": "ending the contract for the bidder's fault",
+    "termination_default": "ending the contract for the bidder's fault: number and unit of the time to put the fault right, or of the notice",
     "ip_ownership": "who owns the software; who = client_all (everything), client_custom (only work made for this project), bidder, or licence",
     "source_code": "source code to be handed over; who = handover or escrow",
     "data_location": "where data or data centres must be",

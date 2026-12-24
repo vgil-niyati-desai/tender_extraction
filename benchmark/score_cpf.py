@@ -39,11 +39,29 @@ WHERE = {
 CAPS = {"ld_cap", "sla_cap"}
 PRICE_RULES = {"price_basis", "tax_basis", "price_validity", "price_escalation", "evaluation_method", "evaluation_formula", "evaluated_total", "reverse_auction", "boq_file"}
 PRESENT = {"contract_extension": "allowed", "termination_convenience": "allowed", "arbitration": "provided", "insurance": "required", "integrity_pact": "required", "local_content": "required", "reverse_auction": "used",
-           "data_localisation": "in_india", "price_escalation": "firm"}  # a row of the topic is the app's 'yes'
+           "data_localisation": "in_india", "price_escalation": "firm"}  # yes or no is read from the clause the app shows
+_SUBJECT = {"contract_extension": r"exten\w*|renew\w*", "termination_convenience": r"terminat\w*|cancel\w*|end(?:ed)?", "arbitration": r"arbitrat\w*", "insurance": r"insur\w*", "integrity_pact": r"integrity\s+pact", "local_content": r"local\s+content|make\s+in\s+india|mii",
+            "reverse_auction": r"reverse\s+auction|e-?ra", "source_code": r"source\s+code"}
+_NOT = r"\b(?:no|not|nor|neither)\b(?!\s+(?:less|later|more|exceed\w*|limited|only|earlier|beyond))"
+_REFUSED = r"\b(?:is|are|be|shall|will|may|can)\s+not\s+(?:be\s+)?(?:\w+\s+)?(?:allowed|permitted|possible|granted|applicable|considered|required|available|provided|foreseen|needed|used|held|conducted|handed|given|shared|delivered)\b|\bnot\s+(?:applicable|required|allowed|permitted)\b"
+
+
+def says(topic: str, row: dict) -> str:
+    """'yes' or 'no' as the clause of one row says it: a clause that speaks of the thing says yes, unless its own words deny it."""
+    text = str(row.get("text") or "")
+    if topic == "price_escalation":
+        denied = r"\b(?:no|not|without|nor)\b[^.;]{0,60}\b(?:escalat\w*|increase\w*|revis\w*|variation|enhance\w*)|\b(?:escalat\w*|increase\w*|revision|variation)\b[^.;]{0,40}\bnot\b"
+        firm = re.search(r"\b(?:firm|fixed|locked|remain\s+(?:unchanged|constant))\b|" + denied, text, re.I)
+        return "yes" if firm and not re.search(r"\bnot\s+(?:be\s+)?(?:firm|fixed)\b", text, re.I) else "no"
+    if topic == "data_localisation":
+        return "no" if re.search(r"\b(?:may|can|allowed|permitted)\b[^.;]{0,60}\boutside\s+(?:of\s+)?india\b", text, re.I) and not re.search(r"\bnot\b[^.;]{0,60}\boutside\b", text, re.I) else "yes"
+    subject = _SUBJECT[topic]
+    return "no" if re.search(rf"{_NOT}(?:\s+\w+){{0,2}}\s+(?:{subject})\b|\b(?:{subject})\b[^.;]{{0,60}}?(?:{_REFUSED})", text, re.I) else "yes"
 
 
 def norm(v: Any) -> str:
-    return re.sub(r"[^a-z0-9.%]+", " ", str(v if v is not None else "").lower()).strip()
+    """Lower case, no punctuation; the point inside a number stays ('99.5', but 'Nagpur.' is 'nagpur')."""
+    return " ".join(re.sub(r"(?<!\d)\.|\.(?!\d)", " ", re.sub(r"[^a-z0-9.%]+", " ", str(v if v is not None else "").lower())).split())
 
 
 def num(v: Any) -> float | None:
@@ -105,11 +123,11 @@ def value_ok(topic: str, key: str, want: Any, rows: list[dict], rubric: dict) ->
     if topic == "advance_payment" and key == "allowed":
         return {"yes": "allowed", "no": "not_allowed"}.get(want) in who
     if topic == "source_code" and key in ("handover", "escrow"):
-        return (key in who) == (want == "yes")
+        return any(want == ("yes" if key in (r.get("who") or []) else "no" if r.get("who") or says(topic, r) == "no" else None) for r in rows)
     if topic == "arbitration" and key == "appointed_by" and who:
         return want in who
     if key == PRESENT.get(topic):
-        return want == ("yes" if rows else "no")
+        return bool(rows) and {says(topic, r) for r in rows} == {want}
     if key in ("percent", "amount"):
         field, unit = ("cap", "%") if topic in CAPS else ("number", "%" if key == "percent" else "INR")
         have = [r[field] for r in rows if r.get(field) is not None and (field == "cap" or r.get("unit") == unit)]
@@ -192,12 +210,13 @@ def _conflict(topic: str, check: list[str], versions: list[dict], rows: list[dic
     values, on_page, ids = [], [], []
     for v in versions:
         want = {k: x for k in check if (x := (v.get("value") or {}).get(k)) is not None}
-        ok = lambda some: bool(some) and all(_in_rows(topic, k, x, some, rubric) for k, x in want.items())  # noqa: B023, E731
+        gives = lambda some: bool(some) and all(_in_rows(topic, k, x, some, rubric) for k, x in want.items())  # noqa: B023, E731
+        ok = lambda some: any(gives([r]) for r in some) or gives(some)  # noqa: B023, E731 - one row alone, or a list spread over several
         where = _pages(v.get("evidence"), files)
         own = [r for r in rows if (_file(r.get("file")), r.get("page")) in where]
         values.append(ok(rows))
         on_page.append(ok(own))
-        ids.append({r.get("id") for r in own if ok([r])} or ({r.get("id") for r in own} if ok(own) else set()))
+        ids.append({r.get("id") for r in own if gives([r])} or ({r.get("id") for r in own} if gives(own) else set()))
     apart = _own_rows(ids)
     flagged = any(set(c) <= set(f["rows"]) for c in apart for f in said)
     most = next((n for n in range(len(ids), 0, -1) if any(_own_rows(list(part)) for part in itertools.combinations(ids, n))), 0)  # versions with a row of their own

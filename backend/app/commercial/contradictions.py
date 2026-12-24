@@ -80,6 +80,10 @@ def _blank(r: dict[str, Any]) -> str | None:
     return None if zero == out else "zero" if zero else "rejected"
 
 
+def _extended(r: dict[str, Any]) -> str:
+    return "no" if re.search(r"\bnot\s+(?:be\s+)?(?:extend\w*|renew\w*)|\bno\s+(?:\w+\s+)?(?:extension|renewal)\b(?!\s+beyond)", r.get("text") or "", re.I) else "yes"
+
+
 def _p(v):
     return f"{v:g} %"
 
@@ -94,15 +98,15 @@ def _named(words: dict[str, str]) -> Callable[[Any], str]:
 
 # topic, side of it, value, how it is said, share by which two values may differ and still be one, field of the base it is counted on
 TERMS: tuple[tuple[str, str, Callable, Callable, float, str | None], ...] = (
-    ("emd", "amount", _rupees, _rs, 0.001, None), ("tender_fee", "amount", _rupees, _rs, 0.001, None),
+    ("emd", "amount", _rupees, _rs, 0.001, None), ("tender_fee", "amount", _rupees, _rs, 0.001, None), ("tender_fee", "gst", _one("included", "extra"), _named({"included": "GST is inside the fee", "extra": "GST is extra"}), 0, None),
     ("emd_exemption", "who", _group, lambda v: "no exemption" if v == ("none",) else "exempt: " + ", ".join(v), 0, None),
     ("performance_security", "rate", _pct, _p, 0.001, "base"), ("performance_security", "amount", _rupees, _rs, 0.001, None), ("security_timing", "period", _months, _length, 0.02, None), ("security_validity", "period", _months, _length, 0.02, None),
     ("retention", "rate", _pct, _p, 0.001, "base"), ("payment_period", "period", _months, _length, 0.02, None), ("advance_payment", "who", _one("allowed", "not_allowed"), _named({"allowed": "an advance is paid", "not_allowed": "no advance"}), 0, None),
     ("advance_payment", "rate", _pct, _p, 0.001, None), ("delay_damages", "rate", _rate, lambda v: f"{v:g} % a week", 0.02, "base"), ("delay_damages", "amount", _rate_rupees, lambda v: f"{_rs(v)} a week", 0.02, None),
     ("delay_damages", "cap", lambda r: r.get("cap"), lambda v: f"at most {v:g} %", 0.001, "cap_base"), ("sla_uptime", "rate", _pct, _p, 0, None), ("sla_penalty", "cap", lambda r: r.get("cap"), lambda v: f"at most {v:g} %", 0.001, "cap_base"),
-    ("warranty", "period", _months, _length, 0.02, None), ("support_period", "period", _months, _length, 0.02, None), ("contract_period", "period", _months, _length, 0.02, None), ("extension", "period", _months, _length, 0.02, None),
+    ("warranty", "period", _months, _length, 0.02, None), ("support_period", "period", _months, _length, 0.02, None), ("contract_period", "period", _months, _length, 0.02, None), ("extension", "period", _months, _length, 0.02, None), ("extension", "who", _extended, _named({"yes": "it may be extended", "no": "it is not extended"}), 0, None),
     ("liability", "rate", _pct, _p, 0.001, "base"), ("liability", "who", _one("unlimited", "capped"), _named({"unlimited": "no limit", "capped": "a limit"}), 0, None),
-    ("termination_convenience", "period", _months, _length, 0.02, None), ("ip_ownership", "who", lambda r: "all" if "client_all" in (r.get("who") or []) else "part" if r.get("who") else None, _named({"all": "the buyer owns everything", "part": "the bidder keeps its own software"}), 0, None),
+    ("termination_convenience", "period", _months, _length, 0.02, None), ("termination_default", "period", _months, _length, 0.02, None), ("ip_ownership", "who", lambda r: "all" if "client_all" in (r.get("who") or []) else "part" if r.get("who") else None, _named({"all": "the buyer owns everything", "part": "the bidder keeps its own software"}), 0, None),
     ("arbitration", "who", _one("client", "mutual"), _named({"client": "the buyer names the arbitrator", "mutual": "both sides name the arbitrator"}), 0, None))
 RULES = (("firm_price", "who", firm_side, _named({"firm": "prices are firm", "rise": "prices may rise"}), 0, None), ("blank_price", "who", _blank, _named({"zero": "an empty price means free", "rejected": "an empty price means rejection"}), 0, None),
          ("evaluated_part", "who", _one("all", "part"), _named({"all": "all prices count", "part": "only a part of the prices counts"}), 0, None))
