@@ -1,0 +1,81 @@
+{
+ "tender_meta": {
+  "title": "Supply and Maintenance of a Municipal Records Portal (invented)",
+  "authority": "Example Municipal Corporation",
+  "reference_no": "EMC/IT/2026/042",
+  "estimated_value": "Rs. 3.5 Cr",
+  "final_submission_date": "15.01.2027",
+  "original_submission_date": "15.01.2027",
+  "executive_brief": "An invented tender for tests: a records portal with five years of support."
+ },
+ "pq_criteria": [
+  {
+   "id": "PQ-1",
+   "stage": "bid",
+   "status": "active",
+   "title": "Average annual turnover",
+   "category": "financial",
+   "check_type": "turnover",
+   "requirement": "Average annual turnover of at least Rs. 5 crore in the last three financial years.",
+   "rfp_page": "p.12",
+   "evidence_required": "CA certificate",
+   "evidence_status": "verified",
+   "source_spans": [
+    {
+     "page": 12
+    }
+   ]
+  },
+  {
+   "id": "PQ-2",
+   "stage": "bid",
+   "status": "active",
+   "title": "Registration",
+   "category": "legal",
+   "check_type": "tax_registration",
+   "requirement": "The bidder shall hold a valid GST registration.",
+   "rfp_page": "p.12",
+   "evidence_required": "GST certificate"
+  },
+  {
+   "id": "PQ-3",
+   "stage": "bid",
+   "status": "active",
+   "title": "Not blacklisted",
+   "category": "declaration",
+   "check_type": "declaration",
+   "requirement": "Affidavit that the bidder is not blacklisted.",
+   "rfp_page": "p.13",
+   "evidence_required": "Affidavit"
+  },
+  {
+   "id": "PQ-4",
+   "stage": "bid",
+   "status": "active",
+   "title": "Certificate",
+   "category": "certification",
+   "check_type": "certification",
+   "requirement": "Valid ISO 9001 certificate.",
+   "rfp_page": "p.13",
+   "evidence_required": "ISO certificate"
+  },
+  {
+   "id": "PQ-H5",
+   "stage": "submission",
+   "status": "active",
+   "title": "Forms",
+   "requirement": "Submit forms 1 to 6."
+  }
+ ],
+ "tq_criteria": [
+  {
+   "id": "TQ-1",
+   "title": "Similar projects",
+   "max_marks": 10,
+   "description": "2 marks per similar project, at most 10."
+  }
+ ],
+ "evaluation_method": {
+  "total_technical_marks": 10
+ }
+}

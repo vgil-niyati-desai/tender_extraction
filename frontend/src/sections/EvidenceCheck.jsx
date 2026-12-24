@@ -12,6 +12,9 @@ const COUNT_ORDER = [
   ['person', SUGGESTION.person],
 ]
 
+// While rows are decided by a person (a kind the app may not decide yet), "0 meets / 0 does not meet" would read like an answer: left out.
+const ANSWER_COUNTS = new Set(['meets', 'partial', 'not_met'])
+
 function Dot({ tone }) {
   return <span className={`ev-dot tone-${tone}`} aria-hidden="true" />
 }
@@ -46,7 +49,7 @@ export function EvidenceSummary({ ev }) {
 
       {result && !isRunning && (
         <ul className="ev-counts">
-          {COUNT_ORDER.map(([k, meta]) => (
+          {COUNT_ORDER.filter(([k]) => !(ANSWER_COUNTS.has(k) && !result.counts[k] && result.counts.person > 0)).map(([k, meta]) => (
             <li key={k}><Dot tone={meta.tone} /><strong>{result.counts[k] || 0}</strong> {meta.label.toLowerCase()}</li>
           ))}
         </ul>

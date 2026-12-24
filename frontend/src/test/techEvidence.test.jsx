@@ -121,7 +121,7 @@ describe('eligibility: a closed kind on every part of the screen', () => {
     expect(renderToStaticMarkup(<EvidenceTag ev={e} row={row} />)).not.toMatch(/Suggested: (?:Meets|Does not meet|Partly meets)/)
     const summary = renderToStaticMarkup(<EvidenceSummary ev={e} />)
     expect(summary).toContain('<strong>1</strong> a person decides')
-    expect(summary).toContain('<strong>0</strong> meets') // the count legend, always 0 while every kind is closed
+    for (const zero of ['meets', 'partly meets', 'does not meet']) expect(summary).not.toContain(`<strong>0</strong> ${zero}`) // no zero answers while a person decides
   })
 
   it('the hint shows only when the server sends it (its setting is off by default), and is never an answer', () => {

@@ -294,6 +294,53 @@ def wait_idle(timeout: float = 10.0) -> bool:
 
 # --------------------------------------------------------------------------- shaping
 
+# The tender fields each OLD link scheme fingerprinted. Only TENDER_FIELDS grew between them; criterion_fingerprint and
+# EXCLUDED_CRITERION_FIELDS are the same in all three. The runs on the live server were written by fa6284e with scheme /1.
+_BASE_FIELDS = ("final_submission_date", "original_submission_date", "title", "executive_brief")
+OLD_SCHEME_FIELDS = {"qualify-link/1": _BASE_FIELDS, "qualify-link/2": (*_BASE_FIELDS, "estimated_value")}
+
+
+def link_old_scheme(run_dir: Path, rubric_path: Path) -> dict[str, Any] | None:
+    """check_link for a run of an older KNOWN scheme, compared on the tender fields that scheme stored (a field it never
+    recorded cannot be a change; one it recorded that differs is). None: not an older known scheme, check_link decides.
+    Without this, every row of an old check reads "Tender changed, check again", whether or not the rubric bytes changed."""
+    from .qualify.pipeline import load_criteria
+
+    v = json.loads((run_dir / VERDICTS).read_text(encoding="utf-8"))
+    ext = v.get("extraction") or {}
+    fields = OLD_SCHEME_FIELDS.get(str(ext.get("fingerprint_scheme")))
+    if not fields or not ext.get("rubric_sha256"):
+        return None
+    raw, rubric = link.read_rubric(rubric_path)
+    meta = rubric.get("tender_meta") or {}
+    new_sha = link._sha(raw)
+    tender_changed = link._sha(link.canonical({k: meta.get(k) for k in fields})) != ext.get("tender_fingerprint")
+    old_vals = ext.get("tender_values") if isinstance(ext.get("tender_values"), dict) else {}
+    tender_diff = [k for k in fields if k in old_vals and old_vals.get(k) != meta.get(k)] if tender_changed else []
+    judged = {c["id"]: c.get("criterion_fingerprint") for c in v.get("criteria") or [] if isinstance(c, dict) and c.get("id")}
+    by_id: dict[str, list[str]] = {}
+    for row in load_criteria(rubric):
+        by_id.setdefault(row["id"], []).append(link.criterion_fingerprint(row))
+    rows = []
+    for cid, fp in judged.items():
+        got = by_id.get(cid)
+        if not got:
+            rows.append({"id": cid, "status": "missing", "note": ""})
+        elif len(got) > 1 or not fp or got[0] != fp:
+            rows.append({"id": cid, "status": "changed", "note": "content changed"})
+        elif tender_changed:
+            rows.append({"id": cid, "status": "changed", "note": "tender field(s) changed: " + (", ".join(tender_diff) or "see tender_fingerprint")})
+        else:
+            rows.append({"id": cid, "status": "unchanged", "note": f"compared on the fields of {ext.get('fingerprint_scheme')}"})
+    flt = ext.get("criteria_filter")
+    rows += [{"id": cid, "status": "not_judged" if flt is not None and cid not in flt else "new", "note": ""} for cid in by_id if cid not in judged]
+    status = "current" if ext["rubric_sha256"] == new_sha else \
+        "equivalent" if not tender_changed and all(r["status"] in ("unchanged", "not_judged") for r in rows) else "outdated"
+    return {"run": str(run_dir), "rubric": str(rubric_path), "rubric_sha256": new_sha, "run_rubric_sha256": ext["rubric_sha256"],
+            "schema_version": v.get("schema_version"), "scheme": ext.get("fingerprint_scheme"), "status": status,
+            "tender_changed": tender_changed, "tender_fields_changed": tender_diff, "criteria": rows}
+
+
 def _link(run_dir: Path, rubric_path: Path) -> dict[str, Any]:
     """check_link, cached per (run, verdicts mtime, rubric mtime/size)."""
     try:
@@ -307,7 +354,7 @@ def _link(run_dir: Path, rubric_path: Path) -> dict[str, Any]:
         if hit is not None:
             return hit
     try:
-        res = link.check_link(run_dir, rubric_path)
+        res = link_old_scheme(run_dir, rubric_path) or link.check_link(run_dir, rubric_path)
     except Exception:  # noqa: BLE001 - an unreadable run or rubric: nothing can be tied, so nothing is shown
         logger.exception("check_link failed for %s", run_dir)
         res = {"status": "unknown", "criteria": []}

@@ -1,0 +1,274 @@
+{
+ "schema_version": "qualify/2",
+ "mode": "hybrid",
+ "generated_at": "2026-12-22T09:44:30",
+ "tender": {
+  "title": "Supply and Maintenance of a Municipal Records Portal (invented)",
+  "authority": "Example Municipal Corporation",
+  "reference_no": "EMC/IT/2026/042",
+  "bid_date": "2027-01-15",
+  "bid_date_source": "15.01.2027"
+ },
+ "company": {
+  "name": "Example Bidder Ltd (invented)"
+ },
+ "id_crosscheck": [],
+ "summary": {
+  "Meets": 2,
+  "Unable to Verify": 2
+ },
+ "extraction": {
+  "rubric_sha256": "687c0b4e927671b6e8924245a74ebfeeae356e026ef9aebe8da02cb7ca4044ca",
+  "rubric_path": "/home/x/apps/tender-analysis/data/jobs/rubric/<job>/rubric.json",
+  "tender_id": null,
+  "tender_id_source": "flag",
+  "matcher_commit": null,
+  "matcher_dirty": null,
+  "fingerprint_scheme": "qualify-link/1",
+  "tender_values": {
+   "final_submission_date": "15.01.2027",
+   "original_submission_date": "15.01.2027",
+   "title": "Supply and Maintenance of a Municipal Records Portal (invented)",
+   "executive_brief": "An invented tender for tests: a records portal with five years of support."
+  },
+  "excluded_criterion_fields": [
+   "context_window",
+   "evidence_status",
+   "harvested",
+   "page_cited_by_model",
+   "quote_by_model",
+   "source_spans",
+   "verification_status"
+  ],
+  "tender_fingerprint": "0341a353baa795ca3e1e9ff5cb894390e36ea4ad43c7064e0886b7c80079c722"
+ },
+ "criteria": [
+  {
+   "id": "PQ-1",
+   "title": "Average annual turnover",
+   "requirement": "Average annual turnover of at least Rs. 5 crore in the last three financial years.",
+   "rfp_page": "p.12",
+   "category": "financial",
+   "check_types": [
+    "turnover"
+   ],
+   "classified_by": "rule",
+   "verdict": "Meets",
+   "basis": "evidence",
+   "confidence": "high",
+   "decided_by": "rule+llm",
+   "explanation": "[Average turnover] Meets: average Rs 7.10 crore against Rs 5 crore",
+   "needs_review": false,
+   "review_reasons": [],
+   "parts": [
+    {
+     "part": "Average turnover",
+     "check_type": "turnover",
+     "verdict": "Meets",
+     "explanation": "average Rs 7.10 crore against Rs 5 crore",
+     "evidence_ids": [
+      "E1"
+     ],
+     "decided_by": "rule",
+     "gaps": [],
+     "fixable": [],
+     "needs_review": [],
+     "notes": [],
+     "consistency": "ok",
+     "noncompliance_evidence_ids": []
+    }
+   ],
+   "evidence": [
+    {
+     "id": "E1",
+     "pms_doc_id": "aaaaaaaaaaaaaaaaaaaaaa01",
+     "file_name": "CA_Certificate_Turnover.pdf",
+     "document_type": "CA Certificate",
+     "document_date": "2025-09-30",
+     "project_title": null,
+     "client": null,
+     "page": 1,
+     "quote": "Average turnover for FY 2022-25: Rs. 7.10 crore",
+     "fact": "average turnover Rs 7.10 crore",
+     "quote_verified": true,
+     "template": {
+      "level": "clean",
+      "signals": []
+     },
+     "extracted_by": "pattern"
+    }
+   ],
+   "considered_not_used": [],
+   "pms_findings": [],
+   "gaps": [],
+   "fixable": [],
+   "actions": [],
+   "flags": [],
+   "template_checks": [],
+   "evidence_required": "CA certificate",
+   "seconds": 1.0,
+   "trace": {},
+   "criterion_fingerprint": "c58a34926b9885e6774f28d4f80ce0f957991b7d891c78bfa4293b803705594e"
+  },
+  {
+   "id": "PQ-2",
+   "title": "Registration",
+   "requirement": "The bidder shall hold a valid GST registration.",
+   "rfp_page": "p.12",
+   "category": "legal",
+   "check_types": [
+    "tax_registration"
+   ],
+   "classified_by": "rule",
+   "verdict": "Meets",
+   "basis": "evidence",
+   "confidence": "high",
+   "decided_by": "rule+llm",
+   "explanation": "[GST registration] Meets: GST registration is active",
+   "needs_review": false,
+   "review_reasons": [],
+   "parts": [
+    {
+     "part": "GST registration",
+     "check_type": "tax_registration",
+     "verdict": "Meets",
+     "explanation": "GST registration is active",
+     "evidence_ids": [
+      "E2"
+     ],
+     "decided_by": "rule",
+     "gaps": [],
+     "fixable": [],
+     "needs_review": [],
+     "notes": [],
+     "consistency": "ok",
+     "noncompliance_evidence_ids": []
+    }
+   ],
+   "evidence": [
+    {
+     "id": "E2",
+     "pms_doc_id": "aaaaaaaaaaaaaaaaaaaaaa02",
+     "file_name": "GST_Registration.pdf",
+     "document_type": "GST Registration Certificate",
+     "document_date": "2019-07-01",
+     "project_title": null,
+     "client": null,
+     "page": 1,
+     "quote": "GSTIN 00AAAAA0000A1Z0 Active",
+     "fact": "GST registration active",
+     "quote_verified": true,
+     "template": {
+      "level": "clean",
+      "signals": []
+     },
+     "extracted_by": "pattern"
+    }
+   ],
+   "considered_not_used": [],
+   "pms_findings": [],
+   "gaps": [],
+   "fixable": [],
+   "actions": [],
+   "flags": [],
+   "template_checks": [],
+   "evidence_required": "GST certificate",
+   "seconds": 1.0,
+   "trace": {},
+   "criterion_fingerprint": "3828000e01fb180bcf33ef75db4f85aff38740c862e23baab5cc25453f572766"
+  },
+  {
+   "id": "PQ-3",
+   "title": "Not blacklisted",
+   "requirement": "Affidavit that the bidder is not blacklisted.",
+   "rfp_page": "p.13",
+   "category": "declaration",
+   "check_types": [
+    "declaration"
+   ],
+   "classified_by": "rule",
+   "verdict": "Unable to Verify",
+   "basis": "declaration",
+   "confidence": "high",
+   "decided_by": "rule+llm",
+   "explanation": "[Not blacklisted] Unable to Verify: the bidder declares this",
+   "needs_review": false,
+   "review_reasons": [],
+   "parts": [
+    {
+     "part": "Not blacklisted",
+     "check_type": "declaration",
+     "verdict": "Unable to Verify",
+     "explanation": "the bidder declares this",
+     "evidence_ids": [],
+     "decided_by": "rule",
+     "gaps": [],
+     "fixable": [],
+     "needs_review": [],
+     "notes": [],
+     "consistency": "ok",
+     "noncompliance_evidence_ids": []
+    }
+   ],
+   "evidence": [],
+   "considered_not_used": [],
+   "pms_findings": [],
+   "gaps": [],
+   "fixable": [],
+   "actions": [],
+   "flags": [],
+   "template_checks": [],
+   "evidence_required": "Affidavit",
+   "seconds": 1.0,
+   "trace": {},
+   "criterion_fingerprint": "8ec7929828deeae6b3571e82af2242b3dec8d2d9c6037629cc4744910c522b15"
+  },
+  {
+   "id": "PQ-4",
+   "title": "Certificate",
+   "requirement": "Valid ISO 9001 certificate.",
+   "rfp_page": "p.13",
+   "category": "certification",
+   "check_types": [
+    "certification"
+   ],
+   "classified_by": "rule",
+   "verdict": "Unable to Verify",
+   "basis": "no_evidence",
+   "confidence": "high",
+   "decided_by": "rule+llm",
+   "explanation": "[ISO 9001] Unable to Verify: evaluation failed",
+   "needs_review": false,
+   "review_reasons": [],
+   "parts": [
+    {
+     "part": "ISO 9001",
+     "check_type": "certification",
+     "verdict": "Unable to Verify",
+     "explanation": "evaluation failed",
+     "evidence_ids": [],
+     "decided_by": "rule",
+     "gaps": [],
+     "fixable": [],
+     "needs_review": [],
+     "notes": [],
+     "consistency": "ok",
+     "noncompliance_evidence_ids": []
+    }
+   ],
+   "evidence": [],
+   "considered_not_used": [],
+   "pms_findings": [],
+   "gaps": [],
+   "fixable": [],
+   "actions": [],
+   "flags": [],
+   "template_checks": [],
+   "evidence_required": "ISO certificate",
+   "seconds": 1.0,
+   "trace": {},
+   "criterion_fingerprint": "cb65cc1837fa8ff197414bc96aa2b3ff54d223f40cc1d643b9b3a5fda9c53d31",
+   "error": "TypeError: invented failure"
+  }
+ ]
+}

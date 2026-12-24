@@ -669,3 +669,80 @@ def test_no_hint_on_a_declaration_or_an_error_row(client, monkeypatch):
     _, result = _pq_job_with(client, monkeypatch, [MEETS_ROW, DECLARATION, ERROR_ROW], gate=True)
     assert result["criteria"]["PQ-1"]["hint"] == "All parts found, please confirm."
     assert "hint" not in result["criteria"]["PQ-2"] and "hint" not in result["criteria"]["PQ-3"]
+
+
+# ------------------------------------------------------------------ runs stored by fa6284e (rolled-back deploy of 663f6dd)
+
+OLD = Path(__file__).parent / "fixtures" / "old_run_fa6284e"
+
+
+def _old_job(client, rubric_bytes: bytes | None = None, scheme: str | None = None) -> str:
+    """A job holding the fa6284e run as it is on disk: the fixed rubric.json bytes, state.json and verdicts.json (scheme /1)."""
+    job = _job(client, json.loads((OLD / "rubric.json").read_text(encoding="utf-8")))
+    d = jobs.job_dir(job)
+    (d / "rubric.json").write_bytes(rubric_bytes if rubric_bytes is not None else (OLD / "rubric.json").read_bytes())
+    run = d / "evidence" / "runs" / "20261222-094321"
+    run.mkdir(parents=True)
+    verdicts = json.loads((OLD / "verdicts.json").read_text(encoding="utf-8"))
+    if scheme:
+        verdicts["extraction"]["fingerprint_scheme"] = scheme
+    (run / "verdicts.json").write_text(json.dumps(verdicts), encoding="utf-8")
+    (d / "evidence" / "state.json").write_text((OLD / "state.json").read_text(encoding="utf-8"))
+    return job
+
+
+def _old_rubric(change) -> bytes:
+    rubric = json.loads((OLD / "rubric.json").read_text(encoding="utf-8"))
+    change(rubric)
+    return json.dumps(rubric, indent=2).encode()
+
+
+@pytest.fixture()
+def real_gate(monkeypatch):
+    monkeypatch.delenv("KIND_GATE_SETTINGS", raising=False)  # the shipped settings: hints on, every kind closed
+    monkeypatch.setattr(evidence_check, "at_reading", G.at_reading)
+    evidence_check._LINK_CACHE.clear()
+
+
+def test_an_old_run_shows_every_row_with_its_papers_and_the_earlier_version_line(client, real_gate):
+    assert json.loads((OLD / "verdicts.json").read_text())["extraction"]["fingerprint_scheme"] == "qualify-link/1"
+    job = _old_job(client)
+    body = client.get(f"/api/jobs/{job}/evidence").json()
+    result = body["result"]
+    assert result["freshness"] == "current"
+    rows = result["criteria"]
+    assert set(rows) == {"PQ-1", "PQ-2", "PQ-3", "PQ-4"} and all(r["shown"] for r in rows.values())
+    for cid, doc in (("PQ-1", "aaaaaaaaaaaaaaaaaaaaaa01"), ("PQ-2", "aaaaaaaaaaaaaaaaaaaaaa02")):
+        r = rows[cid]
+        assert r["verdict"] == G.UTV and r["person_decides"] and r["hint"] == evidence_check.OLD_RUN_HINT
+        assert [e["pms_doc_id"] for e in r["evidence"]] == [doc]  # the papers, so "View document" shows
+    assert rows["PQ-3"]["basis"] == "declaration" and "hint" not in rows["PQ-3"]
+    assert rows["PQ-4"]["error"] and "hint" not in rows["PQ-4"]
+    text = json.dumps(result)
+    assert not VERDICT_WORDS.search(json.dumps([{k: v for k, v in r.items() if k != "parts"} | {"parts": [{k: p[k] for k in p if k != "part"} for p in r["parts"]]}
+                                                for r in rows.values()]))
+    assert "All parts found" not in text and "not confirmed by the second check" not in text
+    assert result["counts"]["meets"] == result["counts"]["partial"] == result["counts"]["not_met"] == 0 and result["counts"]["person"] == 3  # PQ-4 errored: still a person decides
+    assert client.get(f"/api/jobs/{job}/technical-evidence").json() | {"extraction_warnings": []} == {
+        "state": "never", "busy_other": None, "running": None, "last_attempt": None, "result": None, "extraction_warnings": []}
+
+
+@pytest.mark.parametrize("label, change, hidden", [
+    ("saved again", lambda r: None, set()),
+    ("unrelated field", lambda r: r.setdefault("validation", {"note": "x"}), set()),
+    ("reference_no (never recorded by scheme /1)", lambda r: r["tender_meta"].update(reference_no="NEW/REF"), set()),
+    ("estimated_value (never recorded by scheme /1)", lambda r: r["tender_meta"].update(estimated_value="Rs. 9 Cr"), set()),
+    ("title", lambda r: r["tender_meta"].update(title="Another tender"), {"PQ-1", "PQ-2", "PQ-3", "PQ-4"}),
+    ("bid date", lambda r: r["tender_meta"].update(final_submission_date="01.03.2027"), {"PQ-1", "PQ-2", "PQ-3", "PQ-4"}),
+    ("one requirement", lambda r: r["pq_criteria"][1].update(requirement="The bidder shall hold a valid GST and PAN registration."), {"PQ-2"}),
+])
+def test_an_old_run_against_a_changed_rubric(client, real_gate, label, change, hidden):
+    job = _old_job(client, _old_rubric(change))
+    rows = client.get(f"/api/jobs/{job}/evidence").json()["result"]["criteria"]
+    assert {cid for cid, r in rows.items() if not r["shown"]} == hidden, label
+
+
+def test_a_run_of_an_unknown_scheme_shows_nothing(client, real_gate):
+    job = _old_job(client, _old_rubric(lambda r: None), scheme="qualify-link/9")
+    result = client.get(f"/api/jobs/{job}/evidence").json()["result"]
+    assert result["freshness"] == "unknown" and not any(r["shown"] for r in result["criteria"].values())
