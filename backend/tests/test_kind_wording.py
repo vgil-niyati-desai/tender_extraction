@@ -24,7 +24,7 @@ KEEP = ["CA certificate for FY 2022-23 to 2024-25", "get the signed copy of B4-0
         "ask the authority whether one of the years is due", "complete the submission formality: Consortium Restriction", "ISO 27001 certificate whose scope covers 'software development', if held"]
 JUDGED = ["a Udyam certificate showing a class the row accepts, if the bidder was reclassified", "a consortium partner registered in Kerala, if the tender allows", "work orders and completion certificates of further qualifying projects, if any",
           "a later CA certificate that reaches 10 crore; the present one is short by 2 crore", "you don't meet the turnover", "this certificate fails the condition", "VGIL qualifies with these papers", "completion certificates: not enough",
-          "certificates for 1 of 3 projects", "something nobody has thought of yet"]
+          "certificates for 1 of 3 projects", "a larger work order than the one on file", "CMMI Level 5 certificate instead of the Level 3 certificate", "an ISO certificate with a wider scope", "a second completion certificate", "a work order of higher value", "the right certificate", "something nobody has thought of yet"]
 
 
 def row(verdict="Does Not Meet", **kw):

@@ -13,7 +13,7 @@ _JUDGES = re.compile(
     r"\b(?:meets?|meeting|met|unmet|fail\w*|(?:dis|un)?qualif(?:y|ies|ying)|disqualified|unqualified|(?:in)?eligible|pass(?:es|ed)?|satisf(?:y|ies|ied|ying)|fulfil\w*|compl(?:y|ies|iant|ied)|non-?compl\w*|"
     r"short(?:fall|age)?|shorter|below|under\s+the|less\s+than|lower|fewer|too\s+\w+|(?:in)?sufficient\w*|enough|lacks?|lacking|exceeds?|above|reach(?:es|ed|ing)?|falls?|only|"
     r"prove[ns]?|proved|confirmed|accepted|accepts|counts?|counted|close|closest|nearest|partial\w*|verdict|reclassified|"
-    r"further|additional|another|more|other\s+projects|consortium\s+partner|if\s+the\s+tender\s+allows|speaks?\s+against|against\s+the\s+condition|\d+(?:\.\d+)?\s*(?:of|/|out\s+of)\s*\d+)\b", re.I)
+    r"further|additional|another|more|than|larger|bigger|higher|wider|stronger|greater|better|second|instead\s+of|right|correct|other\s+projects|consortium\s+partner|if\s+the\s+tender\s+allows|speaks?\s+against|against\s+the\s+condition|\d+(?:\.\d+)?\s*(?:of|/|out\s+of)\s*\d+)\b", re.I)
 _NAMES_PAPER = re.compile(
     r"\b(?:certificates?|declarations?|undertakings?|affidavits?|acknowledge?ments?|statements?|orders?|contracts?|agreements?|letters?|cop(?:y|ies)|returns?|papers?|documents?|registration|resolution|attorney|cvs?|"
     r"forms?|formats?|receipts?|proof|listing|records?|cards?|itrs?|client\s+list|balance\s+sheets?|accounts|profile|details|licen[cs]e|report|appraisal|cheque|guarantee|not\s+(?:found\s+)?in\s+pms)\b", re.I)
