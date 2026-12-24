@@ -1,0 +1,125 @@
+"""Degrees as the PMS staff record writes them ('BE(IT)', 'BSC(CS)MCA', 'BACHELOR OF TECHNOLOGY - COMPUTER ENGINEERING'), against what a tender asks.
+
+DECISIONS 22: education on the staff record proves that degree, and is marked ``FROM_RECORD``; where the tender wants degree certificates or copies as the proof
+it is only possible. What an entry leaves open is not filled in: a 'BE' without a field is no computer degree, an unfinished course is no degree."""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from . import checks as C
+
+FROM_RECORD = "degree from PMS record, certificate not attached"
+
+_D = r"\.?\s?"
+_NAMES = (
+    ("BE", rf"\bB{_D}E\b|\bbachelor(?:['’]?s)?\s+(?:of|in)\s+(?:\w+\s+)?engineering\b"), ("BTECH", rf"\bB{_D}TECH\b|\bbachelor(?:['’]?s)?\s+(?:of|in)\s+technology\b"),
+    ("ME", rf"\bM{_D}E\b|\bmasters?\s+(?:of|in)\s+(?:\w+\s+)?engineering\b"), ("MTECH", rf"\bM{_D}TECH\b|\bmasters?\s+(?:of|in)\s+technology\b"),
+    ("MCA", rf"\bM{_D}C{_D}A\b|\bmasters?\s+(?:of|in)\s+computer\s+applications?\b"), ("BCA", rf"\bB{_D}C{_D}A\b|\bbachelor(?:['’]?s)?\s+(?:of|in)\s+computer\s+applications?\b"),
+    ("MSC", rf"\bM{_D}SC\b|\bmasters?\s+of\s+science\b"), ("BSC", rf"\bB{_D}SC\b|\bbachelor(?:['’]?s)?\s+of\s+science\b"),
+    ("MBA", rf"\bM{_D}B{_D}A\b|\bmasters?\s+(?:of|in)\s+business\s+administration\b"), ("BBA", rf"\bB{_D}B{_D}A\b"), ("MCOM", rf"\bM{_D}COM\b|\bmasters?\s+of\s+commerce\b"),
+    ("BCOM", rf"\bB{_D}COM\b|\bbachelor(?:['’]?s)?\s+of\s+commerce\b"), ("MA", rf"\bM{_D}A\b|\bmasters?\s+of\s+arts\b"), ("BA", rf"(?<![\w.-])B{_D}A\b|\bbachelor(?:['’]?s)?\s+of\s+arts\b"),
+    ("PHD", rf"\bPH{_D}D\b|\bdoctor(?:ate)?\b"), ("PGDM", r"\bPGDB?M\b"),
+)
+_NAMES = tuple((n, re.compile(rx, re.I)) for n, rx in _NAMES)
+BACHELOR, MASTER = {"BE", "BTECH", "BCA", "BSC", "BBA", "BCOM", "BA"}, {"ME", "MTECH", "MCA", "MSC", "MBA", "MCOM", "MA"}
+ENGINEER = {"BE", "BTECH", "ME", "MTECH"}
+_LIKE = {"BE": {"BTECH"}, "BTECH": {"BE"}, "ME": {"MTECH"}, "MTECH": {"ME"}, "PGDBM": {"PGDM"}}  # the same degree under the name of another university
+_HIGHER = {"BE": {"ME", "MTECH"}, "BTECH": {"ME", "MTECH"}, "BCA": {"MCA"}, "BSC": {"MSC"}, "BCOM": {"MCOM"}, "BBA": {"MBA"}, "BA": {"MA"}}
+_UNFINISHED = re.compile(r"\bp[eu]rsu?ing\b|\bappear|\bfinal\b|\b[FST]Y\b|\bincomplete\b|\bdropped\b|\bdiscontinued\b|\b(?:I{1,3}|[1-4])(?:st|nd|rd|th)\s+year\b|\bexpected\b|\bawaited\b", re.I)
+_LOWER = re.compile(r"^\W*(?:\w+\s+){0,3}(?:dip?lom\w*|dimploma|dmploma|depolama|poly(?:technic)?|ITI)\b", re.I)
+
+_FIELDS = (  # short forms only in capitals
+    ("computing", re.compile(r"(?i:\bco[mn]puter|\bcomp\b|\binformation\s+tech|\bsoftware\b|\bdata\s+science\b|\bart\w*\s+intelligence\b|\bmachine\s+learning\b|\bcyber|\binformatics\b)|\b(?:CS|CSE|IT|AI|MCA|BCA)\b")),
+    ("electronics", re.compile(r"(?i:\bele[ck]?tronic|\btele\s?com)|\b(?:E&TC|ENTC|EXTC|ETC|ET&C|ECE|EC|E&C)(?!\w)")), ("electrical", re.compile(r"(?i:\belectrical\b)|\bEE\b")),
+    ("mechanical", re.compile(r"(?i:\bmech)|\bME\b")), ("civil", re.compile(r"(?i:\bcivil\b)")), ("networking", re.compile(r"(?i:\bnetwork)")),
+    ("finance", re.compile(r"(?i:\bfin(?:a+nce)?\b|\baccount|\bbanking\b)")), ("marketing", re.compile(r"(?i:\bmarketing\b)")), ("personnel", re.compile(r"(?i:\bhuman\s+resource|\bpersonn?el\b)|\bHR\b")),
+    ("mathematics", re.compile(r"(?i:\bmath|\bstatistic)")), ("science", re.compile(r"(?i:\bphysics\b|\bchemi?e?stry\b|\bbiotech)")),
+)
+_ANY_FIELD = re.compile(r"\bany\s+(?:\w+\s+)?(?:discipline|stream|branch|field|subject|speciali[sz]ation)s?\b", re.I)
+_WANTS_PAPERS = re.compile(
+    r"\b(?:degree|educational?|academic|qualification)s?\b[\s\w,/&]{0,30}?\b(?:certificates?|cop(?:y|ies)|testimonials?|mark\s?-?sheets?)\b|"
+    r"\b(?:cop(?:y|ies)|certificates?|proofs?)\s+of\s+(?:\w+\s+){0,3}?(?:degrees?|education\w*|academic|qualifications?)\b|\bmark\s?-?sheets?\b", re.I)
+_BESIDE = re.compile(r"\b(?:premier|reputed|top|NIRF|IITs?|NITs?|first\s+class|first\s+division|distinction)\b|\d\s*%", re.I)
+
+
+def fields_of(text: str) -> set[str]:
+    return {name for name, rx in _FIELDS if rx.search(text)}
+
+
+def recorded(person: dict[str, Any], year: int | None = None) -> list[dict[str, Any]]:
+    """[{degree, fields, entry}] of a staff record. An entry that names the year of the bid or a later one may not have been held on that day."""
+    out = []
+    for entry in person.get("education") or []:
+        entry = " ".join(str(entry).split())
+        years = [int(y) for y in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", entry)]
+        if _LOWER.search(entry):  # 'POLY(IT)BE(IT)': the degree stands behind the diploma
+            entry = entry.partition(")")[2].strip()
+        if not entry or _UNFINISHED.search(entry) or (year and years and max(years) >= year):
+            continue
+        bare = re.sub(r"\([^)]*\)?", lambda m: " " * len(m.group(0)), entry)  # 'BE(ME)' is a mechanical B.E., no M.E.
+        found = sorted((m.start(), name) for name, rx in _NAMES if (m := rx.search(bare)))
+        for k, (at, name) in enumerate(found):
+            said = entry[at:found[k + 1][0] if k + 1 < len(found) else len(entry)]
+            out.append({"degree": name, "fields": {"computing"} if name in ("MCA", "BCA") else fields_of(re.sub(r"^M\.?\s?E\b", " ", said, flags=re.I) if name == "ME" else said), "entry": entry})
+    return out
+
+
+def asked(qualification: Any) -> list[dict[str, Any]]:
+    """The degrees a role asks for, one entry per degree that must be held: {degrees, fields (empty: any), said, unread (a field that is not known here)}."""
+    out: list[dict[str, Any]] = []
+    for clause in C._clauses(str(qualification or "")):
+        if opt := C._OPTIONAL.search(clause):
+            clause = clause[:opt.start()].rpartition(",")[0] if len(clause[opt.end():].split()) < 3 else clause[:opt.start()]  # 'B.E., MBA preferred' keeps the B.E.
+        first = len(out)
+        for said in re.split(r"\band\b(?!\s*/)|\bwith\b|\+(?!\w)", clause):
+            names = {C._norm_degree(m.group(1)) for m in C._DEGREE_TOKEN.finditer(said)} - {"CA", "ICWA", "CMA"}
+            engineer = re.search(r"\bengineer(?:ing)?\b", said, re.I)
+            if not names and re.search(r"\btechnical\s+graduat", said, re.I):
+                out.append({"degrees": ENGINEER | {"MCA", "BCA"}, "fields": set(), "said": said.strip(), "unread": False})
+                continue
+            if not names and re.search(r"\bpost[\s-]?graduat|\bmasters?\b", said, re.I):
+                names = {"ME", "MTECH"} if engineer else set(MASTER)
+            elif not names and re.search(r"\bgraduat|\bbachelor|\bdegree\b", said, re.I) and not re.search(r"\bdiploma\b", said, re.I):
+                names = {"BE", "BTECH"} if engineer else BACHELOR | MASTER  # a post-graduate is a graduate
+            if not names:
+                if len(out) > first and fields_of(said) and not re.search(r"\bcertif", said, re.I):  # 'B.E. in Computer Science and Electronics'
+                    out[-1]["fields"] |= fields_of(said)
+                continue
+            names = names | {x for n in names for x in _LIKE.get(n, ())}
+            if re.search(r"\bor\s+(?:higher|above)\b|\bminimum\b|\bat\s+least\b", said, re.I):
+                names |= {x for n in names for x in _HIGHER.get(n, ())}
+            field = "" if _ANY_FIELD.search(said) else " ".join(re.findall(r"\bin\s+(.+)|\(([^)]*)\)", said, re.I) and [a or b for a, b in re.findall(r"\bin\s+(.+)|\(([^)]*)\)", said, re.I)])
+            fields = fields_of(field)
+            plain = re.sub(r"\b(?:engineering|technology|science|relevant|related|field|discipline|or|equivalent|higher|from|an?|the|recogni[sz]ed|university|institut\w+)\b|\W", "", field, flags=re.I)
+            out.append({"degrees": names, "fields": fields, "said": " ".join(said.split()), "unread": bool(plain) and not fields})
+    return out
+
+
+def holds(degrees: list[dict[str, Any]], ask: dict[str, Any]) -> dict[str, Any] | None:
+    """The recorded degree that is the one asked, in a field asked. None too when the tender's field is not known here or the record names no field."""
+    return next((d for d in degrees if d["degree"] in ask["degrees"] and not ask["unread"] and (not ask["fields"] or ask["fields"] & d["fields"])), None)
+
+
+def of_kind(degrees: list[dict[str, Any]], kind: str) -> dict[str, Any] | None:
+    """The recorded degree that makes a person one of the kind a headcount asks for ('technically qualified', 'IT professionals'). None for a kind that is a job
+    ('developers') or says nothing a degree could show ('experts')."""
+    if re.search(r"\b(?:developers?|programmers?|testers?|certified)\b", kind, re.I):
+        return None
+    computing = next((d for d in degrees if "computing" in d["fields"] and d["degree"] in ENGINEER | {"MCA", "BCA", "BSC", "MSC"}), None)
+    if re.search(r"\b(?-i:IT|ICT)\b|\bsoftware\b|\bcomputer\b", kind, re.I):
+        return computing
+    if re.search(r"\btechnical|\bqualified\b|\bengineers?\b", kind, re.I):
+        return computing or next((d for d in degrees if d["degree"] in ENGINEER), None)
+    return (degrees or [None])[0] if re.search(r"\bgraduates?\b", kind, re.I) else None
+
+
+def wants_papers(crit: dict[str, Any]) -> bool:
+    """The tender asks for degree certificates, copies or mark sheets as the proof: the record alone is then only possible."""
+    return bool(_WANTS_PAPERS.search(f"{crit.get('evidence_required') or ''} . {crit.get('requirement') or ''}"))
+
+
+def more_asked(qualification: Any) -> str:
+    """A condition beside the degree that the record cannot show ('from a premier institute', '60 %'); '' when there is none."""
+    m = _BESIDE.search(str(qualification or ""))
+    return m.group(0) if m else ""

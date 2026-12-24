@@ -101,7 +101,8 @@ def shown(rubric: dict[str, Any], judged: dict[str, Any], warnings: list[str], i
             row |= {k: v.get(k) for k in ("verdict", "explanation", "gaps", "review_reasons", "proven_marks", "possible_marks", "needs_person_marks", "error")} | {
                 "verdict_in_app": gated.get(r["id"]),
                 "parts": [{"part": p.get("part"), "verdict": p.get("verdict"), "proof": [
-                    {"document": e.get("pms_doc_id"), "file": e.get("file_name"), "date": e.get("document_date"), "page": e.get("page"), "quote": e.get("quote"), "shows": e.get("fact")}
+                    {"document": e.get("pms_doc_id"), "file": e.get("file_name"), "date": e.get("document_date"), "page": e.get("page"), "quote": e.get("quote"), "shows": e.get("fact"),
+                     "degree_on_record": bool((e.get("values") or {}).get("recorded_degree"))}
                     for i in p.get("evidence_ids") or [] if (e := papers.get(i))]} for p in v.get("parts") or []]}
         rows.append(row)
     return {BLOCK: rows, "status": rubric["block_status"][BLOCK], "bid_date": (judged.get("tender") or {}).get("bid_date"), "warnings": warnings}
@@ -157,12 +158,12 @@ def _fit(k: dict[str, Any], r: dict[str, Any]) -> float:
 
 
 def _papers(row: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
-    """(papers of the proven parts, the parts that say Meets without a paper and page)."""
+    """(papers of the proven parts, the parts that say Meets without a paper and page). A degree on the PMS staff record counts without one (DECISIONS 22)."""
     papers, bare = [], []
     for p in row.get("parts") or []:
         if p.get("verdict") in (MEETS, "Partially Meets"):
             papers += p.get("proof") or []
-        if p.get("verdict") == MEETS and not any(e.get("document") and e.get("page") for e in p.get("proof") or []):
+        if p.get("verdict") == MEETS and not any(e.get("document") and e.get("page") or e.get("degree_on_record") for e in p.get("proof") or []):
             bare.append(p.get("part"))
     return papers, bare
 

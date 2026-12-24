@@ -120,7 +120,8 @@ def enforce_part(part: dict[str, Any], evidence: list[dict[str, Any]]) -> dict[s
             _review(part, "read the page: " + "; ".join(unsure))
             part["explanation"] = "Not confirmed: " + "; ".join(unsure) + ". " + str(part.get("explanation") or "")
         elif part.get("check_type") not in RECORD_OK_TYPES and cited and \
-                all(by_id[i].get("extracted_by") == "pms_record" for i in cited):
+                all(by_id[i].get("extracted_by") == "pms_record" for i in cited) and \
+                not all((by_id[i].get("values") or {}).get("recorded_degree") for i in cited):  # DECISIONS 22: a degree on the staff record counts
             verdict = PARTIAL
             _review(part, "Meets would rest only on PMS record fields, not on a quoted document")
     if verdict == MEETS and part.get("assessments"):

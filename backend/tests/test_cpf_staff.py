@@ -151,3 +151,11 @@ def test_a_snapshot_without_payroll_returns_stops_before_any_question(monkeypatc
     monkeypatch.setattr(checks, "_ecr_docs", lambda _ctx: [])
     with pytest.raises(RuntimeError, match="payroll return"):
         S.snapshots()
+
+
+def test_a_degree_on_the_staff_record_needs_no_page():  # DECISIONS 22
+    seen = app()
+    seen[S.BLOCK][0]["parts"].append({"part": "degree", "verdict": M, "proof": [{"document": None, "page": None, "quote": "education: BE(IT)", "degree_on_record": True}]})
+    assert by_id(S.score(key(), seen))["h"]["right"]
+    seen[S.BLOCK][0]["parts"][-1]["proof"][0]["degree_on_record"] = False
+    assert not by_id(S.score(key(), seen))["h"]["right"]

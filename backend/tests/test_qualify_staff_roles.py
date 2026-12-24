@@ -474,3 +474,73 @@ def test_a_scored_headcount_at_a_place_earns_nothing_from_the_company_total(tmp_
             "personnel": [{"role": "employees in Delhi NCR", "count": 100}]}
     got = _scored(tmp_path, row_, payroll=140, register=200)["criteria"][0]
     assert (got["proven_marks"], got["verdict"]) == (0, UTV) and any("not shown" in g for g in got["gaps"])
+
+
+# ---------------------------------------------------------------- DECISIONS 22: education on the PMS staff record
+
+FLAG = "degree from PMS record, certificate not attached"
+
+
+def _graduate(*education, **kw):
+    return manager(education=["SSC", "HSC", *education], cvs=[cv_text("Project Manager", "Jan 2012", degree="")], **kw)
+
+
+def test_a_degree_on_the_staff_record_counts_and_is_marked():
+    [got] = judge([_graduate("BE(IT)")], row(qualification="B.E. / B.Tech"))
+    assert got["verdict"] == MEETS and verdicts(got)["degree"] == MEETS
+    assert any(FLAG in r and "staff E1" in r for r in got["review_reasons"]) and any("BE(IT)" in e["quote"] and FLAG in e["fact"] and "Asha" not in e["quote"] for e in got["evidence"])
+    assert any("degree certificate" in f for f in got["fixable"])
+
+
+@pytest.mark.parametrize("proof", ["CVs and degree certificates", "CV with copies of degrees", "CV, educational qualification certificates", "CVs with mark sheets"])
+def test_a_recorded_degree_is_only_possible_where_the_tender_wants_the_certificates(proof):
+    [got] = judge([_graduate("BE(IT)")], {**row(qualification="B.E. / B.Tech"), "evidence_required": proof})
+    assert verdicts(got)["degree"] == UTV and got["verdict"] != MEETS and any("possible, not proven: BE(IT) stands on the PMS record" in r for r in got["review_reasons"])
+
+
+@pytest.mark.parametrize("education, asked, shown", [
+    ("BE(COMPUTER)", "B.E. in Computer Science / IT", True), ("BE", "B.E. in Computer Science / IT", False), ("BE(MECH)", "B.E. in Computer Science / IT", False),
+    ("MCA", "MCA or B.Tech in Computer Science", True), ("BCOM", "B.E. / B.Tech", False), ("BE(ME)", "M.E.", False), ("MCA PURSUING", "MCA", False), ("BTECH", "B.E.", True),
+    ("BE(CIVIL)", "graduate in any discipline", True), ("DIPLOMA IN COMPUTER ENGINEERING", "graduate in any discipline", False), ("BE(IT)", "B.E. in Marine Studies", False),
+    ("MBA(FINANCE)", "MBA and a graduate in Engineering", False)])
+def test_the_recorded_degree_must_be_the_one_asked_in_the_field_asked(education, asked, shown):
+    [got] = judge([_graduate(education)], row(qualification=asked))
+    assert (verdicts(got)["degree"] == MEETS) is shown and (got["verdict"] == MEETS) is shown
+
+
+def test_two_degrees_asked_are_two_to_hold_and_a_named_institute_stays_open():
+    both = _graduate("MBA(FINANCE)", "BE(CIVIL)")
+    assert judge([both], row(qualification="MBA and a graduate in Engineering"))[0]["verdict"] == MEETS
+    got = judge([both], row(qualification="MBA from a premier institute and a graduate in Engineering"))[0]
+    assert got["verdict"] == PARTIAL and any("premier" in g for g in got["gaps"])
+
+
+def test_a_certificate_on_the_record_still_proves_nothing():  # DECISIONS 14 and 22
+    [got] = judge([_graduate("BE(IT)", certifications=["PMP"])], row(qualification="B.E. and PMP certified"))
+    assert verdicts(got)["degree"] == MEETS and verdicts(got)["certificate"] == UTV and got["verdict"] != MEETS
+
+
+def _educated(tmp_path, *education, proof=None, **kw):
+    people = [{"full_name": n.title(), "education": [e]} for n, e in zip(NAMES, education)]
+    asks = {"title": "IT staff", "requirement": "The bidder must have at least 2 IT professionals on its payroll", "category": "manpower_strength", "stage": "bid", "evidence_required": proof,
+            "personnel": [{"role": "IT professionals", "count": 2}]}
+    return _scored(tmp_path, {**asks, **kw}, payroll=160, people=people, on_return=NAMES[:3])["criteria"][0]
+
+
+def test_people_of_the_return_count_with_the_degree_on_their_record(tmp_path):
+    got = _educated(tmp_path, "BE(IT)", "BCOM", "MCA")
+    assert got["verdict"] == MEETS and any(FLAG in r and "staff E1, staff E3" in r for r in got["review_reasons"])
+    assert _educated(tmp_path, "BE(IT)", "BCOM", "BE(MECH)")["verdict"] == PARTIAL
+    bare = _educated(tmp_path, "BE(IT)", "BCOM", "BE")
+    assert bare["verdict"] == PARTIAL and any("1 more have an engineering degree whose field is not recorded" in g for g in bare["gaps"])
+
+
+def test_a_headcount_with_degree_certificates_asked_does_not_count_the_record(tmp_path):
+    got = _educated(tmp_path, "BE(IT)", "MCA", proof="List of staff with copies of degree certificates")
+    assert got["verdict"] == PARTIAL and any("2 more have the degree on the PMS record, but the tender asks for the certificates" in g for g in got["gaps"])
+
+
+def test_a_degree_makes_nobody_a_developer_and_a_skill_course_no_expert(tmp_path):
+    jobs = {"requirement": "The bidder must have at least 2 software developers on its payroll", "personnel": [{"role": "software developers", "count": 2}]}
+    assert _educated(tmp_path, "BE(IT)", "MCA", **jobs)["verdict"] == UTV  # a named role, for which a CV must speak
+    assert _experts(tmp_path, text="Microsoft Certificate for Skill Competency 12.06.2012")["verdict"] == PARTIAL

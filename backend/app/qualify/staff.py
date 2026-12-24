@@ -18,7 +18,7 @@ from datetime import date
 from typing import Any
 
 from . import checks as C
-from . import cv
+from . import cv, education
 from . import patterns as P
 from .context import Ctx, EvidenceBag, part
 from .policy import MEETS, PARTIAL, UTV
@@ -211,7 +211,8 @@ def personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str
 _KIND_OF_STAFF = re.compile(r"\b(?:technically\s+qualified|technical\w*|qualified|certified|skilled|experts?|specialists?|engineers?|professionals?|graduates?|software|developers?)\b|\b(?-i:IT)\b", re.I)
 _BUSY_WITH = re.compile(r"\b(?:working|engaged|deployed|experienced?|speciali[sz]\w+)\s+(?:on|in|with)\b", re.I)
 _TECHNICAL = re.compile(r"\bcomputer|\bsoftware\b|\binformation\s+technology\b|\bengineering\b|\btechnology\b|\boracle\b|\baws\b|\bazure\b|\bmicrosoft\b|\bcisco\b|\bred\s?hat\b", re.I)
-_DONE = re.compile(r"\bhas\s+(?:successfully\s+)?completed\b", re.I)
+_A_JOB = re.compile(r"\b(?:developers?|programmers?|testers?)\b", re.I)  # a job, which no degree shows
+_DONE = re.compile(r"\bhas\s+(?:successfully\s+)?completed\b|\bskill\s+(?:competency|certificate|development)|\bNCVET\b", re.I)  # a course, not a degree or profession
 _DEGREES = {"BE", "BTECH", "ME", "MTECH", "BCA", "MCA"}
 
 
@@ -238,10 +239,10 @@ def _on_the_return(ctx: Ctx, ecr: dict[str, Any]) -> list[tuple[dict[str, Any], 
 
 
 def _shows_kind(ctx: Ctx, person: dict[str, Any], kind: str, by_cv: bool, ref: date) -> dict[str, Any] | None:
-    """The paper that shows a person to be of the kind asked: a degree or professional certificate filed as theirs with their name on it (a course is none); a CV
-    where the tender takes CVs, if every CV of the person shows it."""
+    """What shows a person to be of the kind asked: a degree or professional certificate filed as theirs with their name on it (a course is none); a CV where the
+    tender takes CVs, if every CV of the person shows it; else a degree on the staff record (DECISIONS 22)."""
     who = re.findall(r"[a-z]+", str(person.get("full_name") or "").lower())
-    for type_ in ("Educational Certificate", "Certification"):
+    for type_ in ("Educational Certificate", "Certification") if len(who) > 1 and not _A_JOB.search(kind) else ():
         for hit in ctx.pms.get("search", q=str(person["full_name"]), type=type_, limit=50).get("results") or []:
             meta, pages = ctx.doc(str(hit["id"]))
             for n, text in pages.items() if meta.get("employee_id") == person.get("id") else ():
@@ -252,26 +253,48 @@ def _shows_kind(ctx: Ctx, person: dict[str, Any], kind: str, by_cv: bool, ref: d
     trained = re.search(r"qualified|graduate|technical", kind, re.I)
     seen = [next((d for d in cv.degrees(pages, ref) if d["degree"] in _DEGREES), None) if trained else
             cv.says_role(pages, lambda t: any(_names_role(x, t) for x in ("Software Developer", "Software Engineer", "Programmer"))) for _, pages in papers]
-    return _shown(papers[0], seen[0], "the CV shows it", False) if seen and all(seen) else None
+    if seen and all(seen):
+        return _shown(papers[0], seen[0], "the CV shows it", False)
+    held = education.of_kind(education.recorded(person, ref.year), kind)
+    return _recorded(held) if held else None
+
+
+def _recorded(held: dict[str, Any]) -> dict[str, Any]:
+    return {"record": held["entry"], "says": f"{held['entry']} ({education.FROM_RECORD})", "stated": False}
+
+
+def _cite(bag: EvidenceBag, person: dict[str, Any], x: dict[str, Any], fact: str, supports: str) -> str | None:
+    """The evidence of one finding: a line on a page, or the entry of the staff record (named by staff number)."""
+    if "record" in x:
+        return bag.add_record("staff", f"PMS staff record of {_label(person)}, education: {x['record']}", fact=fact, supports=supports, values={"recorded_degree": True})
+    return bag.add_quote(x["meta"], x["pages"], x["quote"], fact=fact, supports=supports, extracted_by="pattern", page=x["page"])
 
 
 def _of_the_kind(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, p: dict[str, Any], ecr: dict[str, Any], kind: str, ref: date) -> None:
     """DECISIONS 21.4: the total of a payroll return proves the number of people only. What they must be counts for those on the return, matched by name, whose
     own paper shows it."""
     need = int(re.match(r"At least (\d+)", p["part"]).group(1))
-    listed, shown, ids = _on_the_return(ctx, ecr), [], []
+    listed, shown, ids, on_record, only_possible = _on_the_return(ctx, ecr), [], [], [], []
+    wants_papers, certified = education.wants_papers(crit), bool(C._certified_counts(crit)[0])
     for person, line in listed:
         got = _shows_kind(ctx, person, kind, cv_is_proof(crit), ref)
-        if got and (kept := bag.add_quote(got["meta"], got["pages"], got["quote"], fact=f"{_label(person)}, line {line} of the payroll return: {got['says']}", supports=f"{kind}",
-                                          extracted_by="pattern", page=got["page"])):
-            shown.append(_label(person))
+        if got and (kept := _cite(bag, person, got, f"{_label(person)}, line {line} of the payroll return: {got['says']}", kind)):
             ids.append(kept)
+            if "record" in got and wants_papers:
+                only_possible.append(_label(person))
+                continue
+            shown.append(_label(person))
+            on_record += [_label(person)] if "record" in got else []
+    no_field = sum(1 for person, _ in listed if not education.of_kind(rec := education.recorded(person, ref.year), kind) and any(d["degree"] in education.ENGINEER and not d["fields"] for d in rec))
     busy = _BUSY_WITH.search(str(crit.get("requirement") or ""))
-    proven = len(shown) >= need and not busy
+    proven = len(shown) >= need and not busy and not certified  # people with certificates are counted by those, in a part of their own
     p["qualified_shown"] = 0 if busy else len(shown)
     p["evidence_ids"] += ids
     p["explanation"] = f"{p['explanation']} The payroll return proves the number of people only. {len(listed)} of its {ecr['members']} members match one person on the staff register by name; " \
-        f"{len(shown)} of these have a paper that shows '{kind}' ({need} asked)."
+        f"{len(shown)} of these are shown to be '{kind}' ({need} asked), {len(on_record)} of them by a {education.FROM_RECORD}."
+    if on_record:
+        p["needs_review"] = [*(p.get("needs_review") or []), f"{education.FROM_RECORD}: {', '.join(on_record)}"]
+        p["fixable"] = [*(p.get("fixable") or []), f"degree certificates of {len(on_record)} people whose degree stands on the PMS record only"]
     p["explanation"] = re.sub(r"; not checked: whether \d+ of them are [^(]*\([^)]*\)", "", p["explanation"])  # checked here
     p["gaps"] = [g for g in p.get("gaps") or [] if not re.fullmatch(r"\d+ .* staff not shown", g)]
     p["needs_review"] = [x for x in p.get("needs_review") or [] if not x.startswith("not checked: that ")]
@@ -282,7 +305,10 @@ def _of_the_kind(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, p: dict[str, 
         return
     if p["verdict"] == MEETS:
         p["verdict"] = PARTIAL
-    gap = f"'{kind}' shown for {len(shown)} of the {need} people asked" + (f"; that they are '{busy.group(0)}' the work named is for a person to confirm" if busy else "")
+    gap = (f"'{kind}' shown for {len(shown)} of the {need} people asked" if len(shown) < need else f"{len(shown)} people are shown to be '{kind}' ({need} asked)") + \
+        ("; the certificates the row asks for are counted in a part of their own" if certified else "") + (f"; that they are '{busy.group(0)}' the work named is for a person to confirm" if busy else "") + \
+        (f"; {len(only_possible)} more have the degree on the PMS record, but the tender asks for the certificates" if only_possible else "") + \
+        (f"; {no_field} more have an engineering degree whose field is not recorded" if no_field and len(shown) < need else "")
     p["gaps"] = [gap, *(p.get("gaps") or [])]
     p["fixable"] = [*(p.get("fixable") or []), "degree or professional certificates of staff who are on the payroll return"]
 
@@ -517,6 +543,36 @@ def _before_joining(papers: list, person: dict[str, Any]) -> date | None:
     return early if joined and early and (joined.year - early.year) * 12 + joined.month - early.month >= 12 else None
 
 
+def _degree(ctx: Ctx, person: dict[str, Any], papers: list, asks: dict[str, Any], ref: date | None, stated: bool) -> tuple[dict[str, Any] | None, str]:
+    """(what shows every degree asked, '') or (None, why). For each: the certificate, a CV where that is the proof asked, the staff record (DECISIONS 22: not where
+    the tender wants the certificates), and last a CV that is only the person's word."""
+    lines, review = [], []
+    record, in_cv = education.recorded(person, ref.year if ref else None), [(p, d, education.recorded({"education": [d["quote"]]})) for p in papers for d in cv.degrees(p[1], ref)]
+    who = re.findall(r"[a-z]+", str(person.get("full_name") or "").lower())
+    for ask in asks["degrees_asked"]:
+        said = next((_shown(p, d, f"{d['degree']} in the CV", stated) for p, d, read in in_cv if education.holds(read, ask)), None)
+        held, paper = education.holds(record, ask), None
+        for hit in ctx.pms.get("search", q=str(person["full_name"]), type="Educational Certificate", limit=50).get("results") or [] if len(who) > 1 else []:
+            meta, pages = ctx.doc(str(hit["id"]))
+            for n, text in pages.items() if meta.get("employee_id") == person.get("id") else ():
+                line = next((s.strip() for s in text.split("\n") if education.holds(education.recorded({"education": [s]}), ask)), None)
+                if line and {who[0], who[-1]} <= set(re.findall(r"[a-z]+", text.lower())):
+                    paper = paper or _shown((meta, pages), {"page": n, "quote": line}, "degree certificate in the person's name", False)
+        if paper or said and not stated:
+            lines.append(paper or said)
+        elif held and not asks.get("degree_papers"):
+            lines.append(_recorded(held))
+            review.append(f"{education.FROM_RECORD}: {_label(person)}" + (", and the CV reads another degree: compare the two" if in_cv and not said else ""))
+        elif said:
+            lines.append(said)
+        else:
+            return None, f"{ask['said']}: " + (f"possible, not proven: {held['entry']} stands on the PMS record, but the tender asks for the certificate" if held else
+                                               "the field the tender names is not known to this check" if ask["unread"] else
+                                               "the degree is there, its field is not recorded" if any(d["degree"] in ask["degrees"] and not d["fields"] for d in record) else "not in the CV, on the PMS record or on a certificate")
+    lines.sort(key=lambda x: not x["stated"])  # the weakest first: it decides how the condition reads
+    return {"lines": lines, "review": "; ".join(dict.fromkeys(review))}, ""
+
+
 def assess(ctx: Ctx, person: dict[str, Any], role: str, asks: dict[str, Any], ref: date | None, stated: bool) -> dict[str, Any]:
     """{person, shown: {condition: what shows it}, open: {condition: why not}, review}. ``stated``: a CV is the person's word here, not the proof asked."""
     out: dict[str, Any] = {"person": person, "shown": {}, "open": {}, "review": []}
@@ -531,8 +587,10 @@ def assess(ctx: Ctx, person: dict[str, Any], role: str, asks: dict[str, Any], re
     line = next(((p, hit) for p in papers if (hit := cv.says_role(p[1], lambda t: _names_role(role, t)))), None)
     put("role", line and _shown(*line, "the CV names the role", False), "no job in the CV names this role" if papers else "no readable CV on file")
     if "degree" in asks:
-        held = next(((p, d) for p in papers for d in cv.degrees(p[1], ref) if d["degree"] in asks["degree"]), None)
-        put("degree", held and _shown(*held, f"{held[1]['degree']} in the CV", stated), f"{' / '.join(sorted(asks['degree']))} not read in the CV")
+        got, why = _degree(ctx, person, papers, asks, ref, stated)
+        put("degree", got, why)
+        if got:
+            out["review"] += [got["review"]] if got.get("review") else []
     if "years" in asks:
         got = _years(papers, asks["years"], ref, stated) if ref and papers else "no readable CV on file" if ref else "the bid date is not known"
         put("years", None if isinstance(got, str) else got, got if isinstance(got, str) else "")
@@ -591,7 +649,14 @@ def _need(role: dict[str, Any]) -> int:
 def _roles(ctx: Ctx, crit: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any], date | None, bool]]:
     named = [p for p in crit.get("personnel") or [] if isinstance(p, dict) and p.get("role")]
     ref = P.reference_date(crit.get("requirement") or "", ctx.bid_date)[0]
-    return [(p, a, ref, not cv_is_proof(crit)) for p, a in zip(named, C._role_asks({"personnel": named}))]
+    out = []
+    for p, a in zip(named, C._role_asks({"personnel": named})):
+        if wanted := education.asked(p.get("qualification")):  # with the field, and every degree of 'MBA and a graduate in Engineering'
+            a = {**{k: v for k, v in a.items() if k not in ("degree_kind", "branch")}, "degree": set().union(*(w["degrees"] for w in wanted)), "degrees_asked": wanted, "degree_papers": education.wants_papers(crit)}
+        elif "degree" in a:
+            a = {**a, "degrees_asked": [{"degrees": a["degree"], "fields": set(), "said": " / ".join(sorted(a["degree"])), "unread": False}], "degree_papers": education.wants_papers(crit)}
+        out.append((p, a, ref, not cv_is_proof(crit)))
+    return out
 
 
 def _plan(ctx: Ctx, crit: dict[str, Any]) -> dict[Any, dict[str, Any]]:
@@ -631,14 +696,12 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
                     why.append(f"{_label(a['person'])}: {a['open'].get(cond)}")
                     maybe = a.get("possible") if cond == ("role" if "role" in a["open"] else "years") else None
                     for x in (maybe.get("lines") or [maybe]) if maybe else []:  # shown to the person who decides, proves nothing
-                        seen = bag.add_quote(x["meta"], x["pages"], x["quote"], fact=f"{_label(a['person'])}: {x['says']} (disputed)", supports=f"{name}: {_NAMES[cond]}",
-                                             extracted_by="pattern", page=x["page"])
+                        seen = _cite(bag, a["person"], x, f"{_label(a['person'])}: {x['says']} (disputed)", f"{name}: {_NAMES[cond]}")
                         ids += [seen] if seen else []
                         possible += 1
                     continue
                 lines = got.get("lines") or [got]
-                kept = [i for x in lines if (i := bag.add_quote(x["meta"], x["pages"], x["quote"], fact=f"{_label(a['person'])}: {x['says']}", supports=f"{name}: {_NAMES[cond]}",
-                                                                extracted_by="pattern", page=x["page"]))]
+                kept = [i for x in lines if (i := _cite(bag, a["person"], x, f"{_label(a['person'])}: {x['says']}", f"{name}: {_NAMES[cond]}"))]
                 if len(kept) < len(lines):  # a line the page does not show carries no count
                     why.append(f"{_label(a['person'])}: a line of the paper could not be confirmed on its page")
                     continue
@@ -660,6 +723,10 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
             if possible:
                 p["possible"] = True
                 p["needs_review"] = [w for w in why if "possible, not proven" in w]
+            if full and any("record" in x for a in people for x in (a["shown"].get(cond) or {}).get("lines") or []):
+                p["fixable"] = [*p["fixable"], f"degree certificate of the proposed {name}"]
+            if cond == "degree" and any("possible, not proven" in w for w in why):
+                p["needs_review"] = [w for w in why if "possible, not proven" in w]
             if ids and full:
                 p["needs_review"] = list(dict.fromkeys([STILL_HERE, *(r for a in people for r in a["review"])]))
             parts.append(p)
@@ -670,6 +737,9 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
                 open_ = part(f"{name}: conditions not checked", CHECK, UTV, "", gaps=[])
             if role.get(extra):
                 open_["gaps"] = [*open_.get("gaps", []), f"{name}: {extra.replace('_', ' ')} not checked: {role[extra]}"]
+        if beside := education.more_asked(role.get("qualification")):  # 'from a premier institute', '60 %'
+            open_ = open_ or part(f"{name}: conditions not checked", CHECK, UTV, "", gaps=[])
+            open_["gaps"] = [*open_.get("gaps", []), f"{name}: '{beside}' in the qualification not checked"]
         first = next(p for p in parts if p["part"] == f"{name}: {_NAMES['role']}")
         rule, words = getattr(ctx.pms, "rule", ("", ""))
         if rule == "out" and (left := [p for c in ALSO_OWN for p in _people(ctx, name, ref, c)]):
