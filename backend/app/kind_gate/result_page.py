@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ..rubric.normalise import MARKS_NOT_FOUND, marks_not_found
 from .gate import HINTS, at_reading, documents_found, gate_tq, hint, told, tq_answer
 from .kinds import hints_on
 
@@ -143,7 +144,7 @@ def page(rubric: dict[str, Any], pq: dict[str, Any], tq: dict[str, Any] | None, 
             + "".join(f'<div class="note">{_t(n)}</div>' for n in [*notes, *([HINT_NOTE] if hints else [])]) + f"<table>{table}</table>"
             f"<h2>Eligibility in short</h2><table><tr><th>Answer</th><th>Conditions</th></tr>{summary}</table>"
             f"<h2>Eligibility, condition by condition</h2>{body}"
-            + (f"<h2>Technical marks</h2>{technical(tq)}" if tq and tq.get("items") else "<h2>Technical marks</h2><p>The tender gives no technical marks.</p>")
+            + (f"<h2>Technical marks</h2>{technical(tq)}" if tq and tq.get("items") else f"<h2>Technical marks</h2><p>{MARKS_NOT_FOUND if marks_not_found(rubric) else 'The technical marks were not checked.' if rubric.get('tq_criteria') else 'The tender gives no technical marks.'}</p>")
             + (f"<h2>Other papers and duties the tender names ({len(other)})</h2><p>Not checked by the app. They are listed so that nothing is overlooked.</p>"
                f"<table><tr><th>What</th><th>When</th><th>Page</th></tr>{rest}</table>" if other else "") + "</body></html>")
 

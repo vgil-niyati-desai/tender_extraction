@@ -148,6 +148,14 @@ export function deadlineState(meta, now = new Date()) {
 // ---------------------------------------------------------------- estimated technical score
 
 /** VGIL's self-scores added up, against the tender's maximum and minimum. */
+/** The method gives technical marks a part, and no row of the marks table was read: it is to be looked for, not denied. */
+export function marksNotFound(view) {
+  const m = view?.method || {}
+  const given = ['technical_weight', 'total_technical_marks', 'min_technical_score'].some((k) => num(m[k]) > 0)
+  return !(view?.technical?.tree || []).length && (given || /QCBS/i.test(str(m.type)))
+}
+export const MARKS_NOT_FOUND = 'The marks table was not found. Look for it in the tender.'
+
 export function estimatedScore(view, desk) {
   const t = computeReadiness(view, desk).technical
   const max = t.statedTotal ?? null

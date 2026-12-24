@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import diprl from './fixtures/diprl-pmu-rubric.json'
 import { buildView } from '../lib/adapter.js'
 import {
-  attentionItems, deadlineState, estimatedScore, groupName, hardestThresholds, jvFromText, jvVerdict, keyThresholds, placePoints,
+  attentionItems, deadlineState, estimatedScore, groupName, hardestThresholds, jvFromText, jvVerdict, keyThresholds, marksNotFound, placePoints,
   referencedSection, sectionRefs, stillOpen,
 } from '../lib/bid.js'
 import { walk } from '../lib/tqTree.js'
@@ -107,4 +107,11 @@ describe('jvVerdict: one JV / consortium answer from the data', () => {
     expect(jvFromText('Allowed Not allowed')).toBe('mixed')
     expect(jvFromText('the lead member of a consortium of firms limited to 3 (three) firms')).toBe(true)
   })
+})
+
+it('never denies a marks table that was only not found', () => {
+  const none = { technical: { tree: [] } }
+  for (const method of [{ type: 'QCBS' }, { type: 'Quality', technical_weight: 0.7 }, { type: 'L1', min_technical_score: 70 }]) expect(marksNotFound({ ...none, method })).toBe(true)
+  for (const method of [{ type: 'L1' }, {}, { type: 'L1', technical_weight: 0 }]) expect(marksNotFound({ ...none, method })).toBe(false)
+  expect(marksNotFound(view)).toBe(false)
 })

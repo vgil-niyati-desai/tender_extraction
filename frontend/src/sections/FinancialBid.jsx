@@ -23,7 +23,7 @@ export function PriceSheet({ data, error }) {
             <tbody>{lines.map((x) => (
               <tr key={x.id} data-item={`pl:${x.id}`}>
                 <td className="num">{x.item_no}</td>
-                <td>{x.section && <div className="muted small">{x.section}</div>}{x.text}{x.unread && <div className="verify-note">A figure of this line could not be confirmed: look at the page.</div>}</td>
+                <td>{x.section && <div className="muted small">{x.section}</div>}{x.text}{x.unread && <div className="verify-note">A figure of this line could not be confirmed: look at the page.</div>}{x.no_price_column && <div className="verify-note">Check: no price column was seen for this line.</div>}</td>
                 <td className="num">{x.quantity}</td><td>{x.quantity_unit}</td>
                 <td><SourceChips refs={[refOf(x)]} /></td>
               </tr>
@@ -32,7 +32,7 @@ export function PriceSheet({ data, error }) {
         )}
         {aside.length > 0 && (
           <details className="verify-note" data-aside={aside.length}>
-            <summary>{aside.length === 1 ? '1 line is' : `${aside.length} lines are`} not listed here: they stand in a table that asks for no price. Look at the pages if one of them has to be quoted.</summary>
+            <summary>{aside.length === 1 ? '1 line is' : `${aside.length} lines are`} not listed here: they stand in a table of another kind, such as a parts list. Look at the pages if one of them has to be quoted.</summary>
             <ul className="plain">{aside.map((x) => <li key={x.id}>{x.text} <SourceChips refs={[refOf(x)]} /></li>)}</ul>
           </details>
         )}

@@ -1,54 +1,54 @@
-"""Is a line one the bidder has to quote? Its words stand on the page (``list_reader``); here its table must also ask for money.
+"""Is a line one the bidder has to quote? Its words stand on the page (``list_reader``); here its table is looked at. Rules only, no model.
 
-A technical bill of material ('Component | Specification | vCPU | Qty | Remarks') or a scope list is printed too, and is no price form. A line of such
-a table is set aside, named with its page, and not shown as a line to quote. Rules only, no model."""
+A line is set aside only on positive proof that its table is something else: a heading with the columns of a parts list, a marks table, a payment plan,
+a penalty table or a list of past orders, without a money column and without the title of a price form; or an amount the buyer has printed itself.
+Whatever is not that plain stays a line to quote, and says ``no_price_column`` when no price column or title was seen for it."""
 from __future__ import annotations
 
 import re
 from collections import Counter
 from typing import Any
 
-_MONEY = re.compile(r"\b(?:amount|price|rates?|cost|charges?|INR|Rs|rupees|quote[ds]?)\b|₹", re.I)
-_TITLE = re.compile(r"\b(?:price|financial|commercial)\s+(?:bid|schedule|proposal|quot\w*|offer|format|bill)\b|\brate\s+card\b|\bcost\s+(?:break\s*-?\s*up|sheet|table)\b|\bcost\b|\bquote\b", re.I)
+_MONEY = re.compile(r"\b(?:amount|price|rates?|cost|charges?|fees?|INR|Rs|rupees|quot(?:e|ed|ation)|value|total|basic|GST|tax(?:es)?|discount|percentage|premium|year\s*-?\s*\d|(?:1st|2nd|3rd|\dth)\s+year)\b|₹|दर|राशि|मूल्य|लागत|कीमत", re.I)
+_NO_MONEY = re.compile(r"\bremarks?\b|\b(?:order|contract|work|project|purchase)\s+(?:amount|value|cost)\b|%\s*of\b|\b(?:refund|penalt\w*|treatment|forfeit\w*|deduction)\b|\btotal\s+(?:marks|score|quantity|qty|nos)\b", re.I)  # cells with a money word that are no column to quote
+_OTHER = re.compile(r"\b(?:component|specifications?|v?CPU|RAM|make\b|model\b|criteria|criterion|marks|score|milestones?|deliverables?|event|breach|violation|penalt\w*|refund|(?:order|contract|work|purchase)\s+(?:amount|value|no|date)|name\s+of\s+(?:the\s+)?client|clients?)\b", re.I)
+_TITLE = re.compile(r"\b(?:price|financial|commercial)\s+(?:bid|schedule|proposal|quot\w*|offer|format|bill|part|cover)\b|\bschedule\s+of\s+(?:prices?|rates?)\b|\brate\s+(?:card|schedule|contract)\b|\bcost\s+(?:break\s*-?\s*up|sheet|table)\b|\bquotation\b|वित्तीय|निविदा\s+मूल्य|मूल्य\s+बोली", re.I)
+_SHORT_TITLE = re.compile(r"\bcost\b|\bquote\b", re.I)  # 'Part A: hosting cost'; in a longer line the word proves nothing
+_PROSE = re.compile(r"\b(?:shall|will|should|may|must|is|are|was|has|have|opened)\b|[a-z]{4,}[.;]\s+\w", re.I)
 _PRINTED = re.compile(r"(?:\bRs\.?|\bINR|₹)\s*\d[\d,]+", re.I)
-_SERIAL = re.compile(r"\W*(?:s(?:r|l)?\.?\s*(?:no|n|#)\b|serial\b|s\.?\s*no\b|sl\W*$|sr\W*$)", re.I)
+_TO_FILL = re.compile(r"\b(?:quoted?|offer(?:ed)?|bidder'?s?|percentage)\b", re.I)
+_SERIAL = re.compile(r"\W*(?:s(?:r|l)?\.?\s*(?:no|n|#)\b|serial\b|sl\W*$|sr\W*$|क्र)|#$", re.I)
 _ITEM = re.compile(r"\W*(\d{1,3}(?:\.\d+)*|[A-Za-z]|[ivx]{1,4})[.)]*(?:\s|$)")
-
-
-def _cells(text: str, running: set[str]) -> list[str]:
-    """The page as the cells and lines of its tables, without the lines printed on every page."""
-    plain = re.sub(r"<[^>]+>", "\n", text)
-    return [c for x in re.split(r"\n|\|", plain) if (c := re.sub(r"\s+", " ", x).strip()) and _flat(c) not in running]
+PRICE, OTHER, UNSURE = "price", "other", "unsure"
 
 
 def _flat(text: Any) -> str:
-    return re.sub(r"\W+", "", str(text or "")).lower()
+    return re.sub(r"[\W_]+", "", str(text or "")).lower()
 
 
-def _label(cell: str) -> bool:
-    """A column's or a table's name that speaks of money, not a sentence and not an amount that is printed already."""
-    return len(cell.split()) <= 9 and bool(_MONEY.search(cell)) and not re.search(r"\d{3}|[.;:]\s+\w|[.;]$(?<!Rs\.)", cell)
+def _all_cells(text: str) -> list[str]:
+    """The page as the cells and lines of its tables."""
+    return [c for x in re.split(r"\n|\|", re.sub(r"<[^>]+>", "\n", text)) if (c := re.sub(r"\s+", " ", x).strip())]
 
 
-def _running(pages: list[dict]) -> dict[str, set[str]]:
-    """Per file the lines that stand on many of its pages: a header that names the 'financial proposal' says nothing about a table."""
-    out = {}
-    for f in {p["file"] for p in pages}:
-        texts = [{_flat(x) for x in str(p.get("text") or "").split("\n")} for p in pages if p["file"] == f]
-        out[f] = {x for x, n in Counter(x for t in texts for x in t if x).items() if n >= max(4, 0.4 * len(texts))}
-    return out
+def _headers(pages: list[list[str]]) -> set[str]:
+    """Lines printed on many pages of a file, the document's header: 'technical and financial proposal' on every page says nothing about a table. Where
+    nearly every page with the line also has a table heading, it is the title or the heading of a long price form, and counts."""
+    on: dict[str, list[bool]] = {}
+    for cells in pages:
+        table = any(_SERIAL.match(c) for c in cells)
+        for x in {_flat(c) for c in cells} - {""}:
+            on.setdefault(x, []).append(table)
+    return {x for x, tables in on.items() if len(tables) >= max(4, 0.4 * len(pages)) and sum(tables) < 0.8 * len(tables)}
 
 
-def _find(cells: list[str], text: str, start: int) -> int | None:
+def _find(cells: list[str], text: str, start: int = 0) -> int | None:
     """The cell where the item starts, at or after ``start``, else anywhere."""
-    want = _flat(text)
-    flat = [_flat(c) for c in cells]
-    joined, at = "", []
-    for n, c in enumerate(flat):
+    want, joined, at = _flat(text), "", []
+    for c in cells:
         at.append(len(joined))
-        joined += c
-    begin = at[start] if start < len(at) else 0
-    i = joined.find(want, begin) if want else -1
+        joined += _flat(c)
+    i = joined.find(want, at[start] if start < len(at) else 0) if want else -1
     i = joined.find(want) if i < 0 and want else i
     return None if i < 0 else max(n for n, a in enumerate(at) if a <= i)
 
@@ -57,26 +57,25 @@ def _head(cells: list[str], item: int) -> int | None:
     return next((n for n in range(item, -1, -1) if _SERIAL.match(cells[n]) and len(cells[n].split()) <= 20), None)
 
 
-def _asks_money(cells: list[str], head: int, item: int) -> bool:
-    """A money column among the headings, or a title just above them that says so."""
+def _title(cells: list[str]) -> bool:
+    return any((_TITLE.search(c) and len(c.split()) <= 25 or _SHORT_TITLE.search(c) and len(c.split()) <= 8) and not _PROSE.search(c) for c in cells)
+
+
+def _columns(cells: list[str], head: int, item: int) -> tuple[bool, bool]:
+    """(a money column, a column of another kind) in the heading: the cells from the serial number to the first item."""
     end = next((n for n in range(head + 1, item + 1) if (m := _ITEM.match(cells[n])) and m.group(1) in ("1", "01", "A", "a", "i")), item)
-    return bool(_MONEY.search(cells[head])) or any(map(_label, cells[head:max(end, head + 1)])) or any(_TITLE.search(c) and len(c.split()) <= 12 for c in cells[max(0, head - 6):head])
-
-
-def _opened_before(cells: list[str]) -> bool:
-    """The page before ends with the heading of a price form whose first line stands on this page."""
-    head = _head(cells, len(cells) - 1) if cells else None
-    return head is not None and _asks_money(cells, head, len(cells) - 1) or any(_TITLE.search(c) and len(c.split()) <= 12 for c in cells[-8:])
+    names = [c for c in cells[head:min(max(end, head + 1), head + 16)] if len(c.split()) <= 20]
+    return any(_MONEY.search(c) and not _NO_MONEY.search(c) for c in names), any(map(_OTHER.search, names))
 
 
 def _set_already(cells: list[str], item: int) -> bool:
-    """The buyer printed the amount itself ('Rs. 4,000' a day for a citizen's booking), on a page that names no bid or quotation."""
+    """The buyer printed the amount itself ('Rs. 4,000' a day for a citizen's booking), and nothing on the page asks for a quotation."""
     row = []
     for c in cells[item + 1:item + 17]:
-        if _ITEM.match(c) and not _PRINTED.search(c) and len(c.split()) > 1 and row and re.match(r"\W*\d", c) and not re.match(r"\W*\d+\s*(?:or|days?|months?|years?)\b", c, re.I):
-            break
+        if row and re.match(r"\W*\d", c) and len(c.split()) > 1 and not _PRINTED.search(c) and not re.match(r"\W*\d+\s*(?:,|or\b|to\b|days?|months?|years?)", c, re.I):
+            break  # the next item
         row.append(c)
-    return any(map(_PRINTED.search, row)) and not any(_TITLE.search(c) and len(c.split()) <= 12 for c in cells)
+    return any(map(_PRINTED.search, row)) and not any(_TO_FILL.search(c) and not _PROSE.search(c) for c in cells)
 
 
 def _number(row: dict) -> int | None:
@@ -86,30 +85,51 @@ def _number(row: dict) -> int | None:
 
 def split(rows: list[dict[str, Any]], pages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(lines to quote, lines of other tables). A table that runs on from the page before is what it was there."""
-    running, cells_of = _running(pages), {}
+    files: dict[str, dict[int, list[str]]] = {}
     for p in pages:
-        cells_of[p["file"], p["page"]] = _cells(str(p.get("text") or ""), running[p["file"]])
+        files.setdefault(p["file"], {})[p["page"]] = _all_cells(str(p.get("text") or ""))
+    for of in files.values():
+        gone = _headers(list(of.values()))
+        for n, cells in of.items():
+            of[n] = [c for c in cells if _flat(c) not in gone]
     kept, aside = [], []
-    before: tuple[tuple[str, int], int | None, bool] | None = None  # place, item number and verdict of the line before
+    before: tuple[str, int, int | None, str] | None = None  # file, page, item number and verdict of the line before
     where, start = None, 0
+    tables: dict[tuple, str] = {}  # one heading, one verdict: the first item decides
     for r in rows:
-        place = r["file"], r["page"]
-        cells = cells_of.get(place, [])
-        start = start if place == where else 0
-        item = _find(cells, r["text"], start)
-        where, start = place, (item or 0)
+        place, n = (r["file"], r["page"]), _number(r)
+        of = files.get(r["file"], {})
+        cells, last = of.get(r["page"], []), of.get(r["page"] - 1, [])
+        item = _find(cells, r["text"], start if place == where else 0)
+        if item is None:  # its words run over the page break
+            item = _find(cells + of.get(r["page"] + 1, []), r["text"])
+            cells = cells + of.get(r["page"] + 1, [])
+        where, start = place, item or 0
         head = _head(cells, item) if item is not None else None
-        n = _number(r)
-        if item is None:
-            ok = False
+        goes_on = before and before[0] == r["file"] and r["page"] - before[1] in (0, 1) and (n is None or before[2] is None or n > before[2] or n == before[2] and place[1] == before[1])
+        if not _flat(r["text"]):
+            verdict = OTHER  # a dash is no item
+        elif item is None:
+            verdict = UNSURE
+        elif (*place, head) in tables and head is not None:
+            verdict = tables[*place, head]
         elif head is not None:
-            ok = _asks_money(cells, head, item)
-        elif before and before[0][0] == place[0] and place[1] - before[0][1] in (0, 1) and (n is None or before[1] is None or n >= before[1]):
-            ok = before[2]
+            money, other = _columns(cells, head, item)
+            titled = _title(cells[:head]) or _title(last)
+            verdict = PRICE if money else OTHER if other and not titled else PRICE if titled and not other else UNSURE
+        elif goes_on:
+            verdict = before[3]
+        elif _title(cells[:item]) or _title(last[-12:]):
+            verdict = PRICE
         else:
-            ok = any(map(_label, cells[:item + 1])) or any(_TITLE.search(c) and len(c.split()) <= 12 for c in cells[:item]) \
-                or _opened_before(cells_of.get((place[0], place[1] - 1), []))
-        ok = ok and not _set_already(cells, item)
-        before = place, n, ok
-        (kept if ok else aside).append(r)
+            verdict = UNSURE
+        if item is not None and not _title(cells[:item]) and not _title(last) and _set_already(cells, item):
+            verdict = OTHER
+        if head is not None:
+            tables.setdefault((*place, head), verdict)
+        before = (*place, n, verdict)
+        if verdict == OTHER:
+            aside.append(r)
+        else:
+            kept.append({**r, "no_price_column": True} if verdict == UNSURE else r)
     return kept, aside

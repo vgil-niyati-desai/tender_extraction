@@ -11,7 +11,7 @@ sys.path[:0] = [p for p in (str(HERE), str(HERE.parent)) if p not in sys.path]
 import score_cpf as S  # noqa: E402
 
 SHOWN = ("commercial_terms", "price_rules", "price_schedule", "block_status", "evaluation_method")
-FINE = ("could not be read from the scan", "rows were left out", "prints the RFP again")  # said on the page; anything else means that a question got no proper answer
+FINE = ("could not be read from the scan", "rows were left out", "prints the RFP again", "no price form was found")  # said on the page; anything else means that a question got no proper answer
 
 
 def read(files: list[dict[str, Any]], out: Path) -> dict[str, Any]:

@@ -36,6 +36,7 @@ from .kind_gate import kinds as gate_kinds
 from .kind_gate.gate import UTV, gate_tq
 from .kind_gate.run import run_tq
 from .qualify import link
+from .rubric.normalise import MARKS_NOT_FOUND, marks_not_found
 from .storage import utc_now, write_json_atomic
 
 logger = logging.getLogger(__name__)
@@ -424,7 +425,7 @@ def start_check(job_id: str, request: Request) -> JSONResponse:
         if not isinstance(rubric, dict):
             raise HTTPException(409, ec.MSG_NO_RUBRIC)
         if not active_rows(rubric):
-            raise HTTPException(409, MSG_NO_ROWS)
+            raise HTTPException(409, MARKS_NOT_FOUND if marks_not_found(rubric) else MSG_NO_ROWS)
         if not PMS_CHECK():
             raise HTTPException(503, ec.MSG_NO_PMS)
         state = _reconcile(job_id, directory)

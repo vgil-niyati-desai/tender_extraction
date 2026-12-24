@@ -4,6 +4,11 @@ import Analysis, { SECTIONS } from '../Analysis.jsx'
 import { AnalysisContext } from '../components/ui.jsx'
 import { CommercialTerms } from '../sections/Commercial.jsx'
 import { PriceSheet } from '../sections/FinancialBid.jsx'
+import diprl from './fixtures/diprl-pmu-rubric.json'
+import { buildView } from '../lib/adapter.js'
+import { computeReadiness } from '../lib/desk.js'
+import Technical from '../sections/Technical.jsx'
+import Decision from '../sections/Decision.jsx'
 import { TERM_GROUPS, countFlags, gapsOf, groupTerms } from '../lib/commercial.js'
 
 const block = (more) => ({ state: 'found', complete: true, warnings: [], counts: { pages: 9, pages_answered: 9, pages_blank: 0 }, ...more })
@@ -146,4 +151,24 @@ it('lists lines of a table without prices apart, never as lines to quote', () =>
   expect(page).toMatch(/1 line is not listed here[\s\S]*Database Server VM[\s\S]*p\.55/)
   expect(page).not.toContain('pl:PL-9')
   expect(html(<PriceSheet data={DATA} />)).not.toContain('not listed here')
+})
+
+it('marks a line whose table showed no price column', () => {
+  const line = { ...DATA.price_lines[0], no_price_column: true }
+  expect(html(<PriceSheet data={{ ...DATA, price_lines: [line] }} />)).toContain('no price column was seen')
+  expect(html(<PriceSheet data={DATA} />)).not.toContain('no price column was seen')
+})
+
+it('says on the Technical and the Decision tab that a marks table was not found, never that there is none', () => {
+  const { tq_criteria: _rows, ...rest } = diprl
+  const tab = (method, Tab) => {
+    const view = buildView({ ...rest, tq_criteria: [], evaluation_method: method })
+    return renderToStaticMarkup(<AnalysisContext.Provider value={{ view, desk: {}, readiness: computeReadiness(view, {}), deskActions: {}, openSource: () => {}, sectionHref: () => '#', printAll: true }}><Tab /></AnalysisContext.Provider>)
+  }
+  for (const Tab of [Technical, Decision]) {
+    const lost = tab({ type: 'QCBS', technical_weight: 0.7, commercial_weight: 0.3 }, Tab)
+    expect(lost).toContain('The marks table was not found. Look for it in the tender.')
+    expect(lost).not.toMatch(/has no technical marks|No technical scoring|eligibility and price/)
+    expect(tab({ type: 'L1' }, Tab)).toMatch(/has no technical marks/)
+  }
 })

@@ -413,5 +413,8 @@ def add(rubric: dict, pages: list[dict], amendments: list[tuple[str, list[dict]]
     for name in BLOCKS:
         rubric[name] = blocks[name]
         rubric.setdefault("block_status", {})[name] = {"state": state[name], "complete": not warnings, "warnings": warnings, "not_read": got.not_read, "dropped": got.dropped, "counts": counts, "look": look.get(name, [])}
-    rubric["block_status"]["price_schedule"]["set_aside"] = aside  # printed, but in no table that asks for a price: shown apart, never as a line to quote
+    form = rubric["block_status"]["price_schedule"]
+    form["set_aside"] = aside  # printed, but in a table of another kind: shown apart, never as a line to quote
+    if aside and form["state"] == NONE:  # nothing is left: the price form may still be among them, or on a page that gave no line
+        form.update(complete=False, warnings=[*form["warnings"], f"no price form was found; all {len(aside)} lines that were read stand in tables of another kind: {_places(aside)}"])
     return gaps_of(rubric)

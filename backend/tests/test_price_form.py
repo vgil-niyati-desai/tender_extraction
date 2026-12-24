@@ -18,8 +18,8 @@ def _split(lines, *pages):
 
 
 def test_a_technical_parts_list_is_no_price_form():
-    lines = [(1, "1", "Core banking licence"), (1, "2", "Training of staff"), (2, "1", "Database Server VM"), (2, "2", "Backup Server VM")]
-    assert _split(lines, (1, FORM), (2, PARTS)) == (["Core banking licence", "Training of staff"], ["Database Server VM", "Backup Server VM"])
+    lines = [(1, "1", "Core banking licence"), (1, "2", "Training of staff"), (3, "1", "Database Server VM"), (3, "2", "Backup Server VM")]
+    assert _split(lines, (1, FORM), (2, "Terms of payment"), (3, PARTS)) == (["Core banking licence", "Training of staff"], ["Database Server VM", "Backup Server VM"])
 
 
 def test_a_table_that_runs_on_is_what_it_was_on_the_page_before():
@@ -27,40 +27,62 @@ def test_a_table_that_runs_on_is_what_it_was_on_the_page_before():
     assert _split([(1, "2", "Backup Server VM"), (2, "3", "Jump Server")], (1, PARTS), (2, "3\nJump Server\n1"))[0] == []
 
 
-def test_the_heading_may_stand_at_the_end_of_the_page_before():
-    row = "1 Core banking licence Nos 2"
-    assert _split([(2, "1", "Core banking licence")], (1, "Terms\nFINANCIAL BID FORMAT\nPart A\nSl. No. Item Unit Qty"), (2, row))[1] == []
-    assert _split([(2, "1", "Core banking licence")], (1, "Terms\nSl. No. Item Unit Qty"), (2, row))[0] == []
-
-
-def test_two_tables_on_one_page_are_judged_apart():
-    assert _split([(1, "1", "Core banking licence"), (1, "1", "Database Server VM")], (1, FORM + "\n" + PARTS)) == (["Core banking licence"], ["Database Server VM"])
-
-
 def test_a_header_printed_on_every_page_says_nothing_about_the_table():
     head = "REQUEST FOR PROPOSAL, TECHNICAL AND FINANCIAL BID\n"
-    pages = [(n, head + PARTS.replace("VM", f"VM{n}")) for n in range(1, 6)]
+    pages = [(n, head + (PARTS.replace("VM", f"VM{n}") if n < 4 else "The bidder reads this.")) for n in range(1, 9)]
     assert _split([(3, "1", "Database Server VM3")], *pages)[0] == []
 
 
-def test_a_charge_the_buyer_has_set_is_not_quoted_and_an_empty_one_is():
-    fees = "Type\nCharges per day\nPenalty per day\nTemporary board up to 3 days\nS: Rs. 4,000\nA: Rs. 2,000\nSmall board up to 7 days\nS: Rs. 500"
-    assert _split([(1, "", "Temporary board up to 3 days")], (1, fees)) == ([], ["Temporary board up to 3 days"])
-    assert _split([(1, "", "Temporary board up to 3 days")], (1, "Type\nCharges per day\nTemporary board up to 3 days\n"))[1] == []
+def test_the_title_and_heading_of_a_long_price_file_count_on_every_page():
+    pages = [(n, f"PRICE SCHEDULE\nS.No.\nItem\nQty\nRate (Rs.)\n{n}\nModule number {n} licence\n1") for n in range(1, 7)]
+    kept, aside = price_form.split([dict(text=f"Module number {n} licence", file="rfp.pdf", page=n, item_no=str(n)) for n in range(1, 7)], [_page(n, x) for n, x in pages])
+    assert len(kept) == 6 and not aside and not any(r.get("no_price_column") for r in kept)
 
 
-@pytest.mark.parametrize("page", [
-    "Annexure\nSl No\nParticulars\nProduct name & version\nAmount (INR)\n1\nCore banking licence", "Rate card\nSr. No.\nItem\nUnit\n1\nCore banking licence\nNos",
-    "<table><tr><th>S.No.</th><th>Item</th><th>Unit Price Per Month</th></tr><tr><td>1</td><td>Core banking licence</td><td></td></tr></table>", "| Particulars | Total Cost |\n| Core banking licence | |"])
-def test_every_kind_of_price_form_stays(page):
-    assert _split([(1, "1", "Core banking licence")], (1, page))[1] == []
+ROWS = "1\nCore banking licence\nNos\n2\n2\nTraining of staff\nLot\n1"
+TWO = [(1, "1", "Core banking licence"), (1, "2", "Training of staff")]
 
 
-def test_a_line_set_aside_is_no_line_to_quote_and_is_named():
-    rubric = _add([dict(topic="price_line", page=1, text="Database Server VM", item_no="1", quantity="2")], [_page(1, PARTS)])[0]
+@pytest.mark.parametrize("above", [
+    "BILL OF QUANTITIES\nS.No.\nItem\nUnit\nQty\nTotal (in figures)", "S.No.\nItem\nUnit\nMonthly fee", "S.No.\nItem\nUnit\nQty\nTotal value (excl. GST)", "S.No.\nItem\nQty\nBasic\nGST %\nTotal", "S.No.\nItem\nDiscount offered in %",
+    "Format for submission of the price bid to be given on the letterhead of the bidder\nS.No.\nItem\nUnit\nQty", "PRICE BID\n" + "\n".join(f"Note {n}: the bidder shall fill every row" for n in range(8)) + "\nS.No.\nItem\nUnit\nQty",
+    "QUOTATION\nS.No.\nItem\nUnit\nQty", "वित्तीय बोली\nक्र.सं.\nमद\nमात्रा\nदर\nराशि", "Part B\nS.No.\nItem\nYear 1\nYear 2\nYear 3", "Annexure D: Financial Bid Format\nItem\nDescription\nAmount (INR)", "S.No.\nComponent\nSpecification\nQty\nUnit Rate"])
+def test_c38_every_wording_of_a_price_form_keeps_its_lines(above):
+    kept, aside = price_form.split([dict(text=t, file="rfp.pdf", page=p, item_no=n) for p, n, t in TWO], [_page(1, above + "\n" + ROWS)])
+    assert len(kept) == 2 and not aside and not any(r.get("no_price_column") for r in kept)
+
+
+def test_c38_page_breaks_lose_no_line():
+    head = "PRICE BID\nS.No.\nItem\nRate (Rs.)\n"
+    assert _split([(1, "7", "Annual maintenance of the core banking application")], (1, head + "7\nAnnual maintenance of the"), (2, "core banking application\nYear"))[1] == []
+    assert _split([(1, "1", "Core banking licence"), (3, "9", "Helpdesk")], (1, head + "1\nCore banking licence"), (2, "notes to the table"), (3, "9\nHelpdesk\nLot"))[1] == []
+    assert _split([(1, "1", "Core banking licence"), (2, "1", "Annual support")], (1, head + "1\nCore banking licence"), (2, "Part B: recurring\n1\nAnnual support\nYear"))[1] == []
+
+
+def test_c38_an_empty_column_to_quote_beats_a_printed_ceiling_and_a_set_fee_is_no_line():
+    ceiling = "S.No.\nItem\nCeiling rate\nQuoted rate\n5\nMan-month of a developer\nRs. 1,50,000"
+    assert _split([(2, "5", "Man-month of a developer")], (1, "PRICE BID"), (2, ceiling))[1] == _split([(2, "5", "Man-month of a developer")], (1, "Terms"), (2, ceiling))[1] == []
+    fees = "Type\nTime limit\nCharges per day\nTemporary board\nUp to 3 days;\n1, 2 or 3\nS: Rs. 4,000\nA: Rs. 2,000\nSmall board\nS: Rs. 500"
+    assert _split([(1, "", "Temporary board")], (1, fees)) == ([], ["Temporary board"])
+
+
+@pytest.mark.parametrize("head", ["Component\nRemarks (cost borne by bidder)", "Criteria\nMarks", "Milestone\n% of project cost", "Particulars\nOrder amount", "Component\nSpecification\nQty\nRemarks", "Event\nPenalty"])
+def test_c38_a_table_of_another_kind_is_set_aside(head):
+    assert _split([(1, "1", "Core banking licence")], (1, f"S.No.\n{head}\n1\nCore banking licence"))[0] == []
+
+
+def test_c38_when_nothing_proves_either_the_line_stays_and_says_so():
+    for page, title in ((ROWS, ""), ("S.No.\nItem\nUnit\nQty\n" + ROWS, ""), (PARTS.replace("Database Server VM", "Core banking licence"), "Price bid")):  # a parts list right under a price title
+        kept, aside = price_form.split([dict(text="Core banking licence", file="rfp.pdf", page=2, item_no="1")], [_page(1, title), _page(2, page)])
+        assert not aside and kept[0]["no_price_column"] is True, page
+
+
+def test_c38_when_only_lines_of_other_tables_are_left_the_block_is_not_complete():
+    rubric, _ = _add([dict(topic="price_line", page=1, text="Database Server VM", item_no="1", quantity="2")], [_page(1, PARTS)])
     status = rubric["block_status"]["price_schedule"]
-    assert rubric["price_schedule"] == [] and status["state"] == "none" and status["complete"]
+    assert rubric["price_schedule"] == [] and not status["complete"] and "no price form was found" in status["warnings"][-1] and "p.1" in status["warnings"][-1]
     assert [(x["text"], x["page"]) for x in status["set_aside"]] == [("Database Server VM", 1)]
+    assert rubric["block_status"]["commercial_terms"]["complete"] and any("no price form was found" in g for g in cf.gaps_of(rubric))
 
 
 def test_words_that_do_not_stand_on_the_page_are_never_a_line():
@@ -107,3 +129,18 @@ def test_a_lowest_price_tender_without_a_marks_table_is_whole(monkeypatch, tmp_p
 
 def test_only_the_missing_marks_table_is_let_through():
     assert set(normalise.FATAL_PROBLEMS) - set(normalise.REFUSED) == {"no technical scoring"}
+
+
+def test_c39_the_printed_report_says_the_marks_table_was_not_found(monkeypatch, tmp_path):
+    import pymupdf
+
+    from backend.app.rubric.report import write_rubric_report
+
+    def words(method):
+        got, _ = _run(tmp_path, monkeypatch, lambda a: a.update(tq_criteria=[], evaluation_method={**a["evaluation_method"], **method}))
+        write_rubric_report(tmp_path / "r.pdf", got.rubric, {}, got.complete)
+        with pymupdf.open(tmp_path / "r.pdf") as pdf:
+            return " ".join(" ".join(p.get_text() for p in pdf).split())
+
+    assert "The marks table was not found. Look for it in the tender." in words({"type": "QCBS"})
+    assert "marks table was not found" not in words({"type": "L1", "total_technical_marks": None, "technical_weight": None, "min_technical_score": None})

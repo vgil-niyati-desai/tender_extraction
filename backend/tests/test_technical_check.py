@@ -116,9 +116,12 @@ def test_never_checked_unknown_job_and_no_marks_table(client):
     assert client.get(f"/api/jobs/{job}/technical-evidence/status").json() == {"state": "never", "busy_other": None, "running": None, "last_attempt": None}
     assert client.get(f"/api/jobs/{job}/technical-evidence").json()["result"] is None
     assert client.get("/api/jobs/00000000-0000-0000-0000-000000000000/technical-evidence").status_code == 404
-    bare = _job(client, {**RUBRIC, "tq_criteria": []})
+    bare = _job(client, {**RUBRIC, "tq_criteria": [], "evaluation_method": {"type": "L1"}})
     r = _check(client, bare)
     assert r.status_code == 409 and r.json()["detail"] == technical_check.MSG_NO_ROWS
+    lost = _job(client, {**RUBRIC, "tq_criteria": [], "evaluation_method": {"type": "QCBS", "technical_weight": 0.7}})  # C39: the table exists or was missed
+    r = _check(client, lost)
+    assert r.status_code == 409 and r.json()["detail"] == "The marks table was not found. Look for it in the tender."
 
 
 def test_a_check_runs_on_a_snapshot_with_the_gate_and_is_audited(client, monkeypatch):
