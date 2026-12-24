@@ -159,3 +159,65 @@ def test_a_degree_on_the_staff_record_needs_no_page():  # DECISIONS 22
     assert by_id(S.score(key(), seen))["h"]["right"]
     seen[S.BLOCK][0]["parts"][-1]["proof"][0]["degree_on_record"] = False
     assert not by_id(S.score(key(), seen))["h"]["right"]
+
+
+# ---------------------------------------------------------------- judge()
+
+MANAGER, ENGINEERS = {"role": "Project manager", "count": 1}, {"role": "Network engineer", "count": 2}
+
+
+@pytest.mark.parametrize("text, roles, want", [
+    ("Project manager 5 marks; network engineers 2 marks each, maximum 4", [MANAGER, ENGINEERS], (9, [(5, 5), (4, 4)], None)),
+    ("5 marks", [MANAGER], (5, None, False)), ("Project manager: 5 marks", [MANAGER], (5, [(5, 5)], None)),
+    ("5 years: 2 marks; 10 years: 5 marks", [MANAGER], (5, None, True)), ("Team quality, maximum 10 marks", [MANAGER, ENGINEERS], (10, None, False)),
+    ("Network engineer 2 marks each, maximum 10", [ENGINEERS], (10, [(4, 10)], None)), ("by the committee", [MANAGER], (None, None, None)), (None, [MANAGER], (None, None, None))])
+def test_marks_in_words(text, roles, want):
+    got = S.marks_of(text, roles)
+    assert (got.get("max_marks"), got.get("role_marks") and [(o["earns"], o["most"]) for o in got["role_marks"]], got.get("marks_by_steps")) == want
+
+
+def _judge(tmp_path, monkeypatch, rows, people=(), payroll=44, on_return=(), when="14.10.2026"):
+    from backend.app.qualify import pipeline as qualify
+    from test_qualify_staff_roles import PMS, ecr_pages
+
+    pms = PMS(people)
+    paper = {"id": "e1", "document_type": "PF Return (ECR)", "issue_date": "2026-09-10", "file_name": f"EPF ECR return, wage month Aug 2026 ({payroll} members).pdf"}
+    pms.docs["e1"], ask = (paper, ecr_pages(payroll, None, on_return)), pms.get
+    pms.get = lambda command, **a: {"company_documents": [dict(paper)]} if command == "company" else ask(command, **a)
+    monkeypatch.setattr(S, "snapshots", lambda: pms)
+    real = qualify.run
+    monkeypatch.setattr(qualify, "run", lambda *a, **k: real(*a, **k, llm=qualify.QualifyLLM(enabled=False, unguarded="test of the rules alone")))
+    base = {"title": "t", "evidence_required": None, "category": "personnel", "stage": "bid", "status": "active", "clause": "4", "rfp_page": "p.31-32", "as_on": None, "who_counts": None, "who_counts_silent": True, "marks": None}
+    got = S.judge({"tender_meta": {"title": "Library", "authority": "Board", "final_submission_date": when, "bid_date_source": "notice"}, S.BLOCK: [{**base, **r} for r in rows]}, tmp_path / "out")
+    json.dumps(got)
+    return {r["id"]: r for r in got["rows"]}, got
+
+
+def test_judge_answers_every_row_once_with_people_papers_and_marks(tmp_path, monkeypatch):
+    from test_qualify_staff_roles import cv_text, manager
+
+    rows = [{"id": "a", "requirement": "The bidder must have at least 40 employees on its payroll.", "personnel": [{"role": "employee", "count": 40}]},
+            {"id": "b", "requirement": "Project manager. Two network engineers.", "stage": "scoring", "evidence_required": "CVs", "marks": "Project manager 5 marks; network engineers 2 marks each, maximum 4",
+             "personnel": [MANAGER, ENGINEERS]},
+            {"id": "c", "requirement": "Support staff after award", "stage": "post_award", "personnel": [MANAGER]},
+            {"id": "d", "requirement": "At least 45 employees", "personnel": [{"role": "employees", "count": 45}]}]
+    got, whole = _judge(tmp_path, monkeypatch, rows, [manager(), {"designation": "NETWORK ENGINEER", "cvs": [cv_text("Network Engineer", "Jan 2015")]}])
+    assert [r["id"] for r in whole["rows"]] == ["a", "b", "c", "d"] and whole["bid_date"] == "2026-10-14"
+    assert got["a"]["verdict"] == M and any(e["document"] == "e1" and e["page"] == 1 for p in got["a"]["parts"] for e in p["proof"])
+    assert (got["b"]["verdict"], got["b"]["proven_marks"], got["b"]["possible_marks"], got["b"]["max_marks"]) == (P, 5, 4, 9)
+    assert {"staff_id": "p1", "for": "Project manager: work in the role", "shown": True, "papers": ["cv1-0"]} in got["b"]["people"]
+    assert got["c"]["verdict"] == U and "not judged" in got["c"]["error"] and got["d"]["verdict"] != M
+
+
+def test_judge_uses_the_day_the_tender_names(tmp_path, monkeypatch):
+    rows = [{"id": i, "requirement": "At least 40 employees on its payroll", "as_on": day, "personnel": [{"role": "employees", "count": 40}]} for i, day in (("then", "31.03.2026"), ("now", "last day of the bid"), ("too", "as on 30th September, 2026"))]
+    got, _ = _judge(tmp_path, monkeypatch, rows)
+    assert (got["then"]["verdict"], got["now"]["verdict"], got["too"]["verdict"]) == (U, M, M)  # the return on file is of August 2026
+
+
+def test_judge_stops_on_a_date_it_cannot_read_and_on_two_rows_with_one_id(tmp_path, monkeypatch):
+    one = {"id": "a", "requirement": "At least 40 employees", "personnel": [{"role": "employees", "count": 40}]}
+    with pytest.raises(ValueError, match="last day"):
+        _judge(tmp_path, monkeypatch, [one], when="soon")
+    with pytest.raises(ValueError, match="same id"):
+        _judge(tmp_path / "x", monkeypatch, [one, one])

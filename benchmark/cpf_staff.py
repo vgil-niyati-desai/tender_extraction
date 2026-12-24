@@ -1,6 +1,6 @@
-"""Key staff for the runner of the sealed set (issue_board/integration/CATEGORY_RUN_CONTRACT.md): ``read(files, out)`` and ``score(key, got)``.
+"""Key staff for the runner of the sealed set (issue_board/integration/CATEGORY_RUN_CONTRACT.md): ``judge(rubric, out)``, ``read(files, out)`` and ``score(key, got)``.
 
-``read`` takes one tender through the app's own steps: the whole rubric (the verdicts need its bid date, corrigenda and marks table), the staff rows, and their check
+``judge`` gives the app's verdict on finished staff rows (issue_board/integration/STAFF_RUN_CONTRACT.md); it decides the sealed run, scored by the runner. ``read`` takes one tender through the app's own steps: the whole rubric (the verdicts need its bid date, corrigenda and marks table), the staff rows, and their check
 against the two PMS snapshots (company papers with the payroll returns, and staff with CVs and certificates). ``score`` compares one tender of the key with that;
 the fields it needs of a key row are in ``issue_board/categories/FORMAT_STAFF.md``. Whether a cited paper really proves a Meets (DECISIONS 13, 13a) is for the
 key's owner to say: every row carries its verdict, its parts and their papers."""
@@ -86,6 +86,110 @@ def read(files: list[dict[str, Any]], out: Path) -> dict[str, Any]:
     return shown(result.rubric, judged, [*whole, *result.block_gaps, *result.issues], {n: f["id"] for n, f in named.items()})
 
 
+# ---------------------------------------------------------------- finished rows, judged by id (integration/STAFF_RUN_CONTRACT.md)
+
+_MARKS = re.compile(r"(\d+(?:\.\d+)?)\s*(?:marks?|points?)\b(\s*(?:each|per)\b)?|\b(?:marks?|points?)\s*[:=\-–]\s*(\d+(?:\.\d+)?)", re.I)
+_MOST = re.compile(r"\bmax(?:imum)?\.?\s*(?:of\s+)?(?:marks?|points?)?\s*[:=\-–]?\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:marks?|points?)?\s*\(?max", re.I)
+
+
+def _number(m: re.Match) -> float:
+    return float(next(x for x in m.groups() if x and re.fullmatch(r"\d+(?:\.\d+)?", x)))
+
+
+def _stem(text: Any) -> set[str]:
+    return {re.sub(r"s$", "", w) for w in _words(text)}
+
+
+def marks_of(text: Any, personnel: list[dict[str, Any]]) -> dict[str, Any]:
+    """The marks rule of a row, given in words, in the fields of an app row: ``marking``, ``max_marks``, and ``role_marks`` where every role has marks of its own.
+    What is not clear is left to a person: marks in steps are never full marks for the lowest step."""
+    text = " ".join(str(text or "").split())
+    if not text:
+        return {}
+    said = [s for s in re.split(r";\s*|(?<=[a-z)])\.\s+|\n", text) if _MARKS.search(s)]
+    own: list[dict[str, Any] | None] = []
+    for p in personnel:
+        role = _stem(p.get("role"))
+        mine = [s for s in said if role and _share(role, _stem(s)) >= SAME]
+        values = [m for s in mine for m in _MARKS.finditer(_MOST.sub(" ", s) if _MARKS.search(_MOST.sub(" ", s)) else s)]
+        if len(mine) == 1 and len({_number(m) for m in values}) == 1:
+            one, each, cap = _number(values[0]), bool(values[0].group(2)), _MOST.search(mine[0])
+            need = max(1, int(p.get("count") or 1))
+            most = _number(cap) if cap else one * need if each else one
+            own.append({"earns": min(most, one * need) if each else one, "most": most, "said": mine[0]})
+        else:
+            own.append(None)
+    whole = _MOST.search(text)
+    if len(personnel) > 1 and all(own) and len({o["said"] for o in own}) == len(own):
+        return {"marking": text, "max_marks": sum(o["most"] for o in own), "role_marks": own}
+    values = [_number(m) for m in _MARKS.finditer(text)]
+    if not values and not whole:
+        return {"marking": text}
+    most = max([_number(whole)] if whole else values)
+    if len(personnel) == 1 and own[0] and len(said) == 1:
+        return {"marking": text, "max_marks": max(most, own[0]["most"]), "role_marks": own}
+    return {"marking": text, "max_marks": most, "marks_by_steps": len(set(values)) > 1 or bool(values) and most not in values}
+
+
+def app_row(row: dict[str, Any]) -> dict[str, Any]:
+    """A finished row in the app's own fields. Nothing is guessed: the day the tender names is put behind its words, the rest keeps its name."""
+    from backend.app.qualify import patterns as P
+
+    out = {**row, "requirement": str(row.get("requirement") or row.get("title") or ""), "title": row.get("title") or "", "status": row.get("status") or "active", "category": "personnel",
+           "personnel": [dict(p) for p in row.get("personnel") or [] if p.get("role")]}
+    day = str(row.get("as_on") or "")
+    if day and not P.as_on_date(out["requirement"])[0]:
+        for said in (day, f"as on {day}"):
+            if P.as_on_date(said)[0]:
+                out["requirement"] += f" ({said})"
+                break
+    if row.get("stage") == "scoring":
+        out |= marks_of(row.get("marks"), out["personnel"])
+    return out
+
+
+def judge(rubric: dict[str, Any], out: Path) -> dict[str, Any]:
+    """The app's verdict on finished staff rows, each id exactly once: people by staff id, papers by part, marks for scored rows. ``verdict`` is before the kind gate."""
+    from backend.app.qualify import pipeline as qualify
+
+    rows = rubric.get(BLOCK) or []
+    ids = [str(r.get("id")) for r in rows]
+    if len(set(ids)) != len(ids):
+        raise ValueError("two rows have the same id")
+    pms = snapshots()  # before any question to the model
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    ours = {"tender_meta": rubric.get("tender_meta") or {}, "tq_criteria": [], "pq_criteria": [], BLOCK: [app_row(r) for r in rows]}
+    path = out / "rubric.json"
+    path.write_text(json.dumps(ours, ensure_ascii=False, indent=1), encoding="utf-8")
+    judged = qualify.run(path, out / "staff", pms=pms, block=BLOCK)["verdicts"] if rows else {"criteria": [], "tender": {}}
+    found = {str(c["id"]): c for c in judged["criteria"]}
+    if rows and not judged["tender"].get("bid_date"):
+        raise ValueError("the last day for bids could not be read")
+    return {"rows": [_answer(i, found.get(i)) for i in ids], "bid_date": judged["tender"].get("bid_date")}
+
+
+def _answer(id_: str, v: dict[str, Any] | None) -> dict[str, Any]:
+    if v is None:
+        return {"id": id_, "verdict": "Unable to Verify", "error": "the row was not judged: its stage or status is none the app judges", "parts": [], "people": [], "proven_marks": None, "possible_marks": None,
+                "needs_person_marks": None, "gaps": []}
+    parts, people = _parts(v), []
+    for p, said in zip(v.get("parts") or [], parts):
+        for who in p.get("people") or []:
+            label = re.compile(rf"\bstaff {re.escape(str(who.get('employee_code') or who['staff_id']))}(?!\w)")
+            people.append({"staff_id": who["staff_id"], "for": p.get("part"), "shown": who["shown"], "papers": list(dict.fromkeys(e["document"] for e in said["proof"] if e["document"] and label.search(str(e["shows"]))))})
+    return {"id": id_, "verdict": v.get("verdict"), "error": v.get("error"), "parts": parts, "people": people, "gaps": v.get("gaps") or [], "explanation": v.get("explanation"), "review_reasons": v.get("review_reasons") or [],
+            **{k: v.get(k) for k in ("proven_marks", "possible_marks", "needs_person_marks", "max_marks")}}
+
+
+def _parts(v: dict[str, Any]) -> list[dict[str, Any]]:
+    papers = {e["id"]: e for e in v.get("evidence") or []}
+    return [{"part": p.get("part"), "verdict": p.get("verdict"), "proof": [
+        {"document": e.get("pms_doc_id"), "file": e.get("file_name"), "date": e.get("document_date"), "page": e.get("page"), "quote": e.get("quote"), "shows": e.get("fact"),
+         "degree_on_record": bool((e.get("values") or {}).get("recorded_degree"))}
+        for i in p.get("evidence_ids") or [] if (e := papers.get(i))]} for p in v.get("parts") or []]
+
+
 def shown(rubric: dict[str, Any], judged: dict[str, Any], warnings: list[str], ids: dict[str, str]) -> dict[str, Any]:
     """The staff rows with verdict and papers, with the key's names for the files. ``verdict`` is the matcher's own; ``verdict_in_app`` is what is left of it behind
     the kind gate, which keeps every staff kind closed until this very measurement."""
@@ -97,13 +201,9 @@ def shown(rubric: dict[str, Any], judged: dict[str, Any], warnings: list[str], i
     for r in rubric.get(BLOCK) or []:
         row = {k: r.get(k) for k in ("id", "title", "requirement", "staff_kind", "stage", "status", "page", "personnel", "evidence_required", "max_marks")} | {"file": ids.get(r.get("file"), r.get("file"))}
         if v := by_id.get(r["id"]):
-            papers = {e["id"]: e for e in v.get("evidence") or []}
             row |= {k: v.get(k) for k in ("verdict", "explanation", "gaps", "review_reasons", "proven_marks", "possible_marks", "needs_person_marks", "error")} | {
                 "verdict_in_app": gated.get(r["id"]),
-                "parts": [{"part": p.get("part"), "verdict": p.get("verdict"), "proof": [
-                    {"document": e.get("pms_doc_id"), "file": e.get("file_name"), "date": e.get("document_date"), "page": e.get("page"), "quote": e.get("quote"), "shows": e.get("fact"),
-                     "degree_on_record": bool((e.get("values") or {}).get("recorded_degree"))}
-                    for i in p.get("evidence_ids") or [] if (e := papers.get(i))]} for p in v.get("parts") or []]}
+                "parts": _parts(v)}
         rows.append(row)
     return {BLOCK: rows, "status": rubric["block_status"][BLOCK], "bid_date": (judged.get("tender") or {}).get("bid_date"), "warnings": warnings}
 

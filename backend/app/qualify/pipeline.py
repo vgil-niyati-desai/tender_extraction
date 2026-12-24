@@ -354,6 +354,8 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
             results.append(kinds.label(r))
             continue
         try:
+            if block:
+                staff.whose(ctx, crit)
             got = evaluate(ctx, crit)
             results.append(staff.with_marks(ctx, crit, got, rubric.get("tq_criteria") or []) if block else got)
         except Exception as error:  # noqa: BLE001 - one criterion failing is reported, never turned into a verdict

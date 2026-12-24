@@ -646,3 +646,55 @@ def test_r9_a_recorded_degree_carries_the_degree_and_nothing_else():
     ask = lambda name, kind: enforce_part({"part": name, "check_type": kind, "verdict": MEETS, "evidence_ids": ["E1"]}, proof)["verdict"]  # noqa: E731
     assert ask("Project Manager: degree", "staff_roles") == MEETS
     assert ask("Project Manager: years of experience", "staff_roles") == PARTIAL and ask("ISO: degree", "certification") == PARTIAL
+
+
+# ---------------------------------------------------------------- finished rows of another author (integration/STAFF_RUN_CONTRACT.md)
+
+def test_a_row_with_a_number_of_people_and_a_role_is_checked_for_both(tmp_path):
+    both = {"requirement": "The bidder must have at least 100 employees on its payroll and a Project Manager", "stage": "bid", "category": "personnel", "evidence_required": "CVs",
+            "personnel": [{"role": "employee", "count": 100}, {"role": "Project Manager", "count": 1}]}
+    got = _scored(tmp_path, both, payroll=160, register=200, people=[manager()])["criteria"][0]
+    assert got["verdict"] == MEETS and {p["part"].split(":")[0] for p in got["parts"]} >= {"Project Manager"} and any(p["part"].startswith("At least 100") for p in got["parts"])
+    assert _scored(tmp_path, both, payroll=60, register=200, people=[manager()])["criteria"][0]["verdict"] == PARTIAL
+    assert _scored(tmp_path, both, payroll=160, register=200)["criteria"][0]["verdict"] == PARTIAL
+
+
+@pytest.mark.parametrize("said", ["employees are needed", "Forty employees are needed", "Staff strength"])
+def test_a_number_that_stands_only_beside_the_role_is_read(tmp_path, said):
+    row_ = {"requirement": said, "stage": "bid", "category": "personnel", "personnel": [{"role": "employee", "count": 40}]}
+    assert _scored(tmp_path, row_, payroll=60)["criteria"][0]["verdict"] == MEETS
+    assert _scored(tmp_path, row_, payroll=30)["criteria"][0]["verdict"] != MEETS
+
+
+@pytest.mark.parametrize("role", ["proposed team", "key personnel", "Team structure", "Project team", "key experts"])
+def test_a_team_without_positions_is_judged_by_a_person(tmp_path, role):
+    lead = {"designation": "TEAM LEADER", "cvs": [cv_text("Team Leader", "Jan 2012")]}
+    row_ = {"requirement": "Quality of the proposed team", "stage": "scoring", "category": "personnel", "max_marks": 10, "evidence_required": "CVs", "personnel": [{"role": role, "count": None}]}
+    got = _scored(tmp_path, row_, people=[lead])["criteria"][0]
+    assert (got["verdict"], got["proven_marks"], got["needs_person_marks"]) == (UTV, 0, 10)
+
+
+@pytest.mark.parametrize("words, every", [("A person holding CEH and CISA", True), ("A person holding CEH, CISA", True), ("A person holding CEH or CISA", False), ("any one of CEH, CISA", False), ("a security expert", True)])
+def test_a_list_of_certificates_asks_each_unless_the_tender_says_or(words, every):
+    ctx = Ctx(staff.OwnStaff(PMS([])), QualifyLLM(enabled=False, unguarded="test"), BID, {})
+    [(_, asks, _, _)] = staff._roles(ctx, {"requirement": words, "personnel": [{"role": "Security Officer", "certifications": ["CEH", "CISA"]}]})
+    assert asks.get("certificate" if every else "certificate_any") == {"CEH", "CISA"} and ("certificate_any" in asks) is not every
+
+
+@pytest.mark.parametrize("words, rule", [
+    ("employees of the bidder; staff of sister companies are not considered", "out"), ("Only own payroll; no group company staff", "out"), ("excludes subsidiaries", "out"), ("group companies count too: they shall be considered", ""),
+    ("own payroll", "ask"), ("not only the bidder but also its group companies", "ask")])
+def test_the_words_a_row_carries_on_whose_staff_counts(words, rule):
+    assert staff.words_on_staff(words)[0] == rule
+
+
+def test_each_row_goes_by_its_own_words_on_whose_staff_counts():
+    someone = manager(company="Fintech")
+    open_, shut = {**row(1), "who_counts": None, "who_counts_silent": True}, {**row(2), "who_counts": "staff of group companies are not considered", "who_counts_silent": False}
+    pms = staff.OwnStaff(PMS([someone]))
+    ctx = Ctx(pms, QualifyLLM(enabled=False, unguarded="test"), BID, {})
+    for r, verdict in ((open_, MEETS), (shut, UTV), (open_, MEETS)):
+        ctx.staff_rows, ctx._staff_plans = [r], {}
+        pms.for_row(r)
+        bag = EvidenceBag(r["id"])
+        assert finalize(r, staff.check_roles(ctx, r, bag), bag.items)["verdict"] == verdict

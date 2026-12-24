@@ -81,15 +81,38 @@ _BY_FIELD = re.compile(rf"\b(?:{_PEOPLE}|{_EXPERTS})\b", re.I)  # 'professionals
 def role_row(crit: dict[str, Any]) -> bool:
     """The row names a role to be filled by a person, and is no plain headcount or count of certified people."""
     roles = [p for p in crit.get("personnel") or [] if isinstance(p, dict) and p.get("role")]
-    return bool(roles) and not any(C._GENERIC_ROLE.search(str(p["role"])) or _counted(p, crit) for p in roles)
+    return bool(roles) and len(named_roles(crit)) == len(roles)
+
+
+def named_roles(crit: dict[str, Any]) -> list[dict[str, Any]]:
+    """The roles of a row that a person fills; the others are numbers of people. A row can hold both ('100 employees and a project manager')."""
+    return [p for p in crit.get("personnel") or [] if isinstance(p, dict) and p.get("role") and (is_a_team(p) or not C._GENERIC_ROLE.search(str(p["role"])) and not _counted(p, crit))]
+
+
+_TEAM = re.compile(r"\b(?:key|proposed|project|core|dedicated)\s+(?:\w+\s+)?(?:personnel|staff|professionals?|experts?|people|persons|employees|resources|manpower|teams?)\s*$|\bteams?(?:\s+(?:structure|composition|members?|strength))?\s*$|"
+                   r"\b(?:CVs?|profiles?|organi[sz]ation\s+chart|deployment\s+plan)\b", re.I)
+
+
+def is_a_team(role: dict[str, Any]) -> bool:
+    """'Proposed team', 'key personnel': people nobody has named by position. No title of a CV shows them, a person judges them."""
+    return bool(_TEAM.search(str(role["role"]))) and (role.get("count") or 0) <= 1
 
 
 _PAID = re.compile(r"\bpay\s?roll|\bon[\s-]?rolls?\b|\bon\s+(?:its|the|their)\s+rolls?\b", re.I)
 
 
+_ONE_OF_THEM = re.compile(r"^\s*(?:(?:permanent|regular|full[\s-]?time|on-?roll|own)\s+)*(?:employee|person|staff\s+member|(?:(?:IT|software|technical|qualified|technically\s+qualified)\s+)+(?:professional|person|employee|expert))\s*$", re.I)
+
+
 def _counted(role: dict[str, Any], crit: dict[str, Any]) -> bool:
-    """A number of people and no role: 'employees in India', or a group described by a field that must be on the payroll."""
+    """A number of people and no role: 'employees in India', 40 of 'employee', or a group described by a field that must be on the payroll."""
+    if _ONE_OF_THEM.search(str(role["role"])) and (role.get("count") or 0) > 1:
+        return True
     return bool(_PLAIN_COUNT.search(str(role["role"])) or _BY_FIELD.search(str(role["role"])) and _PAID.search(str(crit.get("requirement") or "")))
+
+
+def _many(role: str) -> str:
+    return re.sub(r"\b(employee|person|professional|expert|member|engineer|developer)$", r"\1s", role.strip(), flags=re.I)
 
 
 def _for_the_headcount(crit: dict[str, Any]) -> dict[str, Any]:
@@ -99,15 +122,16 @@ def _for_the_headcount(crit: dict[str, Any]) -> dict[str, Any]:
     if not odd or len(odd) != len(roles):
         return crit
     said, one = str(crit.get("requirement") or ""), odd[0]
-    if len(odd) == 1 and one.get("count") and not re.search(r"\d", said):  # the number stands in another cell of the table
-        said = f"{said} (at least {int(one['count'])} {one['role']} on its payroll)"
+    if len(odd) == 1 and one.get("count") and not C._headcounts(said) and not C._ON_PAYROLL.search(said):  # the number stands in another cell of the table, or in words
+        many = _many(str(one["role"]))
+        said = f"{said} (at least {int(one['count'])} {many} on its payroll)"
     return {**crit, "requirement": said, "personnel": []}
 
 
 def rows(rubric: dict[str, Any]) -> list[dict[str, Any]]:
     """The staff rows a run judges: those that decide the bid or earn marks. What only the winner must bring is not judged. Rows about people say which check
     reads them: a headcount to be shown by an undertaking is still a headcount."""
-    return [{**r, "_types": [CHECK]} if role_row(r) else {**_for_the_headcount(r), "_types": ["personnel"]} if any(p.get("role") for p in r.get("personnel") or [] if isinstance(p, dict)) else r for r in rubric.get("staff_requirements") or []
+    return [{**r, "_types": [CHECK]} if role_row(r) else {**r, "_types": [CHECK, "personnel"]} if named_roles(r) else {**_for_the_headcount(r), "_types": ["personnel"]} if any(p.get("role") for p in r.get("personnel") or [] if isinstance(p, dict)) else r for r in rubric.get("staff_requirements") or []
             if (r.get("stage") or "bid") in ("bid", "scoring") and (r.get("status") or "active") == "active"]
 
 
@@ -163,12 +187,35 @@ def whose_staff(text: str) -> tuple[str, str]:
     return ("ask", unclear) if unclear else ("", "")
 
 
+def words_on_staff(text: str) -> tuple[str, str]:
+    """whose_staff for words that are known to be about whose staff counts: ('', '') only when they take the related companies in; not understood is 'ask'."""
+    said = " ".join(str(text).split())
+    taken = False
+    for s in re.split(r"(?<=[.;])\s+", said):
+        if not _OTHER_COMPANIES.search(s):
+            continue
+        if _LEFT_OUT.search(s) or re.search(r"\b(?:no|not|never|without|excludes?|only)\b", s, re.I) and not re.search(r"\bnot\s+only\b", s, re.I):
+            return "out", said
+        taken = taken or bool(_TAKEN_IN.search(s))
+    return ("", "") if taken else whose_staff(said) if whose_staff(said)[0] == "out" else ("ask", said)
+
+
+def whose(ctx: Ctx, row: dict[str, Any]) -> None:
+    if isinstance(ctx.pms, OwnStaff):
+        ctx.pms.for_row(row)
+
+
 class OwnStaff:
     """PMS as it is, with the staff of ``ALSO_OWN`` counted under ``OWN``, unless the tender leaves them out (``rule``: see staff_of_others)."""
 
     def __init__(self, pms: Any, rule: tuple[str, str] = ("", "")):
-        self._pms, self.rule = pms, rule
+        self._pms, self.rule, self._rule = pms, rule, rule
         self.also = () if rule[0] == "out" else ALSO_OWN
+
+    def for_row(self, row: dict[str, Any]) -> None:
+        """A row that carries the tender's words on whose staff counts (``who_counts``) goes by them, the others by the rule of the tender."""
+        self.rule = words_on_staff(row["who_counts"]) if str(row.get("who_counts") or "").strip() else ("", "") if row.get("who_counts_silent") else self._rule
+        self.also = () if self.rule[0] == "out" else ALSO_OWN
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._pms, name)
@@ -215,9 +262,13 @@ def _ask_note(ctx: Ctx) -> str:
 def personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str, Any]]:
     """Headcounts and counts of certified people of a staff row. The headcount is that of checks.check_personnel; a certified person counts only with the
     certificate itself (DECISIONS 13a), where that check goes by the staff register."""
+    if named := named_roles(crit):  # those have their own check
+        crit = _for_the_headcount({**crit, "personnel": [p for p in crit["personnel"] if p not in named]})
     parts = say_who_counts(ctx, C.check_personnel(ctx, crit, bag))
     ref = P.reference_date(crit.get("requirement") or "", ctx.bid_date)[0]
     parts = _payroll_rule(ctx, crit, bag, parts)
+    if (certified := {a["count"] for a in C._certified_counts(crit)[0]}) and not _PAID.search(str(crit.get("requirement") or "")):  # '10 staff with CISA' is no headcount of 10 beside it
+        parts = [p for p in parts if not ((m := re.match(r"At least (\d+) employees", str(p["part"]))) and int(m.group(1)) in certified)]
     for ask in C._certified_counts(crit)[0]:
         at = next((n for n, p in enumerate(parts) if p["part"] == ask["role"]), None)
         if at is not None:
@@ -748,10 +799,14 @@ def _need(role: dict[str, Any]) -> int:
 
 
 def _roles(ctx: Ctx, crit: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any], date | None, bool]]:
-    named = [p for p in crit.get("personnel") or [] if isinstance(p, dict) and p.get("role")]
+    named = named_roles(crit)
     ref = P.reference_date(crit.get("requirement") or "", ctx.bid_date)[0]
     out = []
     for p, a in zip(named, C._role_asks({"personnel": named})):
+        listed = {m.group(1).upper().replace(" ", "") for c in p.get("certifications") or [] if (m := C._CERT_NAMED.search(str(c)))}
+        if len(listed) > 1 and not _any_of(listed, crit):  # the list does not say it: without an 'or' in the tender's words all are asked
+            a = {**a, "certificate": (a.get("certificate") or set()) | listed, "certificate_any": a["certificate_any"] - listed}
+            a = a if a["certificate_any"] else {k: v for k, v in a.items() if k != "certificate_any"}
         if wanted := education.asked(p.get("qualification")):  # with the field, and every degree of 'MBA and a graduate in Engineering'
             a = {**{k: v for k, v in a.items() if k not in ("degree_kind", "branch")}, "degree": set().union(*(w["degrees"] for w in wanted)), "degrees_asked": wanted, "degree_papers": education.wants_papers(crit)}
         elif "degree" in a:
@@ -760,18 +815,29 @@ def _roles(ctx: Ctx, crit: dict[str, Any]) -> list[tuple[dict[str, Any], dict[st
     return out
 
 
+def _any_of(names: set[str], crit: dict[str, Any]) -> bool:
+    """The tender's own words ask one of these certificates and not each of them."""
+    text = str(crit.get("requirement") or "")
+    at = [m for m in C._CERT_NAMED.finditer(text) if m.group(1).upper().replace(" ", "") in names]
+    span = text[max(0, at[0].start() - 30):at[-1].end()] if len(at) > 1 else ""
+    return bool(re.search(r"/|\bor\b|\bany\b|\beither\b|\bone\s+of\b", span, re.I))
+
+
 def _plan(ctx: Ctx, crit: dict[str, Any]) -> dict[Any, dict[str, Any]]:
     """Who is proposed for which role, worked out once over all role rows of the tender. A row in another wording (a second version) gets a plan of its own."""
     key = lambda c: (c.get("id"), repr(c.get("personnel")), c.get("requirement"), c.get("evidence_required"))  # noqa: E731
     plans = ctx.__dict__.setdefault("_staff_plans", {})
-    every = [r for r in getattr(ctx, "staff_rows", []) if role_row(r)]
+    every = [r for r in getattr(ctx, "staff_rows", []) if named_roles(r)]
     group = every if key(crit) in {key(r) for r in every} else [crit]
     at = tuple(key(r) for r in group)
     if at not in plans:
         slots, apart = [], []  # apart: roles of a row whose tender lets one person hold several; only within one role are people counted once
         for r in group:
+            whose(ctx, r)
             shared = C._ROLES_MAY_SHARE.search(f"{r.get('requirement') or ''} {r.get('evidence_required') or ''}")
             for n, (role, asks, ref, stated) in enumerate(_roles(ctx, r)):
+                if is_a_team(role):
+                    continue
                 people = _people(ctx, str(role["role"]), ref)
                 found = [assess(ctx, p, str(role["role"]), asks, ref, stated) for p in people[:min(MOST_READ, max(MAX_READ, 2 * _need(role)))]]
                 own = [((key(r), n, k), found) for k in range(_need(role))]
@@ -779,6 +845,7 @@ def _plan(ctx: Ctx, crit: dict[str, Any]) -> dict[Any, dict[str, Any]]:
                     apart.append(own)
                 else:
                     slots += own
+        whose(ctx, crit)
         plans[at] = {k: v for some in [slots, *apart] for k, v in assign(some).items()}
     return {(n, k): a for (row, n, k), a in plans[at].items() if row == key(crit)}
 
@@ -788,6 +855,9 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
     plan, parts = _plan(ctx, crit), []
     for n, (role, asks, ref, _) in enumerate(_roles(ctx, crit)):
         name, need = str(role["role"]), _need(role)
+        if is_a_team(role):
+            parts.append(part(f"{name}: for a person to judge", CHECK, UTV, "the tender names no position, degree or years here that a CV could be held against", gaps=[f"{name}: the tender names no position; a person proposes and judges the team"]))
+            continue
         people = [plan[(n, k)] for k in range(need) if (n, k) in plan]
         for cond in ["role", *(k for k in ("degree", "years", "certificate") if k in asks or k == "certificate" and "certificate_any" in asks)]:
             ids, says, why, stated, full, possible, who = [], [], [], False, 0, 0, {id(a): _named(a["person"], shown=False) for a in people}
@@ -886,10 +956,23 @@ def with_marks(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], tq: list[
     roles = [p for p in own if p.get("check_type") == CHECK]
     certified = next((p for p in own if "people_shown" in p), None)
     rule = S.read(item) if most else {"kind": "person", "person_reason": "the marks of this row are not printed or were not read"}
-    if role_row(row) and len(row.get("personnel") or []) == 1 and row.get("max_marks") and not any(_BY_FIELD.search(str(p["role"])) for p in row["personnel"]):  # marks of one role
+    if (teams := named_roles(row)) and all(is_a_team(p) for p in teams):
+        rule, note = {"kind": "person"}, "the tender prints no rule that a paper could be held against"
+    elif row.get("role_marks") is not None:  # marks printed per role: a role earns its marks when every part of it is proven
+        for role, m in zip(row["personnel"], row["role_marks"]):
+            mine = [p for p in own if str(p.get("part")).startswith(f"{role['role']}: ")]
+            if m and mine and all(p["verdict"] == MEETS for p in mine):
+                proven += m["earns"]
+            elif m and any(p["verdict"] in (MEETS, PARTIAL) or p.get("possible") for p in mine):
+                possible += m["most"]
+        possible = min(possible, most - proven)
+        note = "marks per role, as printed"
+    elif role_row(row) and row.get("marks_by_steps"):
+        possible, note = most, "the marks rise in steps; a person counts which step the people reach"
+    elif role_row(row) and len(row.get("personnel") or []) == 1 and row.get("max_marks") and not any(_BY_FIELD.search(str(p["role"])) for p in row["personnel"]):  # marks of one role
         shown = any(p["verdict"] in (MEETS, PARTIAL) or p.get("possible") for p in roles)
         proven, possible = (most, 0.0) if verdict["verdict"] == MEETS else (0.0, most if shown else 0.0)
-    elif rule["kind"] == "person" or role_row(row):
+    elif rule["kind"] == "person" or named_roles(row):
         note = rule.get("person_reason") or "the tender prints no rule that turns these people into marks"
     elif certified:
         proven = S.marks_range(rule, certified["people_shown"])[0]
