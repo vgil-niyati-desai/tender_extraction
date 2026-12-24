@@ -213,7 +213,8 @@ def test_past_work_whose_every_word_is_a_point_of_the_judge_stands(monkeypatch):
     ("One completed dairy project, not as a consortium partner: 10 marks.", "consortium"), ("One completed dairy project, not for a contractor: 10 marks.", "contractor"), ("One completed dairy project as a consultant: 10 marks.", "consultant"),
     ("One completed dairy project other than as an agent: 10 marks.", "agent"), ("One completed dairy project without consultants: 10 marks.", "consultants"),
     ("One completed dairy project. Projects executed as consortium partner will not be counted: 10 marks.", "consortium"), ("One completed dairy project. Consortium experience shall not be considered: 10 marks.", "Consortium"),
-    ("One completed dairy project. Work done by a JV is ineligible: 10 marks.", "JV"), ("One completed dairy project. Vendor references are excluded: 10 marks.", "Vendor")])
+    ("One completed dairy project. Work done by a JV is ineligible: 10 marks.", "JV"), ("One completed dairy project. Vendor references are excluded: 10 marks.", "Vendor"),
+    ("One completed dairy project. Consortium projects carry zero marks: 10 marks.", "Consortium")])
 def test_a_condition_the_judge_left_out_of_its_points_holds_the_row(monkeypatch, text, word):
     row = _past(monkeypatch, ["dairy project"], text)
     assert (row["verdict"], row["proven_marks"], row["possible_marks"]) == ("Unable to Verify", 0.0, 10.0) and word in " ".join(row["to_confirm"])

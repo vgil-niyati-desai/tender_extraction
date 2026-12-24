@@ -196,7 +196,7 @@ _NOT_OF_MARKS = set("more less later earlier exceed exceeds exceeding exceeded b
 
 
 # a clause that leaves something out, on whichever side of it the party stands: 'projects executed as consortium partner will not be counted', 'consortium experience shall not be considered'
-_LEAVES_OUT = re.compile(r"\b(?:not|no|nor|neither|without|cannot|never|except(?:ing|ed)?|exclu\w*|ineligible|disqualif\w*|disallow\w*|reject\w*|ignored|barred|debarred)\b(?!\s+(?:be\s+)?(?:less|more|later|earlier|exceed\w*|added|below|above|older)\b)", re.I)
+_LEAVES_OUT = re.compile(r"\b(?:not|no|nor|neither|without|cannot|never|except(?:ing|ed)?|exclu\w*|ineligible|disqualif\w*|disallow\w*|reject\w*|ignored|barred|debarred|zero|nil)\b(?!\s+(?:be\s+)?(?:less|more|later|earlier|exceed\w*|added|below|above|older)\b)", re.I)
 
 
 def negated(whole: str, asked: list[str]) -> list[str]:
@@ -240,4 +240,4 @@ def unasked(item: dict[str, Any], asked: list[str], tested: list[str] = ()) -> l
         n = w.strip(".,").replace(",", "")
         if re.fullmatch(r"\d+(?:\.\d+)?", n) and n not in known and f"{float(n):g}" not in known:
             out.append(w.strip(".,"))
-    return list(dict.fromkeys([*out, *negated(whole, asked)]))
+    return list(dict.fromkeys([*out, *negated(f"{item.get('title') or ''}. {body}. {item.get('_parent_text') or ''}", asked)]))
