@@ -208,3 +208,19 @@ def test_must_not_clear_a_figure_with_its_unit_whatever_the_models_say():
     llm, calls = _two(yes, yes)
     assert not A.leftover_asks_nothing(llm, row, ["One dairy project"], ["5"]) and not calls
     assert not A.leftover_asks_nothing(llm, row, [], ["project"]) and not calls                                  # nothing was asked at all
+
+
+@pytest.mark.parametrize("text, asked", [
+    ("Cumulative turnover (in INR crores) with positive net worth in the last 3 financial years. More than 5 crores: 3 marks; 15 crores and above: 6 marks", None),
+    ("Average annual turnover of Rs. 5 crore in the last three financial years and a positive net worth of Rs. 7 crore as on 31.03.2025: 6 marks.", "7"),
+    ("Average annual turnover of Rs. 5 crore in the last three financial years and a net worth of not less than Rs. 5 crore: 6 marks.", "5")])
+def test_a_slab_of_the_turnover_is_no_least_net_worth(monkeypatch, text, asked):
+    from datetime import date
+    from backend.tests.test_qualify_tq_whole_row import turnover_of
+    said = []
+    monkeypatch.setattr(E.C, "fy_period", lambda ctx, t, d=None: E.R.read(t, ctx.bid_date, financial=True))
+    monkeypatch.setattr(E, "turnover", lambda *a: {**turnover_of(20)(*a), "net_worth": "Meets"})
+    monkeypatch.setattr(E, "ask_pq", lambda ctx, it, req, cat, **k: said.append(req) or {"id": "x", "requirement": req, "check_types": [cat], "verdict": "Meets", "explanation": "", "parts": [], "evidence": [], "review_reasons": []})
+    ctx = SimpleNamespace(llm=SimpleNamespace(enabled=False, unguarded="test of the rules alone"), tender={}, bid_date=date(2026, 6, 1), identity={}, ambiguities=[], doc=lambda *a, **k: ({}, {}))
+    M.evaluate_item(ctx, {"id": "T", "title": "Annual turnover", "description": text, "max_marks": 6, "evidence_required": ""})
+    assert [q for q in said if "not less than" in q] == ([] if asked is None else [q for q in said if f"Rs. {asked} Crore" in q]) and bool(asked) == any("not less than" in q for q in said)

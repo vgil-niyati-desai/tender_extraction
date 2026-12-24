@@ -324,6 +324,10 @@ def certification(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     return r
 
 
+_WORTH_OF = re.compile(r"\bnet[\s-]*worth\b(?:\s+(?:of|is|should|shall|must|be|not|less|than|minimum|min\.?|at|least|more|above|exceeding|the|bidder|company|equal|to|or)\b|\s*[:=>\u2265(-])*\s*(?:Rs\.?|INR|\u20b9)?\s*\d|"
+                       r"(?:Rs\.?|INR|\u20b9)\s*[\d.,]+\s*(?:crores?|cr|lakhs?|lacs?)\b\s+(?:of\s+|as\s+)?(?:positive\s+)?net[\s-]*worth", re.I)
+
+
 def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
     r = Result()
     text = f"{item.get('title') or ''}. {item.get('description') or ''} {item.get('evidence_required') or ''}"
@@ -336,6 +340,8 @@ def turnover(ctx: Ctx, item: dict[str, Any], s: dict[str, Any]) -> Result:
         r.questions.append("net_worth")
         clause = A.clause(S.normalise(text), "net_worth")
         least = A.asked(clause, "net_worth").highest if clause != S.normalise(text) else None  # the amounts of a row that is about turnover are the turnover's
+        if least and re.search(r"\bpositive\s+net[\s-]*worth\b", clause, re.I) and not _WORTH_OF.search(clause):
+            least = None  # 'turnover in crore with positive net worth: > 5 crore ..., 5 to 15 crore ...': the amounts are the slabs of the turnover
         v = r.take(r.ask(ctx, item, f"The bidder should have a net worth of not less than Rs. {least / CR:g} Crore{E.period_asked(ctx, text, 'net_worth')[0]}.", "net_worth", part=".w", ours=True)) if least else None
         if v and v["verdict"] != I.MEETS:
             t["open"].append(f"net worth of ₹{least / CR:g} Cr: {v['explanation'][:200]}")
