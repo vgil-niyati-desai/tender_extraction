@@ -997,14 +997,28 @@ _CERT_TOKEN = re.compile(r"ISO\s*(?:/\s*IEC\s*)?[-:]?\s*\d{4,5}(?:-\d)?(?:\s*:\s
 _SINGLE_ORDER = re.compile(r"\b(?:under\s+|in\s+|through\s+|against\s+)?(?:a\s+|one\s+)?single\s+(?:work\s+|purchase\s+)?(?:order|contract)s?\b", re.I)
 
 
+_SIMILAR_IS = re.compile(r"\bsimilar\s+(?:type\s+of\s+|kind\s+of\s+|nature\s+of\s+)?[a-z]+\s*\(([^()]{3,120})\)", re.I)
+
+
+def says_what_similar_is(requirement: str, points: str) -> bool:
+    """'similar assignments (Website/Software/Mobile App)': the bracket right behind the word names kinds of systems, and every restricting word of it stands in a point of the judge. A bracket about
+    anything else ('similar works (in Goa)') defines nothing, and 'similar' without one stays an open word."""
+    found = _SIMILAR_IS.findall(requirement)
+    return bool(found) and all(_SYSTEM_WORD.search(x) and whole_row.limits(x) and whole_row.limits(x) <= whole_row.limits(points) and not re.search(r"\d|\b(?:not|no|only|except|excluding|etc)\b", x, re.I) for x in found) and \
+        len(found) == len(re.findall(r"\bsimilar\b", requirement, re.I))
+
+
 def read_of_past_work(v: dict[str, Any], units: list[dict[str, Any]]) -> list[str]:
     """What was really looked at in a question about past work: the points both readings of the judge answered, and what code reads (the period, amounts, how many). The question's own words are no
     proof of that: a point the judge left out of its list ('not as a sub-contractor') was seen by nobody."""
     text = str(v.get("requirement") or "")
+    judged = [a for p in v.get("parts") or [] for a in p.get("attributes") or [] if a.get("core")]
     flagged = " ".join(str(p.get("unchecked_condition") or "") for p in v.get("parts") or [])
     out = [f"{a.get('text')} {' '.join(str(o.get('option') if isinstance(o, dict) else o) for o in a.get('options') or [])}" for p in v.get("parts") or [] for a in p.get("attributes") or []]
     out += [x for x in [*R.limits(text), *(a.text for a in A.read_amounts(text))] if x not in flagged]
     out.append("valued value worth completed completion successful successfully executed project projects work works order orders experience")  # finished work and its value: completion_proof, order_value
+    if says_what_similar_is(text, " ".join(f"{a.get('text')} {' '.join(str(o.get('option') if isinstance(o, dict) else o) for o in a.get('options') or [])}" for a in judged)):
+        out.append("similar")
     least = max((a.inr for a in A.read_amounts(text) if a.inr), default=None)
     proven = [u for u in units if u.get("status") == PROVEN]
     if least and proven and _SINGLE_ORDER.search(text) and all(any(x >= least for e in u.get("_evidence") or [] for x, _ in award_amounts(str(e.get("quote")))) for u in proven):

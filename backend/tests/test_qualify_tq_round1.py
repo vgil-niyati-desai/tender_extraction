@@ -236,6 +236,22 @@ def test_a_party_the_judge_did_look_at_holds_nothing(monkeypatch):
     assert _past(monkeypatch, ["dairy project", "not as a consortium partner"], "One completed dairy project, not as a consortium partner: 10 marks.")["verdict"] == "Meets"
 
 
+KINDS = "Type of work: Website, Software or Mobile App development"
+
+
+def test_similar_that_the_row_defines_is_read_with_its_definition(monkeypatch):
+    row = _past(monkeypatch, [KINDS], "10 marks per project.", title="Past experience of similar assignments (Website/Software/Mobile App)")
+    assert (row["verdict"], row["proven_marks"]) == ("Meets", 10.0), row["to_confirm"]
+
+
+@pytest.mark.parametrize("title, points", [
+    ("Past experience of similar assignments", [KINDS]), ("Past experience of similar works (in Goa)", [KINDS, "in Goa"]), ("Past experience of similar assignments (Website/Software/Mobile App)", ["Type of work: Website"]),
+    ("Past experience of similar works (software only for dairies)", ["software for dairies"]), ("Past experience of similar assignments (Website/Software/Mobile App) for similar clients", [KINDS, "clients"]),
+    ("Past experience of similar works (3 portals)", ["portals"])])
+def test_must_not_take_similar_for_defined(title, points):
+    assert not E.says_what_similar_is(title, " ".join(points))
+
+
 def test_the_name_of_a_project_answers_no_condition(monkeypatch):
     assert _past(monkeypatch, ["dairy project"], "One completed dairy project in Goa: 10 marks.", project="Dairy project in Goa")["proven_marks"] == 0.0
 
