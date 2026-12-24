@@ -1137,7 +1137,7 @@ def test_r46_what_the_bidder_writes_or_signs_is_named_to_enclose(proof, says):  
 
 def test_r46_certificates_are_the_certificate_part_where_one_is_asked():
     crit = {"requirement": "x", "evidence_required": "CVs and certificates", "personnel": [{"role": "Engineer"}]}
-    assert staff.cv_is_proof(crit, True) and not staff.cv_is_proof(crit, False) and not staff.cv_is_proof({**crit, "evidence_required": "CVs and experience certificates"}, True)
+    assert staff.cv_is_proof(crit, {"CISA"}) and not staff.cv_is_proof(crit) and not staff.cv_is_proof({**crit, "evidence_required": "CVs and experience certificates"}, {"CISA"})
 
 
 @pytest.mark.parametrize("proof, words, own", [("EPF return", ". Submit self declaration", "self declaration"), ("EPF return and list of employees", "", "list of employees"), ("EPF return", "", None), ("PF challan or ESI return", "", None), ("latest EPF ECR for March 2026", "", None), (None, "", None),
@@ -1237,3 +1237,28 @@ def _with_cisa(tmp_path, ask, holders, payroll):
     with pytest.MonkeyPatch.context() as m:
         m.setattr(PMS, "__init__", filed)
         return _scored(tmp_path, ask, payroll=payroll, people=[{"full_name": n.title(), "certifications": ["CISA"]} for n in NAMES[:2]], on_return=NAMES[:2])["criteria"][0]
+
+
+COUNTED = [("The bidder must have 2 staff with CISA", "staff"), ("The bidder must have 2 employees on its payroll with CISA", "employees")]
+
+
+@pytest.mark.parametrize("words, role", COUNTED)
+def test_r54_another_paper_beside_a_count_of_certified_people_is_never_lost(tmp_path, words, role):
+    ask = {"requirement": words, "stage": "bid", "category": "personnel", "personnel": [{"role": role, "count": 2}]}
+    for n, other in enumerate(OTHERS):
+        for k, proof in enumerate((f"Copies of certificates and {other}", other)):
+            got = _with_cisa(tmp_path / f"{n}-{k}", {**ask, "evidence_required": proof}, 2, 160)
+            assert got["verdict"] == PARTIAL and any("asked as proof and not shown" in g for g in got["gaps"]), proof
+
+
+@pytest.mark.parametrize("words, role", COUNTED)
+@pytest.mark.parametrize("proof, enclose", [("Certificates and undertaking", "undertaking"), ("CVs and certificates", "CVs"), ("CISA certificates", None), ("Copies of valid CISA certificates", None)])
+def test_r54_the_bidders_own_papers_are_named_to_enclose(tmp_path, words, role, proof, enclose):
+    got = _with_cisa(tmp_path, {"requirement": words, "stage": "bid", "category": "personnel", "evidence_required": proof, "personnel": [{"role": role, "count": 2}]}, 2, 160)
+    assert got["verdict"] == MEETS and [a for a in got["actions"] if a.startswith("to enclose")] == ([f"to enclose with the bid: {enclose}"] if enclose else [])
+
+
+@pytest.mark.parametrize("proof, enough", [("CV and CISA certificate", True), ("CVs and certificates", True), ("CV, copy of CISA certificate", True), ("CV and CISA/CEH certificates", False), ("CV and PMP certificate", False), ("CV and CISA certificate issued by the client", False), ("CV and certificates of the certified staff", True), ("CV and certificates of the clients", False), ("CV and certificate of employment", False), ("CV and CISA", True)])
+def test_r55_the_name_of_a_certificate_with_a_part_of_its_own_is_covered(proof, enough):
+    assert staff.cv_is_proof({**row(), "evidence_required": proof}, {"CISA"}) is enough
+    assert not staff.cv_is_proof({**row(), "evidence_required": proof})

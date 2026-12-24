@@ -163,19 +163,28 @@ def rows(rubric: dict[str, Any]) -> list[dict[str, Any]]:
             if (r.get("stage") or "bid") in ("bid", "scoring") and (r.get("status") or "active") == "active"]
 
 
-def proofs_asked(crit: dict[str, Any], covered: bool = False) -> dict[str, list[str]]:
-    """asked.proofs of a row: its proof field and the papers its own words ask for. ``covered``: a certificate asked of the role has a part of its own, which 'certificates' then means."""
+def proofs_asked(crit: dict[str, Any], covered: set[str] | None = None) -> dict[str, list[str]]:
+    """asked.proofs of a row: its proof field and the papers its own words ask for. ``covered``: the certificates that have a part of their own (None: none has), which
+    'certificates' or their own names then mean."""
     got = A.proofs([crit.get("evidence_required") or "", *A.paper_stretches(str(crit.get("requirement") or ""))], [str(p["role"]) for p in crit.get("personnel") or [] if isinstance(p, dict) and p.get("role")])
     field = A.proofs([crit.get("evidence_required") or ""])["other"]  # 'submit relevant certificates' in the row's words names no paper; in its proof field it is one
     got["other"] = [x for x in got["other"] if x in field or not re.fullmatch(r"(?:(?:copies|copy|of|the|all)\s+)*relevant\s+(?:certificates?|documents?|papers?|proofs?)", x, re.I)]
     if len(named_roles(crit)) == len(crit.get("personnel") or []) and not crit.get("also"):  # beside a CV alone; in a row with a headcount the return is the headcount's
         got["other"] += got["payroll"]
-    if covered:
-        got["other"] = [x for x in got["other"] if not re.fullmatch(r"(?:(?:relevant|valid|professional|copies|copy|of|the)\s+)*certific(?:ates?|ations?)", x, re.I)]
+    if covered is not None:
+        def shown_apart(x: str) -> bool:
+            named = {m.group(1).upper().replace(" ", "") for m in C._CERT_NAMED.finditer(x)}
+            rest = " ".join(C._CERT_NAMED.sub(" ", x).split())
+            return named <= covered and bool(re.fullmatch(r"(?:(?:relevant|valid|professional|copies|copy|of|the)\s*)*(?:certific(?:ates?|ations?))?(?:\s*of\s+(?:(?:the|each|all|such|certified)\s+)*(?:staff|employees?|persons?|people|personnel|professionals?|experts?|resources?|members?))?", rest, re.I)) and (bool(named) or "certific" in x.lower())
+        got["other"] = [x for x in got["other"] if not shown_apart(x)]
     return got
 
 
-def cv_is_proof(crit: dict[str, Any], covered: bool = False) -> bool:
+def _certs_of(asks: dict[str, Any]) -> set[str] | None:
+    return (asks.get("certificate") or set()) | (asks.get("certificate_any") or set()) or None
+
+
+def cv_is_proof(crit: dict[str, Any], covered: set[str] | None = None) -> bool:
     """The tender takes a CV as the proof and asks for no other paper beside it: a second paper that is not on file is a proof that is missing (DECISIONS 13a). Papers the bidder
     writes himself are his to enclose (DECISIONS 16)."""
     got = proofs_asked(crit, covered)
@@ -313,16 +322,18 @@ def personnel(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[str
     parts = _payroll_rule(ctx, crit, bag, parts)
     if (certified := {a["count"] for a in certified_asks(crit)}) and not _PAID.search(str(crit.get("requirement") or "")):  # '10 staff with CISA' is no headcount of 10 beside it
         parts = [p for p in parts if not ((m := re.match(r"At least (\d+) employees", str(p["part"]))) and int(m.group(1)) in certified)]
-    papers = proofs_asked({**crit, "also": True}, bool(certified))  # 'copies of certificates' are what the certified part shows
-    if head := next((p for p in parts if p.get("payroll_shown") is not None), None):  # the return shows the number; what else the tender wants beside it is named
-        head["actions"] = [*(head.get("actions") or []), *(f"{C.TO_ENCLOSE}{x}" for x in papers["own"])]
-        if papers["other"]:  # a paper of somebody else that is asked as proof and is not shown (DECISIONS 13a, 16)
-            head["verdict"] = PARTIAL if head["verdict"] == MEETS else head["verdict"]
-            head["gaps"] = [*(head.get("gaps") or []), f"asked as proof and not shown: {'; '.join(papers['other'])}"]
     for ask in certified_asks(crit):
         at = next((n for n, p in enumerate(parts) if p["part"] == ask["role"]), None)
         got = _certified(ctx, ask, ref, bag)
         parts = [*parts, got] if at is None else [*parts[:at], got, *parts[at + 1:]]
+    names = {n for a in certified_asks(crit) for n in a["names"]} if certified else None
+    papers = proofs_asked({**crit, "also": True}, names)  # 'copies of certificates' are what the certified part shows
+    # what the tender wants besides stands with the headcount, else with the certified people, else with the first part: it never goes unnamed
+    if head := next((p for p in parts if p.get("payroll_shown") is not None), None) or next((p for p in parts if "people_shown" in p), None) or next(iter(parts), None):
+        head["actions"] = [*(head.get("actions") or []), *(f"{C.TO_ENCLOSE}{x}" for x in [*papers["own"], *papers["cv"]])]
+        if papers["other"]:  # a paper of somebody else that is asked as proof and is not shown (DECISIONS 13a, 16)
+            head["verdict"] = PARTIAL if head["verdict"] == MEETS else head["verdict"]
+            head["gaps"] = [*(head.get("gaps") or []), f"asked as proof and not shown: {'; '.join(papers['other'])}"]
     return parts or [part(str(crit.get("title") or "People"), "personnel", UTV, "what this row asks about people could not be read", gaps=["not checked automatically: " + str(crit.get("requirement") or "")[:160]])]
 
 
@@ -1026,7 +1037,7 @@ def _roles(ctx: Ctx, crit: dict[str, Any]) -> list[tuple[dict[str, Any], dict[st
             a = {**a, "unread": words["unread"]}
         if words["positions"]:
             a = {**a, "positions": words["positions"]}
-        out.append((p, a, ref, not cv_is_proof(crit, bool(a.get("certificate") or a.get("certificate_any")))))
+        out.append((p, a, ref, not cv_is_proof(crit, _certs_of(a))))
     return out
 
 
@@ -1146,7 +1157,7 @@ def check_roles(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag) -> list[dict[s
             parts.append(part(f"{name}: for a person to judge", CHECK, UTV, "the tender names no position, degree or years here that a CV could be held against", gaps=[f"{name}: the tender names no position; a person proposes and judges the team"]))
             continue
         people = [plan[(n, k)] for k in range(need) if (n, k) in plan]
-        papers = proofs_asked(crit, bool(asks.get("certificate") or asks.get("certificate_any")))
+        papers = proofs_asked(crit, _certs_of(asks))
         for cond in ["role", *(k for k in ("degree", "years", "in_role", "certificate", *JUDGED) if k in asks or k == "certificate" and "certificate_any" in asks)]:
             ids, says, why, stated, full, possible, who = [], [], [], False, 0, 0, {id(a): _named(a["person"], shown=False) for a in people}
             for a in people:
