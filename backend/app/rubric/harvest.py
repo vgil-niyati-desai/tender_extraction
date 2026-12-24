@@ -1150,6 +1150,14 @@ def _last_choice(text: str, words: list, end: tuple[int, int], ends: list, borde
     return end
 
 
+_GOES_ON_BEFORE = re.compile(r"(?i)(?:[(,/&]|\b(?:of|the|in|to|and|or|for|by|with|an?|as|from|than|on|at|any|if|per|is|are|be|not|shall|must))\s*$")
+
+
+def _can_begin(text: str, at: int) -> bool:
+    """Whether a condition can begin at this word: a capital or a number, and the words before it do not run on into it."""
+    return not text[at:at + 1].islower() and not _GOES_ON_BEFORE.search(text[max(0, at - 14):at])
+
+
 def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = None, strict: bool = False,
              exact: bool = False) -> str | None:
     """The passage of the clause from the ``start`` words to the ``end`` words, verbatim (words compared without case and
@@ -1173,7 +1181,10 @@ def cut_text(text: str, start: Any, end: Any, other_starts: list[str] | None = N
     if not starts:
         return None
     # rows of a table often open with the same words: of all start / end pairs the shortest passage is the row meant
-    borders = sorted(i for o in other_starts or [] for i, _ in places(o, False))  # where the other rows of the clause begin
+    # where the other rows of the clause begin. With one word misread, 'The validity of the bid' of another clause is found in '... shall
+    # result in the rejection of the bid', and the sentence would be cut there: such a place counts only where a row can begin
+    borders = sorted(i for o in other_starts or [] for i, k in places(o, False)
+                     if [m.group(0).lower() for m in _WORD.finditer(str(o or ""))][:12] == seq[i:k + 1] or _can_begin(text, words[i][1]))
     spans = [(next(e for e in ends if e[1] >= st[1] and e[0] >= st[0]), st) for st in starts
              if any(e[1] >= st[1] and e[0] >= st[0] for e in ends)]
     spans = [(e, st) for e, st in spans if not any(st[1] < b <= e[1] for b in borders)]  # never across another row

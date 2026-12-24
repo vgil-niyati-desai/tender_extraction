@@ -953,3 +953,13 @@ def test_a_choice_the_reader_gave_no_row_for_does_not_split_the_others():
     assert len(join_choices([dict(r) for r in (ends[0], other, ends[1])], [page])) == 1
     assert len(join_choices([dict(r) for r in ends], [dict(page, text=page["text"].replace("; or\n3", "; and\n3"))])) == 2
     assert len(join_choices([dict(r) for r in ends], [dict(page, text=f"1. {a}; or as follows. The bid is valid for 90 days. Fee 500; or\n3. {c}.")])) == 2
+
+
+def test_a_sentence_is_not_cut_where_another_row_begins_almost_alike():
+    text = "9.3 Any attempt by a firm to sway the Board in its choice shall result in the refusal of the offer, and is noted for later calls."
+    whole = "Any attempt by a firm to sway the Board in its choice shall result in the refusal of the offer, and is noted for later calls."
+    assert H.cut_text(text, "Any attempt by a firm", "noted for later calls", ["The duration of the offer"]) == whole  # one word off, in mid-sentence
+    listed = "The firm must own a depot in the State. The duratoin of the offer is 90 days."
+    assert H.cut_text(listed, "The firm must own a", "words nobody printed", ["The duration of the offer"]) == "The firm must own a depot in the State."  # a misprint at the start of a sentence
+    table = "Turnover of 25 lakh in three years The firm should be in profit for two of the years"
+    assert H.cut_text(table, "Turnover of 25 lakh in", "words nobody printed", ["The firm must be in profit"]) == "Turnover of 25 lakh in three years"  # cells of a table on one line
