@@ -121,6 +121,10 @@ def _reconcile(job_id: str, directory: Path) -> dict[str, Any]:
 # --------------------------------------------------------------------------- the background run
 
 def _judge(out_dir: Path) -> tuple[str, str, str]:
+    """As an eligibility run, and stricter about PMS: the staff rows read live PMS (staff, staff_stats, person, doc) through the app's own
+    token, and ANY read that stayed unanswered after the client's retries fails the run, so the previous result stays and the screen says
+    why. Some staff steps (whose people count, the marks) run outside the per-check PMS guard; without this a failed read there would only
+    turn one row into an error while the run reads "done"."""
     status, message, note = ec._judge_output(out_dir)
     if status != "done":
         return status, message, note
@@ -128,6 +132,14 @@ def _judge(out_dir: Path) -> tuple[str, str, str]:
         verdicts = json.loads((out_dir / ec.VERDICTS).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return "failed", ec.MSG_GENERIC, "verdicts.json unreadable"
+    try:
+        pms = (json.loads((out_dir / "metrics.json").read_text(encoding="utf-8")) or {}).get("pms") or {}
+    except (OSError, ValueError, AttributeError):
+        pms = {}
+    pms_rows = [c for c in verdicts.get("criteria") or [] if isinstance(c, dict) and str(c.get("error") or "").startswith("PMSError")]
+    if (isinstance(pms, dict) and pms.get("errors")) or pms_rows:
+        no_read = isinstance(pms, dict) and not (pms.get("network_calls") or pms.get("cache_hits") or pms.get("replayed"))
+        return "failed", ec.MSG_PMS if no_read else ec.MSG_PMS_PARTIAL, f"PMS reads failed ({(pms or {}).get('errors') or 0}; rows {len(pms_rows)})"
     if "kind_gate" not in verdicts or (verdicts.get("extraction") or {}).get("block") != BLOCK:
         return "failed", ec.MSG_GENERIC, "the run was not written through the kind gate for the staff block"
     return status, message, note

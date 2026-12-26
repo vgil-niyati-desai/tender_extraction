@@ -245,3 +245,63 @@ def test_no_tab_shows_an_answer_of_a_closed_kind(client, monkeypatch):
     commercial = client.get(f"/api/jobs/{job}/commercial").json()
     assert commercial["read"] and len(commercial["profile"]["limits"]) == 15 and not any(x["confirmed"] for x in commercial["profile"]["limits"])
     assert not ANSWER.search(json.dumps({k: commercial[k] for k in ("terms", "term_findings", "findings", "price_rules")}))
+
+
+# ------------------------------------------------------------------ live PMS in production, and a loud failure when it does not answer
+
+def test_production_runs_the_staff_block_on_the_live_pms_client_and_fails_loudly(client, monkeypatch):
+    """The app's own runner (run_pq -> qualify.pipeline.run, not the stand-in) builds the LIVE read-only PMS client with the app's token: not
+    offline, no replay folders, never the development snapshot reader. Here its network call fails: the run reads failed, says so, and
+    keeps the previous result. Only the network call is replaced; the model is off."""
+    from backend.app.qualify import pipeline, snapshot
+    from backend.app.qualify.llm import QualifyLLM
+    from backend.app.qualify.pms_client import PMSError, ReadOnlyPMS
+
+    built: list = []
+
+    class LivePMS(ReadOnlyPMS):  # the real client; only the request to the PMS server fails
+        def __init__(self, cache_dir, **kw):
+            built.append((Path(cache_dir), kw))
+            super().__init__(cache_dir, **kw)
+
+        def _send(self, command, args):
+            raise PMSError(f"PMS {command} did not answer (ConnectTimeout)")
+
+    def no_snapshot(*a, **k):
+        raise AssertionError("the development snapshot reader must never be used by the app")
+    monkeypatch.setattr(pipeline, "ReadOnlyPMS", LivePMS)
+    monkeypatch.setattr(pipeline, "QualifyLLM", lambda enabled=True, **kw: QualifyLLM(enabled=False))
+    monkeypatch.setattr(snapshot.SnapshotPMS, "__init__", no_snapshot)
+    job = _job(client)
+    _check(client, job)  # a first, good run with the stand-in
+    first = client.get(f"/api/jobs/{job}/staff").json()["result"]["run_id"]
+    monkeypatch.setattr(staff_check, "RUNNER", staff_check._run_staff)  # the production runner
+    assert staff_check._run_staff.__module__ == "backend.app.staff_check"
+    _check(client, job)
+    body = client.get(f"/api/jobs/{job}/staff").json()
+    assert built, "the live client was not built"
+    cache_dir, kw = built[-1]
+    assert cache_dir.parent.parent.name == "runs" and cache_dir.name == "pms_cache" and not kw.get("offline") and not kw.get("replay_dirs")
+    assert body["state"] == "failed" and body["last_attempt"]["message"] in (evidence_check.MSG_PMS, evidence_check.MSG_PMS_PARTIAL)
+    assert body["result"]["run_id"] == first  # the previous result stays
+
+
+@pytest.mark.parametrize("pms, row_error", [({"network_calls": 10, "errors": 3}, None), ({"network_calls": 10, "errors": 0}, "PMSError: PMS staff did not answer")])
+def test_a_staff_run_with_any_unanswered_pms_read_fails(client, monkeypatch, pms, row_error):
+    """Incomplete is failed: some reads unanswered (counted by the client), or a row that errored on PMS outside the per-check guard."""
+    inner = stand_in()
+
+    def run(rubric_path, out_dir, *, tender_id=None):
+        res = inner(rubric_path, out_dir, tender_id=tender_id)
+        if row_error:
+            v = json.loads((Path(out_dir) / "verdicts.json").read_text())
+            v["criteria"][0]["error"] = row_error
+            (Path(out_dir) / "verdicts.json").write_text(json.dumps(v))
+        (Path(out_dir) / "metrics.json").write_text(json.dumps({"pms": pms, "llm": {"calls": 1, "errors": []}}))
+        return res
+    job = _job(client)
+    _check(client, job)
+    monkeypatch.setattr(staff_check, "RUNNER", run)
+    _check(client, job)
+    body = client.get(f"/api/jobs/{job}/staff").json()
+    assert body["state"] == "failed" and body["last_attempt"]["message"] == evidence_check.MSG_PMS_PARTIAL and body["result"] is not None
