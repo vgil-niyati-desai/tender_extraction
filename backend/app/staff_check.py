@@ -89,10 +89,10 @@ class CheckedPMS:
             if not isinstance(got, dict) or "document" not in got or not isinstance(got.get("pages"), (dict, list)):
                 self._fail(command, args, "no document or no pages")
             raw, asked = _raw_pages(got), _pages(args.get("pages"))
-            if not raw:  # a document has at least one page; a scan without text has pages whose text is empty, which stays "no readable CV"
-                self._fail(command, args, "no page came back")
+            if not raw and got.get("pages_available"):  # PMS names pages but sent none; with no page listed at all it is a document without text: "no readable CV"
+                self._fail(command, args, "no page came back, though PMS lists pages")
             cut = [n for n, text in raw.items() if str(text or "").lstrip().startswith("[cut:")]
-            if [n for n in cut if n in asked] or len(cut) == len(raw):  # a page asked for, or every page, came back only as the cut mark: nothing was read
+            if [n for n in cut if n in asked] or (cut and len(cut) == len(raw)):  # a page asked for, or every page, came back only as the cut mark: nothing was read
                 self._fail(command, args, f"page(s) {', '.join(cut[:5])} came back only as the cut mark")
         return got
 

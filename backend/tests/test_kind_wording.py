@@ -70,13 +70,17 @@ def test_a_useful_text_stays_beside_one_that_is_left_out():
 
 @pytest.mark.parametrize("gap", ["experience of more than 5 years not in PMS", "a certificate for more than 500 employees not found", "number of projects: 1 of 3", "number of projects: ₹640.50 of ₹1,000.00 lakh shown", "the row prints ₹50 Cr, the turnover shown is ₹48.20 Cr", "₹6.40 Cr / ₹10 Cr shown", "average ₹400.00 lakh < ₹500.00 lakh (FY 2023-24)"])
 def test_a_gap_never_disappears(gap):
-    """A gap that judges never disappears: it keeps what the papers show without the tender's figure (review D2 of the second deploy), or gives way to
-    the neutral line; either way no comparison stays."""
     r = row(gaps=[gap, gap])
     r["parts"][0]["gaps"] = [gap]
     s = shape(r)
-    assert s["gaps"] == s["parts"][0]["gaps"] and len(s["gaps"]) == 1
-    assert s["gaps"][0] in (wording.OPEN_GAP, wording.found(gap)) and not wording.judges(s["gaps"][0])
+    assert s["gaps"] == s["parts"][0]["gaps"] == [wording.OPEN_GAP]
+
+
+@pytest.mark.parametrize("gap", ["ISO 27001 certificate does not meet the scope", "CMMI Level 3 certificate instead of Level 5", "GST registration of 2019 is too young",
+                                 "certificate valid until 31.03.2025 only", "staff E3: not counted, as the role itself is not shown"])
+def test_a_stub_never_says_that_a_paper_we_have_is_missing(gap):
+    """Review R1 of the second deploy: only a sentence that judged by the asked figure alone keeps its shortened form."""
+    assert wording.missing([gap]) == [wording.OPEN_GAP]
 
 
 def test_an_open_kind_speaks_freely_and_nothing_else_of_the_row_changes():

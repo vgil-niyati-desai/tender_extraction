@@ -19,6 +19,8 @@ from ..qualify.policy import DNM, UTV
 PAY = "Without an exemption the EMD or fee is paid as the tender asks."
 _ASK = {"MSE": "Micro and Small Enterprises (MSEs)", "MSME": "Micro, Small and Medium Enterprises (MSME)"}
 _NAMED = {"MSE": "Micro and Small", "MSME": "Micro, Small and Medium (MSME)"}
+# said for every MSME tender, whatever VGIL's class, so it gives nothing away (review R2)
+_MSME_NOTE = " Such exemptions are normally for Micro and Small enterprises only, also where a tender writes MSME: ask the buyer before the last date."
 _OPEN = {"NSIC": "an NSIC registration", "startup": "a start-up recognition", "orders": "the government order the tender refers to"}
 
 
@@ -61,7 +63,8 @@ def judge(row: dict[str, Any], ctx: Ctx, ok: set[str] | None = None) -> dict[str
     if gated.get("kinds_not_passed"):  # a closed kind (rules 13 and 27): the class found and the classes named, never whether one fits the other (review D6)
         classes = sorted({str(e["values"].get("class")).capitalize() for e in bag.items if e["values"].get("class")})
         have = f"VGIL's Udyam certificate: {' / '.join(classes)}" + (f" for {max(years)}" if years else "") + "." if classes else "No Udyam certificate with a class was found in PMS."
-        explanation = f"{have} The tender names: {_NAMED[size]}. Keep the EMD or fee ready until a person has decided."
+        also = f" It also names: {' and '.join(_OPEN[w] for w in others)}." if others else ""
+        explanation = f"{have} The tender names: {_NAMED[size]}.{also}{_MSME_NOTE if size == 'MSME' else ''} Keep the EMD or fee ready until a person has decided."
         review = [r for r in review if r.startswith("The certificate's last class is for")] + [r for r in review if not judges(r) and not r.startswith("The certificate's last class is for")]
         papers = [{**e, "fact": found(e.get("fact")) or None} for e in papers]
     return {**out, "verdict": gated["verdict"], "person_decides": bool(gated.get("person_decides")), "explanation": explanation, "evidence": papers, "needs_review": review}

@@ -42,11 +42,20 @@ def missing(texts: list[str]) -> list[str]:
     for t in texts:
         if not judges(t):
             kept.append(t)
-        elif (plain := found(t)) and not judges(plain) and re.search(r"\d", plain):
+        elif _asked_only(t) and (plain := found(t)) and not judges(plain) and re.search(r"\d", plain) and _OWN_VERB.search(plain):
             kept.append(plain)
         else:
             lost = True
     return list(dict.fromkeys(kept)) + [OPEN_GAP] * lost
+
+
+def _asked_only(text: str) -> bool:
+    """The text judges ONLY by naming the tender's figure ('20 years are asked'); a stub of any other judging text would say that a paper we have is missing."""
+    return bool(_ASKED_FIGURE.search(text)) and not (_JUDGES.search(text) or _OF_FIGURE.search(text) or re.search(r">=|<=|\u2265|\u2264", text))
+
+
+# a sentence of its own: 'the CV's dated jobs add up to 3.1 years', '3 people are shown to be ...'; never a stub such as 'staff E3' or 'ISO 27001 certificate'
+_OWN_VERB = re.compile(r"\b(?:is|are|was|were|has|have|had|adds?\s+up|shows?|shown|lists?|listed|holds?|records?|states?|names?|worked|works|joined)\b", re.I)
 
 
 def hint_line(line: str) -> str:

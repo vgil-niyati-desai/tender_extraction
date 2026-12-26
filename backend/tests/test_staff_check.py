@@ -334,7 +334,7 @@ STAFF_TEXTS = [
     ("Project Manager: PMP shown for 1 of 2", None),
     ("possible, not proven: the CV shows 4.0 years of 'SAP', 7 are asked", None),
     ("1 of 2 shown, 10 years asked (Person A: 12 years)", None),
-    ("Person A: joined on 01.02.2025, after the date asked", "Person A: joined on 01.02.2025"),  # the date stays, the comparison goes
+    ("Person A: joined on 01.02.2025, after the date asked", "Person A: joined on 01.02.2025"),  # judged only by the tender's date, and a sentence of its own: the fact stays
     ("CV of the Project Manager not found in PMS", "CV of the Project Manager not found in PMS"),
 ]
 
@@ -402,7 +402,7 @@ class _Inner:
     ({"staff_stats": {"error": "x"}}, ("staff_stats", {}), "no by_company"),
     ({"doc": {"document": {"id": "d"}}}, ("doc", {"id": "d", "pages": "1-2"}), "no document or no pages"),
     ({"doc": {"document": {"id": "d"}, "pages": {"1": "[cut: ask for this page alone]", "2": "text"}}}, ("doc", {"id": "d", "pages": "1-2"}), "cut mark"),
-    ({"doc": {"document": {"id": "d"}, "pages": {}}}, ("doc", {"id": "d"}), "no page came back"),
+    ({"doc": {"document": {"id": "d"}, "pages": {}, "pages_available": [1, 2]}}, ("doc", {"id": "d"}), "no page came back"),
     ({"doc": {"document": {"id": "d"}, "pages": {"1": "[cut: ask for this page with pages=]"}}}, ("doc", {"id": "d"}), "cut mark"),
 ])
 def test_d7_an_incomplete_pms_answer_fails_and_is_counted(answers, call, why):
@@ -421,6 +421,7 @@ def test_d7_an_incomplete_pms_answer_fails_and_is_counted(answers, call, why):
     ({"staff": {"staff": [], "count": 0}, "staff_stats": {"by_company": [["Fintech", 3]]}}, ("staff", {"company": "VGIL"})),
     ({"staff": {"staff": [], "count": 0}, "staff_stats": {"by_company": [["Fintech", 3]]}}, ("staff", {"company": "Fintech"})),  # rule 3 is for VGIL's own list
     ({"doc": {"document": {"id": "d"}, "pages": {"1": ""}}}, ("doc", {"id": "d", "pages": "1"})),  # a scan without text: no readable CV, not a failure
+    ({"doc": {"document": {"id": "d"}, "pages": {}, "pages_available": []}}, ("doc", {"id": "d"})),  # PMS lists no page: a document without text (review R3)
     ({"doc": {"document": {"id": "d"}, "pages": {"1": "CV text", "2": "[cut: ask for this page with pages=2]"}}}, ("doc", {"id": "d"})),  # a long CV cut after page 1, not asked by page
     ({"doc": {"document": {"id": "d"}, "pages": [{"page": 1, "text": "CV"}]}}, ("doc", {"id": "d", "pages": "1"})),  # pages as a list
 ])
@@ -462,3 +463,26 @@ def test_d6_the_exemption_route_gives_no_answer_of_a_closed_kind(client, monkeyp
     text = json.dumps(answer)
     assert not ANSWER.search(text) and "Not exempt" not in text and "asks for" not in text and "Micro or Small" not in text
     assert client.get(f"/api/jobs/{job}/commercial").json()["exemption"]["answers"][0] == answer
+
+
+@pytest.mark.parametrize("cert, cls", [("1 2025-26 Medium 01/04/2025", "Medium"), ("1 2025-26 Micro 01/04/2025", "Micro")])
+def test_r2_an_msme_tender_always_carries_the_general_warning_and_names_the_other_ways(cert, cls):
+    """Review R2: where the tender writes MSME, the warning that such exemptions are normally for Micro and Small stands whatever VGIL's class (so it
+    gives nothing away), and the other ways the tender opens are named; the kind is closed."""
+    from datetime import date
+
+    import test_commercial_api as C
+
+    from backend.app.commercial.exemption import judge
+    from backend.app.qualify.context import Ctx
+
+    class PMS(C.PMS):
+        def get(self, command, **args):
+            got = super().get(command, **args)
+            return {**got, "pages": {"1": "UDYAM REGISTRATION NUMBER UDYAM-MH-20-0000001 NAME OF ENTERPRISE VIRTUAL GALAXY INFOTECH LIMITED " + cert}} if command == "doc" else got
+    got = judge({"id": "CT-1", "topic": "emd_exemption", "text": "x", "who": ["MSME", "startup"]}, Ctx(PMS(), None, date(2025, 8, 1), {}), set())
+    assert got["person_decides"] and got["verdict"] == G.UTV
+    assert got["explanation"].startswith(f"VGIL's Udyam certificate: {cls} for 2025-26. The tender names: Micro, Small and Medium (MSME).")
+    assert "It also names: a start-up recognition." in got["explanation"]
+    assert "Such exemptions are normally for Micro and Small enterprises only, also where a tender writes MSME: ask the buyer before the last date." in got["explanation"]
+    assert not ANSWER.search(json.dumps(got)) and "exempt by size" not in json.dumps(got)
