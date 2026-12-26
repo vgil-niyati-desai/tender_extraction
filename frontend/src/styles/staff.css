@@ -1,0 +1,23 @@
+/* ==================== TEAM & PRODUCT: key staff (suggestions only; a person decides every row) ==================== */
+.staff-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.staff-row { border-top: 1px solid var(--line); }
+.staff-row:first-child { border-top: 0; }
+.staff-head {
+  width: 100%; display: grid; grid-template-columns: 64px minmax(0, 1fr) 20px; gap: 12px; align-items: start;
+  padding: 16px 4px; background: none; border: 0; text-align: left; cursor: pointer; color: inherit;
+}
+.staff-head .rot { transition: transform 120ms ease; margin-top: 3px; color: var(--faint); }
+.staff-row.open .staff-head .rot { transform: rotate(90deg); }
+.staff-code { font-family: var(--font-mono, monospace); font-size: var(--fs-meta); color: var(--brand); padding-top: 2px; }
+.staff-main { display: grid; gap: 6px; min-width: 0; }
+.staff-title { font-size: var(--fs-row); font-weight: 700; color: var(--heading); overflow-wrap: anywhere; }
+.staff-roles { font-weight: 500; color: var(--muted); }
+.staff-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: var(--fs-meta); color: var(--muted); }
+.staff-meta .ev-tag { margin-left: 0; }
+.staff-detail { display: grid; gap: 16px; padding: 4px 4px 20px 80px; }
+.staff-proof { margin: 8px 0 0; font-size: var(--fs-body); color: var(--body); }
+@media (max-width: 820px) {
+  .staff-head { grid-template-columns: minmax(0, 1fr) 20px; }
+  .staff-code { display: none; }
+  .staff-detail { padding-left: 4px; }
+}

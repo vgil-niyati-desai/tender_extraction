@@ -35,7 +35,7 @@ describe('commercial terms', () => {
   it('never says that a term is accepted or met, and says that limits are defaults', () => {
     const page = html(<CommercialTerms data={DATA} />)
     expect(page).not.toMatch(/>\s*(?:Meets|Accepted|OK)\s*</)
-    expect(page).toContain('default limit, not confirmed')
+    expect(page).toContain('default, to confirm') // DECISIONS 29 wording
     expect(page).toContain('15 limits are defaults')
   })
 
@@ -94,10 +94,10 @@ it('has a plain name for every topic the extraction can give', async () => {
   expect(topics('TERMS').length).toBeGreaterThan(20)
 })
 
-it('stands inside the conditions tab, and the financial bid follows the technical one', () => {
+it('stands inside the conditions tab, and the financial bid follows technical and team & product', () => {
   const keys = SECTIONS.map((x) => x.key)
   expect(keys).not.toContain('commercial')
-  expect(keys[keys.indexOf('technical') + 1]).toBe('financial')
+  expect(keys.slice(keys.indexOf('technical'), keys.indexOf('technical') + 3)).toEqual(['technical', 'team', 'financial']) // the agreed 10-tab plan
   const page = renderToStaticMarkup(<Analysis jobId="x" job={{ status: 'complete' }} rubric={{}} printAll files={{ files: [] }} />)
   expect(page.split('id="commercial-terms"')).toHaveLength(2)
   expect(page.split('data-section="conditions"')[1].split('data-section=')[0]).toContain('id="commercial-terms"')

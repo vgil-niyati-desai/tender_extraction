@@ -16,6 +16,7 @@ from .auth.api import router as auth_router
 from .bid_desk import router as desk_router
 from .evidence_check import router as evidence_router
 from .technical_check import router as technical_router
+from .staff_check import router as staff_router
 from .commercial_api import router as commercial_router
 from .job_views import router as views_router
 from .tender_chat.api import router as chat_router
@@ -77,6 +78,7 @@ app.include_router(chat_router)
 app.include_router(desk_router)
 app.include_router(evidence_router)
 app.include_router(technical_router)
+app.include_router(staff_router)
 app.include_router(commercial_router)
 app.include_router(views_router)  # before the rubric router: /api/jobs/import must not match /api/jobs/{id}
 app.include_router(router)

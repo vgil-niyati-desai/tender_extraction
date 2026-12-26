@@ -2,6 +2,39 @@
 import { FINDING, gapsOf, lookAt, pagesRead, refOf } from '../lib/commercial.js'
 import { Chip, Empty, Icon, Quote, SourceChips } from './ui.jsx'
 
+export const READ_LABEL = 'Read from the tender: check against the tender'
+
+/** DECISIONS 29: commercial terms and the financial bid read and flag, they decide nothing. Said first, on both. */
+export function ReadFromTender({ children }) {
+  return (
+    <div className="read-label" role="note" data-label="read-from-tender">
+      <p className="read-label-title"><Icon name="file" size={15} />{READ_LABEL}</p>
+      <p className="read-label-sub">{children}</p>
+    </div>
+  )
+}
+
+/** VGIL's limits the flags compare with; a default nobody has confirmed says so (all 15 at the start). */
+export function Limits({ limits = [] }) {
+  if (!limits.length) return null
+  const open = limits.filter((x) => !x.confirmed).length
+  const shown = (x) => (x.unit === 'yes/no' ? (x.value ? 'allowed' : 'not allowed') : `${x.value} ${x.unit}`)
+  return (
+    <details className="limits" data-limits={limits.length}>
+      <summary>VGIL&rsquo;s limits used for the flags ({limits.length}{open ? `, ${open} default, to confirm` : ''})</summary>
+      <ul className="plain limits-list">
+        {limits.map((x) => (
+          <li key={x.key} data-limit={x.key}>
+            <span className="limits-name">{x.label}</span>
+            <span className="limits-value num">{shown(x)}</span>
+            {x.confirmed ? <Chip tone="ok">confirmed</Chip> : <Chip tone="warn">default, to confirm</Chip>}
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 /** The page's content, or the reason there is none. */
 export default function TermsRead({ data, error, block = 'commercial_terms', children }) {
   if (!data) return <Empty>{error || 'Loading…'}</Empty>

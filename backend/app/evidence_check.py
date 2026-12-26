@@ -440,12 +440,13 @@ def _empty_counts() -> dict[str, int]:
     return {"meets": 0, "partial": 0, "not_met": 0, "unverified": 0, "declaration": 0}
 
 
-def shape_result(directory: Path, state: dict[str, Any]) -> dict[str, Any] | None:
+def shape_result(directory: Path, state: dict[str, Any], sub: str = EVIDENCE_DIR) -> dict[str, Any] | None:
+    """The latest successful run, gated and tied to the current rubric. ``sub``: the folder of the check (staff_check uses "staff")."""
     run_id = state.get("latest_done")
     if not run_id:
         return None
     attempt = next((a for a in state["attempts"] if a.get("run_id") == run_id), {})
-    run_dir = directory / EVIDENCE_DIR / "runs" / str(run_id)
+    run_dir = directory / sub / "runs" / str(run_id)
     try:
         verdicts = json.loads((run_dir / VERDICTS).read_text(encoding="utf-8"))
     except (OSError, ValueError):

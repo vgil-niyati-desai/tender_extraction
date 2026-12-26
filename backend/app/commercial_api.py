@@ -69,7 +69,9 @@ def get_commercial(job_id: str) -> dict[str, Any]:
         "status": {b: status.get(b) for b in BLOCKS},
         "terms": shown["terms"], "term_findings": shown["term_findings"],
         "silent": flags.silent(terms, status.get("commercial_terms") or {}),
-        "profile": {"version": profile.version, "problems": list(profile.problems), "unconfirmed": sum(not x.confirmed for x in profile.limits.values())},
+        "profile": {"version": profile.version, "problems": list(profile.problems), "unconfirmed": sum(not x.confirmed for x in profile.limits.values()),
+                    # every limit the flags compare with, shown with its state (DECISIONS 29: the defaults are marked "default, to confirm")
+                    "limits": [{"key": x.key, "label": x.label, "value": x.value, "unit": x.unit, "confirmed": x.confirmed} for x in profile.limits.values()]},
         "price_lines": _rows(rubric, "price_schedule"), "price_rules": shown["price_rules"], "findings": shown["findings"],
         "exemption": {k: saved[k] for k in ("answers", "checked_at", "by")} if saved else None, "can_check_exemption": bool(_asked(rubric)) and ec.pms_configured(),
     }

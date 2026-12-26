@@ -1,5 +1,5 @@
 import { Card, Chip, Empty, Lead, Quote, SourceChips, useAnalysis } from '../components/ui.jsx'
-import TermsRead, { Against, Findings } from '../components/TermsRead.jsx'
+import TermsRead, { Against, Findings, ReadFromTender } from '../components/TermsRead.jsx'
 import { RULE_LABELS, fileRole, refOf, useCommercial } from '../lib/commercial.js'
 
 export function PriceSheet({ data, error }) {
@@ -56,6 +56,7 @@ export default function FinancialBid() {
   const { jobId } = useAnalysis()
   return (
     <div className="section">
+      <ReadFromTender>Price lines, price rules and traps as read from the tender. The app fills in no price and decides nothing: check every line against the tender and the portal&rsquo;s form.</ReadFromTender>
       <Lead>What the price bid must contain, and where the price rules contradict themselves or are easy to get wrong. The portal&rsquo;s own form is the one to fill in.</Lead>
       <PriceSheet {...useCommercial(jobId)} />
     </div>

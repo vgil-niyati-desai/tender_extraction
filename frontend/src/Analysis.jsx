@@ -17,6 +17,7 @@ import Technical from './sections/Technical.jsx'
 import Amendments from './sections/Amendments.jsx'
 import Conditions from './sections/Conditions.jsx'
 import FinancialBid from './sections/FinancialBid.jsx'
+import TeamProduct from './sections/TeamProduct.jsx'
 import Documents from './sections/Documents.jsx'
 import Decision from './sections/Decision.jsx'
 
@@ -28,9 +29,10 @@ export const SECTIONS = [
   { key: 'dates', label: 'Dates & fees', short: 'Dates', title: 'Dates, fees & submission', next: 'Deadlines, EMD and fees', Component: Dates },
   { key: 'eligibility', label: 'Eligibility', next: 'Can we qualify on each bid-stage requirement?', Component: Eligibility },
   { key: 'technical', label: 'Technical', next: 'How the technical bid is marked', Component: Technical },
+  { key: 'team', label: 'Team & product', short: 'Team', title: 'Key staff, CVs and product features', next: 'Who the tender asks for, and what our documents show', Component: TeamProduct },
   { key: 'financial', label: 'Financial bid', short: 'Financial', next: 'What to quote, and traps in the price rules', Component: FinancialBid },
   { key: 'amendments', label: 'Amendments', next: 'What the corrigenda and pre-bid replies changed', Component: Amendments },
-  { key: 'conditions', label: 'Submission & other conditions', short: 'Conditions', shortEarly: true, title: 'Submission requirements, other conditions & contract terms', next: 'How to submit, and the contract terms', Component: Conditions },
+  { key: 'conditions', label: 'Conditions', title: 'Submission requirements, other conditions & contract terms', next: 'How to submit, and the contract terms', Component: Conditions },
   { key: 'documents', label: 'Documents', title: 'Documents, points to check & reports', next: 'Tender files and points to check', Component: Documents },
   { key: 'decision', label: 'Bid decision', short: 'Decision', title: 'Bid / No-bid decision & audit log', next: 'Record bid or no-bid, with the reason', Component: Decision },
 ]

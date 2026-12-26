@@ -1,5 +1,5 @@
 import { Card, Chip, Empty, Icon, Lead, Quote, SourceChips, useAnalysis } from '../components/ui.jsx'
-import TermsRead, { Against, Findings } from '../components/TermsRead.jsx'
+import TermsRead, { Against, Findings, Limits, ReadFromTender } from '../components/TermsRead.jsx'
 import { suggestionOf } from '../lib/evidence.js'
 import { FLAG, countFlags, fileRole, groupTerms, refOf, useCommercial } from '../lib/commercial.js'
 import { formatTimestamp } from '../lib/desk.js'
@@ -30,7 +30,7 @@ function Term({ row, answer, byId }) {
         )}
         {answer && <Exemption answer={answer} />}
       </td>
-      <td>{row.flag !== 'info' && <Chip tone={f.tone} icon={f.icon}>{f.label}</Chip>}{row.limit_confirmed === false && <div className="muted small">default limit, not confirmed</div>}</td>
+      <td>{row.flag !== 'info' && <Chip tone={f.tone} icon={f.icon}>{f.label}</Chip>}{row.limit_confirmed === false && <div className="small limits-default">default, to confirm</div>}</td>
       <td><SourceChips refs={[refOf(row)]} /></td>
     </tr>
   )
@@ -46,8 +46,9 @@ export function CommercialTerms({ data, error, checking, checkExemption }) {
     <TermsRead data={data} error={error}>
       <p>
         <strong>{n.outside}</strong> outside VGIL&rsquo;s limits, <strong>{n.check}</strong> for a person to compare, <strong>{n.inside}</strong> inside.
-        {data?.profile.unconfirmed > 0 && <> {data.profile.unconfirmed} limits are defaults that VGIL has not confirmed yet.</>}
+        {data?.profile.unconfirmed > 0 && <> {data.profile.unconfirmed} limits are defaults, to confirm.</>}
       </p>
+      <Limits limits={data?.profile.limits} />
       {(data?.profile.problems || []).map((p, i) => <p key={i} className="verify-note">{p}</p>)}
       {silent?.topics.length > 0 && (
         <p className="verify-note"><Icon name="info" size={13} /> Not found in the tender: {silent.topics.join(', ')}. {silent.all_pages_read ? 'Consider asking the buyer.' : 'Not everything was read, so look yourself first.'}</p>
@@ -74,6 +75,7 @@ export default function Commercial() {
   const { jobId } = useAnalysis()
   return (
     <div className="section">
+      <ReadFromTender>The contract terms as read from the tender, beside VGIL&rsquo;s limits. A flag is a reason to look, never an acceptance: a person decides on every term.</ReadFromTender>
       <Lead>The contract terms of this tender beside VGIL&rsquo;s limits. A flag is a reason to look, never an acceptance: a person decides on every term.</Lead>
       <CommercialTerms {...useCommercial(jobId)} />
     </div>
