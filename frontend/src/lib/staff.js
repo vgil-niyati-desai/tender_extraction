@@ -15,6 +15,7 @@ export function normaliseStaff(raw) {
     ...base,
     demands: {
       read: Boolean(dem.read),
+      complete: Boolean(reading?.complete), // false: a failed or incomplete reading, never proof that the tender asks nothing
       warnings: asArray(reading?.warnings).map(readable).filter(Boolean),
       rows: asArray(dem.rows).filter((r) => r && typeof r === 'object' && r.id).map((r) => ({
         id: str(r.id), title: readable(r.title) || 'Staff demand', requirement: str(r.requirement), stage: str(r.stage), kind: str(r.staff_kind),

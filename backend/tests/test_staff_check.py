@@ -269,6 +269,9 @@ def test_production_runs_the_staff_block_on_the_live_pms_client_and_fails_loudly
 
     def no_snapshot(*a, **k):
         raise AssertionError("the development snapshot reader must never be used by the app")
+    from backend.app.qualify import pms_client
+
+    monkeypatch.setattr(pms_client, "ReadOnlyPMS", LivePMS)  # staff_check._run_staff builds the client itself (inside CheckedPMS)
     monkeypatch.setattr(pipeline, "ReadOnlyPMS", LivePMS)
     monkeypatch.setattr(pipeline, "QualifyLLM", lambda enabled=True, **kw: QualifyLLM(enabled=False))
     monkeypatch.setattr(snapshot.SnapshotPMS, "__init__", no_snapshot)
@@ -305,3 +308,157 @@ def test_a_staff_run_with_any_unanswered_pms_read_fails(client, monkeypatch, pms
     _check(client, job)
     body = client.get(f"/api/jobs/{job}/staff").json()
     assert body["state"] == "failed" and body["last_attempt"]["message"] == evidence_check.MSG_PMS_PARTIAL and body["result"] is not None
+
+
+# ------------------------------------------------------------------ review of 9538e5b / 212a912: D1 to D7
+
+def test_d1_a_reading_that_failed_never_says_the_tender_asks_nothing(client):
+    failed = {**RUBRIC, "staff_requirements": [], "block_status": {"staff_requirements": {"state": "failed", "not_read": [], "dropped": 0,
+                                                                                            "warnings": ["Staff requirements: the reading failed"], "complete": False}}}
+    job = _job(client, failed)
+    demands = client.get(f"/api/jobs/{job}/staff").json()["demands"]
+    assert demands["read"] and demands["reading"]["complete"] is False
+    r = _check(client, job)
+    assert r.status_code == 409 and r.json()["detail"] == staff_check.MSG_NOT_COMPLETE and "asks nothing" not in r.json()["detail"]
+    whole = _job(client, {**RUBRIC, "staff_requirements": [STAFF[2]]})  # read to the end, only a post-award demand
+    r = _check(client, whole)
+    assert r.status_code == 409 and r.json()["detail"] == staff_check.MSG_NO_ROWS
+
+
+# the texts qualify/staff.py and qualify/relevance.py write beside a gap (their f-strings, filled in)
+STAFF_TEXTS = [
+    ("the CV's dated jobs add up to 3.1 years, 20 years are asked", "the CV's dated jobs add up to 3.1 years"),
+    ("the CV's dated jobs with this title add up to 2.5 years, 5 years in the role are asked", "the CV's dated jobs with this title add up to 2.5 years"),
+    ("3 people are shown to be 'B.E.' (5 asked)", "3 people are shown to be 'B.E.'"),
+    ("'B.E.' shown for 3 of the 5 people asked", None),
+    ("Project Manager: PMP shown for 1 of 2", None),
+    ("possible, not proven: the CV shows 4.0 years of 'SAP', 7 are asked", None),
+    ("1 of 2 shown, 10 years asked (Person A: 12 years)", None),
+    ("Person A: joined on 01.02.2025, after the date asked", "Person A: joined on 01.02.2025"),  # the date stays, the comparison goes
+    ("CV of the Project Manager not found in PMS", "CV of the Project Manager not found in PMS"),
+]
+
+
+@pytest.mark.parametrize("text, kept", STAFF_TEXTS)
+def test_d2_no_limit_of_the_tender_beside_our_figure(text, kept):
+    from backend.app.kind_gate import wording
+
+    got = wording.missing([text])
+    assert not any(re.search(r"\b\d+(?:\.\d+)?\s*(?:years?\s*)?(?:in the role\s*)?(?:are\s+|is\s+)?asked\b|\(\d+ asked\)|\d+ of (?:the )?\d+", g) for g in got), got
+    assert got == ([kept] if kept else [wording.OPEN_GAP])
+
+
+def test_d2_d3_on_the_screen_with_the_real_gate(client, monkeypatch):
+    """A closed staff row: the gap keeps the CV's figure without the 20 years asked; a row with no paper never points to papers."""
+    inner = stand_in()
+
+    def run(rubric_path, out_dir, *, tender_id=None):
+        res = inner(rubric_path, out_dir, tender_id=tender_id)
+        v = G.app_view(json.loads((Path(out_dir) / "verdicts.json").read_text()))
+        v["criteria"][0].update(gaps=["the CV's dated jobs add up to 3.1 years, 20 years are asked"], verdict="Does Not Meet")
+        v["criteria"][1].update(evidence=[], explanation="[Number of employees] Unable to Verify: nobody on the staff register could be matched", gaps=["no employee list in PMS"])
+        v["criteria"][1]["parts"][0].update(evidence_ids=[], explanation="")
+        v = G.gate_pq(v)
+        (Path(out_dir) / "verdicts.json").write_text(json.dumps(v))
+        return {"verdicts": v}
+    monkeypatch.setattr(staff_check, "RUNNER", run)
+    job = _job(client)
+    _check(client, job)
+    rows = client.get(f"/api/jobs/{job}/staff").json()["result"]["criteria"]
+    assert "the CV's dated jobs add up to 3.1 years" in rows["ST-1"]["gaps"] and "20 years" not in json.dumps(rows["ST-1"])
+    nopaper = json.dumps(rows["ST-2"])
+    assert rows["ST-2"]["evidence"] == [] and "see the papers" not in nopaper.lower() and "See the papers found" not in nopaper
+    assert "What was found: nothing that shows it." in rows["ST-2"]["explanation"]
+
+
+def test_d5_an_imported_rubric_with_an_unfinished_staff_block_is_incomplete(client):
+    rubric = {**RUBRIC, "block_status": {"staff_requirements": {"state": "incomplete", "not_read": [{"file": "rfp.pdf", "page": 20}], "dropped": 0,
+                                                                 "warnings": ["Staff requirements: no answer for rfp.pdf p.20"], "complete": False}}}
+    job = _job(client, rubric)
+    status = json.loads((jobs.job_dir(job) / "status.json").read_text())
+    assert status["status"] == "incomplete" and "Staff requirements: no answer for rfp.pdf p.20" in status["completeness_problem"]
+    whole = json.loads((jobs.job_dir(_job(client)) / "status.json").read_text())
+    assert whole["status"] == "complete" and not whole["completeness_problem"]
+
+
+class _Inner:
+    """A stand-in transport for CheckedPMS: answers as given, keeps stats like the real client."""
+    def __init__(self, answers):
+        self.answers, self.stats = answers, {"errors": 0, "network_calls": 0}
+
+    def get(self, command, **args):
+        self.stats["network_calls"] += 1
+        got = self.answers[command]
+        return got(args) if callable(got) else got
+
+    def close(self):
+        pass
+
+
+@pytest.mark.parametrize("answers, call, why", [
+    ({"staff": {"staff": [{"id": 1}, {"id": 2}], "count": 300}}, ("staff", {"company": "VGIL"}), "count 300"),
+    ({"staff": {"error": "server busy"}}, ("staff", {"company": "VGIL"}), "no list"),
+    ({"staff": {"staff": [], "count": 0}, "staff_stats": {"by_company": [["VGIL", 100]]}}, ("staff", {"company": "VGIL"}), "staff_stats counts 100"),
+    ({"staff_stats": {"error": "x"}}, ("staff_stats", {}), "no by_company"),
+    ({"doc": {"document": {"id": "d"}}}, ("doc", {"id": "d", "pages": "1-2"}), "no document or no pages"),
+    ({"doc": {"document": {"id": "d"}, "pages": {"1": "[cut: ask for this page alone]", "2": "text"}}}, ("doc", {"id": "d", "pages": "1-2"}), "cut mark"),
+    ({"doc": {"document": {"id": "d"}, "pages": {}}}, ("doc", {"id": "d"}), "no page came back"),
+    ({"doc": {"document": {"id": "d"}, "pages": {"1": "[cut: ask for this page with pages=]"}}}, ("doc", {"id": "d"}), "cut mark"),
+])
+def test_d7_an_incomplete_pms_answer_fails_and_is_counted(answers, call, why):
+    from backend.app.qualify.pms_client import PMSError
+
+    inner = _Inner(answers)
+    pms = staff_check.CheckedPMS(inner)
+    with pytest.raises(PMSError, match=why):
+        pms.get(call[0], **call[1])
+    assert inner.stats["errors"] == 1  # so _judge fails the run
+
+
+@pytest.mark.parametrize("answers, call", [
+    ({"staff": {"staff": [], "count": 0}}, ("staff", {"company": "VGIL", "designation": "architect"})),  # an empty filtered list is a normal answer
+    ({"staff": {"staff": [{"id": 1}], "count": 1}}, ("staff", {"company": "VGIL"})),
+    ({"staff": {"staff": [], "count": 0}, "staff_stats": {"by_company": [["Fintech", 3]]}}, ("staff", {"company": "VGIL"})),
+    ({"staff": {"staff": [], "count": 0}, "staff_stats": {"by_company": [["Fintech", 3]]}}, ("staff", {"company": "Fintech"})),  # rule 3 is for VGIL's own list
+    ({"doc": {"document": {"id": "d"}, "pages": {"1": ""}}}, ("doc", {"id": "d", "pages": "1"})),  # a scan without text: no readable CV, not a failure
+    ({"doc": {"document": {"id": "d"}, "pages": {"1": "CV text", "2": "[cut: ask for this page with pages=2]"}}}, ("doc", {"id": "d"})),  # a long CV cut after page 1, not asked by page
+    ({"doc": {"document": {"id": "d"}, "pages": [{"page": 1, "text": "CV"}]}}, ("doc", {"id": "d", "pages": "1"})),  # pages as a list
+])
+def test_d7_complete_answers_pass(answers, call):
+    inner = _Inner(answers)
+    staff_check.CheckedPMS(inner).get(call[0], **call[1])
+    assert inner.stats["errors"] == 0
+
+
+def test_d7_the_production_runner_puts_the_check_around_the_live_client(monkeypatch, tmp_path):
+    from backend.app.qualify import pms_client
+
+    seen = {}
+    monkeypatch.setattr(staff_check, "run_pq", lambda rubric_path, out_dir, **kw: seen.update(kw) or {})
+    from backend.app.qualify import pipeline
+
+    monkeypatch.setattr(pipeline, "ReadOnlyPMS", lambda cache_dir, **kw: _Inner({}) if not kw.get("offline") and not kw.get("replay_dirs") else None)
+    staff_check._run_staff(tmp_path / "rubric.json", tmp_path / "out", tender_id="x")
+    assert isinstance(seen["pms"], staff_check.CheckedPMS) and isinstance(seen["pms"]._pms, _Inner) and seen["block"] == "staff_requirements"
+
+
+def test_d6_the_exemption_route_gives_no_answer_of_a_closed_kind(client, monkeypatch):
+    """The exemption answer on Conditions, through the route (the leak test across all tabs did not call it)."""
+    import test_commercial_api as C
+
+    from backend.app import commercial_api
+
+    monkeypatch.setattr(commercial_api, "PMS", C.PMS)
+    monkeypatch.setattr(evidence_check, "pms_configured", lambda: True)
+    rubric = {**RUBRIC, "tender_meta": {**RUBRIC["tender_meta"], "final_submission_date": "01/08/2025"},
+              "commercial_terms": [{"id": "CT-2", "topic": "emd_exemption", "name": "Exemption from the EMD", "text": "MSEs are exempted from EMD.", "file": "rfp.pdf", "page": 4, "who": ["MSE"]}],
+              "price_schedule": [], "price_rules": [],
+              "block_status": {**RUBRIC["block_status"], **{b: {"state": "found", "not_read": [], "dropped": 0} for b in ("commercial_terms", "price_schedule", "price_rules")}}}
+    job = _job(client, rubric)
+    got = client.post(f"/api/jobs/{job}/commercial/exemption").json()
+    answer = got["answers"][0]
+    assert answer["person_decides"] and answer["verdict"] == G.UTV
+    assert answer["explanation"] == "VGIL's Udyam certificate: Medium for 2025-26. The tender names: Micro and Small. Keep the EMD or fee ready until a person has decided."
+    text = json.dumps(answer)
+    assert not ANSWER.search(text) and "Not exempt" not in text and "asks for" not in text and "Micro or Small" not in text
+    assert client.get(f"/api/jobs/{job}/commercial").json()["exemption"]["answers"][0] == answer

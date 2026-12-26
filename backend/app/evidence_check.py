@@ -397,6 +397,16 @@ def _without_answer(out: dict[str, Any], title: Any) -> dict[str, Any]:
         e["fact"] = wording.found(e["fact"]) or None
     for d in out.get("also_read") or []:
         d["shows"] = wording.found(d["shows"]) or None
+    if not out["evidence"]:  # no paper on the row (nobody matched, no readable CV): nothing may point to papers (review D3)
+        see = wording.SEE_PAPERS[0].lower() + wording.SEE_PAPERS[1:]
+        out["explanation"] = str(out["explanation"] or "").replace(f"What was found: {see}", "What was found: nothing that shows it.")
+        for row in (out, *out["parts"]):
+            row["gaps"] = [wording.OPEN_GAP_NO_PAPERS if g == wording.OPEN_GAP else g for g in row["gaps"]]
+        for p in out["parts"]:
+            if p["explanation"] == wording.SEE_PAPERS:
+                p["explanation"] = wording.NO_PAPERS
+        if out.get("hint") == wording.OPEN_HINT:
+            out["hint"] = wording.OPEN_HINT_NO_PAPERS
     return out
 
 

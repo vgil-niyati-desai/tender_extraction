@@ -106,6 +106,9 @@ def import_rubric(rubric: Any, *, sources: list[tuple[str, bytes]] | None = None
     job.extraction_calls = len(extraction.get("calls") or [])
     gaps = gaps_of(rubric)
     job.issues.extend(gaps)
+    staff = (rubric.get("block_status") or {}).get("staff_requirements") if isinstance(rubric.get("block_status"), dict) else None
+    staff_gaps = list(dict.fromkeys(staff.get("warnings") or ["Staff requirements: not complete"])) if isinstance(staff, dict) and not staff.get("complete", True) else []
+    gaps = [*gaps, *staff_gaps]  # as jobs.py: the staff gaps make the job incomplete; only the terms' gaps are also issues
     job.completeness_problem = problem or "; ".join(gaps) or None
     job.warnings_count = int((validation.get("counts") or {}).get("warnings") or len(validation.get("warnings") or []))
     job.rows_needing_review = list(validation.get("rows_needing_review") or [])

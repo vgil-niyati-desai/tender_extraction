@@ -56,7 +56,11 @@ export function StaffSection({ ev, printAll = false, focus = null }) {
             <div className="verify-note" role="status"><Icon name="flag" size={14} /> <strong>Not everything was read.</strong> A staff demand may be missing here: {demands.warnings.join('; ')}.</div>
           )}
           {judged > 0 && <EvidenceSummary ev={ev} />}
-          {demands.rows.length === 0 ? <Empty>The tender asks nothing about the bidder&rsquo;s people.</Empty> : (
+          {demands.rows.length === 0 ? (
+            demands.complete
+              ? <Empty>The tender asks nothing about the bidder&rsquo;s people.</Empty>
+              : <Empty>No staff demand was read; the reading was not complete. Look in the tender or analyse it again.</Empty>
+          ) : (
             <Card title="What the tender asks about people" count={demands.rows.length} sub={`${judged} decide the bid or earn marks and are checked against VGIL's documents; the others are listed for the team.`}>
               <ul className="staff-list">{demands.rows.map((r) => <StaffRow key={r.id} row={r} ev={ev} focused={focus === r.id} />)}</ul>
             </Card>

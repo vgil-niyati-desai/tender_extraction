@@ -102,3 +102,27 @@ it('the agreed 10 tabs, in order, with Conditions short enough to fit at 1366 px
   expect(SECTIONS.find((s) => s.key === 'team').label).toBe('Team & product')
   expect(SECTIONS.find((s) => s.key === 'conditions').label).toBe('Conditions')
 })
+
+describe('review of 9538e5b: D1 and D4', () => {
+  it('D1: a reading that failed or stopped never says the tender asks nothing', () => {
+    const failed = renderToStaticMarkup(<StaffSection ev={ev(normaliseStaff({ state: 'never', demands: { read: true, reading: { complete: false, warnings: ['Staff requirements: the reading failed'] }, rows: [] } }))} />)
+    expect(failed).not.toContain('asks nothing')
+    expect(failed).toContain('No staff demand was read; the reading was not complete. Look in the tender or analyse it again.')
+    const whole = renderToStaticMarkup(<StaffSection ev={ev(normaliseStaff({ state: 'never', demands: { read: true, reading: { complete: true, warnings: [] }, rows: [] } }))} />)
+    expect(whole).toContain('The tender asks nothing about the bidder&rsquo;s people.'.replace('&rsquo;', '’'))
+  })
+
+  it('D4: the parts of a row a person decides carry no answer label; a part nobody checked still says so', () => {
+    const row = { ...closed('PQ-1', 'Meets'), parts: [
+      { part: 'Degree', verdict: 'Meets', explanation: 'B.E. on the CV', gaps: [], fixable: [], needs_review: [], evidence_ids: ['E1'], actions: [] },
+      { part: 'Years', verdict: 'Unable to Verify', explanation: '12 years', gaps: [], fixable: [], needs_review: [], evidence_ids: [], actions: [] },
+      { part: 'Certificate', verdict: 'Unable to Verify', explanation: '', gaps: [], fixable: [], needs_review: [], evidence_ids: [], actions: [], unchecked_condition: 'PMP' }] }
+    const e = ev(normaliseEvidence({ state: 'done', result: { run_id: 'r', freshness: 'current', counts: { person: 1 }, criteria: { 'PQ-1': row }, new_ids: [] } }))
+    const html = renderToStaticMarkup(<EvidenceDetail ev={e} row={{ id: 'PQ-1', stage: 'bid' }} />)
+    expect(html).not.toContain('No proof yet')
+    expect(html).toContain('Not checked: confirm this yourself')
+    expect(html).toContain('ev-parts no-label')
+    const open = ev(normaliseEvidence({ state: 'done', result: { run_id: 'r', freshness: 'current', counts: { meets: 1 }, criteria: { 'PQ-1': { ...row, person_decides: false, verdict: 'Meets' } }, new_ids: [] } }))
+    expect(renderToStaticMarkup(<EvidenceDetail ev={open} row={{ id: 'PQ-1', stage: 'bid' }} />)).toContain('No proof yet') // an open kind keeps its labels
+  })
+})

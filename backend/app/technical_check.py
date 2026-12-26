@@ -358,6 +358,8 @@ def shape_row(r: dict[str, Any]) -> dict[str, Any]:
     get, points = [ec._scrub(t) for t in ec._strs(r.get("to_get"))], [ec._scrub(t) for t in ec._strs(r.get("to_confirm"))]
     if r.get("kinds_not_passed"):  # no word of the app's answer beside a kind that has not passed
         points = wording.missing(points)
+        if not evidence:  # no paper on the row: the open point does not point to papers (review D3)
+            points = [wording.OPEN_GAP_NO_PAPERS if t == wording.OPEN_GAP else t for t in points]
         get = wording.to_do(get, r.get("title"))
         for u in units:
             u["to_get"] = wording.to_do([u["to_get"]], u["unit"])[0] if u["to_get"] else None
@@ -367,7 +369,7 @@ def shape_row(r: dict[str, Any]) -> dict[str, Any]:
     return {**base, "error": False, "covered": bool(r.get("covered")), "verdict": verdict,
             "person_decides": bool(r.get("person_decides")),
             "kinds_not_passed": [gate_kinds.KINDS.get(k, k) for k in ec._strs(r.get("kinds_not_passed"))],
-            "summary": plain(ec._scrub(r.get("summary"))) or (wording.SEE_PAPERS if r.get("summary") else ""), "basis": plain(ec._scrub(r.get("basis"))) or None if r.get("basis") else None,
+            "summary": plain(ec._scrub(r.get("summary"))) or ((wording.SEE_PAPERS if r.get("evidence") else wording.NO_PAPERS) if r.get("summary") else ""), "basis": plain(ec._scrub(r.get("basis"))) or None if r.get("basis") else None,
             "marks_calculated": bool(r.get("marks_calculated")),
             **{k: _num(r.get(k)) for k in ("proven_marks", "possible_marks", "needs_person_marks", "not_available_marks")},
             "person_reason": plain(ec._scrub(r.get("person_reason"))) or None if r.get("person_reason") else None,

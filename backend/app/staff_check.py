@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse
 
 from . import evidence_check as ec
 from .kind_gate.run import run_pq
+from .qualify.pms_client import PMSError
 from .storage import utc_now, write_json_atomic
 
 logger = logging.getLogger(__name__)
@@ -33,11 +34,114 @@ STAFF_DIR = "staff"
 BLOCK = "staff_requirements"
 MSG_NO_ROWS = "This tender asks nothing about the bidder's people that is judged at the bid stage or earns marks."
 MSG_NOT_READ = "This tender was analysed before its staff demands were read. Analyse it again to see them."
+MSG_NOT_COMPLETE = "No staff demand was read; the reading was not complete. Look in the tender or analyse it again."  # never 'asks nothing' (review D1)
+
+
+def reading_complete(rubric: dict[str, Any]) -> bool:
+    """Was the staff block read to the end? A failed or incomplete reading with no rows is no proof that the tender asks nothing."""
+    status = (rubric.get("block_status") or {}).get(BLOCK) if isinstance(rubric.get("block_status"), dict) else None
+    if not isinstance(status, dict):
+        return False
+    return bool(status.get("complete", status.get("state") not in ("failed", "incomplete"))) and not status.get("warnings")
 ROW_FIELDS = ("id", "title", "requirement", "stage", "staff_kind", "rfp_page", "evidence_required", "marks", "status")
 
 
+class CheckedPMS:
+    """The live read-only PMS client of a staff run, with every answer the staff rows rest on checked for completeness (review D7). An incomplete
+    answer raises PMSError and is counted in ``stats["errors"]``, so the run fails (``_judge``) instead of saying "nobody could be matched" or
+    "no readable CV". Every failed read is written to the server log with its command and the document id, so a broken file can be found.
+    An empty list for a designation or certificate filter is a normal answer; so is a document whose pages are truly empty (a scan without text)."""
+
+    _FILTERS = ("designation", "cert", "search", "q", "role", "skill")
+    _OWN = "VGIL"  # qualify.staff.OWN: the employer as the staff register writes it
+
+    def __init__(self, inner: Any):
+        self._pms = inner
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._pms, name)
+
+    def _fail(self, command: str, args: dict[str, Any], why: str) -> None:
+        self._pms.stats["errors"] = int(self._pms.stats.get("errors") or 0) + 1
+        logger.warning("Staff check: PMS %s %s answered incompletely: %s", command, _what(args), why)
+        raise PMSError(f"PMS {command} answered incompletely: {why}")
+
+    def get(self, command: str, **args: Any) -> Any:
+        try:
+            got = self._pms.get(command, **args)
+        except PMSError as error:
+            logger.warning("Staff check: PMS %s %s failed: %s", command, _what(args), error)
+            raise
+        if command == "staff":
+            rows, count = (got.get("staff"), got.get("count")) if isinstance(got, dict) else (None, None)
+            if not isinstance(rows, list) or isinstance(count, bool) or not isinstance(count, int):
+                self._fail(command, args, "no list of staff or no count")
+            if count > len(rows):
+                self._fail(command, args, f"count {count}, but {len(rows)} rows came back")
+            if not rows and not any(args.get(k) for k in self._FILTERS) and args.get("company") == self._OWN:  # VGIL's own unfiltered list (review D7, rule 3)
+                listed = {str(c): n for c, n in (self.get("staff_stats").get("by_company") or []) if isinstance(n, (int, float))}
+                if listed.get(str(args["company"]), 0) > 0:
+                    self._fail(command, args, f"an empty list, but staff_stats counts {listed[str(args['company'])]} people at {args['company']}")
+        elif command == "staff_stats":
+            if not isinstance(got, dict) or not isinstance(got.get("by_company"), list):
+                self._fail(command, args, "no by_company")
+        elif command == "doc":
+            if not isinstance(got, dict) or "document" not in got or not isinstance(got.get("pages"), (dict, list)):
+                self._fail(command, args, "no document or no pages")
+            raw, asked = _raw_pages(got), _pages(args.get("pages"))
+            if not raw:  # a document has at least one page; a scan without text has pages whose text is empty, which stays "no readable CV"
+                self._fail(command, args, "no page came back")
+            cut = [n for n, text in raw.items() if str(text or "").lstrip().startswith("[cut:")]
+            if [n for n in cut if n in asked] or len(cut) == len(raw):  # a page asked for, or every page, came back only as the cut mark: nothing was read
+                self._fail(command, args, f"page(s) {', '.join(cut[:5])} came back only as the cut mark")
+        return got
+
+
+def _what(args: dict[str, Any]) -> str:
+    """The arguments of a read for the server log: ids, filters and page numbers, never a person's name."""
+    return " ".join(f"{k}={v}" for k, v in sorted(args.items()) if k in ("id", "company", "designation", "cert", "pages", "max_chars"))
+
+
+def _raw_pages(data: dict[str, Any]) -> dict[str, str]:
+    """{page number: text} as PMS sent it, the cut marks kept (pms_client.pages_of drops them, which is how a cut page looked like an empty one)."""
+    raw = data.get("pages") or {}
+    if isinstance(raw, dict):
+        return {str(k): v for k, v in raw.items()}
+    available = data.get("pages_available") or []
+    out = {}
+    for i, entry in enumerate(raw):
+        if isinstance(entry, dict):
+            out[str(entry.get("page") or entry.get("page_number") or i + 1)] = entry.get("text") or ""
+        else:
+            out[str(available[i] if i < len(available) else i + 1)] = entry
+    return out
+
+
+def _pages(spec: Any) -> set[str]:
+    """'1-3,5' / [1, 2] / 4 -> {'1', '2', '3', '5'}; empty when no page was named."""
+    out: set[str] = set()
+    for piece in (spec if isinstance(spec, (list, tuple)) else str(spec or "").split(",")):
+        piece = str(piece).strip()
+        if "-" in piece and all(x.strip().isdigit() for x in piece.split("-", 1)):
+            a, b = (int(x) for x in piece.split("-", 1))
+            out |= {str(n) for n in range(a, min(b, a + 500) + 1)}
+        elif piece.isdigit():
+            out.add(piece)
+    return out
+
+
 def _run_staff(rubric_path: Path, out_dir: Path, *, tender_id: str | None = None) -> Any:
-    return run_pq(rubric_path, out_dir, tender_id=tender_id, block=BLOCK)
+    """The live client (the app's token, not offline, no replay, never the snapshot reader), checked for complete answers."""
+    from .qualify import pipeline
+
+    pms = CheckedPMS(pipeline.ReadOnlyPMS(Path(out_dir) / "pms_cache"))  # the constructor pipeline.run itself uses, so it is configured in one place
+    try:
+        return run_pq(rubric_path, out_dir, tender_id=tender_id, block=BLOCK, pms=pms)
+    finally:
+        try:
+            pms.close()
+        except Exception:  # noqa: BLE001 - closing never hides the run's own result
+            logger.exception("Staff check: closing the PMS client failed")
 
 
 RUNNER: Callable[..., Any] = _run_staff
@@ -231,8 +335,8 @@ def demands(rubric: dict[str, Any]) -> dict[str, Any]:
     rows = [{**{k: r.get(k) for k in ROW_FIELDS}, "judged": r.get("id") in judged,
              "roles": [str(p.get("role")) for p in r.get("personnel") or [] if isinstance(p, dict) and p.get("role")]}
             for r in rubric.get(BLOCK) or [] if isinstance(r, dict) and r.get("id") and (r.get("status") or "active") == "active"]
-    return {"read": isinstance(status, dict), "reading": {k: (status or {}).get(k) for k in ("state", "not_read", "dropped", "warnings")} if isinstance(status, dict) else None,
-            "rows": rows}
+    return {"read": isinstance(status, dict), "reading": {**{k: (status or {}).get(k) for k in ("state", "not_read", "dropped", "warnings")}, "complete": reading_complete(rubric)}
+            if isinstance(status, dict) else None, "rows": rows}
 
 
 # --------------------------------------------------------------------------- routes
@@ -265,7 +369,7 @@ def start_check(job_id: str, request: Request) -> JSONResponse:
         if not isinstance((rubric.get("block_status") or {}).get(BLOCK), dict) and not rubric.get(BLOCK):
             raise HTTPException(409, MSG_NOT_READ)
         if not judged_rows(rubric):
-            raise HTTPException(409, MSG_NO_ROWS)
+            raise HTTPException(409, MSG_NO_ROWS if reading_complete(rubric) else MSG_NOT_COMPLETE)
         if not PMS_CHECK():
             raise HTTPException(503, ec.MSG_NO_PMS)
         state = _reconcile(job_id, directory)

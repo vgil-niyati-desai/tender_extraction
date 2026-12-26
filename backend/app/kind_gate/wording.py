@@ -25,7 +25,8 @@ OPEN_HINT = "Open point: see the papers below. Please check."
 
 
 def judges(text: Any) -> bool:
-    return bool(_JUDGES.search(str(text or "")) or _OF_FIGURE.search(str(text or "")) or re.search(r">=|<=|\u2265|\u2264", str(text or "")))
+    t = str(text or "")
+    return bool(_JUDGES.search(t) or _OF_FIGURE.search(t) or _ASKED_FIGURE.search(t) or re.search(r">=|<=|\u2265|\u2264", t))
 
 
 def to_do(texts: list[str], title: Any) -> list[str]:
@@ -35,9 +36,17 @@ def to_do(texts: list[str], title: Any) -> list[str]:
 
 
 def missing(texts: list[str]) -> list[str]:
-    """What was not found. A text that judges gives way to one neutral line, so that a gap never disappears ('experience of more than 5 years not in PMS')."""
-    kept = [t for t in texts if not judges(t)]
-    return kept + [OPEN_GAP] * (len(kept) < len(texts))
+    """What was not found. A text that judges keeps what the papers show without the tender's figure ('the CV's dated jobs add up to 3.1 years, 20 years
+    are asked' -> 'the CV's dated jobs add up to 3.1 years'); when nothing plain is left it gives way to one neutral line, so that a gap never disappears."""
+    kept, lost = [], False
+    for t in texts:
+        if not judges(t):
+            kept.append(t)
+        elif (plain := found(t)) and not judges(plain) and re.search(r"\d", plain):
+            kept.append(plain)
+        else:
+            lost = True
+    return list(dict.fromkeys(kept)) + [OPEN_GAP] * lost
 
 
 def hint_line(line: str) -> str:
@@ -74,6 +83,11 @@ _JUDGED = re.compile(r"\b(?:the\s+(?:amount|figure|condition)\s+is|right|correct
 _LOOSE_END = re.compile(r"(?:[\s,;:(\u2013-]|\b(?:a|an|the|is|are|was|were|has|have|of|for|with|and|but|which|that|this|to|at|in|on|by|i\.e\.?|does|do|being|be|not|no|its))+$", re.I)
 _YEARS = re.compile(r"\(\s*(?:FY\s*)?(?:19|20)\d\d-\d\d\s*:[^()]*\)|:\s*FY\s*(?:19|20)\d\d-\d\d(?=\s*$)")
 SEE_PAPERS = "See the papers found."
+NO_PAPERS = "Nothing found that shows it."  # a closed row without any paper (review D3): never 'see the papers'
+OPEN_GAP_NO_PAPERS = "an open point: nothing found that shows it"
+OPEN_HINT_NO_PAPERS = "Open point: nothing was found that shows it. Please check."
+# the tender's own figure beside the bidder's: '20 years are asked', '(5 asked)', '3 people required', 'asks for 50' (review D2)
+_ASKED_FIGURE = re.compile(rf"{_FIGURE}\s*(?:[\w'-]+\s+){{0,4}}?(?:(?:are|is|was|were)\s+)?(?:asked|required|needed|wanted|demanded|specified)\b|\b(?:asks?|requires?|needs?|demands?)\s+(?:for\s+|at\s+least\s+)?{_FIGURE}", re.I)
 
 
 def _clauses(line: str) -> list[str]:

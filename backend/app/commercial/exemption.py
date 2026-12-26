@@ -11,12 +11,14 @@ from typing import Any
 
 from ..kind_gate.gate import gate_pq_row
 from ..kind_gate.kinds import passed
+from ..kind_gate.wording import found, judges
 from ..qualify.checks import _enterprise_class_part
 from ..qualify.context import Ctx, EvidenceBag
 from ..qualify.policy import DNM, UTV
 
 PAY = "Without an exemption the EMD or fee is paid as the tender asks."
 _ASK = {"MSE": "Micro and Small Enterprises (MSEs)", "MSME": "Micro, Small and Medium Enterprises (MSME)"}
+_NAMED = {"MSE": "Micro and Small", "MSME": "Micro, Small and Medium (MSME)"}
 _OPEN = {"NSIC": "an NSIC registration", "startup": "a start-up recognition", "orders": "the government order the tender refers to"}
 
 
@@ -55,4 +57,11 @@ def judge(row: dict[str, Any], ctx: Ctx, ok: set[str] | None = None) -> dict[str
         p = {**p, "verdict": UTV, "explanation": f"Not by size: {p['explanation']}. The tender also accepts {' or '.join(_OPEN[w] for w in others)}; look for the certificate."}
     gated = gate_pq_row({"id": row["id"], "verdict": p["verdict"], "explanation": p["explanation"], "parts": [p], "evidence": bag.items, "needs_review": review}, passed("eligibility") if ok is None else ok)
     papers = [{k: e.get(k) for k in ("pms_doc_id", "file_name", "page", "quote", "fact")} for e in bag.items]
-    return {**out, "verdict": gated["verdict"], "person_decides": bool(gated.get("person_decides")), "explanation": re.sub(r"\n+", " ", gated["explanation"]), "evidence": papers, "needs_review": review}
+    explanation = re.sub(r"\n+", " ", gated["explanation"])
+    if gated.get("kinds_not_passed"):  # a closed kind (rules 13 and 27): the class found and the classes named, never whether one fits the other (review D6)
+        classes = sorted({str(e["values"].get("class")).capitalize() for e in bag.items if e["values"].get("class")})
+        have = f"VGIL's Udyam certificate: {' / '.join(classes)}" + (f" for {max(years)}" if years else "") + "." if classes else "No Udyam certificate with a class was found in PMS."
+        explanation = f"{have} The tender names: {_NAMED[size]}. Keep the EMD or fee ready until a person has decided."
+        review = [r for r in review if r.startswith("The certificate's last class is for")] + [r for r in review if not judges(r) and not r.startswith("The certificate's last class is for")]
+        papers = [{**e, "fact": found(e.get("fact")) or None} for e in papers]
+    return {**out, "verdict": gated["verdict"], "person_decides": bool(gated.get("person_decides")), "explanation": explanation, "evidence": papers, "needs_review": review}

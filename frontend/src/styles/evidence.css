@@ -109,3 +109,7 @@
 .limits-name { color: var(--body); }
 .limits-value { color: var(--heading); font-weight: 600; white-space: nowrap; }
 .limits-default { color: var(--warn); font-weight: 600; margin-top: 4px; }
+
+/* parts of a row a person decides: no answer label, so name and text take the whole width */
+.ev-parts.no-label li { grid-template-columns: minmax(0, 1fr); }
+.ev-parts.no-label .ev-part-why { grid-column: 1; }

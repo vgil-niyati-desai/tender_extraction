@@ -46,11 +46,21 @@ def test_medium_is_never_exempt_on_its_own():
         for who in (["MSME"], ["MSME", "MSE"], ["MSME", "NSIC"]):
             for bid in (Y25, Y26):
                 got = _judge(who, bid, ok)
-                assert got["verdict"] == "Unable to Verify" and got["person_decides"] and "ask the buyer" in got["needs_review"][0], (ok, who, bid)
+                assert got["verdict"] == "Unable to Verify" and got["person_decides"], (ok, who, bid)
                 assert got["evidence"][0]["quote"] == "2025-26 Medium 01/04/2025"
+                if ok:  # the kind is open: the plain warning stays
+                    assert "ask the buyer" in got["needs_review"][0], (who, bid)
+                else:  # closed (review D6): the class found and the classes named, no answer
+                    assert got["explanation"].startswith("VGIL's Udyam certificate: Medium") and "Keep the EMD or fee ready until a person has decided." in got["explanation"]
+                    assert not any("ask the buyer" in r or "Not exempt" in r for r in got["needs_review"])
         for bid in (Y25, Y26):
             got = _judge(["MSE"], bid, ok)
-            assert got["verdict"] != "Meets" and "Not exempt by size" in got["needs_review"][0] and "pay the EMD" in got["needs_review"][0]
+            assert got["verdict"] != "Meets"
+            if ok:
+                assert "Not exempt by size" in got["needs_review"][0] and "pay the EMD" in got["needs_review"][0]
+            else:
+                assert got["explanation"] == "VGIL's Udyam certificate: Medium for 2025-26. The tender names: Micro and Small. Keep the EMD or fee ready until a person has decided."
+                assert not any("Not exempt" in r or "Micro or Small" in r for r in got["needs_review"]) and "asks for" not in got["explanation"]
     assert _judge(["MSE"], Y25)["verdict"] == "Does Not Meet"
 
 

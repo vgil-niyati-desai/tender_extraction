@@ -212,12 +212,13 @@ export function EvidenceDetail({ ev, row }) {
           {multi && (
             <div className="ev-block">
               <span className="field-label">Parts</span>
-              <ul className="ev-parts">
+              <ul className={`ev-parts ${c.personDecides ? 'no-label' : ''}`}>
                 {c.parts.map((p, i) => {
                   const ps = p.unchecked ? SUGGESTION.unchecked : (SUGGESTION[p.verdict] || SUGGESTION['Unable to Verify'])
                   return (
                     <li key={i}>
-                      <span className={`ev-verdict small tone-${ps.tone}`}><Dot tone={ps.tone} />{ps.short}</span>
+                      {/* a person decides the row: its parts carry no answer label either (review D4) */}
+                      {(!c.personDecides || p.unchecked) && <span className={`ev-verdict small tone-${ps.tone}`}><Dot tone={ps.tone} />{ps.short}</span>}
                       <span className="ev-part-name">{p.part}</span>
                       {p.explanation && <p className="ev-part-why">{p.explanation}</p>}
                     </li>
