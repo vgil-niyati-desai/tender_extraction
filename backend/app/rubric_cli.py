@@ -160,7 +160,7 @@ def main(argv: list[str] | None = None, gateway_factory=None) -> int:
                           "rows": v["counts"], "extraction_calls": [
                               {k: c.get(k) for k in ("purpose", "section", "think", "finish_reason", "outcome", "usage")}
                               for c in result.calls]}, indent=1))
-        status = 0 if result.complete else 2
+        status = 0 if result.complete and not result.block_gaps else 2
     except (RubricError, GatewayError) as error:
         print(f"[rubric] FAILED: {error}", file=sys.stderr)
         write_json_atomic(out / "pages.json", [{k: p.get(k) for k in ("file", "page", "method", "unconfirmed", "notes", "text")}
@@ -178,7 +178,7 @@ def revalidate(out: Path) -> int:
     import copy
 
     from .rubric.html_clean import clean_rubric_text
-    from .rubric.normalise import FATAL_PROBLEMS, normalise, rubric_problem
+    from .rubric.normalise import REFUSED, normalise, rubric_problem
     from .rubric.pipeline import finalise_rubric
     from .rubric.report import write_rubric_report
     from .storage import read_json
@@ -199,7 +199,7 @@ def revalidate(out: Path) -> int:
             p.setdefault("typed", p.get("text", "") if p.get("method") == "digital" else "")
     rubric = normalise(copy.deepcopy(raw))
     problem = rubric_problem(rubric)
-    if problem and any(f in problem for f in FATAL_PROBLEMS):
+    if problem and any(f in problem for f in REFUSED):
         print(f"[rubric] the saved answer is not usable: {problem}", file=sys.stderr)
         return 1
     if problem:

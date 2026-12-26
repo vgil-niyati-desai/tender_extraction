@@ -8,6 +8,7 @@ from typing import Any
 from reportlab.lib.units import mm
 from reportlab.platypus import HRFlowable, LongTable, PageBreak, Paragraph, Spacer, Table, TableStyle
 
+from .normalise import MARKS_NOT_FOUND, marks_not_found
 from ..reports import BLUE, GRID, INK, PALE, RED_PALE, WARNING_PALE, _safe, _styles, _TenderReportTemplate
 
 WIDTH = 174 * mm
@@ -187,6 +188,8 @@ def write_rubric_report(path: Path, rubric: dict, job: dict, complete: bool) -> 
         [[r.get("id"), r.get("rfp_sl_no"), f"{r.get('title') or ''}\n{r.get('description') or ''}", r.get("max_marks"),
           _slabs(r), r.get("evaluation_mode"), r.get("rfp_page"), _evidence(r)] for r in tq],
         [13 * mm, 8 * mm, 56 * mm, 10 * mm, 30 * mm, 18 * mm, 13 * mm, 26 * mm], styles, shade))
+    if marks_not_found(rubric):
+        story.append(Paragraph(MARKS_NOT_FOUND, styles["Warning"]))
     total = sum(float(r.get("max_marks") or 0) for r in tq)
     story.append(Paragraph(f"Sum of technical rows: {total:g} (tender total: {em.get('total_technical_marks')})",
                            styles["Meta"]))

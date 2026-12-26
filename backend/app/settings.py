@@ -65,6 +65,7 @@ class Settings:
     rubric_tq_images: bool = True  # RUBRIC_TQ_IMAGES: send <= 4 technical-table page images (gateway limit) with the tq section
     rubric_file_roles: bool = True  # RUBRIC_FILE_ROLES: one focused question for every non-base file's role (Stage C2)
     rubric_staff: bool = True  # RUBRIC_STAFF: read what the tender asks about the bidder's people (block staff_requirements)
+    rubric_commercial_financial: bool = True  # RUBRIC_COMMERCIAL_FINANCIAL: contract terms and price form, a pass after the finished rubric
     rubric_harvest: bool = True  # RUBRIC_HARVEST: harvest eligibility from every requirement-bearing clause (Stage C)
     rubric_second_opinion: bool = False  # RUBRIC_SECOND_OPINION: a second model checks the deciding items (C5, off)
     rubric_max_inflight: int = 6  # RUBRIC_MAX_INFLIGHT: this process's in-flight LLMThing requests (rubric pipeline)
@@ -176,6 +177,7 @@ class Settings:
             rubric_repair=_bool_env("RUBRIC_REPAIR", "off"),
             rubric_max_inflight=int(os.environ.get("RUBRIC_MAX_INFLIGHT", "6")),
             rubric_staff=_bool_env("RUBRIC_STAFF", "on"),
+            rubric_commercial_financial=_bool_env("RUBRIC_COMMERCIAL_FINANCIAL", "on"),
             rubric_harvest=_bool_env("RUBRIC_HARVEST", "on"),
             rubric_file_roles=_bool_env("RUBRIC_FILE_ROLES", "on"),
             rubric_second_opinion=_bool_env("RUBRIC_SECOND_OPINION", "off"),

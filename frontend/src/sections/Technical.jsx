@@ -3,7 +3,7 @@ import { fmtNum, humanize, MODES, num, reasonLabel, str } from '../lib/format.js
 import { walk } from '../lib/tqTree.js'
 import { parseRef } from '../lib/sources.js'
 import { refCode } from '../lib/docs.js'
-import { estimatedScore, groupName, placePoints, referencedSection, sectionRefs } from '../lib/bid.js'
+import { MARKS_NOT_FOUND, estimatedScore, groupName, marksNotFound, placePoints, referencedSection, sectionRefs } from '../lib/bid.js'
 import { tqText } from '../lib/display.js'
 import { useEvidence } from '../lib/evidence.js'
 import { normaliseTechnical } from '../lib/techEvidence.js'
@@ -521,7 +521,7 @@ export default function Technical() {
       + (minTech !== null ? `, and a bidder needs at least ${fmtNum(minTech)} to qualify` : '')
       + (weights ? `. The technical score counts for ${Math.round(tw * 100)}% of the final score` : '')
       + '. VGIL can optionally enter its own expected marks against each item.'
-    : 'This tender has no technical marks table.'
+    : marksNotFound(view) ? MARKS_NOT_FOUND : 'This tender has no technical marks table.'
 
   const addUp = []
   if (totals.totalMismatch) addUp.push(`The criteria add up to ${fmtNum(totals.computed)}, while the tender states ${fmtNum(totals.stated)}.`)
@@ -533,7 +533,9 @@ export default function Technical() {
       {!printAll && <ReadWarnings warnings={te.data?.extractionWarnings} />}
 
       {!rows ? (
-        <Empty>No technical scoring in this tender{method.type ? ` (${method.type})` : ''}. Bids are evaluated on eligibility and price.</Empty>
+        <Empty>{marksNotFound(view)
+          ? `Technical marks count in this tender${method.type ? ` (${method.type})` : ''}, but no row of the marks table could be read.`
+          : `No technical scoring in this tender${method.type ? ` (${method.type})` : ''}. Bids are evaluated on eligibility and price.`}</Empty>
       ) : (
         <>
           <section className="card tq-summary" id="tq-total">

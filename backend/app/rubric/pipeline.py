@@ -29,13 +29,14 @@ from .fact_enrich import enrich_missing_facts
 from .derive import derive_thresholds
 from .amend import apply_changes
 from .second import second_opinion
-from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
+from .normalise import FATAL_PROBLEMS, REFUSED, normalise, rubric_problem
 from . import staff_rows
 from .list_reader import add_blocks
 from .repair import find_gaps, marks_conflict, recheck_marks, scale_groups, validation_gaps
 from .gateway import Gateway, GatewayError
 from .unanswered import note_gap, say_gaps, why_not
 from .html_clean import clean_rubric_text
+from . import commercial_financial
 from .validate import Sources, validate
 
 
@@ -248,6 +249,7 @@ def run_pipeline(
     base_shingles = _shingles("\n".join(p.get("text") or "" for p in base_pages))
     seen: dict[str, str] = {}
     duplicates: dict[str, str] = {}
+    reissued: list[tuple[str, list[dict]]] = []  # set aside as copies of the RFP; the pass for contract terms still compares them
     for f in amend:
         pages = read(f)
         unread = [p["page"] for p in pages if p.get("method") == "read_failed" or not (p.get("text") or "").strip()]
@@ -260,6 +262,7 @@ def run_pipeline(
         overlap = rfp_overlap("\n".join(p.get("text") or "" for p in pages), base_shingles)
         if overlap >= 0.8:  # S2a: a copy of the RFP (e.g. a notice that repeats the whole RFQ) is ignored entirely
             duplicates[f.name] = f"base RFP ({overlap:.0%} of its text)"
+            reissued.append((f.name, pages))
             issues.append(f"{f.name} repeats the base RFP ({overlap:.0%} of its text); it was not used")
             continue
         if sig in seen:
@@ -296,6 +299,7 @@ def run_pipeline(
         for n in dropped_dup:
             duplicates[n] = "duplicate (file role)"
             issues.append(f"{n} is another copy of a tender file; it was not used")
+        reissued += [(n, pg) for n, pg in amendments if roles.get(n) == "duplicate"]
         amendments = [(n, pg) for n, pg in amendments if roles.get(n) != "duplicate"]
         amendment_order = [o for o in amendment_order if roles.get(o["file"]) != "duplicate"]
         for n, pg in amendments:
@@ -336,7 +340,7 @@ def run_pipeline(
             ex.raw_first["pq_criteria"] = copy.deepcopy(merged_rows)
         ex.rubric = normalise(ex.rubric)
         post_prob = rubric_problem(ex.rubric)
-        if post_prob and any(f in post_prob for f in FATAL_PROBLEMS):
+        if post_prob and any(f in post_prob for f in REFUSED):
             raise RubricError(f"The tender's evaluation tables could not be read ({post_prob}) after harvest.")
         if ex.rubric.get("tender_meta", {}).get("extraction_warning") == "no eligibility criteria found" and not post_prob:
             ex.rubric["tender_meta"]["extraction_warning"] = None
@@ -449,6 +453,13 @@ def run_pipeline(
         stage("reading staff requirements")
         with m.stage("staff_requirements"):
             block_gaps += staff_rows.add(rubric, base_pages, amendments, gateway, cfg)
+    if cfg.rubric_commercial_financial:  # three more blocks, read in a pass of their own; no field above is touched
+        stage("reading contract and price terms")
+        with m.stage("commercial_financial"):
+            read_now = {p["file"] for p in base_pages} | {name for name, _ in amendments}
+            terms_gaps = commercial_financial.add(rubric, base_pages, amendments, gateway, cfg, [f.name for f in files if f.name not in read_now and f.name not in duplicates], reissued)
+        block_gaps += terms_gaps
+        issues.extend(terms_gaps)  # as on feature/categories-cd: the terms' gaps are also job issues; staff gaps stay in block_gaps only
     validation = rubric["validation"]
     return PipelineResult(rubric, raw_used, base, ordered, base_pages, amendments, issues,
                           duplicates, ctx, validation["status"] == "complete",

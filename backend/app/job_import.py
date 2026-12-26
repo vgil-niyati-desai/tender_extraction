@@ -22,6 +22,7 @@ from typing import Any
 import pymupdf
 
 from .rubric import jobs
+from .rubric.commercial_financial import gaps_of
 from .storage import utc_now, write_json_atomic
 
 logger = logging.getLogger(__name__)
@@ -103,10 +104,12 @@ def import_rubric(rubric: Any, *, sources: list[tuple[str, bytes]] | None = None
         f.classified_by = "imported with the rubric"
     job.context_mode = extraction.get("context_mode")
     job.extraction_calls = len(extraction.get("calls") or [])
-    job.completeness_problem = problem
+    gaps = gaps_of(rubric)
+    job.issues.extend(gaps)
+    job.completeness_problem = problem or "; ".join(gaps) or None
     job.warnings_count = int((validation.get("counts") or {}).get("warnings") or len(validation.get("warnings") or []))
     job.rows_needing_review = list(validation.get("rows_needing_review") or [])
-    job.status = job.stage = "complete" if complete else "incomplete"
+    job.status = job.stage = "complete" if complete and not gaps else "incomplete"
 
     report_path = directory / "rubric-report.pdf"
     if report_pdf and report_pdf.startswith(b"%PDF"):

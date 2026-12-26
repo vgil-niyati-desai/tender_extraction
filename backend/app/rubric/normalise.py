@@ -309,6 +309,16 @@ def tq_groups(r: dict) -> dict[str, float]:
     return groups
 
 
+def marks_not_found(r: dict) -> bool:
+    """The method gives technical marks a part in the evaluation, and no row of the marks table was read: the table is to be looked for, not denied."""
+    em = r.get("evaluation_method") or {}
+    given = any((num(em.get(k)) or 0) > 0 for k in ("technical_weight", "total_technical_marks", "min_technical_score"))
+    return not r.get("tq_criteria") and (given or bool(re.search(r"Q\s*C\s*B\s*S|CQCC|\bQBS\b|quality|combined", str(em.get("type") or ""), re.I)))
+
+
+MARKS_NOT_FOUND = "The marks table was not found. Look for it in the tender."
+
+
 def rubric_problem(r: dict) -> str:
     """Return a short reason when the extracted rubric looks incomplete, else '' (iTES ``_rubric_problem``)."""
     if not isinstance(r, dict) or not r.get("tender_meta"):
@@ -331,3 +341,5 @@ def rubric_problem(r: dict) -> str:
 
 
 FATAL_PROBLEMS = ("no eligibility", "no technical scoring", "no tender details", "not valid JSON", "cut off")
+# A tender without a marks table is still read: it comes out 'incomplete' and says so, and eligibility, terms and prices are there to work with
+REFUSED = tuple(f for f in FATAL_PROBLEMS if f != "no technical scoring")

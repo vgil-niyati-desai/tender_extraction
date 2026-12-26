@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { criterionStatusMeta, formatTimestamp } from '../lib/desk.js'
-import { estimatedScore, groupName, stillOpen } from '../lib/bid.js'
+import { MARKS_NOT_FOUND, estimatedScore, groupName, marksNotFound, stillOpen } from '../lib/bid.js'
 import { attentionLine, thresholdLines } from '../lib/glance.js'
 import { walk } from '../lib/tqTree.js'
 import BidStage from '../components/BidStage.jsx'
@@ -140,7 +140,7 @@ function ScoreSummary() {
         {est.hasTechnical && <a className="action-link" href={sectionHref('technical')}>Self-score in Technical<Icon name="chevron" size={13} /></a>}
       </div>
       {!est.hasTechnical ? (
-        <p className="dc-muted">This tender has no technical marks to self-score.</p>
+        <p className="dc-muted">{marksNotFound(view) ? MARKS_NOT_FOUND : 'This tender has no technical marks to self-score.'}</p>
       ) : (
         <>
           <p className="dc-score-line">

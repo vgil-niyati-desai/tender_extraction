@@ -16,6 +16,7 @@ import Eligibility from './sections/Eligibility.jsx'
 import Technical from './sections/Technical.jsx'
 import Amendments from './sections/Amendments.jsx'
 import Conditions from './sections/Conditions.jsx'
+import FinancialBid from './sections/FinancialBid.jsx'
 import Documents from './sections/Documents.jsx'
 import Decision from './sections/Decision.jsx'
 
@@ -27,6 +28,7 @@ export const SECTIONS = [
   { key: 'dates', label: 'Dates & fees', short: 'Dates', title: 'Dates, fees & submission', next: 'Deadlines, EMD and fees', Component: Dates },
   { key: 'eligibility', label: 'Eligibility', next: 'Can we qualify on each bid-stage requirement?', Component: Eligibility },
   { key: 'technical', label: 'Technical', next: 'How the technical bid is marked', Component: Technical },
+  { key: 'financial', label: 'Financial bid', short: 'Financial', next: 'What to quote, and traps in the price rules', Component: FinancialBid },
   { key: 'amendments', label: 'Amendments', next: 'What the corrigenda and pre-bid replies changed', Component: Amendments },
   { key: 'conditions', label: 'Submission & other conditions', short: 'Conditions', shortEarly: true, title: 'Submission requirements, other conditions & contract terms', next: 'How to submit, and the contract terms', Component: Conditions },
   { key: 'documents', label: 'Documents', title: 'Documents, points to check & reports', next: 'Tender files and points to check', Component: Documents },
@@ -34,7 +36,7 @@ export const SECTIONS = [
 ]
 
 // Old route keys from the previous 9-tab layout land on the tab that now holds their content.
-const SECTION_ALIASES = { review: 'documents', reports: 'documents' }
+const SECTION_ALIASES = { review: 'documents', reports: 'documents', commercial: 'conditions' }
 const resolveSection = (key) => SECTION_ALIASES[key] || key
 
 /** "Recorded as: Bid team": the name saved on every check, score and decision. Click to change it. */

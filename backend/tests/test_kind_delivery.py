@@ -176,3 +176,12 @@ def test_a_row_that_should_carry_no_answer_is_closed_when_it_does(basis):
     assert "Meets" not in P.page(rubric, run, None, hints=True)
     run["criteria"][0].update(verdict="Unable to Verify", parts=[], explanation="the bidder signs it")
     assert G.at_reading(run)["criteria"][0]["explanation"] == "the bidder signs it"  # without an answer it stays as it was
+
+
+def test_c39_a_marks_table_that_was_not_found_is_not_denied():
+    say = lambda method, rows=(): P.page({"tender_meta": {"title": "T"}, "evaluation_method": method, "tq_criteria": list(rows)}, {}, None)  # noqa: E731
+    lost = say({"type": "QCBS", "technical_weight": 0.7})
+    assert "The marks table was not found. Look for it in the tender." in lost and "gives no technical marks" not in lost
+    assert all("was not found" in say({"type": t}) for t in ("Quality and Cost Based Selection", "CQCCBS", "Quality-cum-Cost", "QBS"))
+    assert all("gives no technical marks" in say({"type": t}) for t in ("L1", "Least Cost Selection", "Lowest price among technically qualified", None))
+    assert "were not checked" in say({"type": "QCBS"}, [{"id": "TQ-1"}])

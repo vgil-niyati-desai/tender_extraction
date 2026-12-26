@@ -217,7 +217,7 @@ def _process(job_id: str) -> None:
                                 result.complete)
         write_json_atomic(directory / "metrics.json", result.metrics_summary(list(calls)))
         validation = result.rubric["validation"]
-        job.status = "complete" if result.complete and not result.block_gaps else "incomplete"  # a rubric that is whole, beside a block that is not
+        job.status = "complete" if result.complete and not result.block_gaps else "incomplete"  # a rubric that is whole, beside a block (staff, terms) that is not
         job.stage = job.status
         job.report_available = result.complete
         job.completeness_problem = validation["completeness_problem"] or "; ".join(result.block_gaps) or None
