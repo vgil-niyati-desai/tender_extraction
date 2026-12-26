@@ -18,6 +18,7 @@ from typing import Any
 
 from ..settings import SECOND_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
+from .unanswered import note_gap, why_not
 from .validate import Sources, find_text, norm, same_value
 
 BATCH = 8
@@ -191,10 +192,14 @@ def second_opinion(rubric: dict, sources: Sources, gw: Gateway, cfg: Settings | 
                           max_tokens=4000, temperature=0.0, think=False, json_mode=True, give_up_if_unavailable=True,
                           messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": RULES + listing}])
             data = parse_json_lenient(ans.content) if ans.finish_reason != "length" else {}
+            if ans.finish_reason == "length":
+                note_gap(gw, "rubric_second_opinion", len(batch), why=why_not(finish_reason="length"))
         except GatewayError as e:
             res.error = res.error or e.code
+            note_gap(gw, "rubric_second_opinion", len(batch), why=why_not(e))
             data = {}
-        except ValueError:
+        except ValueError as e:
+            note_gap(gw, "rubric_second_opinion", len(batch), why=why_not(e))
             data = {}
         out = []
         for x in data.get("items") or [] if isinstance(data, dict) else []:

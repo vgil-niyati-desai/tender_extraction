@@ -18,11 +18,13 @@ the governing version first. A reader that ignores it still sees the governing t
 from __future__ import annotations
 
 import concurrent.futures as cf
+import copy
 import re
 from typing import Any
 
 from ..settings import RUBRIC_STRONG_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
+from .unanswered import note_gap
 
 RELATE_BATCH = 12
 ROW_CHARS = 420
@@ -248,6 +250,7 @@ def ask_relations(rows: list[dict], ask: list[int], gw: Gateway, model: str = RU
             ans = {}
         if not isinstance(ans.get("rows"), list):  # cut off (a rambling difference) or not JSON: once more in two halves
             if not retry:
+                note_gap(gw, "rubric_relate", len(batch))
                 return {}
             half = (len(batch) + 1) // 2
             return {**run(batch[:half], False), **(run(batch[half:], False) if batch[half:] else {})}
@@ -492,6 +495,10 @@ def vanishing_thresholds(text: str, into: str, others: str) -> list[str]:
     return out
 
 
+_MAKER = re.compile(r"(?i)^\W*(?:\d{1,3}\W+)?(?:the\s+|each\s+|every\s+)?(?:proposed\s+|respective\s+)?(?:oems?|original\s+equipment\s+manufacturers?|manufacturers?)\b(?!\s*(?:/|or\b|and\b))")
+_RECORD_WORD = re.compile(r"(?i)\b(?:black-?\s?list|debar|ineligib|bann(?:ed|ing))")
+
+
 def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference: str, others: str | None = None) -> tuple[str, bool, str]:
     """The model's answer about ``row`` against ``into``, corrected by what code can tell:
     - 'same', but limited to one State the other text does not name -> a version;
@@ -521,6 +528,8 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
         relation = "different"
     if relation != "different" and category(row) in _EXPERIENCE and category(into) in _EXPERIENCE and (other_subject(req, other) or years_beside_works(req, other)):
         return "different", False, difference
+    if relation != "different" and is_bid(row) and bool(_MAKER.match(req)) != bool(_MAKER.match(other)) and _RECORD_WORD.search(req) and _RECORD_WORD.search(other):
+        return "different", False, difference  # the maker's own record is no other wording of the bidder's
     named, others_named = (_certificates(t) for t in (req, other))
     if relation != "different" and is_bid(row) and not proof_only(row) and not (asks_for_papers(row) and not asks_for_papers(into)) and named and others_named and named != others_named and not (named < others_named and not _CHOICE.search(other)) and category(row) in ("certification", "product_certification", "other"):
         return "different", False, difference  # 'ISO 27001 is mandatory' is no version of 'ISO 9001 / ISO 27001 / CMMI or equivalent': each is judged by what it names
@@ -542,11 +551,16 @@ def settle(row: dict, into: dict, relation: str, row_stricter: bool, difference:
     return "version", row_stricter, difference
 
 
+# 'the project for a Government client shall be of the lead member'
+_OF_THE_LEAD = re.compile(r"(?i)\b(?:projects?|works?|orders?|contracts?|experience|turnover|certificates?|licen[cs]es?|office)\b[^.;]{0,30}?\b(?:shall|must|should|has\s+to|have\s+to)\s+be\s+"
+                          r"(?:of|from|by|held\s+by|executed\s+by|completed\s+by|in\s+the\s+name\s+of)\s+(?:the\s+)?(?:lead|prime|main)\s+(?:member|partner|bidder)\b")
+
+
 def _rule_kind(text: str) -> str:
     """The rule a text states about who may bid or whose record counts, by name; '' when it states none."""
     from .harvest import _BID_APART, _NOT_ALLOWED, _NOT_COUNTED, _ONE_LEAD, conduct_rule, clean_record  # noqa: PLC0415
 
-    return next((n for n, ok in (("not counted", _NOT_COUNTED.search(text)), ("one lead", _ONE_LEAD.search(text)), ("not allowed", _NOT_ALLOWED.search(text)), ("bid apart", _BID_APART.search(text)),
+    return next((n for n, ok in (("not counted", _NOT_COUNTED.search(text)), ("one lead", _ONE_LEAD.search(text)), ("of the lead", _OF_THE_LEAD.search(text)), ("not allowed", _NOT_ALLOWED.search(text)), ("bid apart", _BID_APART.search(text)),
                                  ("conduct", conduct_rule(text)), ("record", clean_record(text))) if ok), "")
 
 
@@ -1248,11 +1262,143 @@ def place_counting_rules(rows: list[dict]) -> tuple[list[dict], int]:
     return [r for r in rows if id(r) not in gone], len(gone)
 
 
+# between two choices: '; or', the footer and header of a page, the number of the next choice
+_OR_THEN = re.compile(r"(?i)^[\s;,.]*(?:and\s*/\s*)?or\b[\s;,:]*(?P<lines>(?:[^\n]*\n){0,4}?)[^\S\n]*(?:\(?\w{1,4}[.)]|[-\u2022\uf0b7])?\s*$")
+_CHOICES = _EXPERIENCE | {"turnover", "net_worth", "solvency", "bid_capacity", "financial"}
+
+
+# '; or 2. two works of 50%; or 3.': a whole choice between two rows for which the reader gave no row
+_ONE_BETWEEN = re.compile(r"(?is)^[\s;,.]*or\b[\s;,:]*(?:\(?\w{1,4}[.)]\s*|[-\u2022\uf0b7]\s*)?(?P<choice>\S[^;]{25,500}?)[\s;,.]*\bor\b[\s;,:]*(?:\(?\w{1,4}[.)]|[-\u2022\uf0b7])?\s*$")
+
+
+def _behind(text: str, choice: str, extra: str) -> str:
+    """The text with what one choice asks beside it in brackets behind that choice; unchanged when the choice is not in it."""
+    kept = [(i, ch.lower()) for i, ch in enumerate(text) if ch.isalnum()]
+    want = "".join(ch.lower() for ch in choice if ch.isalnum())
+    at = "".join(ch for _, ch in kept).find(want)
+    if at < 0 or not want:
+        return text
+    end = kept[at + len(want) - 1][0] + 1
+    return f"{text[:end]} ({extra}){text[end:]}"
+
+
+def _heading_of_choices(before: str, others: list[str]) -> str:
+    """What stands over a list of choices, when it is a heading or an opening sentence by itself: '... any one of the following:' from the
+    start of its sentence, or a line with the number of its clause and no sentence in it. The end of a neighbour's sentence is neither."""
+    from .harvest import _PAGE_NO  # noqa: PLC0415
+
+    lines = re.sub(r"\n\s*\(?\w{1,4}[.)]\s*$", "\n", before).rstrip().split("\n")
+    head = lines[-1].strip()
+    if head.endswith(":"):
+        for ln in reversed(lines[:-1]):  # a sentence printed over several lines, from its beginning
+            if not ln.strip() or ln.rstrip().endswith((".", ";", ":")) or len(head) > 400 or _PAGE_NO.search(ln):
+                break
+            if re.match(r"[A-Z0-9]", head) and not re.search(r"(?i)(?:\b(?:of|the|in|and|or|for|to|by|with|an?|on|at|from|as)|[,(/&-])\s*$", ln):
+                break  # it begins here: the line above is a title or a letter head
+            head = f"{ln.strip()} {head}"
+    elif not re.search(r"(?i)^\(?\d{1,2}(?:\.\d{1,2}){0,3}[.)]?\s+[A-Z]|\b(?:clause|section|para(?:graph)?|criteri(?:on|a))\s*(?:no\.?\s*)?\d", head) \
+            or re.search(r"(?i)\b(?:shall|must|should|will|has|have|is|are|be)\b", head):
+        return ""
+    if not 12 <= len(head) <= 420 or not re.match(r"[A-Z0-9(\u2022]", head) or head.endswith((".", ";")) or _PAGE_NO.search(head):
+        return ""
+    return "" if any(flat(head) in o for o in others) else head
+
+
+def _pages_together(labels: list[str]) -> str:
+    """'p.4', 'p.5' -> 'p.4-5'; pages of several files are named one by one."""
+    parts = [re.fullmatch(r"(.*?)p\.(\d+)(?:-(\d+))?", x.strip()) for x in labels]
+    if all(parts) and len({m.group(1) for m in parts if m}) == 1:
+        nums = [int(n) for m in parts if m for n in m.groups()[1:] if n]
+        return f"{parts[0].group(1)}p.{min(nums)}" + (f"-{max(nums)}" if max(nums) > min(nums) else "")  # type: ignore[union-attr]
+    return "; ".join(dict.fromkeys(x for x in labels if x))
+
+
+def join_choices(rows: list[dict], pages: list[dict] | None) -> list[dict]:
+    """'1. three works of 40%; or 2. two works of 50%; or 3. one work of 80%' printed as clauses of their own, also over a page break:
+    one of them is enough. As rows of their own all of them would be asked. They become one row, with the line that heads them.
+    Only conditions with a number: grounds for refusal joined by 'or' each stand alone. Every choice stays whole as a part of the row
+    (its text, page, quote, rule); what one choice asks beside its text is said behind that choice, so it binds nobody else."""
+    from .harvest import _PAGE_NO  # noqa: PLC0415
+
+    files: dict[str, str] = {}
+    for p in pages or []:
+        files[str(p.get("file") or "")] = files.get(str(p.get("file") or ""), "") + str(p.get("text") or "").rstrip() + "\n"
+    out = list(rows)
+    for text in files.values():
+        kept = [(i, ch.lower()) for i, ch in enumerate(text) if ch.isalnum()]
+        flat_text = "".join(ch for _, ch in kept)
+        places: list[tuple[int, int, dict]] = []
+        for r in out:
+            if not is_bid(r) or r.get("variants") or category(r) not in _CHOICES or not re.search(r"\d", str(r.get("requirement") or "")):
+                continue
+            q = "".join(ch.lower() for ch in re.sub(r"(?i)[\s;,.]*\bor\W*$", "", str(r.get("requirement") or "")) if ch.isalnum())
+            if len(q) >= 30 and flat_text.count(q) == 1:
+                at = flat_text.index(q)
+                places.append((kept[at][0], kept[at + len(q) - 1][0] + 1, r))
+        places.sort(key=lambda x: x[0])
+        chains: list[list[tuple[int, int, dict]]] = []
+        for this in places:
+            m = _OR_THEN.match(text[chains[-1][-1][1]:this[0]]) if chains and this[0] >= chains[-1][-1][1] else None
+            between = [ln for ln in m.group("lines").splitlines() if ln.strip()] if m else []
+            gap = _ONE_BETWEEN.match(text[chains[-1][-1][1]:this[0]]) if chains and this[0] >= chains[-1][-1][1] else None
+            unread = gap.group("choice").strip() if gap else ""
+            if m and (not between or any(_PAGE_NO.search(ln) for ln in between)):
+                chains[-1].append(this)
+            elif gap and re.search(r"\d", unread) and not re.search(r"\.\s+[A-Z]", unread) and not _PAGE_NO.search(unread):
+                start = chains[-1][-1][1] + gap.start("choice")
+                own = next((o for o in out if is_bid(o) and not o.get("variants") and all(o is not r for _, _, r in places)
+                            and (flat(o.get("requirement")) in flat(unread) or flat(unread) in flat(o.get("requirement")) and len(flat(o.get("requirement"))) < 1.5 * len(flat(unread)))), None)
+                chains[-1] += [(start, start + len(unread), own or {"requirement": unread, "rfp_page": chains[-1][-1][2].get("rfp_page")}), this]
+            else:
+                chains.append([this])
+        for chain in (c for c in chains if len(c) > 1):
+            members = [r for _, _, r in chain]
+            ids = {id(r) for r in members}
+            others = [flat(f"{o.get('requirement') or ''} {o.get('clause_text') or ''}") for o in out if id(o) not in ids]
+            head = _heading_of_choices(text[:chain[0][0]], others)
+            whole = [re.sub(r"\s+", " ", text[a:b]).strip() for a, b, _ in chain]
+            parts: list[dict] = []
+            said: list[str] = []
+            asks: list[str] = []
+            for n, (own, r) in enumerate(zip(whole, members), 1):
+                parts.append({"title": f"Choice {n}", "requirement": own, **{k: copy.deepcopy(v) for k, v in r.items()
+                              if v not in (None, "", [], {}) and k not in ("id", "title", "requirement", "parts", "stage", "category", "harvested")}})
+                beside = []
+                for p in (x for x in r.get("parts") or [] if isinstance(x, dict)):
+                    extra = re.sub(r"\s+", " ", str(p.get("requirement") or "")).strip()
+                    parts.append(dict(copy.deepcopy(p), title=f"Choice {n}: {p.get('title') or 'detail'}"))
+                    if extra and flat(extra) not in flat(own) and not proof_only(dict(r, requirement=extra)):
+                        beside.append(extra.rstrip(" .;"))
+                asks.append("; ".join(beside))
+                said.append(f"{own} ({asks[-1]})" if beside else own)
+            first = members[0]
+            first["_choices"] = [(head, ""), *zip(whole, asks)]
+            joined = "; or ".join(said)
+            first["requirement"] = f"{head} {joined}".strip() if flat(head) not in flat(joined) else joined
+            first["title"] = re.sub(r"(?i)\W*\b(?:option|alternative|choice)\s*\w{0,3}$", "", str(first.get("title") or "")) or first.get("title")
+            first["parts"] = parts
+            first["rfp_page"] = _pages_together([str(r.get("rfp_page") or "") for r in members])
+            first["source_quote"] = re.sub(r"\s+", " ", text[chain[0][0]:chain[-1][1]]).strip()[:1500]
+            first["clause_text"] = "\n".join(dict.fromkeys(str(r.get("clause_text") or w).strip() for r, w in zip(members, whole)))
+            papers = [str(r.get("evidence_required") or "").strip() for r in members]
+            if any(papers):
+                first["evidence_required"] = "; ".join(dict.fromkeys(x for x in papers if x))
+            for k in ("numeric_rule", "formula", "counting_rules", "updation_rule", "personnel", "equipment", "certifications", "applies_if"):
+                if any(r.get(k) != first.get(k) for r in members[1:]):
+                    first.pop(k, None)  # true for one choice only: it stays with that choice
+            if any(r.get("needs_review") for r in members):
+                first["needs_review"] = True
+                first["review_reasons"] = [x for r in members for x in r.get("review_reasons") or []]
+            gone = ids - {id(first)}
+            out = [r for r in out if id(r) not in gone]
+    return out
+
+
 def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: Settings, tq_rows: list[dict] | None = None,
                     pages: list[dict] | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The eligibility-table rows plus the harvested ones. Rows that are not bid conditions follow the old merge rules
     (nothing in them is judged); a harvested bid condition is checked (stage), then placed by ``relate_rows``."""
-    from .harvest import MERGE_NOTES, clean_record, finish_first_pass, signed_commitment, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
+    from .harvest import MERGE_NOTES, barred, clean_record, finish_first_pass, signed_commitment, combine_topics, conduct_rule, linked_to_consultant, merge_rows, verify_new_rows  # noqa: PLC0415 - harvest does not import this
     from .separate import separate_rows  # noqa: PLC0415
 
     from .pointers import follow_pointers  # noqa: PLC0415
@@ -1261,6 +1407,17 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     harvested, _ = follow_pointers(harvested, pages)
     table, cut_t = separate_rows(split_records(table))  # a paragraph that states several conditions: a row for each
     harvested, cut_h = separate_rows(split_records(lift_conditions(conduct_out_of_price(harvested))))
+    table, harvested = join_choices(table, pages), join_choices(harvested, pages)
+    for r in [r for r in harvested if r.get("_choices")]:  # the table row that already prints all the choices under the same heading is that condition
+        same = next((t for t in table if is_bid(t) and all(flat(x) in flat(t.get("requirement")) for x, _ in r["_choices"])), None)
+        if same is not None:
+            for choice, extra in r["_choices"]:  # what one choice asks beside its text is judged there as well
+                if extra and flat(extra) not in flat(same.get("requirement")):
+                    same["requirement"] = _behind(str(same["requirement"]), choice, extra)
+            fold_same(same, r)
+            harvested = [x for x in harvested if x is not r]
+    for r in table + harvested:
+        r.pop("_choices", None)
     # called a formality by the reader, a conduct rule would be merged into the conflict-of-interest row and never be judged
     harvested = [dict(r, stage="bid") if str(r.get("stage") or "") in ("submission", "later_stage", "none") and (conduct_rule(str(r.get("requirement") or "")) or clean_record(str(r.get("requirement") or "")) or linked_to_consultant(str(r.get("requirement") or "")) or str(r.get("stage") or "") == "submission" and signed_commitment(r))
                  else r for r in harvested]
@@ -1279,7 +1436,7 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     page_texts = {(p.get("file", ""), int(p.get("page") or 0)): p.get("text") or "" for p in pages or []}
     scored = 0
     for r in bid:
-        if r.get("list_item"):
+        if r.get("list_item") or barred(str(r.get("requirement") or "")):  # who is barred stays out, also when a specification sheet says it
             continue
         if names_a_document(r) or component_spec(r) or device_sheet(r) and not in_eligibility_list(r, lists) or optional_claim(r) or garbled(r) or hosting_spec(r, lists) or is_form_field(r) or asks_nothing(r) or spec_line(r, page_texts) or pact_text(r, page_texts) or bare_paper(r) or withdrawing_this_bid(r):
             r["stage"] = "submission"
@@ -1319,7 +1476,8 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
     rows, stats = relate_rows(fixed, placed, gw, cfg)
     rows, stats["declarations_joined"] = join_declarations(rows)
     rows, stats["counting_rules"] = place_counting_rules(rows)
-    rows, dup = merge_rows(rows, other)
+    aside = [r for r in other if r.get("stage_check") == "none"]
+    rows, dup = merge_rows(rows, [r for r in other if r.get("stage_check") != "none"])
     used: set[str] = {str(r.get("id") or "") for r in rows}
     seen: set[str] = set()
     n = len(rows)
@@ -1330,6 +1488,12 @@ def place_harvested(table: list[dict], harvested: list[dict], gw: Gateway, cfg: 
             r["id"] = f"PQ-H{n}"
             used.add(r["id"])
         seen.add(str(r["id"]))
+    for r in aside:  # last, so no other row changes: folded into nothing, only a text that stands in another row word for word needs no row
+        if not any(flat(r.get("requirement")) in flat(x.get("requirement")) for x in rows):
+            while f"PQ-H{n}" in used:
+                n += 1
+            used.add(f"PQ-H{n}")
+            rows.append(dict(r, id=f"PQ-H{n}"))
     return rows, {"merged_as_duplicates": dup, "merged": list(MERGE_NOTES.get()), "verify": verdicts, "topics_combined": topics,
                   "scored_not_required": scored, "separated": cut_t + cut_h, "table_headings": len(heads), "relations": stats}
 

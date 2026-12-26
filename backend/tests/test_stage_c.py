@@ -314,7 +314,8 @@ def test_c3_new_harvested_bid_rows_are_rechecked_and_restatements_merge_by_categ
     merge_rows(table, harvested)
     assert [(n["rfp_sl_no"], n["into"], n["by_category"]) for n in MERGE_NOTES.get()] == [("6.2", "3.1", True)]
     assert [(r["rfp_sl_no"], r.get("stage")) for r in out if r.get("harvested")] == [
-        ("6.3", "bid"), ("3.3", "bid"), ("21.1", "post_award")]
+        ("6.3", "bid"), ("3.3", "bid"), ("21.1", "post_award"), ("4", "submission")]
+    assert [r["rfp_sl_no"] for r in out if r.get("stage_check") == "none"] == ["4"]  # 'none' never makes a text disappear
 
 
 def test_c5_code_reconciles_a_disagreement_by_meaning():

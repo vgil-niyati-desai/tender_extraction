@@ -14,9 +14,11 @@ from dataclasses import dataclass, field
 from .authority import row_verdict
 from ..settings import RUBRIC_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
+from .unanswered import LIMIT, why_not
 
 ROW_BATCH = 25
-MAX_QA_CALLS = 12
+MAX_QA_CALLS = 40  # 1000 rows: a corrigendum of 130 pages has 340
+AGAIN_BATCH = 10  # rows left out, or lost with a cut-off answer, are asked again in short questions
 _TR = re.compile(r"(?is)<tr[^>]*>(.*?)</tr>")
 _TD = re.compile(r"(?is)<t[dh][^>]*>(.*?)</t[dh]>")
 _HEADER = re.compile(r"(?i)quer|repl|response|clarification|clause|existing|amended|revised|remarks?")
@@ -28,6 +30,8 @@ class QAResult:
     rows: int = 0
     by_class: dict[str, int] = field(default_factory=dict)
     calls: int = 0
+    unanswered: int = 0  # rows never asked or left without a class, after a second question
+    why: str = ""
 
 
 def table_rows(pages: list[dict]) -> list[dict]:
@@ -70,24 +74,36 @@ RULES = (
 )
 
 
+def _row_number(x: dict) -> int:
+    return int(x["n"]) - 1 if str(x.get("n") or "").isdigit() else -1
+
+
+def _rows_said(rounds: list[list[dict]]) -> set[int]:
+    """The rows with a real answer: one of the three classes, and for an amendment the new text."""
+    return {_row_number(x) for answers in rounds for x in answers
+            if x.get("class") in ("no_change", "clarification") or x.get("class") == "amendment" and str(x.get("after") or "").strip()}
+
+
 def classify_rows(name: str, rows: list[dict], gw: Gateway, cfg: Settings) -> QAResult:
     res = QAResult(rows=len(rows))
     header = next((r for r in rows[:3] if _HEADER.search(" ".join(r["cells"]))), None)
     body = [r for r in rows if r is not header]
-    batches = [body[i:i + ROW_BATCH] for i in range(0, len(body), ROW_BATCH)][:MAX_QA_CALLS]
+    batches = [list(range(i, min(i + ROW_BATCH, len(body)))) for i in range(0, len(body), ROW_BATCH)][:MAX_QA_CALLS]
+    whys: list[str] = []
 
-    def run(batch_i: int) -> list[dict]:
-        batch = batches[batch_i]
-        start = batch_i * ROW_BATCH
+    def run(batch: list[int]) -> list[dict]:
         listing = ("HEADER: " + " | ".join(header["cells"]) + "\n" if header else "") + "\n".join(
-            f"{start + k + 1}. [p.{r['page']}] " + " | ".join(c[:600] for c in r["cells"]) for k, r in enumerate(batch))
+            f"{k + 1}. [p.{body[k]['page']}] " + " | ".join(c[:600] for c in body[k]["cells"]) for k in batch)
         try:
             ans = gw.chat(purpose="rubric_qa_rows", section="amendments", model=RUBRIC_MODEL, max_tokens=5000,
                           temperature=0.0, think=False, json_mode=True,
                           messages=[{"role": "system", "content": "You read tender pre-bid reply tables. Return strict JSON only."},
                                     {"role": "user", "content": RULES.format(name=name) + listing}])
             data = parse_json_lenient(ans.content) if ans.finish_reason != "length" else {}
-        except (GatewayError, ValueError):
+            if not data:
+                whys.append(why_not(finish_reason=ans.finish_reason))
+        except (GatewayError, ValueError) as error:
+            whys.append(why_not(error))
             data = {}
         out = []
         for x in data.get("rows") or []:
@@ -99,7 +115,18 @@ def classify_rows(name: str, rows: list[dict], gw: Gateway, cfg: Settings) -> QA
 
     res.calls = len(batches)
     with cf.ThreadPoolExecutor(4) as ex:
-        for answers in ex.map(run, range(len(batches))):
+        rounds = list(ex.map(run, batches))
+        said = _rows_said(rounds)
+        missing = [k for b in batches for k in b if k not in said]
+        if missing and said:  # rows an answer left out, or whose question failed, are asked once more (not when nothing was answered: the server is down)
+            again = [missing[i:i + AGAIN_BATCH] for i in range(0, len(missing), AGAIN_BATCH)]
+            res.calls += len(again)
+            rounds += [[x for x in a if _row_number(x) not in said] for a in ex.map(run, again)]
+        still = len(body) - len({k for k in _rows_said(rounds) if 0 <= k < len(body)})
+        never = len(body) - sum(len(b) for b in batches)
+        if still:
+            res.unanswered, res.why = still, "; ".join(dict.fromkeys([*(whys if still > never else []), *([LIMIT] if never else [])])) or "rows were left out of the answer"
+        for answers in rounds:
             for x in answers:
                 res.by_class[x["class"]] = res.by_class.get(x["class"], 0) + 1
                 if x["class"] == "amendment" and str(x.get("after") or "").strip():

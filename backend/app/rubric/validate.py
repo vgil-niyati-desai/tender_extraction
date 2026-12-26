@@ -1057,7 +1057,8 @@ def validate(rubric: dict, sources: Sources, amendment_order: list[dict] | None 
             cited_file = str(row.get("rfp_page") or "").split(" p.")[0]
             # a bid condition read clause by clause from the notice itself (harvested, its stage checked) stands: portals
             # state conditions the tender document lacks. A row the table call filled from a notice still does not.
-            own_clause = (row.get("harvested") and str(row.get("stage") or "") == "bid") or row.get("variants")
+            # So does one the stage check answered 'none' to: it is only shown as a formality, and it never vanishes.
+            own_clause = (row.get("harvested") and (str(row.get("stage") or "") == "bid" or row.get("stage_check") == "none")) or row.get("variants")
             if info_.get("evidence_status") == "found_in_amendment" and file_kind(cited_file, sources) == "notice" and not own_clause:
                 dropped_rows.append({"id": row.get("id"), "rfp_sl_no": row.get("rfp_sl_no"), "title": row.get("title"),
                                      "reason": "its only evidence is a notice; notices never create criteria"})

@@ -202,3 +202,46 @@ def test_c8_bilingual_page_is_read_in_both_scripts_and_keeps_latin_digits(tmp_pa
     out = page_reader.tesseract_text(str(pdf), 0, "सूचना")
     assert "11.12.2026" in out and "2,00,000" in out  # the English pass keeps the Latin digits
     assert __import__("re").search(r"[ऀ-ॿ]", out)  # the Hindi pass reads Devanagari
+
+
+@pytest.mark.parametrize("failing", ["main", "check"])
+def test_a_picture_a_reader_failed_on_is_never_dropped_silently(tmp_path: Path, monkeypatch, failing):
+    pdf = scanned_pdf(tmp_path / "scan.pdf", ["Notice 2026"])
+    box = (0.1, 0.5, 0.9, 0.9)
+    monkeypatch.setattr(page_reader, "figure_boxes", lambda *_a, **_k: [box])
+
+    def both(gw, pdf_path, page_idx, clip, timings=None):
+        if clip != box:
+            return "Notice 2026 ![stamp](x.png)", "Notice 2026"
+        return (page_reader.FAILED, "Fee 4500") if failing == "main" else ("Fee 4500", page_reader.FAILED)
+
+    monkeypatch.setattr(page_reader, "_both", both)
+    res = page_reader.read_page(str(pdf), 0, "", None, tesseract=lambda *_a: "")
+    assert res["pictures_failed"] == 1 and page_reader.PICTURE_ONE_READER in res["text"] and "4500" + UNCONF in res["text"]  # what one reader read stays, unconfirmed
+    assert any("one reader only" in n for n in res["notes"]) and res["unconfirmed"] == ["4500"]
+
+    cache = doc_extract.PageCache(tmp_path / "cache")
+    pages = doc_extract.extract_pdf_pages(pdf, cache, lambda: object())
+    assert pages[0]["pictures_failed"] == 1 and cache.load(doc_extract.file_sha256(pdf)) == {}  # read again next run
+    monkeypatch.setattr(page_reader, "_both", lambda gw, p, i, clip, timings=None: ("Fee 4500", "Fee 4500") if clip == box else ("Notice 2026 ![stamp](x.png)", "Notice 2026"))
+    again = doc_extract.extract_pdf_pages(pdf, cache, lambda: object())
+    assert "Fee 4500" in again[0]["text"] and "pictures_failed" not in again[0] and set(cache.load(doc_extract.file_sha256(pdf))) == {1}
+
+
+def test_refused_and_surplus_pictures_are_named_and_a_photo_is_not(tmp_path: Path, monkeypatch):
+    pdf = scanned_pdf(tmp_path / "scan.pdf", ["Notice 2026"])
+
+    def read(answers, pictures=1):
+        monkeypatch.setattr(page_reader, "figure_boxes", lambda *_a, **_k: [(0.1, 0.1 * n, 0.9, 0.1 * n + 0.09) for n in range(pictures)])
+        monkeypatch.setattr(page_reader, "_both", lambda *_a, **_k: answers)
+        return page_reader.add_picture_text({"text": "page"}, str(pdf), 0, None)
+
+    res = read(("I am sorry, I cannot read this image", "I can't help with that"))
+    assert res["pictures_failed"] == 1 and page_reader.PICTURE_UNREAD in res["text"]
+    assert read((page_reader.FAILED, page_reader.FAILED))["pictures_failed"] == 1
+    for one in (("I am sorry, I cannot read this image", ""), ("", "I am sorry, I cannot read this image")):
+        assert read(one)["pictures_failed"] == 1 and page_reader.PICTURE_UNREAD in read(one)["text"]
+    assert "Fee 4500" in read(("Fee 4500", "I am sorry, I cannot read this image"))["text"]
+    assert read(("", "")) == {"text": "page"}
+    res = read(("Fee 4500", "Fee 4500"), pictures=5)
+    assert res["pictures_read"] == 3 and res["pictures_skipped"] == 2 and "2 more picture(s)" in res["text"] and "pictures_failed" not in res

@@ -116,6 +116,7 @@ class Gateway:
         self._on_call = on_call
         self._sleep = sleep
         self.calls: list[dict[str, Any]] = []
+        self.gaps: list[dict[str, Any]] = []  # questions that stayed without an answer (``unanswered.note_gap``)
 
     def close(self) -> None:
         self._http.close()
@@ -251,8 +252,10 @@ class Gateway:
                     entry["http_status"] = response.status_code  # no room for this model now: no retry
                     raise GatewayError("LLMTHING_MODEL_UNAVAILABLE",
                                        f"LLMThing cannot run {model} now ({_invalid_detail(response)}).")
-                if response.status_code in RETRYABLE:
+                if response.status_code in RETRYABLE or response.status_code >= 500:
                     delay = self._retry_after(response, retries)
+                    if response.status_code >= 500 and response.status_code != 503 and not response.headers.get("retry-after"):
+                        delay = max(delay, min(5.0 * 4.0 ** retries, 60.0))  # the model's process died: it needs a while to come back
                     if retries < self.config.llm_max_retries and self._clock() + delay < deadline:
                         retries += 1
                         self._sleep(delay)

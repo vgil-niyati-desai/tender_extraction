@@ -44,6 +44,7 @@ from .rubric.classify import TenderFile
 from .rubric.extract import RubricError
 from .rubric.gateway import Gateway, GatewayError
 from .rubric.pipeline import run_pipeline
+from .rubric.unanswered import flag_gaps
 from .settings import settings
 from .storage import write_json_atomic
 
@@ -209,6 +210,7 @@ def revalidate(out: Path) -> int:
                              sorted({p["file"] for p in base}, key=[p["file"] for p in base].index))
     if previous.get("extraction"):
         rubric["extraction"] = previous["extraction"]
+        flag_gaps(rubric, [x for x in previous["extraction"].get("unanswered") or [] if isinstance(x, dict)])
     clean_rubric_text(rubric)  # after validation, as in run_pipeline
     write_json_atomic(out / "rubric.json", rubric)
     complete = rubric["validation"]["status"] == "complete"

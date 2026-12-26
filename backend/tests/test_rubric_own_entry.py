@@ -1,5 +1,8 @@
 """Conditions that were read but did not end as one complete entry: cut at a repeated phrase, hidden in another row, without the value
 they point at, without the sentence that announces them, or with text of a neighbour, a form or a page footer in them."""
+import json
+from types import SimpleNamespace
+
 import pytest
 
 from backend.app.rubric import extract as X
@@ -10,7 +13,7 @@ from backend.app.rubric.harvest import Clause, cut_text, one_row_per_list, page_
 from backend.app.rubric.marks import minimum_in_each
 from backend.app.rubric.pointers import fields, follow_pointers
 from backend.app.settings import settings
-from backend.app.rubric.relations import bare_paper, completes, contract_representation, earns_marks, hidden_thresholds, in_eligibility_list, lift_conditions, nothing_lost, only_who_signs, relate_rows, other_subject, same_matter, settle, signatory_authority, split_records, subject, vanishing_thresholds, withdrawing_this_bid, years_beside_works
+from backend.app.rubric.relations import bare_paper, completes, contract_representation, earns_marks, hidden_thresholds, in_eligibility_list, lift_conditions, nothing_lost, only_who_signs, relate_rows, other_subject, place_harvested, same_matter, settle, signatory_authority, split_records, subject, vanishing_thresholds, withdrawing_this_bid, years_beside_works
 
 
 def row(rid, text, **k):
@@ -96,7 +99,7 @@ def test_a_ground_gets_the_sentence_of_its_own_clause():
     r = with_its_lead(row("PQ-1", "Record of poor performance in earlier contracts", clause_text=clause, stage="submission"))
     assert r["requirement"].startswith("The Board may disqualify a tenderer in any of these situations:") and r["stage"] == "bid"
     late = with_its_lead(row("PQ-2", "Late delivery of the bid", clause_text=clause, stage="submission"))
-    assert late["requirement"] == "Late delivery of the bid" and late["stage"] == "submission"
+    assert late["requirement"] == "The Board may disqualify a tenderer in any of these situations: Late delivery of the bid" and late["stage"] == "submission"  # still a formality
 
 
 def test_the_footer_between_two_halves_of_a_passage_is_left_out():
@@ -747,3 +750,412 @@ def test_who_may_not_bid_is_kept_when_the_reader_skips_the_clause(monkeypatch):
 def test_a_signed_commitment_is_put_to_the_stage_check():
     assert H.signed_commitment(row("PQ-H1", "We, M/s ____, hereby undertake and certify that all repairs shall be done by the bidder or its authorised workshop."))
     assert not H.signed_commitment(row("PQ-H1", "We confirm that we have read and understood the terms and conditions."))
+
+
+@pytest.mark.parametrize("answer", ["none", "submission"])
+def test_a_text_the_stage_check_answers_none_to_stays_as_a_formality(answer):
+    class Says:
+        def chat(self, **k):
+            text = json.dumps({answer: ["R1"]}) if "verify" in k.get("purpose", "") else '{"rows": []}'
+            return SimpleNamespace(content=text, reasoning="", finish_reason="stop", telemetry={}, usage={})
+
+    texts = ["We, M/s ____, hereby undertake and certify that all spare parts shall be supplied by us or by our authorised workshop.",
+             "Offers that do not meet every one of the qualifying points will be set aside without further notice.",
+             "The office will open the covers in the presence of those who attend."]
+    pages = [{"file": "t.pdf", "page": n, "doc_role": "rfp", "text": t} for n, t in enumerate(texts, 1)]
+    found = [row(f"PQ-H{n}", t, rfp_page=f"p.{n}", source_file="t.pdf", harvested=True) for n, t in enumerate(texts, 1)]
+    rows, _ = place_harvested([], found, Says(), settings, [], pages)
+    rows, _ = nothing_lost(rows)
+    rows.sort(key=lambda r: r["rfp_page"])
+    assert [(r["requirement"], r["rfp_page"]) for r in rows] == [(t, f"p.{n}") for n, t in enumerate(texts, 1)]  # words and page
+    assert rows[0]["stage"] == ("submission" if answer == "none" else "bid")  # called a formality, a commitment in writing is still judged
+    assert (rows[0].get("stage_check") == "none") == (answer == "none")
+
+
+def test_two_grounds_of_one_clause_both_stay_when_the_check_answers_none(monkeypatch):
+    from backend.app.rubric import harvest
+
+    monkeypatch.setattr(harvest, "verify_new_rows", lambda rows, gw, cfg: ([dict(r, stage="submission", stage_check="none") for r in rows], {}))
+    texts = ["Offers of bidders not complying with the general terms and conditions stated in the tender documents.",
+             "Offers of bidders not complying with the technical terms and conditions stated in the tender documents.",
+             "Offers of bidders not complying with the technical terms and conditions stated in the tender documents."]
+    found = [row(f"PQ-H{n}", t, rfp_page="p.4", rfp_sl_no="4.2(b)", category="other", harvested=True) for n, t in enumerate(texts, 1)]
+    rows, _ = place_harvested([], found, None, settings, [], [{"file": "t.pdf", "page": 4, "doc_role": "rfp", "text": " ".join(texts[:2])}])
+    assert sorted(r["requirement"] for r in rows) == sorted(texts[:2])  # like texts are not the same text; a repeat is
+    assert len({r["id"] for r in rows}) == 2
+
+
+def test_a_text_kept_only_for_the_reader_takes_no_fact_from_a_judged_row():
+    page = "4.2 The agency shall run a data centre with: 4.2.1 two power feeds 4.2.2 a fire alarm in every hall 4.3 The agency shall own a depot."
+    r = row("PQ-1", "The agency shall run a data centre with: 4.2.1 two power feeds", rfp_sl_no="4.2")
+    kept = row("PQ-H2", "4.2.2 a fire alarm in every hall", stage_check="none")
+    assert place_facts("4.2.2 a fire alarm in every hall", r, [r, kept], page)[0] == "4.2.2 a fire alarm in every hall"
+
+
+def test_a_text_of_the_notice_answered_none_is_not_removed_by_the_validation():
+    from backend.app.rubric.validate import Sources, validate
+
+    words = "Bids without the payment receipt of the portal charge will be put aside on the opening day."
+    notice = {"file": "notice.html", "page": 1, "doc_role": "notice", "text": words}
+    base = {"file": "t.pdf", "page": 1, "doc_role": "rfp", "text": "The bidder shall have an office in the State."}
+    keep = dict(source_quote=words, rfp_page="notice.html p.1", source_file="notice.html", stage="submission", harvested=True)
+    rubric = {"tender_meta": {}, "evaluation_method": {}, "tq_criteria": [], "pq_criteria": [
+        row("PQ-1", base["text"], source_quote=base["text"], rfp_page="p.1"),
+        dict(row("PQ-H2", words), **keep, stage_check="none"), dict(row("PQ-H3", words), **keep)]}
+    report = validate(rubric, Sources([base], [("notice.html", [notice])]))
+    assert [r["id"] for r in rubric["pq_criteria"]] == ["PQ-1", "PQ-H2"]
+    assert [d["id"] for d in report["dropped_rows"]] == ["PQ-H3"]  # another formality of a notice: removed as before, and reported
+
+
+# conditions the reader gave no row for, though the clause was sorted as a bid condition (third fresh round) ----------------------
+
+
+def _read(monkeypatch, text, heading_rows=()):
+    monkeypatch.setattr(H, "_call", lambda gw, cfg, purpose, *a, **k: {"bid": [f"C{n}" for n in range(1, 40)]} if "classify" in purpose or "second" in purpose else {"pq_criteria": list(heading_rows)})
+    return H.harvest([{"file": "t.pdf", "page": 2, "doc_role": "rfp", "text": text}], None, settings).rows
+
+
+NOTICE = "Notice Details\nNotice Number:\nTN/77\nType of Call:\nOpen\nScope:\nSUPPLY AND UPKEEP OF PUMPS WITH TRAINING OF THE STAFF AT ALL DEPOTS OF THE BOARD AND DELIVERY OF SPARE PARTS\nCalls:\n1\nLots allowed:\nNo\nPublished:\n11-02-2031\n"
+
+
+def test_a_condition_among_the_fields_of_a_notice_is_a_row_when_the_reader_gives_none(monkeypatch):
+    rows = _read(monkeypatch, NOTICE + "General Conditions Condition 1:\nBidders shall not be under a declaration of ineligibility for bribery issued by the State\nCondition 2:\n"
+                                       "It shall be the duty of the Bidder to see that the fee is credited in time.")
+    assert "Bidders shall not be under a declaration of ineligibility for bribery issued by the State" in [r["requirement"] for r in rows if r["stage"] == "bid"]
+
+
+def test_own_conditions_leaves_marks_questions_and_the_contract_out():
+    said = H.own_conditions("7 It should run at night.\n8 The OEM shall not be under any declaration of blacklisting in force on the last date.\n9 OEM must have a service office in the State.\n10 All parts are new.")
+    assert said == ["The OEM shall not be under any declaration of blacklisting in force on the last date.", "OEM must have a service office in the State."]
+    assert H.own_conditions("Years of work required: The bidder must have experience for the number of years given above, of similar supplies to any State body.")
+    assert H.own_conditions("\uf0b7 The bidder must have a valid trade licence of the State.\n\uf0b7 The bidder must have an office in the State for five years.") == \
+        ["The bidder must have a valid trade licence of the State.", "The bidder must have an office in the State for five years."]
+    for other in ("The bidder should have experience of 5 depots: 5 Marks", "Whether the bidder should have a valid GST registration, copy enclosed",
+                  "The successful bidder shall have an office in the State within 30 days.", "The bidder should have the following certifications valid on the bid date:",
+                  "The turnover certificate. >25 to <50 crore 05 >=50 crore 10 The bidder should have experience of two depots."):
+        assert H.own_conditions(other) == [], other
+
+
+def test_a_project_that_must_be_the_lead_members_own_is_not_hidden_in_a_part():
+    share = "4 Depot work (2 depots) Not less than 60% of the requirement, and the depot of a public body shall be a project that must be of the lead member"
+    rows = [row("PQ-1", "The lead member shall meet not less than 60% of the turnover and of each requirement.", rfp_page="p.3", parts=[{"title": "Depots", "requirement": share, "rfp_page": "p.4"}])]
+    out, log = nothing_lost(rows)
+    assert [r["requirement"] for r in out[1:]] == [share] and len(log) == 1
+
+
+def test_the_makers_own_record_is_a_condition_beside_the_bidders():
+    bidder = row("PQ-1", "The bidder shall not be under any declaration of blacklisting or debarment by any public body on the last date.")
+    maker = row("PQ-H2", "The OEM shall not be under any declaration of blacklisting or debarment by any public body on the last date.")
+    assert settle(maker, bidder, "same", False, "")[0] == "different" and settle(maker, bidder, "version", False, "party")[0] == "different"
+    again = row("PQ-H3", "The bidder must not be under a declaration of debarment by any public body on the last date.")
+    assert settle(again, bidder, "same", False, "")[0] == "same"
+
+    class Says:
+        def chat(self, **k):
+            text = json.dumps({"submission": ["R1"]}) if "verify" in k.get("purpose", "") else '{"rows": []}'
+            return SimpleNamespace(content=text, reasoning="", finish_reason="stop", telemetry={}, usage={})
+
+    page = {"file": "t.pdf", "page": 9, "doc_role": "rfp", "text": f"Technical Specification\n62 The pump shall run at 40 bar.\n63 {maker['requirement']}\n64 The casing shall be of steel."}
+    rows, _ = place_harvested([], [dict(maker, harvested=True, category="other", rfp_page="p.9", source_file="t.pdf", section_heading="Technical Specification")], Says(), settings, [], [page])
+    assert [r["stage"] for r in rows] == ["bid"]
+    sheet = "61 " + "The pump shall run at 40 bar with a casing of steel and a gauge on each side. " * 6 + maker["requirement"]
+    rows, _ = place_harvested([], [dict(maker, requirement=sheet, harvested=True, category="other", rfp_page="p.9", source_file="t.pdf", section_heading="Technical Specification")], Says(), settings, [], [dict(page, text=sheet)])
+    assert [r["stage"] for r in rows] == ["submission"]  # a page of specifications is not judged for one sentence in it
+
+
+# held-out cases of 24 December -------------------------------------------------------------------------------------------------
+
+
+def test_choices_printed_as_clauses_of_their_own_are_one_condition():
+    from backend.app.rubric.relations import join_choices
+
+    page = {"file": "t.pdf", "page": 1, "text": "Clause 5 Work done before (last 6 years)\n1. Three depots each costing not less than 30% of the\nestimate;\nor\n--- Page 7 of 40 | Depot Board ---\n"
+            "2. Two depots each costing not less than 45% of the estimate;\nor\n3. One depot costing not less than 70% of the estimate."}
+    texts = ["Three depots each costing not less than 30% of the estimate;", "Two depots each costing not less than 45% of the estimate;", "One depot costing not less than 70% of the estimate."]
+    rows = [row(f"PQ-{n}", t, category="experience_similar_works", rfp_page="p.1") for n, t in enumerate(texts, 1)]
+    out = join_choices([dict(r) for r in rows], [page])
+    assert len(out) == 1 and out[0]["requirement"] == ("Clause 5 Work done before (last 6 years) Three depots each costing not less than 30% of the estimate; or "
+                                                       "Two depots each costing not less than 45% of the estimate; or One depot costing not less than 70% of the estimate")
+    assert [p["title"] for p in out[0]["parts"]] == ["Choice 1", "Choice 2", "Choice 3"]
+    assert len(join_choices([dict(r) for r in rows], [dict(page, text=page["text"].replace("\nor\n", "\nand\n"))])) == 3
+    grounds = [row("PQ-1", "The bidder was barred by a public body in the last 5 years", category="blacklisting_debarment"), row("PQ-2", "The bidder left 2 contracts unfinished in the past", category="blacklisting_debarment")]
+    assert len(join_choices(grounds, [{"file": "t.pdf", "page": 1, "text": f"1. {grounds[0]['requirement']}; or\n2. {grounds[1]['requirement']}."}])) == 2
+
+
+def test_a_stipulated_amount_is_a_pointer_too():
+    page = {"file": "t.pdf", "page": 1, "text": "Fee: INR 500\nMinimum Solvency Certificate Value: INR 60 Lakhs\nThe firm shall hold a solvency certificate of a value at least equal to the amount stipulated above in the summary sheet."}
+    need = row("PQ-1", "The firm shall hold a solvency certificate of a value at least equal to the amount stipulated above in the summary sheet.")
+    assert follow_pointers([need], [page])[0][0]["requirement"].endswith("Minimum Solvency Certificate Value: INR 60 Lakhs")
+    silent = follow_pointers([need], [dict(page, text="Fee: INR 500")])[0][0]
+    assert "not found" in silent["requirement"] and silent["needs_review"]
+
+
+def test_a_joined_choice_keeps_what_it_carried_and_binds_nobody_else():
+    from backend.app.rubric.relations import join_choices
+
+    a, b = "The turnover of the firm shall be Rs. 5 crore in three years", "The net worth of the firm shall be Rs. 2 crore on the last date"
+    rows = [row("PQ-1", a, category="turnover", rfp_page="p.4", numeric_rule={"metric": "turnover", "min_value": 5}, source_quote=a, clause_text=a),
+            row("PQ-2", b, category="net_worth", rfp_page="p.5", clause_text=b, source_quote=b, parts=[{"title": "Proof year", "requirement": "The last 2 balance sheets shall show a profit of Rs. 1 crore"}])]
+    pages = [{"file": "t.pdf", "page": 4, "text": f"1. {a};\nor"}, {"file": "t.pdf", "page": 5, "text": f"--- Page 5 of 9 ---\n2. {b}."}]
+    out = join_choices([dict(r) for r in rows], pages)
+    assert len(out) == 1
+    r = out[0]
+    assert r["requirement"] == f"{a}; or {b} (The last 2 balance sheets shall show a profit of Rs. 1 crore)"  # asked of the second choice only
+    assert "numeric_rule" not in r and r["parts"][0]["numeric_rule"] == {"metric": "turnover", "min_value": 5}
+    assert r["rfp_page"] == "p.4-5" and [p["rfp_page"] for p in r["parts"][:2]] == ["p.4", "p.5"]
+    assert a in r["clause_text"] and b in r["clause_text"] and a in r["source_quote"] and b in r["source_quote"]
+
+
+@pytest.mark.parametrize("before, head", [
+    ("4. The firm shall have a depot in the State and shall have run it\nwithout a break for the last ten years up to the bid date\n", ""),
+    ("4. The firm shall own land.\nThe firm shall have finished in the last six years\nany one of the following:\n", "The firm shall have finished in the last six years any one of the following: "),
+    ("Fee: Rs. 500\n4.2 Work done in the last six years\n", "4.2 Work done in the last six years "),
+    ("Water Board of the State\n", "")])
+def test_only_a_heading_by_itself_goes_before_the_choices(before, head):
+    from backend.app.rubric.relations import join_choices
+
+    a, b = "Three depots each costing not less than 30% of the estimate", "Two depots each costing not less than 45% of the estimate"
+    rows = [row("PQ-1", a, category="experience_similar_works"), row("PQ-2", b, category="experience_similar_works")]
+    out = join_choices(rows, [{"file": "t.pdf", "page": 1, "text": f"{before}1. {a}; or\n2. {b}."}])
+    assert [r["requirement"] for r in out] == [f"{head}{a}; or {b}"]
+
+
+def test_choices_a_table_row_already_prints_are_not_listed_again():
+    text = "Water Board of the State - Check Sheet\nWork Done (Last 6 Years): Finished depots of the\nBoard, one of these:\n(A) 3 depots each costing not less than 30% of the estimate; or\n(B) 2 depots each costing not less than 45% of the estimate."
+    whole = " ".join(text.split("\n", 1)[1].split())
+    found = [row(f"PQ-H{n}", t, category="experience_similar_works", harvested=True, rfp_page="p.1") for n, t in
+             enumerate(("3 depots each costing not less than 30% of the estimate", "2 depots each costing not less than 45% of the estimate"), 1)]
+    rows, _ = place_harvested([row("PQ-1", whole, category="experience_similar_works", rfp_page="p.1")], found, None, settings, [], [{"file": "t.pdf", "page": 1, "doc_role": "rfp", "text": text}])
+    assert [r["requirement"] for r in rows] == [whole] and not any("_choices" in r for r in rows)
+
+
+def test_what_one_choice_asks_is_judged_in_the_table_row_that_prints_the_choices():
+    a, b = "Three depots each costing not less than 30% of the estimate", "Two depots each costing not less than 45% of the estimate"
+    asks = "One of the two depots shall be for a State Government"
+    page = {"file": "t.pdf", "page": 1, "doc_role": "rfp", "text": f"5. Work done before:\n1. {a}; or\n2. {b}."}
+    table = [row("PQ-1", f"5. Work done before: 1. {a}; or 2. {b}.", category="experience_similar_works", rfp_page="p.1")]
+    found = [row("PQ-H1", a, category="experience_similar_works", harvested=True, rfp_page="p.1"),
+             row("PQ-H2", b, category="experience_similar_works", harvested=True, rfp_page="p.1", parts=[{"title": "Client", "requirement": asks}])]
+    rows, _ = place_harvested(table, found, None, settings, [], [page])
+    rows, _ = nothing_lost(rows)
+    assert [r["requirement"] for r in rows] == [f"5. Work done before: 1. {a}; or 2. {b} ({asks})."]
+
+
+def test_a_choice_the_reader_gave_no_row_for_does_not_split_the_others():
+    from backend.app.rubric.relations import join_choices
+
+    a, b, c = "Three depots each costing not less than 30% of the estimate", "Two depots each costing not less than 45% of the estimate", "One depot costing not less than 70% of the estimate"
+    ends = [row("PQ-1", a, category="experience_similar_works"), row("PQ-3", c, category="experience_similar_works")]
+    page = {"file": "t.pdf", "page": 1, "text": f"1. {a}; or\n2. {b}; or\n3. {c}."}
+    out = join_choices([dict(r) for r in ends], [page])
+    assert [r["requirement"] for r in out] == [f"{a}; or {b}; or {c}"]
+    other = row("PQ-2", b, category="other")  # there is a row for it, under another heading: it goes in, it is not asked beside them
+    assert len(join_choices([dict(r) for r in (ends[0], other, ends[1])], [page])) == 1
+    assert len(join_choices([dict(r) for r in ends], [dict(page, text=page["text"].replace("; or\n3", "; and\n3"))])) == 2
+    assert len(join_choices([dict(r) for r in ends], [dict(page, text=f"1. {a}; or as follows. The bid is valid for 90 days. Fee 500; or\n3. {c}.")])) == 2
+
+
+def test_a_sentence_is_not_cut_where_another_row_begins_almost_alike():
+    text = "9.3 Any attempt by a firm to sway the Board in its choice shall result in the refusal of the offer, and is noted for later calls."
+    whole = "Any attempt by a firm to sway the Board in its choice shall result in the refusal of the offer, and is noted for later calls."
+    assert H.cut_text(text, "Any attempt by a firm", "noted for later calls", ["The duration of the offer"]) == whole  # one word off, in mid-sentence
+    listed = "The firm must own a depot in the State. The duratoin of the offer is 90 days."
+    assert H.cut_text(listed, "The firm must own a", "words nobody printed", ["The duration of the offer"]) == "The firm must own a depot in the State."  # a misprint at the start of a sentence
+    table = "Turnover of 25 lakh in three years The firm should be in profit for two of the years"
+    assert H.cut_text(table, "Turnover of 25 lakh in", "words nobody printed", ["The firm must be in profit"]) == "Turnover of 25 lakh in three years"  # cells of a table on one line
+
+
+def test_a_ground_for_refusal_the_reader_skips_is_noticed_without_must_or_shall(monkeypatch):
+    rule = "Any attempt by a firm to influence the Board in its evaluation may result in the rejection of its bid."
+    text = f"6.1 The firm must have a turnover of Rs. 4 crore in each of the last three years.\nAn offer is complete when it has all the sheets of the list. {rule}"
+    assert any(rule in r for r in H.left_out(text, ["The firm must have a turnover of Rs. 4 crore in each of the last three years."]))
+    monkeypatch.setattr(H, "_call", lambda gw, cfg, purpose, *a, **k: {"bid": ["C1", "C2"]} if "classify" in purpose or "second" in purpose else
+                        {"pq_criteria": [{"rfp_sl_no": "6.1", "title": "Turnover", "start": "The firm must have a", "end": "the last three years", "stage": "bid", "category": "turnover"}]})
+    rows = H.harvest([{"file": "t.pdf", "page": 2, "doc_role": "rfp", "text": text}], None, settings).rows
+    assert any(r["requirement"].endswith(rule) and r["stage"] == "bid" for r in rows)
+
+
+@pytest.mark.parametrize("text", [
+    "The firm shall:\n\u2022 {a}\n\u2022 {b}", "The firm shall:\n- {a}\n- {b}", "The firm shall:\no {a}\no {b}", "The firm shall:\n(a) {a};\n(b) {b}.", "The firm shall: a) {a}; b) {b}.",
+    "The firm shall {a}; {b}.", "The firm shall {a}; and {b}.", "The firm shall\n{a}\n{b}", "The firm shall\ni. {a}\nii. {b}", "1 | {a} | 2 | {b} |", "Law: {a}\nMoney: {b}", "The firm must\n{a}\nThe firm must\n{b}",
+    "The firm shall {a}, {b}, and own a lab.", "The firm shall {a} and {b}.", "4.2.1 {a}\n4.2.2 {b}", "4.2.1. {a}\n4.2.2. {b}", "vii) {a}\nviii) {b}", "[1] {a}\n[2] {b}", "1\t{a}\t2\t{b}", "1   {a}      2   {b}",
+    "{a}\n\n{b}", "1\n{a}\n2\n{b}", "Sr. No. 1 {a} Sr. No. 2 {b}", "{a} Firm must {b}", "<td>{a}</td><td>{b}</td>", "-{a}\n-{b}", "\uf0b7 {a}\n\uf0b7 {b}", "\u25a0 {a}\n\u25a0 {b}", "Law - {a} Money - {b}", "{a} / {b}",
+    "{a};{b}", "(a) {a} and\n(b) {b}", "(a) {a} or\n(b) {b}", "{a} and\n{b}", "\u201c{a}\u201d \u201c{b}\u201d", "Two demands: {a}. Also: {b}"])
+def test_items_that_begin_with_a_small_letter_stay_apart(text):
+    a, b = "be a company registered in the State since 2011", "have a turnover of Rs 4 crore in each year"
+    said = text.format(a=a, b=b)
+    for end in ("words nobody printed at all", "crore in each year"):  # the end misquoted, or found only in the next row
+        got = H.cut_text(said, "be a company registered in", end, ["has a turnover of Rs 4 crore"])
+        assert got.startswith(a) and "turnover" not in got, got
+
+
+def test_a_sentence_that_runs_on_over_the_line_is_no_new_item():
+    text = "One firm is the lead and each of\nthe members of the group must meet the list of clause 4."
+    assert H.cut_text(text, "One firm is the lead", "the list of clause 4", ["the member of the group"]) == text
+    text = "The offer holds a copy of\nTender Sheet signed on all pages and the fee."
+    assert H.cut_text(text, "The offer holds a copy", "pages and the fee", ["Tender Sheets signed on all"]) == text
+    text = "Fees are paid as per\nThe firm should own a depot in the State"
+    assert "depot" not in H.cut_text(text, "Fees are paid as per", "words nobody printed", ["The firm must own a depot"])
+
+
+def test_another_word_is_no_misreading():
+    for listed in ("4.2.1 A depot in the State 4.2.2 a yearly turnover of INR 4 crore in all", "Sr. No. 1 A depot in the State Sr. No. 2 a yearly turnover of INR 4 crore in all"):
+        assert "turnover" not in H.cut_text(listed, "A depot in the State", "words nobody printed", ["the yearly turnover of INR 4 crore"]), listed  # behind its number
+    assert H._same_words("the duration of the offer".split(), "the duratoin of the offer".split()) and H._same_words("has a depot".split(), "have a depot".split())
+    for want, found in (("the validity of the bid", "the rejection of the bid"), ("validation of the bid", "rejection of the bid"), ("turnover of 25 crore", "turnover of 35 crore")):
+        assert not H._same_words(want.split(), found.split())
+    text = "The firm must submit an Earnest Money Deposit of INR 5,000 before the last day."
+    assert H.cut_text(text, "The firm must submit", "before the last day", ["The Earnest Money Deposit of"]) == text
+    text = "The firm knows and agrees that the Board may ask for proof of each fact."
+    assert H.cut_text(text, "The firm knows and", "proof of each fact", ["all the Board may ask for"]) == text
+
+
+# an item whose duty stands only in the introduction of its list ----------------------------------------------------------------------
+
+DUTIES = "6.1 The firm shall:\n(a) be a company registered in the State since 2011;\n(b) have a turnover of Rs 4 crore in each year;\n(c) have an office in the State of Goa for three years;\n(d) own a data hall in the State."
+
+
+def _items(monkeypatch, answer, text=DUTIES, second=None):
+    asked = []
+
+    def call(gw, cfg, purpose, system, user, *a, **k):
+        if "classify" in purpose or "second" in purpose:
+            asked.append(user)
+            return {"bid": [f"C{n}" for n in range(1, 12)]}
+        return {"pq_criteria": [dict(r) for r in answer]} if "extract" in purpose else {}
+    monkeypatch.setattr(H, "_call", call)
+    rows = H.harvest([{"file": "t.pdf", "page": 2, "doc_role": "rfp", "text": text}], None, settings).rows
+    return [" ".join(r["requirement"].split()) for r in rows if r["stage"] == "bid"], " ".join(asked)
+
+
+def test_an_item_whose_shall_stands_in_the_introduction_is_asked_about(monkeypatch):
+    rows, asked = _items(monkeypatch, [{"rfp_sl_no": "6.1(c)", "title": "Office", "start": "have an office in the", "end": "for three years", "stage": "bid", "category": "local_presence"}])
+    assert "have an office in the State of Goa" in asked and "own a data hall in the State" in asked
+    assert any("have an office in the State of Goa for three years" in r for r in rows)
+
+
+def test_an_item_the_reader_gives_no_row_for_still_gets_one_with_its_introduction(monkeypatch):
+    rows, _ = _items(monkeypatch, [])
+    for item in ("(c) have an office in the State of Goa for three years", "(d) own a data hall in the State"):
+        assert any(r.startswith("6.1 The firm shall: " + item) for r in rows), rows
+    one_clause = "The firm must meet the following:\n\u2022 have a turnover of Rs 4 crore in each year\n\u2022 have an office in the State of Goa for three years\n"
+    rows, _ = _items(monkeypatch, [{"rfp_sl_no": "1", "title": "Turnover", "start": "have a turnover of Rs", "end": "crore in each year", "stage": "bid", "category": "turnover"}], one_clause)
+    assert any("have an office in the State of Goa for three years" in r for r in rows), rows
+
+
+def test_what_the_winner_or_the_office_does_under_an_introduction_is_no_duty_of_the_bidder():
+    assert H.under_duty("6.1 The bidder shall:", "(c) have an office in the State of Goa") and H.under_duty("Every tenderer must meet the following conditions -", "own a depot in the State")
+    assert H.under_duty("6.1 Eligibility: the firm must", "(c) own a depot in the State")  # no colon at the end
+    for lead in ("Each member of the consortium shall", "The participating firm is expected to:", "Bidders are to:", "It is mandatory for the bidder to:", "The service provider must:", "The contractor must:"):
+        assert H.under_duty(lead, "(c) have an office in the State of Goa"), lead
+    assert not H.under_duty("The bidder shall:", "Page 12 of 90")
+    for lead in ("The bidder's bank shall:", "The complaint of a bidder must:", "On being selected, the bidder shall:", "The agency appointed for the audit shall:"):
+        assert not H.under_duty(lead, "(c) have an office in the State of Goa"), lead
+    for lead in ("6.1 Interested firms should:", "The lead member of the consortium must:", "Qualification requirements. The company shall", "Only such bidders are eligible who:", "The Bidder/OEM must:"):
+        assert H.under_duty(lead, "(c) have an office in the State of Goa"), lead
+    for lead in ("The vendor shall during the warranty:", "The bidder shall, within 30 days of the award:", "The successful bidder shall:", "The Board shall:", "The bidder may:", "Documents to be attached:", "The bidder shall have an office. The list of the Board:",
+                 "13.4 The score of the bidders for the bid shall be worked out as under:"):
+        assert not H.under_duty(lead, "(c) have an office in the State of Goa"), lead
+
+
+FORBIDDEN = ("have an office in the premises of the Board", "own shares in the adviser of the Board", "employ staff of the Board at present")
+
+
+@pytest.mark.parametrize("text", ["6.1 The firm shall not:\n(a) {0};\n(b) {1};\n(c) {2}.", "6.1 The firm shall not:\n\u2022 {0}\n\u2022 {1}\n\u2022 {2}", "6.1 No firm shall:\n(a) {0};\n(b) {1};\n(c) {2}.",
+                                  "6.1 The firm must never:\n- {0}\n- {1}\n- {2}", "6.1 The firm shall not: a) {0}; b) {1}; c) {2}."])
+@pytest.mark.parametrize("read", [True, False])
+def test_under_an_introduction_that_forbids_no_row_asks_for_what_is_forbidden(monkeypatch, text, read):
+    answer = [{"rfp_sl_no": "6.1", "title": t[:14], "start": " ".join(t.split()[:5]), "end": " ".join(t.split()[-3:]), "stage": "bid", "category": "other"} for t in FORBIDDEN] if read else []
+    rows, _ = _items(monkeypatch, answer, text.format(*FORBIDDEN))
+    for item in FORBIDDEN:
+        saying = [r for r in rows if item in r]
+        assert saying and all(r.lower().find("not") >= 0 or "never" in r.lower() or "no firm" in r.lower() for r in saying), rows
+
+
+def test_a_forbidding_introduction_is_said_once_and_only_where_it_belongs():
+    def led(req, lead, clause=""):
+        return H.with_its_lead({"requirement": req, "stage": "bid", "title": "x", "_lead": lead, "clause_text": clause or req})["requirement"]
+
+    assert led("(a) have an office of the Board", "6.1 The firm shall not:") == "The firm shall not: (a) have an office of the Board"
+    for whole in ("The firm shall not: (a) have an office of the Board", "The firm must have an office in the State"):
+        assert led(whole, "6.1 The firm shall not:") == whole  # says it itself, or is a sentence of its own
+    assert led("(f) not be blacklisted", "6.1 The firm shall:") == "(f) not be blacklisted"
+    both = "The firm shall not:\n- have an office of the Board\nThe firm shall:\n- own a depot in the State"
+    assert led("own a depot in the State", "", both) == "own a depot in the State"  # the nearest introduction counts
+    assert led("have an office of the Board", "", both).startswith("The firm shall not:")
+
+
+@pytest.mark.parametrize("over", ["The firm shall ensure that it does not:", "Firms are prohibited from the following:", "The firm shall refrain from:", "The firm shall avoid:", "Neither the firm nor its partners shall:",
+                                  "Under no circumstances shall the firm:", "The following is not allowed for a firm:", "The firm is not permitted to:", "A firm may not:", "The firm must be free of the following:",
+                                  "The firm is barred from:", "Firms which do any of the following shall be rejected:", "The firm shall desist from:", "The firm must stay clear of:"])
+@pytest.mark.parametrize("layout", ["6.1 {}\n(a) {};\n(b) {}.", "6.1 {}\n\u2022 {}\n\u2022 {}"])
+def test_an_introduction_that_is_not_known_to_ask_plainly_stays_with_its_item(monkeypatch, over, layout):
+    answer = [{"rfp_sl_no": "6.1", "title": t[:14], "start": " ".join(t.split()[:5]), "end": " ".join(t.split()[-3:]), "stage": "bid", "category": "other"} for t in FORBIDDEN[:2]]
+    rows, _ = _items(monkeypatch, answer, layout.format(over, *FORBIDDEN[:2]))
+    assert all(" ".join(over.rstrip(":").split()[-2:]).lower() in r.lower() for r in rows if any(i in r for i in FORBIDDEN[:2])), rows
+
+
+def test_which_introductions_ask_plainly():
+    for said in ("6.1 The bidder shall:", "The bidder must have the following:", "Bidders should meet the following eligibility criteria:", "The bidder is required to submit the following documents:", "Eligibility criteria:", "Tender No:",
+                 "The bidder shall comply with all the conditions given below:"):
+        assert H.asks_plainly(said), said
+    for said in ("The bidder shall not:", "The bidder shall ensure that it does not:", "The bidder must be free of the following:", "Grounds for rejection:", "The bidder shall meet any one of the following:", "Bidders who have:"):
+        assert not H.asks_plainly(said), said
+
+
+def test_an_introduction_does_not_reach_over_the_end_of_its_list():
+    def led(req, clause):
+        return H.with_its_lead({"requirement": req, "stage": "bid", "title": "x", "_lead": "", "clause_text": clause})["requirement"]
+
+    clause = "The Board may refuse a firm if it has:\n(a) sent a late offer;\n(b) left a sheet out.\nThe offer is opened in public. The Board will read the sums aloud.\nPositive net worth in two years."
+    assert led("left a sheet out", clause).startswith("The Board may refuse a firm if it has:")
+    assert led("Positive net worth in two years", clause) == "Positive net worth in two years"
+    assert led("We confirm that we own a depot", "Subject:\nWe confirm that we own a depot") == "We confirm that we own a depot"
+
+
+ABOUT_A_FIRM = ("be a firm whose director is an employee of the Board", "work for a company that will compete for this tender", "hold shares in an agency which must audit the Board", "bids that must be signed are sent unsigned")
+
+
+@pytest.mark.parametrize("over", ["The firm shall not:", "The firm shall refrain from:"])
+@pytest.mark.parametrize("layout", ["6.1 {}\n(a) {};\n(b) {};\n(c) {};\n(d) {}.", "6.1 {}\n\u2022 {}\n\u2022 {}\n\u2022 {}\n\u2022 {}"])
+def test_an_item_that_only_speaks_of_a_firm_is_no_sentence_of_its_own(monkeypatch, over, layout):
+    answer = [{"rfp_sl_no": "6.1", "title": t[:14], "start": " ".join(t.split()[:5]), "end": " ".join(t.split()[-3:]), "stage": "bid", "category": "other"} for t in ABOUT_A_FIRM]
+    rows, _ = _items(monkeypatch, answer, layout.format(over, *ABOUT_A_FIRM))
+    for item in ABOUT_A_FIRM:
+        assert any(item in r for r in rows) and all(over.rstrip(":").split()[-1] in r for r in rows if item in r), rows
+
+
+def test_a_sentence_with_its_own_subject_needs_no_introduction():
+    for said in ("The bidder shall have an office in the State", "Interested firms must own a depot", "Turnover of the firm should be Rs. 4 crore", "Any effort by a bidder to influence the Board may lead to rejection",
+                 "Only those bidders, who meet every point of the list, shall be called", "We confirm that we own a depot", "Must have run a depot for a year",
+                 "Bidders are required to study the sites", "The bidder is expected to name its partners", "Joint ventures are not allowed", "If any information is found false, then the Board shall reject the bid"):
+        assert H.introduction_needed({"requirement": said, "clause_text": ""}, "The firm shall not:", said) == "", said
+
+
+def test_an_introduction_is_no_item_of_itself(monkeypatch):
+    over = "9.2 Pumping Stations\nThe bidder shall establish a set of pumping stations comprising:"
+    assert not H.under_duty(" ".join(over.split()), "9.2 Pumping Stations") and not H.under_duty(" ".join(over.split()), over)
+    answer = [{"rfp_sl_no": "9.2", "title": "Pumps", "start": "two pumps of 40 bar", "end": "with a gauge each", "stage": "bid", "category": "other"},
+              {"rfp_sl_no": "9.2", "title": "Hall", "start": "one hall for the staff", "end": "of the main station", "stage": "bid", "category": "other"}]
+    rows, _ = _items(monkeypatch, answer, over + "\n(i) two pumps of 40 bar with a gauge each;\n(ii) one hall for the staff of the main station.")
+    assert not any(r.count("Pumping Stations") > 1 or r.rstrip(" :").endswith("Pumping Stations") for r in rows), rows
+
+
+def test_rows_of_other_lists_get_no_introduction():
+    def led(req, clause):
+        return H.with_its_lead({"requirement": req, "stage": "bid", "title": "x", "_lead": "", "clause_text": clause})["requirement"]
+
+    kinds = "The firm shall be one of the following:\na) a company\nb) a partnership\n"
+    for req in ("In support of Sr. No. 1.1 (b), firm has to furnish its deed", "Bid validity is 180 days", "Rs. 1180/- shall be submitted online with the bid", "The form as per section 9.1 shall be filled in"):
+        assert led(req, kinds + req) == req
+    parts = "The set-up will be paid in two parts:\n1. half at the start\n2. half at the end\n"
+    assert led("Performance deposit 5% of the value", parts + "Performance deposit 5% of the value") == "Performance deposit 5% of the value"  # unclear, no item of the list
+    assert led("sent a late offer", "The Board may refuse a firm if it has:\nleft a sheet out\nsent a late offer").startswith("The Board may refuse")  # it may forbid: always
+
+
+@pytest.mark.parametrize("item", ["bid for another firm in this tender", "bid as a member of two groups", "bid jointly with a barred firm", "at any time, directly or through others, meet the staff who are to judge the bid",
+                                  "in support of its bid, any contact with the staff which is not in writing", "contact with the staff of the Board"])
+def test_what_may_be_forbidden_never_stands_alone(item):
+    for req in (item, f"(b) {item}"):
+        said = H.with_its_lead({"requirement": req, "stage": "bid", "title": "x", "_lead": "The firm shall not:", "clause_text": f"The firm shall not:\nown a boat\n{req}"})["requirement"]
+        assert said == f"The firm shall not: {req}"

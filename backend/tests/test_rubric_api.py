@@ -133,6 +133,24 @@ def test_scanned_amendment_goes_through_both_readers_and_unread_pages_are_warned
     assert {"lightonocr-3-4b", "xiaomi-ocr-0"} <= models and "webworld-8b" not in models
 
 
+def test_an_unread_picture_on_an_amendment_page_is_warned_like_an_unread_page(env, tmp_path, monkeypatch):
+    from backend.app.rubric import page_reader
+
+    scan = scanned_pdf(tmp_path / "corrigendum-scan.pdf", ["Corrigendum", "Last date 11.12.2026"])
+    said = "Corrigendum: the last date for bids is moved to 11.12.2026 for all bidders of this tender. ![stamp](x.png)"
+    box = (0.1, 0.5, 0.9, 0.9)
+    monkeypatch.setattr(page_reader, "figure_boxes", lambda *_a, **_k: [box])
+    monkeypatch.setattr(page_reader, "_both", lambda gw, p, i, clip, timings=None: ("Fee 4500", page_reader.FAILED) if clip == box else (said, said))
+    rec = Recorder(lambda body, _i: replay("1-gemma-nothink"))
+    _use(monkeypatch, rec, env)
+    with TestClient(app) as client:
+        job_id = _upload(client, tmp_path, extra=[("amendment_files", (scan.name, scan.read_bytes(), "application/pdf"))]).json()["job_id"]
+        job = client.get(f"/api/jobs/{job_id}").json()
+        view = client.get(f"/api/jobs/{job_id}/rubric").json()["rubric"]
+    assert job["pages_failed"] == 1 and any("a picture is missing: corrigendum-scan.pdf page(s) 1" in i for i in job["issues"])
+    assert "a picture is missing" in view["tender_meta"]["extraction_warning"]
+
+
 def test_upload_validation(env, tmp_path):
     with TestClient(app) as client:
         assert client.post("/api/jobs").status_code == 422

@@ -24,14 +24,15 @@ from .confidence import apply_opinions
 from .bds_join import enrich_rubric_rows
 from .consolidate import consolidate_bid_rows, filter_other_noise
 from .documents import use_listed_documents
-from .marks import marks_from_steps, minimum_in_each, say_if_reliable, settle_marks
+from .marks import marks_from_steps, minimum_in_each, say_if_reliable, settle_marks, whole_scored_text
 from .fact_enrich import enrich_missing_facts
 from .derive import derive_thresholds
 from .amend import apply_changes
 from .second import second_opinion
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
 from .repair import find_gaps, marks_conflict, recheck_marks, scale_groups, validation_gaps
-from .gateway import Gateway
+from .gateway import Gateway, GatewayError
+from .unanswered import note_gap, say_gaps, why_not
 from .html_clean import clean_rubric_text
 from .validate import Sources, validate
 
@@ -210,6 +211,13 @@ def run_pipeline(
 
     document_errors: list[dict] = []
     issues: list[str] = []
+    make_gateway, asked = gateway, []
+
+    def gateway() -> Gateway:
+        gw = make_gateway()
+        if not any(gw is g for g, _ in asked):
+            asked.append((gw, len(getattr(gw, "gaps", []))))
+        return gw
 
     def read(f: TenderFile) -> list[dict]:
         with m.stage("text_extraction", file=f.name) as entry:
@@ -242,6 +250,9 @@ def run_pipeline(
         unread = [p["page"] for p in pages if p.get("method") == "read_failed" or not (p.get("text") or "").strip()]
         if unread:  # tell the reviewer which amendment pages could not be read (they are read again on resume)
             issues.append(f"amendment pages could not be read: {f.name} page(s) {', '.join(map(str, unread[:8]))}")
+        half = [p["page"] for p in pages if p.get("pictures_failed") or p.get("pictures_skipped")]
+        if half:
+            issues.append(f"amendment pages could not be read completely, a picture is missing: {f.name} page(s) {', '.join(map(str, half[:8]))}")
         sig = doc_extract.text_signature(pages)
         overlap = rfp_overlap("\n".join(p.get("text") or "" for p in pages), base_shingles)
         if overlap >= 0.8:  # S2a: a copy of the RFP (e.g. a notice that repeats the whole RFQ) is ignored entirely
@@ -261,6 +272,10 @@ def run_pipeline(
     if failed_base:
         issues.append(f"RFP pages could not be read from the image: {', '.join(failed_base[:12])}"
                       + (f" and {len(failed_base) - 12} more" if len(failed_base) > 12 else ""))
+    half_base = [f"{p['file']} p.{p['page']}" for p in base_pages if p.get("pictures_failed") or p.get("pictures_skipped")]
+    if half_base:
+        issues.append(f"RFP pages could not be read completely, a picture on them is missing: {', '.join(half_base[:12])}"
+                      + (f" and {len(half_base) - 12} more" if len(half_base) > 12 else ""))
     ordered = order_amendments([f for f, _ in amend_docs],
                                {f.name: "\n".join(p["text"] for p in pg) for f, pg in amend_docs})
     pages_by = {f.name: pg for f, pg in amend_docs}
@@ -370,7 +385,11 @@ def run_pipeline(
     if problem and cfg.rubric_mode == "sectioned" and ex.session is not None and "tq" in ctxs:
         stage("rechecking marks")  # a conflict, not a gap: one re-read, kept only if code finds it consistent
         with m.stage("marks_recheck"):
-            fixed, entry = recheck_marks(ex.session, raw_used, ctxs["tq"], problem, (rubric.get("evaluation_method") or {}).get("marks_check"))
+            try:
+                fixed, entry = recheck_marks(ex.session, raw_used, ctxs["tq"], problem, (rubric.get("evaluation_method") or {}).get("marks_check"))
+            except GatewayError as error:  # the first answer stays, flagged: a finished rubric is not thrown away for a second look
+                fixed, entry = None, {"section": "tq", "purpose": "rubric_marks_recheck", "conflict": problem, "outcome": f"no answer: {error}"}
+                note_gap(ex.session.gw, "rubric_marks_recheck", why=why_not(error))
         repairs.append(entry)
         if fixed is not None:
             raw_used = fixed
@@ -417,6 +436,9 @@ def run_pipeline(
             for p in base_pages + [pg for _, pgs in amendments for pg in pgs] if p.get("method") != "digital"],
     }
     # Last step, after validation / confidence / second opinion: OCR table markup out of the quotes reviewers read
+    gaps = [g for gw, n in asked for g in getattr(gw, "gaps", [])[n:]]
+    rubric["extraction"]["unanswered"] = say_gaps(rubric, gaps, issues)
+    whole_scored_text(rubric, base_pages + [pg for _, pgs in amendments for pg in pgs])
     clean_rubric_text(rubric)
     validation = rubric["validation"]
     return PipelineResult(rubric, raw_used, base, ordered, base_pages, amendments, issues,

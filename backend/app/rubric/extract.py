@@ -30,6 +30,7 @@ from typing import Any
 
 from ..settings import RUBRIC_MODEL, RUBRIC_STRONG_MODEL, Settings
 from .gateway import Gateway, GatewayError, parse_json_lenient
+from .unanswered import FOUND_NOTHING, LIMIT, TOO_LONG, note_gap, why_not
 from .normalise import FATAL_PROBLEMS, normalise, rubric_problem
 from .page_filter import non_rule_page_keys
 from .page_reader import bad_reading
@@ -373,7 +374,8 @@ _TABLE_LIKE = re.compile(r"(?i)\b(quer(?:y|ies)|clarifications?|repl(?:y|ies)|re
 def amendment_contexts(amendments: list[tuple[str, list[dict]]], cfg: Settings) -> list[tuple[str, Context]]:
     """B / R7: every amendment file that is over 2 pages or table-like (query / reply / amended clause) gets the
     amendments call on its own text; a file over AMENDMENT_CHUNK_PAGES pages is read in page chunks. Largest files
-    first, at most MAX_AMENDMENT_CALLS contexts. Each context's ``mode`` holds its label (file and pages)."""
+    first; the reading asks at most MAX_AMENDMENT_CALLS of them and says which stayed open. Each context's ``mode`` holds its label
+    (file and pages)."""
     budget = input_budget_tokens(cfg)
     room = int(budget * CHARS_PER_TOKEN) - len(SYSTEM) - len(SCHEMA_HINT) - len(AMENDMENT_INSTRUCTION) - 1000
     from .classify import is_notice  # noqa: PLC0415
@@ -398,7 +400,7 @@ def amendment_contexts(amendments: list[tuple[str, list[dict]]], cfg: Settings) 
                     f"{' (pages ' + str(chunk[0]['page']) + '-' + str(chunk[-1]['page']) + ' of ' + str(len(pgs)) + ')' if label != name else ''}"
                     f".\n\n{SCHEMA_HINT}\n\n================ AMENDMENT FILE ================\n{block}" + AMENDMENT_INSTRUCTION)
             out.append((name, Context(user, user, label, estimate_tokens(SYSTEM, user), budget, 0, len(chunk), pages=chunk)))
-    return out[:MAX_AMENDMENT_CALLS]
+    return out
 
 
 def build_section_contexts(base_pages: list[dict], amendments: list[tuple[str, list[dict]]],
@@ -488,6 +490,7 @@ class Session:
                 res = self.gw.chat(purpose=purpose, section=section, model=model_name, max_tokens=max_tokens,
                                    temperature=0.0, think=think, json_mode=True,
                                    messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}])
+                note_gap(self.gw, purpose if purpose == "rubric_marks_recheck" else "rubric_extract", section=section, why=TOO_LONG, stand_in=RUBRIC_MODEL)
             else:
                 raise
         parsed, outcome = _judge(res.content, res.reasoning, res.finish_reason)
@@ -507,8 +510,9 @@ class Session:
         try:
             parsed = self.call("rubric_extract", section, self.cfg.rubric_first_think, sec_max, user,
                                images)
-        except GatewayError:  # the server failed for longer than the retries last: the second call, on the other model, decides
-            parsed = None
+            why = why_not()
+        except GatewayError as error:  # the server failed for longer than the retries last: the second call, on the other model, decides
+            parsed, why = None, why_not(error)
         empty_pq = (section == "pq" and isinstance(parsed, dict) and not (parsed.get("pq_criteria") or []))
         if parsed is None or empty_pq:
             fb_model = RUBRIC_MODEL if section in ("pq", "tq", "amendments") and RUBRIC_STRONG_MODEL != RUBRIC_MODEL else None
@@ -516,6 +520,10 @@ class Session:
                             images, model_override=fb_model)
             if alt is not None and (not empty_pq or (alt.get("pq_criteria") or [])):
                 parsed = alt
+                if fb_model:
+                    note_gap(self.gw, "rubric_extract", section=section, why=FOUND_NOTHING if empty_pq else why, stand_in=fb_model)
+            elif parsed is None or alt is None:  # also: the main model found no row and the second question was not answered
+                note_gap(self.gw, "rubric_extract", section=section, why=why_not() if parsed is not None else why)
         return parsed
 
 
@@ -589,36 +597,62 @@ def run_amendment_section(session: Session, amend_ctxs: list[tuple[str, Context]
     by_file: dict[str, list[dict]] = {}
     for name, ctx in amend_ctxs:
         by_file.setdefault(name, []).extend(ctx.pages)
+    table_open: dict[str, tuple[int, str]] = {}  # files with rows nobody answered: their whole text is asked as well
     for name, pages in by_file.items():
         rows = table_rows(pages)
         if len(rows) >= 4:
             res = classify_rows(name, rows, session.gw, session.cfg)
             session.qa[name] = {"rows": res.rows, "by_class": res.by_class, "calls": res.calls,
-                                "changes": len(res.changes)}
-            if res.calls:
+                                "changes": len(res.changes), "unanswered": res.unanswered}
+            changes.extend(res.changes)
+            if res.unanswered:
+                table_open[name] = (res.unanswered, res.why)
+            elif res.calls:
                 covered.add(name)
-                changes.extend(res.changes)
+    parts_open: dict[str, list[str]] = {}
     for name, ctx in amend_ctxs:
-        if name in session.qa and session.qa[name]["calls"]:
+        if name in covered and name in session.qa:
             continue
         # the three sections always keep their first calls; amendment calls (fallbacks included) stay <= 6
         if session.remaining <= len(SECTIONS) or used >= MAX_AMENDMENT_CALLS:
-            break
-        answer = session.call("rubric_extract", "amendments", session.cfg.rubric_first_think,
-                              session.cfg.rubric_max_tokens, ctx.user, detail=ctx.mode)
-        used += 1
-        if answer is None and used < MAX_AMENDMENT_CALLS and session.remaining > len(SECTIONS):
-            answer = session.call("rubric_retry_thinking_off", "amendments", False, session.cfg.rubric_retry_max_tokens,
-                                  ctx.user, detail=ctx.mode)
+            parts_open.setdefault(name, []).append(LIMIT)
+            continue
+        answer, why = None, ""
+        for purpose, think, room in (("rubric_extract", session.cfg.rubric_first_think, session.cfg.rubric_max_tokens),
+                                     ("rubric_retry_thinking_off", False, session.cfg.rubric_retry_max_tokens)):
+            if used and purpose != "rubric_extract" and (used >= MAX_AMENDMENT_CALLS or session.remaining <= len(SECTIONS)):
+                break
             used += 1
+            try:
+                answer = session.call(purpose, "amendments", think, room, ctx.user, detail=ctx.mode)
+                why = why_not()
+            except GatewayError as error:
+                why = why_not(error)
+            if not isinstance((answer or {}).get("corrigenda_changes"), list):
+                answer = None  # '{}' says nothing about the file; 'no changes' is an empty list
+            if answer is not None:
+                break
+        if answer is None:
+            parts_open.setdefault(name, []).append(why)
         if not answer:
             continue
-        covered.add(name)
         for c in answer.get("corrigenda_changes") or []:
             if isinstance(c, dict) and (c.get("after") or c.get("before")):
                 c["source_file"] = c.get("source_file") or name
-                c["extracted_by"] = "amendments_section"
+                c["extracted_by"], c["_asked_in"] = "amendments_section", name
                 changes.append(c)
+    # a file counts as read only when every part of it was: until then the changes the details call found in it are kept as well
+    for name in by_file:
+        if name in parts_open:
+            for why in dict.fromkeys(parts_open[name]):
+                note_gap(session.gw, "rubric_extract", parts_open[name].count(why), section="amendments", why=why)
+        elif name not in table_open:
+            covered.add(name)
+        # rows of its table stayed open: 'no changes' in the whole text is a weak answer against them
+        if name in table_open and (name in parts_open or not any(c.get("extracted_by") == "amendments_section" and c.get("_asked_in") == name for c in changes)):
+            note_gap(session.gw, "rubric_qa_rows", table_open[name][0], why=table_open[name][1])
+    for c in changes:
+        c.pop("_asked_in", None)
     from .amend import who_says  # noqa: PLC0415
 
     texts: dict[str, list[dict]] = {}

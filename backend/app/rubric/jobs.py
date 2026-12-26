@@ -197,7 +197,7 @@ def _process(job_id: str) -> None:
             job.pages_done += 1
             if rec.get("method") != "digital":
                 job.pages_image_read += 1
-            if rec.get("method") == "read_failed":
+            if rec.get("method") == "read_failed" or rec.get("pictures_failed"):
                 job.pages_failed += 1
             save(job)
 
