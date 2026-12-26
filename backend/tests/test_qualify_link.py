@@ -265,8 +265,8 @@ def test_excluded_fields_are_not_read():
 def test_tender_fields_cover_what_the_matcher_reads():
     """Every tender_meta field the verdict code reads is fingerprinted (report-only labels excepted)."""
     pkg = Path(link.__file__).parent
-    code = "".join(p.read_text(encoding="utf-8") for p in pkg.glob("*.py") if p.name not in ("link.py", "report.py"))
+    code = "".join(p.read_text(encoding="utf-8") for p in pkg.glob("*.py") if p.name not in ("link.py", "report.py", "snapshot.py"))  # snapshot.py: fields of PMS papers, no verdict
     read = set(re.findall(r"\bmeta\.get\(\"(\w+)\"\)", code)) | set(re.findall(r"\bt\.get\(\"(\w+)\"\)", code))
     read -= {"file_name", "document_type", "_id", "id", "document_date", "issue_date", "project_title",
-             "client_name", "client"}  # PMS document metadata, not tender_meta
+             "client_name", "client", "employee_id"}  # PMS document metadata, not tender_meta
     assert read - {"authority", "reference_no"} <= set(link.TENDER_FIELDS)

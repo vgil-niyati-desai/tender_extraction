@@ -21,6 +21,7 @@ KINDS = {  # kind: its name on the screen and in the reports
     "years_in_field": "Years in a line of work",
     "past_work": "Past work and similar projects",
     "staff": "Staff",
+    "staff_roles": "Key staff: named people for a role",
     "office": "Office and place",
     "oem": "Own product, OEM and maker's authorisation",
     "declarations": "Declarations, undertakings and signing authority",
@@ -32,7 +33,7 @@ NEVER = {"no_check", UNKNOWN}  # nothing was checked: no measurement can let the
 PQ_CHECKS = {  # check_type of a part (qualify.checks.CHECK_TYPES and the parts the pipeline adds)
     "turnover": "turnover", "net_worth": "net_worth_profit", "profit": "net_worth_profit", "solvency": "solvency_credit",
     "liquid_assets": "solvency_credit", "certification": "certificates", "tax_registration": "registration", "legal_entity": "registration",
-    "years_in_business": "company_age", "similar_experience": "past_work", "compliance_experience": "past_work", "personnel": "staff",
+    "years_in_business": "company_age", "similar_experience": "past_work", "compliance_experience": "past_work", "personnel": "staff", "staff_roles": "staff_roles", "certified_people": "staff",
     "local_presence": "office", "product_ownership": "oem", "own_or_oem": "oem", "oem_authorisation": "oem", "declaration": "declarations",
     "letter_if_applicable": "oem", "authorisation_document": "declarations", "other": "no_check", "deleted": "no_check",
 }
@@ -49,7 +50,7 @@ TQ_TYPES = {  # type of a technical row (qualify_tq.items); 'person' rows are sc
 PQ_WORDS = {  # the kind the eligibility matcher writes on every part (qualify.kinds.KINDS)
     "turnover": "turnover", "net worth and profit": "net_worth_profit", "solvency": "solvency_credit", "certificates": "certificates",
     "registration and tax": "registration", "company age": "company_age", "years in a line of work": "years_in_field", "office and place": "office",
-    "declarations and authority": "declarations", "past work": "past_work", "staff": "staff", "own product and OEM": "oem", "other": "no_check",
+    "declarations and authority": "declarations", "past work": "past_work", "staff": "staff", "staff roles": "staff_roles", "own product and OEM": "oem", "other": "no_check",
 }
 TQ_WORDS = {  # the kinds as the technical matcher writes them on its rows (qualify_tq.items.CONDITION_KINDS); 'person' rows have no kind here
     "turnover": "turnover", "net worth": "net_worth_profit", "profit": "net_worth_profit", "solvency": "solvency_credit", "certificates": "certificates",

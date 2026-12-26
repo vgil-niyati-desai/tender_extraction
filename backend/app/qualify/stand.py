@@ -22,15 +22,18 @@ from typing import Any, Callable
 
 from . import checks, cover, kinds, proof_check, single
 from . import read_test as RT
+from . import staff_last
 from .context import Ctx
 from .enclosed import bidders_own_paper
 from .policy import DNM, MEETS, PARTIAL, UTV
 
-_FROM_THE_PAPERS = {kinds.PAST_WORK, kinds.STAFF, kinds.OEM}
+_FROM_THE_PAPERS = {kinds.PAST_WORK, kinds.STAFF, kinds.STAFF_ROLES, kinds.OEM}
 
 
 def by_kind(ctx: Ctx, case: dict[str, Any]) -> dict[str, Any]:
     """The check that has the last word on this row. One condition from the papers is enough for the check that reads them."""
+    if getattr(ctx, "staff_rows", None):  # a row of the staff block: people have a check of their own; nothing else ever comes here
+        return staff_last.winner(ctx, case)
     row = case["row"]
     of = {kinds.of_part(p, row["checks"]) for p in row["parts"] if not p.get("formality")} | {kinds.OF_CHECK.get(t) for t in row["checks"]}
     return (proof_check if of & _FROM_THE_PAPERS else cover).winner(ctx, case)
@@ -95,6 +98,8 @@ def as_case(ctx: Ctx, crit: dict[str, Any], verdict: dict[str, Any]) -> dict[str
             if not text:
                 raise LookupError("the text of a cited page is not available")
             pages.setdefault(name, {})[str(e["page"])] = str(text)
+    if getattr(ctx, "staff_rows", None):  # the lines around a job can run over to the next page
+        staff_last.pages_beside(ctx, verdict, pages)
     tender, who = ctx.tender or {}, ctx.identity or {}
     return {"id": str(crit.get("id")), "condition": str(verdict.get("judged_version") or crit.get("requirement") or ""), "proof_asked": str(crit.get("evidence_required") or ""),
             "bid_date": ctx.bid_date.isoformat() if ctx.bid_date else None,

@@ -47,6 +47,11 @@
    "eligibility": "not passed",
    "technical": "not passed"
   },
+  "staff_roles": {
+   "name": "Key staff: named people for a role",
+   "eligibility": "not passed",
+   "technical": "not passed"
+  },
   "office": {
    "name": "Office and place",
    "eligibility": "not passed",

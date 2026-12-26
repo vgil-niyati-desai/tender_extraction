@@ -11,7 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import checks, kinds, link, own_paper, papers, periods, services, single, stand, unread, versions
+from . import checks, kinds, link, own_paper, papers, periods, services, single, staff, stand, unread, versions
 from .context import Ctx, EvidenceBag, part
 from .experience import check_experience, experience_text, min_value
 from .llm import QualifyLLM
@@ -25,10 +25,13 @@ from .template import flagged
 SCHEMA_VERSION = "qualify/2"  # /2 adds the "extraction" block and criterion_fingerprint (link.py)
 
 
-def load_criteria(rubric: dict[str, Any], only: list[str] | None = None) -> list[dict[str, Any]]:
-    """Bid-stage eligibility criteria (``pq_criteria`` with stage 'bid', active)."""
-    rows = [c for c in rubric.get("pq_criteria") or []
-            if (c.get("stage") or "bid") == "bid" and (c.get("status") or "active") == "active"]
+def load_criteria(rubric: dict[str, Any], only: list[str] | None = None, block: str | None = None) -> list[dict[str, Any]]:
+    """Bid-stage eligibility criteria (``pq_criteria`` with stage 'bid', active); with ``block`` the rows of another block of the rubric."""
+    if block not in (None, "staff_requirements"):
+        raise ValueError(f"no check for the block {block!r}")
+    rows = staff.rows(rubric) if block else \
+        [c for c in rubric.get("pq_criteria") or []
+         if (c.get("stage") or "bid") == "bid" and (c.get("status") or "active") == "active"]
     if only:
         wanted = [x.strip() for x in only if x.strip()]
         rows = [c for c in rows if c["id"] in wanted]
@@ -70,7 +73,9 @@ def _run_check(ctx: Ctx, crit: dict[str, Any], bag: EvidenceBag, t: str):
             main = checks.check_local_presence(ctx, crit, bag)
             return [main] + ([] if main.get("formality") else checks.presence_proof_parts(ctx, crit, bag)), None, [], {}
         if t == "personnel":
-            return checks.check_personnel(ctx, crit, bag), None, [], {}
+            return staff.personnel(ctx, crit, bag) if ctx.staff_rows else checks.check_personnel(ctx, crit, bag), None, [], {}
+        if t == staff.CHECK:
+            return staff.check_roles(ctx, crit, bag), None, [], {}
         if t == "liquid_assets":
             return checks.check_liquid_assets(ctx, crit, bag), None, [], {}
         if t == "product_ownership":
@@ -147,7 +152,7 @@ def evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
 def _evaluate(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     """The verdict of a row; of a condition the tender states in two versions, that of the stricter one (versions.py)."""
     verdict = versions.judge_versions(ctx, crit, lambda c: _judge_row(ctx, c))
-    return stand.last_word(ctx, crit, single.could_not_run(ctx, verdict), _judge_row)  # the one place where a Meets is let through
+    return stand.last_word(ctx, staff.as_checked(crit) if getattr(ctx, "staff_rows", None) else crit, single.could_not_run(ctx, verdict), _judge_row)  # the one place where a Meets is let through
 
 
 def meets_stands(ctx: Ctx, row: dict[str, Any], verdict: dict[str, Any], evidence: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -211,7 +216,8 @@ def _judge_row(ctx: Ctx, crit: dict[str, Any]) -> dict[str, Any]:
     # done for the whole sentence it would stop a Meets before its second condition was looked at
     if basis != "declaration" and (crit.get("_only") or not ctx.llm.enabled or getattr(ctx.llm, "unguarded", "")):
         parts += unread.unread_parts(crit, types, parts)
-    parts += checks.unchecked_parts(crit, types)  # conditions with no automatic check are shown, never skipped
+    unchecked = checks.unchecked_parts(crit, types)  # conditions with no automatic check are shown, never skipped
+    parts += staff.still_unchecked(parts, unchecked) if ctx.staff_rows else unchecked
     review = checks.classification_notes(crit, types)  # wording and category disagree: say so
     if review and parts:
         target = next((p for p in parts if not p.get("formality")), parts[0])
@@ -311,7 +317,7 @@ def _fact_counts(results: list[dict[str, Any]]) -> dict[str, int]:
 
 def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[str] | None = None,
         replay_dirs: list[Path] | None = None, offline: bool = False, pms: ReadOnlyPMS | None = None,
-        llm: QualifyLLM | None = None, tender_id: str | None = None) -> dict[str, Any]:
+        llm: QualifyLLM | None = None, tender_id: str | None = None, block: str | None = None) -> dict[str, Any]:
     t0 = time.monotonic()
     tender_id, tender_id_source = link.resolve_tender_id(rubric_path, tender_id)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -320,10 +326,12 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
     bid_text = meta.get("final_submission_date") or meta.get("original_submission_date") or ""
     bid_date = P.amended_bid_date(parse_bid_date(bid_text), rubric.get("corrigenda_changes"))  # latest extension wins
     pms = pms or ReadOnlyPMS(out_dir / "pms_cache", offline=offline, replay_dirs=replay_dirs)
+    pms = staff.OwnStaff(pms, staff.staff_of_others(rubric)) if block else pms  # DECISIONS 20
     llm = llm or QualifyLLM(enabled=use_llm)
     ctx = Ctx(pms, llm, bid_date, meta)
-    criteria = load_criteria(rubric, only)
+    criteria = load_criteria(rubric, only, block)
     ctx.rows = load_criteria(rubric)
+    ctx.staff_rows = load_criteria(rubric, None, block) if block else []  # one person fills one role over all of them
     ctx.ambiguities = [a for a in rubric.get("ambiguities") or [] if isinstance(a, dict)]
     with ctx.stage("identity"):
         try:
@@ -346,7 +354,10 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
             results.append(kinds.label(r))
             continue
         try:
-            results.append(evaluate(ctx, crit))
+            if block:
+                staff.whose(ctx, crit)
+            got = evaluate(ctx, crit)
+            results.append(staff.with_marks(ctx, crit, got, rubric.get("tq_criteria") or [], evaluate) if block else got)
         except Exception as error:  # noqa: BLE001 - one criterion failing is reported, never turned into a verdict
             results.append(finalize(crit, [part(crit.get("title") or "Requirement", "other", UTV,
                                                 f"evaluation failed: {type(error).__name__}: {error}",
@@ -374,7 +385,7 @@ def run(rubric_path: Path, out_dir: Path, *, use_llm: bool = True, only: list[st
                    "reference_no": meta.get("reference_no"), "rubric": str(rubric_path),
                    "bid_date": bid_date.isoformat() if bid_date else None, "bid_date_source": bid_text},
         "extraction": link.extraction_block(raw, rubric, rubric_path, tender_id=tender_id,
-                                            tender_id_source=tender_id_source, only=only),
+                                            tender_id_source=tender_id_source, only=only) | ({"block": block} if block else {}),
         "company": identity,
         "id_crosscheck": flags,
         "summary": summary,
