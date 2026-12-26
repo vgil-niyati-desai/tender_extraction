@@ -1,4 +1,4 @@
-import { Card, Chip, Empty, Icon, Lead, Quote, SourceChips, useAnalysis } from '../components/ui.jsx'
+import { Card, Chip, Empty, Icon, Quote, SourceChips, useAnalysis } from '../components/ui.jsx'
 import TermsRead, { Against, Findings, Limits, ReadFromTender } from '../components/TermsRead.jsx'
 import { suggestionOf } from '../lib/evidence.js'
 import { FLAG, countFlags, fileRole, groupTerms, refOf, useCommercial } from '../lib/commercial.js'
@@ -76,7 +76,6 @@ export default function Commercial() {
   return (
     <div className="section">
       <ReadFromTender>The contract terms as read from the tender, beside VGIL&rsquo;s limits. A flag is a reason to look, never an acceptance: a person decides on every term.</ReadFromTender>
-      <Lead>The contract terms of this tender beside VGIL&rsquo;s limits. A flag is a reason to look, never an acceptance: a person decides on every term.</Lead>
       <CommercialTerms {...useCommercial(jobId)} />
     </div>
   )

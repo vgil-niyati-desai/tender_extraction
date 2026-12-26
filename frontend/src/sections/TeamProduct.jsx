@@ -5,8 +5,8 @@ import { EvidenceDetail, EvidenceSummary, EvidenceTag, ReadWarnings } from './Ev
 import { useEvidence } from '../lib/evidence.js'
 import { STAGE_LABEL, normaliseStaff } from '../lib/staff.js'
 
-function StaffRow({ row, ev }) {
-  const [open, setOpen] = useState(false)
+function StaffRow({ row, ev, focused = false }) {
+  const [open, setOpen] = useState(focused)  // ?focus=ST-1 opens it, as on the other tabs
   // judged rows (to qualify, or earning marks) are shown like bid-stage eligibility rows; the others were never checked
   const asRow = { id: row.id, stage: row.judged ? 'bid' : row.stage }
   return (
@@ -41,7 +41,7 @@ function StaffRow({ row, ev }) {
 }
 
 /** Key staff: the demands and the suggestions for them. Pure: ``ev`` is what useEvidence gives (tests pass it in). */
-export function StaffSection({ ev, printAll = false }) {
+export function StaffSection({ ev, printAll = false, focus = null }) {
   const demands = ev.data?.demands
   const judged = demands?.rows.filter((r) => r.judged).length || 0
   return (
@@ -58,7 +58,7 @@ export function StaffSection({ ev, printAll = false }) {
           {judged > 0 && <EvidenceSummary ev={ev} />}
           {demands.rows.length === 0 ? <Empty>The tender asks nothing about the bidder&rsquo;s people.</Empty> : (
             <Card title="What the tender asks about people" count={demands.rows.length} sub={`${judged} decide the bid or earn marks and are checked against VGIL's documents; the others are listed for the team.`}>
-              <ul className="staff-list">{demands.rows.map((r) => <StaffRow key={r.id} row={r} ev={ev} />)}</ul>
+              <ul className="staff-list">{demands.rows.map((r) => <StaffRow key={r.id} row={r} ev={ev} focused={focus === r.id} />)}</ul>
             </Card>
           )}
         </>
@@ -68,12 +68,12 @@ export function StaffSection({ ev, printAll = false }) {
 }
 
 export default function TeamProduct() {
-  const { jobId, printAll } = useAnalysis()
+  const { jobId, printAll, focus } = useAnalysis()
   const ev = useEvidence(jobId, { enabled: !printAll && Boolean(jobId), path: 'staff', normalise: normaliseStaff })
   return (
     <div className="section">
       <Lead>Who the tender asks the bidder to have, and what VGIL&rsquo;s documents show about them. A person decides every staff row: the app shows the people and papers it found.</Lead>
-      <StaffSection ev={ev} printAll={printAll} />
+      <StaffSection ev={ev} printAll={printAll} focus={focus} />
 
       <h3 id="product-features">Product features</h3>
       <Card title="Product features" sub="Added in a later version, after their own check is finished.">
